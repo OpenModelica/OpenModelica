@@ -458,7 +458,7 @@ protected
 
   function getVarReplacements
     input Iterator iter;
-    output UnorderedMap<ComponentRef, Expression> replacements = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    output UnorderedMap<ComponentRef, Expression> replacements;
   protected
     list<ComponentRef> names;
     list<Expression> ranges;
@@ -466,13 +466,14 @@ protected
     Expression range, max_call;
   algorithm
     (names, ranges) := Iterator.getFrames(iter);
+    replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual, listLength(names));
     for tpl in List.zip(names, ranges) loop
       (name, range) := tpl;
       () := match range
         case Expression.RANGE() algorithm
-          if isSome(range.step) and Expression.isNegative(Util.getOption(range.step)) then
+          if Util.applyOptionOrDefault(range.step, Expression.isNegative, false) then
             UnorderedMap.add(name, range.start, replacements);
-          elseif isNone(range.step) or Expression.isPositive(Util.getOption(range.step)) then
+          elseif Util.applyOptionOrDefault(range.step, Expression.isPositive, true) then
             UnorderedMap.add(name, range.stop, replacements);
           else
             max_call := Expression.CALL(Call.makeTypedCall(

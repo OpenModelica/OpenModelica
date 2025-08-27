@@ -207,7 +207,7 @@ end scalarizeVariable;
 
 function scalarizeBackendVariable
   input Variable var;
-  input List<Integer> indices = {};
+  input list<Integer> indices = {};
   input Boolean resize = false "resizable dimensions with their resized size, the indices are positions in it";
   output list<Variable> vars = {};
 protected
