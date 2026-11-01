@@ -427,7 +427,8 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.FMU_NATIVE_PLATFORMS,
   Flags.TUNABLE_PARAMETERS,
   Flags.FMU_DIRECTORY,
-  Flags.FMI_TUNABLE_PARAMETERS
+  Flags.FMI_TUNABLE_PARAMETERS,
+  Flags.FMU_ACAUSAL_COMPONENT
 };
 
 public function new

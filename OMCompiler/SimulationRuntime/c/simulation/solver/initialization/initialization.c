@@ -813,7 +813,9 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
   int retVal = -1;
   int i;
   modelica_boolean read_init_from_file = (pInitFile && strcmp(pInitFile, ""));
-  modelica_boolean fmi_init_method = !strcmp(pInitMethod, "fmi");
+  /* "fmi-none": as "fmi", but the importer solves the initial system */
+  modelica_boolean fmi_none_init_method = !strcmp(pInitMethod, "fmi-none");
+  modelica_boolean fmi_init_method = fmi_none_init_method || !strcmp(pInitMethod, "fmi");
 
   data->simulationInfo->homotopySteps = 0;
   /* an FMU in initialization mode can run this repeatedly */
@@ -875,6 +877,10 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
       raiseStreamPrint(threadData, "see last warning");
       return -1;
     }
+  }
+
+  if (fmi_none_init_method) {
+    initMethod = IIM_NONE;
   }
 
   infoStreamPrint(OMC_LOG_INIT, 0, "initialization method: %-15s [%s]", INIT_METHOD_NAME[initMethod], INIT_METHOD_DESC[initMethod]);

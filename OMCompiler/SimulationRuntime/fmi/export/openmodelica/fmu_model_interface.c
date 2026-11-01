@@ -607,6 +607,11 @@ static int lsDAE(ModelInstance *comp)
   return compiledInDAEMode && comp->fmiVersion == 3 && comp->type == OMC_ME;
 }
 
+/* An acausal component in DAE mode has open terminals (flow = 0 until it is
+ * connected), so its initial system means nothing on its own: it keeps its
+ * start values and the importer solves the initial system of what it connects. */
+#define FMI_INIT_METHOD(comp) (omc_fmuAcausalComponent && (comp)->daeMode ? "fmi-none" : "fmi")
+
 /* ODE mode: der(x) and the algebraic variables from the residual. */
 static void solveDAEModeUnknowns(ModelInstance *comp)
 {
@@ -622,6 +627,7 @@ static void solveDAEModeUnknowns(ModelInstance *comp)
 #define DAE_MODE_CHANGED(comp) ((comp)->daeSolved = 0)
 #else
 #define DAE_MODE_CHANGED(comp)
+#define FMI_INIT_METHOD(comp) "fmi"
 #endif
 
 /* A --daeMode model has its continuous equations in the DAE residual function,
@@ -1484,7 +1490,7 @@ fmiXStatus updateIfNeeded(ModelInstance *comp, const char *func)
     if (model_state_initialization_mode == comp->state)
     {
       DAE_MODE_CHANGED(comp);
-      initialization(comp->fmuData, comp->threadData, "fmi", "", 0.0);
+      initialization(comp->fmuData, comp->threadData, FMI_INIT_METHOD(comp), "", 0.0);
     }
     else
     {
@@ -2012,7 +2018,7 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
   if (comp->_need_update)
   {
     DAE_MODE_CHANGED(comp);
-    if (initialization(comp->fmuData, comp->threadData, "fmi", "", 0.0))
+    if (initialization(comp->fmuData, comp->threadData, FMI_INIT_METHOD(comp), "", 0.0))
     {
       comp->state = model_state_error;
       if (OMC_ERROR_RAISED()) {

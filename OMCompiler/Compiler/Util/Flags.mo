@@ -1444,6 +1444,10 @@ constant ConfigFlag FMI_TUNABLE_PARAMETERS = CONFIG_FLAG(172, "fmiTunableParamet
   "Which parameters an FMU 2.0 or 3.0 exports as tunable.");
 
 
+constant ConfigFlag FMU_ACAUSAL_COMPONENT = CONFIG_FLAG(173, "fmuAcausalComponent",
+  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
+  "Translate the model as an acausal component, to be connected through its top-level connectors after it is compiled. A flow variable of such a connector gets the placeholder residual 0 = OpenModelica.Internal.connectorResidual(flow, potentials, name) instead of flow = 0: it still means flow = 0 to anyone who does not know it, but it is neither solved nor substituted, so the connector variables stay unknowns of the system. With --daeMode, the FMI 3.0 Model Exchange FMU is then an open DAE in fmi-ls-dae form whose placeholder residuals an importer replaces by the equations of its connections.");
+
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."
   input Boolean initialize = true;

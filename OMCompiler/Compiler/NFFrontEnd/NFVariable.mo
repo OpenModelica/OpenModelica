@@ -58,6 +58,7 @@ protected
   import DAE;
   import ExpandExp = NFExpandExp;
   import FlatModelicaUtil = NFFlatModelicaUtil;
+  import Flags;
   import Inst = NFInst;
   import IOStream;
   import MetaModelica.Dangerous.listReverseInPlace;
@@ -526,6 +527,15 @@ public
     Attributes attr;
   algorithm
     if var.attributes.direction == Direction.NONE then
+      return;
+    end if;
+
+    // A protected input of a component compiled on its own (e.g. the
+    // X_in_internal of a fluid source) has its equation in the component.
+    if var.visibility == Visibility.PROTECTED and Flags.getConfigBool(Flags.FMU_ACAUSAL_COMPONENT) then
+      attr := var.attributes;
+      attr.direction := Direction.NONE;
+      var.attributes := attr;
       return;
     end if;
 
