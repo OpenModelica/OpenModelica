@@ -14,6 +14,10 @@
 // FMPy runs the FMU in both modes (fmi3_daemode_me.py with fixed steps). In
 // DaeModeMeEvent the event changes y, which the second when condition reads:
 // the event iteration must solve for y again.
+//
+// The dependencies of a <Residual> list every known it reads: the input u
+// enters the algebraic loop's residual only, the parameter k the state
+// equation's only.
 
 setCommandLineOptions("--fmiSources=true"); getErrorString();
 loadFile("fmi3_c_daemode_me.mo"); getErrorString();
@@ -24,7 +28,7 @@ system("unzip -cqq DaeModeMeC.fmu extra/org.fmi-standard.fmi-ls-dae/fmi-ls-manif
 readFile("DaeModeMeC_lsdae.xml"); getErrorString();
 
 system("unzip -cqq DaeModeMeC.fmu modelDescription.xml > DaeModeMeC_md.xml"); getErrorString();
-system("grep -E \"_D_daeMode|_D_DAEres\" DaeModeMeC_md.xml | sed \"s/^ *//\""); getErrorString();
+system("grep -E \"name=.(u|k).|_D_daeMode|_D_DAEres\" DaeModeMeC_md.xml | sed \"s/^ *//\""); getErrorString();
 
 simulate(DaeModeMeC, fileNamePrefix="fmi3_c_daemode_me_ref"); getErrorString();
 val(x, 1.0); val(y, 1.0); val(z, 1.0);
@@ -63,26 +67,28 @@ system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEn
 //   fmi-ls:fmi-ls-name=\"org.fmi-standard.fmi-ls-dae\"
 //   fmi-ls:fmi-ls-version=\"1.0.0-alpha.1\"
 //   fmi-ls:fmi-ls-description=\"Layered standard for DAE support in FMI.\">
-//   <EnableDAEParameter valueReference=\"9\"/>
+//   <EnableDAEParameter valueReference=\"11\"/>
 //   <AlgebraicVariables>
-//     <AlgebraicVariable valueReference=\"3\"/>
 //     <AlgebraicVariable valueReference=\"4\"/>
+//     <AlgebraicVariable valueReference=\"5\"/>
 //   </AlgebraicVariables>
 //   <ModelStructure>
 //     <InitialUnknown valueReference=\"1\"/>
-//     <EventIndicator valueReference=\"8\"/>
-//     <Residual valueReference=\"10\" dependencies=\"0 1 3 4\" dependenciesKind=\"dependent dependent dependent dependent\"/>
-//     <Residual valueReference=\"11\" dependencies=\"0 1 3 4\" dependenciesKind=\"dependent dependent dependent dependent\"/>
-//     <Residual valueReference=\"12\" dependencies=\"0 1 3\" dependenciesKind=\"dependent dependent dependent\"/>
+//     <EventIndicator valueReference=\"10\"/>
+//     <Residual valueReference=\"12\" dependencies=\"0 1 4 5\" dependenciesKind=\"dependent dependent dependent dependent\"/>
+//     <Residual valueReference=\"13\" dependencies=\"0 1 2 4 5\" dependenciesKind=\"dependent dependent dependent dependent dependent\"/>
+//     <Residual valueReference=\"14\" dependencies=\"0 1 4 7\" dependenciesKind=\"dependent dependent dependent dependent\"/>
 //   </ModelStructure>
 // </fmiDAEManifest>"
 // ""
 // 0
 // ""
-// <Boolean name="_D_daeMode" valueReference="9" causality="structuralParameter" variability="fixed" start="false" description="Set to true to enable DAE mode as defined by FMI-LS-DAE."/>
-// <Float64 name="_D_DAEres0" valueReference="10" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual 0"/>
-// <Float64 name="_D_DAEres1" valueReference="11" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual 1"/>
-// <Float64 name="_D_DAEres2" valueReference="12" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual 2"/>
+// <Float64 name="u" valueReference="2" description="enters the algebraic loop only" causality="input"  start="0.0"/>
+// <Float64 name="k" valueReference="7" description="enters the state equation only" causality="parameter" variability="fixed"  start="2.0"/>
+// <Boolean name="_D_daeMode" valueReference="11" causality="structuralParameter" variability="fixed" start="false" description="Set to true to enable DAE mode as defined by FMI-LS-DAE."/>
+// <Float64 name="_D_DAEres0" valueReference="12" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual 0"/>
+// <Float64 name="_D_DAEres1" valueReference="13" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual 1"/>
+// <Float64 name="_D_DAEres2" valueReference="14" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual 2"/>
 // 0
 // ""
 // record SimulationResult
@@ -94,17 +100,17 @@ system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEn
 // "
 // end SimulationResult;
 // ""
-// 3.4468598888649846
-// 4.825603844411006
-// -0.689371977773014
+// 2.838473488334867
+// 3.973862883668822
+// -0.567694697666977
 // 0
 // ""
 // (true, {})
 // ""
 // initial residuals: 2.22e-16
-// x = 3.4506
-// y = 4.8309
-// z = -0.6901
+// x = 2.8421
+// y = 3.9789
+// z = -0.5684
 // 0
 // ""
 // true

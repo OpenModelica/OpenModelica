@@ -2256,24 +2256,29 @@ end getFMI3DaeModeValueReference;
 
 public function fmi3DaeResiduals
   "fmi-ls-dae: the residuals of a --daeMode model as (valueReference, dependency
-   attributes): the value references follow the DAE-mode switch's, and the
-   dependencies and dependenciesKind attributes of each <Residual> are read
-   off the rows of the DAE-mode Jacobian's transposed sparsity. A state column
-   stands for the state and its derivative both, since DAE-mode differentiation
-   folds der(x) into x ($cj * x.Seed); the other columns are the algebraic
-   variables. No attributes without a pattern, which the standard reads as a
-   dependency on every known."
+   attributes): the value references follow the DAE-mode switch's. The
+   dependencies list every known the residual depends on. The states, state
+   derivatives and algebraic variables are read off the rows of the DAE-mode
+   Jacobian's transposed sparsity; a state column stands for the state and its
+   derivative both, since DAE-mode differentiation folds der(x) into x
+   ($cj * x.Seed). That Jacobian has no columns for the inputs, parameters and
+   time, which residualKnowns reads off the residual instead. No attributes
+   without a pattern or when residualKnowns cannot place a variable, which the
+   standard reads as a dependency on every known."
   input SimCode.SimCode simCode;
   output list<tuple<String, String>> residuals = {};
 protected
   SimCode.DaeModeData dmd;
   Option<list<list<Integer>>> rows;
   list<list<Integer>> rest;
-  list<Integer> cols;
+  list<Integer> cols, deps;
   array<String> stateVRs, algebraicVRs;
   Integer numStates, daeModeVR;
   String vr, attributes;
-  list<String> acc;
+  UnorderedMap<DAE.ComponentRef, DAE.Exp> defs;
+  UnorderedSet<DAE.ComponentRef> algebraic;
+  Option<DAE.Exp> residualExp;
+  Boolean placed;
 algorithm
   SOME(dmd) := simCode.daeModeData;
   daeModeVR := stringInt(getFMI3DaeModeValueReference(simCode));
@@ -2285,6 +2290,16 @@ algorithm
   numStates := numScalarElems(simCode.modelInfo.vars.stateVars);
   stateVRs := listArray(list(getFMI3ValueReference(v, simCode) for v in simCode.modelInfo.vars.stateVars));
   algebraicVRs := listArray(list(getFMI3ValueReference(v, simCode) for v in dmd.algebraicVars));
+  defs := UnorderedMap.new<DAE.Exp>(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+  algebraic := UnorderedSet.fromList(list(v.name for v in dmd.algebraicVars),
+    ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+  for eq in listAppend(List.flatten(dmd.daeEquations), simCode.parameterEquations) loop
+    () := match eq
+      case SimCode.SES_SIMPLE_ASSIGN() algorithm UnorderedMap.add(eq.cref, eq.exp, defs); then ();
+      case SimCode.SES_SIMPLE_ASSIGN_CONSTRAINTS() algorithm UnorderedMap.add(eq.cref, eq.exp, defs); then ();
+      else ();
+    end match;
+  end for;
   for var in dmd.residualVars loop
     attributes := "";
     if isSome(rows) then
@@ -2295,23 +2310,98 @@ algorithm
         cols := listHead(rest);
         rows := SOME(listRest(rest));
       end if;
-      acc := {};
+      deps := {};
       for c in cols loop
         if c < numStates then
           vr := arrayGet(stateVRs, c + 1);
-          acc := String(stringInt(vr) + numStates) :: vr :: acc;
+          deps := stringInt(vr) :: stringInt(vr) + numStates :: deps;
         else
-          acc := arrayGet(algebraicVRs, c - numStates + 1) :: acc;
+          deps := stringInt(arrayGet(algebraicVRs, c - numStates + 1)) :: deps;
         end if;
       end for;
-      acc := listReverse(acc);
-      attributes := " dependencies=\"" + stringDelimitList(acc, " ") + "\" dependenciesKind=\""
-        + stringDelimitList(list("dependent" for s in acc), " ") + "\"";
+      residualExp := UnorderedMap.get(var.name, defs);
+      placed := isSome(residualExp);
+      if placed then
+        (deps, placed) := residualKnowns(Expression.extractCrefsFromExp(Util.getOption(residualExp)), simCode, defs, algebraic,
+          UnorderedSet.new(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual), deps, placed);
+      end if;
+      if placed then
+        deps := List.sortedUnique(List.sort(deps, intGt), intEq);
+        attributes := " dependencies=\"" + stringDelimitList(list(intString(d) for d in deps), " ") + "\" dependenciesKind=\""
+          + stringDelimitList(list("dependent" for d in deps), " ") + "\"";
+      end if;
     end if;
     residuals := (String(daeModeVR + 1 + var.index), attributes) :: residuals;
   end for;
   residuals := listReverse(residuals);
 end fmi3DaeResiduals;
+
+protected function residualKnowns
+  "fmi3DaeResiduals: adds the value references of the inputs, parameters and
+   time crefs read; an auxiliary variable or a calculated parameter stands for
+   what its assignment in defs reads. Discrete variables and constants are no
+   knowns in Continuous-Time Mode. placed turns false at a variable that is
+   none of these, nor a state or algebraic variable (the sparsity pattern's),
+   such as an auxiliary variable solved in a system."
+  input list<DAE.ComponentRef> crefs;
+  input SimCode.SimCode simCode;
+  input UnorderedMap<DAE.ComponentRef, DAE.Exp> defs;
+  input UnorderedSet<DAE.ComponentRef> algebraic;
+  input UnorderedSet<DAE.ComponentRef> visited;
+  input output list<Integer> deps;
+  input output Boolean placed;
+protected
+  SimCodeVar.SimVar sv;
+  Option<DAE.Exp> def;
+algorithm
+  for cr in crefs loop
+    if not placed then
+      return;
+    end if;
+    if UnorderedSet.contains(cr, visited) or ComponentReference.isPreCref(cr) then
+      continue;
+    end if;
+    UnorderedSet.add(cr, visited);
+    if ComponentReferenceBasics.crefEqual(cr, DAE.crefTime) then
+      deps := stringInt(getFMI3TimeValueReference(simCode)) :: deps;
+      continue;
+    end if;
+    sv := cref2simvar(cr, simCode);
+    def := UnorderedMap.get(cr, defs);
+    if isFMI3ResidualKnown(sv) then
+      deps := stringInt(getFMI3ValueReference(sv, simCode)) :: deps;
+    elseif isSome(def) then
+      (deps, placed) := residualKnowns(Expression.extractCrefsFromExp(Util.getOption(def)), simCode, defs, algebraic, visited, deps, placed);
+    else
+      placed := sv.index <> -2 and (sv.isDiscrete or UnorderedSet.contains(sv.name, algebraic) or isFMI3ResidualPatternKnown(sv));
+    end if;
+  end for;
+end residualKnowns;
+
+protected function isFMI3ResidualKnown
+  "A continuous input or a parameter."
+  input SimCodeVar.SimVar sv;
+  output Boolean b;
+algorithm
+  b := match sv.causality
+    case SOME(SimCodeVar.INPUT()) then not sv.isDiscrete;
+    case SOME(SimCodeVar.PARAMETER()) then true;
+    else false;
+  end match;
+end isFMI3ResidualKnown;
+
+protected function isFMI3ResidualPatternKnown
+  "A state, a state derivative or a constant."
+  input SimCodeVar.SimVar sv;
+  output Boolean b;
+algorithm
+  b := match sv.varKind
+    case BackendDAE.STATE() then true;
+    case BackendDAE.STATE_DER() then true;
+    case BackendDAE.CONST() then true;
+    else false;
+  end match;
+end isFMI3ResidualPatternKnown;
 
 protected function getNLSysRHS
     input list<SimCode.SimEqSystem> eqs;
