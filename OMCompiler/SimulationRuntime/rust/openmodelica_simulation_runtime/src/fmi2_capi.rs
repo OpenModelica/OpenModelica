@@ -84,7 +84,7 @@ fn comp<'a>(c: *mut c_void) -> Option<Comp<'a>> {
 fn in_state<'a>(c: *mut c_void, func: &str, me: u32, cs: u32) -> Option<Comp<'a>> {
     let mut c = comp(c)?;
     if let Err(msg) = c.m.check(func, me, cs) {
-        c.n.log(ERROR, "logStatusError", &msg);
+        openmodelica_fmi3_wasm::log_status_error(&msg);
         return None;
     }
     Some(c)
@@ -95,8 +95,7 @@ impl Component {
     /// `longjmp` catch reports it.
     fn asserted(&self, call: &str, s: Status) -> c_int {
         if s == Status::Error {
-            self.n
-                .log(ERROR, "logFmi2Call", &format!("{call}: terminated by an assertion."));
+            openmodelica_fmi3_wasm::log_status_error(&format!("{call}: terminated by an assertion."));
         }
         code(s)
     }
@@ -154,7 +153,7 @@ pub unsafe extern "C" fn omc_fmi2Instantiate(
     };
     let kind = match fmu_type {
         _ if name.is_empty() => {
-            logger.log(ERROR, "error", "fmi2Instantiate: Missing instance name.");
+            logger.log(ERROR, "logStatusError", "fmi2Instantiate: Missing instance name.");
             return core::ptr::null_mut();
         }
         MODEL_EXCHANGE => Kind::ModelExchange,
@@ -165,7 +164,7 @@ pub unsafe extern "C" fn omc_fmi2Instantiate(
         },
         _ => {
             let msg = format!("fmi2Instantiate: fmuType {fmu_type} is neither Model Exchange nor Co-Simulation.");
-            logger.log(ERROR, "error", &msg);
+            logger.log(ERROR, "logStatusError", &msg);
             return core::ptr::null_mut();
         }
     };
@@ -561,7 +560,7 @@ pub unsafe extern "C" fn omc_fmi2DeSerializeFMUstate(
     let bytes = unsafe { core::slice::from_raw_parts(serialized, size) }.to_vec();
     if !Machine::split(&bytes).is_some_and(|(_, rest)| c.n.inst.fmu_state_fits(rest)) {
         let msg = format!("fmi2DeSerializeFMUstate: The serialized state does not match size = {size} or this model.");
-        c.n.log(ERROR, "logStatusError", &msg);
+        openmodelica_fmi3_wasm::log_status_error(&msg);
         return ERROR;
     }
     unsafe { *state = Box::into_raw(Box::new(bytes)) as *mut c_void };
@@ -780,6 +779,14 @@ pub unsafe extern "C" fn omc_fmi2DoStep(
         }
         Err(s) => (code(s), c.n.inst.time(), false),
     };
+    if c.step_status == DISCARD {
+        let t = openmodelica_solvers::format_g(c.last_successful_time, 15);
+        openmodelica_fmi3_wasm::log_status_discard(&if c.terminated {
+            format!("fmi2DoStep: the model terminated the simulation at time {t}.")
+        } else {
+            format!("fmi2DoStep: the step ended at time {t}.")
+        });
+    }
     c.step_status
 }
 

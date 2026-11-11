@@ -265,6 +265,7 @@ fmi2Status fmi2DoStep(fmi2Component c, fmi2Real currentCommunicationPoint, fmi2R
     comp->terminated = fmi2True;
     comp->state = model_state_cs_step_failed;
     status = fmi2Discard;
+    FILTERED_LOG(comp, fmi2Discard, LOG_STATUSDISCARD, "fmi2DoStep: the model terminated the simulation at time %.15g.", comp->lastSuccessfulTime)
   }
 
   return status;
@@ -289,8 +290,10 @@ fmi2Status fmi2GetRealStatus(fmi2Component c, const fmi2StatusKind s, fmi2Real* 
   ModelInstance *comp = (ModelInstance *)c;
   if (invalidState(comp, "fmi2GetRealStatus", 0, CS_STATUS_STATES) || nullPointer(comp, "fmi2GetRealStatus", "value", value))
     return fmi2Error;
-  if (s != fmi2LastSuccessfulTime)
+  if (s != fmi2LastSuccessfulTime) {
+    FILTERED_LOG(comp, fmi2Discard, LOG_STATUSDISCARD, "fmi2GetRealStatus: status kind %d is not supported.", (int)s)
     return fmi2Discard;
+  }
   *value = comp->lastSuccessfulTime;
   return fmi2OK;
 }
@@ -306,8 +309,10 @@ fmi2Status fmi2GetBooleanStatus(fmi2Component c, const fmi2StatusKind s, fmi2Boo
   ModelInstance *comp = (ModelInstance *)c;
   if (invalidState(comp, "fmi2GetBooleanStatus", 0, CS_STATUS_STATES) || nullPointer(comp, "fmi2GetBooleanStatus", "value", value))
     return fmi2Error;
-  if (s != fmi2Terminated)
+  if (s != fmi2Terminated) {
+    FILTERED_LOG(comp, fmi2Discard, LOG_STATUSDISCARD, "fmi2GetBooleanStatus: status kind %d is not supported.", (int)s)
     return fmi2Discard;
+  }
   *value = comp->terminated;
   return fmi2OK;
 }

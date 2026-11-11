@@ -282,17 +282,24 @@ pub unsafe extern "C" fn fmi2SetDebugLogging(
     if let Some(inst) = inst_mut(c) {
         inst.store.data_mut().set_debug_logging(b(logging_on), &raw);
     }
-    // Only the call-trace category has a different name in 3.0.
+    // FMI 3.0 has no logAll and no logStatusPending, and calls the call trace
+    // logFmi3Call.
+    let all = raw.is_empty() || raw.iter().any(|c| c == "logAll");
     let cats: Vec<String> = raw
         .iter()
+        .filter(|s| *s != "logStatusPending")
         .map(|s| match s.as_str() {
             "logFmi2Call" => "logFmi3Call".to_owned(),
             _ => s.clone(),
         })
         .collect();
+    if !all && cats.is_empty() {
+        return OK;
+    }
+    let named: &[String] = if all { &[] } else { &cats };
     on_instance!(
         inst_mut(c),
-        |store, g, h, st| match g.call_set_debug_logging(store, h, b(logging_on), &cats) {
+        |store, g, h, st| match g.call_set_debug_logging(store, h, b(logging_on), named) {
             Ok(s) => st(s),
             Err(_) => ERROR,
         }
@@ -353,7 +360,7 @@ macro_rules! nullary {
                 let r = g.$wfn(&mut *store, h).map_or(ERROR, st);
                 if r == ERROR {
                     let msg = format!("{}: terminated by an assertion.", stringify!($cfn));
-                    store.data_mut().log_fmi2_call(ERROR, &msg);
+                    store.data_mut().log_fmi2_error(ERROR, &msg);
                 }
                 r
             });
@@ -437,7 +444,7 @@ macro_rules! getter {
                     Ok(Err(s)) => st(s),
                     Err(_) => {
                         let msg = format!("{}: terminated by an assertion.", stringify!($cfn));
-                        store.data_mut().log_fmi2_call(ERROR, &msg);
+                        store.data_mut().log_fmi2_error(ERROR, &msg);
                         ERROR
                     }
                 }
@@ -476,7 +483,7 @@ macro_rules! setter {
                     Ok(s) => st(s),
                     Err(_) => {
                         let msg = format!("{}: terminated by an assertion.", stringify!($cfn));
-                        store.data_mut().log_fmi2_call(ERROR, &msg);
+                        store.data_mut().log_fmi2_error(ERROR, &msg);
                         ERROR
                     }
                 }
@@ -771,13 +778,13 @@ pub unsafe extern "C" fn fmi2NewDiscreteStates(c: *mut c_void, event_info: *mut 
             Ok(Err(s)) => {
                 store
                     .data_mut()
-                    .log_fmi2_call(ERROR, "internalEventUpdate: terminated by an assertion.");
+                    .log_fmi2_error(ERROR, "internalEventUpdate: terminated by an assertion.");
                 st(s)
             }
             Err(_) => {
                 store
                     .data_mut()
-                    .log_fmi2_call(ERROR, "internalEventUpdate: terminated by an assertion.");
+                    .log_fmi2_error(ERROR, "internalEventUpdate: terminated by an assertion.");
                 ERROR
             }
         }
@@ -811,7 +818,7 @@ pub unsafe extern "C" fn fmi2CompletedIntegratorStep(
         Ok(Err(_)) | Err(_) => {
             store
                 .data_mut()
-                .log_fmi2_call(ERROR, "fmi2CompletedIntegratorStep: terminated by an assertion.");
+                .log_fmi2_error(ERROR, "fmi2CompletedIntegratorStep: terminated by an assertion.");
             ERROR
         }
     }
@@ -855,7 +862,15 @@ pub unsafe extern "C" fn fmi2DoStep(
     } else {
         OK
     };
-    st.step_status
+    let step_status = st.step_status;
+    if step_status == DISCARD {
+        inst.store.data_mut().log_fmi2_discard(&if terminate {
+            format!("fmi2DoStep: the model terminated the simulation at time {last}.")
+        } else {
+            format!("fmi2DoStep: the step ended at time {last}.")
+        });
+    }
+    step_status
 }
 
 /// `fmi2DoStep` never returns `fmi2Pending`, so there is never a step to cancel.

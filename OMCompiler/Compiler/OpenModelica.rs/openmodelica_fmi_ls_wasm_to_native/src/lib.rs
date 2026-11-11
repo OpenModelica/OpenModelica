@@ -110,10 +110,10 @@ impl Log {
 struct Host {
     env: *mut c_void,
     log: Log,
-    /// The component's `logStatusError` and `logFmi2Call`, the categories this
-    /// layer logs on itself.
+    /// The component's `logStatusError` and `logStatusDiscard`, the categories
+    /// this layer logs on itself.
     error_log: bool,
-    call_log: bool,
+    discard_log: bool,
     intermediate_update: IntermediateUpdateCb,
     wasi: wasmtime_wasi::WasiCtx,
     table: wasmtime::component::ResourceTable,
@@ -131,27 +131,74 @@ impl wasmtime_wasi::WasiView for Host {
     }
 }
 
+/// The functions FMI 2.0 and 3.0 name alike, which a message of the component
+/// starts with.
+const SHARED_CALLS: [&str; 13] = [
+    "DoStep",
+    "EnterInitializationMode",
+    "ExitInitializationMode",
+    "Terminate",
+    "Reset",
+    "FreeInstance",
+    "SetDebugLogging",
+    "EnterEventMode",
+    "EnterContinuousTimeMode",
+    "CompletedIntegratorStep",
+    "SetTime",
+    "GetDerivatives",
+    "GetEventIndicators",
+];
+
 impl Host {
     fn log(&mut self, status: i32, category: &str, message: &str) {
         self.log.emit(self.env, status, category, message);
     }
 
-    /// C's `FILTERED_LOG(comp, …, LOG_FMI2_CALL, …)`, whose `fmu2_model_interface.c`
-    /// this layer is. A no-op for FMI 3.0: the component logs its own call trace.
-    pub(crate) fn log_fmi2_call(&mut self, status: i32, message: &str) {
-        if self.call_log && matches!(self.log, Log::Fmi2 { .. }) {
-            self.log(status, "logFmi2Call", message);
+    /// A message of the component. Behind the FMI 2.0 API it has the FMI 2.0
+    /// names of the call trace category and of the call.
+    fn component_log(&mut self, status: i32, category: &str, message: &str) {
+        if !matches!(self.log, Log::Fmi2 { .. }) {
+            return self.log(status, category, message);
+        }
+        let category = if category == "logFmi3Call" {
+            "logFmi2Call"
+        } else {
+            category
+        };
+        let shared = message.strip_prefix("fmi3").filter(|rest| {
+            SHARED_CALLS
+                .iter()
+                .any(|n| rest.strip_prefix(n).is_some_and(|r| r.starts_with(':')))
+        });
+        match shared {
+            Some(rest) => self.log(status, category, &format!("fmi2{rest}")),
+            None => self.log(status, category, message),
         }
     }
 
-    /// C's `omcSetDebugLogging` for [`Host::error_log`] and [`Host::call_log`].
+    /// C's `FILTERED_LOG(comp, …, LOG_STATUSERROR, …)`, whose `fmu2_model_interface.c`
+    /// this layer is. A no-op for FMI 3.0: the component logs its own errors.
+    pub(crate) fn log_fmi2_error(&mut self, status: i32, message: &str) {
+        if self.error_log && matches!(self.log, Log::Fmi2 { .. }) {
+            self.log(status, "logStatusError", message);
+        }
+    }
+
+    /// C's `FILTERED_LOG(comp, fmi2Discard, LOG_STATUSDISCARD, …)`.
+    pub(crate) fn log_fmi2_discard(&mut self, message: &str) {
+        if self.discard_log && matches!(self.log, Log::Fmi2 { .. }) {
+            self.log(DISCARD, "logStatusDiscard", message);
+        }
+    }
+
+    /// C's `omcSetDebugLogging` for [`Host::error_log`] and [`Host::discard_log`].
     pub(crate) fn set_debug_logging(&mut self, logging_on: bool, categories: &[String]) {
         let named = |n: &str| categories.is_empty() || categories.iter().any(|c| c == n || c == "logAll");
         if named("logStatusError") {
             self.error_log = logging_on;
         }
-        if named("logFmi2Call") {
-            self.call_log = logging_on;
+        if named("logStatusDiscard") {
+            self.discard_log = logging_on;
         }
     }
 }
@@ -167,7 +214,7 @@ macro_rules! impl_host {
                 category: String,
                 message: String,
             ) {
-                self.log($conv(status), &category, &message);
+                self.component_log($conv(status), &category, &message);
             }
             fn clock_update(&mut self) {}
             fn lock_preemption(&mut self) {}
@@ -557,7 +604,7 @@ fn new_store(
             env,
             log,
             error_log: logging_on,
-            call_log: logging_on,
+            discard_log: logging_on,
             intermediate_update: iu,
             wasi: builder.build(),
             table: wasmtime::component::ResourceTable::new(),
@@ -566,7 +613,7 @@ fn new_store(
 }
 
 fn report(name: &str, env: *mut c_void, log: &Log, e: impl std::fmt::Display) -> *mut c_void {
-    log.emit(env, ERROR, "error", &format!("{name}: {e}"));
+    log.emit(env, ERROR, "logStatusError", &format!("{name}: {e}"));
     std::ptr::null_mut()
 }
 

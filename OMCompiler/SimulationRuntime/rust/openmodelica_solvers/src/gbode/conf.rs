@@ -262,7 +262,7 @@ impl GbConf {
         };
         let ctrl_method = if ctrl_method == CtrlMethod::Const {
             crate::omclog::warning(
-                crate::omclog::STDOUT,
+                crate::omclog::stdout_of(crate::omclog::SOLVER),
                 false,
                 "Constant step size not supported for inner integration. Using IController.",
             );

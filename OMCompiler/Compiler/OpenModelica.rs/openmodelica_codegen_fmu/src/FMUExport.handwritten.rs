@@ -247,7 +247,7 @@ fn fmi2_model_description(
         w.soft_nl();
         md.type_definitions2(w)?;
         w.soft_nl();
-        w.lit(log_categories(md.experimental, false));
+        log_categories(w, md.experimental, false)?;
         w.soft_nl();
         if let Some(s) = &sc.simulationSettingsOpt {
             w.lit("<DefaultExperiment ");
@@ -319,7 +319,7 @@ fn fmi3_model_description(w: &mut TextWriter, sc: &Ref<SimCode::SimCode>, guid: 
         w.soft_nl();
         md.type_definitions3(w)?;
         w.soft_nl();
-        w.lit(log_categories(md.experimental, true));
+        log_categories(w, md.experimental, true)?;
         w.soft_nl();
         if let Some(s) = &sc.simulationSettingsOpt {
             w.lit("<DefaultExperiment ");
@@ -442,21 +442,52 @@ fn source_files(w: &mut TextWriter, files: &List<ArcStr>) {
     w.lit("</SourceFiles>");
 }
 
-fn log_categories(experimental: bool, fmi3: bool) -> &'static str {
-    match (experimental, fmi3) {
-        (false, false) => {
-            "<LogCategories>\n  <Category name=\"logEvents\" />\n  <Category name=\"logSingularLinearSystems\" />\n  <Category name=\"logNonlinearSystems\" />\n  <Category name=\"logDynamicStateSelection\" />\n  <Category name=\"logStatusWarning\" />\n  <Category name=\"logStatusDiscard\" />\n  <Category name=\"logStatusError\" />\n  <Category name=\"logStatusFatal\" />\n  <Category name=\"logStatusPending\" />\n  <Category name=\"logAll\" />\n  <Category name=\"logFmi2Call\" />\n</LogCategories>"
+/// The FMI categories, then the runtime streams an FMU of the C runtime logs in.
+/// FMI 3.0 has no `logStatusPending` and no `logAll`; the C++ runtime keeps them.
+fn log_categories(w: &mut TextWriter, experimental: bool, fmi3: bool) -> Result<()> {
+    const FMI: [&str; 8] = [
+        "logEvents",
+        "logSingularLinearSystems",
+        "logNonlinearSystems",
+        "logDynamicStateSelection",
+        "logStatusWarning",
+        "logStatusDiscard",
+        "logStatusError",
+        "logStatusFatal",
+    ];
+    const STREAMS: [(&str, &str); 4] = [
+        ("LOG_STDOUT", "Output of the model and the runtime"),
+        ("LOG_ASSERT", "Messages of assert()"),
+        ("LOG_INIT", "Initialization"),
+        ("LOG_SOLVER", "Integration in Co-Simulation"),
+    ];
+    let cpp = Config::simCodeTarget()? == "Cpp";
+    let category = |w: &mut TextWriter, name: &str, description: Option<&str>| {
+        w.lit("  <Category name=\"");
+        w.s(name);
+        if let Some(d) = description {
+            w.lit("\" description=\"");
+            w.s(d);
         }
-        (false, true) => {
-            "<LogCategories>\n  <Category name=\"logEvents\" />\n  <Category name=\"logSingularLinearSystems\" />\n  <Category name=\"logNonlinearSystems\" />\n  <Category name=\"logDynamicStateSelection\" />\n  <Category name=\"logStatusWarning\" />\n  <Category name=\"logStatusDiscard\" />\n  <Category name=\"logStatusError\" />\n  <Category name=\"logStatusFatal\" />\n  <Category name=\"logStatusPending\" />\n  <Category name=\"logAll\" />\n  <Category name=\"logFmi3Call\" />\n</LogCategories>"
-        }
-        (true, false) => {
-            "<LogCategories>\n  <Category name=\"logEvents\" description=\"logEvents\" />\n  <Category name=\"logSingularLinearSystems\" description=\"logSingularLinearSystems\" />\n  <Category name=\"logNonlinearSystems\" description=\"logNonlinearSystems\" />\n  <Category name=\"logDynamicStateSelection\" description=\"logDynamicStateSelection\" />\n  <Category name=\"logStatusWarning\" description=\"logStatusWarning\" />\n  <Category name=\"logStatusDiscard\" description=\"logStatusDiscard\" />\n  <Category name=\"logStatusError\" description=\"logStatusError\" />\n  <Category name=\"logStatusFatal\" description=\"logStatusFatal\" />\n  <Category name=\"logStatusPending\" description=\"logStatusPending\" />\n  <Category name=\"logAll\" description=\"logAll\" />\n  <Category name=\"logFmi2Call\" description=\"logFmi2Call\" />\n</LogCategories>"
-        }
-        (true, true) => {
-            "<LogCategories>\n  <Category name=\"logEvents\" description=\"logEvents\" />\n  <Category name=\"logSingularLinearSystems\" description=\"logSingularLinearSystems\" />\n  <Category name=\"logNonlinearSystems\" description=\"logNonlinearSystems\" />\n  <Category name=\"logDynamicStateSelection\" description=\"logDynamicStateSelection\" />\n  <Category name=\"logStatusWarning\" description=\"logStatusWarning\" />\n  <Category name=\"logStatusDiscard\" description=\"logStatusDiscard\" />\n  <Category name=\"logStatusError\" description=\"logStatusError\" />\n  <Category name=\"logStatusFatal\" description=\"logStatusFatal\" />\n  <Category name=\"logStatusPending\" description=\"logStatusPending\" />\n  <Category name=\"logAll\" description=\"logAll\" />\n  <Category name=\"logFmi3Call\" description=\"logFmi3Call\" />\n</LogCategories>"
+        w.lit("\" />\n");
+    };
+    w.lit("<LogCategories>\n");
+    let pending: &[&str] = if !fmi3 || cpp {
+        &["logStatusPending", "logAll"]
+    } else {
+        &[]
+    };
+    let call = if fmi3 { "logFmi3Call" } else { "logFmi2Call" };
+    for name in FMI.iter().chain(pending).chain([&call]) {
+        category(w, name, experimental.then_some(*name));
+    }
+    if !cpp {
+        for (name, description) in STREAMS {
+            category(w, name, Some(description));
         }
     }
+    w.lit("</LogCategories>");
+    Ok(())
 }
 
 fn default_experiment(w: &mut TextWriter, s: &SimCode::SimulationSettings) {

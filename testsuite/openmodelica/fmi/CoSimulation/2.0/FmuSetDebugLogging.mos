@@ -4,7 +4,8 @@
 // teardown_command: rm -rf FmuSetDebugLogging*.fmu FmuSetDebugLogging*.fmutmp/ FmuSetDebugLogging*.log FmuSetDebugLogging*_out.txt
 //
 // SetDebugLogging sets the named categories, or all of them without names,
-// and keeps the others (#18895). logAll names all categories.
+// and keeps the others (#18895). In FMI 2.0, logAll names all categories;
+// FMI 3.0 has no logAll.
 
 loadString("
 model FmuSetDebugLogging
@@ -52,7 +53,7 @@ readFile("FmuSetDebugLogging3_out.txt"); getErrorString();
 // loggingOn=0 [(True, ['logStatusWarning']), (True, ['logStatusError'])] warnings 1, errors 1
 // loggingOn=1 [(False, ['logStatusWarning'])]                            warnings 0, errors 1
 // loggingOn=1 [(False, []), (True, ['logStatusError'])]                  warnings 0, errors 1
-// loggingOn=0 [(True, ['logAll']), (False, ['logStatusError'])]          warnings 1, errors 0
+// loggingOn=0 [(True, ['logAll']), (False, ['logStatusError'])]          warnings 0, errors 0
 // "
 // ""
 // endResult
