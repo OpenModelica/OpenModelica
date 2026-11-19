@@ -986,7 +986,7 @@ impl Imp {
             w.soft_nl();
             self.lit_v(
                 w,
-                "callEventUpdate = fmi@Functions.fmi@CompletedIntegratorStep(fmi@me, flowStatesInputs+flowTime);\n",
+                "callEventUpdate = fmi@Functions.fmi@StepEvent(fmi@me, flowStatesInputs);\n/* No zero-crossing function needs flowStepCompleted. Thus the solver calls\n   fmi@CompletedIntegratorStep only after the event location of a step. */\nflowStepCompleted = fmi@Functions.fmi@CompletedIntegratorStep(fmi@me, flowStatesInputs+flowTime);\n",
             );
         });
         w.lit("algorithm\n");
@@ -998,10 +998,14 @@ impl Imp {
                     w.int(*i);
                     w.lit("])");
                 });
-                w.lit(", triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
+                w.lit(", triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time");
+                discrete_input_changes(w, fmi);
+                w.lit(", terminal()} then");
             });
         } else {
-            w.lit("  when {triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
+            w.lit("  when {triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time");
+            discrete_input_changes(w, fmi);
+            w.lit(", terminal()} then");
         }
         w.soft_nl();
         self.lit_v(w, "    fmi@Functions.fmi@StartEventUpdate(fmi@me);\n");
@@ -1019,7 +1023,7 @@ impl Imp {
                     w.soft_nl();
                 }
             }
-            self.lit_v(w, "newStatesAvailable := fmi@Functions.fmi@EndEventUpdate(fmi@me);\nnextEventTime := fmi@Functions.fmi@nextEventTime(fmi@me, flowStatesInputs);\n");
+            self.lit_v(w, "newStatesAvailable := fmi@Functions.fmi@EndEventUpdate(fmi@me);\nnextEventTime := fmi@Functions.fmi@nextEventTime(fmi@me, flowStatesInputs);\nif fmi@Functions.fmi@TerminateSimulation(fmi@me, flowStatesInputs) then\n  terminate(\"The FMU requested to terminate the simulation.\");\nend if;\n");
         });
         if n_states > 0 {
             self.lit_v(w, "    if newStatesAvailable then\n      fmi_x_new := fmi@Functions.fmi@GetContinuousStates(fmi@me, numberOfContinuousStates, flowStatesInputs);\n");
@@ -1081,6 +1085,19 @@ impl Imp {
 }
 
 /// The name of the enumeration type `base_type`, or "".
+/// A change of an Integer, Boolean or String input is an event of the FMU: the
+/// input can only be set in Event Mode.
+fn discrete_input_changes(w: &mut TextWriter, fmi: &FmiImport) {
+    for v in fmi.fmiModelVariablesList.iter() {
+        let v = Var::of(v);
+        if v.causality == "input" && matches!(v.ty, Ty::Integer | Ty::Boolean | Ty::String) {
+            w.lit(", change(");
+            w.s(v.name);
+            w.lit(")");
+        }
+    }
+}
+
 fn enumeration_type(fmi: &FmiImport, base_type: &str) -> ArcStr {
     fmi.fmiTypeDefinitionsList
         .iter()
@@ -1104,6 +1121,7 @@ parameter Real flowInitInputs(fixed=false);
 Real flowStatesInputs;
 "#;
 const DECLARATIONS_3: &str = r#"Boolean callEventUpdate;
+Real flowStepCompleted;
 Boolean newStatesAvailable(fixed = true);
 Real triggerDSSEvent;
 parameter Real initialNextEventTime(fixed = false);
@@ -1126,7 +1144,6 @@ const INITIAL_ALGORITHM_3: &str = r#"initial algorithm
      otherwise the FMU computes its calculated parameters from the default values */
 "#;
 const INITIALIZED: &str = r#"flowInitialized := fmi@Functions.fmi@ExitInitialization(fmi@me, flowParamsStart+flowInitInputs+flowStartTime+flowEnterInitialization);
-fmi@Functions.fmi@EndEventUpdate(fmi@me);
 initialNextEventTime := fmi@Functions.fmi@nextEventTime(fmi@me, flowInitialized);
 "#;
 const ALGORITHM: &str = r#"algorithm
@@ -1372,11 +1389,25 @@ const FUNCTIONS_TAIL: &str = r#") annotation(Library = {"OpenModelicaFMIRuntimeC
     external "C" outNewnextTime = fmi@nextEventTime_OMC(fmi@me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
   end fmi@nextEventTime;
 
+  function fmi@TerminateSimulation
+    input FMI@ModelExchange fmi@me;
+    input Real inFlowStates;
+    output Boolean outTerminateSimulation;
+    external "C" outTerminateSimulation = fmi@TerminateSimulation_OMC(fmi@me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
+  end fmi@TerminateSimulation;
+
   function fmi@CompletedIntegratorStep
     input FMI@ModelExchange fmi@me;
     input Real inFlowStates;
-    output Boolean outCallEventUpdate;
-    external "C" outCallEventUpdate = fmi@CompletedIntegratorStep_OMC(fmi@me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
+    output Real outFlowStates;
+    external "C" outFlowStates = fmi@CompletedIntegratorStep_OMC(fmi@me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
   end fmi@CompletedIntegratorStep;
+
+  function fmi@StepEvent
+    input FMI@ModelExchange fmi@me;
+    input Real inFlowStates;
+    output Boolean outCallEventUpdate;
+    external "C" outCallEventUpdate = fmi@StepEvent_OMC(fmi@me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
+  end fmi@StepEvent;
 end fmi@Functions;
 "#;
