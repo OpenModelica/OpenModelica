@@ -917,70 +917,6 @@ fmi3Status fmi3DeserializeFMUState(fmi3Instance instance, const fmi3Byte seriali
  * Partial derivatives
  * ------------------------------------------------------------------------- */
 
-fmi3Status omcGetDirectionalDerivativeForInitialization(ModelInstance* c,
-    const fmi3ValueReference vUnknown_ref[], size_t nUnknown,
-    const fmi3ValueReference vKnown_ref[] , size_t nKnown,
-    const fmi3Float64 dvKnown[], fmi3Float64 dvUnknown[])
-{
-  ModelInstance *comp = (ModelInstance *)c;
-  DATA* fmudata = (DATA *) comp->fmuData;
-  threadData_t* td = comp->threadData;
-
-  /***************************************/
-  /* This code assumes that the FMU variables are always sorted,
-     states first and then derivatives.
-     This is true for the actual OMC FMUs.
-     The input values references are mapped with mapInputReference2InputNumber
-     and mapOutputReference2OutputNumber functions
-  */
-  /* eval constant part of jacobian */
-
-  int i,j;
-
-  int independent = comp->fmiDerJacInitialization->sizeCols;
-  int dependent = comp->fmiDerJacInitialization->sizeRows;
-
-  /* TODO: Evaluate only once for one evaluation of jacobian */
-  if (comp->fmiDerJacInitialization->constantEqns != NULL) {
-    comp->fmiDerJacInitialization->constantEqns(fmudata, td, comp->fmiDerJacInitialization, NULL);
-  }
-
-  /* clear out the seeds */
-  for (i = 0; i < independent; i++)
-  {
-    comp->fmiDerJacInitialization->seedVars[i] = 0;
-  }
-
-  for (i = 0; i < nKnown; i++)
-  {
-    // map the known ValueReferences to an internal index
-    int idx = mapInitialUnknownsIndependentIndex(vKnown_ref[i]);
-    if (vrOutOfRange(comp, "omcGetDirectionalDerivative input index during initialization", idx, independent))
-      return fmi3Error;
-    /* Put the supplied value in the seeds */
-    comp->fmiDerJacInitialization->seedVars[idx] = dvKnown[i];
-  }
-
-  /* Call the Jacobian evaluation function. This function evaluates the whole column of the Jacobian.
-   * More efficient code could only evaluate the equations needed for the
-   * known variables only */
-  setThreadData(comp);
-  fmudata->callback->functionJacFMIDERINIT_column(fmudata, td, comp->fmiDerJacInitialization, NULL);
-  resetThreadData(comp);
-
-  /* Write the results to dvUnknown array */
-  for (i=0;i<nUnknown; i++)
-  {
-    // map the Unknown ValueReferences to an internal index
-    int idx = mapInitialUnknownsdependentIndex(vUnknown_ref[i]);
-    if (vrOutOfRange(comp, "omcGetDirectionalDerivative output index during initialization", idx, dependent))
-      return fmi3Error;
-    dvUnknown[i] = comp->fmiDerJacInitialization->resultVars[idx];
-  }
-
-  return fmi3OK;
-}
-
 fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
     const fmi3ValueReference vUnknown_ref[], size_t nUnknown,
     const fmi3ValueReference vKnown_ref[] , size_t nKnown,
@@ -1246,6 +1182,7 @@ fmi3Status fmi3GetAdjointDerivative(fmi3Instance instance, const fmi3ValueRefere
   fmi3ValueReference *u, *k;
   fmi3Status status;
   if (!c) return fmi3Error;
+  if (invalidState(c, "fmi3GetAdjointDerivative", DERIVATIVE_ME_STATES, DERIVATIVE_CS_STATES)) return fmi3Error;
   if (nUnknowns == 0) return fmi3OK;
   if (nullPointer(c, "fmi3GetAdjointDerivative", "unknowns", unknowns) ||
       nullPointer(c, "fmi3GetAdjointDerivative", "knowns", knowns) ||
