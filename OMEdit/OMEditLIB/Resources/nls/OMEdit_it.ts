@@ -6850,6 +6850,15 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>This page has no CRML bindings example.
+%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not copy the example file %1 to %2.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>OMSens is not supported on macOS</source>
         <translation>OMSens non è supportato su macOS</translation>
     </message>
@@ -7027,6 +7036,14 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     </message>
     <message>
         <source>Binds a CRML requirement model to architecture and behaviour models and generates the verification model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CRML Bindings Example</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Opens the cooling system example in the CRML verification configuration editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10283,7 +10300,7 @@ Variabilità: %4</translation>
     </message>
     <message>
         <source>Status</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stato</translation>
     </message>
     <message>
         <source>Confidence</source>
@@ -10451,6 +10468,14 @@ Variabilità: %4</translation>
     </message>
     <message>
         <source>The CRML compiler could not translate %1 to Modelica: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The CRML translator gave no externals for %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The CRML translator could not translate %1 to Modelica: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
