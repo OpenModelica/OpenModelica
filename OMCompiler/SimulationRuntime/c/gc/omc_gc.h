@@ -103,6 +103,7 @@ typedef struct threadData_s {
      the wrapper, not the solver. */
   OMC_W(jmp_buf *externalJumpBuffer);
   int solveFlagsIndex; /* 0: the flags in SIMULATION_INFO; i: workerSolveFlags[i-1] */
+  OMC_W(void *assertWarnings); /* the warning asserts that warned, see omc_assert_warning_done */
 } threadData_t;
 
 typedef threadData_t OpenModelica_threadData_ThreadData;

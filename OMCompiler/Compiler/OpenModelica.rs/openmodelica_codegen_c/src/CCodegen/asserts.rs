@@ -152,12 +152,12 @@ pub(crate) fn assert_common(
     };
     let warning_triggered = temp_decl_zero("static int", d.vars)?;
     let trigger_if = if let E::ENUM_LITERAL { index: 1, .. } = &**level {
-        txt!("if(!", &warning_triggered, ")\n")
+        txt!("if(!omc_assert_warning_done(threadData, &", &warning_triggered, "))\n")
     } else {
         W::buffer()
     };
     let trigger_var_set = if let E::ENUM_LITERAL { index: 1, .. } = &**level {
-        txt!(&warning_triggered, " = 1;\n")
+        txt!("omc_assert_warning_set_done(threadData, &", &warning_triggered, ");\n")
     } else {
         W::buffer()
     };
