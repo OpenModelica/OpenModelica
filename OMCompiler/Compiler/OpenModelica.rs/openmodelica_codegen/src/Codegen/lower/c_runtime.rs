@@ -2,8 +2,8 @@
 //! runtime: the calls and macros of the C simulation runtime.
 
 use super::c_data::{
-    CRegion, discrete_call, initial, need_to_iterate, need_to_rethrow, no_throw_asserts, no_throw_div_zero,
-    solve_continuous,
+    CRegion, discrete_call, hold_warnings, initial, need_to_iterate, need_to_rethrow, no_throw_asserts,
+    no_throw_div_zero, solve_continuous,
 };
 use super::*;
 use crate::Codegen::lower::c_layout::{c_offset, c_size};
@@ -1329,6 +1329,9 @@ pub(super) fn emit_assert(
     use we::Instruction as I;
     let warning = matches!(level, DAE::Exp::ENUM_LITERAL { index: 1, .. });
     let never_held = ctx.sim()?.when_body && !warning;
+    // A warning of the end of a step waits for the event location, except in a
+    // when-body: `holdWarnings` 1 -> 2, and the runtime evaluates the accepted point again.
+    let hold = warning && !ctx.sim()?.when_body;
     let triggered = warning.then(|| ASSERT_SITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     if let Some(n) = triggered {
         ctx.emit(Op::CStatic(n));
@@ -1340,6 +1343,14 @@ pub(super) fn emit_assert(
     coerce(ctx, c, WTy::I32);
     ctx.emit(I::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
+    if hold {
+        info_field(ctx, hold_warnings())?;
+        ctx.emit(I::If(we::BlockType::Empty));
+        ctx.emit_c_base(CRegion::Info)?;
+        ctx.emit(I::I32Const(2));
+        ctx.emit(I::I32Store(mem_arg(hold_warnings(), 2)));
+        ctx.emit(I::Else);
+    }
     let message = emit_string(ctx, msg)?;
     // `<name>=<format>` per value of the condition, and the values as doubles.
     let mut format = String::new();
@@ -1426,6 +1437,9 @@ pub(super) fn emit_assert(
         }
         // A violated assert leaves the equation, as `OMC_ERROR_CHECK` does.
         None => ctx.emit_error_check(),
+    }
+    if hold {
+        ctx.emit(I::End);
     }
     ctx.emit(I::End);
     if triggered.is_some() {
