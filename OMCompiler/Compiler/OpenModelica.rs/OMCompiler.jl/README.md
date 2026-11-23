@@ -41,7 +41,13 @@ OMBackend.variableValues(sol, "inertia3.w")
 `instantiate(model; file, string, libraries)` returns a `FlatModel`; the REPL shows omc's flat
 Modelica. A model omc cannot instantiate raises a `ModelicaError` with omc's messages.
 `OMCompiler.translate(fm)` only translates; the model is then simulated by name with
-`OMBackend.simulate`.
+`OMBackend.simulate`. `tunableParameters` (in `translate` and `simulate`) keeps parameters
+tunable, as in `OM.translate`: a simulation of the same build sets them.
+
+```julia
+OMCompiler.translate(fm; tunableParameters = ["spring.c"])
+OMBackend.simulate(fm.name; tspan = (0.0, 1.0), parameters = Dict(:spring_c => 2e4))
+```
 
 The flat model is a `Node`, a handle to omc's own value, read field by field:
 

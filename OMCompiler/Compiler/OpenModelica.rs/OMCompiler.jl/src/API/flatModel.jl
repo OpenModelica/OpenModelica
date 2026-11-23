@@ -163,24 +163,36 @@ function Base.show(io::IO, ::MIME"text/plain", fm::FlatModel)
 end
 
 """
-    translate(fm::FlatModel; kwargs...)
+    translate(fm::FlatModel; tunableParameters = String[], kwargs...)
 
 Lower `fm` to OMBackend's OMJLIR (`LowerFlatModel`), run OMBackend's passes and translate it with
-`OMBackend.translate`; `kwargs` are that function's (`mode`, `observedFilter`, ...). The model is then simulated by
-name (`OMBackend.simulate(fm.name; tspan)`, or `simulate(fm; tspan)`).
+`OMBackend.translate`; `kwargs` are that function's (`mode`, `observedFilter`, ...). `tunableParameters`: Modelica
+names of parameters kept as parameters of the compiled model (as `OM.translate`), so a simulation sets them without
+a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. The model is then simulated by name
+(`OMBackend.simulate(fm.name; tspan)`, or `simulate(fm; tspan)`).
 """
-function translate(fm::FlatModel; kwargs...)
+function translate(fm::FlatModel; tunableParameters::Vector{String} = String[], kwargs...)
+  isempty(tunableParameters) && return _translate(fm; kwargs...)
+  #= OMBackend's passes read the tunable set too (parameterElimination keeps them): the whole translation in its scope. =#
+  return OMBackend.withTunableParameters(tunableParameters) do
+    _translate(fm; kwargs...)
+  end
+end
+
+"`translate` without tunable parameters: lower, OMBackend's passes, `OMBackend.translate`."
+function _translate(fm::FlatModel; kwargs...)
   local ir::OMBackend.OMJLIR.Model = OMBackend.Passes.runPasses!(LowerFlatModel.lowerFlatModel(fm.model, fm.functions))
   return OMBackend.translate(ir; kwargs...)
 end
 
 """
-    simulate(fm::FlatModel; tspan = (0.0, 1.0), kwargs...)
+    simulate(fm::FlatModel; tspan = (0.0, 1.0), tunableParameters = String[], kwargs...)
 
-Translate `fm` (`translate`) and simulate it with `OMBackend.simulate`; `kwargs` are that function's (`reltol`,
-`solver`, ...). Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
+Translate `fm` (`translate`, with `tunableParameters`) and simulate it with `OMBackend.simulate`; `kwargs` are that
+function's (`reltol`, `solver`, `parameters`, ...). Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
 """
-function simulate(fm::FlatModel; tspan::Tuple{Float64, Float64} = (0.0, 1.0), kwargs...)
-  translate(fm)
+function simulate(fm::FlatModel; tspan::Tuple{Float64, Float64} = (0.0, 1.0),
+                  tunableParameters::Vector{String} = String[], kwargs...)
+  translate(fm; tunableParameters)
   return OMBackend.simulate(fm.name; tspan, kwargs...)
 end

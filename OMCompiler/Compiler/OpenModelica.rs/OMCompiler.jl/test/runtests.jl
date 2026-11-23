@@ -120,5 +120,21 @@ else
         @test isapprox(values[end], expected; rtol = 1e-5, atol = 1e-8)
       end
     end
+
+    #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). =#
+    @testset "tunable parameters" begin
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = """
+        model Tune
+          parameter Real k = 1;
+          Real x(start = 1, fixed = true);
+        equation
+          der(x) = -k * x;
+        end Tune;""")
+      local sol = OMCompiler.simulate(fm; tunableParameters = ["k"], reltol = 1e-8, abstol = 1e-10)
+      @test OMBackend.isTunable(fm.name, ["k"])
+      @test isapprox(OMBackend.variableValues(sol, "x")[end], exp(-1.0); rtol = 1e-6)
+      local sol2 = OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0), reltol = 1e-8, abstol = 1e-10)
+      @test isapprox(OMBackend.variableValues(sol2, "x")[end], exp(-2.0); rtol = 1e-6)
+    end
   end
 end
