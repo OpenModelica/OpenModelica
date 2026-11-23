@@ -1,0 +1,186 @@
+#= /*
+* This file is part of OpenModelica.
+*
+* Copyright (c) 1998-2026, Open Source Modelica Consortium (OSMC),
+* c/o Linköpings universitet, Department of Computer and Information Science,
+* SE-58183 Linköping, Sweden.
+*
+* All rights reserved.
+*
+* THIS PROGRAM IS PROVIDED UNDER THE TERMS OF AGPL VERSION 3 LICENSE OR
+* THIS OSMC PUBLIC LICENSE (OSMC-PL) VERSION 1.8.
+* ANY USE, REPRODUCTION OR DISTRIBUTION OF THIS PROGRAM CONSTITUTES
+* RECIPIENT'S ACCEPTANCE OF THE OSMC PUBLIC LICENSE OR THE GNU AGPL
+* VERSION 3, ACCORDING TO RECIPIENTS CHOICE.
+*
+* The OpenModelica software and the OSMC (Open Source Modelica Consortium)
+* Public License (OSMC-PL) are obtained from OSMC, either from the above
+* address, from the URLs:
+* http://www.openmodelica.org or
+* https://github.com/OpenModelica/ or
+* http://www.ida.liu.se/projects/OpenModelica,
+* and in the OpenModelica distribution.
+*
+* GNU AGPL version 3 is obtained from:
+* https://www.gnu.org/licenses/licenses.html#GPL
+*
+* This program is distributed WITHOUT ANY WARRANTY; without
+* even the implied warranty of MERCHANTABILITY or FITNESS
+* FOR A PARTICULAR PURPOSE, EXCEPT AS EXPRESSLY SET FORTH
+* IN THE BY RECIPIENT SELECTED SUBSIDIARY LICENSE CONDITIONS OF OSMC-PL.
+*
+* See the full OSMC Public License conditions for more details.
+*
+*/ =#
+
+"""
+    ModelicaError
+
+omc's messages for a model it could not load or instantiate (`getErrorString()`), one per message.
+"""
+struct ModelicaError <: Exception
+  messages::Vector{String}
+end
+
+function Base.showerror(io::IO, e::ModelicaError)
+  print(io, "ModelicaError: ", join(e.messages, "\n"))
+  return nothing
+end
+
+"""
+    FlatModel
+
+A class instantiated by omc's frontend (`instantiate`): `name` (the class), `model` (the `NFFlatModel` node) and
+`functions` (the `NFFunction` nodes of the functions it calls). The REPL and `print` show omc's flat Modelica.
+"""
+struct FlatModel
+  name::String
+  model::Node
+  functions::Vector{Node}
+end
+
+"The text of an omc string literal (`\"...\"` with `\\\"` escapes) as evaluate returns it."
+function unquote(reply::AbstractString)::String
+  local s::String = String(strip(reply))
+  return length(s) >= 2 && startswith(s, '"') && endswith(s, '"') ? unescape_string(s[2:end - 1]) : s
+end
+
+"omc's pending messages (`getErrorString()`), one per line, empty lines dropped."
+function errorMessages()::Vector{String}
+  return String[String(strip(l)) for l in split(unquote(evaluate("getErrorString()")), '\n') if !isempty(strip(l))]
+end
+
+"A Modelica text or a path as an omc string literal."
+quoted(s::AbstractString)::String = string('"', replace(s, "\\" => "\\\\", "\"" => "\\\""), '"')
+
+"Evaluate `command`, which returns `true` on success; a `ModelicaError` with omc's messages otherwise."
+function evaluateOrThrow(command::String, what::String)::Nothing
+  strip(evaluate(command)) == "true" && return nothing
+  local messages::Vector{String} = errorMessages()
+  throw(ModelicaError(isempty(messages) ? ["could not load $what"] : messages))
+end
+
+"Load a library: a `.mo` file, a package directory, or `Name` / `Name version` (`loadModel`)."
+function loadLibrary(library::String)::Nothing
+  if isdir(library)
+    evaluateOrThrow("loadFile(" * quoted(joinpath(library, "package.mo")) * ")", library)
+  elseif endswith(library, ".mo")
+    evaluateOrThrow("loadFile(" * quoted(library) * ")", library)
+  else
+    local parts::Vector{String} = String.(split(library))
+    local versions::String = length(parts) == 2 ? ", {" * quoted(parts[2]) * "}" : ""
+    evaluateOrThrow("loadModel(" * parts[1] * versions * ")", library)
+  end
+  return nothing
+end
+
+"The top-level classes of omc's reply to `parseString`/`parseFile` (`{A, B}`)."
+function classNames(reply::String)::Vector{String}
+  local s::String = String(strip(reply))
+  (startswith(s, '{') && endswith(s, '}')) || return String[]
+  return String[String(strip(n)) for n in split(s[2:end - 1], ',') if !isempty(strip(n))]
+end
+
+"The single top-level class of `file` or `string`; an `ArgumentError` for none or several."
+function onlyClass(file::String, string::String)::String
+  local names::Vector{String} = classNames(isempty(string) ? evaluate("parseFile(" * quoted(file) * ")") :
+                                           evaluate("parseString(" * quoted(string) * ")"))
+  length(names) == 1 || throw(ArgumentError("name the class to instantiate: found $(length(names)) top-level classes"))
+  return names[1]
+end
+
+"""
+    instantiate(model = ""; file = "", string = "", libraries = String[]) -> FlatModel
+
+Instantiate the Modelica class `model` with omc's frontend. The class is in `file` (a `.mo` file), in `string`
+(Modelica text), or with neither in a library already loaded. `model` can be left out when the file or string has one
+top-level class. `libraries`: each a `.mo` file, a package directory, or `"Modelica"` / `"Modelica 4.1.0"` (omc's
+`loadModel`). Calls `init()` first if omc is not loaded. A model omc cannot instantiate raises a `ModelicaError` with
+omc's messages.
+"""
+function instantiate(model::String = ""; file::String = "", string::String = "",
+                     libraries::Vector{String} = String[])::FlatModel
+  isempty(file) || isempty(string) || throw(ArgumentError("pass `file` or `string`, not both"))
+  isempty(file) || isfile(file) || throw(ArgumentError("no such file: $file"))
+  isempty(FPTR) && init()
+  errorMessages()
+  for library::String in libraries
+    loadLibrary(library)
+  end
+  isempty(file) || evaluateOrThrow("loadFile(" * quoted(file) * ")", file)
+  isempty(string) || evaluateOrThrow("loadString(" * quoted(string) * ")", "the string")
+  local name::String = isempty(model) ? onlyClass(file, string) : model
+  local fns::Ref{Ptr{Cvoid}} = Ref{Ptr{Cvoid}}(C_NULL)
+  local p::Ptr{Cvoid} = ccall(fp(:omjl_instantiate), Ptr{Cvoid}, (Cstring, Ref{Ptr{Cvoid}}), name, fns)
+  if p == C_NULL
+    local messages::Vector{String} = errorMessages()
+    local last::String = lasterror()
+    isempty(last) || pushfirst!(messages, last)
+    throw(ModelicaError(isempty(messages) ? ["could not instantiate $name"] : messages))
+  end
+  local flat::Node = convertvalue(p)
+  local functions::Vector{Node} = Node[f for f in convertvalue(fns[])]
+  return FlatModel(name, flat, functions)
+end
+
+"""
+    flatModelica(fm::FlatModel) -> String
+
+omc's flat Modelica of `fm` (`instantiateModel`; omc instantiates the class again).
+"""
+flatModelica(fm::FlatModel)::String = unquote(evaluate("instantiateModel(" * fm.name * ")"))
+
+Base.print(io::IO, fm::FlatModel) = print(io, flatModelica(fm))
+
+function Base.show(io::IO, fm::FlatModel)
+  print(io, "OMCompiler.FlatModel(\"", fm.name, "\")")
+  return nothing
+end
+
+function Base.show(io::IO, ::MIME"text/plain", fm::FlatModel)
+  print(io, flatModelica(fm))
+  return nothing
+end
+
+"""
+    translate(fm::FlatModel; kwargs...)
+
+Lower `fm` to OMBackend's OMJLIR (`LowerFlatModel`), run OMBackend's passes and translate it with
+`OMBackend.translate`; `kwargs` are that function's (`mode`, `observedFilter`, ...). The model is then simulated by
+name (`OMBackend.simulate(fm.name; tspan)`, or `simulate(fm; tspan)`).
+"""
+function translate(fm::FlatModel; kwargs...)
+  local ir::OMBackend.OMJLIR.Model = OMBackend.Passes.runPasses!(LowerFlatModel.lowerFlatModel(fm.model, fm.functions))
+  return OMBackend.translate(ir; kwargs...)
+end
+
+"""
+    simulate(fm::FlatModel; tspan = (0.0, 1.0), kwargs...)
+
+Translate `fm` (`translate`) and simulate it with `OMBackend.simulate`; `kwargs` are that function's (`reltol`,
+`solver`, ...). Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
+"""
+function simulate(fm::FlatModel; tspan::Tuple{Float64, Float64} = (0.0, 1.0), kwargs...)
+  translate(fm)
+  return OMBackend.simulate(fm.name; tspan, kwargs...)
+end

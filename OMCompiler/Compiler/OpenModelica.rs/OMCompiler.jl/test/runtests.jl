@@ -1,5 +1,59 @@
 import OMCompiler
+import OMBackend
 using Test
+
+"""
+    RouteCase(source, tspan, checks)
+
+A model's source, its time span, and `checks`: (variable, value at the end of the run).
+"""
+struct RouteCase
+  source::String
+  tspan::Tuple{Float64, Float64}
+  checks::Vector{Tuple{String, Float64}}
+end
+
+#= Small models with analytic values: a state, an event, an algebraic loop, an array, a function. =#
+const ROUTE_CASES::Vector{Pair{String, RouteCase}} = [
+  "Decay" => RouteCase("model Decay Real x(start = 1, fixed = true); equation der(x) = -x; end Decay;",
+                       (0.0, 1.0), [("x", exp(-1.0))]),
+  #= h(0) = 1, falls freely: the first impact at sqrt(2 / 9.81) = 0.4515 s, then bounces with e = 0.7. =#
+  "Ball" => RouteCase("""model Ball
+                           parameter Real e = 0.7;
+                           Real h(start = 1, fixed = true);
+                           Real v(start = 0, fixed = true);
+                         equation
+                           der(h) = v;
+                           der(v) = -9.81;
+                           when h <= 0 then
+                             reinit(v, -e * pre(v));
+                           end when;
+                         end Ball;""",
+                      (0.0, 0.6), [("v", -0.7 * -9.81 * sqrt(2 / 9.81) - 9.81 * (0.6 - sqrt(2 / 9.81)))]),
+  "Loop" => RouteCase("model Loop Real x; Real y; equation x + y = 2 + time; x - y = sin(time); end Loop;",
+                      (0.0, 1.0), [("x", (3 + sin(1.0)) / 2), ("y", (3 - sin(1.0)) / 2)]),
+  "Rates" => RouteCase("""model Rates
+                            parameter Real k[3] = {1, 2, 3};
+                            Real x[3](each start = 1, each fixed = true);
+                          equation
+                            der(x) = -k .* x;
+                          end Rates;""",
+                       (0.0, 1.0), [("x[1]", exp(-1.0)), ("x[2]", exp(-2.0)), ("x[3]", exp(-3.0))]),
+  "Square" => RouteCase("""package Square
+                             function sq
+                               input Real u;
+                               output Real y;
+                             algorithm
+                               y := u * u;
+                             end sq;
+                             model M
+                               Real x(start = 0, fixed = true);
+                             equation
+                               der(x) = sq(time);
+                             end M;
+                           end Square;""",
+                        (0.0, 1.0), [("x", 1 / 3)]),
+]
 
 if isempty(get(ENV, "OPENMODELICAHOME", ""))
   @warn "OPENMODELICAHOME is not set; skipping the OMCompiler tests"
@@ -7,37 +61,64 @@ else
   OMCompiler.init()
 
   @testset "OMCompiler" begin
-    @test OMCompiler.evaluate("1 + 1") == "2\n"
-    @test OMCompiler.evaluate("""loadString("
-      model M
-        parameter Real k = 2;
-        Real x(start = 1);
-      equation
-        der(x) = -k * x;
-      end M;")""") == "true\n"
+    @testset "omc's values" begin
+      @test OMCompiler.evaluate("1 + 1") == "2\n"
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = """
+        model M
+          parameter Real k = 2;
+          Real x(start = 1);
+        equation
+          der(x) = -k * x;
+        end M;""")
+      @test fm.name == "M"
+      @test OMCompiler.typename(fm.model) === :NFFlatModel
+      @test isempty(fm.functions)
+      @test length(fm.model.variables) == 2
+      @test [OMCompiler.apply("ComponentRef.toString", v.name) for v in fm.model.variables] == ["k", "x"]
+      @test fm.model.variables[1].attributes.variability == OMCompiler.EnumLiteral(:Variability, :PARAMETER, 3)
 
-    (fm, fns) = OMCompiler.instantiate("M")
-    @test OMCompiler.typename(fm) === :NFFlatModel
-    @test isempty(fns)
-    @test length(fm.variables) == 2
-    @test [OMCompiler.apply("ComponentRef.toString", v.name) for v in fm.variables] == ["k", "x"]
-    @test fm.variables[1].attributes.variability == OMCompiler.EnumLiteral(:Variability, :PARAMETER, 3)
+      local eq::OMCompiler.Node = only(fm.model.equations)
+      @test OMCompiler.ctor(eq) === :EQUALITY
+      @test OMCompiler.ctor(eq.lhs) === :CALL
+      @test OMCompiler.apply("Equation.toString", eq) == "der(x) = -k * x"
+      @test OMCompiler.nodeid(eq) == OMCompiler.nodeid(only(fm.model.equations))
 
-    local eq = only(fm.equations)
-    @test OMCompiler.ctor(eq) === :EQUALITY
-    @test OMCompiler.ctor(eq.lhs) === :CALL
-    @test OMCompiler.apply("Equation.toString", eq) == "der(x) = -k * x"
-    @test OMCompiler.nodeid(eq) == OMCompiler.nodeid(only(fm.equations))
+      local ty::OMCompiler.Node = only(OMCompiler.instantiate("E"; string = """
+        model E
+          type T = enumeration(a, b);
+          T t = T.a;
+        end E;""").model.variables).ty
+      @test OMCompiler.ctor(ty) === :ENUMERATION
+      @test OMCompiler.apply("Path.toString", ty.typePath) == "T"
+    end
 
-    @test OMCompiler.evaluate("""loadString("
-      model E
-        type T = enumeration(a, b);
-        T t = T.a;
-      end E;")""") == "true\n"
-    local ty = only(first(OMCompiler.instantiate("E")).variables).ty
-    @test OMCompiler.ctor(ty) === :ENUMERATION
-    @test OMCompiler.apply("Path.toString", ty.typePath) == "T"
+    @testset "FlatModel and errors" begin
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = first(ROUTE_CASES)[2].source)
+      @test sprint(show, fm) == "OMCompiler.FlatModel(\"Decay\")"
+      local text::String = sprint(show, MIME"text/plain"(), fm)
+      @test startswith(text, "class Decay") && occursin("der(x) = -x;", text) && endswith(strip(text), "end Decay;")
+      @test string(fm) == text
+      local file::String = joinpath(mktempdir(), "Decay.mo")
+      write(file, first(ROUTE_CASES)[2].source)
+      @test OMCompiler.instantiate(file = file).name == "Decay"
+      local unknown::Any = try OMCompiler.instantiate("NoSuchModel") catch e; e end
+      @test unknown isa OMCompiler.ModelicaError && !isempty(unknown.messages)
+      local wrong::Any = try OMCompiler.instantiate(string = "model W Real x; equation x = y; end W;") catch e; e end
+      @test wrong isa OMCompiler.ModelicaError && any(m -> occursin("Variable y not found", m), wrong.messages)
+      @test_throws ArgumentError OMCompiler.instantiate(string = "model A end A; model B end B;")
+      @test_throws ArgumentError OMCompiler.instantiate(file = "no/such/file.mo")
+    end
 
-    @test_throws ErrorException OMCompiler.instantiate("NoSuchModel")
+    #= The omc route: omc's flat model -> OMJLIR (LowerFlatModel) -> OMBackend. =#
+    @testset "simulate $name" for (name::String, case::RouteCase) in ROUTE_CASES
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(startswith(case.source, "package") ? name * ".M" : "";
+                                                              string = case.source)
+      local sol = OMCompiler.simulate(fm; tspan = case.tspan, reltol = 1e-8, abstol = 1e-10)
+      @test string(sol.retcode) == "Success"
+      for (variable::String, expected::Float64) in case.checks
+        local values::Vector{Float64} = OMBackend.variableValues(sol, variable)
+        @test isapprox(values[end], expected; rtol = 1e-5, atol = 1e-8)
+      end
+    end
   end
 end

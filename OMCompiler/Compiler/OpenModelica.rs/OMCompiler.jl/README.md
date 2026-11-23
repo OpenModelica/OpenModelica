@@ -1,8 +1,9 @@
 # OMCompiler.jl
 
 Experimental. Loads the Rust port of omc (`libOpenModelicaCompiler`) into Julia, runs its
-frontend and reads the flat model straight from omc's values. OMBackend.jl lowers such a
-model to OMJLIR when this package is loaded (its `OMBackendOMCompilerExt` extension).
+frontend and reads the flat model straight from omc's values. `translate` and `simulate` lower
+the flat model to the OMJLIR of [OMBackend.jl](https://github.com/OpenModelica/OMBackend.jl)
+(`src/Lowering/LowerFlatModel.jl`) and run it there. OMBackend.jl is a dependency.
 
 ## Building
 
@@ -16,28 +17,40 @@ cmake --build build_cmake --target install --parallel <N>
 Use the library from the install tree (`build_cmake/install_cmake`): omc locates its
 builtin files relative to the library.
 
-## Use
+## Installation
+
+Julia 1.13.
 
 ```julia
 import Pkg
+# Temporary: OMBackend is not in the General registry yet; it is in the OpenModelica registry.
+Pkg.Registry.add(Pkg.RegistrySpec(url = "https://github.com/OpenModelica/OpenModelicaRegistry.git"))
 Pkg.develop(path = "OMCompiler/Compiler/OpenModelica.rs/OMCompiler.jl")
-
-import OMCompiler
-OMCompiler.init(omhome = "build_cmake/install_cmake")
-OMCompiler.evaluate("loadModel(Modelica, {\"4.1.0\"})")
-(model, functions) = OMCompiler.instantiate("Modelica.Mechanics.Rotational.Examples.First")
-model.variables[1].name           # an NFComponentRef node
-OMCompiler.apply("ComponentRef.toString", model.variables[1].name)
 ```
 
-With OMBackend.jl:
+## Use
 
 ```julia
-import OMBackend
-OMBackend.translate(OMBackend.lowerOMCFlatModel(model, functions))
-sol = OMBackend.simulateModel("Modelica.Mechanics.Rotational.Examples.First"; tspan = (0.0, 1.0))
+import OMCompiler, OMBackend
+OMCompiler.init(omhome = "build_cmake/install_cmake")   # or ENV["OPENMODELICAHOME"]
+fm = OMCompiler.instantiate("Modelica.Mechanics.Rotational.Examples.First"; libraries = ["Modelica 4.1.0"])
+sol = OMCompiler.simulate(fm; tspan = (0.0, 1.0))
+OMBackend.variableValues(sol, "inertia3.w")
+```
+
+`instantiate(model; file, string, libraries)` returns a `FlatModel`; the REPL shows omc's flat
+Modelica. A model omc cannot instantiate raises a `ModelicaError` with omc's messages.
+`OMCompiler.translate(fm)` only translates; the model is then simulated by name with
+`OMBackend.simulate`.
+
+The flat model is a `Node`, a handle to omc's own value, read field by field:
+
+```julia
+fm.model.variables[1].name           # an NFComponentRef node
+OMCompiler.apply("ComponentRef.toString", fm.model.variables[1].name)
 ```
 
 ## Tests
 
-`Pkg.test("OMCompiler")` with `OPENMODELICAHOME` set to an install tree of the Rust port.
+`Pkg.test("OMCompiler")` with `OPENMODELICAHOME` set to an install tree of the Rust port (and,
+for now, the OpenModelica registry added as above).

@@ -2,12 +2,14 @@
     OMCompiler
 
 The OpenModelica compiler (the Rust port's `libOpenModelicaCompiler`) loaded into Julia.
-`instantiate` runs omc's frontend and returns the flat model as a `Node`: a handle to the
-compiler's own value, read field by field (`node.variables`, `ctor(node)`).
+`instantiate` runs omc's frontend and returns a `FlatModel`, whose flat model is a `Node`: a handle
+to the compiler's own value, read field by field (`node.variables`, `ctor(node)`). `translate` and
+`simulate` lower it to OMBackend's OMJLIR (`LowerFlatModel`) and run it with OMBackend.jl.
 """
 module OMCompiler
 
 import Libdl
+import OMBackend
 
 export Node, EnumLiteral, Opaque, ctor, typename, fields, nodeid
 
@@ -105,21 +107,6 @@ lasterror() = takestring(ccall(fp(:omjl_last_error), Ptr{Cchar}, ()))
 evaluate(cmd::AbstractString)::String = takestring(ccall(fp(:omjl_eval), Ptr{Cchar}, (Cstring,), cmd))
 
 """
-    instantiate(className) -> (model, functions)
-
-Instantiate `className` with omc's frontend: its flat model (an `NFFlatModel` node) and the
-functions it calls (a vector of `NFFunction` nodes).
-"""
-function instantiate(className::AbstractString)
-  fns = Ref{Ptr{Cvoid}}(C_NULL)
-  p = ccall(fp(:omjl_instantiate), Ptr{Cvoid}, (Cstring, Ref{Ptr{Cvoid}}), className, fns)
-  if p == C_NULL
-    error("OMCompiler.instantiate($className): ", lasterror(), "\n", evaluate("getErrorString()"))
-  end
-  return (convertvalue(p), convertvalue(fns[]))
-end
-
-"""
 The Julia value of the omc value `p`, taking ownership of the handle: a scalar, a `String`,
 an `EnumLiteral`, a `Node`, a `Vector` (list or array), a `Tuple`, `nothing` or the value of an
 option, or an `Opaque`.
@@ -202,5 +189,8 @@ end
 Base.hasproperty(n::Node, f::Symbol) = haskey(fieldindex(n), f)
 
 Base.show(io::IO, n::Node) = print(io, typename(n), ".", ctor(n), "(", join(fields(n), ", "), ")")
+
+include("Lowering/LowerFlatModel.jl")
+include("API/flatModel.jl")
 
 end # module OMCompiler
