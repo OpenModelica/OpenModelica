@@ -80,7 +80,8 @@ else
       local eq::OMCompiler.Node = only(fm.model.equations)
       @test OMCompiler.ctor(eq) === :EQUALITY
       @test OMCompiler.ctor(eq.lhs) === :CALL
-      @test OMCompiler.apply("Equation.toString", eq) == "der(x) = -k * x"
+      #= omc prints *, / and ^ unspaced since https://github.com/OpenModelica/OpenModelica/pull/17879 (2026-11-06). =#
+      @test OMCompiler.apply("Equation.toString", eq) == "der(x) = -k*x"
       @test OMCompiler.nodeid(eq) == OMCompiler.nodeid(only(fm.model.equations))
 
       local ty::OMCompiler.Node = only(OMCompiler.instantiate("E"; string = """
