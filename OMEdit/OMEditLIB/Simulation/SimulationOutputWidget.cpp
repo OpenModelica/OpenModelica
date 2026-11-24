@@ -486,6 +486,17 @@ void SimulationOutputWidget::start()
  */
 void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParameters)
 {
+  mIsWasmJit = true;
+  mWasmJitSimulationParameters = simulationParameters;
+  if (mSimulationOptions.getBuildOnly()) {
+    mpProgressBar->setRange(0, 1);
+    mpProgressBar->setValue(1);
+    const QString progressStr = tr("Compilation of %1 finished.").arg(mSimulationOptions.getClassName());
+    mpProgressLabel->setText(progressStr);
+    updateMessageTab(progressStr);
+    mpArchivedSimulationItem->setStatus(Helper::finished);
+    return;
+  }
   mResultFileLastModifiedDateTime = QDateTime::currentDateTime();
   mIsLogFileWrittenByOmc = true;
   mpProgressBar->setRange(0, 0);
@@ -499,13 +510,21 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
   // (e.g. -lv=LOG_STATS), as the native executable would receive on its command line.
   // -logFormat=xml, as the native run's xmltcp, keeps the equation indexes a message
   // names; the "Debug more" links come from them. First, so a user's own wins.
-  const QString simflags = (QStringList() << "-logFormat=xml" << mSimulationOptions.getSimulationFlags()).join(" ");
+  // omc splits simflags on whitespace outside quotes, e.g. in a -r path.
+  QStringList simflagsList = QStringList() << "-logFormat=xml" << mSimulationOptions.getSimulationFlags();
+  for (QString &flag : simflagsList) {
+    if (flag.contains(QRegularExpression("\\s"))) {
+      flag = QString("'%1'").arg(flag);
+    }
+  }
+  const QString simflags = simflagsList.join(" ");
   const QString command = QString("simulate(%1, %2, resimulateExecutable=\"%3\", simflags=\"%4\")")
                               .arg(mSimulationOptions.getClassName(), simulationParameters,
                                    mSimulationOptions.getOutputFileName(), simflags);
   // Echo the flags in the compilation output (always visible) so the run is
   // debuggable even if the simulation-messages path has a problem.
   writeCompilationOutput(tr("Simulation flags: %1").arg(simflags.isEmpty() ? tr("(none)") : simflags), OptionsDialog::instance()->getMessagesPage()->getNotificationColor());
+  mIsWasmJitSimulationRunning = true;
 #if defined(__EMSCRIPTEN__)
   // Cooperative cancel: enable the button (sendCommand spins a nested QEventLoop, so
   // a click reaches cancelCompilationOrSimulation and sets the shared flag the omc
@@ -513,7 +532,6 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
   mWasmJitCancelled = false;
   if (omedit_cancel_available()) {
     omedit_clear_cancel();
-    mIsWasmJitSimulationRunning = true;
     mpCancelButton->setText(tr("Cancel Simulation"));
     mpCancelButton->setEnabled(true);
   }
@@ -531,8 +549,8 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
     progressTimer.start(100);
     pOMCProxy->sendCommand(command);
   }
-#if defined(__EMSCRIPTEN__)
   mIsWasmJitSimulationRunning = false;
+#if defined(__EMSCRIPTEN__)
   mpCancelButton->setEnabled(false);
 #endif
   const QString simulationResult = pOMCProxy->getResult();
@@ -544,6 +562,8 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
                          .match(simulationResult).captured(1);
   messages.replace("\\\"", "\"");
   const bool ok = !resultFile.isEmpty();
+  mWasmJitSimulationSucceeded = ok && !mWasmJitCancelled;
+  mSimulationStandardOutput = messages;
 #if defined(__EMSCRIPTEN__)
   // The transformational debugger ("Debug more") reads <model>_info.json from the
   // page MEMFS. omc writes it only under -d=infoXmlOperations, and without it the
@@ -848,7 +868,6 @@ void SimulationOutputWidget::reSimulate(bool showSetup)
   MainWindow::instance()->getVariablesWidget()->reSimulate(mSimulationOptions, pVariablesTreeItem, showSetup);
 }
 
-#if QT_CONFIG(process)
 /*!
  * \brief SimulationOutputWidget::startSimulationAfterBuild
  * Resumes execution by launching the simulation executable after a successful
@@ -863,8 +882,16 @@ void SimulationOutputWidget::reSimulate(bool showSetup)
 void SimulationOutputWidget::startSimulationAfterBuild()
 {
   mSimulationOptions.setBuildOnly(false);
+  if (mIsWasmJit) {
+    runWasmJitSimulation(mWasmJitSimulationParameters);
+    return;
+  }
+#if QT_CONFIG(process)
   runSimulationExecutable();
+#endif
 }
+
+#if QT_CONFIG(process)
 
 /*!
  * \brief SimulationOutputWidget::runSimulationExecutable
@@ -1406,7 +1433,7 @@ void SimulationOutputWidget::cancelCompilationOrSimulation()
 #if defined(__EMSCRIPTEN__)
   // wasm-jit run: no QProcess to kill — set the shared flag; the blocking simulate()
   // aborts and runWasmJitSimulation reports it.
-  if (mIsWasmJitSimulationRunning) {
+  if (mIsWasmJitSimulationRunning && omedit_cancel_available()) {
     omedit_cancel_sim();
     mWasmJitCancelled = true;
     mpCancelButton->setEnabled(false);

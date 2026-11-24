@@ -78,6 +78,7 @@
 #include "TransformationalDebugger/TransformationsWidget.h"
 #include "Options/NotificationsDialog.h"
 #include "Simulation/SimulationDialog.h"
+#include "FMI/FMUExportDialog.h"
 #include "FMI/ImportFMUDialog.h"
 #include "FMI/ImportFMUModelDescriptionDialog.h"
 #include "Git/CommitChangesDialog.h"
@@ -1704,6 +1705,7 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem)
    * create a folder with hashed string from model name
    * see https://github.com/OpenModelica/OpenModelica/issues/12171, to have short temp directory path and dump the files in it.
   */
+  OptionsDialog::instance()->getGeneralSettingsPage()->warnIfWorkingDirectoryUnusable();
   QString modelDirectoryPath = QString("%1/%2%3").arg(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory(), pLibraryTreeItem->getName(), Utilities::generateHash(pLibraryTreeItem->getNameStructure()));
 
   QDir dir(modelDirectoryPath);
@@ -3439,6 +3441,19 @@ void MainWindow::showArchivedSimulations()
 }
 
 /*!
+ * \brief MainWindow::exportModelFMUWithSetup
+ * Shows the settings of the FMU export for the current model.
+ */
+void MainWindow::exportModelFMUWithSetup()
+{
+  ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
+  if (pModelWidget) {
+    FMUExportDialog *pFMUExportDialog = new FMUExportDialog(pModelWidget->getLibraryTreeItem(), this);
+    pFMUExportDialog->exec();
+  }
+}
+
+/*!
  * \brief MainWindow::exportModelFMU
  * Exports the current model to FMU
  */
@@ -4001,20 +4016,6 @@ void MainWindow::openUsersGuidePdf()
 }
 
 /*!
- * \brief MainWindow::openSystemDocumentation
- * Slot activated when mpSystemDocumentationAction triggered signal is raised.\n
- * Opens the OpenModelica system documentation.
- */
-void MainWindow::openSystemDocumentation()
-{
-  QUrl systemDocumentationPath(QString("file:///%1/share/doc/omc/SystemDocumentation/OpenModelicaSystem.pdf").arg(Helper::OpenModelicaHome));
-  if (!QDesktopServices::openUrl(systemDocumentationPath)) {
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::UNABLE_TO_OPEN_FILE).arg(systemDocumentationPath.toString()),
-                                                          Helper::scriptingKind, Helper::errorLevel));
-  }
-}
-
-/*!
  * \brief MainWindow::openOpenModelicaScriptingDocumentation
  * Opens the OpenModelica scripting documentation.
  */
@@ -4526,7 +4527,9 @@ void MainWindow::messageTabClosed(int index)
  */
 void MainWindow::autoSave()
 {
+  mpLibraryWidget->setAutoSaving(true);
   autoSaveHelper(mpLibraryWidget->getLibraryTreeModel()->getRootLibraryTreeItem());
+  mpLibraryWidget->setAutoSaving(false);
 }
 
 /*!
@@ -4840,6 +4843,11 @@ void MainWindow::createActions()
   mpExportFMUAction->setStatusTip(Helper::exportFMUTip);
   mpExportFMUAction->setEnabled(false);
   connect(mpExportFMUAction, SIGNAL(triggered()), SLOT(exportModelFMU()));
+  // export FMU with setup action
+  mpExportFMUWithSetupAction = new QAction(QIcon(":/Resources/icons/export-fmu.svg"), Helper::FMUWithSetup, this);
+  mpExportFMUWithSetupAction->setStatusTip(Helper::exportFMUWithSetupTip);
+  mpExportFMUWithSetupAction->setEnabled(false);
+  connect(mpExportFMUWithSetupAction, &QAction::triggered, this, &MainWindow::exportModelFMUWithSetup);
   // export read-only package action
   mpExportReadonlyPackageAction = new QAction(Helper::exportReadonlyPackage, this);
   mpExportReadonlyPackageAction->setStatusTip(Helper::exportReadonlyPackageTip);
@@ -5135,10 +5143,6 @@ void MainWindow::createActions()
   mpUsersGuidePdfAction = new QAction(tr("OpenModelica User's Guide (PDF)"), this);
   mpUsersGuidePdfAction->setStatusTip(tr("Opens the OpenModelica User's Guide (PDF)"));
   connect(mpUsersGuidePdfAction, SIGNAL(triggered()), SLOT(openUsersGuidePdf()));
-  // system documentation action
-  mpSystemDocumentationAction = new QAction(tr("OpenModelica System Documentation"), this);
-  mpSystemDocumentationAction->setStatusTip(tr("Opens the OpenModelica System Documentation"));
-  connect(mpSystemDocumentationAction, SIGNAL(triggered()), SLOT(openSystemDocumentation()));
   // OpenModelica Scripting documentation action
   mpOpenModelicaScriptingAction = new QAction(tr("OpenModelica Scripting Documentation"), this);
   mpOpenModelicaScriptingAction->setStatusTip(tr("Opens the OpenModelica Scripting Documentation"));
@@ -5316,6 +5320,7 @@ void MainWindow::createMenus()
   pExportMenu->addAction(mpExportToClipboardAction);
   pExportMenu->addAction(mpExportAsImageAction);
   pExportMenu->addAction(mpExportFMUAction);
+  pExportMenu->addAction(mpExportFMUWithSetupAction);
   pExportMenu->addAction(mpExportReadonlyPackageAction);
   pExportMenu->addAction(mpExportEncryptedPackageAction);
   pExportMenu->addAction(mpExportXMLAction);
@@ -5551,7 +5556,6 @@ void MainWindow::createMenus()
   // add actions to Help menu
   pHelpMenu->addAction(mpUsersGuideAction);
   pHelpMenu->addAction(mpUsersGuidePdfAction);
-  pHelpMenu->addAction(mpSystemDocumentationAction);
   pHelpMenu->addAction(mpOpenModelicaScriptingAction);
   pHelpMenu->addAction(mpModelicaDocumentationAction);
   pHelpMenu->addSeparator();

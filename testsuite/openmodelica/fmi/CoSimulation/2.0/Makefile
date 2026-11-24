@@ -12,9 +12,11 @@ FmuExitInitAssert.mos \
 FmuMatV7Table.mos \
 FmuZlibLinkOrder.mos \
 FmuNlsSameTime.mos \
+FmuStepPastStopTime.mos \
 FmuUnknownDependencies.mos \
 FmuUnknownsWithoutFmiIndex.mos \
 FmuExportFlags.mos \
+FmuFilterInternalVars.mos \
 RecompileSourceCodeFMU.mos \
 simpleStiffFMU.mos \
 issue10523.mos \
@@ -22,6 +24,9 @@ Issue14456.mos \
 CvodeStepTooClose.mos \
 Issue17436.mos \
 FmuStartEventError.mos \
+FmuResourcePlus.mos \
+FmuDiscreteInputEvent.mos \
+FmuThreadCalls.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing
@@ -33,10 +38,15 @@ DEPENDENCIES = \
 *.mo \
 *.mos \
 FmuAssertSolverRetry.py \
+FmuResourcePlus \
+FmuResourcePlus.py \
+FmuDiscreteInputEvent.py \
 FmuEquationAssertLog.py \
 FmuExitInitAssert.py \
 FmuNlsSameTime.py \
 FmuStartEventError.py \
+FmuStepPastStopTime.py \
+FmuThreadCalls.py \
 FmuZlibLinkOrder-f.c \
 Makefile \
 

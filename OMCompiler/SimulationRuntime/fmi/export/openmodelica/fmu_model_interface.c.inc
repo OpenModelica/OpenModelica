@@ -835,8 +835,17 @@ static fmiXBoolean settableNow(ModelInstance *comp, long slot)
     return (f & (OMC_PARAMDEPS_INITIAL_EXACT | OMC_PARAMDEPS_INITIAL_APPROX | OMC_PARAMDEPS_INPUT)) != 0;
   case model_state_initialization_mode:
     return (f & (OMC_PARAMDEPS_INITIAL_EXACT | OMC_PARAMDEPS_INPUT)) != 0;
-  case model_state_me_event_mode:
   case model_state_cs_step_complete:
+#if OMC_FMI_VERSION != 2
+    /* FMI 3.0 2.4.7: with Event Mode, only Event Mode changes discrete inputs
+     * and tunable parameters. */
+    if (comp->_event_mode_used) {
+      return (f & OMC_PARAMDEPS_INPUT) && (f & OMC_PARAMDEPS_CONTINUOUS);
+    }
+    /* fall through */
+  case model_state_cs_event_mode:
+#endif
+  case model_state_me_event_mode:
     return (f & (OMC_PARAMDEPS_INPUT | OMC_PARAMDEPS_TUNABLE)) != 0;
   case model_state_me_continuous_time_mode:
     return (f & OMC_PARAMDEPS_INPUT) && (f & OMC_PARAMDEPS_CONTINUOUS);
@@ -875,6 +884,29 @@ static fmiXStatus recordSet(ModelInstance *comp, const char *func, int ty, fmiXV
   return fmiXOK;
 }
 
+/* Without Event Mode (FMI 2.0 2.2.7, FMI 3.0 2.4.7 and 4.1.1) a discrete input
+ * or tunable parameter that changes at a communication point is an event that
+ * the FMU handles, a changed continuous input is not. With Event Mode only
+ * Event Mode may change them. This assumes no set during a step: revisit it if
+ * the FMU ever declares providesIntermediateUpdate="true". The discrete Real
+ * variables are the first ranges of modelData->discreteChangeRanges. */
+static void noteStepModeChange(ModelInstance *comp, int ty, fmiXValueReference vr)
+{
+  const long *r = comp->fmuData->modelData->discreteChangeRanges;
+  const size_t *index = comp->fmuData->simulationInfo->realVarsIndex;
+  long slot = variableSlot(comp, ty, vr);
+  long k, n;
+  if (slot >= 0 && slot % 8 == OMC_SLOT_REAL && !isParameterSlot(comp, slot)) {
+    for (n = *r++, k = 0; k < n; k++, r += 2) {
+      if ((long) index[r[0]] <= slot / 8 && slot / 8 < (long) index[r[1]]) {
+        comp->_step_event = 1;
+      }
+    }
+    return;
+  }
+  comp->_step_event = 1;
+}
+
 /* Evaluates the parameter equations that depend on the tunable parameters set
  * since the last call. */
 static void applyTunableParameters(ModelInstance *comp)
@@ -910,6 +942,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, fmiXEventInfo* eventInfo)
 
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, "internalEventUpdate: Start Event Update! Next Sample Event %g", eventInfo->nextEventTime)
 
+  comp->_step_event = 0;
   setThreadData(comp);
   /* try */
   OMC_TRY_INTERNAL(simulationJumpBuffer)
@@ -1856,6 +1889,8 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
   }
 
   comp->state = isCoSimulation(comp) ? model_state_cs_step_complete : model_state_me_event_mode;
+  /* Only an event update schedules the first clock tick. */
+  comp->_step_event = isCoSimulation(comp);
 
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "ExitInitializationMode: succeed")
   return res;
@@ -1998,6 +2033,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   memset(comp->slotSetBeforeInit, 0, comp->paramDeps->nSlots);
   comp->_tunable_dirty = 0;
   comp->_tunable_applied = 0;
+  comp->_step_event = 0;
 #if OMC_FMI_VERSION == 2
   comp->terminated = fmiXFalse;
 #endif
@@ -2188,6 +2224,8 @@ fmiXStatus FMIX(SetReal)(fmiXComponent c, const fmiXValueReference vr[], size_t 
     FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "SetReal: #r%u# = %.16g", vr[i], value[i])
     if (recordSet(comp, FMIX_STR "SetReal", OMC_SLOT_REAL, vr[i]) != fmiXOK)
       return fmiXError;
+    if (comp->state == model_state_cs_step_complete && getReal(comp, vr[i]) != value[i])
+      noteStepModeChange(comp, OMC_SLOT_REAL, vr[i]);
     if (setReal(comp, vr[i], value[i]) != fmiXOK) // to be implemented by the includer of this file
       return fmiXError;
   }
@@ -2218,6 +2256,8 @@ fmiXStatus FMIX(SetInteger)(fmiXComponent c, const fmiXValueReference vr[], size
     FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "SetInteger: #i%u# = %d", vr[i], value[i])
     if (recordSet(comp, FMIX_STR "SetInteger", OMC_SLOT_INTEGER, vr[i]) != fmiXOK)
       return fmiXError;
+    if (comp->state == model_state_cs_step_complete && getInteger(comp, vr[i]) != value[i])
+      noteStepModeChange(comp, OMC_SLOT_INTEGER, vr[i]);
     if (setInteger(comp, vr[i], value[i]) != fmiXOK) // to be implemented by the includer of this file
       return fmiXError;
   }
@@ -2247,6 +2287,8 @@ fmiXStatus FMIX(SetBoolean)(fmiXComponent c, const fmiXValueReference vr[], size
     FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "SetBoolean: #b%u# = %s", vr[i], value[i] ? "true" : "false")
     if (recordSet(comp, FMIX_STR "SetBoolean", OMC_SLOT_BOOLEAN, vr[i]) != fmiXOK)
       return fmiXError;
+    if (comp->state == model_state_cs_step_complete && !getBoolean(comp, vr[i]) != !value[i])
+      noteStepModeChange(comp, OMC_SLOT_BOOLEAN, vr[i]);
     if (setBoolean(comp, vr[i], value[i]) != fmiXOK) // to be implemented by the includer of this file
       return fmiXError;
   }
@@ -2277,6 +2319,11 @@ fmiXStatus FMIX(SetString)(fmiXComponent c, const fmiXValueReference vr[], size_
     FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "SetString: #s%u# = '%s'", vr[i], value[i])
     if (recordSet(comp, FMIX_STR "SetString", OMC_SLOT_STRING, vr[i]) != fmiXOK)
       return fmiXError;
+    if (comp->state == model_state_cs_step_complete) {
+      fmiXString old = getString(comp, vr[i]);
+      if (strcmp(old ? old : "", value[i] ? value[i] : ""))
+        noteStepModeChange(comp, OMC_SLOT_STRING, vr[i]);
+    }
     if (setString(comp, vr[i], value[i]) != fmiXOK) // to be implemented by the includer of this file
       return fmiXError;
   }
@@ -2748,8 +2795,8 @@ fmiXStatus FMIX(GetDirectionalDerivativeForInitialization)(fmiXComponent c,
   int dependent = comp->fmiDerJacInitialization->sizeRows;
 
   /* TODO: Evaluate only once for one evaluation of jacobian */
-  if (comp->fmiDerJacInitialization->constantEqns != NULL) {
-    comp->fmiDerJacInitialization->constantEqns(fmudata, td, comp->fmiDerJacInitialization, NULL);
+  if (comp->fmiDerJacInitialization->constColEqns != NULL) {
+    comp->fmiDerJacInitialization->constColEqns(fmudata, td, comp->fmiDerJacInitialization, NULL);
   }
 
   /* clear out the seeds */
@@ -2839,8 +2886,8 @@ fmiXStatus FMIX(GetDirectionalDerivative)(fmiXComponent c,
   */
   /* eval constant part of jacobian */
   /* TODO: Evaluate only once for one evaluation of jacobian */
-  if (comp->fmiDerJac->constantEqns != NULL) {
-    comp->fmiDerJac->constantEqns(fmudata, td, comp->fmiDerJac, NULL);
+  if (comp->fmiDerJac->constColEqns != NULL) {
+    comp->fmiDerJac->constColEqns(fmudata, td, comp->fmiDerJac, NULL);
   }
 
   /* clear out the seeds */
@@ -2920,6 +2967,10 @@ fmiXStatus FMIX(NewDiscreteStates)(fmiXComponent c, fmiXEventInfo* eventInfo)
     return fmiXError;
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "NewDiscreteStates")
 
+  /* All fields are return values (FMI 2.0.4, section 3.2.2). */
+  if (eventInfo) {
+    memset(eventInfo, 0, sizeof(fmiXEventInfo));
+  }
   returnValue = internalEventUpdate(comp, eventInfo);
 
   return returnValue;
@@ -3219,9 +3270,7 @@ fmiXStatus internalGetNominalsOfContinuousStates(fmiXComponent c, fmiXReal x_nom
   DATA* fmudata = (DATA *) comp->fmuData;
   for (i = 0; i < nx; i++)
   {
-    /* Floored as ida_solver_setNominals floors it. */
-    modelica_real nominal = getNominalFromScalarIdx(fmudata->simulationInfo, fmudata->modelData, VAR_KIND_STATE, i);
-    x_nominal[i] = fmax(fabs(nominal), 1e-32);
+    x_nominal[i] = getPositiveNominalFromScalarIdx(fmudata->simulationInfo, fmudata->modelData, VAR_KIND_STATE, i);
     FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR "GetNominalsOfContinuousStates: x_nominal[%d] = %.16g", i, x_nominal[i])
   }
 #endif
@@ -3375,6 +3424,18 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
   if (invalidState(comp, FMIX_STR "DoStep", 0, model_state_cs_step_complete))
     return fmiXError;
 
+  tEnd = currentCommunicationPoint + communicationStepSize;
+  if (comp->stopTimeDefined && tEnd > comp->stopTime)
+  {
+    /* The sum of the two arguments can round one ulp past the stop time. */
+    if (tEnd > nextafter(comp->stopTime, INFINITY))
+    {
+      FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, "DoStep: The step from %.16g with size %.16g ends %.16g after the stop time %.16g.",
+                   currentCommunicationPoint, communicationStepSize, tEnd - comp->stopTime, comp->stopTime)
+      return fmiXError;
+    }
+    tEnd = comp->stopTime;
+  }
 
   setThreadData(comp);
 
@@ -3386,13 +3447,10 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
   eventInfo.terminateSimulation               = fmiXFalse;
   eventInfo.nominalsOfContinuousStatesChanged = fmiXFalse;
   eventInfo.valuesOfContinuousStatesChanged   = fmiXTrue;
-  eventInfo.nextEventTimeDefined              = fmiXFalse;
-  eventInfo.nextEventTime                     = 0.0;
+  eventInfo.nextEventTimeDefined              = comp->eventInfo.nextEventTimeDefined;
+  eventInfo.nextEventTime                     = comp->eventInfo.nextEventTime;
 
   comp->fmuData->localData[0]->timeValue = currentCommunicationPoint;
-  tEnd = currentCommunicationPoint + communicationStepSize;
-  if (comp->stopTimeDefined && (tEnd > comp->stopTime))
-    status=fmiXError;
 
   // copy the input values
 #if NUMBER_OF_REAL_INPUTS > 0
@@ -3405,16 +3463,18 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
   }
 #endif
 
-  status = internalEventIteration(c, &eventInfo);
-  if (eventInfo.terminateSimulation) {
-    term = fmiXTrue;
-    done = 1;
-    goto doStep_cleanup;
-  }
-  if (status != fmiXOK) goto doStep_cleanup;
-  if (comp->_tunable_applied) {
-    comp->_tunable_applied = 0;
-    comp->solverInfo->didEventStep = 1;
+  if (comp->_step_event || comp->_tunable_dirty || comp->_tunable_applied) {
+    status = internalEventIteration(c, &eventInfo);
+    if (eventInfo.terminateSimulation) {
+      term = fmiXTrue;
+      done = 1;
+      goto doStep_cleanup;
+    }
+    if (status != fmiXOK) goto doStep_cleanup;
+    if (comp->_tunable_applied || comp->_event_found) {
+      comp->_tunable_applied = 0;
+      comp->solverInfo->didEventStep = 1;
+    }
   }
 
   /* Integration loop */
@@ -3677,6 +3737,8 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
     }
   }
 
+  comp->eventInfo.nextEventTimeDefined = eventInfo.nextEventTimeDefined;
+  comp->eventInfo.nextEventTime = eventInfo.nextEventTime;
   done = 1;
 
   /* catch */

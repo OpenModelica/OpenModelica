@@ -1868,6 +1868,54 @@ function(omc_rust_omedit_qt_web_page)
     endif()
   endif()
 
+  # Markdown and math in the assistant panel: markdown-it and KaTeX (both MIT),
+  # from their pinned npm tarballs. Without them the panel shows plain text.
+  set(_assistant_vendor_copy "")
+  set(_assistant_vendor_dirs "")
+  foreach(_pkg IN ITEMS
+          "markdown-it|15.0.3|98a7453983ab0e268c17dbd5260bf7190ba46b4cca912327fc1c1a2578e4b56d"
+          "katex|0.19.1|24da5a599eb2fcede2e270b99a6ff48bca816beecc95feeb84e8cccbd1bb34fd")
+    string(REPLACE "|" ";" _p ${_pkg})
+    list(GET _p 0 _p_name)
+    list(GET _p 1 _p_ver)
+    list(GET _p 2 _p_hash)
+    set(_p_dir ${CMAKE_CURRENT_BINARY_DIR}/omedit-vendor/${_p_name}-${_p_ver})
+    if(NOT EXISTS ${_p_dir}/package/LICENSE)
+      set(_p_tgz ${OM_DOWNLOADS_DIR}/${_p_name}-${_p_ver}.tgz)
+      omc_download(https://registry.npmjs.org/${_p_name}/-/${_p_name}-${_p_ver}.tgz ${_p_tgz} ${_p_hash} _p_dl)
+      if(NOT _p_dl)
+        file(MAKE_DIRECTORY ${_p_dir})
+        execute_process(COMMAND ${CMAKE_COMMAND} -E tar xzf ${_p_tgz}
+                        WORKING_DIRECTORY ${_p_dir} RESULT_VARIABLE _p_dl)
+        if(_p_dl EQUAL 0)
+          set(_p_dl "")
+        else()
+          file(REMOVE_RECURSE ${_p_dir})
+        endif()
+      endif()
+      if(_p_dl)
+        message(WARNING "Could not get ${_p_name} ${_p_ver}: ${_p_dl}. "
+                        "The assistant in the OMEdit web page will show plain text.")
+        continue()
+      endif()
+    endif()
+    list(APPEND _assistant_vendor_dirs ${_p_dir}/package)
+  endforeach()
+  list(LENGTH _assistant_vendor_dirs _assistant_vendor_count)
+  if(_assistant_vendor_count EQUAL 2)
+    list(GET _assistant_vendor_dirs 0 _mdit)
+    list(GET _assistant_vendor_dirs 1 _katex)
+    file(GLOB _katex_fonts ${_katex}/dist/fonts/*.woff2)
+    set(_assistant_vendor_copy
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${_qt_pkgdir}/vendor/markdown-it ${_qt_pkgdir}/vendor/katex/fonts
+      COMMAND ${CMAKE_COMMAND} -E copy ${_mdit}/dist/browser/markdown-it.umd.min.js
+              ${_qt_pkgdir}/vendor/markdown-it/markdown-it.min.js
+      COMMAND ${CMAKE_COMMAND} -E copy ${_mdit}/LICENSE ${_qt_pkgdir}/vendor/markdown-it/
+      COMMAND ${CMAKE_COMMAND} -E copy ${_katex}/dist/katex.min.js ${_katex}/dist/katex.min.css ${_katex}/LICENSE
+              ${_qt_pkgdir}/vendor/katex/
+      COMMAND ${CMAKE_COMMAND} -E copy ${_katex_fonts} ${_qt_pkgdir}/vendor/katex/fonts/)
+  endif()
+
   add_custom_target(rust_omedit_qt_web ${_qt_web_all}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_qt_bld}
     COMMAND ${_em_cache_env} ${CMAKE_COMMAND} -G "Unix Makefiles" -S ${_qt_src} -B ${_qt_bld}
@@ -1876,10 +1924,12 @@ function(omc_rust_omedit_qt_web_page)
             -DSCRIPTING_API_QT_DIR=${OMC_SCRIPTING_API_QT_DIR}
     COMMAND ${_em_cache_env} ${CMAKE_COMMAND} --build ${_qt_bld} --parallel
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_qt_pkgdir}
+    # The page is our own (OMEditGUI/wasm/OMEdit-qt.html), not Qt's shell: it
+    # has the assistant panel next to the application.
     COMMAND ${CMAKE_COMMAND} -E copy
-            ${_qt_bld}/OMEdit-qt.html ${_qt_bld}/OMEdit-qt.js
-            ${_qt_bld}/OMEdit-qt.wasm ${_qt_bld}/qtloader.js
-            ${_qt_bld}/qtlogo.svg ${_qt_pkgdir}/
+            ${_qt_bld}/OMEdit-qt.js ${_qt_bld}/OMEdit-qt.wasm ${_qt_bld}/qtloader.js
+            ${_qt_src}/OMEdit-qt.html ${_qt_src}/assistant.js ${_qt_src}/assistant.css
+            ${_qt_pkgdir}/
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${_qt_bld}/share ${_qt_pkgdir}/share
     COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_DIR}/omshell_omc/omc_worker.js ${_web_dir}/omc_worker.js
     # The OAuth callback goes at the web ROOT, not in the versioned page directory:
@@ -1892,6 +1942,7 @@ function(omc_rust_omedit_qt_web_page)
     COMMAND ${CMAKE_COMMAND} -E copy
             ${CMAKE_SOURCE_DIR}/OMEdit/OMEditLIB/Resources/icons/omedit_splashscreen.png ${_qt_pkgdir}/
     ${_crml_web_copy}
+    ${_assistant_vendor_copy}
     COMMENT "Qt: building OMEdit-qt web page -> ${_qt_pkgdir}"
     VERBATIM)
   # Cloud storage OAuth client registrations. Kept out of the source tree so that one
@@ -1944,6 +1995,52 @@ function(omc_rust_setup_wasm)
     message(FATAL_ERROR "RUST_OMC_WASM_MODE must be one of "
                         "node-debug|node-release|web-debug|web-release, got "
                         "'${RUST_OMC_WASM_MODE}'.")
+  endif()
+
+  # The fonts the icon PNG is drawn with in the browser, which has no system
+  # fonts for omc (openmodelica_omgraphics): Liberation Sans, Serif and Mono have
+  # the widths of Arial, Times New Roman and Courier New, and DejaVu Sans has the
+  # symbols they lack. Not kept in git: two release archives, unpacked to fonts/.
+  set(RUST_OMC_FONTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fonts)
+  if(NOT EXISTS ${RUST_OMC_FONTS_DIR}/DejaVuSans.ttf)
+    set(_liberation liberation-fonts-ttf-2.1.5)
+    set(_dejavu dejavu-sans-ttf-2.37)
+    omc_download(https://github.com/liberationfonts/liberation-fonts/files/7261482/${_liberation}.tar.gz
+                 ${OM_DOWNLOADS_DIR}/${_liberation}.tar.gz
+                 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 _fonts_dl)
+    if(NOT _fonts_dl)
+      omc_download(https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/${_dejavu}.zip
+                   ${OM_DOWNLOADS_DIR}/${_dejavu}.zip
+                   5c6e497a2f36552cb5ffb112c413a6af39c0f3c47653662b90b4fa6499822fd7 _fonts_dl)
+    endif()
+    if(_fonts_dl)
+      message(FATAL_ERROR "Failed to download the fonts of the web build (${_fonts_dl})")
+    endif()
+    set(_fonts_tmp ${CMAKE_CURRENT_BINARY_DIR}/fonts-unpack)
+    file(REMOVE_RECURSE ${_fonts_tmp} ${RUST_OMC_FONTS_DIR})
+    file(MAKE_DIRECTORY ${_fonts_tmp} ${RUST_OMC_FONTS_DIR})
+    set(_members ${_liberation}/LICENSE)
+    foreach(_family Sans Serif Mono)
+      foreach(_style Regular Bold Italic BoldItalic)
+        list(APPEND _members ${_liberation}/Liberation${_family}-${_style}.ttf)
+      endforeach()
+    endforeach()
+    execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${OM_DOWNLOADS_DIR}/${_liberation}.tar.gz -- ${_members}
+                    WORKING_DIRECTORY ${_fonts_tmp} RESULT_VARIABLE _fonts_untar)
+    if(_fonts_untar EQUAL 0)
+      execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${OM_DOWNLOADS_DIR}/${_dejavu}.zip --
+                              ${_dejavu}/ttf/DejaVuSans.ttf ${_dejavu}/LICENSE
+                      WORKING_DIRECTORY ${_fonts_tmp} RESULT_VARIABLE _fonts_untar)
+    endif()
+    if(NOT _fonts_untar EQUAL 0)
+      message(FATAL_ERROR "Failed to unpack the fonts of the web build: ${_fonts_untar}")
+    endif()
+    file(GLOB _ttf ${_fonts_tmp}/${_liberation}/*.ttf)
+    file(COPY ${_ttf} DESTINATION ${RUST_OMC_FONTS_DIR})
+    configure_file(${_fonts_tmp}/${_liberation}/LICENSE ${RUST_OMC_FONTS_DIR}/Liberation-LICENSE.txt COPYONLY)
+    configure_file(${_fonts_tmp}/${_dejavu}/LICENSE ${RUST_OMC_FONTS_DIR}/DejaVu-LICENSE.txt COPYONLY)
+    configure_file(${_fonts_tmp}/${_dejavu}/ttf/DejaVuSans.ttf ${RUST_OMC_FONTS_DIR}/DejaVuSans.ttf COPYONLY)
+    file(REMOVE_RECURSE ${_fonts_tmp})
   endif()
 
   # wasm-bindgen, built from the pinned wasm-bindgen-cli-support rather than
@@ -2094,9 +2191,11 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/simulator/config.json
         ${RUST_OMC_DIR}/wasm/simulator/examples/BouncingBall.mo
         ${RUST_OMC_DIR}/wasm/simulator/examples/DistrictHeating.mo
+        ${RUST_OMC_DIR}/wasm/fmi-guide/dialog.js
         ${RUST_OMC_DIR}/wasm/plot.js
         ${RUST_OMC_DIR}/wasm/units.js
         ${RUST_OMC_DIR}/wasm/theme.css
+        ${RUST_OMC_DIR}/wasm/theme.js
         ${RUST_OMC_DIR}/wasm/ui.js
         ${RUST_OMC_DIR}/wasm/fmu-aot.js
         ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
@@ -2106,6 +2205,9 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/storage/index.html
         ${RUST_OMC_DIR}/wasm/storage/worker.js
         ${RUST_OMC_DIR}/wasm/storage/upload.js
+        ${RUST_OMC_DIR}/wasm/files/index.html
+        ${RUST_OMC_DIR}/wasm/files/worker.js
+        ${RUST_OMC_DIR}/wasm/files/zip.js
         ${RUST_OMC_DIR}/wasm/symbolize.html
         ${RUST_OMC_DIR}/wasm/README.md
         ${RUST_OMC_DIR}/wasm/coi_server.py
@@ -2151,6 +2253,7 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/plot.js
                 ${RUST_OMC_DIR}/wasm/units.js
                 ${RUST_OMC_DIR}/wasm/theme.css
+                ${RUST_OMC_DIR}/wasm/theme.js
                 ${RUST_OMC_DIR}/wasm/ui.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
@@ -2167,6 +2270,12 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/storage/worker.js
                 ${RUST_OMC_DIR}/wasm/storage/upload.js
                 ${_web_dir}/storage/
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/files
+        COMMAND ${CMAKE_COMMAND} -E copy
+                ${RUST_OMC_DIR}/wasm/files/index.html
+                ${RUST_OMC_DIR}/wasm/files/worker.js
+                ${RUST_OMC_DIR}/wasm/files/zip.js
+                ${_web_dir}/files/
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/omc-terminal
         COMMAND ${CMAKE_COMMAND} -E copy
                 ${RUST_OMC_DIR}/wasm/omc-terminal/index.html ${_web_dir}/omc-terminal/
@@ -2181,6 +2290,10 @@ function(omc_rust_setup_wasm)
                 ${_web_dir}/simulator/
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 ${RUST_OMC_DIR}/wasm/simulator/examples ${_web_dir}/simulator/examples
+        # The dialog of the FMI settings guide, which the simulator opens.
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/fmi-guide
+        COMMAND ${CMAKE_COMMAND} -E copy
+                ${RUST_OMC_DIR}/wasm/fmi-guide/dialog.js ${_web_dir}/fmi-guide/
         # Shared anim/ module: the wasm-bindgen'd anim wasm plus the renderer/panel
         # JS and three.js, imported by both simulator pages as ../anim/*.
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/anim
@@ -2269,6 +2382,9 @@ function(omc_rust_setup_wasm)
     ${_wasm_opt_cmd}
     COMMAND ${CMAKE_COMMAND} -E copy ${_web_launcher} ${_web_dir}/
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${RUST_FMU_LOADERS_DIR} ${_web_dir}/fmu-loaders
+    # The fonts omc reads through wasm-blobs.js, also for the pages (fonts.css).
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${RUST_OMC_FONTS_DIR} ${_web_dir}/fonts
+    COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_DIR}/wasm/fonts.css ${_web_dir}/fonts/
     # The side modules the wasm omc does not embed, with the index naming what each
     # exports; fetched from here on the first call that needs one (wasm-blobs.js).
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/wasm-blobs
@@ -2279,7 +2395,7 @@ function(omc_rust_setup_wasm)
             ${_web_dir}/wasm-blobs/
     ${_web_launcher_extra}
     DEPENDS ${_wasm_artifact} rust_wasm_cargo ${WASM_BINDGEN_EXECUTABLE}
-            ${_web_launcher} ${_web_launcher_deps}
+            ${_web_launcher} ${_web_launcher_deps} ${RUST_OMC_DIR}/wasm/fonts.css
     COMMENT "Rust: wasm-bindgen + wasm-opt -> ${_web_dir}"
     VERBATIM)
   add_custom_target(rust_wasm ALL DEPENDS ${_wasm_pkgdir}/${_wasm_name}_bg.wasm)
