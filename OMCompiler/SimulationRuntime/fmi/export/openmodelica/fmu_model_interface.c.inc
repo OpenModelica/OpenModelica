@@ -1599,6 +1599,7 @@ ModelInstance* FMIX(Instantiate)(fmiXString instanceName, OMC_FmuType fmuType, f
     }
   }
 
+#if OMC_FMI_VERSION == 3
   /* allocate memory for the adjoint (vector-Jacobian product) Jacobian used by
    * fmi3GetAdjointDerivative; only present when the new backend generated it. */
   comp->_has_jacobian_adjoint = 0;
@@ -1611,6 +1612,7 @@ ModelInstance* FMIX(Instantiate)(fmiXString instanceName, OMC_FmuType fmuType, f
       comp->_has_jacobian_adjoint = 1;
     }
   }
+#endif
 
   // int cols = comp->fmiDerJac->sizeCols;
   // int rows = comp->fmiDerJac->sizeRows;
@@ -1726,6 +1728,7 @@ void FMIX(FreeInstance)(fmiXComponent c)
   }
 
 
+#if OMC_FMI_VERSION == 3
   /* Free adjoint jacobian data */
   if (comp->_has_jacobian_adjoint == 1) {
     free(comp->fmiDerJacAdj->seedVars); comp->fmiDerJacAdj->seedVars = NULL;
@@ -1739,6 +1742,7 @@ void FMIX(FreeInstance)(fmiXComponent c)
 
     free(comp->fmiDerJacAdj); comp->fmiDerJacAdj=NULL;
   }
+#endif
 
   free(comp->states); comp->states = NULL;
   free(comp->states_der); comp->states_der = NULL;
@@ -2846,6 +2850,7 @@ static fmiXBoolean isKnownWithoutColumn(const MODEL_DATA *modelData, fmiXValueRe
   return vr >= modelData->nVariablesReal && vr < modelData->nVariablesReal + modelData->nParametersReal;
 }
 
+#if OMC_FMI_VERSION == 2
 fmiXStatus FMIX(GetDirectionalDerivative)(fmiXComponent c,
     const fmiXValueReference vUnknown_ref[], size_t nUnknown,
     const fmiXValueReference vKnown_ref[] , size_t nKnown,
@@ -2930,7 +2935,7 @@ fmiXStatus FMIX(GetDirectionalDerivative)(fmiXComponent c,
   /***************************************/
   return fmiXOK;
 }
-
+#endif
 
 
 /***************************************************

@@ -976,8 +976,8 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
   */
   /* eval constant part of jacobian */
   /* TODO: Evaluate only once for one evaluation of jacobian */
-  if (comp->fmiDerJac->constantEqns != NULL) {
-    comp->fmiDerJac->constantEqns(fmudata, td, comp->fmiDerJac, NULL);
+  if (comp->fmiDerJac->constColEqns != NULL) {
+    comp->fmiDerJac->constColEqns(fmudata, td, comp->fmiDerJac, NULL);
   }
 
   /* clear out the seeds */
@@ -992,11 +992,9 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
     /* if idx is > nStates it's an input so we need a mapping */
     if (idx >= modelData->nStates){
       idx = mapInputReference2InputNumber(vKnown_ref[i]);
-      if (idx < 0) {
-        FILTERED_LOG(comp, fmi3Error, LOG_STATUSERROR, "omcGetDirectionalDerivative: known reference %u is not a state or input; parameter derivatives are not supported.", vKnown_ref[i])
-        return fmi3Error;
-      }
-      idx = modelData->nStates + idx;
+      if (idx < 0 && isKnownWithoutColumn(modelData, vKnown_ref[i]))
+        continue;
+      idx = idx < 0 ? independent : modelData->nStates + idx;
     }
 #endif
     if (vrOutOfRange(comp, "omcGetDirectionalDerivative input index", idx, independent))
@@ -1009,7 +1007,6 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
    * known variables only */
   setThreadData(comp);
   fmudata->callback->functionJacFMIDER_column(fmudata, td, comp->fmiDerJac, NULL);
-  resetThreadData(comp);
 
   /* Write the results to dvUnknown array */
   for (i=0;i<nUnknown; i++) {
@@ -1030,7 +1027,7 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
     /* if idx is > nStates it's an output so we need a mapping */
     if (idx >= modelData->nStates){
       idx = mapOutputReference2OutputNumber(vUnknown_ref[i]);
-      idx = modelData->nStates + idx;
+      idx = idx < 0 ? dependent : modelData->nStates + idx;
     }
 #endif
     if (vrOutOfRange(comp, "omcGetDirectionalDerivative output index", idx, dependent))
@@ -1091,21 +1088,21 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
    * accumulators for intermediate adjoints. Clear both on every call,
    * otherwise successive VJPs can contaminate one another. */
   for (i=0; i<dependent; i++) {
-    comp->fmiDerJacAdj->resultVars[i]=0;
+    comp->fmiDerJacAdj->resultVarsAdj[i]=0;
   }
-  if (comp->fmiDerJacAdj->sizeTmpVars > 0) {
-    memset(comp->fmiDerJacAdj->tmpVars, 0,
-        comp->fmiDerJacAdj->sizeTmpVars * sizeof(modelica_real));
+  if (comp->fmiDerJacAdj->sizeTmpVarsAdj > 0) {
+    memset(comp->fmiDerJacAdj->tmpVarsAdj, 0,
+        comp->fmiDerJacAdj->sizeTmpVarsAdj * sizeof(modelica_real));
   }
 
   /* eval constant part of jacobian */
-  if (comp->fmiDerJacAdj->constantEqns != NULL) {
-    comp->fmiDerJacAdj->constantEqns(fmudata, td, comp->fmiDerJacAdj, NULL);
+  if (comp->fmiDerJacAdj->constRowEqns != NULL) {
+    comp->fmiDerJacAdj->constRowEqns(fmudata, td, comp->fmiDerJacAdj, NULL);
   }
 
   /* clear out the seeds */
   for (i=0;i<independent; i++) {
-    comp->fmiDerJacAdj->seedVars[i]=0;
+    comp->fmiDerJacAdj->seedVarsAdj[i]=0;
   }
   /* the seed is supplied over the "unknowns" (derivatives/outputs) */
   for (i=0;i<nUnknown; i++) {
@@ -1120,7 +1117,7 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
     if (vrOutOfRange(comp, "omcGetAdjointDerivative seed index", idx, independent))
       return fmi3Error;
     /* Put the supplied value in the seeds */
-    comp->fmiDerJacAdj->seedVars[idx]+=dvUnknownSeed[i];
+    comp->fmiDerJacAdj->seedVarsAdj[idx]+=dvUnknownSeed[i];
   }
 
   /* Call the adjoint Jacobian evaluation function. This evaluates the whole
@@ -1131,7 +1128,6 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
    * code. */
   setThreadData(comp);
   fmudata->callback->functionJacFMIDERADJ_column(fmudata, td, comp->fmiDerJacAdj, NULL);
-  resetThreadData(comp);
 
   /* Write results over exactly the knowns included in the generated Jacobian.
    * Do not offset a failed input lookup: -1 + nStates can be a valid state. */
@@ -1139,7 +1135,7 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
     int idx = mapAdjointReference2KnownNumber(vKnown_ref[i]);
     if (vrOutOfRange(comp, "omcGetAdjointDerivative sensitivity index", idx, dependent))
       return fmi3Error;
-    dvKnownSensitivity[i] = comp->fmiDerJacAdj->resultVars[idx];
+    dvKnownSensitivity[i] = comp->fmiDerJacAdj->resultVarsAdj[idx];
     for (size_t j=0; j<nUnknown; j++) {
       if (vUnknown_ref[j] < modelData->nStates && vUnknown_ref[j] == vKnown_ref[i]) {
         dvKnownSensitivity[i] += dvUnknownSeed[j];
