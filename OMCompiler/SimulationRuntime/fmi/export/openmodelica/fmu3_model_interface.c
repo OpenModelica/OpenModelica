@@ -1065,8 +1065,8 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
   if (!comp->_has_jacobian_adjoint)
     return unsupportedFunction(comp, "omcGetAdjointDerivative");
 
-  independent = comp->fmiDerJacAdj->sizeCols;
-  dependent = comp->fmiDerJacAdj->sizeRows;
+  independent = comp->fmiDerJacAdj->sizeRows;
+  dependent = comp->fmiDerJacAdj->sizeCols;
 
   FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "omcGetAdjointDerivative")
 

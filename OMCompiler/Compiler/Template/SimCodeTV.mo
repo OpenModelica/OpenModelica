@@ -1878,6 +1878,11 @@ package SimCodeCodegenUtil
     output Boolean b;
   end isJacobianColumnCref;
 
+  function isAdjointJacobian
+    input String matrixName;
+    output Boolean isAdjoint;
+  end isAdjointJacobian;
+
   function isContiguousArrayCref
     input DAE.ComponentRef inCref;
     input SimCodeFunction.Context context;

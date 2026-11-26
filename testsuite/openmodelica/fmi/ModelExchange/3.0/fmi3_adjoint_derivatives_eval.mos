@@ -6,9 +6,7 @@
 // FMI 3.0 adjoint derivatives runtime validation. Export with the new backend
 // and directional derivatives, then verify via FMPy that
 // fmi3GetAdjointDerivative returns the expected vector-Jacobian products.
-// DISCLAIMER: Needs the old C runtime.
-
-setCommandLineOptions("--newBackend --simCodeTarget=C.old -d=-disableDirectionalDerivatives"); getErrorString();
+setCommandLineOptions("--newBackend --simCodeTarget=C -d=-disableDirectionalDerivatives"); getErrorString();
 
 loadString("
 model AdjointSmoke

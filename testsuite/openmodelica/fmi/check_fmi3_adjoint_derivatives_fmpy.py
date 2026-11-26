@@ -72,11 +72,11 @@ def check_parameter_optimizer(fmu, md, vr):
 
 def main(argv):
     if len(argv) not in (2, 3) or (
-        len(argv) == 3 and argv[2] not in ("parameters", "default-parameters", "parameter-optimizer")
+        len(argv) == 3 and argv[2] not in ("parameters", "default-parameters", "parameter-optimizer", "wide", "tall")
     ):
         sys.stderr.write(
             "usage: check_fmi3_adjoint_derivatives_fmpy.py <fmu> "
-            "[parameters|default-parameters|parameter-optimizer]\n"
+            "[parameters|default-parameters|parameter-optimizer|wide|tall]\n"
         )
         return 2
 
@@ -130,6 +130,28 @@ def main(argv):
                 raise AssertionError("Initial event iteration did not converge")
 
             fmu.enterContinuousTimeMode()
+
+            if mode in ("wide", "tall"):
+                unknowns = [vr["der(x)"], vr["y"]]
+                knowns = [vr["x"], vr["u"]]
+                if mode == "wide":
+                    knowns.append(vr["v"])
+                    seed, expected = [2.0, 3.0], [5.0, 21.0, 31.0]
+                else:
+                    unknowns.append(vr["z"])
+                    seed, expected = [2.0, 3.0, 4.0], [49.0, 73.0]
+                def rectangular(unknowns, knowns, seed):
+                    return fmu.getAdjointDerivative(
+                        unknowns=unknowns, knowns=knowns, seed=seed,
+                        nSensitivity=len(knowns),
+                    )
+                check(rectangular(unknowns, knowns, seed), expected)
+                check(rectangular(unknowns[::-1], knowns[::-1], seed[::-1]), expected[::-1])
+                check(rectangular(unknowns, knowns, [0.0] * len(seed)), [0.0] * len(knowns))
+                check(rectangular(unknowns, knowns, seed), expected)
+                fmu.terminate()
+                print("PASS: FMI 3 rectangular adjoint derivatives")
+                return 0
 
             if mode == "parameter-optimizer":
                 check_parameter_optimizer(fmu, md, vr)

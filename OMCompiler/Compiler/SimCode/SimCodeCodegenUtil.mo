@@ -2999,6 +2999,22 @@ algorithm
   end for;
 end fmi3AdjointVariables;
 
+public function isAdjointJacobian
+  "Go through the Jacobian matrices and find the one with the given name,
+   returning whether it is an adjoint Jacobian."
+  input String matrixName;
+  output Boolean isAdjoint = false;
+protected
+  SimCode.SimCode simCode = getSimCode();
+algorithm
+  for jac in simCode.jacobianMatrices loop
+    if jac.matrixName == matrixName then
+      isAdjoint := jac.isAdjoint;
+      return;
+    end if;
+  end for;
+end isAdjointJacobian;
+
 public function isJacobianColumnCref
   "Whether cr is x.$pDER<M>.dummyVar<M>, an element of a Jacobian column. The
    Jacobian only has the elements that depend on the seeds; the others are zero."

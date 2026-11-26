@@ -38,6 +38,7 @@
  */
 
 #include "../simulation/solver/solver_main.h"
+#include "../simulation/jacobian_util.h"
 #include "../util/omc_fmu_init.h"
 #include "../util/omc_fmu_paramdeps.h"
 #include "../util/omc_mmap.h"
@@ -1731,15 +1732,11 @@ void FMIX(FreeInstance)(fmiXComponent c)
 #if OMC_FMI_VERSION == 3
   /* Free adjoint jacobian data */
   if (comp->_has_jacobian_adjoint == 1) {
-    free(comp->fmiDerJacAdj->seedVars); comp->fmiDerJacAdj->seedVars = NULL;
-    free(comp->fmiDerJacAdj->resultVars); comp->fmiDerJacAdj->resultVars = NULL;
-    free(comp->fmiDerJacAdj->tmpVars); comp->fmiDerJacAdj->tmpVars = NULL;
-
-    free(comp->fmiDerJacAdj->sparsePattern->leadindex); comp->fmiDerJacAdj->sparsePattern->leadindex = NULL;
-    free(comp->fmiDerJacAdj->sparsePattern->index); comp->fmiDerJacAdj->sparsePattern->index = NULL;
-    free(comp->fmiDerJacAdj->sparsePattern->colorCols); comp->fmiDerJacAdj->sparsePattern->colorCols = NULL;
-    free(comp->fmiDerJacAdj->sparsePattern); comp->fmiDerJacAdj->sparsePattern = NULL;
-
+    free(comp->fmiDerJacAdj->seedVarsAdj); comp->fmiDerJacAdj->seedVarsAdj = NULL;
+    free(comp->fmiDerJacAdj->resultVarsAdj); comp->fmiDerJacAdj->resultVarsAdj = NULL;
+    free(comp->fmiDerJacAdj->tmpVarsAdj); comp->fmiDerJacAdj->tmpVarsAdj = NULL;
+    freeSparsePattern(comp->fmiDerJacAdj->sparsePattern); comp->fmiDerJacAdj->sparsePattern = NULL;
+    freeSparsePattern(comp->fmiDerJacAdj->sparsePatternT); comp->fmiDerJacAdj->sparsePatternT = NULL;
     free(comp->fmiDerJacAdj); comp->fmiDerJacAdj=NULL;
   }
 #endif
