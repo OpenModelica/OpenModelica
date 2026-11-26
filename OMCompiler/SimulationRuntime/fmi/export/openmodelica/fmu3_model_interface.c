@@ -953,6 +953,22 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
   if (!comp->_has_jacobian)
     return unsupportedFunction(comp, "omcGetDirectionalDerivative");
 
+  /* Temporary compatibility workaround:
+   * Some generated FMIDER equations still reference *_Adj Jacobian buffers
+   * (seedVarsAdj/resultVarsAdj/tmpVarsAdj) even for forward directional
+   * derivatives. Mirror forward storage to those fields to avoid null
+   * dereferences until codegen is fully consistent.
+   */
+  if (comp->fmiDerJac->seedVarsAdj == NULL) {
+    comp->fmiDerJac->seedVarsAdj = comp->fmiDerJac->seedVars;
+  }
+  if (comp->fmiDerJac->resultVarsAdj == NULL) {
+    comp->fmiDerJac->resultVarsAdj = comp->fmiDerJac->resultVars;
+  }
+  if (comp->fmiDerJac->tmpVarsAdj == NULL) {
+    comp->fmiDerJac->tmpVarsAdj = comp->fmiDerJac->tmpVars;
+  }
+
   independent = comp->fmiDerJac->sizeCols;
   dependent = comp->fmiDerJac->sizeRows;
 
@@ -985,7 +1001,8 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
     comp->fmiDerJac->seedVars[i]=0;
   }
   for (i=0;i<nKnown; i++) {
-#ifdef OMC_FMI3_FORWARD_JACOBIAN_MAP
+// if we use the new backend
+#ifdef FMI3_DIRECTIONAL_NB_MAP
     int idx = mapDirectionalReference2KnownNumber(vKnown_ref[i]);
 #else
     int idx = vKnown_ref[i];
@@ -1010,7 +1027,7 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
 
   /* Write the results to dvUnknown array */
   for (i=0;i<nUnknown; i++) {
-#ifdef OMC_FMI3_FORWARD_JACOBIAN_MAP
+#ifdef FMI3_DIRECTIONAL_NB_MAP
     /* State outputs have identity rows, not differentiated defining equations. */
     if (vUnknown_ref[i] < modelData->nStates &&
         (int)mapOutputReference2OutputNumber(vUnknown_ref[i]) >= 0) {

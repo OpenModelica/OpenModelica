@@ -2951,7 +2951,7 @@ algorithm
   end match;
 end stackArrayLength;
 
-public function fmi3AdjointVariables
+public function fmi3JacobianVariables
   "The primal knowns or unknowns with their actual FMI Jacobian result/seed indices. Use the
    Jacobian map rather than assuming states/inputs/parameters have the same
     order or size as the exported variable lists. An absent entry is not a
@@ -2997,7 +2997,7 @@ algorithm
       return;
     end if;
   end for;
-end fmi3AdjointVariables;
+end fmi3JacobianVariables;
 
 public function isAdjointJacobian
   "Go through the Jacobian matrices and find the one with the given name,
@@ -3007,6 +3007,16 @@ public function isAdjointJacobian
 protected
   SimCode.SimCode simCode = getSimCode();
 algorithm
+  // FMI directional/adjointe naming is fixed and used across multiple
+  // codegen passes; keep this classification stable even if per-SimVar
+  // metadata is inconsistent.
+  if matrixName == "FMIDER" then
+    return;
+  elseif matrixName == "FMIDERADJ" then
+    isAdjoint := true;
+    return;
+  end if;
+
   for jac in simCode.jacobianMatrices loop
     if jac.matrixName == matrixName then
       isAdjoint := jac.isAdjoint;

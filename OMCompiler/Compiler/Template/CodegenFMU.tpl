@@ -325,7 +325,7 @@ case SIMCODE(__) then
   #define FMI3_CLOCK_VR_OFFSET   (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS)
   #define FMI3_TIME_VR           (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
   #define FMI3_EVENT_INDICATOR_VR_START (FMI3_TIME_VR + 1)
-  <%if Flags.getConfigBool(Flags.NEW_BACKEND) then '#define OMC_FMI3_FORWARD_JACOBIAN_MAP'%>
+  <%if Flags.getConfigBool(Flags.NEW_BACKEND) then '#define FMI3_DIRECTIONAL_NB_MAP'%>
   <%SimCodeCodegenUtil.fmi3ArrayDefines(simCode)%>
   >>
   else if isFMIVersion20(FMUVersion) then
@@ -1399,14 +1399,14 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, outputVars=ou
     /* Forward axes use actual generated indices, including optional parameters. */
     int mapDirectionalReference2KnownNumber(const fmi2ValueReference vr) {
       switch (vr) {
-        <%SimCodeCodegenUtil.fmi3AdjointVariables(simCode, true, "FMIDER") |> SIMVAR(name=name, index=index) =>
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, true, "FMIDER") |> SIMVAR(name=name, index=index) =>
         'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
         default: return -1;
       }
     }
     int mapDirectionalReference2UnknownNumber(const fmi2ValueReference vr) {
       switch (vr) {
-        <%SimCodeCodegenUtil.fmi3AdjointVariables(simCode, false, "FMIDER") |> SIMVAR(name=name, index=index) =>
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, false, "FMIDER") |> SIMVAR(name=name, index=index) =>
         'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
         default: return -1;
       }
@@ -1415,7 +1415,7 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, outputVars=ou
     /* The adjoint result axis includes exactly the generated independent variables. */
     int mapAdjointReference2KnownNumber(const fmi2ValueReference vr) {
         switch (vr) {
-          <%SimCodeCodegenUtil.fmi3AdjointVariables(simCode, false, "FMIDERADJ") |> SIMVAR(name=name, index=index) =>
+          <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, false, "FMIDERADJ") |> SIMVAR(name=name, index=index) =>
           'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
           default:
             return -1;
@@ -1424,7 +1424,7 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, outputVars=ou
     /* The adjoint seed axis need not match the exported output order. */
     int mapAdjointReference2UnknownNumber(const fmi2ValueReference vr) {
       switch (vr) {
-        <%SimCodeCodegenUtil.fmi3AdjointVariables(simCode, true, "FMIDERADJ") |> SIMVAR(name=name, index=index) =>
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, true, "FMIDERADJ") |> SIMVAR(name=name, index=index) =>
         'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
         default:
         return -1;

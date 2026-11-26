@@ -1504,12 +1504,12 @@ package SimCodeCodegenUtil
     output String defines;
   end fmi3ArrayDefines;
 
-  function fmi3AdjointVariables
+  function fmi3JacobianVariables
     input SimCode.SimCode simCode;
     input Boolean seedVars;
     input String matrixName;
     output list<SimCodeVar.SimVar> knowns;
-  end fmi3AdjointVariables;
+  end fmi3JacobianVariables;
 
   function cacheFMI3ValueReferences
     input SimCode.SimCode simCode;
