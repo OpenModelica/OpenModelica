@@ -1189,6 +1189,13 @@ void DuplicateClassDialog::duplicateClass()
     // add uses annotation
     const QString containingClassName = mpPathTextBox->text().isEmpty() ? mpNameTextBox->text() : mpPathTextBox->text();
     GraphicsView::addUsesAnnotation(mpLibraryTreeItem->getNameStructure(), containingClassName, true);
+    // Issue #18457. The duplicated class also needs the libraries that the top level class of the source uses.
+    const QString sourceTopLevelClassName = StringHandler::getFirstWordBeforeDot(mpLibraryTreeItem->getNameStructure());
+    foreach (const QList<QString> &library, MainWindow::instance()->getOMCProxy()->getUses(sourceTopLevelClassName)) {
+      if (library.size() > 1) {
+        GraphicsView::addUsesAnnotation(library.at(0), containingClassName, true, library.at(1));
+      }
+    }
     accept();
   } else {
     QMessageBox::critical(MainWindow::instance(), QString("%1 - %2").arg(Helper::applicationName, Helper::error),

@@ -257,7 +257,7 @@ public:
   void addElementToOutOfSceneList(Element *pElement) {mOutOfSceneElementsList.append(pElement);}
   void addInheritedElementToList(Element *pElement) {mInheritedElementsList.append(pElement);}
   void addElementToClass(Element *pElement);
-  static void addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText);
+  static void addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText, const QString &version = QString());
   void addElementItem(Element *pElement);
   void removeElementItem(Element *pElement);
   void deleteElement(Element *pElement);

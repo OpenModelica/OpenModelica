@@ -173,6 +173,9 @@ public:
     KeepStructure
   };
   DuplicateClassDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pParent = 0);
+  QLineEdit *getNameTextBox() const {return mpNameTextBox;}
+  QLineEdit *getPathTextBox() const {return mpPathTextBox;}
+  QPushButton *getOkButton() const {return mpOkButton;}
 private:
   LibraryTreeItem *mpLibraryTreeItem;
   Label *mpNameLabel;
