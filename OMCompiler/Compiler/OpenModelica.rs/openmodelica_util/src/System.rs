@@ -1477,11 +1477,32 @@ pub fn basename(filename: ArcStr) -> ArcStr {
         .unwrap_or_else(|| filename.clone())
 }
 
+/// POSIX `dirname(3)`: "." for a name without a separator. On Windows either
+/// separator, after an optional drive (`msvc_dirname` in System_omc.c).
 pub fn dirname(filename: ArcStr) -> ArcStr {
-    Path::new(filename.as_str())
-        .parent()
-        .map(|p| ArcStr::from(p.to_string_lossy().as_ref()))
-        .unwrap_or_else(|| literal!(""))
+    let is_sep = |c: u8| c == b'/' || (cfg!(windows) && c == b'\\');
+    let path = filename.as_bytes();
+    let drive = cfg!(windows) && path.len() >= 2 && path[0].is_ascii_alphabetic() && path[1] == b':';
+    let start = if drive { 2 } else { 0 };
+    let rest = &path[start..];
+    let mut n = rest.len();
+    while n > 1 && is_sep(rest[n - 1]) {
+        n -= 1;
+    }
+    while n > 0 && !is_sep(rest[n - 1]) {
+        n -= 1;
+    }
+    if n == 0 {
+        return if drive {
+            ArcStr::from(&filename[..2])
+        } else {
+            literal!(".")
+        };
+    }
+    while n > 1 && is_sep(rest[n - 1]) {
+        n -= 1;
+    }
+    ArcStr::from(&filename[..start + n])
 }
 
 // ───────────────────────────────── escape helpers ────────────────────────────
@@ -2849,6 +2870,19 @@ mod tests {
         assert_eq!(u("plain"), "plain");
         assert_eq!(u("a\\nb\\\"c\\"), "a\nb\"c\\");
         assert_eq!(u("x\\qy"), "x\\qy");
+    }
+
+    #[test]
+    fn dirname_is_posix() {
+        let d = |s: &str| dirname(ArcStr::from(s)).to_string();
+        assert_eq!(d("<interactive>"), ".");
+        assert_eq!(d(""), ".");
+        assert_eq!(d(".."), ".");
+        assert_eq!(d("/"), "/");
+        assert_eq!(d("/a"), "/");
+        assert_eq!(d("a/b/"), "a");
+        assert_eq!(d("a//b"), "a");
+        assert_eq!(d("/a/b/c.mo"), "/a/b");
     }
 
     #[test]
