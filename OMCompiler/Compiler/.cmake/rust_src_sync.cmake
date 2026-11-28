@@ -53,3 +53,8 @@ foreach(_rel
   get_filename_component(_dir ${_rel} DIRECTORY)
   file(COPY ${_src_parent}/${_rel} DESTINATION ${_dst_parent}/${_dir})
 endforeach()
+# The C runtime flag tables that openmodelica_util/build.rs reads.
+foreach(_file simulation_options.h simulation_options.c omc_error.c)
+  file(COPY ${_src_parent}/../SimulationRuntime/c/util/${_file}
+       DESTINATION ${_dst_parent}/../SimulationRuntime/c/util)
+endforeach()
