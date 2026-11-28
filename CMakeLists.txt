@@ -272,7 +272,10 @@ else()
 endif()
 message(STATUS "CMAKE_INSTALL_LIBDIR: ${CMAKE_INSTALL_LIBDIR}")
 
-# We prefer to install headers to "include/omc" dir inside.
+# We prefer to install headers to "include/omc" dir inside. The headers that
+# differ between targets go to include/<OM_LIBRARY_ARCH>/omc, so that the trees
+# of several targets can share include/omc.
+set(OM_INSTALL_ARCH_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}/${OM_LIBRARY_ARCH}/omc")
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.20")
   cmake_path(APPEND CMAKE_INSTALL_INCLUDEDIR "omc")
 else()

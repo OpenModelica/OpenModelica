@@ -168,6 +168,18 @@ set(FMILIB_FMI3_PLATFORM "${_fmi3_arch}-${_fmi3_os}" CACHE STRING "FMI 3.0 platf
 # of them (the cdylib is built --no-default-features), so skip them in wasm mode.
 if(NOT OM_OMC_WASM)
   omc_add_subdirectory(3rdParty)
+  # The libraries install the headers they configure for the target next to the
+  # others. Move them to OM_INSTALL_ARCH_INCLUDEDIR, after the rules above ran.
+  foreach(_om_header fmilib_config.h suitesparse/SuiteSparse_config.h sundials/sundials/sundials_config.h)
+    install(CODE "
+      set(_from \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}/${_om_header}\")
+      set(_to \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${OM_INSTALL_ARCH_INCLUDEDIR}/${_om_header}\")
+      if(EXISTS \"\${_from}\")
+        get_filename_component(_to_dir \"\${_to}\" DIRECTORY)
+        file(MAKE_DIRECTORY \"\${_to_dir}\")
+        file(RENAME \"\${_from}\" \"\${_to}\")
+      endif()")
+  endforeach()
 endif()
 
 # What a link line naming libfmilib.a needs besides it (Autoconf.fmilibLibs), i.e. the code of an

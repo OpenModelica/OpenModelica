@@ -136,7 +136,7 @@ function(om_windows_deps_install)
   foreach(_hdr pthread.h sched.h semaphore.h _ptw32.h)
     if(EXISTS "${OM_WINDOWS_PTHREADS_INCLUDE_DIR}/${_hdr}")
       install(FILES "${OM_WINDOWS_PTHREADS_INCLUDE_DIR}/${_hdr}"
-              DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" COMPONENT omc)
+              DESTINATION "${OM_INSTALL_ARCH_INCLUDEDIR}" COMPONENT omc)
     endif()
   endforeach()
   foreach(_lib "${OM_WINDOWS_PTHREADS_IMPLIB}" "${OM_WINDOWS_OPENBLAS_IMPLIB}")

@@ -3218,7 +3218,8 @@ def generate_makefile(comp_prefixes, output_prefix, directory, comps) -> str:
         '',
         'OPENMODELICAHOME ?= /usr',
         'OMHOME           := $(OPENMODELICAHOME)',
-        'OMLIBDIR         := $(firstword $(wildcard $(OMHOME)/lib/*/omc $(OMHOME)/lib/omc))',
+        '# omc passes OMTRIPLE; lib/ can hold the runtimes of several targets.',
+        'OMLIBDIR         := $(if $(OMTRIPLE),$(OMHOME)/lib/$(OMTRIPLE)/omc,$(firstword $(wildcard $(OMHOME)/lib/*/omc $(OMHOME)/lib/omc)))',
         f'INC    := {inc}',
         f'LIBS   := {libs}',
         'CC     := gcc',
@@ -3303,8 +3304,8 @@ def generate_makefile(comp_prefixes, output_prefix, directory, comps) -> str:
         '\t$(CC) $(CFLAGS) -c -o $@ $<',
         '',
         '# combined_main.c needs the SUNDIALS headers (one level deeper).',
-        'SUNDIALS_INC := -I$(firstword $(wildcard $(OMHOME)/include/omc/sundials '
-        '$(OMHOME)/include/omc/c/sundials))',
+        'SUNDIALS_INC := -I$(OMHOME)/include/$(OMTRIPLE)/omc/sundials '
+        '-I$(firstword $(wildcard $(OMHOME)/include/omc/sundials $(OMHOME)/include/omc/c/sundials))',
         'combined_main.o: combined_main.c combined_jacobian.h combined_setup.h',
         '\t$(CC) $(CFLAGS) $(SUNDIALS_INC) -c -o $@ $<',
         '',
