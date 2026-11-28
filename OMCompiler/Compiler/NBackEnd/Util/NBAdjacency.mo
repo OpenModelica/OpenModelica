@@ -4224,6 +4224,22 @@ public
       input Expression coeff;
       input Pointer<Equation> eqn_ptr;
       output Boolean b = false;
+    algorithm
+      if not Equation.isForEquation(eqn_ptr) or Expression.isLiteral(coeff) then return; end if;
+      b := match iterationCoefficients(coeff, eqn_ptr)
+        local
+          Expression exp;
+        case SOME(exp) then List.any(Expression.arrayScalarElements(exp), Expression.isZero);
+        else false;
+      end match;
+    end hasZeroElement;
+
+    function iterationCoefficients
+      "the coefficient with parameter bindings, for a for-equation evaluated for all iterations.
+      NONE() if it cannot be evaluated to a literal."
+      input Expression coeff;
+      input Pointer<Equation> eqn_ptr;
+      output Option<Expression> values = NONE();
     protected
       list<ComponentRef> names;
       list<Expression> ranges;
@@ -4231,17 +4247,23 @@ public
       Expression exp;
       Type ty;
     algorithm
-      if not Equation.isForEquation(eqn_ptr) or Expression.isLiteral(coeff) then return; end if;
+      exp := evaluateCoefficient(coeff);
+      if Expression.isLiteral(exp) then
+        values := SOME(exp);
+        return;
+      end if;
+      if not Equation.isForEquation(eqn_ptr) then return; end if;
       (names, ranges, maps) := Iterator.getFrames(Equation.getForIterator(Pointer.access(eqn_ptr)));
       if not (List.all(ranges, Expression.isLiteral) and not List.any(maps, isSome)) then return; end if;
-      exp := evaluateCoefficient(coeff);
       if Expression.contains(exp, isNonIteratorCref) then return; end if;
       ty := Type.liftArrayLeftList(Expression.typeOf(exp), list(Type.nthDimension(Expression.typeOf(r), 1) for r in ranges));
       exp := Expression.CALL(Call.TYPED_ARRAY_CONSTRUCTOR(ty, Variability.CONSTANT, Purity.PURE, exp,
         list((ComponentRef.node(n), r) threaded for n in names, r in ranges)));
       exp := Ceval.tryEvalExp(exp);
-      b := Expression.isLiteral(exp) and List.any(Expression.arrayScalarElements(exp), Expression.isZero);
-    end hasZeroElement;
+      if Expression.isLiteral(exp) then
+        values := SOME(exp);
+      end if;
+    end iterationCoefficients;
 
     function evaluateCoefficient
       "replaces parameters by their bindings, like the old backend does to avoid dividing by zero"

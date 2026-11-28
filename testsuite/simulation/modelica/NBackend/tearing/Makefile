@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+tearingStrictness.mos \
 partialForIfBody.mos \
 duplicatePattern.mos \
 linearSystemForResiduals.mos \
