@@ -623,26 +623,37 @@ String fmuMacosSdk() {
   return env.OM_FMU_MACOS_SDK ?: '/mnt/MacOSX.sdk'
 }
 
-// Shared web cmake configure; `extra` appends stage-specific flags.
-void configureWeb(String extra) {
-  sh """
-    cmake -S . -B build_cmake \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DOM_OMC_WASM=ON \
-      -DRUST_OMC_WASM_MODE=web-release \
-      ${rustWasmOptCMakeFlag()} \
-      -DRUST_OMC_WASM_RUNTIME=${env.WORKSPACE}/runtime.wasm \
-      -DRUST_OMC_PREBUILT_GENERATED_SRC=ON \
-      -DRUST_OMC_TIMINGS=ON \
-      -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
-      -DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()} \
-      -DRUST_OMC_FMU_LOADERS=${env.WORKSPACE}/fmu-loaders \
-      -DRUST_OMC_MACOS_SDK=${fmuMacosSdk()} \
-      -DOM_USE_CCACHE=OFF \
-      -DOM_DOWNLOADS_DIR=/cache/thirdparty \
-      -DCMAKE_INSTALL_PREFIX=install_web \
-      ${extra}
-  """
+// Shared web cmake configure. `inputs` point it at what an earlier stage built
+// (restoreRustWebInputs, restoreNightlyWebInputs); `extra` appends
+// stage-specific flags.
+void configureWeb(List inputs, String extra) {
+  List flags = inputs + ['-DCMAKE_BUILD_TYPE=Release',
+                         '-DOM_OMC_WASM=ON',
+                         '-DRUST_OMC_WASM_MODE=web-release',
+                         '-DRUST_OMC_WEB_QT=OFF',
+                         '-DRUST_OMC_TIMINGS=ON',
+                         '-DOM_USE_CCACHE=OFF',
+                         '-DOM_DOWNLOADS_DIR=/cache/thirdparty',
+                         '-DCMAKE_INSTALL_PREFIX=install_web']
+  sh "cmake -S . -B build_cmake ${flags.join(' ')} ${extra}"
+}
+
+// The web build's inputs from the rust-cmake stage. That web build is not
+// published, so it skips wasm-opt, which only makes the bundle smaller.
+List restoreRustWebInputs() {
+  standardSetup()
+  unstash 'wasm-jit-runtime'
+  unstash 'runtime-sources-mo'
+  restoreGeneratedSrc()
+  unstash 'omc-rust-gui-inputs'
+  unstash 'fmu-loaders'
+  return ['-DRUST_OMC_WASM_OPT=OFF',
+          "-DRUST_OMC_WASM_RUNTIME=${env.WORKSPACE}/runtime.wasm",
+          '-DRUST_OMC_PREBUILT_GENERATED_SRC=ON',
+          "-DRUST_OMC_WORK_DIR=${rustWorkDir()}",
+          "-DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()}",
+          "-DRUST_OMC_FMU_LOADERS=${env.WORKSPACE}/fmu-loaders",
+          "-DRUST_OMC_MACOS_SDK=${fmuMacosSdk()}"]
 }
 
 // Lay the stage-1 generated .rs into the working copy, before the cmake configure
@@ -660,30 +671,11 @@ void withEmSccache(Closure body) {
   }
 }
 
-// Main web bundle minus the Qt pages (built separately by buildRustWebQt,
-// merged by uploadWeb).
-void buildRustWeb() {
-  standardSetup()
-  unstash 'wasm-jit-runtime'
-  unstash 'runtime-sources-mo'
-  restoreGeneratedSrc()
-  unstash 'omc-rust-gui-inputs'
-  unstash 'fmu-loaders'
-  configureWeb('-DRUST_OMC_WEB_QT=OFF')
-  withEmSccache {
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()}"
-  }
-  sh "cmake --install build_cmake --component web"
-  // cargo --timings HTML report for the wasm crate build (RUST_OMC_TIMINGS=ON).
-  archiveArtifacts artifacts: 'build_cmake/OMCompiler/Compiler/rust-target/cargo-timings/cargo-timing-*.html', allowEmptyArchive: true, fingerprint: true
-  stash name: 'web-partial', includes: 'install_web/share/omc/web/**'
-}
-
 // OMEdit's cloud-storage OAuth registrations, from the secret-file credential
 // `OMEDIT_CLOUD_API_KEYS_WEB` (see OMEdit/OMEditGUI/wasm/CLOUD-STORAGE.md).
-// Only for the builds uploadWeb publishes: the registration names
-// playground.openmodelica.org. `body` gets the cmake flag, always passed since
-// the variable is cached.
+// Only on the branches whose playground uploadRustNightlyWeb publishes: the
+// registration names playground.openmodelica.org. `body` gets the cmake flag,
+// always passed since the variable is cached.
 void withOmeditCloudConfig(Closure body) {
   if (!isPublishedBranch()) {
     echo "${env.BRANCH_NAME} is not published: building OMEdit-qt web without the cloud-storage configuration"
@@ -697,23 +689,27 @@ void withOmeditCloudConfig(Closure body) {
   }
 }
 
-// The Qt web pages (OMShell/OMNotebook/OMEdit-qt) alone, off the stage-1 prebuilt
-// omc. OMEDIT_WASM_OPTIMIZE=ON always: an -O0 OMEdit link does not run in the
-// browser (see rust_omc.cmake).
-void buildRustWebQt() {
-  standardSetup()
-  unstash 'wasm-jit-runtime'
-  unstash 'runtime-sources-mo'
-  restoreGeneratedSrc()
-  unstash 'omc-rust-gui-inputs'
+// Main web bundle minus the Qt pages (buildRustWebQt).
+void buildRustWeb(List inputs) {
+  configureWeb(inputs, '')
+  withEmSccache {
+    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()}"
+  }
+  sh "cmake --install build_cmake --component web"
+  // cargo --timings HTML report for the wasm crate build (RUST_OMC_TIMINGS=ON).
+  archiveArtifacts artifacts: 'build_cmake/OMCompiler/Compiler/rust-target/cargo-timings/cargo-timing-*.html', allowEmptyArchive: true, fingerprint: true
+}
+
+// The Qt web pages (OMShell/OMNotebook/OMEdit-qt) alone. OMEDIT_WASM_OPTIMIZE=ON
+// always: an -O0 OMEdit link does not run in the browser (see rust_omc.cmake).
+void buildRustWebQt(List inputs) {
   withOmeditCloudConfig { cloudConfigFlag ->
-    configureWeb("-DRUST_OMC_WEB_QT=OFF -DRUST_OMC_WEB_QT_STANDALONE=ON -DOMEDIT_WASM_OPTIMIZE=ON ${cloudConfigFlag}")
+    configureWeb(inputs, "-DRUST_OMC_WEB_QT_STANDALONE=ON -DOMEDIT_WASM_OPTIMIZE=ON ${cloudConfigFlag}")
     withEmSccache {
       sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_omshell_qt_web rust_omnotebook_qt_web rust_omedit_qt_web"
     }
     sh "cmake --install build_cmake --component web"
   }
-  stash name: 'web-qt', includes: 'install_web/share/omc/web/OMShell-qt/**, install_web/share/omc/web/OMNotebook-qt/**, install_web/share/omc/web/OMEdit-qt/**, install_web/share/omc/web/oauth-callback.html'
 }
 
 void buildRustGUI() {
@@ -921,6 +917,7 @@ void buildRustNightlyShared() {
   sh """
     cp -a build_cmake/OMCompiler/Compiler/fmu-loaders ${d}/fmu-loaders
     cp -a build_cmake/OMCompiler/Compiler/scripting-api-qt ${d}/scripting-api-qt
+    cp OMCompiler/SimulationRuntime/c/RuntimeSources.mo ${d}/
     du -sh ${d}/*
   """
   stash name: 'nightly-shared', includes: "${nightlySharedDir()}/**"
@@ -1129,6 +1126,57 @@ void applyNightlySignatures(List trees, String name) {
   }
   unstash 'nightly-signed-windows'
   sh "python3 .CI/scripts/pe-signatures.py apply ${nightlySignDir()}/${name} ${trees.join(' ')}"
+}
+
+// Stage 2, the web bundle of the playground (playground.openmodelica.org), off
+// the hand-over of stage 1 like a target stage, and its Qt pages in a stage of
+// their own. uploadRustNightlyWeb merges the two.
+void buildRustNightlyWeb() {
+  buildRustWeb(restoreNightlyWebInputs())
+  stash name: 'nightly-web', includes: 'install_web/share/omc/web/**'
+}
+
+void buildRustNightlyWebQt() {
+  buildRustWebQt(restoreNightlyWebInputs())
+  stash name: 'nightly-web-qt', includes: 'install_web/share/omc/web/OMShell-qt/**, install_web/share/omc/web/OMNotebook-qt/**, install_web/share/omc/web/OMEdit-qt/**, install_web/share/omc/web/oauth-callback.html'
+}
+
+// Stage 1 writes RuntimeSources.mo and the Qt scripting API outside the
+// generated Rust; the web build runs no codegen and reads them where that
+// wrote them.
+List restoreNightlyWebInputs() {
+  standardSetup()
+  restoreNightlyShared()
+  String d = nightlySharedDir()
+  sh """
+    cp ${d}/RuntimeSources.mo OMCompiler/SimulationRuntime/c/
+    mkdir -p build_cmake/OMCompiler/Compiler
+    cp -a ${d}/scripting-api-qt build_cmake/OMCompiler/Compiler/
+  """
+  return nightlyHandoverFlags()
+}
+
+// Stage 5, the playground under playground.openmodelica.org/<tagName()>/, with
+// the signed Windows FMU loaders. Only master writes the shared root page.
+void uploadRustNightlyWeb(List stashes) {
+  standardSetup()
+  for (s in stashes) {
+    unstash s
+  }
+  String web = 'install_web/share/omc/web'
+  applyNightlySignatures(["${web}/fmu-loaders"], 'shared/lib')
+  if (!isPublishedBranch()) {
+    echo "${env.BRANCH_NAME} is not published: not uploading the playground"
+    return
+  }
+  def webZip = "OpenModelicaCompiler-web-${tagName()}.zip"
+  sh "rm -rf ${webZip} ${tagName()} README.html && cp -r ${web} ${tagName()} && (cd ${tagName()} && zip -r -9 ../${webZip} .)"
+  def sources = "OpenModelicaCompiler-web-${tagName()}*,${tagName()}/**"
+  if (env.BRANCH_NAME == 'master') {
+    sh "cp OMCompiler/Compiler/OpenModelica.rs/wasm/playground/README.html README.html"
+    sources = "README.html,${sources}"
+  }
+  sshPublisher(publishers: [sshPublisherDesc(configName: 'playground', transfers: [sshTransfer(sourceFiles: sources)])])
 }
 
 // Stage 5, Windows. Two distributions off the same install tree: the CLI one is
@@ -1679,12 +1727,6 @@ private def shouldWeEnableMacOSCMakeBuild() {
   return params.ENABLE_MACOS_CMAKE_BUILD
 }
 
-// wasm-opt -Oz on the web bundle is slow and only shrinks the shipped artifact;
-// skip it on PRs, keep it for the release build that publishes to the playground.
-def rustWasmOptCMakeFlag() {
-  return isPR() ? "-DRUST_OMC_WASM_OPT=OFF" : "-DRUST_OMC_WASM_OPT=ON"
-}
-
 // True if the pull request changes a file that matches none of the patterns.
 private boolean changesOtherFiles(List skipFilesList) {
   for (commitFile in pullRequest.files) {
@@ -1760,8 +1802,6 @@ Map evaluateBuildFlags() {
   print "shouldWeRunTests: ${flags.shouldWeRunTests}"
   flags.shouldWeBuildRustGUI = shouldWeBuildRustGUI()
   print "shouldWeBuildRustGUI: ${flags.shouldWeBuildRustGUI}"
-  flags.isPublishedBranch = isPublishedBranch()
-  print "isPublishedBranch: ${flags.isPublishedBranch}"
   return flags
 }
 
@@ -2162,7 +2202,8 @@ void buildUsersGuide() {
 // the OpenModelica installed in build/, with the libraries installTestLibraries()
 // installed and the omgendoc scripting API chapter in scripting-api/.
 void generateUsersGuide() {
-  // The guide links to the playground published by uploadWeb under the same name.
+  // The guide links to the playground that uploadRustNightlyWeb publishes under
+  // the same name.
   withEnv(["OM_PLAYGROUND_URL=https://playground.openmodelica.org/${isPublishedBranch() ? tagName() : 'latest'}/"]) {
     sh '''
     # omc invoked while building the docs needs a writable HOME holding the
@@ -2241,21 +2282,6 @@ void uploadDoc() {
 }
 
 // Merge the Qt pages into the main web tree (both unstash to the same path).
-void uploadWeb() {
-  unstash 'web-partial'
-  unstash 'web-qt'
-  echo "${env.NODE_NAME}"
-  def webZip = "OpenModelicaCompiler-web-${tagName()}.zip"
-  sh "rm -rf ${webZip} ${tagName()} README.html && cp -r install_web/share/omc/web ${tagName()} && (cd ${tagName()} && zip -r -9 ../${webZip} .)"
-  def sources = "OpenModelicaCompiler-web-${tagName()}*,${tagName()}/**"
-  // The root is shared by all versions, so only master writes it.
-  if (env.BRANCH_NAME == 'master') {
-    sh "cp OMCompiler/Compiler/OpenModelica.rs/wasm/playground/README.html README.html"
-    sources = "README.html,${sources}"
-  }
-  sshPublisher(publishers: [sshPublisherDesc(configName: 'playground', transfers: [sshTransfer(sourceFiles: sources)])])
-}
-
 void pushToMaster() {
   standardSetup()
   githubNotify status: 'SUCCESS', description: 'The staged library changes are working', context: 'continuous-integration/jenkins/pr-merge'
