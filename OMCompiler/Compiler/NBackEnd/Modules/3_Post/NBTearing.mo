@@ -2393,7 +2393,7 @@ protected
     name := BVariable.getVarName(VariablePointers.getVarAt(vars, u));
     rank := cellierRankCached(2 * key, name, solvabilities[eqn_glob[e]], ranks);
     if List.hasOneElement(cellierOccurrences(name, solvabilities[eqn_glob[e]])) then
-      if rank >= 1 and rank <= 4 then
+      if rank >= 1 and rank <= cellierMaxRank() then
         if not UnorderedMap.contains(key, probes) then
           UnorderedMap.add(key, cellierSolvable(EquationPointers.getEqnAt(eqns, e), name, solvabilities[eqn_glob[e]], funcMap), probes);
         end if;
@@ -2478,7 +2478,7 @@ protected
       name := BVariable.getVarName(VariablePointers.getVarAt(vars, listHead(units)));
       key := e * (arrayLength(unit_kind) + 1) + listHead(units);
       rank := cellierRankCached(2 * key, name, solvabilities[eqn_glob[e]], ranks);
-      if rank < 1 or rank > 4 then
+      if rank < 1 or rank > cellierMaxRank() then
         rank := 0;
       else
         // make sure the solver can actually do it
@@ -2543,7 +2543,8 @@ protected
         b := status == NBSolve.Status.EXPLICIT;
         // like the old backend: do not divide by parameters that are zero
         if b and isParameterDivision(UnorderedMap.getSafe(listHead(crefs), solvabilities, sourceInfo())) then
-          b := not isZeroCoefficient(eqn, listHead(crefs), funcMap);
+          b := if Flags.getConfigString(Flags.TEARING_STRICTNESS) == "casual" then not isZeroCoefficient(eqn, listHead(crefs), funcMap)
+            else isNonZeroCoefficient(eqn, eqn_ptr, listHead(crefs), funcMap);
         end if;
       else
         b := false;
@@ -2561,6 +2562,51 @@ protected
       else false;
     end match;
   end isParameterDivision;
+
+  function cellierMaxRank
+    "the worst Solvability.rank tearing assigns: casual divides by variables,
+    strict only by parameters that are not zero, veryStrict by no parameter"
+    output Integer rank;
+  algorithm
+    rank := match Flags.getConfigString(Flags.TEARING_STRICTNESS)
+      case "casual"     then 4; // EXPLICIT_NONLINEAR(unique = true)
+      case "veryStrict" then 1; // EXPLICIT_LINEAR()
+      else 2;                   // EXPLICIT_LINEAR(pars = SOME(_))
+    end match;
+  end cellierMaxRank;
+
+  function isNonZeroCoefficient
+    "true if the coefficient of the variable evaluates with the parameter bindings to values
+    that are not almost zero, for all iterations of a for-equation"
+    input Equation eqn "the equation or the body of the for-equation";
+    input Pointer<Equation> eqn_ptr;
+    input ComponentRef cref;
+    input UnorderedMap<Path, Function> funcMap;
+    output Boolean b;
+  protected
+    Expression coeff;
+  algorithm
+    try
+      (coeff, _) := Differentiate.differentiateExpression(Equation.getResidualExp(eqn), Differentiate.DifferentiationArguments.simpleCref(cref, funcMap));
+      b := match Solvability.iterationCoefficients(coeff, eqn_ptr)
+        case SOME(coeff) then List.all(Expression.arrayScalarElements(coeff), isNotAlmostZero);
+        else false;
+      end match;
+    else
+      b := false;
+    end try;
+  end isNonZeroCoefficient;
+
+  function isNotAlmostZero
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    try
+      b := abs(Expression.realValue(exp)) >= 1e-6;
+    else
+      b := false;
+    end try;
+  end isNotAlmostZero;
 
   function isZeroCoefficient
     "true if the coefficient of the variable evaluates to zero with the parameter bindings"
