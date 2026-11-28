@@ -326,7 +326,9 @@ pub fn addSourceMessage(
         if s.show_messages {
             // `--showErrorMessages`: echo at push time. Route through the host
             // stderr sink so the echo reaches the JS console on wasm (a bare
-            // `eprintln!` is discarded there).
+            // `eprintln!` is discarded there). Flush stdout first, as C++'s
+            // std::cerr does, so the echo comes after what was printed before.
+            metamodelica::host_flush();
             metamodelica::host_eprint(&format!("{}\n", entry.full_message()));
         }
         bump_counters(s, &msg_severity, 1);
