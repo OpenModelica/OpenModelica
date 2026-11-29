@@ -1297,20 +1297,23 @@ void ctestRust() {
   // Assembled in rustWorkDir(), not the workspace, so the crates hit sccache (see
   // rustWorkDir()). The whole crate tree, not the rust_src_sync manifest: that one
   // omits test fixtures. Then the stage-1 generated .rs (without them the manifest
-  // load fails) and the builtin .mo openmodelica_wasi include_str!s from ../../../.
-  // The tree reproduces OMCompiler/, since the compiler and simulation-runtime
-  // workspaces path-reference each other across it (cf. rust_omc.cmake).
+  // load fails), the builtin .mo openmodelica_wasi include_str!s from ../../../
+  // and the C runtime flag tables openmodelica_util's build.rs reads (as
+  // rust_src_sync.cmake does). The tree reproduces OMCompiler/, since the compiler
+  // and simulation-runtime workspaces path-reference each other across it.
   def tree = "${rustWorkDir()}/rust-src"
   def work = "${tree}/Compiler/OpenModelica.rs"
   def simrt = "${tree}/SimulationRuntime/rust"
+  def cutil = "${tree}/SimulationRuntime/c/util"
   sh """
-    rm -rf ${tree} && mkdir -p ${work} ${simrt} ${tree}/Compiler/FrontEnd ${tree}/Compiler/NFFrontEnd
+    rm -rf ${tree} && mkdir -p ${work} ${simrt} ${cutil} ${tree}/Compiler/FrontEnd ${tree}/Compiler/NFFrontEnd
     tar -C OMCompiler/Compiler/OpenModelica.rs --exclude=./target -cf - . | tar -C ${work} -xf -
     tar -C OMCompiler/SimulationRuntime/rust --exclude=./target -cf - . | tar -C ${simrt} -xf -
     cp -a rust-generated-src/. ${work}/
     for d in FrontEnd NFFrontEnd; do
       cp OMCompiler/Compiler/\$d/*Builtin*.mo ${tree}/Compiler/\$d/
     done
+    cp OMCompiler/SimulationRuntime/c/util/simulation_options.[ch] OMCompiler/SimulationRuntime/c/util/omc_error.c ${cutil}/
   """
   // Env vars required by the openmodelica_wasi_libc and openmodelica_wasm_jit
   // build.rs (wasm cross-compile artifacts from CMake build).

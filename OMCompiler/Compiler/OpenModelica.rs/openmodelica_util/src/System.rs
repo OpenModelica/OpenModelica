@@ -2249,10 +2249,74 @@ fn lexical_normalize(path: &str) -> String {
     if absolute { format!("/{joined}") } else { joined }
 }
 
-pub fn getSimulationHelpText(_detailed: bool, _sphinx: bool) -> ArcStr {
-    // Simulation-runtime CLI help; the C version asks the runtime for its
-    // option list. None of the Rust-side callers consume it yet.
-    todo!("System.getSimulationHelpText: simulation runtime help text not yet ported")
+/// The flag tables of the C simulation runtime, from build.rs.
+#[allow(dead_code, non_upper_case_globals)]
+mod simulation_flags {
+    include!(concat!(env!("OUT_DIR"), "/simulation_flags.rs"));
+}
+
+pub fn getSimulationHelpText(detailed: bool, sphinx: bool) -> ArcStr {
+    use simulation_flags as f;
+    use std::fmt::Write;
+    let desc = if detailed { f::FLAG_DETAILED_DESC } else { f::FLAG_DESC };
+    let mut out = String::new();
+    for i in (1..f::FLAG_MAX).filter(|i| !f::FLAG_HIDDEN.contains(i)) {
+        let (name, desc) = (f::FLAG_NAME[i], desc[i]);
+        if sphinx {
+            let _ = write!(out, "\n.. _simflag-{name} :\n\n");
+        }
+        if f::FLAG_TYPE[i] == f::FLAG_TYPE_FLAG {
+            let _ = if sphinx {
+                write!(out, ":ref:`-{name} <simflag-{name}>`\n{desc}\n")
+            } else {
+                write!(out, "<-{name}>\n{desc}\n")
+            };
+        } else if f::FLAG_TYPE[i] == f::FLAG_TYPE_OPTION {
+            let _ = if sphinx {
+                write!(
+                    out,
+                    ":ref:`-{name}=value <simflag-{name}>` *or* -{name} value\n{desc}\n"
+                )
+            } else {
+                write!(out, "<-{name}=value> or <-{name} value>\n{desc}\n")
+            };
+            let values: Option<(Option<&[&str]>, &[&str], usize)> = match i {
+                f::FLAG_IDA_LS => Some((Some(f::IDA_LS_METHOD_NAME), f::IDA_LS_METHOD_DESC, 1)),
+                f::FLAG_IIM => Some((Some(f::INIT_METHOD_NAME), f::INIT_METHOD_DESC, 1)),
+                f::FLAG_JACOBIAN => Some((Some(f::JACOBIAN_METHOD_NAME), f::JACOBIAN_METHOD_DESC, 1)),
+                f::FLAG_LS => Some((Some(f::LS_NAME), f::LS_DESC, 1)),
+                f::FLAG_LSS => Some((Some(f::LSS_NAME), f::LSS_DESC, 1)),
+                f::FLAG_LV => Some((
+                    Some(f::OMC_LOG_STREAM_NAME),
+                    f::OMC_LOG_STREAM_DESC,
+                    f::FIRST_OMC_ERROR_STREAM,
+                )),
+                f::FLAG_NEWTON_STRATEGY => Some((Some(f::NEWTONSTRATEGY_NAME), f::NEWTONSTRATEGY_DESC, 1)),
+                f::FLAG_NLS => Some((Some(f::NLS_NAME), f::NLS_DESC, 1)),
+                f::FLAG_NLS_LS => Some((Some(f::NLS_LS_METHOD_NAME), f::NLS_LS_METHOD_DESC, 1)),
+                f::FLAG_SR | f::FLAG_MR => Some((Some(f::GB_METHOD_NAME), f::GB_METHOD_DESC, 1)),
+                f::FLAG_SR_INT | f::FLAG_MR_INT => {
+                    Some((Some(f::GB_INTERPOL_METHOD_NAME), f::GB_INTERPOL_METHOD_DESC, 1))
+                }
+                f::FLAG_SR_CTRL | f::FLAG_MR_CTRL => Some((Some(f::GB_CTRL_METHOD_NAME), f::GB_CTRL_METHOD_DESC, 1)),
+                f::FLAG_SR_NLS | f::FLAG_MR_NLS => Some((Some(f::GB_NLS_METHOD_NAME), f::GB_NLS_METHOD_DESC, 1)),
+                f::FLAG_S => Some((None, f::SOLVER_METHOD_DESC, 1)),
+                _ => None,
+            };
+            if let Some((names, descs, first)) = values {
+                out.push('\n');
+                for j in first..descs.len() {
+                    let _ = match names {
+                        Some(names) => writeln!(out, "  * {} ({})", names[j], descs[j]),
+                        None => writeln!(out, "  * {}", descs[j]),
+                    };
+                }
+            }
+        } else {
+            let _ = writeln!(out, "[unknown flag-type] <-{name}>");
+        }
+    }
+    ArcStr::from(out)
 }
 
 pub fn getTerminalWidth() -> i32 {
@@ -2863,6 +2927,23 @@ pub fn waitForInput() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simulation_help_text() {
+        let short = getSimulationHelpText(false, false);
+        assert!(short.starts_with("<-abortSlowSimulation>\naborts if the simulation chatters\n"));
+        let plain = getSimulationHelpText(true, false);
+        assert!(plain.starts_with("<-abortSlowSimulation>\n  Aborts if the simulation chatters"));
+        assert!(plain.contains("\n<-lv=value> or <-lv value>\n"));
+        assert!(
+            plain.contains("\n  * LOG_ASSERT (this stream is always active, can be disabled with -lv=-LOG_ASSERT)\n")
+        );
+        assert!(!plain.contains("<-ipopt_jac"));
+        let sphinx = getSimulationHelpText(true, true);
+        assert!(sphinx.starts_with(
+            "\n.. _simflag-abortSlowSimulation :\n\n:ref:`-abortSlowSimulation <simflag-abortSlowSimulation>`\n"
+        ));
+    }
 
     #[test]
     fn unescaped_string() {
