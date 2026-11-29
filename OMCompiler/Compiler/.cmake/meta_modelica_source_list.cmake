@@ -379,6 +379,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFOperator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFOperatorOverloading.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFPackage.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFPDEModelica.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFPrefixes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFRangeIterator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFRecord.mo

@@ -3671,14 +3671,6 @@ algorithm
   nf_inst := Flags.isSet(Flags.SCODE_INST);
   nf_inst_actual := nf_inst;
 
-  // PDEModelica is not yet supported by the new frontend, switch to the old one
-  // if `-g=PDEModelica` is set.
-  if nf_inst and Flags.getConfigEnum(Flags.GRAMMAR) == Flags.PDEMODELICA then
-    nf_inst := false;
-    FlagsUtil.set(Flags.SCODE_INST, false);
-    Error.addMessage(Error.NF_PDE_NOT_IMPLEMENTED, {});
-  end if;
-
   (cache,env,dae) := matchcontinue (graph_inst, nf_inst)
     case (false, true)
       algorithm

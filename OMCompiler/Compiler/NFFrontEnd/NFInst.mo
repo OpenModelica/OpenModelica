@@ -107,6 +107,7 @@ import Scalarize = NFScalarize;
 import Restriction = NFRestriction;
 import ComplexType = NFComplexType;
 import Package = NFPackage;
+import NFPDEModelica;
 import NFFunction.Function;
 import FlatModel = NFFlatModel;
 import ElementSource;
@@ -196,6 +197,10 @@ algorithm
   resetGlobalFlags();
   context := if relaxedFrontend or Flags.getConfigBool(Flags.CHECK_MODEL) or Flags.isSet(Flags.NF_API) then
     NFInstContext.RELAXED else NFInstContext.NO_CONTEXT;
+
+  if Flags.getConfigEnum(Flags.GRAMMAR) == Flags.PDEMODELICA then
+    prog := NFPDEModelica.rewriteProgram(prog);
+  end if;
 
   // Create a top scope from the given top-level classes.
   top := makeTopNode(prog, annotationProgram);
