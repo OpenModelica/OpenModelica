@@ -213,6 +213,20 @@ MainWindow *MainWindow::instance()
 }
 
 /*!
+ * \brief MainWindow::setNewApiDepth
+ * Sets the number of component levels that the model instance has the classes of nested models and blocks for.
+ * 0 means all levels.
+ * \param newApiDepth
+ */
+void MainWindow::setNewApiDepth(int newApiDepth)
+{
+  mNewApiDepth = newApiDepth;
+  if (mpOMCProxy) {
+    mpOMCProxy->setCommandLineOptions(QString("--instanceAPIDepth=%1").arg(mNewApiDepth));
+  }
+}
+
+/*!
  * \brief MainWindow::startLanguageServer
  * Starts the language server process if it is not already running.
  * Resolves the executable from the user setting, then the bundled server,

@@ -74,6 +74,10 @@ set(OMEDIT_TEST_DIAGRAM_SOURCES Diagram/Diagram.cpp
                                 Diagram/Diagram.h)
 add_omedit_test(Diagram "${OMEDIT_TEST_DIAGRAM_SOURCES}")
 
+set(OMEDIT_TEST_INSTANCEDEPTH_SOURCES InstanceDepth/InstanceDepthTest.cpp
+                                      InstanceDepth/InstanceDepthTest.h)
+add_omedit_test(InstanceDepth "${OMEDIT_TEST_INSTANCEDEPTH_SOURCES}")
+
 set(OMEDIT_TEST_DYNAMICANNOTATION_SOURCES DynamicAnnotation/DynamicAnnotationTest.cpp
                                            DynamicAnnotation/DynamicAnnotationTest.h)
 add_omedit_test(DynamicAnnotation "${OMEDIT_TEST_DYNAMICANNOTATION_SOURCES}")

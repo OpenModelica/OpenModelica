@@ -139,6 +139,16 @@ uniontype InstSettings
   end create;
 end InstSettings;
 
+uniontype InstFocus
+  "A level of the component path that the instance API instantiates alone, see
+   setFocus. Only the components in selected are instantiated in scope."
+  record FOCUS
+    InstNode scope "The root class or a component of the path, empty until the root class is seen.";
+    list<String> path "The names of the path from this level.";
+    list<String> selected "Empty until a component of scope is instantiated.";
+  end FOCUS;
+end InstFocus;
+
 constant InstSettings DEFAULT_SETTINGS = InstSettings.SETTINGS(
     mergeExtendsSections = true,
     resizableArrays = false
@@ -1351,7 +1361,7 @@ algorithm
         ClassTree.applyLocalComponents(cls_tree,
           function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
                                  useBinding = useBinding, instLevel = instLevel + 1, context = context,
-                                 originalAttr = NONE(), propagatedSubs = {}));
+                                 originalAttr = NONE(), propagatedSubs = {}, checkFocus = true));
 
         // Remove duplicate elements.
         cls_tree := ClassTree.replaceDuplicates(cls_tree);
@@ -1744,7 +1754,7 @@ algorithm
         ClassTree.applyLocalComponents(cls_tree,
           function instComponent(attributes = attributes, innerMod = Modifier.NOMOD(),
             useBinding = useBinding, instLevel = instLevel, context = context,
-            originalAttr = NONE(), propagatedSubs = {}));
+            originalAttr = NONE(), propagatedSubs = {}, checkFocus = true));
       then
         ();
 
@@ -1960,7 +1970,7 @@ protected
 algorithm
   rdcl_node := Mutable.access(redeclareComp);
   repl_node := Mutable.access(replaceableComp);
-  instComponent(repl_node, NFAttributes.DEFAULT_ATTR, Modifier.NOMOD(), true, instLevel, context);
+  instComponent(repl_node, NFAttributes.DEFAULT_ATTR, Modifier.NOMOD(), true, instLevel, context, checkFocus = false);
   redeclareComponent(rdcl_node, repl_node, Modifier.NOMOD(), Modifier.NOMOD(), {}, NFAttributes.DEFAULT_ATTR, rdcl_node, true, instLevel, context);
   outComp := Mutable.create(rdcl_node);
 end redeclareComponentElement;
@@ -2157,6 +2167,7 @@ function instComponent
   input InstContext.Type context;
   input Option<Attributes> originalAttr = NONE();
   input list<Subscript> propagatedSubs = {};
+  input Boolean checkFocus = true "False for a redeclaring component, which is not an element of its parent.";
 protected
   Component comp;
   SCode.Element def;
@@ -2179,6 +2190,10 @@ algorithm
   comp_node := InstNode.resolveOuter(node);
   comp := InstNode.component(comp_node);
   parent := InstNode.parent(comp_node);
+
+  if checkFocus and InstContext.inInstanceAPI(context) and not isInFocus(comp_node, InstNode.getDerivedNode(parent)) then
+    return;
+  end if;
 
   // Skip already instantiated components.
   if not Component.isDefinition(comp) then
@@ -2207,6 +2222,282 @@ algorithm
     instComponentDef(def, outer_mod, innerMod, attributes, useBinding, comp_node, parent, instLevel, originalAttr, propagatedSubs, context);
   end if;
 end instComponent;
+
+type FocusNames = list<String>;
+
+function setFocus
+  "Makes the instantiation of the next root class in the instance API context
+   skip the components that the component with the given path does not depend
+   on. An empty path turns it off."
+  input list<String> path;
+algorithm
+  setGlobalRoot(Global.nfInstFocus,
+    if listEmpty(path) then {} else {InstFocus.FOCUS(InstNode.EMPTY_NODE(), path, {})});
+end setFocus;
+
+function hasFocus
+  output Boolean focus = not listEmpty(getGlobalRoot(Global.nfInstFocus));
+end hasFocus;
+
+function resetFocus
+  "Makes the components to instantiate in a component of the path be selected
+   again, for when the component gets another class."
+  input InstNode scope;
+protected
+  list<InstFocus> levels = getGlobalRoot(Global.nfInstFocus);
+algorithm
+  for l in levels loop
+    if not InstNode.isEmpty(l.scope) and not listEmpty(l.selected) and InstNode.refEqual(l.scope, scope) then
+      setGlobalRoot(Global.nfInstFocus,
+        list(if referenceEq(e, l) then InstFocus.FOCUS(e.scope, e.path, {}) else e for e in levels));
+      return;
+    end if;
+  end for;
+end resetFocus;
+
+function isInFocus
+  input InstNode component;
+  input InstNode parent "The instance that the component is in, not a base class.";
+  output Boolean selected = true;
+protected
+  list<InstFocus> levels = getGlobalRoot(Global.nfInstFocus);
+  InstFocus lvl;
+  list<String> names;
+  String name;
+algorithm
+  for l in levels loop
+    if (InstNode.isEmpty(l.scope) and InstNode.isRootClass(parent)) or
+       (not InstNode.isEmpty(l.scope) and InstNode.refEqual(l.scope, parent)) then
+      lvl := l;
+
+      if listEmpty(lvl.selected) then
+        names := focusDependencies(parent, listHead(lvl.path));
+
+        // Without the dependencies, instantiate everything from this level.
+        if listEmpty(names) then
+          setGlobalRoot(Global.nfInstFocus, list(e for e guard not referenceEq(e, l) in levels));
+          return;
+        end if;
+
+        lvl := InstFocus.FOCUS(parent, lvl.path, names);
+        levels := list(if referenceEq(e, l) then lvl else e for e in levels);
+        setGlobalRoot(Global.nfInstFocus, levels);
+      end if;
+
+      name := InstNode.name(component);
+      selected := listMember(name, lvl.selected);
+
+      if selected and name == listHead(lvl.path) and not listEmpty(listRest(lvl.path)) then
+        setGlobalRoot(Global.nfInstFocus,
+          InstFocus.FOCUS(component, listRest(lvl.path), {}) :: levels);
+      end if;
+
+      return;
+    end if;
+  end for;
+end isInFocus;
+
+function focusDependencies
+  "Returns the names of the components of a class that the component with the
+   given name needs: the names in its declaration and in the modifiers on it,
+   the same for those components, and the inner components. The names are
+   those of the source code, so some of them are not components of the class."
+  input InstNode scope;
+  input String name;
+  output list<String> names = {};
+protected
+  InstNode cls_node;
+  UnorderedMap<String, list<String>> deps;
+  list<String> work, inners;
+  String n;
+algorithm
+  try
+    cls_node := if InstNode.isComponent(scope) then InstNode.classScope(scope) else scope;
+    deps := UnorderedMap.new<FocusNames>(stringHashDjb2, stringEq);
+    inners := focusCollect(cls_node, deps, {});
+    work := name :: inners;
+
+    while not listEmpty(work) loop
+      n :: work := work;
+
+      if not listMember(n, names) then
+        names := n :: names;
+        work := listAppend(UnorderedMap.getOrDefault(n, deps, {}), work);
+      end if;
+    end while;
+  else
+    names := {};
+  end try;
+end focusDependencies;
+
+function focusCollect
+  input InstNode node;
+  input UnorderedMap<String, list<String>> deps;
+  input output list<String> inners;
+protected
+  Class cls = InstNode.getClass(node);
+  list<SCode.SubMod> sub_mods;
+algorithm
+  () := match cls
+    case Class.EXPANDED_DERIVED()
+      algorithm
+        inners := focusCollect(cls.baseClass, deps, inners);
+      then
+        ();
+
+    else
+      algorithm
+        for e in SCodeUtil.getClassElements(InstNode.definition(node)) loop
+          () := match e
+            case SCode.Element.COMPONENT()
+              algorithm
+                focusAdd(e.name, focusElementNames(e, {}), deps);
+
+                if AbsynUtil.isInner(SCodeUtil.prefixesInnerOuter(e.prefixes)) then
+                  inners := e.name :: inners;
+                end if;
+              then
+                ();
+
+            case SCode.Element.EXTENDS(modifications = SCode.Mod.MOD(subModLst = sub_mods))
+              algorithm
+                for sm in sub_mods loop
+                  focusAdd(sm.ident, focusModNames(sm.mod, {}), deps);
+                end for;
+              then
+                ();
+
+            else ();
+          end match;
+        end for;
+
+        for ext in ClassTree.getExtends(Class.classTree(cls)) loop
+          inners := focusCollect(ext, deps, inners);
+        end for;
+      then
+        ();
+  end match;
+end focusCollect;
+
+function focusAdd
+  input String name;
+  input list<String> names;
+  input UnorderedMap<String, list<String>> deps;
+algorithm
+  if not listEmpty(names) then
+    UnorderedMap.add(name, listAppend(names, UnorderedMap.getOrDefault(name, deps, {})), deps);
+  end if;
+end focusAdd;
+
+function focusElementNames
+  input SCode.Element element;
+  input output list<String> names;
+protected
+  SCode.Mod mod;
+  SCode.ConstrainClass cc;
+algorithm
+  () := match SCodeUtil.replaceableOptConstraint(SCodeUtil.prefixesReplaceable(SCodeUtil.elementPrefixes(element)))
+    case SOME(cc)
+      algorithm
+        names := focusModNames(cc.modifier, names);
+      then
+        ();
+
+    else ();
+  end match;
+
+  () := match element
+    case SCode.Element.COMPONENT()
+      algorithm
+        names := focusModNames(element.modifications, names);
+        names := focusDimNames(element.attributes.arrayDims, names);
+        names := focusDimNames(AbsynUtil.typeSpecDimensions(element.typeSpec), names);
+        names := focusCommentNames(element.comment, names);
+
+        if isSome(element.condition) then
+          names := focusExpNames(Util.getOption(element.condition), names);
+        end if;
+      then
+        ();
+
+    case SCode.Element.CLASS(classDef = SCode.ClassDef.DERIVED(modifications = mod))
+      algorithm
+        names := focusModNames(mod, names);
+      then
+        ();
+
+    else ();
+  end match;
+end focusElementNames;
+
+function focusModNames
+  input SCode.Mod mod;
+  input output list<String> names;
+algorithm
+  () := match mod
+    case SCode.Mod.MOD()
+      algorithm
+        if isSome(mod.binding) then
+          names := focusExpNames(Util.getOption(mod.binding), names);
+        end if;
+
+        for sm in mod.subModLst loop
+          names := focusModNames(sm.mod, names);
+        end for;
+      then
+        ();
+
+    case SCode.Mod.REDECL()
+      algorithm
+        names := focusElementNames(mod.element, names);
+      then
+        ();
+
+    else ();
+  end match;
+end focusModNames;
+
+function focusCommentNames
+  input SCode.Comment comment;
+  input output list<String> names;
+protected
+  SCode.Annotation ann;
+algorithm
+  names := match comment
+    case SCode.Comment.COMMENT(annotation_ = SOME(ann)) then focusModNames(ann.modification, names);
+    else names;
+  end match;
+end focusCommentNames;
+
+function focusDimNames
+  input Absyn.ArrayDim dims;
+  input output list<String> names;
+algorithm
+  for d in dims loop
+    () := match d
+      case Absyn.Subscript.SUBSCRIPT()
+        algorithm
+          names := focusExpNames(d.subscript, names);
+        then
+          ();
+
+      else ();
+    end match;
+  end for;
+end focusDimNames;
+
+function focusExpNames
+  input Absyn.Exp exp;
+  input output list<String> names;
+algorithm
+  for cr in AbsynUtil.getCrefFromExp(exp, true, false) loop
+    names := match cr
+      case Absyn.ComponentRef.CREF_QUAL() then cr.name :: names;
+      case Absyn.ComponentRef.CREF_IDENT() then cr.name :: names;
+      else names;
+    end match;
+  end for;
+end focusExpNames;
 
 function instComponentDef
   input SCode.Element component;
@@ -2507,8 +2798,9 @@ algorithm
   rdcl_node := InstNode.setNodeType(rdcl_type, redeclareNode);
   rdcl_node := InstNode.copyInstancePtr(orig_node, rdcl_node);
   rdcl_node := InstNode.updateComponent(InstNode.component(redeclareNode), rdcl_node);
+  resetFocus(rdcl_node);
   instComponent(rdcl_node, outerAttr, constrainingMod, useBinding, instLevel, context,
-    SOME(Component.getAttributes(orig_comp)), propagatedSubs);
+    SOME(Component.getAttributes(orig_comp)), propagatedSubs, checkFocus = false);
   rdcl_comp := InstNode.component(rdcl_node);
 
   new_comp := match (orig_comp, rdcl_comp)

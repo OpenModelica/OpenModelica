@@ -316,6 +316,16 @@ void OptionsDialog::readGeneralSettings()
   // so the command-line flag still forces the path on even when the option is off.
   MainWindow::instance()->setNewApiNoJson(mpGeneralSettingsPage->getEnableInstanceApiNoJsonCheckBox()->isChecked()
                                           || MainWindow::instance()->isNewApiNoJson());
+  // read load-nested-classes-on-demand option
+  if (mpSettings->contains("enableInstanceApiOnDemand")) {
+    mpGeneralSettingsPage->getEnableInstanceApiOnDemandCheckBox()->setChecked(mpSettings->value("enableInstanceApiOnDemand").toBool());
+  } else {
+    mpGeneralSettingsPage->getEnableInstanceApiOnDemandCheckBox()->setChecked(OptionsDefaults::GeneralSettings::enableInstanceApiOnDemand);
+  }
+  // the --NAPIDepth command line option has priority
+  if (mpGeneralSettingsPage->getEnableInstanceApiOnDemandCheckBox()->isChecked() && MainWindow::instance()->getNewApiDepth() == 0) {
+    MainWindow::instance()->setNewApiDepth(1);
+  }
   // read enable CRML support
   if (mpSettings->contains("enableCRMLSupport")) {
     mpGeneralSettingsPage->getEnableCRMLSupportCheckBox()->setChecked(mpSettings->value("enableCRMLSupport").toBool());
@@ -1667,6 +1677,17 @@ void OptionsDialog::saveGeneralSettings()
   }
   // apply immediately so the change takes effect without restarting OMEdit
   MainWindow::instance()->setNewApiNoJson(enableInstanceApiNoJson);
+  // save load-nested-classes-on-demand option
+  bool enableInstanceApiOnDemand = mpGeneralSettingsPage->getEnableInstanceApiOnDemandCheckBox()->isChecked();
+  if (enableInstanceApiOnDemand == OptionsDefaults::GeneralSettings::enableInstanceApiOnDemand) {
+    mpSettings->remove("enableInstanceApiOnDemand");
+  } else {
+    mpSettings->setValue("enableInstanceApiOnDemand", enableInstanceApiOnDemand);
+  }
+  // applies to the models that are opened or reloaded from now on
+  if (enableInstanceApiOnDemand != (MainWindow::instance()->getNewApiDepth() > 0)) {
+    MainWindow::instance()->setNewApiDepth(enableInstanceApiOnDemand ? 1 : 0);
+  }
   // save enable CRML support
   bool enableCRMLSupport = mpGeneralSettingsPage->getEnableCRMLSupportCheckBox()->isChecked();
   if (enableCRMLSupport == OptionsDefaults::GeneralSettings::enableCRMLSupport) {
@@ -3677,6 +3698,8 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   /* Read the model instance directly from memory instead of via a JSON string (issue #15219) */
   mpEnableInstanceApiNoJsonCheckBox = new QCheckBox(tr("Read the model instance directly from memory instead of JSON (faster for large models)"));
   mpEnableInstanceApiNoJsonCheckBox->setChecked(OptionsDefaults::GeneralSettings::enableInstanceApiNoJson);
+  mpEnableInstanceApiOnDemandCheckBox = new QCheckBox(tr("Load the classes of nested components when they are opened (faster for large models)"));
+  mpEnableInstanceApiOnDemandCheckBox->setChecked(OptionsDefaults::GeneralSettings::enableInstanceApiOnDemand);
   // Enable CRML support
   mpEnableCRMLSupportCheckBox = new QCheckBox(tr("Enable CRML Support *"));
   mpEnableCRMLSupportCheckBox->setChecked(OptionsDefaults::GeneralSettings::enableCRMLSupport);
@@ -3711,9 +3734,10 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   pGeneralSettingsLayout->addWidget(mpCreateBackupFileCheckbox, 9, 0, 1, 3);
   pGeneralSettingsLayout->addWidget(mpDisplayNFAPIErrorsWarningsCheckBox, 10, 0, 1, 3);
   pGeneralSettingsLayout->addWidget(mpEnableInstanceApiNoJsonCheckBox, 11, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpEnableCRMLSupportCheckBox, 12, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpColorSchemeLabel, 13, 0);
-  pGeneralSettingsLayout->addWidget(mpColorSchemeComboBox, 13, 1, 1, 2);
+  pGeneralSettingsLayout->addWidget(mpEnableInstanceApiOnDemandCheckBox, 12, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpEnableCRMLSupportCheckBox, 13, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpColorSchemeLabel, 14, 0);
+  pGeneralSettingsLayout->addWidget(mpColorSchemeComboBox, 14, 1, 1, 2);
   mpGeneralSettingsGroupBox->setLayout(pGeneralSettingsLayout);
   // Library Browser group box
   mpLibraryBrowserGroupBox = new QGroupBox(tr("Library Browser"));

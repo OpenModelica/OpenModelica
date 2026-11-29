@@ -132,6 +132,8 @@ constant Integer jacobianOffsets = 45;
 // SimCodeCodegenUtil.timeEventForm finds the variables that are `time + c`:
 // SOME(UnorderedMap<DAE.ComponentRef, DAE.Exp>). Set by SimCodeUtil.createSimCode.
 constant Integer timeAliasVars = 46;
+// The component path that the instance API instantiates alone: list<NFInst.InstFocus>.
+constant Integer nfInstFocus = 47;
 
 // indexes in System.tick
 // ----------------------
@@ -184,6 +186,7 @@ algorithm
   setGlobalRoot(timeAliasVars, NONE());
   setGlobalRoot(structuralParameters, {});
   setGlobalRoot(jacobianOffsets, {});
+  setGlobalRoot(nfInstFocus, {});
 end initialize;
 
 annotation(__OpenModelica_Interface="util");

@@ -4185,6 +4185,10 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>Aldrig</translation>
     </message>
     <message>
+        <source>Load the classes of nested components when they are opened (faster for large models)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Enable CRML Support *</source>
         <translation>Aktivera stöd för CRML *</translation>
     </message>

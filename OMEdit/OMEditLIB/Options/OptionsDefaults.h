@@ -61,6 +61,7 @@ namespace OptionsDefaults
     bool createBackupFile = true;
     bool displayNFAPIErrorsWarnings = false;
     bool enableInstanceApiNoJson = false;
+    bool enableInstanceApiOnDemand = false;
     bool enableCRMLSupport = false;
     int colorSchemeIndex = 0; // GeneralSettingsPage::SystemColorScheme
     int libraryIconSize = 24;

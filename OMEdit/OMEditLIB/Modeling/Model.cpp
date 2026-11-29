@@ -1740,6 +1740,8 @@ namespace ModelInstance
       mMissing = mModelJson.value("missing").toBool();
     }
 
+    mUnexpanded = mModelJson.value("unexpanded").toBool();
+
     if (mModelJson.contains("dims")) {
       mDims.deserialize(mModelJson.value("dims").toObject());
     }
@@ -1977,6 +1979,89 @@ namespace ModelInstance
     }
 
     return false;
+  }
+
+  /*!
+   * \brief findComponentJson
+   * Returns the JSON of the component with the given name in a class or in one of its base classes.
+   */
+  static QJsonObject findComponentJson(const QJsonObject &modelJson, const QString &name)
+  {
+    const QJsonArray elements = modelJson.value("elements").toArray();
+    for (const QJsonValue &element : elements) {
+      const QJsonObject elementJson = element.toObject();
+      const QString kind = elementJson.value("$kind").toString();
+      if (kind.compare(QStringLiteral("component")) == 0) {
+        if (elementJson.value("name").toString().compare(name) == 0) {
+          return elementJson;
+        }
+      } else if (kind.compare(QStringLiteral("extends")) == 0) {
+        const QJsonObject componentJson = findComponentJson(elementJson.value("baseClass").toObject(), name);
+        if (!componentJson.isEmpty()) {
+          return componentJson;
+        }
+      }
+    }
+    return QJsonObject();
+  }
+
+  /*!
+   * \brief Model::collectUnexpandedElements
+   * Collects the components of the class and its base classes whose class omc left out.
+   */
+  void Model::collectUnexpandedElements(QVector<Element*> &elements) const
+  {
+    foreach (auto pElement, mElements) {
+      Model *pModel = pElement->getModel();
+      if (pModel && pElement->isExtend()) {
+        pModel->collectUnexpandedElements(elements);
+      } else if (pModel && pElement->isComponent() && pModel->isUnexpanded()) {
+        elements.append(pElement);
+      }
+    }
+  }
+
+  /*!
+   * \brief Model::expandElements
+   * Loads the classes of the components that omc left out because of --instanceAPIDepth.
+   * They are taken from the instance of the root class, so that the modifiers and
+   * redeclarations of the enclosing components apply to them.
+   */
+  void Model::expandElements()
+  {
+    if (mElementsExpanded) {
+      return;
+    }
+    mElementsExpanded = true;
+    QVector<Element*> unexpanded;
+    collectUnexpandedElements(unexpanded);
+    if (unexpanded.isEmpty()) {
+      return;
+    }
+    // the names of the components from the root class down to this class.
+    QStringList path;
+    const Model *pRootModel = this;
+    while (pRootModel->getParentElement() && pRootModel->getParentElement()->getParentModel()) {
+      if (pRootModel->getParentElement()->isComponent()) {
+        path.prepend(pRootModel->getParentElement()->getName());
+      }
+      pRootModel = pRootModel->getParentElement()->getParentModel();
+    }
+    if (path.isEmpty()) {
+      return;
+    }
+
+    OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
+    const QJsonObject modelJson = pOMCProxy->getModelInstanceComponent(pRootModel->getName(), path.join(".")).value("type").toObject();
+
+    foreach (auto pElement, unexpanded) {
+      const QJsonObject json = findComponentJson(modelJson, pElement->getName()).value("type").toObject();
+      if (!json.isEmpty()) {
+        Model *pModel = pElement->getModel();
+        pElement->setModel(new Model(json, pElement));
+        delete pModel;
+      }
+    }
   }
 
   bool Model::isPartial() const
@@ -2316,7 +2401,7 @@ namespace ModelInstance
         variables.removeFirst();
         if (variables.isEmpty()) {
           return pElement->getType();
-        } else if (pElement->getModel()) {
+        } else if (pElement->getExpandedModel()) {
           return pElement->getModel()->getVariableType(variables);
         } else {
           return "";
@@ -2359,7 +2444,7 @@ namespace ModelInstance
                 ? &static_cast<const Element*>(pElement)->getValue()
                 : &static_cast<const Element*>(pElement)->getBinding();
           } else {
-            if (!pElement->getModel()) {
+            if (!pElement->getExpandedModel()) {
               return nullptr;
             }
             return pElement->getModel()->getVariableValueOrBinding(StringHandler::removeFirstWordBeforeDot(variableName), value);
@@ -2404,7 +2489,7 @@ namespace ModelInstance
       if (!model) break;
       e = model->lookupElement(part.getName(false));
       if (!e) break;
-      model = e->getModel();
+      model = e->getExpandedModel();
     }
 
     return e;
@@ -2698,7 +2783,7 @@ namespace ModelInstance
       }
     }
 
-    if (mpModel) {
+    if (getExpandedModel()) {
       value = mpModel->getVariableValue(variables);
       if (value.second) {
         return value;
@@ -2706,6 +2791,18 @@ namespace ModelInstance
     }
 
     return value;
+  }
+
+  /*!
+   * \brief Element::getExpandedModel
+   * Returns the class of the element. Loads it first if omc left it out because of --instanceAPIDepth.
+   */
+  Model *Element::getExpandedModel() const
+  {
+    if (mpModel && mpModel->isUnexpanded() && mpParentModel) {
+      mpParentModel->expandElements();
+    }
+    return mpModel;
   }
 
   /*!

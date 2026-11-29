@@ -196,6 +196,11 @@ uniontype InstanceTree
     String name;
   end BUILTIN_BASE_CLASS;
 
+  record PARTIAL_CLASS
+    "A class that --instanceAPIDepth leaves out."
+    InstNode node;
+  end PARTIAL_CLASS;
+
   record EMPTY
   end EMPTY;
 end InstanceTree;
@@ -237,6 +242,38 @@ algorithm
   execStat("NFInstanceAPI.dumpJSONInstanceTree");
 end buildModelInstanceJSON;
 
+public function buildModelInstanceComponentJSON
+  "Instantiates the given model and builds the JSON structure of one of its
+   components, as it is in the JSON of the model. --instanceAPIDepth counts
+   from that component."
+  input Absyn.Program absynProgram;
+  input Option<SCode.Program> scodeProgram;
+  input Absyn.Path classPath;
+  input Absyn.Path componentPath;
+  output JSON json;
+protected
+  InstNode node;
+  Option<Binding> binding;
+  InstanceTree cls;
+  list<String> path = AbsynUtil.pathToStringList(componentPath);
+algorithm
+  if Flags.isSet(Flags.INSTANCE_API_FOCUS) then
+    Inst.setFocus(path);
+  end if;
+
+  try
+    (_, InstanceTree.COMPONENT(node, binding, cls)) := instantiateModelInstance(absynProgram,
+      scodeProgram, classPath, Absyn.Path.IDENT("__NoContext"), "", path);
+    Inst.setFocus({});
+  else
+    Inst.setFocus({});
+    fail();
+  end try;
+
+  json := dumpJSONComponent(node, binding, cls);
+  execStat("NFInstanceAPI.dumpJSONComponent");
+end buildModelInstanceComponentJSON;
+
 public function buildInstanceDiagram
   "Instantiates the given model like getModelInstance and returns its UML object
    diagram, see getInstanceDiagram."
@@ -263,10 +300,12 @@ protected function instantiateModelInstance
   input Absyn.Path classPath;
   input Absyn.Path contextPath;
   input String modifier;
+  input list<String> componentPath = {} "Builds the instance tree of this component only.";
   output InstNode cls_node;
   output InstanceTree inst_tree;
 protected
-  InstNode top;
+  InstNode top, comp_node;
+  list<InstNode> path_nodes = {};
   InstContext.Type context;
   InstSettings inst_settings;
   Modifier mod;
@@ -290,11 +329,30 @@ algorithm
 
   cls_node := Inst.instantiateRootClass(cls_node, context, mod);
   execStat("Inst.instantiateRootClass");
-  inst_tree := buildInstanceTree(cls_node);
+  if listEmpty(componentPath) then
+    inst_tree := buildInstanceTree(cls_node);
+  else
+    (inst_tree, path_nodes) := buildInstanceTreeOfComponent(cls_node, componentPath);
+  end if;
   execStat("NFInstanceAPI.buildInstanceTree");
   Inst.instExpressions(cls_node, context = context, settings = inst_settings);
   Inst.updateImplicitVariability(cls_node, Flags.isSet(Flags.EVAL_PARAM), context);
   execStat("Inst.instExpressions");
+
+  if Inst.hasFocus() then
+    // The classes on the path only have some of their components, so only
+    // the components of the path are typed, for their dimensions. What the
+    // component refers to is typed when needed.
+    for n in path_nodes loop
+      Typing.typeComponentTry(n, context);
+    end for;
+
+    InstanceTree.COMPONENT(node = comp_node) := inst_tree;
+    execStat("Typing.typeComponents");
+    Typing.typeComponentBinding(comp_node, context);
+    execStat("Typing.typeBinding");
+    return;
+  end if;
 
   Typing.typeClassType(cls_node, NFBinding.EMPTY_BINDING, context, cls_node);
   Typing.typeComponents(cls_node, context);
@@ -681,6 +739,7 @@ end parseModifier;
 function buildInstanceTree
   input InstNode node;
   input Boolean isDerived = false;
+  input Integer depth = 0 "The number of components between the root class and node.";
   output InstanceTree tree;
 protected
   InstNode cls_node;
@@ -701,16 +760,16 @@ algorithm
   tree := match (cls, cls_tree)
     case (Class.EXPANDED_DERIVED(), _)
       algorithm
-        elems := {buildInstanceTree(cls.baseClass, isDerived = true)};
+        elems := {buildInstanceTree(cls.baseClass, isDerived = true, depth = depth)};
       then
         InstanceTree.CLASS(node, elems, isDerived);
 
     case (_, ClassTree.INSTANTIATED_TREE())
       algorithm
-        elems := buildInstanceTreeElements(InstNode.definition(cls_node), cls_tree);
+        elems := buildInstanceTreeElements(InstNode.definition(cls_node), cls_tree, depth);
 
         if InstNode.isRootClass(node) then
-          elems := buildInstanceTreeGeneratedInners(cls_tree, elems);
+          elems := buildInstanceTreeGeneratedInners(cls_tree, elems, depth);
         end if;
       then
         InstanceTree.CLASS(node, elems, isDerived);
@@ -726,9 +785,30 @@ algorithm
   end match;
 end buildInstanceTree;
 
+function buildInstanceTreeOfComponent
+  input InstNode root;
+  input list<String> componentPath;
+  output InstanceTree tree;
+  output list<InstNode> pathNodes = {} "The components of the path, the first one first.";
+protected
+  InstNode node = root, cls_node = root;
+algorithm
+  for name in componentPath loop
+    node := Class.lookupElement(name, InstNode.getClass(InstNode.resolveInner(cls_node)));
+    true := InstNode.isComponent(node);
+    pathNodes := node :: pathNodes;
+    cls_node := InstNode.classScope(InstNode.resolveOuter(node));
+  end for;
+
+  pathNodes := listReverseInPlace(pathNodes);
+
+  tree := buildInstanceTreeComponent(node, 0);
+end buildInstanceTreeOfComponent;
+
 function buildInstanceTreeElements
   input SCode.Element classDefinition;
   input ClassTree classTree;
+  input Integer depth;
   output list<InstanceTree> elements = {};
 protected
   list<SCode.Element> scode_elems;
@@ -751,7 +831,7 @@ algorithm
     elements := match e
       case SCode.Element.EXTENDS()
         algorithm
-          tree := buildInstanceTree(exts[ext_index], isDerived = true);
+          tree := buildInstanceTree(exts[ext_index], isDerived = true, depth = depth);
           ext_index := ext_index + 1;
         then
           tree :: elements;
@@ -783,7 +863,7 @@ algorithm
           //  comp_index :: local_comps := local_comps;
           //end while;
 
-          tree := buildInstanceTreeComponent(node);
+          tree := buildInstanceTreeComponent(node, depth + 1);
           elements := tree :: elements;
 
           if not listEmpty(local_comps) then
@@ -802,6 +882,7 @@ end buildInstanceTreeElements;
 function buildInstanceTreeGeneratedInners
   input ClassTree classTree;
   input list<InstanceTree> elements;
+  input Integer depth;
   output list<InstanceTree> outElements;
 protected
   array<Mutable<InstNode>> comps;
@@ -811,7 +892,7 @@ algorithm
 
   for i in arrayLength(comps):-1:1 loop
     if InstNode.isGeneratedInner(Mutable.access(comps[i])) then
-      elems := buildInstanceTreeComponent(Mutable.access(comps[i])) :: elems;
+      elems := buildInstanceTreeComponent(Mutable.access(comps[i]), depth + 1) :: elems;
     else
       break;
     end if;
@@ -826,6 +907,7 @@ end buildInstanceTreeGeneratedInners;
 
 function buildInstanceTreeComponent
   input InstNode node;
+  input Integer depth;
   output InstanceTree tree;
 protected
   InstNode inner_node, cls_node;
@@ -838,8 +920,10 @@ algorithm
 
   if InstNode.isEmpty(cls_node) then
     cls := InstanceTree.EMPTY();
+  elseif isBelowInstanceDepth(inner_node, cls_node, depth) then
+    cls := InstanceTree.PARTIAL_CLASS(cls_node);
   else
-    cls := buildInstanceTree(cls_node);
+    cls := buildInstanceTree(cls_node, depth = depth);
   end if;
 
   if InstNode.isComponent(inner_node) then
@@ -851,6 +935,35 @@ algorithm
 
   tree := InstanceTree.COMPONENT(node, opt_binding, cls);
 end buildInstanceTreeComponent;
+
+function isBelowInstanceDepth
+  "True if the class of a component is left out of the instance tree because of
+   --instanceAPIDepth, in which case the component only gets the name and the
+   restriction of its class. A diagram and the parameter dialog of one of its components read
+   connectors, types and the records of parameters at any depth, so those are
+   always kept."
+  input InstNode component;
+  input InstNode cls;
+  input Integer depth;
+  output Boolean below;
+protected
+  Integer limit = Flags.getConfigInt(Flags.INSTANCE_API_DEPTH);
+algorithm
+  if limit <= 0 or depth <= limit then
+    below := false;
+    return;
+  end if;
+
+  below := match InstNode.restriction(cls)
+    case Restriction.MODEL() then true;
+    case Restriction.BLOCK() then true;
+    case Restriction.CLASS() then true;
+    case Restriction.RECORD()
+      then not InstNode.isComponent(component) or
+           Component.variability(InstNode.component(component)) > Variability.PARAMETER;
+    else false;
+  end match;
+end isBelowInstanceDepth;
 
 function dumpJSONInstanceTree
   input InstanceTree tree;
@@ -1258,9 +1371,22 @@ algorithm
     case (_, Type.ENUMERATION()) then dumpJSONEnumType(cls, node);
     case (_, Type.UNKNOWN()) then dumpJSONSCodeElementType(InstNode.definition(node));
     case (InstanceTree.CLASS(), _) then dumpJSONInstanceTree(cls, node, isDeleted = isDeleted);
+    case (InstanceTree.PARTIAL_CLASS(), _) then dumpJSONPartialClass(cls.node);
     else dumpJSONTypeName(ty);
   end match;
 end dumpJSONComponentType;
+
+function dumpJSONPartialClass
+  input InstNode cls;
+  output JSON json = JSON.makeNull();
+protected
+  InstNode node = InstNode.resolveOuter(cls);
+algorithm
+  json := JSON.addPair("name", dumpJSONNodePath(node), json);
+  json := JSON.addPair("restriction",
+    JSON.makeString(SCodeDump.restrictionStringPP(SCodeUtil.getClassRestriction(InstNode.definition(node)))), json);
+  json := JSON.addPair("unexpanded", JSON.makeBoolean(true), json);
+end dumpJSONPartialClass;
 
 function dumpJSONSCodeElementType
   input SCode.Element elem;
