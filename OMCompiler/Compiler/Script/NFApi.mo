@@ -367,6 +367,31 @@ algorithm
 end evaluateAnnotationRecord;
 
 public
+function evaluateString
+  "Evaluates a String expression of an annotation, e.g. the info of a
+   Documentation annotation."
+  input Absyn.Exp absynExp;
+  output String str;
+protected
+  InstNode top;
+  Expression exp;
+  Type ty;
+algorithm
+  str := match absynExp
+    case Absyn.STRING() then System.unescapedString(absynExp.value);
+    else
+      algorithm
+        (_, top) := NFInstanceAPI.mkTop(SymbolTable.getAbsyn(), SOME(SymbolTable.getSCode()), "evaluateString");
+        exp := NFInst.instExp(absynExp, top, ANNOTATION_CONTEXT, Absyn.dummyInfo);
+        (exp, ty) := Typing.typeExp(exp, ANNOTATION_CONTEXT, Absyn.dummyInfo);
+        true := Type.isString(ty);
+        Expression.STRING(str) := Ceval.evalExp(exp);
+      then
+        str;
+  end match;
+end evaluateString;
+
+public
 function evaluateAnnotations
   "Instantiates the annotation class, gets the DAE and populates the annotation result"
   input Absyn.Program absynProgram;

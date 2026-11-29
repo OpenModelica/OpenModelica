@@ -46,11 +46,8 @@ encapsulated package InteractiveUtil
 //public imports
 import Absyn;
 import ProgramUtil;
-import AbsynToSCode;
 import AbsynUtil;
-import ConnectionGraph;
 import DAE;
-import FCore;
 import Interactive;
 import Interactive.Access;
 import SCode;
@@ -59,43 +56,28 @@ import Values;
 // protected imports
 protected
 
-import Ceval;
-import ClassInf;
 import Config;
 import DAE.Connect;
-import DAEUtil;
 import DoubleEnded;
 import Dump;
 import Error;
 import ErrorExt;
-import ExpressionBasics;
-import ExpressionSimplify;
 import FBuiltin;
-import FGraph;
 import Flags;
-import FlagsUtil;
-import InnerOuter;
-import Inst;
-import InstTypes;
 import List;
-import Lookup;
-import Mod;
 import NFApi;
 import Parser;
 import Print;
 import SCodeUtil;
-import StaticScript;
 import StringUtil;
 import SymbolTable;
 import System;
-import UnitAbsyn;
 import UnorderedSet;
 import UnorderedMap;
 import Util;
 import ValuesDump;
 
 import MetaModelica.Dangerous;
-import ClassInfUtil;
 
 public
 type GraphicEnvCache = Interactive.GraphicEnvCache;
@@ -349,7 +331,7 @@ protected
 algorithm
   try
     cls := ProgramUtil.getPathedClassInProgram(className, program);
-    env := Interactive.getClassEnv(program, className);
+    env := Interactive.GRAPHIC_ENV(program, className);
     (cls, result) := setExtendsSubmodifierInClass(cls, extendsName, elementName, mod, env);
     within_ := ProgramUtil.buildWithin(className);
     program := ProgramUtil.updateProgram(Absyn.PROGRAM({cls}, within_), program);
@@ -431,7 +413,7 @@ algorithm
   found := matchcontinue element
     case Absyn.ELEMENT(specification = ext_spec as Absyn.EXTENDS(elementArg = eargs))
       algorithm
-        (_, full_path) := Interactive.mkFullyQual(env, ext_spec.path);
+        full_path := Interactive.mkFullyQual(env, ext_spec.path);
         true := AbsynUtil.pathEqual(extendsPath, full_path);
 
         if AbsynUtil.pathFirstIdent(elementName) == "_" then
@@ -1312,45 +1294,6 @@ end getComponentitemsInElement;
 
 
 
-public function createEnvironment
-  input Absyn.Program p;
-  input Option<SCode.Program> os;
-  input Absyn.Path modelPath;
-  output Interactive.GraphicEnvCache genv;
-protected
-  FCore.Graph env,env_1,env2;
-  SCode.Program s;
-  SCode.Element c;
-  String id;
-  SCode.Encapsulated encflag;
-  SCode.Restriction restr;
-  ClassInf.State ci_state;
-  FCore.Cache cache;
-  Boolean permissive;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    genv := Interactive.GRAPHIC_ENV_FULL_CACHE(p, modelPath, FCore.emptyCache(), FGraph.emptyGraph);
-  else
-    s := Util.getOptionOrDefault(os, AbsynToSCode.translateAbsyn2SCode(p));
-    (cache,env) := Inst.makeEnvFromProgram(s);
-    (cache,(c as SCode.CLASS(name=id,encapsulatedPrefix=encflag,restriction=restr)),env_1) := Lookup.lookupClass(cache, env, modelPath);
-    env2 := FGraph.openScope(env_1, encflag, id, FGraph.restrictionToScopeType(restr));
-    ci_state := ClassInfUtil.start(restr, FGraph.getGraphName(env2));
-    permissive := Flags.getConfigBool(Flags.PERMISSIVE);
-    FlagsUtil.setConfigBool(Flags.PERMISSIVE, true);
-    try
-      (_,env2,_,_,_) :=
-        Inst.partialInstClassIn(cache, env2, InnerOuter.emptyInstHierarchy, DAE.NOMOD(),
-          DAE.NOPRE(), ci_state, c, SCode.PUBLIC(), {}, 0);
-      FlagsUtil.setConfigBool(Flags.PERMISSIVE, permissive);
-    else
-      FlagsUtil.setConfigBool(Flags.PERMISSIVE, permissive);
-      fail();
-    end try;
-    genv := Interactive.GRAPHIC_ENV_FULL_CACHE(SymbolTable.getAbsyn(), modelPath, cache, env2);
-  end if;
-end createEnvironment;
-
 public function getClassCommentInCommentOpt
 "Helper function to getComponentComment."
   input Option<Absyn.Comment> inComment;
@@ -1371,299 +1314,10 @@ end getClassCommentInCommentOpt;
 public function getElementAnnotationsFromElts
 "Helper function to getElementAnnotations."
   input list<Absyn.Element> els;
-  input Absyn.Class inClass;
   input Absyn.Program inFullProgram;
   input Absyn.Path inModelPath;
-  output Values.Value result;
-protected
-  list<SCode.Element> graphicProgramSCode;
-  FCore.Graph env;
-  Absyn.Program placementProgram;
-  GraphicEnvCache cache;
-algorithm
-  if not Flags.isSet(Flags.NF_API) then
-    placementProgram := modelicaAnnotationProgram(Config.getAnnotationVersion());
-    graphicProgramSCode := AbsynToSCode.translateAbsyn2SCode(placementProgram);
-    (_,env) := Inst.makeEnvFromProgram(graphicProgramSCode);
-  else
-    env := FGraph.emptyGraph;
-  end if;
-  cache := Interactive.GRAPHIC_ENV_NO_CACHE(inFullProgram, inModelPath);
-  result := getElementitemsAnnotations(els, env, inClass, cache);
+  output Values.Value result = makeAnnotationArrayValue(NFApi.evaluateAnnotations(inFullProgram, inModelPath, els));
 end getElementAnnotationsFromElts;
-
-protected function getElementitemsAnnotations
-"Helper function to getElementAnnotationsFromElts"
-  input list<Absyn.Element> inElements;
-  input FCore.Graph inEnv;
-  input Absyn.Class inClass;
-  input GraphicEnvCache inCache;
-  output Values.Value result;
-protected
-  list<Values.Value> res, accum = {};
-  GraphicEnvCache cache = inCache;
-  list<Absyn.ComponentItem> items;
-  Option<Absyn.ConstrainClass> cc;
-  list<Absyn.ElementArg> annotations;
-  Option<Absyn.Comment> cmt;
-  Absyn.Program fullProgram;
-  Absyn.Path modelPath;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    (fullProgram, modelPath) := Interactive.cacheProgramAndPath(inCache);
-    result := makeAnnotationArrayValue(NFApi.evaluateAnnotations(fullProgram, modelPath, inElements));
-    return;
-  end if;
-
-  for e in listReverse(inElements) loop
-    accum := matchcontinue e
-      case Absyn.ELEMENT(specification = Absyn.COMPONENTS(components = items), constrainClass = cc)
-        algorithm
-          (res, cache) := getElementitemsAnnotationsFromItems(items,
-            getAnnotationsFromConstraintClass(cc), inEnv, inClass, cache);
-        then
-          listAppend(res, accum);
-
-      case Absyn.ELEMENT(specification = Absyn.CLASSDEF(
-           class_ = Absyn.CLASS(body = Absyn.DERIVED(comment = cmt))),
-           constrainClass = cc)
-        algorithm
-          annotations := match cmt
-            case SOME(Absyn.COMMENT(annotation_ = SOME(Absyn.ANNOTATION(annotations))))
-              then annotations;
-            else {};
-          end match;
-          (res, cache) := getElementitemsAnnotationsFromElArgs(annotations,
-            getAnnotationsFromConstraintClass(cc), inEnv, inClass, cache);
-        then
-          ValuesMake.makeArray(res) :: accum;
-
-      case Absyn.ELEMENT(specification = Absyn.COMPONENTS())
-        then Values.Value.ARRAY({}, {0}) :: accum;
-
-      case Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ = Absyn.CLASS(body = Absyn.DERIVED())))
-        then Values.Value.ARRAY({}, {0}) :: accum;
-
-      else accum;
-    end matchcontinue;
-  end for;
-
-  result := ValuesMake.makeArray(accum);
-end getElementitemsAnnotations;
-
-protected function getElementitemsAnnotationsFromElArgs
-"Helper function to getElementitemsAnnotations."
-  input list<Absyn.ElementArg> inAnnotations;
-  input list<Absyn.ElementArg> ccAnnotations;
-  input FCore.Graph inEnv;
-  input Absyn.Class inClass;
-  input GraphicEnvCache inCache;
-  output list<Values.Value> result;
-  output GraphicEnvCache outCache = inCache;
-protected
-  list<Absyn.ElementArg> annotations;
-  list<String> strl;
-algorithm
-  annotations := listAppend(inAnnotations, ccAnnotations);
-  (strl, outCache) := getElementitemsAnnotationsElArgs(annotations, inEnv, inClass, outCache);
-  result := list(ValuesMake.makeCodeTypeNameStr(s) for s in strl);
-end getElementitemsAnnotationsFromElArgs;
-
-protected function getAnnotationsFromConstraintClass
-  input Option<Absyn.ConstrainClass> inCC;
-  output list<Absyn.ElementArg> outElArgLst;
-algorithm
-  outElArgLst := match inCC
-    local list<Absyn.ElementArg> elementArgs;
-    case SOME(Absyn.CONSTRAINCLASS(comment = SOME(Absyn.COMMENT(annotation_ = SOME(Absyn.ANNOTATION(elementArgs))))))
-      then elementArgs;
-    else {};
-  end match;
-end getAnnotationsFromConstraintClass;
-
-public function getElementitemsAnnotationsElArgs
-"Helper function to getElementitemsAnnotationsFromItems."
-  input list<Absyn.ElementArg> inElementArgs;
-  input FCore.Graph inEnv;
-  input Absyn.Class inClass;
-  input GraphicEnvCache inCache;
-  input Boolean addAnnotationName = true;
-  output list<String> outStringLst = {};
-  output GraphicEnvCache outCache = inCache;
-protected
-  String str, ann_name;
-  Absyn.Exp eq_aexp, graphic_exp;
-  DAE.Exp eq_dexp, graphic_dexp;
-  DAE.Properties prop;
-  SourceInfo info;
-  FCore.Cache cache;
-  FCore.Graph env, env2;
-  list<Absyn.ElementArg> mod, stripped_mod, graphic_mod;
-  SCode.Element c;
-  SCode.Mod smod;
-  DAE.Mod dmod;
-  DAE.DAElist dae;
-  Boolean is_icon, is_diagram;
-  Absyn.Program graphic_prog;
-  SCode.Element placement_cls;
-algorithm
-  for e in listReverse(inElementArgs) loop
-
-    e := AbsynUtil.createChoiceArray(e);
-
-    str := matchcontinue e
-      case Absyn.MODIFICATION(
-          path = Absyn.IDENT(ann_name),
-          modification = SOME(Absyn.CLASSMOD({}, Absyn.EQMOD(eq_aexp))),
-          info = info)
-        algorithm
-          (cache, env, _, outCache) := buildEnvForGraphicProgram(outCache, {});
-
-          (_, eq_dexp, prop) :=
-            StaticScript.elabGraphicsExp(cache, env, eq_aexp, false, DAE.NOPRE(), info);
-
-          (cache, eq_dexp, prop) := Ceval.cevalIfConstant(cache, env, eq_dexp, prop, false, info);
-          eq_dexp := ExpressionSimplify.simplify1(eq_dexp);
-          Print.clearErrorBuf() "Clear any error messages generated by the annotations.";
-
-          str := ExpressionBasics.printExpStr(eq_dexp);
-        then
-          stringAppendList({ann_name, "=", str});
-
-      case Absyn.MODIFICATION(
-          path = Absyn.IDENT(ann_name),
-          modification = SOME(Absyn.CLASSMOD(mod, Absyn.NOMOD())),
-          info = info)
-        algorithm
-          if not listMember(ann_name, {"Icon", "Diagram", "choices"}) then
-            (cache, env, _, outCache) := buildEnvForGraphicProgram(outCache, mod);
-
-            (cache, c, env2) := Lookup.lookupClassIdent(cache, inEnv, ann_name);
-            smod := AbsynToSCode.translateMod(SOME(Absyn.CLASSMOD(mod,
-              Absyn.NOMOD())), SCode.NOT_FINAL(), SCode.NOT_EACH(), NONE(), info);
-            (cache, dmod) := Mod.elabMod(cache, env, InnerOuter.emptyInstHierarchy, DAE.NOPRE(),
-              smod, false, Mod.COMPONENT(ann_name), Absyn.dummyInfo);
-
-            c := SCodeUtil.classSetPartial(c, SCode.NOT_PARTIAL());
-            (_, _, _, _, dae) := Inst.instClass(cache, env2, InnerOuter.emptyInstHierarchy,
-              UnitAbsyn.noStore, dmod, DAE.NOPRE(), c, {}, false,
-              InstTypes.TOP_CALL(), ConnectionGraph.EMPTY, Connect.emptySet);
-
-            str := DAEUtil.getVariableBindingsStr(DAEUtil.daeElements(dae));
-          else // icon, diagram or choices
-            is_icon := ann_name == "Icon";
-            is_diagram := ann_name == "Diagram" or ann_name == "choices";
-
-            (stripped_mod, graphic_mod) := AbsynUtil.stripGraphicsAndInteractionModification(mod);
-            ErrorExt.setCheckpoint("buildEnvForGraphicProgram");
-            // GRAPHIC_ENV_NO_CACHE(inFullProgram, inModelPath)
-            try
-            (cache, env, graphic_prog, _) :=
-              buildEnvForGraphicProgram(inCache, mod);
-              ErrorExt.rollBack("buildEnvForGraphicProgram");
-            else
-              ErrorExt.delCheckpoint("buildEnvForGraphicProgram");
-              // Fallback to only the graphical primitives left in the program
-              (cache, env, graphic_prog, _) := buildEnvForGraphicProgram(inCache, {});
-            end try;
-
-            smod := AbsynToSCode.translateMod(SOME(Absyn.CLASSMOD(stripped_mod, Absyn.NOMOD())),
-              SCode.NOT_FINAL(), SCode.NOT_EACH(), NONE(), info);
-            (cache, dmod) := Mod.elabMod(cache, env, InnerOuter.emptyInstHierarchy,
-              DAE.NOPRE(), smod, false, Mod.COMPONENT(ann_name), info);
-
-            placement_cls := AbsynToSCode.translateClass(ProgramUtil.getClassInProgram(ann_name, graphic_prog));
-            (cache, _, _, _, dae) :=
-              Inst.instClass(cache, env, InnerOuter.emptyInstHierarchy, UnitAbsyn.noStore,
-                dmod, DAE.NOPRE(), placement_cls, {}, false, InstTypes.TOP_CALL(),
-                ConnectionGraph.EMPTY, Connect.emptySet);
-            str := DAEUtil.getVariableBindingsStr(DAEUtil.daeElements(dae));
-
-            // Icon and Diagram contain graphic primitives which must be handled
-            // specially.
-            if is_icon or is_diagram then
-              try
-                {Absyn.MODIFICATION(modification = SOME(Absyn.CLASSMOD(eqMod =
-                  Absyn.EQMOD(exp = graphic_exp))))} := graphic_mod;
-                (_, graphic_dexp, prop) := StaticScript.elabGraphicsExp(cache, env,
-                  graphic_exp, false, DAE.NOPRE(), info);
-
-                if is_icon then
-                  ErrorExt.setCheckpoint("getAnnotationString: Icon");
-                  (cache, graphic_dexp) :=
-                    Ceval.cevalIfConstant(cache, env, graphic_dexp, prop, false, info);
-                  graphic_dexp := ExpressionSimplify.simplify1(graphic_dexp);
-                  ErrorExt.rollBack("getAnnotationString: Icon");
-                end if;
-
-                str := str + "," + ExpressionBasics.printExpStr(graphic_dexp);
-              else
-              end try;
-            end if;
-
-            Print.clearErrorBuf() "This is to clear the error-msg generated by the annotations.";
-          end if;
-        then
-          if addAnnotationName
-          then stringAppendList({ann_name, "(", str, ")"})
-          else str;
-
-      case Absyn.MODIFICATION(path = Absyn.IDENT(ann_name), modification = NONE())
-        algorithm
-          (cache, _, _, outCache) := buildEnvForGraphicProgram(outCache, {});
-
-          (cache, c, env) := Lookup.lookupClassIdent(cache, inEnv, ann_name);
-          c := SCodeUtil.classSetPartial(c, SCode.NOT_PARTIAL());
-          (_, _, _, _, dae) := Inst.instClass(cache, env, InnerOuter.emptyInstHierarchy,
-            UnitAbsyn.noStore, DAE.NOMOD(), DAE.NOPRE(), c, {}, false,
-            InstTypes.TOP_CALL(), ConnectionGraph.EMPTY, Connect.emptySet);
-
-          str := DAEUtil.getVariableBindingsStr(DAEUtil.daeElements(dae));
-        then
-          if addAnnotationName
-          then stringAppendList({ann_name, "(", str, ")"})
-          else str;
-
-      case Absyn.MODIFICATION(
-          path = Absyn.IDENT(ann_name),
-          info = info)
-        algorithm
-          str := "error evaluating: annotation(" + Dump.unparseElementArgStr(e) + ")";
-          str := Util.escapeQuotes(str);
-        then
-          stringAppendList({ann_name, "(\"", str, "\")"});
-
-    end matchcontinue;
-
-    outStringLst := str :: outStringLst;
-  end for;
-end getElementitemsAnnotationsElArgs;
-
-protected function getElementitemsAnnotationsFromItems
-"Helper function to getElementitemsAnnotations."
-  input list<Absyn.ComponentItem> inComponentItems;
-  input list<Absyn.ElementArg> ccAnnotations;
-  input FCore.Graph inEnv;
-  input Absyn.Class inClass;
-  input GraphicEnvCache inCache;
-  output list<Values.Value> result = {};
-  output GraphicEnvCache outCache = inCache;
-protected
-  list<Absyn.ElementArg> annotations;
-  list<String> strl;
-algorithm
-  for comp in listReverse(inComponentItems) loop
-    annotations := match comp
-      case Absyn.COMPONENTITEM(comment = SOME(Absyn.COMMENT(annotation_ =
-          SOME(Absyn.ANNOTATION(annotations)))))
-        then listAppend(annotations, ccAnnotations);
-      else ccAnnotations;
-    end match;
-
-    (strl, outCache) := getElementitemsAnnotationsElArgs(annotations, inEnv, inClass, outCache);
-    result := makeAnnotationArrayValue(strl) :: result;
-  end for;
-end getElementitemsAnnotationsFromItems;
 
 public function modelicaAnnotationProgram
   input String annotationVersion "1.x or 2.x or 3.x";
@@ -1677,109 +1331,6 @@ algorithm
               ".mo";
   annotationProgram := Parser.parse(filename, "UTF-8", acceptedGram = Flags.METAMODELICA);
 end modelicaAnnotationProgram;
-
-public function buildEnvForGraphicProgram
-  "Builds an environment for instantiating graphical annotations. If the
-   annotation modification only contains literals we only need to make an
-   environment from the program, otherwise we need to fully instantiate the
-   class used. To avoid doing this work over and over this function takes and
-   returns a GraphicEnvCache, which is used to save the state between multiple
-   calls to this function.
-
-   This function is called by getAnnotationString, which expects to get back an
-   Absyn.Program where the graphical annotation classes have been added. Since
-   this is only used by getAnnotationString so far, and it always calls this
-   function with an empty cache, this function returns a dummy program when
-   called with a non-empty cache. The generated absyn program could easily be
-   added to the cache if necessary though."
-  input GraphicEnvCache inCache;
-  input list<Absyn.ElementArg> inAnnotationMod;
-  output FCore.Cache outCache;
-  output FCore.Graph outEnv;
-  output Absyn.Program outGraphicProgram;
-  output GraphicEnvCache outGraphicEnvCache;
-algorithm
-  (outCache, outEnv, outGraphicProgram, outGraphicEnvCache) := match inCache
-    local
-      SCode.Program scode_program;
-
-    // Class already fully instantiated, return cached data.
-    case Interactive.GRAPHIC_ENV_FULL_CACHE()
-      then (inCache.cache, inCache.env, Absyn.dummyProgram, inCache);
-
-    // Partial cache, instantiate class to make full cache if needed.
-    case Interactive.GRAPHIC_ENV_PARTIAL_CACHE()
-      algorithm
-        if AbsynUtil.onlyLiteralsInAnnotationMod(inAnnotationMod) then
-          outCache := inCache.cache;
-          outEnv := inCache.env;
-          outGraphicEnvCache := inCache;
-          outGraphicProgram := inCache.program;
-        else
-          (outCache, outEnv, outGraphicProgram) :=
-            buildEnvForGraphicProgramFull(inCache.program, inCache.modelPath);
-          outGraphicEnvCache := Interactive.GRAPHIC_ENV_FULL_CACHE(inCache.program, inCache.modelPath, outCache, outEnv);
-        end if;
-      then
-        (outCache, outEnv, outGraphicProgram, outGraphicEnvCache);
-
-    // No cache, make partial or full cache as needed.
-    case Interactive.GRAPHIC_ENV_NO_CACHE()
-      algorithm
-        if AbsynUtil.onlyLiteralsInAnnotationMod(inAnnotationMod) then
-          outGraphicProgram := modelicaAnnotationProgram(Config.getAnnotationVersion());
-          scode_program := AbsynToSCode.translateAbsyn2SCode(outGraphicProgram);
-          (outCache, outEnv) := Inst.makeEnvFromProgram(scode_program);
-          outGraphicEnvCache :=
-            Interactive.GRAPHIC_ENV_PARTIAL_CACHE(inCache.program, inCache.modelPath, outCache, outEnv);
-        else
-          (outCache, outEnv, outGraphicProgram) :=
-            buildEnvForGraphicProgramFull(inCache.program, inCache.modelPath);
-          outGraphicEnvCache := Interactive.GRAPHIC_ENV_FULL_CACHE(inCache.program, inCache.modelPath, outCache, outEnv);
-        end if;
-      then
-        (outCache, outEnv, outGraphicProgram, outGraphicEnvCache);
-
-  end match;
-end buildEnvForGraphicProgram;
-
-protected function buildEnvForGraphicProgramFull
-  "Helper function to buildEnvForGraphicProgram. Builds an environment by fully
-   instantiating the currently used class."
-  input Absyn.Program inProgram;
-  input Absyn.Path inModelPath;
-  output FCore.Cache outCache = FCore.emptyCache();
-  output FCore.Graph outEnv = FGraph.empty();
-  output Absyn.Program outProgram;
-protected
-  Boolean check_model, eval_param, failed = false, graphics_mode;
-  Absyn.Program graphic_program;
-  SCode.Program scode_program;
-algorithm
-  graphic_program := modelicaAnnotationProgram(Config.getAnnotationVersion());
-  outProgram := ProgramUtil.updateProgram(graphic_program, inProgram);
-  scode_program := AbsynToSCode.translateAbsyn2SCode(outProgram);
-
-  check_model := Flags.getConfigBool(Flags.CHECK_MODEL);
-  eval_param := Config.getEvaluateParametersInAnnotations();
-  graphics_mode := Config.getGraphicsExpMode();
-  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, true);
-  Config.setEvaluateParametersInAnnotations(true);
-  Config.setGraphicsExpMode(true);
-
-  try
-    (outCache, outEnv) := Inst.instantiateClass(FCore.emptyCache(), InnerOuter.emptyInstHierarchy, scode_program, inModelPath);
-  else
-    failed := true;
-  end try;
-
-  Config.setEvaluateParametersInAnnotations(eval_param);
-  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, check_model);
-  Config.setGraphicsExpMode(graphics_mode);
-  if failed then
-    fail();
-  end if;
-end buildEnvForGraphicProgramFull;
 
 public function getElementsInClass
 " Both public and protected lists are searched."
@@ -2151,11 +1702,7 @@ algorithm
     else
       algorithm
         try
-          if Flags.isSet(Flags.NF_API) then
-            (_, outPath) := Interactive.mkFullyQual(inEnv, inPath, failOnError);
-          else
-            outPath := qualifyType(Interactive.envFromGraphicEnvCache(inEnv), inPath);
-          end if;
+          outPath := Interactive.mkFullyQual(inEnv, inPath, failOnError);
         else
           if failOnError then
             fail();
@@ -2179,66 +1726,6 @@ algorithm
     else Absyn.Path.IDENT("$Any");
   end matchcontinue;
 end getConstrainClassPath;
-
-public function qualifyType
-  input FGraph.Graph inEnv;
-  input Absyn.Path p;
-  output Absyn.Path fqp = p;
-protected
-  Option<Absyn.Path> oenv_path;
-  Absyn.Path env_path, tp_path, pkg_path;
-  String tp_name;
-  FGraph.Graph env;
-algorithm
-  if AbsynUtil.pathIsFullyQualified(p) then
-    return;
-  end if;
-
-  fqp := matchcontinue ()
-    // Look up the full type path.
-    case ()
-      algorithm
-        (_, _, env) := Lookup.lookupClass(FCore.emptyCache(), inEnv, p);
-        oenv_path := FGraph.getScopePath(env);
-
-        // If the type was found in a non-top scope, construct the fully
-        // qualified path of the type. Otherwise the type is already fully
-        // qualified, and we can use it as it is.
-        if isSome(oenv_path) then
-          SOME(env_path) := oenv_path;
-          tp_name := AbsynUtil.pathLastIdent(p);
-          tp_path := AbsynUtil.suffixPath(env_path, tp_name);
-        else
-          tp_path := p;
-        end if;
-      then
-        tp_path;
-
-    // If the first case fails, i.e. if the type name doesn't reference an
-    // existing type, try to construct a fully qualified path to where the
-    // type should be, but isn't.
-    case ()
-      algorithm
-        // Look up the first identifier in the type name.
-        pkg_path := AbsynUtil.pathFirstPath(p);
-        (_, _, env) := Lookup.lookupClass(FCore.emptyCache(), inEnv, pkg_path);
-        oenv_path := FGraph.getScopePath(env);
-
-        // Replace the first identifier in the type name with the path to
-        // the found class. If the class was found at top-scope, i.e. if
-        // oenv_path is NONE, then the type name is already fully qualified.
-        if isSome(oenv_path) then
-          SOME(env_path) := oenv_path;
-          tp_path := AbsynUtil.joinPaths(env_path, p);
-        else
-          tp_path := p;
-        end if;
-      then
-        tp_path;
-
-    else p;
-  end matchcontinue;
-end qualifyType;
 
 public function getElementsInfo
   input list<Absyn.Element> elements;
@@ -2635,7 +2122,7 @@ algorithm
         paths := List.map(exts, getBaseClassNameFromExtends);
         fqpaths := {};
         try
-          genv := createEnvironment(p, NONE(), p_class);
+          genv := Interactive.GRAPHIC_ENV(p, p_class);
           for pt in paths loop
             fqpaths := qualifyPath(genv, pt) :: fqpaths;
           end for;
@@ -2818,7 +2305,7 @@ algorithm
 
   // Fully qualify the base class we're looking for.
   try
-    genv := createEnvironment(program, NONE(), parentClass);
+    genv := Interactive.GRAPHIC_ENV(program, parentClass);
     base_class := qualifyPath(genv, baseClass, failOnError = true);
   else
     entries := {};
@@ -3417,7 +2904,7 @@ protected
 algorithm
   try
     cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    env := Interactive.getClassEnv(program, classPath);
+    env := Interactive.GRAPHIC_ENV(program, classPath);
 
     for ext in getExtendsElementspecInClass(cls) loop
       ext := Interactive.makeExtendsFullyQualified(ext, env);

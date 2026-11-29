@@ -520,7 +520,7 @@ constant DebugFlag NF_EVAL_CONST_ARG_FUNCS = DEBUG_FLAG(168, "nfEvalConstArgFunc
 constant DebugFlag NF_EXPAND_OPERATIONS = DEBUG_FLAG(169, "nfExpandOperations", EXTERNAL(), true,
   "Expand all unary/binary operations to scalar expressions in the new frontend.");
 constant DebugFlag NF_API = DEBUG_FLAG(170, "nfAPI", EXTERNAL(), true,
-  "Enables experimental new instantiation use in the OMC API.");
+  "Instantiates the classes of OMC API calls with relaxed checks.");
 constant DebugFlag NF_API_DYNAMIC_SELECT = DEBUG_FLAG(171, "nfAPIDynamicSelect", EXTERNAL(), false,
   "Show DynamicSelect(static, dynamic) in annotations. Default to false and will select the first (static) expression");
 constant DebugFlag NF_API_NOISE = DEBUG_FLAG(172, "nfAPINoise", EXTERNAL(), false,

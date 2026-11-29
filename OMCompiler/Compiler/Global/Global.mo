@@ -70,7 +70,6 @@ constant Integer inlineHashTable = 22; // TODO: Should be a local root?
 constant Integer currentInstVar = 23;
 constant Integer operatorOverloadingCache = 24;
 constant Integer optionSimCode = 25;
-constant Integer interactiveCache = 26;
 constant Integer isInStream = 27;
 constant Integer MMToJLListIndex = 28;
 constant Integer sharedLibraryCacheIndex = 30;
@@ -165,7 +164,6 @@ algorithm
   setGlobalRoot(stackoverFlowIndex, NONE());
   setGlobalRoot(inlineHashTable, NONE());
   setGlobalRoot(currentInstVar, NONE());
-  setGlobalRoot(interactiveCache, NONE());
   setGlobalRoot(instNFInstCacheIndex, {});
   setGlobalRoot(instNFNodeCacheIndex, {});
   setGlobalRoot(instNFLookupCacheIndex, {});

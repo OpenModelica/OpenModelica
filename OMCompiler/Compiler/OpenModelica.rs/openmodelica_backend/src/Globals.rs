@@ -33,11 +33,4 @@ thread_local! {
     // Source: RewriteRules.mo.
     pub static rewriteRulesIndex: RefCell<Option<metamodelica::List<crate::RewriteRules::Rule>>> =
         const { RefCell::new(None) };
-
-    // Index 26 — interactiveCache
-    //
-    // Declared in `openmodelica_backend_main/src/Globals.rs`: its value type
-    // includes `Interactive.GraphicEnvCache`, defined in backend_main, which
-    // this crate does not depend on. See `global_root_var_path`'s crate
-    // override for `interactiveCache`.
 }

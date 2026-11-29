@@ -58,7 +58,6 @@ import DAE;
 import FCore;
 import Global;
 import SCode;
-import AbsynToSCode;
 import Settings;
 import GlobalScript;
 import Values;
@@ -70,7 +69,6 @@ protected
 import Ceval;
 import CevalScript;
 import CevalScriptBackend;
-import ClassInf;
 import ClockIndexes;
 import Config;
 import DAE.Connect;
@@ -80,20 +78,15 @@ import Dump;
 import Error;
 import ErrorExt;
 import ExpressionBasics;
-import ExpressionSimplify;
 import FGraph;
 import Flags;
 import GCExt;
 import GlobalScriptDump;
-import InnerOuter;
-import Inst;
 import InstHashTable;
 import InteractiveUtil;
 import JSON;
 import List;
-import Lookup;
 import MetaUtil;
-import Mod;
 import NFApi;
 import NFInteractive;
 import Parser;
@@ -113,7 +106,6 @@ import ValuesDump;
 import ValuesUtil;
 
 import MetaModelica.Dangerous;
-import ClassInfUtil;
 
 public uniontype AnnotationType
   record ICON_ANNOTATION end ICON_ANNOTATION;
@@ -121,25 +113,11 @@ public uniontype AnnotationType
 end AnnotationType;
 
 public uniontype GraphicEnvCache
-  "Used by buildEnvForGraphicProgram to avoid excessive work."
-  record GRAPHIC_ENV_NO_CACHE
+  "The class that an API call works on."
+  record GRAPHIC_ENV
     Absyn.Program program;
     Absyn.Path modelPath;
-  end GRAPHIC_ENV_NO_CACHE;
-
-  record GRAPHIC_ENV_PARTIAL_CACHE
-    Absyn.Program program;
-    Absyn.Path modelPath;
-    FCore.Cache cache;
-    FCore.Graph env;
-  end GRAPHIC_ENV_PARTIAL_CACHE;
-
-  record GRAPHIC_ENV_FULL_CACHE
-    Absyn.Program program;
-    Absyn.Path modelPath;
-    FCore.Cache cache;
-    FCore.Graph env;
-  end GRAPHIC_ENV_FULL_CACHE;
+  end GRAPHIC_ENV;
 end GraphicEnvCache;
 
 type Access = enumeration(hide, icon, documentation, diagram, nonPackageText, nonPackageDuplicate, packageText, packageDuplicate, all);
@@ -1891,125 +1869,6 @@ algorithm
   end matchcontinue;
 end getParameterNames;
 
-public function getClassEnv
-"Retrieves the environment of the class, including the
- frame of the class itself by partially instantiating it.
- It uses a LRU cache as to remember and speed things up"
-  input Absyn.Program p;
-  input Absyn.Path p_class;
-  output GraphicEnvCache env_2;
-protected
-   Option<list<tuple<Absyn.Program, Absyn.Path, GraphicEnvCache>>> ocache;
-   list<tuple<Absyn.Program, Absyn.Path, GraphicEnvCache>> cache;
-   Absyn.Program po;
-   Absyn.Path patho;
-   GraphicEnvCache envo;
-   Boolean invalidate = false;
-   FCore.Cache fcache;
-   FCore.Graph env;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    env_2 := GRAPHIC_ENV_FULL_CACHE(p, p_class, FCore.emptyCache(), FGraph.empty());
-    return;
-  end if;
-
-  // see if we have it already
-  ocache := getGlobalRoot(Global.interactiveCache);
-  if isSome(ocache) then
-    SOME(cache) := ocache;
-    for x in cache loop
-      (po, patho, envo) := x;
-      // found the path
-      if AbsynUtil.pathEqual(patho, p_class) then
-        // make sure the program did not change
-        if referenceEq(po, p) then
-          //print("Got it from cache: " + AbsynUtil.pathString(patho) + "\n");
-          env_2 := envo;
-          return;
-        else // program not the same, invalidate cache
-          //print("Invalidating: " + AbsynUtil.pathString(patho) + "\n");
-          invalidate := true;
-          break;
-        end if;
-      end if;
-    end for;
-
-    // remove the entry if the program is not the same!
-    if invalidate then
-      SOME(cache) := ocache;
-      cache := List.deleteMemberOnTrue(p_class, cache, matchPath);
-      setGlobalRoot(Global.interactiveCache, SOME(cache));
-    end if;
-
-  end if;
-
-  (fcache, env) := getClassEnv_dispatch(p, p_class);
-  env_2 := GRAPHIC_ENV_FULL_CACHE(p, p_class, fcache, env);
-
-
-  // update cache
-  ocache := getGlobalRoot(Global.interactiveCache);
-  if isSome(ocache) then
-    SOME(cache) := ocache;
-    setGlobalRoot(Global.interactiveCache, SOME((p, p_class, env_2)::cache));
-  else // is NONE, have our first one in
-    setGlobalRoot(Global.interactiveCache, SOME((p, p_class, env_2)::{}));
-  end if;
-end getClassEnv;
-
-function matchPath
-  input Absyn.Path p;
-  input tuple<Absyn.Program, Absyn.Path, GraphicEnvCache> entry;
-  output Boolean matches;
-protected
-  Absyn.Path po;
-algorithm
-  (_, po, _) := entry;
-  matches := AbsynUtil.pathEqual(po, p);
-end matchPath;
-
-protected function getClassEnv_dispatch
-" Retrieves the environment of the class,
-   including the frame of the class itself
-   by partially instantiating it."
-  input Absyn.Program p;
-  input Absyn.Path p_class;
-  output FCore.Cache cache;
-  output FCore.Graph env_2;
-protected
-  list<SCode.Element> p_1;
-  FCore.Graph env,env_1,env2;
-  SCode.Element cl;
-  String id;
-  SCode.Encapsulated encflag;
-  SCode.Restriction restr;
-  ClassInf.State ci_state;
-algorithm
-  p_1 := AbsynToSCode.translateAbsyn2SCode(p);
-  (cache,env) := Inst.makeEnvFromProgram(p_1);
-  (cache, cl, env_1) := Lookup.lookupClass(cache,env, p_class);
-
-  env_2 := matchcontinue cl
-    local
-
-    // Special case for derived classes. When instantiating a derived class, the environment
-    // of the derived class is returned, which can be a totally different scope.
-    case SCode.CLASS(name=id,encapsulatedPrefix=encflag,restriction=restr,classDef=SCode.DERIVED(typeSpec=Absyn.TPATH(_,_)))
-      then env_1;
-
-    case SCode.CLASS(name=id,encapsulatedPrefix=encflag,restriction=restr)
-      algorithm
-        env2 := FGraph.openScope(env_1, encflag, id, FGraph.restrictionToScopeType(restr));
-        ci_state := ClassInfUtil.start(restr, FGraph.getGraphName(env2));
-        (cache,env_2,_,_,_) :=
-          Inst.partialInstClassIn(cache,env2,InnerOuter.emptyInstHierarchy,
-            DAE.NOMOD(), DAE.NOPRE(), ci_state, cl, SCode.PUBLIC(), {}, 0);
-      then env_2;
-
-    else FGraph.empty();
-  end matchcontinue;
-end getClassEnv_dispatch;
-
 uniontype ComponentProperties
   record PROPERTIES
     Boolean isFinal;
@@ -2611,7 +2470,7 @@ algorithm
       algorithm
         within_ := ProgramUtil.buildWithin(p_class);
         cdef := ProgramUtil.getPathedClassInProgram(p_class, p);
-        env := getClassEnv(p, p_class);
+        env := GRAPHIC_ENV(p, p_class);
         cdef_1 := removeExtendsModifiersInClass(cdef, inherit_class, env, keepRedeclares);
         newp := ProgramUtil.updateProgram(Absyn.PROGRAM({cdef_1},within_), p);
       then
@@ -2756,7 +2615,7 @@ algorithm
       specification = Absyn.EXTENDS(path = path,elementArg = eargs,annotationOpt=annOpt),info = info,constrainClass = constr),
       inherit,env)
       algorithm
-        (_, path_1) := mkFullyQual(env, path);
+        path_1 := mkFullyQual(env, path);
         true := AbsynUtil.pathEqual(inherit, path_1);
         eargs := if not keepRedeclares then {} else list(e for e guard(match e case Absyn.REDECLARATION() then true; else false; end match) in eargs);
       then
@@ -2769,19 +2628,7 @@ public function mkFullyQual
   input GraphicEnvCache env;
   input Absyn.Path ipath;
   input Boolean failOnError = false;
-  output FCore.Cache ocache;
-  output Absyn.Path opath;
-protected
-  Absyn.Path cpath;
-  Absyn.Program program;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    ocache := cacheFromGraphicEnvCache(env);
-    (program, cpath) := cacheProgramAndPath(env);
-    opath := NFApi.mkFullyQual(program, cpath, ipath, failOnError);
-  else
-    (ocache, opath) := Inst.makeFullyQualified(cacheFromGraphicEnvCache(env), envFromGraphicEnvCache(env), ipath);
-  end if;
+  output Absyn.Path opath = NFApi.mkFullyQual(env.program, env.modelPath, ipath, failOnError);
 end mkFullyQual;
 
 public function getExtendsModifierValue
@@ -2874,7 +2721,7 @@ algorithm
 
     case (Absyn.EXTENDS(path = path,elementArg = earg,annotationOpt=annOpt),env)
       algorithm
-        (_, path_1) := mkFullyQual(env, path);
+        path_1 := mkFullyQual(env, path);
       then
         Absyn.EXTENDS(path_1,earg,annOpt);
   end match;
@@ -4592,109 +4439,9 @@ algorithm
   outClass := AbsynUtil.setClassBody(inClass, body);
 end addClassAnnotationToClass;
 
-protected function getInheritedClassesHelper
-"Helper function to getInheritedClasses."
-  input SCode.Element inClass1;
-  input Absyn.Class inClass2;
-  input FCore.Graph inEnv4;
-  output list<Absyn.Path> outAbsynComponentRefLst;
-algorithm
-  outAbsynComponentRefLst := matchcontinue (inClass1,inClass2,inEnv4)
-    local
-      list<Absyn.Path> lst;
-      String id;
-      SCode.Element c;
-      Absyn.Class cdef;
-      FCore.Graph env,env2,env_2;
-      ClassInf.State ci_state;
-      SCode.Encapsulated encflag;
-      SCode.Restriction restr;
-
-    case ((c as SCode.CLASS(name = id,encapsulatedPrefix = encflag,restriction = restr)),cdef,env)
-      algorithm
-        ErrorExt.setCheckpoint("getInheritedClassesHelper");
-        if SCodeUtil.isDerivedClass(c) then
-          // for derived classes search in the parent
-          env_2 := env;
-        else
-          // for non-derived classes search from self
-          env2 := FGraph.openScope(env, encflag, id, FGraph.restrictionToScopeType(restr));
-          ci_state := ClassInfUtil.start(restr, FGraph.getGraphName(env2));
-          (_,env_2,_,_,_) :=
-            Inst.partialInstClassIn(FCore.emptyCache(),env2,InnerOuter.emptyInstHierarchy,
-            DAE.NOMOD(), DAE.NOPRE(), ci_state, c, SCode.PUBLIC(), {}, 0);
-        end if;
-        lst := getBaseClasses(cdef, env_2);
-        ErrorExt.rollBack("getInheritedClassesHelper");
-      then
-        lst;
-
-    // clear any messages that may have been added
-    case ((SCode.CLASS()),_,_)
-      algorithm
-        ErrorExt.rollBack("getInheritedClassesHelper");
-      then
-        fail();
-
-  end matchcontinue;
-end getInheritedClassesHelper;
-
 public function getInheritedClasses
   input Absyn.Path inPath;
-  output list<Absyn.Path> outPaths;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    outPaths := NFApi.getInheritedClasses(inPath, SymbolTable.getAbsyn());
-    return;
-  end if;
-
-try
-
-  if not Flags.isSet(Flags.NF_API_NOISE) then
-    ErrorExt.setCheckpoint("getInheritedClasses");
-  end if;
-
-  outPaths := matchcontinue inPath
-    local
-      Absyn.Path modelpath;
-      Absyn.Class cdef;
-      list<SCode.Element> p_1;
-      FCore.Graph env,env_1;
-      SCode.Element c;
-      list<Absyn.ElementSpec> extendsLst;
-      FCore.Cache cache;
-      list<Absyn.Path> paths;
-
-    case modelpath
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(modelpath, SymbolTable.getAbsyn());
-        p_1 := SymbolTable.getSCode();
-        (cache,env) := Inst.makeEnvFromProgram(p_1);
-        (_,(c as SCode.CLASS()),env_1) := Lookup.lookupClass(cache,env, modelpath);
-        paths := getInheritedClassesHelper(c, cdef, env_1);
-        failure({} := paths);
-      then
-        paths;
-    case modelpath /* if above fails, baseclass not defined. return its name */
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(modelpath, SymbolTable.getAbsyn());
-        extendsLst := getExtendsInClass(cdef);
-        paths := List.map(extendsLst, AbsynUtil.elementSpecToPath);
-      then
-        paths;
-    else {};
-  end matchcontinue;
-
-  if not Flags.isSet(Flags.NF_API_NOISE) then
-    ErrorExt.rollBack("getInheritedClasses");
-  end if;
-
-else
-  if not Flags.isSet(Flags.NF_API_NOISE) then
-    ErrorExt.rollBack("getInheritedClasses");
-  end if;
-end try;
-
+  output list<Absyn.Path> outPaths = NFApi.getInheritedClasses(inPath, SymbolTable.getAbsyn());
 end getInheritedClasses;
 
 public function getInheritanceCount
@@ -4734,19 +4481,7 @@ algorithm
       list<Absyn.ElementSpec> extends_;
       Option<Absyn.Annotation> annOpt;
 
-    /* adrpo: fixme, handle this case too!
-    case (modelpath,n,inClass,p)
-      algorithm
-        cdef = inClass;
-        p_1 = AbsynToSCode.translateAbsyn2SCode(p);
-        (cache,env) = Inst.makeEnvFromProgram(p_1);
-        (_,(c as SCode.CLASS(id,_,encflag,restr,_)),env_1) = Lookup.lookupClass(cache, env, modelpath);
-        str = getNthInheritedClass2(c, cdef, n, env_1);
-      then
-        (str, annOpt);
-    */
-
-    case n /* if above fails, baseclass not defined. return its name */
+    case n
       algorithm
         cdef := inClass;
         extends_ := getExtendsInClass(cdef);
@@ -4781,7 +4516,7 @@ algorithm
       algorithm
         // make sure is the given type: IconMap or DiagramMap
         true := stringEqual(mapType, inMapType);
-        str := getAnnotationString(Absyn.ANNOTATION({ann}), inClass, inFullProgram, inModelPath);
+        str := getAnnotationString(Absyn.ANNOTATION({ann}), inFullProgram, inModelPath);
       then
         str;
 
@@ -5016,7 +4751,7 @@ protected
   Absyn.Class cdef;
 algorithm
   try
-    genv := InteractiveUtil.createEnvironment(SymbolTable.getAbsyn(), SOME(SymbolTable.getSCode()), classPath);
+    genv := GRAPHIC_ENV(SymbolTable.getAbsyn(), classPath);
     cdef := ProgramUtil.getPathedClassInProgram(classPath, program);
     result := getNthComponent2(cdef, n, genv);
   else
@@ -5119,7 +4854,7 @@ algorithm
     end if;
 
     cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    env := InteractiveUtil.createEnvironment(program, SOME(SymbolTable.getSCode()), classPath);
+    env := GRAPHIC_ENV(program, classPath);
 
     if access >= Access.diagram then // Access.diagram
       elems := InteractiveUtil.getProtectedElementsInClass(cls);
@@ -5166,7 +4901,7 @@ protected
     end if;
 
     comps := listAppend(InteractiveUtil.getPublicComponentsInClass(cdef), comps);
-    result := InteractiveUtil.getElementAnnotationsFromElts(comps, cdef, program, classPath);
+    result := InteractiveUtil.getElementAnnotationsFromElts(comps, program, classPath);
   end impl;
 algorithm
   result := InteractiveUtil.accessClass(classPath, program, impl, evaluateParams = true);
@@ -5197,7 +4932,7 @@ protected
     end if;
 
     elts := listAppend(InteractiveUtil.getPublicElementsInClass(cdef), elts);
-    result := InteractiveUtil.getElementAnnotationsFromElts(elts, cdef, program, classPath);
+    result := InteractiveUtil.getElementAnnotationsFromElts(elts, program, classPath);
   end impl;
 algorithm
   result := InteractiveUtil.accessClass(classPath, program, impl, evaluateParams = true);
@@ -5225,7 +4960,7 @@ protected
   algorithm
     cdef := ProgramUtil.getPathedClassInProgram(classPath, program);
     comp := InteractiveUtil.getNthComponentInClass(cdef, n);
-    result := InteractiveUtil.getElementAnnotationsFromElts({comp}, cdef, program, classPath);
+    result := InteractiveUtil.getElementAnnotationsFromElts({comp}, program, classPath);
 
     // Only return an array of arrays if there are multiple components in the same declaration.
     if ValuesUtil.isArray(result) and ValuesUtil.arraySize(result) == 1 then
@@ -6370,7 +6105,7 @@ algorithm
       algorithm
         arg := Absyn.ElementArg.MODIFICATION(false, Absyn.Each.NON_EACH(),
           Absyn.Path.IDENT(name), mod, NONE(), Absyn.dummyInfo);
-        str := getAnnotationString(Absyn.ANNOTATION({arg}), cls, program, classPath);
+        str := getAnnotationString(Absyn.ANNOTATION({arg}), program, classPath);
       then
         InteractiveUtil.makeAnnotationArrayValue({str});
 
@@ -6955,89 +6690,6 @@ algorithm
   end matchcontinue;
 end getTopQualifiedClassnames;
 
-protected function getBaseClasses
-" This function gets all base classes of a class, NOT Recursive.
-   It uses the environment to get the fully qualified names of the classes."
-  input Absyn.Class cls;
-  input FCore.Graph env;
-  output list<Absyn.Path> baseClasses;
-protected
-  String base_class_name;
-  list<Absyn.ClassPart> parts;
-  FCore.Graph cenv;
-  Option<Absyn.Path> env_path_opt;
-  Absyn.Path env_path, path;
-algorithm
-  baseClasses := matchcontinue cls
-    case Absyn.CLASS(body = Absyn.PARTS(classParts = parts))
-      then getBaseClassesFromParts(parts, env);
-
-    // adrpo: handle the case for model extends baseClassName end baseClassName;
-    case Absyn.CLASS(body = Absyn.CLASS_EXTENDS(baseClassName = base_class_name, parts = parts))
-      algorithm
-        (_, _, cenv) := Lookup.lookupClassIdent(FCore.emptyCache(), env, base_class_name, SOME(cls.info));
-        SOME(env_path) := FGraph.getScopePath(cenv);
-        path := AbsynUtil.suffixPath(env_path, base_class_name);
-      then
-        path :: getBaseClassesFromParts(parts, env);
-
-    case Absyn.CLASS(body = Absyn.DERIVED(typeSpec = Absyn.TPATH(path = path)))
-      algorithm
-        (_, _, cenv) := Lookup.lookupClass(FCore.emptyCache(), env, path, SOME(cls.info));
-        env_path_opt := FGraph.getScopePath(cenv);
-
-        if isSome(env_path_opt) then
-          path := AbsynUtil.suffixPath(Util.getOption(env_path_opt), AbsynUtil.pathLastIdent(path));
-        end if;
-      then
-        {path};
-
-    else {};
-  end matchcontinue;
-end getBaseClasses;
-
-protected function getBaseClassesFromParts
-"Helper function to getBaseClasses."
-  input list<Absyn.ClassPart> parts;
-  input FCore.Graph env;
-  output list<Absyn.Path> baseClasses = {};
-algorithm
-  for part in parts loop
-    for el in AbsynUtil.getElementItemsInClassPart(part) loop
-      baseClasses := getBaseClassesFromElt(el, env, baseClasses);
-    end for;
-  end for;
-
-  baseClasses := Dangerous.listReverseInPlace(baseClasses);
-end getBaseClassesFromParts;
-
-protected function getBaseClassesFromElt
-"Helper function to getBaseClassesFromParts."
-  input Absyn.ElementItem element;
-  input FCore.Graph env;
-  input output list<Absyn.Path> baseClasses;
-protected
-  Absyn.Path path;
-  SourceInfo info;
-  FCore.Graph cenv;
-  Option<Absyn.Path> env_path_opt;
-algorithm
-  baseClasses := matchcontinue element
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.EXTENDS(path = path), info = info))
-      algorithm
-        (_, _, cenv) := Lookup.lookupClass(FCore.emptyCache(), env, path, SOME(info));
-        env_path_opt := FGraph.getScopePath(cenv);
-
-        if isSome(env_path_opt) then
-          path := AbsynUtil.suffixPath(Util.getOption(env_path_opt), AbsynUtil.pathLastIdent(path));
-        end if;
-      then
-        path :: baseClasses;
-
-    else baseClasses;
-  end matchcontinue;
-end getBaseClassesFromElt;
-
 protected function countBaseClasses
 " This function counts the number of base classes of a class"
   input Absyn.Class inClass;
@@ -7216,102 +6868,34 @@ end getExperimentAnnotationString2;
 public function getDocumentationAnnotationString
   input Option<Absyn.Modification> mod;
   output tuple<String,String,String> docStr;
+protected
+  list<Absyn.ElementArg> args;
 algorithm
-  docStr := match mod
-    local
-      list<Absyn.ElementArg> arglst;
-      String info, revisions, infoHeader;
-      Boolean partialInst;
-    case SOME(Absyn.CLASSMOD(elementArgLst = arglst))
-      algorithm
-        partialInst := System.getPartialInstantiation();
-        System.setPartialInstantiation(true);
-        info := getDocumentationAnnotationInfo(arglst);
-        revisions := getDocumentationAnnotationRevision(arglst);
-        infoHeader := getDocumentationAnnotationInfoHeader(arglst);
-        System.setPartialInstantiation(partialInst);
-      then ((info,revisions,infoHeader));
-  end match;
+  SOME(Absyn.CLASSMOD(elementArgLst = args)) := mod;
+  docStr := (getDocumentationAnnotationField("info", args),
+             getDocumentationAnnotationField("revisions", args),
+             getDocumentationAnnotationField("__OpenModelica_infoHeader", args));
 end getDocumentationAnnotationString;
 
-protected function getDocumentationAnnotationInfo
-"Helper function to getDocumentationAnnotationString"
-  input list<Absyn.ElementArg> eltArgs;
+protected function getDocumentationAnnotationField
+  input String name;
+  input list<Absyn.ElementArg> args;
   output String str;
 algorithm
-  str := matchcontinue eltArgs
+  str := matchcontinue args
     local
+      String id;
       Absyn.Exp exp;
-      DAE.Exp dexp;
-      list<Absyn.ElementArg> xs;
-      String s;
-      String ss;
-    case {} then "";
-    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "info"),
-          modification=SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=exp))))::_
-      algorithm
-        (_,dexp,_) := StaticScript.elabGraphicsExp(FCore.emptyCache(), FGraph.empty(), exp, true, DAE.NOPRE(), Absyn.dummyInfo);
-        (DAE.SCONST(s),_) := ExpressionSimplify.simplify(dexp);
-        // ss = getDocumentationAnnotationInfo(xs);
-      then s;
-    case _::xs
-      algorithm
-        ss := getDocumentationAnnotationInfo(xs);
-      then ss;
-    end matchcontinue;
-end getDocumentationAnnotationInfo;
+      list<Absyn.ElementArg> rest;
 
-protected function getDocumentationAnnotationRevision
-"Helper function to getDocumentationAnnotationString"
-  input list<Absyn.ElementArg> eltArgs;
-  output String str;
-algorithm
-  str := matchcontinue eltArgs
-    local
-      Absyn.Exp exp;
-      list<Absyn.ElementArg> xs;
-      String s;
-      String ss;
-      DAE.Exp dexp;
-    case {} then "";
-    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "revisions"),
-          modification=SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=exp))))::_
-      algorithm
-        (_,dexp,_) := StaticScript.elabGraphicsExp(FCore.emptyCache(), FGraph.empty(), exp, true, DAE.NOPRE(), Absyn.dummyInfo);
-        (DAE.SCONST(s),_) := ExpressionSimplify.simplify(dexp);
-      then s;
-    case _::xs
-      algorithm
-        ss := getDocumentationAnnotationRevision(xs);
-      then ss;
-    end matchcontinue;
-end getDocumentationAnnotationRevision;
+    case Absyn.MODIFICATION(path = Absyn.IDENT(id), modification = SOME(Absyn.CLASSMOD(eqMod = Absyn.EQMOD(exp = exp)))) :: _
+      guard stringEq(id, name)
+      then NFApi.evaluateString(exp);
 
-protected function getDocumentationAnnotationInfoHeader
-"Helper function to getDocumentationAnnotationString"
-  input list<Absyn.ElementArg> eltArgs;
-  output String str;
-algorithm
-  str := matchcontinue eltArgs
-    local
-      Absyn.Exp exp;
-      list<Absyn.ElementArg> xs;
-      String s;
-      String ss;
-      DAE.Exp dexp;
-    case {} then "";
-    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "__OpenModelica_infoHeader"),
-          modification=SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=exp))))::_
-      algorithm
-        (_,dexp,_) := StaticScript.elabGraphicsExp(FCore.emptyCache(), FGraph.empty(), exp, true, DAE.NOPRE(), Absyn.dummyInfo);
-        (DAE.SCONST(s),_) := ExpressionSimplify.simplify(dexp);
-      then s;
-    case _::xs
-      algorithm
-        ss := getDocumentationAnnotationInfoHeader(xs);
-      then ss;
-    end matchcontinue;
-end getDocumentationAnnotationInfoHeader;
+    case _ :: rest then getDocumentationAnnotationField(name, rest);
+    else "";
+  end matchcontinue;
+end getDocumentationAnnotationField;
 
 protected function getNthPublicConnectorStr
   "Returns the n:th connector's name and type in the given class, or n minus
@@ -7610,62 +7194,18 @@ algorithm
   end match;
 end getComponentModification;
 
-public function cacheProgramAndPath
-  input GraphicEnvCache inCache;
-  output Absyn.Program outProgram;
-  output Absyn.Path outPath;
-algorithm
-  (outProgram, outPath) := match inCache
-    case GRAPHIC_ENV_FULL_CACHE() then (inCache.program, inCache.modelPath);
-    case GRAPHIC_ENV_PARTIAL_CACHE() then (inCache.program, inCache.modelPath);
-    case GRAPHIC_ENV_NO_CACHE() then (inCache.program, inCache.modelPath);
-  end match;
-end cacheProgramAndPath;
-
-public function envFromGraphicEnvCache
-  input GraphicEnvCache inEnvCache;
-  output FCore.Graph env;
-algorithm
-  GRAPHIC_ENV_FULL_CACHE(env = env) := inEnvCache;
-end envFromGraphicEnvCache;
-
-protected function cacheFromGraphicEnvCache
-  input GraphicEnvCache inEnvCache;
-  output FCore.Cache cache;
-algorithm
-  GRAPHIC_ENV_FULL_CACHE(cache = cache) := inEnvCache;
-end cacheFromGraphicEnvCache;
-
 protected function getAnnotationString
   "Renders an annotation as a string."
   input Absyn.Annotation inAnnotation;
-  input Absyn.Class inClass;
   input Absyn.Program inFullProgram;
   input Absyn.Path inModelPath;
   output String outString;
-protected
-  list<Absyn.ElementArg> el = {};
 algorithm
-
-  if Flags.isSet(Flags.NF_API) then
-    try
-      outString := NFApi.evaluateAnnotation(inFullProgram, inModelPath, inAnnotation);
-    else
-      outString := Dump.unparseAnnotation(inAnnotation) + " ";
-    end try;
-    return;
-  end if;
-
-  outString := matchcontinue inAnnotation
-    case Absyn.ANNOTATION(el)
-      algorithm
-        outString := listHead(InteractiveUtil.getElementitemsAnnotationsElArgs(el, FGraph.emptyGraph, inClass, GRAPHIC_ENV_NO_CACHE(inFullProgram, inModelPath), false));
-      then
-        outString;
-
-    // If we fail, just return the annotation as it is.
-    else Dump.unparseAnnotation(inAnnotation) + " ";
-  end matchcontinue;
+  try
+    outString := NFApi.evaluateAnnotation(inFullProgram, inModelPath, inAnnotation);
+  else
+    outString := Dump.unparseAnnotation(inAnnotation) + " ";
+  end try;
 end getAnnotationString;
 
 public function keywordReplaceable
