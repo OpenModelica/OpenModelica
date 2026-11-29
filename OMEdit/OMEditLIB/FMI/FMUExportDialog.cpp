@@ -96,9 +96,6 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
   connect(pRecommendButton, &QPushButton::clicked, this, &FMUExportDialog::recommendSettings);
   // version
   mpVersionComboBox = new QComboBox;
-  if (!mWasmTarget) {
-    mpVersionComboBox->addItem("1.0");
-  }
   mpVersionComboBox->addItem("2.0");
   mpVersionComboBox->addItem("3.0");
   mpVersionComboBox->setCurrentText(pFMIPage->getFMIExportVersion());
@@ -301,18 +298,10 @@ FMUDefaultExperiment FMUExportDialog::defaultExperiment() const
 
 /*!
  * \brief FMUExportDialog::updateControls
- * FMI 1.0 is Model Exchange without DAE mode. In DAE mode, IDA is the solver. A black box has no source code.
+ * In DAE mode, IDA is the solver. A black box has no source code.
  */
 void FMUExportDialog::updateControls()
 {
-  const bool fmi1 = mpVersionComboBox->currentText() == "1.0";
-  if (fmi1) {
-    mpModelExchangeCheckBox->setChecked(true);
-    mpCoSimulationCheckBox->setChecked(false);
-    mpDaeModeCheckBox->setChecked(false);
-  }
-  mpCoSimulationCheckBox->setEnabled(!fmi1);
-  mpDaeModeCheckBox->setEnabled(!fmi1);
   mpSolverComboBox->setEnabled(mpCoSimulationCheckBox->isChecked() && !mpDaeModeCheckBox->isChecked());
   mpIncludeSourceCodeCheckBox->setEnabled(!mWasmTarget && mpFilterComboBox->currentText() != "blackBox");
   mpExportButton->setEnabled(mpModelExchangeCheckBox->isChecked() || mpCoSimulationCheckBox->isChecked());

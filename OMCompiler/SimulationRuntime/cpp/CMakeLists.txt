@@ -65,7 +65,6 @@ target_compile_definitions(OMCppConfig INTERFACE USE_LOGGER)
 add_subdirectory(SimCoreFactory)
 add_subdirectory(Core)
 add_subdirectory(Solver)
-add_subdirectory(FMU)
 add_subdirectory(FMU2)
 add_subdirectory(FMU3)
 

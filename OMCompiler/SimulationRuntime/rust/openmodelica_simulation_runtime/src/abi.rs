@@ -1002,9 +1002,6 @@ pub struct OpenModelicaGeneratedFunctionCallbacks {
     pub dataReconciliationInputNames: Option<unsafe extern "C" fn(*mut DATA, *mut *mut c_char) -> c_int>,
     pub dataReconciliationUnmeasuredVariables: Option<unsafe extern "C" fn(*mut DATA, *mut *mut c_char) -> c_int>,
 
-    pub read_simulation_info: Option<unsafe extern "C" fn(*mut SIMULATION_INFO)>,
-    pub read_input_fmu: Option<unsafe extern "C" fn(*mut MODEL_DATA)>,
-
     pub initialPartialFMIDER: initialAnalyticalJacobian_func_ptr,
     pub functionJacFMIDER_column: jacobianColumn_func_ptr,
     pub INDEX_JAC_FMIDER: c_int,

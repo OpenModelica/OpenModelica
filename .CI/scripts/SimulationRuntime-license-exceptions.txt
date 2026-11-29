@@ -10,7 +10,7 @@
 # Patterns follow Python fnmatch rules:
 #   *   matches any sequence of characters within one path component
 #   **  is NOT supported by fnmatch — use a trailing '/' to match a directory
-#       and all its children (e.g. "OMCompiler/SimulationRuntime/cpp/FMU/")
+#       and all its children (e.g. "OMCompiler/SimulationRuntime/cpp/FMU2/")
 #
 # A pattern that ends with '/' or matches a directory name excludes the
 # directory and every file inside it recursively.
@@ -122,17 +122,13 @@ OMCompiler/SimulationRuntime/c/RuntimeSources.mo
 # SimulationRuntime/fmi/
 # =============================================================================
 
-# [3rd-party] MODELISAR consortium — FMI 1 standard headers
+# [3rd-party] MODELISAR consortium, Modelica Association — FMI 2 and FMI 3 standard headers
 OMCompiler/SimulationRuntime/fmi/export/fmi/
 
 
 # =============================================================================
 # SimulationRuntime/cpp/
 # =============================================================================
-
-# [3rd-party] MODELISAR consortium — FMI 1 standard headers
-OMCompiler/SimulationRuntime/cpp/FMU/fmiModelTypes.h
-OMCompiler/SimulationRuntime/cpp/FMU/fmiModelFunctions.h
 
 # [3rd-party] MODELISAR consortium — FMI 2 standard headers
 OMCompiler/SimulationRuntime/cpp/FMU2/fmi2FunctionTypes.h

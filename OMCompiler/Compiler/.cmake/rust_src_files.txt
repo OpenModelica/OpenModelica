@@ -303,7 +303,6 @@ openmodelica_fmi/src/lib.rs
 openmodelica_fmi/src/lsdae.rs
 openmodelica_fmi/src/lswasm.rs
 openmodelica_fmi/src/parse/mod.rs
-openmodelica_fmi/src/parse/v1.rs
 openmodelica_fmi/src/parse/v2.rs
 openmodelica_fmi/src/parse/v3.rs
 openmodelica_fmi/src/platform.rs

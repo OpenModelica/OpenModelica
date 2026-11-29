@@ -233,8 +233,6 @@ end translateModel;
     extern void <%symbolName(modelNamePrefixStr,"function_initSynchronous")%>(DATA * data, threadData_t *threadData);
     extern void <%symbolName(modelNamePrefixStr,"function_updateSynchronous")%>(DATA * data, threadData_t *threadData, long base_idx);
     extern int <%symbolName(modelNamePrefixStr,"function_equationsSynchronous")%>(DATA * data, threadData_t *threadData, long base_idx, long sub_idx);
-    extern void <%symbolName(modelNamePrefixStr,"read_simulation_info")%>(SIMULATION_INFO* simulationData);
-    extern void <%symbolName(modelNamePrefixStr,"read_input_fmu")%>(MODEL_DATA* modelData);
     extern void <%symbolName(modelNamePrefixStr,"function_savePreSynchronous")%>(DATA *data, threadData_t *threadData);
     extern int <%symbolName(modelNamePrefixStr,"inputNames")%>(DATA* data, char ** names);
     extern int <%symbolName(modelNamePrefixStr,"dataReconciliationInputNames")%>(DATA* data, char ** names);
@@ -1413,8 +1411,6 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
       <%symbolName(modelNamePrefixStr,"inputNames")%>,
       <%symbolName(modelNamePrefixStr,"dataReconciliationInputNames")%>,
       <%symbolName(modelNamePrefixStr,"dataReconciliationUnmeasuredVariables")%>,
-      <% if isFMIVersion10(isModelExchangeFMU) then symbolName(modelNamePrefixStr,"read_simulation_info") else "NULL" %>,
-      <% if isFMIVersion10(isModelExchangeFMU) then symbolName(modelNamePrefixStr,"read_input_fmu") else "NULL" %>,
       <% match modelStructure case SOME(FMIMODELSTRUCTURE(continuousPartialDerivatives=SOME(__))) then symbolName(modelNamePrefixStr,"initialAnalyticJacobianFMIDER") else "NULL"%>,
       <% match modelStructure case SOME(FMIMODELSTRUCTURE(continuousPartialDerivatives=SOME(__))) then symbolName(modelNamePrefixStr,"functionJacFMIDER_column") else "NULL"%>,
       <% match modelStructure case SOME(FMIMODELSTRUCTURE(continuousPartialDerivatives=SOME(__))) then symbolName(modelNamePrefixStr,"INDEX_JAC_FMIDER") else "-1"%>,
@@ -1550,18 +1546,6 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
     data->modelData->modelDir = "<%directory%>";
     data->modelData->modelGUID = "{<%guid%>}";
     <% match isModelExchangeFMU
-    case "1.0" then
-      <<
-      data->modelData->initXMLData = NULL;
-      data->modelData->modelDataXml.infoXMLData =
-      #if defined(OMC_MINIMAL_METADATA)
-        NULL;
-      #else
-        #include "<%fileNamePrefix%>_info.c"
-        ;
-      #endif
-      data->modelData->modelDataXml.fileName = NULL;
-      >>
     case "" then
       <<
       #if defined(OPENMODELICA_XML_FROM_FILE_AT_RUNTIME)

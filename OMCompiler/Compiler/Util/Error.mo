@@ -1317,11 +1317,11 @@ public constant ErrorTypes.Message OPTIMICA_ERROR = ErrorTypes.MESSAGE(7006, Err
 public constant ErrorTypes.Message FILE_NOT_FOUND_ERROR = ErrorTypes.MESSAGE(7007, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "File not Found: %s.");
 public constant ErrorTypes.Message UNKNOWN_FMU_VERSION = ErrorTypes.MESSAGE(7008, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Unknown FMU version %s. Only version 1.0 & 2.0 are supported.");
+  "Unknown FMU version %s. Only versions 2.0 and 3.0 are supported.");
 public constant ErrorTypes.Message UNKNOWN_FMU_TYPE = ErrorTypes.MESSAGE(7009, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "Unknown FMU type %s. Supported types are me (model exchange), cs (co-simulation) & me_cs (model exchange & co-simulation).");
 public constant ErrorTypes.Message FMU_EXPORT_NOT_SUPPORTED = ErrorTypes.MESSAGE(7010, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Export of FMU type %s for version %s is not supported. Supported combinations are me (model exchange) for versions 1.0 & 2.0, cs (co-simulation) & me_cs (model exchange & co-simulation) for version 2.0.");
+  "Export of FMU type %s for version %s is not supported. Supported combinations are me (model exchange), cs (co-simulation) and me_cs (model exchange and co-simulation) for versions 2.0 and 3.0, and se (scheduled execution) for version 3.0.");
 // FIGARO_ERROR added by Alexander Carlqvist
 public constant ErrorTypes.Message FIGARO_ERROR = ErrorTypes.MESSAGE(7011, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "Figaro: %s.");
@@ -1371,14 +1371,10 @@ public constant ErrorTypes.Message ALARM_EXPIRED = ErrorTypes.MESSAGE(7031, Erro
   "Operation aborted: the time limit set by the alarm ran out.");
 public constant ErrorTypes.Message FMU_EXPORT_FMI_LS_DAE_DRAFT = ErrorTypes.MESSAGE(7032, ErrorTypes.SCRIPTING(), ErrorTypes.NOTIFICATION(),
   "The Model Exchange FMU carries a DAE formulation as fmi-ls-dae %s, implemented against the draft of %s (commit %s). fmi-ls-dae is not a released layered standard yet, so an importer written against another revision of the draft may not read the manifest.");
-public constant ErrorTypes.Message FMU_EXPORT_WASM_FMI1 = ErrorTypes.MESSAGE(7029, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "The wasm FMU export does not serve the deprecated FMI 1.0. Ask for version=\"2.0\" or version=\"3.0\", or drop \"wasm\" from platforms to export a C FMU.");
 public constant ErrorTypes.Message FMU_EXPORT_WASM_FMI2_AS_FMI3 = ErrorTypes.MESSAGE(7033, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "No native platform was selected for the wasm FMU, so it is exported as FMI 3.0 (fmi-ls-wasm) instead of FMI 2.0. An FMI 2.0 FMU needs a native platform to load the wasm binary.");
-public constant ErrorTypes.Message FMU_EXPORT_FMI1_DEPRECATED = ErrorTypes.MESSAGE(7034, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
-  "FMI 1.0 export is deprecated and will be removed after OpenModelica 1.28.0 is released. Export FMI 2.0 or 3.0 instead, see https://github.com/OpenModelica/OpenModelica/issues/6143.");
-public constant ErrorTypes.Message FMU_IMPORT_FMI1_DEPRECATED = ErrorTypes.MESSAGE(7035, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
-  "FMI 1.0 import is deprecated and will be removed after OpenModelica 1.28.0 is released. Import an FMI 2.0 or 3.0 FMU instead, see https://github.com/OpenModelica/OpenModelica/issues/6143.");
+public constant ErrorTypes.Message FMU_EXPORT_FMI1 = ErrorTypes.MESSAGE(7034, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "FMI 1.0 is not supported. Export FMI 2.0 or 3.0 instead.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_ARRAY_COMPONENT = ErrorTypes.MESSAGE(7040, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Record %s cannot be passed to an external function, because its component %s is an array.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_LANGUAGE = ErrorTypes.MESSAGE(7041, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),

@@ -66,13 +66,7 @@ void VisualizationFMU::loadFMU(const std::string& modelFile, const std::string& 
 {
   //load fmu
   allocateContext(modelFile, path);
-  if (mVersion == fmi_version_1_enu)
-  {
-    //std::cout<<"Loading FMU 1.0."<<std::endl;
-    mpFMU = new FMUWrapper_ME_1();
-    mpFMU->load(modelFile, path, mpContext.get());
-  }
-  else if (mVersion == fmi_version_2_0_enu)
+  if (mVersion == fmi_version_2_0_enu)
   {
     //std::cout<<"Loading FMU 2.0"<<std::endl;
     mpFMU = new FMUWrapper_ME_2();
@@ -163,14 +157,6 @@ double VisualizationFMU::simulateStep(const double time)
 
   // Solve system
   mpFMU->solveSystem();
-
-  //print out some values for debugging:
-  //std::cout<<"DO EULER at "<< mpFMU->getFMUData()->_tcur<<std::endl;
-  //fmi1_import_variable_t* var = fmi1_import_get_variable_by_name(mpFMUl.mpFMU, "prismatic.s");
-  //const fmi1_value_reference_t vr  = fmi1_import_get_variable_vr(var);
-  //double value = -1.0;
-  //fmi1_import_get_real(mpFMUl.mpFMU, &vr, 1, &value);
-  //std::cout<<"value "<<value<<std::endl;
 
   // integrate a step with euler
   mpFMU->doEulerStep();

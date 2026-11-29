@@ -52,8 +52,8 @@ void fmi3logger(fmi3_instance_environment_t instanceEnvironment, fmi3_status_t s
 /**
  * @brief Convert an array of double-encoded value references to fmi3_value_reference_t.
  *
- * The generated Modelica code carries value references as Real, as it does for FMI 1.0
- * and 2.0, so that it does not have to model an unsigned integer.
+ * The generated Modelica code carries value references as Real, as it does for FMI 2.0,
+ * so that it does not have to model an unsigned integer.
  *
  * @param numberOfValueReferences Number of value references to convert.
  * @param valuesReferences        Input array of value references encoded as doubles.

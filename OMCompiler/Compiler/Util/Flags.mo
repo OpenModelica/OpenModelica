@@ -173,7 +173,6 @@ public constant Integer FMI_TUNABLE_NONE = 1;
 public constant Integer FMI_TUNABLE_LITERAL = 2;
 
 // FMI version enum flags
-public constant Integer FMI_VERSION_10 = 10;
 public constant Integer FMI_VERSION_20 = 20;
 public constant Integer FMI_VERSION_30 = 30;
 
@@ -1452,9 +1451,9 @@ constant ConfigFlag FMU_PLATFORMS = CONFIG_FLAG(166, "fmuPlatforms",
   NONE(), EXTERNAL(), STRING_FLAG("static"), NONE(),
   "Platforms for FMU export, comma-separated (e.g. static,dynamic).");
 constant ConfigFlag FMU_VERSION = CONFIG_FLAG(167, "fmiVersion",
-  NONE(), EXTERNAL(), ENUM_FLAG(FMI_VERSION_20, {("1.0", FMI_VERSION_10), ("2.0", FMI_VERSION_20), ("3.0", FMI_VERSION_30)}),
-  SOME(STRING_OPTION({"1.0", "2.0", "3.0"})),
-  "FMI version for FMU export: 1.0 (deprecated), 2.0, 3.0.");
+  NONE(), EXTERNAL(), ENUM_FLAG(FMI_VERSION_20, {("2.0", FMI_VERSION_20), ("3.0", FMI_VERSION_30)}),
+  SOME(STRING_OPTION({"2.0", "3.0"})),
+  "FMI version for FMU export: 2.0, 3.0.");
 constant ConfigFlag TEARING_COST_MARGIN = CONFIG_FLAG(168, "tearingCostMargin",
   NONE(), EXTERNAL(), REAL_FLAG(2.0), NONE(),
   "How much cheaper solving a linear system untorn has to be estimated before its tearing set is dropped. Raise it to keep tearing systems the estimate would give up on, lower it towards 0 to tear less (default 2).");

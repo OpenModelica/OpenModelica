@@ -373,17 +373,6 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   int (*dataReconciliationUnmeasuredVariables)(DATA* modelData, char ** names);
 
   /*
-  * FMI 1.0 FMUs: the default experiment, read during instantiation. FMI 2.0 and
-  * 3.0 FMUs read it from resources/<prefix>_init.bin (util/omc_fmu_init.h).
-  */
-  void (*read_simulation_info)(SIMULATION_INFO* simulationSettings);
-
-  /*
-  * FMI 1.0 FMUs: the variable info and attributes, instead of the XML file.
-  */
-  void (*read_input_fmu)(MODEL_DATA* modelData);
-
-  /*
   * FMU continuous partial derivative functions
   */
   initialAnalyticalJacobian_func_ptr initialPartialFMIDER;

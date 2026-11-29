@@ -186,20 +186,18 @@ pub extern "C" fn om_fmi_icon() -> i32 {
 }
 
 /// `{"entry":…, "files":[…]}` in the out buffer: the documentation entry point
-/// (`index.html`, or FMI 1.0's `_main.html`) and the names beside it, which the
-/// caller pulls through [`om_fmi_select_file`]. `0` when there is none.
+/// (`index.html`) and the names beside it, which the caller pulls through
+/// [`om_fmi_select_file`]. `0` when there is none.
 #[unsafe(no_mangle)]
 pub extern "C" fn om_fmi_documentation() -> i32 {
     with(|s| {
         let Some(fmu) = s.fmu.as_ref() else {
             return fail("no FMU is loaded");
         };
-        let entry = ["documentation/index.html", "documentation/_main.html"]
-            .into_iter()
-            .find(|n| fmu.read(n).is_some());
-        let Some(entry) = entry else {
+        let entry = "documentation/index.html";
+        if fmu.read(entry).is_none() {
             return fail("the FMU carries no documentation");
-        };
+        }
         let files: Vec<&str> = fmu
             .names()
             .iter()
@@ -529,7 +527,7 @@ fn figure_json(f: &openmodelica_fmi::Figure) -> Value {
 }
 
 fn options_from(md: &ModelDescription, o: &Value) -> Result<Options<'static>, Error> {
-    // An FMI 1.0/2.0 FMU numbers its value references per base type, which only
+    // An FMI 2.0 FMU numbers its value references per base type, which only
     // its own loader translates; driving one here would reach other variables.
     if md.fmi_version != FmiVersion::Fmi3 {
         return Err(Error::Unsupported(format!(

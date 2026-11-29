@@ -76,7 +76,7 @@ depend on an earlier one (`csSolver` depends on `fmiType`).
 
 | Key       | Effect when `when` holds                                         |
 | --------- | ---------------------------------------------------------------- |
-| `exclude` | Rules options out: `{ "fmiVersion": ["1.0"] }`                   |
+| `exclude` | Rules options out: `{ "fmiVersion": ["2.0"] }`                   |
 | `score`   | Adds points: 1 slight, 2 clear, 3 strong; negative speaks against |
 | `warn`    | Shows a warning                                                  |
 | `advice`  | Shows a tip                                                      |

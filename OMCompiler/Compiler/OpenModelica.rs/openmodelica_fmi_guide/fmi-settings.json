@@ -29,7 +29,6 @@
       "help": "Select none if you do not know.",
       "default": [],
       "options": [
-        { "value": "1.0", "label": "FMI 1.0" },
         { "value": "2.0", "label": "FMI 2.0" },
         { "value": "3.0", "label": "FMI 3.0" }
       ]
@@ -261,11 +260,11 @@
     },
     {
       "id": "fmpy", "label": "FMPy",
-      "set": { "importerVersions": ["1.0", "2.0", "3.0"], "importerKinds": ["me", "cs"], "importerSolver": "strong" }
+      "set": { "importerVersions": ["2.0", "3.0"], "importerKinds": ["me", "cs"], "importerSolver": "strong" }
     },
     {
       "id": "simulink", "label": "Simulink FMU block",
-      "set": { "importerVersions": ["1.0", "2.0", "3.0"], "importerKinds": ["me", "cs"], "importerSolver": "strong" }
+      "set": { "importerVersions": ["2.0", "3.0"], "importerKinds": ["me", "cs"], "importerSolver": "strong" }
     },
     {
       "id": "omc-import", "label": "OpenModelica importFMU",
@@ -303,10 +302,7 @@
         { "value": "2.0", "label": "FMI 2.0", "default": true,
           "omc": { "args": { "version": "\"2.0\"" } } },
         { "value": "3.0", "label": "FMI 3.0", "support": "experimental",
-          "omc": { "args": { "version": "\"3.0\"" } } },
-        { "value": "1.0", "label": "FMI 1.0", "support": "partial",
-          "supportNote": "Deprecated. Model Exchange only.",
-          "omc": { "args": { "version": "\"1.0\"" } } }
+          "omc": { "args": { "version": "\"3.0\"" } } }
       ]
     },
     {
@@ -314,14 +310,10 @@
       "label": "Interfaces in the FMU",
       "options": [
         { "value": "me_cs", "label": "Model Exchange and Co-Simulation", "default": true,
-          "requires": { "fmiVersion": ["2.0", "3.0"] },
-          "requiresNote": "OpenModelica exports FMI 1.0 as Model Exchange only.",
           "omc": { "args": { "fmuType": "\"me_cs\"" } } },
         { "value": "me", "label": "Model Exchange",
           "omc": { "args": { "fmuType": "\"me\"" } } },
         { "value": "cs", "label": "Co-Simulation",
-          "requires": { "fmiVersion": ["2.0", "3.0"] },
-          "requiresNote": "OpenModelica exports FMI 1.0 as Model Exchange only.",
           "omc": { "args": { "fmuType": "\"cs\"" } } },
         { "value": "se", "label": "Scheduled Execution", "support": "experimental",
           "requires": { "fmiVersion": "3.0" },
@@ -458,12 +450,8 @@
       "options": [
         { "value": "none", "label": "Not needed", "default": true },
         { "value": "getset", "label": "Get and set",
-          "requires": { "fmiVersion": ["2.0", "3.0"] },
-          "requiresNote": "Not in FMI 1.0.",
           "how": "Always exported. Nothing to set." },
         { "value": "serialize", "label": "Serialize",
-          "requires": { "fmiVersion": ["2.0", "3.0"] },
-          "requiresNote": "Not in FMI 1.0.",
           "support": [
             { "when": { "fmiVersion": "3.0" }, "level": "yes" },
             { "level": "no", "note": "OpenModelica serializes the state only for FMI 3.0." }
@@ -477,8 +465,6 @@
       "options": [
         { "value": "none", "label": "None", "default": true },
         { "value": "directional", "label": "Directional derivatives",
-          "requires": { "fmiVersion": ["2.0", "3.0"] },
-          "requiresNote": "Not in FMI 1.0.",
           "support": [
             { "when": { "fmiVersion": "2.0", "fmiType": ["cs", "me_cs"] }, "level": "experimental",
               "note": "The Co-Simulation part of an FMI 2.0 FMU also needs -d=fmuExperimental." },
@@ -507,8 +493,6 @@
           "how": "OpenModelica does not zip the FMU in this case. Pack it with the create_fmu target of the CMake project in sources/.",
           "omc": { "args": { "platforms": "{\"\"}" } } },
         { "value": "wasm", "label": "WebAssembly", "support": "experimental",
-          "requires": { "fmiVersion": ["2.0", "3.0"] },
-          "requiresNote": "Not for FMI 1.0.",
           "supportNote": "Needs the omc built from the Rust port.",
           "omc": { "args": { "platforms": "{\"wasm\"}" } } }
       ]
@@ -673,10 +657,6 @@
       "because": "Tools that linearise or optimise work on the state derivatives, which only Model Exchange exposes.",
       "score": { "interface": { "me": 2 } } },
 
-    { "id": "importer-lacks-fmi1",
-      "when": { "importerVersions": { "lacks": "1.0" } },
-      "because": "The importing tool does not read FMI 1.0.",
-      "exclude": { "fmiVersion": ["1.0"] } },
     { "id": "importer-lacks-fmi2",
       "when": { "importerVersions": { "lacks": "2.0" } },
       "because": "The importing tool does not read FMI 2.0.",
@@ -685,22 +665,14 @@
       "when": { "importerVersions": { "lacks": "3.0" } },
       "because": "The importing tool does not read FMI 3.0.",
       "exclude": { "fmiVersion": ["3.0"] } },
-    { "id": "fmi1-deprecated",
-      "when": {},
-      "because": "FMI 1.0 export is deprecated in OpenModelica.",
-      "score": { "fmiVersion": { "1.0": -3 } } },
     { "id": "fmi3-experimental",
       "when": {},
       "because": "FMI 3.0 export is experimental in OpenModelica.",
       "score": { "fmiVersion": { "3.0": -1 } } },
-    { "id": "cs-needs-fmi2",
-      "when": { "interface": "cs" },
-      "because": "OpenModelica exports FMI 1.0 as Model Exchange only.",
-      "exclude": { "fmiVersion": ["1.0"] } },
     { "id": "se-needs-fmi3",
       "when": { "interface": "se" },
       "because": "Scheduled Execution exists only in FMI 3.0.",
-      "exclude": { "fmiVersion": ["1.0", "2.0"] } },
+      "exclude": { "fmiVersion": ["2.0"] } },
     { "id": "synchronised-events-in-cs-need-fmi3",
       "when": { "eventPrecision": "sync", "interface": "cs" },
       "enables": { "eventHandling": "eventMode" },
@@ -726,10 +698,6 @@
       "enables": { "clocks": "on" },
       "because": "FMI 3.0 clocks let the importing tool keep sampled parts in step.",
       "score": { "fmiVersion": { "3.0": 1 } } },
-    { "id": "wasm-not-fmi1",
-      "when": { "target": "browser" },
-      "because": "A WebAssembly FMU cannot be FMI 1.0.",
-      "exclude": { "fmiVersion": ["1.0"] } },
 
     { "id": "type-follows-me",
       "when": { "interface": "me" },

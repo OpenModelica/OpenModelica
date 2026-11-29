@@ -452,7 +452,6 @@ algorithm
         if Flags.getConfigBool(Flags.EXPORT_FMU) then
           fmuVersionInt := Flags.getConfigEnum(Flags.FMU_VERSION);
           fmuVersion := match fmuVersionInt
-            case 10 then "1.0";
             case 20 then "2.0";
             case 30 then "3.0";
           end match;

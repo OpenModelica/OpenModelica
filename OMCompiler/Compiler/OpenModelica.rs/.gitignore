@@ -124,7 +124,6 @@ openmodelica_codegen_cpp_common/src/CodegenCppInit.rs
 openmodelica_codegen_cpp_ext/src/CodegenCppHpcom.rs
 openmodelica_codegen_cpp_ext/src/CodegenFMUCpp.rs
 openmodelica_codegen_cpp_ext/src/CodegenFMUCppHpcom.rs
-openmodelica_codegen_fmu/src/CodegenFMU1.rs
 openmodelica_codegen_fmu/src/CodegenFMU2.rs
 openmodelica_codegen_fmu/src/CodegenFMUCommon.rs
 openmodelica_codegen_fmu/src/CodegenFMUModelDescription.rs

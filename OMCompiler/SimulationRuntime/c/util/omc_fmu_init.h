@@ -28,8 +28,7 @@
 /*
  * resources/<prefix>_init.bin of a C FMU 2.0 or 3.0: the default experiment
  * and the info and attributes of the variables, written by omc
- * (Compiler/SimCode/SerializeFmuInit.mo). FMI 1.0 compiles the same data as
- * <prefix>_init_fmu.c instead.
+ * (Compiler/SimCode/SerializeFmuInit.mo).
  *
  * Format version 1, little-endian, read front to back:
  *
@@ -72,11 +71,10 @@ OMC_FMU_INIT* omc_fmu_init_load(const MODEL_DATA *modelData);
 const char* omc_fmu_init_error(const OMC_FMU_INIT *init);
 void omc_fmu_init_free(OMC_FMU_INIT *init);
 
-/* What the generated read_simulation_info set. */
+/* The default experiment. */
 void omc_fmu_init_experiment(const OMC_FMU_INIT *init, SIMULATION_INFO *simulationInfo);
-/* With startOnly, the start attributes (the generated setDefaultStartValues),
- * else also the info, dimensions and other attributes (read_input_fmu). Each
- * call reads the variables once from the file. */
+/* With startOnly, the start attributes, else also the info, dimensions and
+ * other attributes. Each call reads the variables once from the file. */
 void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *modelData, int startOnly);
 
 #ifdef __cplusplus

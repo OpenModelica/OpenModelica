@@ -1059,7 +1059,7 @@ algorithm
     ExecStat.execStat("FMU terminalsAndIcons.xml");
   end if;
   // After the icons, so the page references the one terminalsAndIcons/ holds.
-  if not bareExport and writeFMUDocumentation(program, simCode, FMUVersion, fmutmp) then
+  if not bareExport and writeFMUDocumentation(program, simCode, fmutmp) then
     documentationDir := fmutmp + "/documentation/";
     ExecStat.execStat("FMU documentation");
   end if;
@@ -1106,7 +1106,6 @@ algorithm
       String fmutmp;
       String guid;
       list<SimCode.FmiTerminal> terminals;
-      Boolean b;
       Boolean needSundials = false;
       String fileprefix, fileNamePrefixHash;
       String install_include_omc_dir, install_include_omc_c_dir, install_share_buildproject_dir, install_fmu_sources_dir, fmu_tmp_sources_dir;
@@ -1201,11 +1200,8 @@ algorithm
           end for;
         end if;
 
-        // FMI 1.0 has no resources; it compiles the generated _init_fmu.c instead.
-        if FMUVersion <> "1.0" then
-          SerializeFmuInit.write(simCode, resourcesDir + simCode.fileNamePrefix + "_init.bin");
-          SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-        end if;
+        SerializeFmuInit.write(simCode, resourcesDir + simCode.fileNamePrefix + "_init.bin");
+        SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
 
         SerializeSparsityPattern.serialize(simCode);
         for jac in simCode.jacobianMatrices loop
@@ -1218,20 +1214,11 @@ algorithm
         end for;
 
         SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-        str := fmutmp + "/sources/" + simCode.fileNamePrefix;
-        if FMUVersion == "1.0" then
-          b := System.covertTextFileToCLiteral(simCode.fileNamePrefix + "_info.json", str + "_info.c", Flags.getConfigString(Flags.TARGET));
-          if not b then
-            Error.addMessage(Error.INTERNAL_ERROR, {"System.covertTextFileToCLiteral failed. Could not write " + str + "_info.c\n"});
-            fail();
-          end if;
-        else
-          // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
-          if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-            fileName := simCode.fileNamePrefix + "_info.json";
-            if not System.rename(fileName, resourcesDir + fileName) then
-              Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
-            end if;
+        // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
+        if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
+          fileName := simCode.fileNamePrefix + "_info.json";
+          if not System.rename(fileName, resourcesDir + fileName) then
+            Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
           end if;
         end if;
 
@@ -1298,7 +1285,7 @@ algorithm
         needIda := daeModeFmu and FMI.isFMICSType(FMUType);
         // The C Co-Simulation interface; it has CVODE also with s:euler, so that
         // _flags.json can select CVODE without a rebuild.
-        coSimulation := FMUVersion <> "1.0" and not rustFmi and FMI.isFMICSType(FMUType);
+        coSimulation := not rustFmi and FMI.isFMICSType(FMUType);
 
         // The linear and non-linear solvers of the C runtime use SuiteSparse, SUNDIALS
         // and Lis, as in a simulation.
@@ -1345,13 +1332,7 @@ algorithm
         // This fmu export files of OMC are located in a very unexpected place. Right now they are in SimulationRuntime/fmi/export/openmodelica
         // and then then they are installed to include/omc/c/fmi-export for some reason. The source, install, and source fmu location
         // for these files should be made consistent. For now to avoid modifing things a lot they are left as they are and copied here.
-        if FMUVersion == "1.0" and rustFmi then
-          copyFiles(RuntimeSources.fmi1_rust_headers, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
-          fmi_export_files := {};
-        elseif FMUVersion == "1.0" then
-          copyFiles(RuntimeSources.fmi1Files, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
-          fmi_export_files := RuntimeSources.fmi1Files;
-        elseif FMUVersion == "3.0" then
+        if FMUVersion == "3.0" then
           // FMI 3.0 export. fmu3_model_interface.c is built on top of the FMI 2.0
           // ModelInstance and the generated per-base-type get/set helpers, so the
           // FMI 2.0 header (but not the FMI 2.0 interface .c) is required as well.
@@ -1379,13 +1360,13 @@ algorithm
          * fix issue https://github.com/OpenModelica/OpenModelica/issues/13213
          * copy fmu reference headers directly to FMU sources, to support source code compilation
         */
-        fmi2HeaderFiles := {"fmi/fmi2Functions.h","fmi/fmi2FunctionTypes.h", "fmi/fmi2TypesPlatform.h", "fmi/fmiModelFunctions.h", "fmi/fmiModelTypes.h"};
+        fmi2HeaderFiles := {"fmi/fmi2Functions.h","fmi/fmi2FunctionTypes.h", "fmi/fmi2TypesPlatform.h"};
         copyFiles(fmi2HeaderFiles, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
 
         // FMI 3.0 Terminals, also in FMI 2.0.4: create the terminalsAndIcons/
         // directory (the CodegenFMU3 template writes terminalsAndIcons.xml into it)
         // when the model has connector-derived terminals.
-        if FMUVersion <> "1.0" and not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
+        if not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
           Util.createDirectoryTree(fmutmp + "/terminalsAndIcons/");
         end if;
 
@@ -1413,12 +1394,12 @@ algorithm
         modelica_standard_table_sources := RuntimeSources.modelica_external_c_sources;
         zlib_sources := list(f for f guard StringUtil.endsWith(f, ".c") in RuntimeSources.modelica_external_c_zlib_files);
 
-        System.writeFile(fmutmp+"/sources/isfmi" + (if FMUVersion=="1.0" then "1" elseif FMUVersion=="3.0" then "3" else "2"), "");
+        System.writeFile(fmutmp+"/sources/isfmi" + (if FMUVersion=="3.0" then "3" else "2"), "");
         if withFMI2 then
           System.writeFile(fmutmp+"/sources/isfmi2", "");
         end if;
 
-        model_gen_files := list(simCode.fileNamePrefix + f for f guard FMUVersion == "1.0" or f <> "_init_fmu.c" in RuntimeSources.defaultFileSuffixes);
+        model_gen_files := list(simCode.fileNamePrefix + f for f in RuntimeSources.defaultFileSuffixes);
 
         // I need to see some tests failing or something not working to make sense of what to add here
         shared_source_files := List.flatten({fmi_export_files,
@@ -1449,12 +1430,8 @@ algorithm
         // FMI 3.0 graphical user annotations (issue #15686 task 9), also in FMI
         // 2.0.4: the template above wrote terminalsAndIcons.xml, this adds the
         // icons beside it. Before the documentation, which shows the icon it produced.
-        if FMUVersion == "1.0" then
-          CevalScriptBackend.generateFMI1ModelIcon(simCode.modelInfo.name, fmutmp);
-        else
-          CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
-        end if;
-        if writeFMUDocumentation(program, simCode, FMUVersion, fmutmp) then
+        CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
+        if writeFMUDocumentation(program, simCode, fmutmp) then
           ExecStat.execStat("FMU documentation");
         end if;
         if withFMI2 and not (System.rename(fmutmp + "/modelDescription.xml", fmutmp + "/modelDescription.fmi3.xml")
@@ -1550,10 +1527,8 @@ algorithm
         // interface source includes a version-specific placeholder header
         // ("fmu2_dummy_model_defines.h" / "fmu3_dummy_model_defines.h") that is
         // replaced here with the generated model-specific "<model>_FMU.h".
-        // Only for FMI 2.0+. FMI 1.0 includes fmu1_model_interface.c.inc directly into
-        // the generated <model>_FMU.c (which already has the model defines), so there is
-        // no standalone fmu2_model_interface.c to patch. See issue #15838.
-        if FMUVersion <> "1.0" and not rustFmi then
+        // See issue #15838.
+        if not rustFmi then
           fmu_dummy_include_defines := (if FMUVersion == "2.0" then "fmu2" else "fmu3") + "_dummy_model_defines.h";
           for fmuModelInterfaceFile in (
               if FMUVersion == "3.0"
@@ -1622,11 +1597,10 @@ protected function writeFMUDocumentation
                                  revisions=\"<html> </html>\",
                                  __OpenModelica_infoHeader = \"<html> </html>\"))
   plus the modelica:// images it references, so the page needs nothing outside the
-  FMU. FMI 2.0 and 3.0 pages also show the icon rendered to terminalsAndIcons/.
+  FMU. The page also shows the icon rendered to terminalsAndIcons/.
   False when the model carries no such annotation and nothing was written."
   input Absyn.Program program;
   input SimCode.SimCode simCode;
-  input String FMUVersion;
   input String fmutmp;
   output Boolean written = false;
 protected
@@ -1660,7 +1634,7 @@ algorithm
   docDir := fmutmp + "/documentation/";
   Util.createDirectoryTree(docDir);
   page := copyFMUDocumentationResources(program, page, docDir);
-  System.writeFile(docDir + (if FMUVersion == "1.0" then "_main.html" else "index.html"), page);
+  System.writeFile(docDir + "index.html", page);
   written := true;
 end writeFMUDocumentation;
 
@@ -2831,7 +2805,7 @@ protected function objectFilesOf
 
    Only .c becomes an object, that being what the generated makefile has a rule for.
    The lists also carry files that are shipped but never compiled - headers and the
-   .inc the FMI 1.0 and 2.0 interfaces include - and those are simply left out.
+   the .inc files the FMI 2.0 and 3.0 interfaces include - and those are simply left out.
 
    A C++ source is left out too, but reported, because it is one that would have to
    be built and cannot be: the makefile has no rule for it, and the .c to .o

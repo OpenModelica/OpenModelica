@@ -1259,9 +1259,7 @@ void freeModelDataVars(MODEL_DATA* modelData)
 /**
  * @brief Free the var data arrays allocated by `allocModelDataVars`.
  *
- * Leaves the VAR_INFO strings alone. Use this instead of `freeModelDataVars`
- * when the strings were not allocated by `read_var_info`, e.g. for FMUs, where
- * `read_input_fmu` points them at string literals in the generated code.
+ * Leaves the VAR_INFO strings alone; `freeModelDataVars` frees both.
  *
  * @param modelData   Pointer to model data.
  */
@@ -1729,13 +1727,7 @@ void deInitializeDataStruc(DATA *data)
   omc_alloc_interface.free_uncollectable(data->localData);
   freeRingBuffer(data->simulationData);
 
-  if (data->callback->read_input_fmu) {
-    /* FMI 1.0: `read_input_fmu` points the VAR_INFO strings at literals in the generated code,
-     * but the arrays were still allocated by `allocModelDataVars` in `fmi2Instantiate`. */
-    freeModelDataVarArrays(data->modelData);
-  } else {
-    freeModelDataVars(data->modelData);
-  }
+  freeModelDataVars(data->modelData);
 
   omc_alloc_interface.free_uncollectable(data->modelData->samplesInfo);
   free(data->simulationInfo->nextSampleTimes);

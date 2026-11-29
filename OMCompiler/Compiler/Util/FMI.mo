@@ -169,9 +169,9 @@ public uniontype ModelVariables
     Integer y2Placement;
   end ENUMERATIONVARIABLE;
 
-  /* The records above describe an FMI 1.0 or 2.0 ScalarVariable. FMI 3.0 has a
-     different variable model and gets its own records, so that the import of the
-     older versions keeps working exactly as it did:
+  /* The records above describe an FMI 2.0 ScalarVariable. FMI 3.0 has a
+     different variable model and gets its own records, so that the import of
+     FMI 2.0 keeps working exactly as it did:
 
        - there is no single Real and no single Integer any more. Float32 and
          Float64 are separate elements, and so are Int8/16/32/64 and their
@@ -180,9 +180,9 @@ public uniontype ModelVariables
          actually used, which the wrapper needs to call the right setter.
        - any variable can be an array, described by Dimension elements. An empty
          dimensions list is a scalar.
-       - Binary and Clock have no counterpart in FMI 1.0 or 2.0 at all.
+       - Binary and Clock have no counterpart in FMI 2.0 at all.
        - value references are UInt32, so they are Integer here rather than the
-         Real the older records use. */
+         Real the FMI 2.0 records use. */
 
   record FMI3REALVARIABLE "an FMI 3.0 Float32 or Float64 variable"
     Integer instance;
@@ -358,9 +358,6 @@ public function getFMIType
   output String fmiType;
 algorithm
   fmiType := match inFMIInfo
-    case INFO(fmiVersion = "1.0", fmiType = 0) then "me";
-    case INFO(fmiVersion = "1.0", fmiType = 1) then "cs_st";
-    case INFO(fmiVersion = "1.0", fmiType = 2) then "cs_tool";
     case INFO(fmiVersion = "2.0", fmiType = 1) then "me";
     case INFO(fmiVersion = "2.0", fmiType = 2) then "cs";
     case INFO(fmiVersion = "2.0", fmiType = 3) then "me_cs";
@@ -390,22 +387,11 @@ public function checkFMIVersion "Checks if the FMU version is supported."
   output Boolean success;
 algorithm
   success := match inFMIVersion
-    case "1.0" then true;
     case "2.0" then true;
     case "3.0" then true;
     else false;
   end match;
 end checkFMIVersion;
-
-public function isFMIVersion10 "Checks if the FMI version is 1.0."
-  input String inFMUVersion;
-  output Boolean success;
-algorithm
-  success := match inFMUVersion
-    case "1.0" then true;
-    else false;
-  end match;
-end isFMIVersion10;
 
 public function isFMIVersion20 "Checks if the FMI version is 2.0."
   input String inFMUVersion = getFMIVersionString();
@@ -450,7 +436,6 @@ public function canExportFMU
   output Boolean success;
 algorithm
   success := match (inFMUVersion, inFMIType)
-    case ("1.0", "me") then true;
     case ("2.0", "me") then true;
     case ("2.0", "cs") then true;
     case ("2.0", "me_cs") then true;
