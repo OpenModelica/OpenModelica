@@ -38,6 +38,8 @@
 #include "MainWindow.h"
 #include "CRML/CRMLTranslatorOutputWidget.h"
 #include "Modeling/LibraryTreeWidget.h"
+#include "Modeling/MessagesWidget.h"
+#include "Simulation/SimulationOutputWidget.h"
 #include "OMC/OMCProxy.h"
 #include "Options/OptionsDialog.h"
 #include "Util/Helper.h"
@@ -358,13 +360,8 @@ bool VerificationConfigurationEditor::readTables()
     QString id = mpSetBindingsTable->item(row, SetName)->data(Qt::UserRole).toString();
     for (SetBinding &binding : mConfiguration.mSetBindings) {
       if (binding.mId != id) continue;
-      binding.mTargets.clear();
-      for (const QString &name : splitList(cellText(mpSetBindingsTable, row, SetTargets))) {
-        SetTarget target;
-        target.mKind = (mArchitecture.findType(name) || mIndex.findClass(name)) ? SetTarget::Collection : SetTarget::Instance;
-        target.mName = name;
-        binding.mTargets.append(target);
-      }
+      // the models may not be loaded yet: then the binding keeps the kinds it knows
+      binding.setTargetNames(splitList(cellText(mpSetBindingsTable, row, SetTargets)), mArchitecture, mIndex);
     }
   }
   for (int row = 0; row < mpVariableBindingsTable->rowCount(); ++row) {
@@ -647,24 +644,56 @@ void VerificationConfigurationEditor::generate()
   showDiagnostics(diagnostics);
 }
 
+/*!
+ * \brief VerificationConfigurationEditor::simulate
+ * Simulates the verification model as any other Modelica model: it is translated, compiled and run with the
+ * simulation settings of OMEdit and its output is shown in the Messages Browser.
+ */
 void VerificationConfigurationEditor::simulate()
 {
+  LibraryTreeItem *pLibraryTreeItem = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->findLibraryTreeItem(mVerificationModel);
+  if (!pLibraryTreeItem) {
+    QMessageBox::critical(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error),
+                          tr("The verification model %1 is not loaded. Generate it again.").arg(mVerificationModel));
+    return;
+  }
+  mpResultsTable->setRowCount(0);
+  mpPlotButton->setEnabled(false);
+  // the output of an earlier simulation of the model must not be taken for this one
+  MessagesWidget::instance()->closeSimulationOutputWidgets(mVerificationModel);
+  MainWindow::instance()->simulate(pLibraryTreeItem);
+  SimulationOutputWidget *pSimulationOutputWidget = MessagesWidget::instance()->getSimulationOutputWidget(mVerificationModel);
+  if (!pSimulationOutputWidget) {
+    QMessageBox::critical(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error),
+                          tr("The translation of %1 failed. See the Messages Browser.").arg(mVerificationModel));
+    return;
+  }
+  mSimulationOptions = pSimulationOutputWidget->getSimulationOptions();
+  if (pSimulationOutputWidget->isWasmJit() && !pSimulationOutputWidget->isWasmJitSimulationRunning()) {
+    // the wasm-jit target runs the model in the simulate call above
+    simulationFinished();
+  } else {
+    mpSimulateButton->setEnabled(false);
+    connect(pSimulationOutputWidget, &SimulationOutputWidget::simulationFinished, this, &VerificationConfigurationEditor::simulationFinished);
+  }
+}
+
+/*!
+ * \brief VerificationConfigurationEditor::simulationFinished
+ * Reads the status of the requirements at the end of the simulation from the result file.
+ */
+void VerificationConfigurationEditor::simulationFinished()
+{
+  mpSimulateButton->setEnabled(true);
   OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
-  QString directory = outputDirectory();
-  QString previousDirectory = pOMCProxy->changeDirectory();
-  pOMCProxy->changeDirectory(directory);
-  QApplication::setOverrideCursor(Qt::WaitCursor);
-  pOMCProxy->sendCommand(QString("simulate(%1)").arg(mVerificationModel));
-  mResultFile = QString("%1/%2_res.mat").arg(directory, mVerificationModel);
-  pOMCProxy->sendCommand(QString("readSimulationResultSize(\"%1\")").arg(mResultFile));
-  bool ok = pOMCProxy->getResult().toInt() > 0;
-  QString error = pOMCProxy->getErrorString();
+  const QString resultFile = QString("%1/%2").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getFullResultFileName());
+  bool ok = pOMCProxy->readSimulationResultSize(resultFile) > 0;
   mpResultsTable->setRowCount(0);
   if (ok) {
-    pOMCProxy->sendCommand(QString("readSimulationResult(\"%1\", {time})").arg(mResultFile));
+    pOMCProxy->sendCommand(QString("readSimulationResult(\"%1\", {time})").arg(resultFile));
     QString stopTime = pOMCProxy->getResult().section(',', -1).remove('}').trimmed();
     for (const RequirementStatusVariable &status : std::as_const(mStatusVariables)) {
-      pOMCProxy->sendCommand(QString("val(%1.y, %2, \"%3\")").arg(status.mComponent, stopTime, mResultFile));
+      pOMCProxy->sendCommand(QString("val(%1.y, %2, \"%3\")").arg(status.mComponent, stopTime, resultFile));
       RequirementResult result = requirementResultFromBoolean4(qRound(pOMCProxy->getResult().toDouble()));
       int row = mpResultsTable->rowCount();
       mpResultsTable->insertRow(row);
@@ -679,17 +708,20 @@ void VerificationConfigurationEditor::simulate()
     mpResultsTable->resizeColumnsToContents();
     mpTabWidget->setCurrentWidget(mpResultsTable);
   }
-  pOMCProxy->changeDirectory(previousDirectory);
-  QApplication::restoreOverrideCursor();
   mpPlotButton->setEnabled(ok);
   if (!ok) {
-    QMessageBox::critical(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error), tr("The simulation of %1 failed.\n%2").arg(mVerificationModel, error));
+    QMessageBox::critical(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error),
+                          tr("The simulation of %1 failed. See its output in the Messages Browser.").arg(mVerificationModel));
   }
 }
 
+/*!
+ * \brief VerificationConfigurationEditor::plotResults
+ * The simulation has put the variables of the result file in the Variables Browser.
+ */
 void VerificationConfigurationEditor::plotResults()
 {
-  MainWindow::instance()->openResultFile(mResultFile);
+  MainWindow::instance()->switchToPlottingPerspectiveSlot();
 }
 
 void VerificationConfigurationEditor::openConfiguration()

@@ -10460,8 +10460,15 @@ Variability: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The simulation of %1 failed.
-%2</source>
+        <source>The verification model %1 is not loaded. Generate it again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The translation of %1 failed. See the Messages Browser.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The simulation of %1 failed. See its output in the Messages Browser.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

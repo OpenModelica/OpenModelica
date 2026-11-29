@@ -63,6 +63,7 @@ private slots:
   void ambiguousInstances();
   void typeMismatch();
   void configurationRoundTrip();
+  void setTargetKinds();
   void generateAndSimulate();
   void editorEndToEnd();
 };

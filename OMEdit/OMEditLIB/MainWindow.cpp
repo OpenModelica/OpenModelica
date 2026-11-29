@@ -3881,10 +3881,6 @@ void MainWindow::exportToClipboard()
 }
 
 /*!
- * \brief MainWindow::openTemporaryDirectory
- * Opens the temporary directory
- */
-/*!
  * \brief MainWindow::showCRMLVerificationConfigurationEditor
  * Opens the editor of a CRML verification configuration, for the given CRML file if any.
  */
@@ -3956,6 +3952,10 @@ void MainWindow::openCRMLBindingsExample()
 }
 #endif
 
+/*!
+ * \brief MainWindow::openTemporaryDirectory
+ * Opens the temporary directory
+ */
 void MainWindow::openTemporaryDirectory()
 {
   QUrl temporaryDirectory (QString("file:///%1").arg(Utilities::tempDirectory()));
@@ -5055,7 +5055,7 @@ void MainWindow::createActions()
     mpShowOMCDiffWidgetAction->setStatusTip(tr("Shows OpenModelica Compiler Diff"));
     connect(mpShowOMCDiffWidgetAction, &QAction::triggered, mpOMCProxy, &OMCProxy::openOMCDiffWidget);
   }
-  // open temporary directory action
+  // CRML verification configuration action
   mpCRMLVerificationConfigurationAction = new QAction(tr("CRML Verification Configuration..."), this);
   mpCRMLVerificationConfigurationAction->setStatusTip(tr("Binds a CRML requirement model to architecture and behaviour models and generates the verification model"));
   connect(mpCRMLVerificationConfigurationAction, &QAction::triggered, this, [this]() {showCRMLVerificationConfigurationEditor();});
@@ -5064,6 +5064,7 @@ void MainWindow::createActions()
   mpCRMLBindingsExampleAction->setStatusTip(tr("Opens the cooling system example in the CRML verification configuration editor"));
   connect(mpCRMLBindingsExampleAction, &QAction::triggered, this, &MainWindow::openCRMLBindingsExample);
 #endif
+  // open temporary directory action
   mpOpenTemporaryDirectoryAction = new QAction(tr("Open Temporary Directory"), this);
   mpOpenTemporaryDirectoryAction->setStatusTip(tr("Opens the temporary directory"));
   connect(mpOpenTemporaryDirectoryAction, &QAction::triggered, this, &MainWindow::openTemporaryDirectory);

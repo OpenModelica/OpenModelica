@@ -38,6 +38,7 @@
 
 #include "BindingEngine.h"
 #include "VerificationGenerator.h"
+#include "Simulation/SimulationOptions.h"
 
 #include <QDialog>
 
@@ -68,7 +69,7 @@ private:
   QString mTranslatedRequirement;
   QString mConfigurationFile;
   QString mVerificationModel;
-  QString mResultFile;
+  SimulationOptions mSimulationOptions;
   bool mModelsLoaded = false;
 
   QTabWidget *mpTabWidget;
@@ -106,6 +107,7 @@ private slots:
   void validate();
   void generate();
   void simulate();
+  void simulationFinished();
   void plotResults();
   void openConfiguration();
   void saveConfiguration();
