@@ -223,6 +223,13 @@ struct SetBinding {
   QString mSet; // external set of the requirement model
   QList<SetTarget> mTargets;
   bool mActive = true;
+
+  /*!
+   * Replaces the targets by the given names. A name the models know is a class collection (architecture type,
+   * Modelica class) or an instance (architecture element, Modelica instance). A name they do not know, as when
+   * the models are not loaded yet, keeps the kind it has in this binding; a new one is taken as an instance.
+   */
+  void setTargetNames(const QStringList &names, const ArchitectureModel &architecture, const ModelIndex &index);
   Status mStatus = Status::Valid;
   double mConfidence = 1.0;
 };

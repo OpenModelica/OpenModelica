@@ -37,6 +37,8 @@
 #include "Util.h"
 #include "MainWindow.h"
 #include "Modeling/LibraryTreeWidget.h"
+#include "Modeling/MessagesWidget.h"
+#include "Simulation/SimulationOutputWidget.h"
 #include "OMC/OMCProxy.h"
 #include "CRML/Bindings/BindingEngine.h"
 #include "CRML/Bindings/ModelIndexBuilder.h"
@@ -48,6 +50,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QTableWidget>
 #include <QMessageBox>
 #include <QTemporaryDir>
@@ -268,6 +271,38 @@ void CRMLBindingsTest::configurationRoundTrip()
   QCOMPARE(loaded.toJson(), configuration.toJson());
 }
 
+void CRMLBindingsTest::setTargetKinds()
+{
+  // a saved and reloaded configuration, edited before the models are loaded: the targets keep their kind
+  VerificationConfiguration configuration = discoveredConfiguration(mArchitecture);
+  QCOMPARE(configuration.mSetBindings.first().mTargets.first().mKind, SetTarget::Collection);
+  SetTarget instance;
+  instance.mKind = SetTarget::Instance;
+  instance.mName = "p1";
+  configuration.mSetBindings.first().mTargets.append(instance);
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString fileName = directory.filePath("CoolingSystem_Verification.crmlbind.json");
+  QString error;
+  QVERIFY2(configuration.save(fileName, &error), qPrintable(error));
+  VerificationConfiguration loaded;
+  QVERIFY2(loaded.load(fileName, &error), qPrintable(error));
+  SetBinding &binding = loaded.mSetBindings.first();
+  binding.setTargetNames({"Pump_A", "p1", "p2"}, ArchitectureModel(), ModelIndex());
+  QCOMPARE(binding.mTargets.size(), 3);
+  QCOMPARE(binding.mTargets.at(0).mName, QString("Pump_A"));
+  QCOMPARE(binding.mTargets.at(0).mKind, SetTarget::Collection);
+  QCOMPARE(binding.mTargets.at(1).mKind, SetTarget::Instance);
+  QCOMPARE(binding.mTargets.at(2).mKind, SetTarget::Instance);
+
+  // the loaded models decide the kind of the names they know
+  binding.mTargets[0].mKind = SetTarget::Instance;
+  binding.mTargets[1].mKind = SetTarget::Collection;
+  binding.setTargetNames({"Pump_A", "p1"}, mArchitecture, mIndex);
+  QCOMPARE(binding.mTargets.at(0).mKind, SetTarget::Collection);
+  QCOMPARE(binding.mTargets.at(1).mKind, SetTarget::Instance);
+}
+
 void CRMLBindingsTest::generateAndSimulate()
 {
   VerificationConfiguration configuration = discoveredConfiguration(mArchitecture);
@@ -356,6 +391,14 @@ void CRMLBindingsTest::editorEndToEnd()
   QVERIFY(pOMCProxy->existClass("CoolingSystem_R_Verification.Verification"));
   QVERIFY(pEditor->findChild<QPushButton*>("SimulateButton")->isEnabled());
   pEditor->findChild<QPushButton*>("SimulateButton")->click();
+  QVERIFY2(messageBoxes.isEmpty(), qPrintable(messageBoxes.join("\n")));
+  // the verification model is simulated as any other model: wait for the simulation process
+  SimulationOutputWidget *pSimulationOutputWidget = MessagesWidget::instance()->getSimulationOutputWidget("CoolingSystem_R_Verification.Verification");
+  QVERIFY(pSimulationOutputWidget);
+  if (!pSimulationOutputWidget->isWasmJit()) {
+    QSignalSpy simulationFinishedSpy(pSimulationOutputWidget, &SimulationOutputWidget::simulationFinished);
+    QVERIFY2(simulationFinishedSpy.wait(300000), "The simulation of the verification model did not finish.");
+  }
   QVERIFY2(messageBoxes.isEmpty(), qPrintable(messageBoxes.join("\n")));
   QTableWidget *pResults = pEditor->findChild<QTableWidget*>("ResultsTable");
   QStringList results;

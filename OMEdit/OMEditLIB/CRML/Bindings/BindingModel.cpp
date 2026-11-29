@@ -710,6 +710,28 @@ const SetBinding *VerificationConfiguration::activeSetBinding(const QString &set
   return nullptr;
 }
 
+void SetBinding::setTargetNames(const QStringList &names, const ArchitectureModel &architecture, const ModelIndex &index)
+{
+  const QList<SetTarget> knownTargets = mTargets;
+  mTargets.clear();
+  for (const QString &name : names) {
+    SetTarget target;
+    target.mName = name;
+    target.mKind = SetTarget::Instance;
+    if (architecture.findType(name) || index.findClass(name)) {
+      target.mKind = SetTarget::Collection;
+    } else if (!architecture.findElement(name) && !index.findInstance(name)) {
+      for (const SetTarget &knownTarget : knownTargets) {
+        if (knownTarget.mName == name) {
+          target.mKind = knownTarget.mKind;
+          break;
+        }
+      }
+    }
+    mTargets.append(target);
+  }
+}
+
 const VariableBinding *VerificationConfiguration::findVariableBinding(const QString &className, const QString &variable) const
 {
   for (const VariableBinding &binding : mVariableBindings) {
