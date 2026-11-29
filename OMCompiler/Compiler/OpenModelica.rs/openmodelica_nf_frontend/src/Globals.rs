@@ -26,4 +26,11 @@ thread_local! {
         openmodelica_util_datatypes_basic::Pointer::Pointer<
             metamodelica::Ref<crate::NFVariable::NFVariable>>>> =
         RefCell::new(metamodelica::nil());
+
+    // Index 47 — nfInstFocus
+    //
+    // The component path that the instance API instantiates alone, see
+    // NFInst.setFocus. Empty when no such instantiation runs.
+    pub static nfInstFocus: RefCell<metamodelica::List<crate::NFInst::InstFocus>> =
+        RefCell::new(metamodelica::nil());
 }

@@ -313,6 +313,7 @@ public:
   QCheckBox* getCreateBackupFileCheckbox() {return mpCreateBackupFileCheckbox;}
   QCheckBox* getDisplayNFAPIErrorsWarningsCheckBox() {return mpDisplayNFAPIErrorsWarningsCheckBox;}
   QCheckBox* getEnableInstanceApiNoJsonCheckBox() {return mpEnableInstanceApiNoJsonCheckBox;}
+  QCheckBox* getEnableInstanceApiOnDemandCheckBox() {return mpEnableInstanceApiOnDemandCheckBox;}
   ComboBox* getColorSchemeComboBox() {return mpColorSchemeComboBox;}
   SpinBox* getLibraryIconSizeSpinBox() {return mpLibraryIconSizeSpinBox;}
   SpinBox* getLibraryIconTextLengthSpinBox() {return mpLibraryIconTextLengthSpinBox;}
@@ -354,6 +355,7 @@ private:
   QCheckBox *mpCreateBackupFileCheckbox;
   QCheckBox *mpDisplayNFAPIErrorsWarningsCheckBox;
   QCheckBox *mpEnableInstanceApiNoJsonCheckBox;
+  QCheckBox *mpEnableInstanceApiOnDemandCheckBox;
   QCheckBox *mpEnableCRMLSupportCheckBox;
   Label *mpColorSchemeLabel;
   ComboBox *mpColorSchemeComboBox;

@@ -1,0 +1,215 @@
+// name: GetModelInstanceComponent2
+// keywords:
+// status: correct
+// cflags: -d=newInst
+//
+// getModelInstanceComponent instantiates only the component and what it
+// depends on. The result is the same as with the whole class instantiated.
+//
+
+loadString("
+  model World
+    parameter Real g = 9.81;
+  end World;
+
+  model A
+    outer World world;
+    parameter Real p = 1;
+    parameter Real q = 2 * p;
+    parameter Boolean show = true annotation(Dialog(enable = p > 0));
+    Real x = world.g;
+  end A;
+
+  model Base
+    parameter Real k = 1;
+    A a(p = k) if use;
+    parameter Boolean use = true;
+  end Base;
+
+  model B
+    extends Base(a(q = m), k = n);
+    parameter Real m = 5;
+    parameter Real n = 6;
+    Big unused;
+  end B;
+
+  model Big
+    A a1, a2, a3;
+  end Big;
+
+  model Other
+    parameter Real v = 7;
+  end Other;
+
+  model M
+    inner World world(g = gravity);
+    parameter Real gravity = 1.62;
+    parameter Real top = 3;
+    parameter Boolean on = top > 2;
+    Other other(v = top + 1);
+    B b(m = other.v, use = on);
+    Big unused;
+  end M;
+");
+
+setCommandLineOptions("--instanceAPIDepth=1");
+getModelInstanceComponent(M, b.a, prettyPrint = true);
+echo(false);
+s1 := getModelInstanceComponent(M, b.a);
+t1 := getModelInstanceComponent(M, b);
+setCommandLineOptions("-d=noinstanceAPIFocus");
+s2 := getModelInstanceComponent(M, b.a);
+t2 := getModelInstanceComponent(M, b);
+echo(true);
+s1 == s2;
+t1 == t2;
+h := getModelInstanceComponentReference(M, b.a);
+h > 0;
+releaseModelInstanceReference(h);
+getErrorString();
+// Result:
+// true
+// true
+// "{
+//   \"$kind\": \"component\",
+//   \"name\": \"a\",
+//   \"type\": {
+//     \"name\": \"A\",
+//     \"restriction\": \"model\",
+//     \"elements\": [
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"world\",
+//         \"type\": {
+//           \"$kind\": \"class\",
+//           \"name\": \"World\",
+//           \"restriction\": \"model\"
+//         },
+//         \"prefixes\": {
+//           \"outer\": true
+//         }
+//       },
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"p\",
+//         \"type\": \"Real\",
+//         \"modifiers\": \"1\",
+//         \"value\": {
+//           \"binding\": {
+//             \"$kind\": \"cref\",
+//             \"parts\": [
+//               {
+//                 \"name\": \"b\"
+//               },
+//               {
+//                 \"name\": \"k\"
+//               }
+//             ]
+//           },
+//           \"value\": 6
+//         },
+//         \"prefixes\": {
+//           \"variability\": \"parameter\"
+//         }
+//       },
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"q\",
+//         \"type\": \"Real\",
+//         \"modifiers\": \"2*p\",
+//         \"value\": {
+//           \"binding\": {
+//             \"$kind\": \"cref\",
+//             \"parts\": [
+//               {
+//                 \"name\": \"b\"
+//               },
+//               {
+//                 \"name\": \"m\"
+//               }
+//             ]
+//           },
+//           \"value\": 4
+//         },
+//         \"prefixes\": {
+//           \"variability\": \"parameter\"
+//         }
+//       },
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"show\",
+//         \"type\": \"Boolean\",
+//         \"modifiers\": \"true\",
+//         \"value\": {
+//           \"binding\": true
+//         },
+//         \"prefixes\": {
+//           \"variability\": \"parameter\"
+//         },
+//         \"annotation\": {
+//           \"Dialog\": {
+//             \"enable\": {
+//               \"$kind\": \"binary_op\",
+//               \"lhs\": {
+//                 \"$kind\": \"cref\",
+//                 \"parts\": [
+//                   {
+//                     \"name\": \"b\"
+//                   },
+//                   {
+//                     \"name\": \"a\"
+//                   },
+//                   {
+//                     \"name\": \"p\"
+//                   }
+//                 ]
+//               },
+//               \"op\": \">\",
+//               \"rhs\": 0
+//             }
+//           }
+//         }
+//       },
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"x\",
+//         \"type\": \"Real\",
+//         \"modifiers\": \"world.g\",
+//         \"value\": {
+//           \"binding\": {
+//             \"$kind\": \"cref\",
+//             \"parts\": [
+//               {
+//                 \"name\": \"world\"
+//               },
+//               {
+//                 \"name\": \"g\"
+//               }
+//             ]
+//           }
+//         }
+//       }
+//     ],
+//     \"source\": {
+//       \"filename\": \"<interactive>\",
+//       \"lineStart\": 6,
+//       \"columnStart\": 3,
+//       \"lineEnd\": 12,
+//       \"columnEnd\": 8
+//     }
+//   },
+//   \"modifiers\": {
+//     \"p\": \"k\"
+//   },
+//   \"condition\": {
+//     \"binding\": true
+//   }
+// }"
+// true
+// true
+// true
+// 1
+// true
+// true
+// ""
+// endResult

@@ -266,7 +266,8 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.NF_SCRIPTING,
   Flags.HOMOTOPY_IN_RESIDUALS,
   Flags.TIME_INVARIANT_BLOCKS,
-  Flags.PARAMETER_DIVISORS
+  Flags.PARAMETER_DIVISORS,
+  Flags.INSTANCE_API_FOCUS
 };
 
 protected
@@ -450,7 +451,8 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.FMU_WITH_FMI2,
   Flags.INSTALL_MISSING_PACKAGES,
   Flags.WARN_NON_STANDARD_MODELICA,
-  Flags.MAX_ARRAY_EXPANSION
+  Flags.MAX_ARRAY_EXPANSION,
+  Flags.INSTANCE_API_DEPTH
 };
 
 public function new

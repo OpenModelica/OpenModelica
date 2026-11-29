@@ -125,6 +125,8 @@ public:
   void setNewApiProfiling(bool newApiProfiling);
   bool isNewApiNoJson() const {return mNewApiNoJson;}
   void setNewApiNoJson(bool newApiNoJson) {mNewApiNoJson = newApiNoJson;}
+  int getNewApiDepth() const {return mNewApiDepth;}
+  void setNewApiDepth(int newApiDepth);
   bool isCRMLEnabled() const {return mCRMLEnabled;}
   void setCRMLEnabled(bool crmlEnabled) {mCRMLEnabled = crmlEnabled;}
   bool isTestsuiteRunning() const {return mTestsuiteRunning;}
@@ -299,10 +301,11 @@ private:
   bool mNewApiProfiling = false;
   FILE *mpNewApiProfilingFile = nullptr;
   bool mNewApiNoJson = false;
+  int mNewApiDepth = 0;
   bool mCRMLEnabled = false;
   bool mTestsuiteRunning = false;
   bool mSkipExpressionEvaluation = false;
-  OMCProxy *mpOMCProxy;
+  OMCProxy *mpOMCProxy = nullptr;
   LSPClient *mpLSPClient = nullptr;
   QTimer *mpLanguageServerSyncTimer = nullptr;
   bool mExitApplicationStatus;

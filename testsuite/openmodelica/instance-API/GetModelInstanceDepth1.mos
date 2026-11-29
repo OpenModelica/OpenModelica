@@ -1,0 +1,153 @@
+// name: GetModelInstanceDepth1
+// keywords:
+// status: correct
+// cflags: -d=newInst
+//
+// With --instanceAPIDepth=1 only the components of the root class get the
+// classes of their model and block components.
+//
+
+loadString("
+  connector C
+    Real e;
+    flow Real f;
+  end C;
+
+  record R
+    Real x = 1.0;
+  end R;
+
+  model Inner
+    parameter Real p = 2.0;
+  end Inner;
+
+  model Mid
+    Inner sub(p = 3.0);
+    C c;
+    parameter R r;
+    R rv;
+  end Mid;
+
+  model Top
+    Mid m;
+  end Top;
+");
+
+setCommandLineOptions("--instanceAPIDepth=1"); getErrorString();
+getModelInstance(Top, prettyPrint=true); getErrorString();
+// Result:
+// true
+// true
+// ""
+// "{
+//   \"name\": \"Top\",
+//   \"restriction\": \"model\",
+//   \"elements\": [
+//     {
+//       \"$kind\": \"component\",
+//       \"name\": \"m\",
+//       \"type\": {
+//         \"name\": \"Mid\",
+//         \"restriction\": \"model\",
+//         \"elements\": [
+//           {
+//             \"$kind\": \"component\",
+//             \"name\": \"sub\",
+//             \"type\": {
+//               \"name\": \"Inner\",
+//               \"restriction\": \"model\",
+//               \"unexpanded\": true
+//             },
+//             \"modifiers\": {
+//               \"p\": \"3.0\"
+//             }
+//           },
+//           {
+//             \"$kind\": \"component\",
+//             \"name\": \"c\",
+//             \"type\": {
+//               \"name\": \"C\",
+//               \"restriction\": \"connector\",
+//               \"elements\": [
+//                 {
+//                   \"$kind\": \"component\",
+//                   \"name\": \"e\",
+//                   \"type\": \"Real\"
+//                 },
+//                 {
+//                   \"$kind\": \"component\",
+//                   \"name\": \"f\",
+//                   \"type\": \"Real\",
+//                   \"prefixes\": {
+//                     \"connector\": \"flow\"
+//                   }
+//                 }
+//               ],
+//               \"source\": {
+//                 \"filename\": \"<interactive>\",
+//                 \"lineStart\": 2,
+//                 \"columnStart\": 3,
+//                 \"lineEnd\": 5,
+//                 \"columnEnd\": 8
+//               }
+//             }
+//           },
+//           {
+//             \"$kind\": \"component\",
+//             \"name\": \"r\",
+//             \"type\": {
+//               \"name\": \"R\",
+//               \"restriction\": \"record\",
+//               \"elements\": [
+//                 {
+//                   \"$kind\": \"component\",
+//                   \"name\": \"x\",
+//                   \"type\": \"Real\",
+//                   \"modifiers\": \"1.0\",
+//                   \"value\": {
+//                     \"binding\": 1
+//                   }
+//                 }
+//               ],
+//               \"source\": {
+//                 \"filename\": \"<interactive>\",
+//                 \"lineStart\": 7,
+//                 \"columnStart\": 3,
+//                 \"lineEnd\": 9,
+//                 \"columnEnd\": 8
+//               }
+//             },
+//             \"prefixes\": {
+//               \"variability\": \"parameter\"
+//             }
+//           },
+//           {
+//             \"$kind\": \"component\",
+//             \"name\": \"rv\",
+//             \"type\": {
+//               \"name\": \"R\",
+//               \"restriction\": \"record\",
+//               \"unexpanded\": true
+//             }
+//           }
+//         ],
+//         \"source\": {
+//           \"filename\": \"<interactive>\",
+//           \"lineStart\": 15,
+//           \"columnStart\": 3,
+//           \"lineEnd\": 20,
+//           \"columnEnd\": 10
+//         }
+//       }
+//     }
+//   ],
+//   \"source\": {
+//     \"filename\": \"<interactive>\",
+//     \"lineStart\": 22,
+//     \"columnStart\": 3,
+//     \"lineEnd\": 24,
+//     \"columnEnd\": 10
+//   }
+// }"
+// ""
+// endResult

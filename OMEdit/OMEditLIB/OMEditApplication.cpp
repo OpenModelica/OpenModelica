@@ -383,6 +383,7 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
   bool debug = false;
   bool newApiProfiling = false;
   bool newApiNoJson = false;
+  int newApiDepth = 0;
   QString fileName = "";
   QStringList fileNames, invalidFlags;
   if (arguments().size() > 1 && !testsuiteRunning) {
@@ -407,6 +408,8 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
         if (0 == strcmp("true", napiNoJsonArg.toUtf8().constData())) {
           newApiNoJson = true;
         }
+      } else if (arguments().at(i).startsWith("--NAPIDepth=")) {
+        newApiDepth = arguments().at(i).mid(12).toInt();
       } else if (strncmp(arguments().at(i).toUtf8().constData(), "--paths",7) == 0) {
         dumpQtPaths();
       } else if (styleSheetArgumentValue(arguments().at(i), &styleSheetFileName)) {
@@ -432,6 +435,7 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
   pMainwindow->setDebug(debug);
   pMainwindow->setNewApiProfiling(newApiProfiling);
   pMainwindow->setNewApiNoJson(newApiNoJson);
+  pMainwindow->setNewApiDepth(newApiDepth);
   pMainwindow->setTestsuiteRunning(testsuiteRunning);
 
   // The rest of startup makes blocking omc calls (setUpMainWindow loads libraries,

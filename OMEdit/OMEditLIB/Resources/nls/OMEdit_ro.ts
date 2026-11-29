@@ -4162,6 +4162,10 @@ You can choose between waiting longer or abort debugging.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Load the classes of nested components when they are opened (faster for large models)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Enable CRML Support *</source>
         <translation type="unfinished"></translation>
     </message>

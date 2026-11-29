@@ -312,6 +312,7 @@ public:
   QList<QString> getAvailablePackageConversionsFrom(const QString &pkg, const QString &version);
   QJsonObject getModelInstance(const QString &className, const QString &context = QString(""), const QString &modifier = QString(""), bool prettyPrint = false, bool icon = false);
   static QJsonValue jsonValueFromMM(void *value);
+  QJsonObject getModelInstanceComponent(const QString &className, const QString &component);
   QJsonObject modifierToJSON(const QString &modifier, bool prettyPrint = false);
   int storeAST();
   bool restoreAST(int id);

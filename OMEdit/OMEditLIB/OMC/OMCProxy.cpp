@@ -3789,6 +3789,7 @@ bool OMCProxy::clearCommandLineOptions()
 void OMCProxy::setOMEditDebugFlag()
 {
   setCommandLineOptions("-d=omedit");
+  setCommandLineOptions(QString("--instanceAPIDepth=%1").arg(MainWindow::instance()->getNewApiDepth()));
 }
 
 bool OMCProxy::enableNewInstantiation()
@@ -4762,6 +4763,47 @@ QJsonObject OMCProxy::getModelInstance(const QString &className, const QString &
     return doc.object();
   }
   return QJsonObject();
+}
+
+/*!
+ * \brief OMCProxy::getModelInstanceComponent
+ * Returns the JSON of one component of a model instance, e.g. a.b.
+ * \param className
+ * \param component
+ * \return
+ */
+QJsonObject OMCProxy::getModelInstanceComponent(const QString &className, const QString &component)
+{
+  QElapsedTimer timer;
+  timer.start();
+#if !defined(__EMSCRIPTEN__)
+  // read the structure from memory, see getModelInstance.
+  if (MainWindow::instance()->isNewApiNoJson()) {
+    const int handle = mpOMCInterface->getModelInstanceComponentReference(className, component);
+    printMessagesStringInternal();
+    if (handle > 0) {
+      void *value = ModelInstanceReference_get(handle);
+      QJsonObject object;
+      if (value) {
+        object = jsonValueFromMM(value).toObject();
+      }
+      ModelInstanceReference_release(handle);
+      if (MainWindow::instance()->isNewApiProfiling()) {
+        double elapsed = (double)timer.elapsed() / 1000.0;
+        MainWindow::instance()->writeNewApiProfiling(QString("Time for getModelInstanceComponentReference(%1, %2) + direct walk %3 secs").arg(className, component, QString::number(elapsed, 'f', 6)));
+      }
+      return object;
+    }
+    timer.restart();
+  }
+#endif
+  const QString componentJson = mpOMCInterface->getModelInstanceComponent(className, component, false);
+  if (MainWindow::instance()->isNewApiProfiling()) {
+    double elapsed = (double)timer.elapsed() / 1000.0;
+    MainWindow::instance()->writeNewApiProfiling(QString("Time for getModelInstanceComponent(%1, %2) %3 secs").arg(className, component, QString::number(elapsed, 'f', 6)));
+  }
+  printMessagesStringInternal();
+  return QJsonDocument::fromJson(componentJson.toUtf8()).object();
 }
 
 /*!

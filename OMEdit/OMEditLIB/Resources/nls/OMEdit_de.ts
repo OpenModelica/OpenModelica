@@ -4185,6 +4185,10 @@ Weiter warten oder das Debuggen abbrechen?</numerusform>
         <translation>Nie</translation>
     </message>
     <message>
+        <source>Load the classes of nested components when they are opened (faster for large models)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Enable CRML Support *</source>
         <translation>CRML-Unterstützung aktivieren *</translation>
     </message>

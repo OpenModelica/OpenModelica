@@ -593,6 +593,8 @@ constant DebugFlag TIME_INVARIANT_BLOCKS = DEBUG_FLAG(205, "timeInvariantBlocks"
   "Solves the blocks whose values cannot change during the simulation in the initialization and at events, not at every step.");
 constant DebugFlag PARAMETER_DIVISORS = DEBUG_FLAG(206, "parameterDivisors", EXTERNAL(), true,
   "Checks the divisors that only depend on parameters once after the parameter equations, not at each division.");
+constant DebugFlag INSTANCE_API_FOCUS = DEBUG_FLAG(207, "instanceAPIFocus", EXTERNAL(), true,
+  "Makes getModelInstanceComponent instantiate only the component and the components it depends on, not the whole class.");
 
 public
 // CONFIGURATION FLAGS
@@ -1500,6 +1502,9 @@ constant ConfigFlag WARN_NON_STANDARD_MODELICA = CONFIG_FLAG(176, "warnNonStanda
 constant ConfigFlag MAX_ARRAY_EXPANSION = CONFIG_FLAG(177, "maxArrayExpansion",
   NONE(), EXTERNAL(), INT_FLAG(256), NONE(),
   "Sets the maximum array size that the new backend expands into elements (default 256).");
+constant ConfigFlag INSTANCE_API_DEPTH = CONFIG_FLAG(178, "instanceAPIDepth",
+  NONE(), EXTERNAL(), INT_FLAG(0), NONE(),
+  "Sets the number of component levels that getModelInstance expands the classes of model and block components for (default 0, all levels).");
 
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."

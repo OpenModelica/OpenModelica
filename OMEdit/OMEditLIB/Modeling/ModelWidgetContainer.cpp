@@ -7508,6 +7508,7 @@ ModelInfo ModelWidget::createModelInfo() const
 void ModelWidget::showElement(ModelInstance::Model *pModelInstance, bool addToList)
 {
   QApplication::setOverrideCursor(Qt::WaitCursor);
+  pModelInstance->expandElements();
   if (mModelInstancesPos < 0) {
     mpRootModelInstance = mpModelInstance;
     mpRootLibraryTreeItem = mpLibraryTreeItem;

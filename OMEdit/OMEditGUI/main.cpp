@@ -197,6 +197,7 @@ void printOMEditUsage()
   fprintf(stderr, "                                Default: false.\n\n");
 
   fprintf(stderr, "  --NAPIProfiling=[true|false]  Enable profiling for the new JSON-based API.\n");
+  fprintf(stderr, "  --NAPIDepth=<n>               Component levels the model instance expands nested models and blocks to (0 = all).\n");
   fprintf(stderr, "                                Default: false.\n\n");
 
   fprintf(stderr, "  --DarkMode=[true|false]       Start OMEdit with a dark palette. Overrides the\n");

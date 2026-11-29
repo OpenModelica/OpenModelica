@@ -1542,6 +1542,10 @@ General Options
   -  *Read the model instance directly from memory instead of JSON (faster for large models)* - if true then
      OMEdit reads the model instance from OMC directly, instead of from a JSON string.
 
+  -  *Load the classes of nested components when they are opened (faster for large models)* - if true then
+     OMEdit asks OMC only for the components of a model and their classes when it opens the model. The
+     classes of the components inside them are loaded when the user opens such a component. Off by default.
+
   -  *Enable CRML Support* - Enables the CRML support.
      The user can create/open .crml files and translate them to Modelica.
 

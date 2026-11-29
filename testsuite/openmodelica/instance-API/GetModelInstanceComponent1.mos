@@ -1,0 +1,306 @@
+// name: GetModelInstanceComponent1
+// keywords:
+// status: correct
+// cflags: -d=newInst
+//
+// The classes of nested components that --instanceAPIDepth leaves out are
+// available with getModelInstanceComponent, with the modifiers of the model.
+//
+
+loadString("
+  connector C
+    Real e;
+    flow Real f;
+  end C;
+
+  model A
+    parameter Real p = 1;
+    C c;
+  end A;
+
+  model B
+    A a(p = 2);
+    replaceable A r;
+  end B;
+
+  model A2
+    extends A;
+    Real y;
+  end A2;
+
+  model M
+    B b(a(p = 3), redeclare A2 r);
+  end M;
+");
+
+setCommandLineOptions("--instanceAPIDepth=1");
+getModelInstanceComponent(M, b, prettyPrint = true);
+getModelInstanceComponent(M, b.r, prettyPrint = true);
+getModelInstanceComponent(M, b.x);
+getErrorString();
+// Result:
+// true
+// true
+// "{
+//   \"$kind\": \"component\",
+//   \"name\": \"b\",
+//   \"type\": {
+//     \"name\": \"B\",
+//     \"restriction\": \"model\",
+//     \"elements\": [
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"a\",
+//         \"type\": {
+//           \"name\": \"A\",
+//           \"restriction\": \"model\",
+//           \"elements\": [
+//             {
+//               \"$kind\": \"component\",
+//               \"name\": \"p\",
+//               \"type\": \"Real\",
+//               \"modifiers\": \"1\",
+//               \"value\": {
+//                 \"binding\": 3
+//               },
+//               \"prefixes\": {
+//                 \"variability\": \"parameter\"
+//               }
+//             },
+//             {
+//               \"$kind\": \"component\",
+//               \"name\": \"c\",
+//               \"type\": {
+//                 \"name\": \"C\",
+//                 \"restriction\": \"connector\",
+//                 \"elements\": [
+//                   {
+//                     \"$kind\": \"component\",
+//                     \"name\": \"e\",
+//                     \"type\": \"Real\"
+//                   },
+//                   {
+//                     \"$kind\": \"component\",
+//                     \"name\": \"f\",
+//                     \"type\": \"Real\",
+//                     \"prefixes\": {
+//                       \"connector\": \"flow\"
+//                     }
+//                   }
+//                 ],
+//                 \"source\": {
+//                   \"filename\": \"<interactive>\",
+//                   \"lineStart\": 2,
+//                   \"columnStart\": 3,
+//                   \"lineEnd\": 5,
+//                   \"columnEnd\": 8
+//                 }
+//               }
+//             }
+//           ],
+//           \"source\": {
+//             \"filename\": \"<interactive>\",
+//             \"lineStart\": 7,
+//             \"columnStart\": 3,
+//             \"lineEnd\": 10,
+//             \"columnEnd\": 8
+//           }
+//         },
+//         \"modifiers\": {
+//           \"p\": \"2\"
+//         }
+//       },
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"r\",
+//         \"type\": {
+//           \"name\": \"A2\",
+//           \"restriction\": \"model\",
+//           \"elements\": [
+//             {
+//               \"$kind\": \"extends\",
+//               \"baseClass\": {
+//                 \"name\": \"A\",
+//                 \"restriction\": \"model\",
+//                 \"elements\": [
+//                   {
+//                     \"$kind\": \"component\",
+//                     \"name\": \"p\",
+//                     \"type\": \"Real\",
+//                     \"modifiers\": \"1\",
+//                     \"value\": {
+//                       \"binding\": 1
+//                     },
+//                     \"prefixes\": {
+//                       \"variability\": \"parameter\"
+//                     }
+//                   },
+//                   {
+//                     \"$kind\": \"component\",
+//                     \"name\": \"c\",
+//                     \"type\": {
+//                       \"name\": \"C\",
+//                       \"restriction\": \"connector\",
+//                       \"elements\": [
+//                         {
+//                           \"$kind\": \"component\",
+//                           \"name\": \"e\",
+//                           \"type\": \"Real\"
+//                         },
+//                         {
+//                           \"$kind\": \"component\",
+//                           \"name\": \"f\",
+//                           \"type\": \"Real\",
+//                           \"prefixes\": {
+//                             \"connector\": \"flow\"
+//                           }
+//                         }
+//                       ],
+//                       \"source\": {
+//                         \"filename\": \"<interactive>\",
+//                         \"lineStart\": 2,
+//                         \"columnStart\": 3,
+//                         \"lineEnd\": 5,
+//                         \"columnEnd\": 8
+//                       }
+//                     }
+//                   }
+//                 ],
+//                 \"source\": {
+//                   \"filename\": \"<interactive>\",
+//                   \"lineStart\": 18,
+//                   \"columnStart\": 5,
+//                   \"lineEnd\": 18,
+//                   \"columnEnd\": 14
+//                 }
+//               }
+//             },
+//             {
+//               \"$kind\": \"component\",
+//               \"name\": \"y\",
+//               \"type\": \"Real\"
+//             }
+//           ],
+//           \"source\": {
+//             \"filename\": \"<interactive>\",
+//             \"lineStart\": 17,
+//             \"columnStart\": 3,
+//             \"lineEnd\": 20,
+//             \"columnEnd\": 9
+//           }
+//         },
+//         \"prefixes\": {
+//           \"replaceable\": true
+//         }
+//       }
+//     ],
+//     \"source\": {
+//       \"filename\": \"<interactive>\",
+//       \"lineStart\": 12,
+//       \"columnStart\": 3,
+//       \"lineEnd\": 15,
+//       \"columnEnd\": 8
+//     }
+//   },
+//   \"modifiers\": {
+//     \"a\": {
+//       \"p\": \"3\"
+//     },
+//     \"r\": {
+//       \"$value\": {
+//         \"$kind\": \"component\",
+//         \"name\": \"r\",
+//         \"type\": \"A2\",
+//         \"prefixes\": {
+//           \"redeclare\": true
+//         }
+//       }
+//     }
+//   }
+// }"
+// "{
+//   \"$kind\": \"component\",
+//   \"name\": \"r\",
+//   \"type\": {
+//     \"name\": \"A2\",
+//     \"restriction\": \"model\",
+//     \"elements\": [
+//       {
+//         \"$kind\": \"extends\",
+//         \"baseClass\": {
+//           \"name\": \"A\",
+//           \"restriction\": \"model\",
+//           \"elements\": [
+//             {
+//               \"$kind\": \"component\",
+//               \"name\": \"p\",
+//               \"type\": \"Real\",
+//               \"modifiers\": \"1\",
+//               \"value\": {
+//                 \"binding\": 1
+//               },
+//               \"prefixes\": {
+//                 \"variability\": \"parameter\"
+//               }
+//             },
+//             {
+//               \"$kind\": \"component\",
+//               \"name\": \"c\",
+//               \"type\": {
+//                 \"name\": \"C\",
+//                 \"restriction\": \"connector\",
+//                 \"elements\": [
+//                   {
+//                     \"$kind\": \"component\",
+//                     \"name\": \"e\",
+//                     \"type\": \"Real\"
+//                   },
+//                   {
+//                     \"$kind\": \"component\",
+//                     \"name\": \"f\",
+//                     \"type\": \"Real\",
+//                     \"prefixes\": {
+//                       \"connector\": \"flow\"
+//                     }
+//                   }
+//                 ],
+//                 \"source\": {
+//                   \"filename\": \"<interactive>\",
+//                   \"lineStart\": 2,
+//                   \"columnStart\": 3,
+//                   \"lineEnd\": 5,
+//                   \"columnEnd\": 8
+//                 }
+//               }
+//             }
+//           ],
+//           \"source\": {
+//             \"filename\": \"<interactive>\",
+//             \"lineStart\": 18,
+//             \"columnStart\": 5,
+//             \"lineEnd\": 18,
+//             \"columnEnd\": 14
+//           }
+//         }
+//       },
+//       {
+//         \"$kind\": \"component\",
+//         \"name\": \"y\",
+//         \"type\": \"Real\"
+//       }
+//     ],
+//     \"source\": {
+//       \"filename\": \"<interactive>\",
+//       \"lineStart\": 17,
+//       \"columnStart\": 3,
+//       \"lineEnd\": 20,
+//       \"columnEnd\": 9
+//     }
+//   },
+//   \"prefixes\": {
+//     \"replaceable\": true
+//   }
+// }"
+//
+// ""
+// endResult
