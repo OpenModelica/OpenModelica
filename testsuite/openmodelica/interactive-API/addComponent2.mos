@@ -1,7 +1,6 @@
 // name: addComponent2
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the addComponent API.
 //

@@ -83,17 +83,10 @@ if true then /* Suppress output */
 
   // "FFrontEnd";
     prefixPath + "FFrontEnd/FCore.mo",
-    prefixPath + "FFrontEnd/FExpand.mo",
     prefixPath + "FFrontEnd/FGraph.mo",
     prefixPath + "FFrontEnd/FGraphBuild.mo",
-    prefixPath + "FFrontEnd/FGraphDump.mo",
-    prefixPath + "FFrontEnd/FInst.mo",
-    prefixPath + "FFrontEnd/FLookup.mo",
     prefixPath + "FFrontEnd/FMod.mo",
     prefixPath + "FFrontEnd/FNode.mo",
-    prefixPath + "FFrontEnd/FResolve.mo",
-    prefixPath + "FFrontEnd/FTraverse.mo",
-    prefixPath + "FFrontEnd/FVisit.mo",
 
   // "NFFrontEnd";
     prefixPath + "NFFrontEnd/NFBinding.mo",

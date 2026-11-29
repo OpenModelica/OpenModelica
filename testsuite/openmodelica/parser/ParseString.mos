@@ -1,6 +1,5 @@
 // name: ParseString
 // status: correct
-// cflags: -d=-newInst
 // suite: antlr
 
 parseString("class A end A;");getErrorString();

@@ -1,7 +1,6 @@
 // name: ConnectorBalance8
 // keywords: connector
 // status: correct
-// cflags: -d=newInst
 //
 // Checks that the connector balance checking can handle unevaluable dimensions.
 //

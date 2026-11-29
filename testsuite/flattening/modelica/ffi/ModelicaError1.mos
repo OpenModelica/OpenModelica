@@ -1,7 +1,6 @@
 // name:     ModelicaError1
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 //
 // Checks that a ModelicaError in an external function is reported.
 //

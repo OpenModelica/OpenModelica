@@ -7,7 +7,6 @@
 
 model MetaModelicaStringOpModelicaLexer
 constant String s = "1" +& "2";
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end MetaModelicaStringOpModelicaLexer;
 
 // Result:
@@ -15,7 +14,7 @@ end MetaModelicaStringOpModelicaLexer;
 // Failed to parse file: MetaModelicaStringOpModelicaLexer.mo!
 //
 // [openmodelica/parser/MetaModelicaStringOpModelicaLexer.mo:9:28-9:28:writable] Error: Lexer got '& ' but failed to recognize the rest: '"2";
-//   anno'
+// end Me'
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

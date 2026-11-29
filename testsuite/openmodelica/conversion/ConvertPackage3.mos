@@ -1,6 +1,5 @@
 // name:   ConvertPackage3
 // status: correct
-// cflags: -d=newInst
 // depends: libs
 //
 // Conversions of a library that the package manager did not install: the

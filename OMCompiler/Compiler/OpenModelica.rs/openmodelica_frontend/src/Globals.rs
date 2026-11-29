@@ -55,10 +55,10 @@ thread_local! {
 
     // Index 13 — builtinIndex
     //
-    // Builtin function index: list of (flag × parse functions).
+    // The parsed builtin classes for each grammar.
     // Initialised by FBuiltin.mo; reset to nil() between runs.
     pub static builtinIndex: RefCell<metamodelica::List<(
-        (i32, bool),
+        i32,
         (openmodelica_ast::Absyn::Program, metamodelica::List<metamodelica::Ref<openmodelica_frontend_types::SCode::Element>>),
     )>> = RefCell::new(metamodelica::nil());
 

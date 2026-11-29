@@ -2,7 +2,6 @@
 // keywords: extraction algorithm
 // status:   correct
 // depends: Splitter1_Sx.csv
-// cflags: -d=-newInst
 
 
 setCommandLineOptions("--preOptModules+=dataReconciliation");

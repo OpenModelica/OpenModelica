@@ -4,7 +4,6 @@
 // suite: disabled
 // With MSL 4.1 and dynamicStateSelection the machine currents deviate from the
 // reference by more than 1 %; with the default state selection they match.
-// cflags: -d=-newInst
 //
 // Simulation Results
 // Modelica Standard Library

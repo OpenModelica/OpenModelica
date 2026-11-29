@@ -19,7 +19,7 @@ end f;
 
 model Record4
   ThermodynamicState state = f(1e5, 298.15, {0.03, 0.97});
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Record4;
 
 // Result:

@@ -1,7 +1,7 @@
 // name: TimeKeyword
 // keywords: Modelica 3.7 time keyword
 // status: incorrect
-// cflags: -d=newInst --std=3.7 --strict
+// cflags: --std=3.7 --strict
 // suite: antlr
 //
 // time is a keyword since Modelica 3.7.

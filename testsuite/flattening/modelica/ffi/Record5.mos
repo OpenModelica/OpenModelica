@@ -1,7 +1,6 @@
 // name:     Record5
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 // suite: disabled
 //
 //

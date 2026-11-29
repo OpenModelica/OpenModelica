@@ -1,7 +1,6 @@
 // name: GetModelInstanceAnnotation4
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 //
 

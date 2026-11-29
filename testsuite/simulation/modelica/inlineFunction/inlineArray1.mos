@@ -1,6 +1,5 @@
 // name: inlineArray1
 // status: correct
-// cflags: -d=-newInst
 // suite: disabled
 
 // use new inline method

@@ -29,7 +29,6 @@ equation
   connect(p1,p2);
   p1.v=0;
   p2.i=1;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Units1;
 
 // Result:

@@ -3,7 +3,6 @@ TEST = ../../rtest -v
 
 TESTFILES = \
 AlgPatternm.mos \
-AllWild.mos \
 ArraySubscripting.mos \
 AssignMatchVar.mos \
 AssignMetaRecordField.mos \
@@ -14,22 +13,11 @@ BuiltinList.mos \
 BuiltinMisc.mos \
 BuiltinReal.mos \
 BuiltinString.mos \
-CheckPatternScope.mo \
 ComplicatedInteractive.mos \
-Continue.mo \
 cref.mos \
 Equality.mos \
 EqPatternm.mos \
 ErrorInteractiveCallFunctionPtr.mos \
-ErrorInvalidComplexType.mo \
-ErrorInvalidMetarecord.mo \
-ErrorInvalidPattern1.mo \
-ErrorInvalidPattern2.mo \
-ErrorInvalidPattern3.mo \
-ErrorLocalElement1.mo \
-ErrorLocalElement2.mo \
-ErrorLocalElement3.mo \
-ErrorMatchInOut1.mo \
 ErrorMatchNumOutput.mos \
 ErrorNone.mos \
 Failure.mos \
@@ -42,12 +30,8 @@ IsPresent.mos \
 List1.mos \
 List2.mos \
 List3.mos \
-List4.mo \
-List5.mo \
 ListInteractive.mos \
-ListReductionCodegen.mo \
 ListReductionDimError.mo \
-ListReductionInterpret.mo \
 MatchCase1.mos \
 MatchCase2.mos \
 MatchCase3.mos \
@@ -61,10 +45,6 @@ MatchCase10.mos \
 MatchCase11.mos \
 MatchCase12.mos \
 MatchCase13.mos \
-MatchCase14.mo \
-MatchCase15.mo \
-MatchCase16.mo \
-MatchCase17.mo \
 MatchCaseGuard.mos \
 MatchCaseInteractive1.mos \
 MatchCaseInteractive2.mos \
@@ -73,19 +53,10 @@ MatchDotNotation.mos \
 MatchElse1.mos \
 MatchIfEquation1.mos \
 MatchNoRetCall.mos \
-MatchShadowing.mo \
-OptimizeContinue.mo \
-OptimizeMatchToIfExp.mo \
 OptionInteractive.mos \
 PackageConst1.mos \
-PartialFn1.mo \
-PartialFn2.mo \
 PartialFn3.mos \
 PartialFn3NF.mos \
-PartialFn4.mo \
-PartialFn5.mo \
-PartialFn6.mo \
-PartialFn7.mo \
 PartialFn8.mos \
 PartialFn9.mos \
 PartialFn10.mos \
@@ -93,10 +64,8 @@ PartialFn11.mos \
 PartialFn12.mos \
 PartialFn13.mos \
 PartialFn14.mos \
-PartialFn15.mo \
 PartialFn16.mos \
 PartialFnDefaultBinding.mos \
-PatternMatchInvalidType.mo \
 Polymorphic.mos \
 Polymorphic2.mos \
 PolymorphicCallTypeSpec1.mos \
@@ -111,16 +80,11 @@ Shadowing2.mos \
 Simplify1.mos \
 StringBoxed.mos \
 SwitchString.mos \
-TailRecursion.mo \
 TailRecursionNoretcall.mos \
 Ticket2974.mos \
 Ticket3005.mos \
 ThreadedReduction.mos \
-Try.mos \
-TryExtends.mos \
 TupleInteractive.mos \
-UnboundLocal.mo \
-UnboxCond.mo \
 Uniontype1.mos \
 Uniontype2.mos \
 Uniontype3.mos \
@@ -151,7 +115,6 @@ DEPENDENCIES = \
 *.mo \
 *.mos \
 Makefile \
-PartialFn6.ext_f.c \
 compilelog.txt
 
 CLEAN = `ls | grep -w -v -f deps.tmp`

@@ -1443,17 +1443,6 @@ algorithm
   b := i == 1;
 end isIntegerString;
 
-public function stringTrunc
-"@author:adrpo
- if the string is bigger than len keep only until len
- if not, return the same string"
-  input String str;
-  input Integer len;
-  output String truncatedStr;
-algorithm
-  truncatedStr := if stringLength(str) <= len then str else substring(str, 0, len);
-end stringTrunc;
-
 public function getTempVariableIndex "Create an iterator or the like with a unique name"
   output String name;
 algorithm

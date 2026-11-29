@@ -128,10 +128,6 @@ algorithm
 
         (prog, env) := NFSCodeDependency.analyse(inClassName, env, prog);
 
-        if not Flags.isSet(Flags.SCODE_INST) then
-          (prog, env) := NFSCodeFlattenImports.flattenProgram(prog, env);
-        end if;
-
         //System.stopTimer();
         //Debug.traceln("NFSCodeFlatten.flattenClassInProgram took " +
         //  realString(System.getTimerIntervalTime()) + " seconds");

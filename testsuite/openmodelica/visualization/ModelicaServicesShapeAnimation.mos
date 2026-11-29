@@ -1,7 +1,6 @@
 // name:     ModelicaServicesShapeAnimation
 // keywords: visualization
 // status:   correct
-// cflags: -d=newInst
 //
 // A Shape instantiated directly from ModelicaServices.Animation (not via
 // Modelica.Mechanics.MultiBody.Visualizers.Advanced) must be picked up for

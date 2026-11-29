@@ -1,7 +1,6 @@
 // name:     CopyClass4
 // keywords:
 // status:   correct
-// cflags:   -d=newInst
 //
 // Checks that copyClass can handle builtin names.
 //

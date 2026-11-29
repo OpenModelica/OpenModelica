@@ -1,7 +1,6 @@
 // name: GetModelInstanceProtected1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 //
 

@@ -33,5 +33,4 @@ model FunctionEval5
   Real y;
 equation
   y = test(x1+x2);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end FunctionEval5;

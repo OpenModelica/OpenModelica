@@ -16,7 +16,7 @@ end B;
 
 model Modif1
   B[3] b;
-  annotation(__OpenModelica_commandLineOptions="+a -d=-newInst");
+  annotation(__OpenModelica_commandLineOptions="+a");
 end Modif1;
 
 // Result:

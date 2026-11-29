@@ -1,7 +1,6 @@
 // name: getSimulationOptions4
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // An Interval longer than the experiment is one step to StopTime, which is
 // what simulate() runs.

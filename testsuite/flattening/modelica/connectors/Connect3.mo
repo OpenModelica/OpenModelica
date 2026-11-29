@@ -11,5 +11,4 @@ model Connect3
 equation
   connect(e1,e2);
   connect(f1,f2);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Connect3;

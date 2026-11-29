@@ -117,7 +117,7 @@ some directories feed several crates:
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FrontEnd/`                 | `frontend` (Inst, Lookup, Static, Ceval, ...), `frontend_dump` (Dump, SCodeUtil, AbsynUtil, ...), `frontend_base` (Expression, ComponentReference, Types, ...), `frontend_types` (DAE, SCode, Values, ClassInf), `frontend_inst`, `loader`, `dump_extra`, `script_util` |
 | `FrontEnd/Absyn.mo`, `FrontEnd/ParserExt.mo`, `Script/GlobalScript.mo` | `openmodelica_ast` (interface `parser`), together with the hand-written Modelica parser. Generated, but kept in git because mmtorust itself depends on it |
-| `FFrontEnd/`                | `frontend` (FGraph, FNode, FLookup, ...)                                                                                                     |
+| `FFrontEnd/`                | `frontend` (FGraph, FNode, FCore, ...)                                                                                                     |
 | `NFFrontEnd/`               | `nf_frontend` (all `NF*` modules); `NFApi.mo` → `nf_api`                                                                                      |
 | `BackEnd/`                  | `backend` (BackendDAE*, Matching, Tearing, Initialization, ...), `backend_types` (BackendDAE, ZeroCrossings), `backend_util`, `backend_tools`   |
 | `NBackEnd/`, `NSimCode/`    | `nbackend`                                                                                                                                   |

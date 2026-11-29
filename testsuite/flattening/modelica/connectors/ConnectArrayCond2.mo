@@ -25,7 +25,6 @@ model ConnectArrayCond2
 equation
   connect(src.x, foo[1].x);
   connect(src1.x, foo[2].x);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ConnectArrayCond2;
 
 // Result:

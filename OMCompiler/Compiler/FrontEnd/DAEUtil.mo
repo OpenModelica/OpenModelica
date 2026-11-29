@@ -51,7 +51,6 @@ import SCode;
 import Values;
 import ValuesUtil;
 import HashTable;
-import AvlSetCR;
 
 protected
 import Algorithm;
@@ -5078,74 +5077,17 @@ public function transformationsBeforeBackend
 protected
   DAE.DAElist dAElist;
   list<DAE.Element> elts;
-  AvlSetCR.Tree ht;
 algorithm
   // Transform Modelica state machines to flat data-flow equations
   dAElist := stateMachineToDataFlow(cache, env, inDAElist);
 
-  if Flags.isSet(Flags.SCODE_INST) then
-    // This is stupid, but `outDAElist := dAElist` causes crashes for some reason. GC bug?
-    DAE.DAE(elts) := dAElist;
-    outDAElist := DAE.DAE(elts);
-  else
-    DAE.DAE(elts) := dAElist;
-
-    ht := FCore.getEvaluatedParams(cache);
-    elts := List.map1(elts, makeEvaluatedParamFinal, ht);
-
-    if Flags.isSet(Flags.PRINT_STRUCTURAL) then
-      transformationsBeforeBackendNotification(ht);
-    end if;
-
-    outDAElist := DAE.DAE(elts);
-  end if;
+  // This is stupid, but `outDAElist := dAElist` causes crashes for some reason. GC bug?
+  DAE.DAE(elts) := dAElist;
+  outDAElist := DAE.DAE(elts);
 
   // Don't even run the function to try and do this; it doesn't work very well
   // outDAElist := transformDerInline(outDAElist);
 end transformationsBeforeBackend;
-
-protected function transformationsBeforeBackendNotification
-  input AvlSetCR.Tree ht;
-protected
-  list<DAE.ComponentRef> crs;
-  list<String> strs;
-  String str;
-algorithm
-  crs := AvlSetCR.listKeys(ht);
-  if not listEmpty(crs) then
-    strs := List.map(crs, ComponentReferenceBasics.printComponentRefStr);
-    str := stringDelimitList(strs, ", ");
-    Error.addMessage(Error.NOTIFY_FRONTEND_STRUCTURAL_PARAMETERS, {str});
-  end if;
-end transformationsBeforeBackendNotification;
-
-protected function makeEvaluatedParamFinal "
-  This function makes all evaluated parameters final."
-  input DAE.Element inElement;
-  input AvlSetCR.Tree ht "evaluated parameters";
-  output DAE.Element outElement;
-algorithm
-  outElement := match inElement
-    local
-      DAE.ComponentRef cr;
-      Option<DAE.VariableAttributes> varOpt;
-      String id;
-      list<DAE.Element> elts;
-      DAE.ElementSource source;
-      Option<SCode.Comment> cmt;
-      DAE.Element elt;
-
-    case DAE.VAR(componentRef=cr, kind=DAE.PARAM(), variableAttributesOption=varOpt) algorithm
-      elt := if AvlSetCR.hasKey(ht, cr) then setVariableAttributes(inElement, setFinalAttr(varOpt, true)) else inElement;
-    then elt;
-
-    case DAE.COMP(id, elts, source, cmt) algorithm
-      elts := List.map1(elts, makeEvaluatedParamFinal, ht);
-    then DAE.COMP(id, elts, source, cmt);
-
-    else inElement;
-  end match;
-end makeEvaluatedParamFinal;
 
 public function setBindingSource "author: adrpo
   This function will set the source of the binding"

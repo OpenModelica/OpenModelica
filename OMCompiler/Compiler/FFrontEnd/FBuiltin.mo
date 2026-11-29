@@ -54,7 +54,6 @@ public import FGraph;
 protected import ClassInf;
 protected import Config;
 protected import Flags;
-protected import FGraphBuild;
 protected import Global;
 protected import MetaUtil;
 protected import Parser;
@@ -198,24 +197,8 @@ protected constant list<SCode.Element> stateSelectComps = {
           SCode.COMPONENT("always",commonPrefixes,
           attrConst,Absyn.TPATH(Absyn.IDENT("EnumType"),NONE()),SCode.NOMOD(),SCode.noComment,NONE(),Absyn.dummyInfo)} "The StateSelect enumeration" ;
 
-protected constant list<SCode.Element> uncertaintyComps = {
-          SCode.COMPONENT("given",commonPrefixes,
-          attrConst,Absyn.TPATH(Absyn.IDENT("EnumType"),NONE()),SCode.NOMOD(),SCode.noComment,NONE(),Absyn.dummyInfo),
-          SCode.COMPONENT("sought",commonPrefixes,
-          attrConst,Absyn.TPATH(Absyn.IDENT("EnumType"),NONE()),SCode.NOMOD(),SCode.noComment,NONE(),Absyn.dummyInfo),
-          SCode.COMPONENT("refine",commonPrefixes,
-          attrConst,Absyn.TPATH(Absyn.IDENT("EnumType"),NONE()),SCode.NOMOD(),SCode.noComment,NONE(),Absyn.dummyInfo),
-          SCode.COMPONENT("propagate",commonPrefixes,
-          attrConst,Absyn.TPATH(Absyn.IDENT("EnumType"),NONE()),SCode.NOMOD(),SCode.noComment,NONE(),Absyn.dummyInfo)} "The Uncertainty enumeration" ;
-
 protected constant SCode.Element stateSelectType = SCode.CLASS("StateSelect",commonPrefixes,SCode.NOT_ENCAPSULATED(),SCode.NOT_PARTIAL(),SCode.R_ENUMERATION(),
           SCode.PARTS(stateSelectComps,{},{},{},{},{},{},NONE()),SCode.noComment,Absyn.dummyInfo) "The State Select Type";
-
-protected constant SCode.Element uncertaintyType = SCode.CLASS("Uncertainty",commonPrefixes,SCode.NOT_ENCAPSULATED(),SCode.NOT_PARTIAL(),SCode.R_ENUMERATION(),
-          SCode.PARTS(uncertaintyComps,{},{},{},{},{},{},NONE()),SCode.noComment,Absyn.dummyInfo) "The Uncertainty Type";
-
-protected constant SCode.Element ExternalObjectType = SCode.CLASS("ExternalObject",commonPrefixes,SCode.NOT_ENCAPSULATED(),SCode.NOT_PARTIAL(),SCode.R_CLASS(),
-          SCode.PARTS({},{},{},{},{},{},{},NONE()),SCode.noComment,Absyn.dummyInfo) "ExternalObject type" ;
 
 // The Real type
 protected constant SCode.Element realType = SCode.CLASS("Real",commonPrefixes,SCode.NOT_ENCAPSULATED(),SCode.NOT_PARTIAL(),SCode.R_PREDEFINED_REAL(),
@@ -233,10 +216,6 @@ protected constant SCode.Element stringType = SCode.CLASS("String",commonPrefixe
 // The Boolean type
 protected constant SCode.Element booleanType = SCode.CLASS("Boolean",commonPrefixes,SCode.NOT_ENCAPSULATED(),SCode.NOT_PARTIAL(),SCode.R_PREDEFINED_BOOLEAN(),
           SCode.PARTS({quantity,booleanStart,fixed,startOrigin},{},{},{},{},{},{},NONE()),SCode.noComment,Absyn.dummyInfo) "- The `Boolean\' type" ;
-
-// BTH The Clock type
-protected constant SCode.Element clockType = SCode.CLASS("Clock",commonPrefixes,SCode.NOT_ENCAPSULATED(),SCode.NOT_PARTIAL(),SCode.R_PREDEFINED_CLOCK(),
-          SCode.PARTS({},{},{},{},{},{},{},NONE()),SCode.noComment,Absyn.dummyInfo) "- The `Clock\' type" ;
 
 // The builtin variable time. See also variableIsBuiltin
 protected constant DAE.Var timeVar = DAE.TYPES_VAR("time",
@@ -312,13 +291,10 @@ protected constant SCode.Element objectiveVarComp =
             Absyn.TPATH(Absyn.IDENT("Real"), NONE()), SCode.NOMOD(),
             SCode.noComment, NONE(), Absyn.dummyInfo);
 
-protected constant list<SCode.Element> basicTypes = {clockType, rlType, intType, strType, boolType, enumType, ExternalObjectType, realType, integerType, stringType, booleanType, uncertaintyType};
 protected constant list<SCode.Element> basicTypesNF = {rlType, intType, strType, boolType, enumType, realType, integerType, stringType, booleanType};
 
 public function getBasicTypes
-  output list<SCode.Element> tys;
-algorithm
-  tys := if Flags.isSet(Flags.SCODE_INST) then basicTypesNF else basicTypes;
+  output list<SCode.Element> tys = basicTypesNF;
 end getBasicTypes;
 
 public function variableIsBuiltin
@@ -366,18 +342,11 @@ public function getInitialFunctions
   output Absyn.Program initialProgram;
   output SCode.Program initialSCodeProgram;
 protected
-  // legend: NF = new frontend; CF = current frontend
-  String fileModelicaNF,fileModelicaCF,fileMetaModelica,fileParModelica,filePDEModelica;
-  list<tuple<tuple<Integer,Boolean>,tuple<Absyn.Program,SCode.Program>>> assocLst;
-  Absyn.Program p, pNF, pCF, pMM;
-  SCode.Program sp, spNF, spCF;
+  Integer grammar = Flags.getConfigEnum(Flags.GRAMMAR);
+  list<tuple<Integer,tuple<Absyn.Program,SCode.Program>>> assocLst;
+  Absyn.Program p;
+  SCode.Program sp;
 algorithm
-  fileModelicaNF := Settings.getInstallationDirectoryPath() + "/lib/omc/NFModelicaBuiltin.mo";
-  fileModelicaCF := Settings.getInstallationDirectoryPath() + "/lib/omc/ModelicaBuiltin.mo";
-  fileMetaModelica := Settings.getInstallationDirectoryPath() + "/lib/omc/MetaModelicaBuiltin.mo";
-  fileParModelica := Settings.getInstallationDirectoryPath() + "/lib/omc/ParModelicaBuiltin.mo";
-  filePDEModelica := Settings.getInstallationDirectoryPath() + "/lib/omc/PDEModelicaBuiltin.mo";
-
   (initialProgram,initialSCodeProgram) := matchcontinue ()
     case ()
       algorithm
@@ -387,75 +356,23 @@ algorithm
     case ()
       algorithm
         assocLst := getGlobalRoot(Global.builtinIndex);
-        (p,sp) := Util.assoc(Util.makeTuple(Flags.getConfigEnum(Flags.GRAMMAR), Flags.isSet(Flags.SCODE_INST)) , assocLst);
-      then (p,sp);
+        (p, sp) := Util.assoc(grammar, assocLst);
+      then (p, sp);
     case ()
       algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.METAMODELICA);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaNF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaNF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaCF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaCF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileMetaModelica),Error.FILE_NOT_FOUND_ERROR,{fileMetaModelica},Absyn.dummyInfo);
-        pNF := Parser.parse(fileModelicaNF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pCF := Parser.parse(fileModelicaCF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pMM := Parser.parse(fileMetaModelica, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pNF := mergePrograms(pNF, pMM);
-        pCF := mergePrograms(pCF, pMM);
-        pNF := MetaUtil.createMetaClassesInProgram(pNF);
-        pCF := MetaUtil.createMetaClassesInProgram(pCF);
-        spNF := list(AbsynToSCode.translateClass(c) for c in pNF.classes);
-        spCF := list(AbsynToSCode.translateClass(c) for c in pCF.classes);
+        p := parseBuiltinFile("NFModelicaBuiltin.mo");
+        if grammar == Flags.METAMODELICA then
+          p := mergePrograms(p, parseBuiltinFile("MetaModelicaBuiltin.mo"));
+          p := MetaUtil.createMetaClassesInProgram(p);
+        elseif grammar == Flags.PARMODELICA then
+          p := mergePrograms(p, parseBuiltinFile("ParModelicaBuiltin.mo"));
+        elseif grammar == Flags.PDEMODELICA then
+          p := mergePrograms(p, parseBuiltinFile("PDEModelicaBuiltin.mo"));
+        end if;
+        sp := list(AbsynToSCode.translateClass(c) for c in p.classes);
         assocLst := getGlobalRoot(Global.builtinIndex);
-        setGlobalRoot(Global.builtinIndex, ((Flags.METAMODELICA, true), (pNF,spNF))::((Flags.METAMODELICA, false), (pCF,spCF))::assocLst);
-        (p, sp) := if Flags.isSet(Flags.SCODE_INST) then (pNF, spNF) else (pCF, spCF);
-      then (p,sp);
-    case ()
-      algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.PARMODELICA);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaNF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaNF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaCF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaCF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileMetaModelica),Error.FILE_NOT_FOUND_ERROR,{fileMetaModelica},Absyn.dummyInfo);
-        pNF := Parser.parse(fileModelicaNF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pCF := Parser.parse(fileModelicaCF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pMM := Parser.parse(fileParModelica, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pNF := mergePrograms(pNF, pMM);
-        pCF := mergePrograms(pCF, pMM);
-        spNF := list(AbsynToSCode.translateClass(c) for c in pNF.classes);
-        spCF := list(AbsynToSCode.translateClass(c) for c in pCF.classes);
-        assocLst := getGlobalRoot(Global.builtinIndex);
-        setGlobalRoot(Global.builtinIndex, ((Flags.PARMODELICA, true), (pNF,spNF))::((Flags.PARMODELICA, false), (pCF,spCF))::assocLst);
-        (p, sp) := if Flags.isSet(Flags.SCODE_INST) then (pNF, spNF) else (pCF, spCF);
-      then (p,sp);
-    case ()
-      algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.MODELICA) or intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.OPTIMICA);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaNF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaNF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaCF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaCF},Absyn.dummyInfo);
-        pNF := Parser.parse(fileModelicaNF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pCF := Parser.parse(fileModelicaCF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        spNF := list(AbsynToSCode.translateClass(c) for c in pNF.classes);
-        spCF := list(AbsynToSCode.translateClass(c) for c in pCF.classes);
-        assocLst := getGlobalRoot(Global.builtinIndex);
-        setGlobalRoot(Global.builtinIndex, ((Flags.MODELICA, true), (pNF,spNF))::((Flags.MODELICA, false), (pCF,spCF))::assocLst);
-        (p, sp) := if Flags.isSet(Flags.SCODE_INST) then (pNF, spNF) else (pCF, spCF);
-      then (p,sp);
-    case ()
-      algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.PDEMODELICA);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaNF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaNF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(fileModelicaCF),Error.FILE_NOT_FOUND_ERROR,{fileModelicaCF},Absyn.dummyInfo);
-        Error.assertionOrAddSourceMessage(System.regularFileExists(filePDEModelica),Error.FILE_NOT_FOUND_ERROR,{filePDEModelica},Absyn.dummyInfo);
-        pNF := Parser.parse(fileModelicaNF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pCF := Parser.parse(fileModelicaCF, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pMM := Parser.parse(filePDEModelica, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
-        pNF := mergePrograms(pNF, pMM);
-        pCF := mergePrograms(pCF, pMM);
-        spNF := list(AbsynToSCode.translateClass(c) for c in pNF.classes);
-        spCF := list(AbsynToSCode.translateClass(c) for c in pCF.classes);
-        assocLst := getGlobalRoot(Global.builtinIndex);
-        setGlobalRoot(Global.builtinIndex, ((Flags.PDEMODELICA, true), (pNF,spNF))::((Flags.PDEMODELICA, false), (pCF,spCF))::assocLst);
-        (p, sp) := if Flags.isSet(Flags.SCODE_INST) then (pNF, spNF) else (pCF, spCF);
-      then (p,sp);
-
+        setGlobalRoot(Global.builtinIndex, (grammar, (p, sp)) :: assocLst);
+      then (p, sp);
     else
       algorithm
         Error.addInternalError("FBuiltin.getInitialFunctions failed.", sourceInfo());
@@ -463,111 +380,15 @@ algorithm
   end matchcontinue;
 end getInitialFunctions;
 
-public function initialGraph
-"The initial environment where instantiation takes place is built
-  up using this function.  It creates an empty environment and adds
-  all the built-in definitions to it.
-  NOTE:
-    The following built in operators can not be described in
-    the type system, since they e.g. have arbitrary arguments, etc.
-  - fill
-  - cat
-    These operators are catched in the elabBuiltinHandler, along with all
-    others."
-  input FCore.Cache inCache;
-  output FCore.Cache outCache;
-  output FGraph.Graph graph;
+protected function parseBuiltinFile
+  input String name;
+  output Absyn.Program program;
 protected
-  FCore.Cache cache;
+  String file = Settings.getInstallationDirectoryPath() + "/lib/omc/" + name;
 algorithm
-  (outCache, graph) := matchcontinue inCache
-    local
-      SCode.Program initialProgram;
-
-    // First look for cached version
-    case cache algorithm
-      graph := FCore.getCachedInitialGraph(cache);
-    then (cache,graph);
-
-    // then look in the global roots[builtinEnvIndex]
-    case cache
-      algorithm
-        graph := getSetInitialGraph(NONE());
-      then
-        (cache, graph);
-
-    // if no cached version found create initial graph.
-    case cache
-      algorithm
-        graph := FGraph.new("graph", FCore.dummyTopModel);
-        graph := FGraphBuild.mkProgramGraph(basicTypes, FCore.BASIC_TYPE(), graph);
-
-        graph := initialGraphOptimica(graph, FGraphBuild.mkCompNode);
-        graph := initialGraphMetaModelica(graph, FGraphBuild.mkTypeNode);
-        graph := initialGraphModelica(graph, FGraphBuild.mkTypeNode, FGraphBuild.mkCompNode);
-
-        (_, initialProgram) := getInitialFunctions();
-        // add the ModelicaBuiltin/MetaModelicaBuiltin classes in the initial graph
-        graph := FGraphBuild.mkProgramGraph(initialProgram, FCore.BUILTIN(), graph);
-
-        cache := FCore.setCachedInitialGraph(cache,graph);
-        getSetInitialGraph(SOME(graph));
-      then
-        (cache,graph);
-
-  end matchcontinue;
-end initialGraph;
-
-protected function getSetInitialGraph
-"gets/sets the initial environment depending on grammar flags"
-  input Option<FGraph.Graph> inEnvOpt;
-  output FGraph.Graph initialEnv;
-algorithm
-  initialEnv := matchcontinue inEnvOpt
-    local
-      list<tuple<Integer,FGraph.Graph>> assocLst;
-      FGraph.Graph graph;
-
-    // nothing there
-    case _
-      algorithm
-        failure(getGlobalRoot(Global.builtinGraphIndex));
-        setGlobalRoot(Global.builtinGraphIndex, {});
-      then
-        fail();
-
-    // return the correct graph depending on flags
-    case NONE()
-      algorithm
-        assocLst := getGlobalRoot(Global.builtinGraphIndex);
-      then
-        Util.assoc(Flags.getConfigEnum(Flags.GRAMMAR), assocLst);
-
-    case SOME(graph)
-      algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.METAMODELICA);
-        assocLst := getGlobalRoot(Global.builtinGraphIndex);
-        setGlobalRoot(Global.builtinGraphIndex, (Flags.METAMODELICA,graph)::assocLst);
-      then
-        graph;
-
-    case SOME(graph)
-      algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.PARMODELICA);
-        assocLst := getGlobalRoot(Global.builtinGraphIndex);
-        setGlobalRoot(Global.builtinGraphIndex, (Flags.PARMODELICA,graph)::assocLst);
-      then
-        graph;
-
-    case SOME(graph)
-      algorithm
-        true := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.MODELICA) or intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.OPTIMICA);
-        assocLst := getGlobalRoot(Global.builtinGraphIndex);
-        setGlobalRoot(Global.builtinGraphIndex, (Flags.MODELICA,graph)::assocLst);
-      then
-        graph;
-  end matchcontinue;
-end getSetInitialGraph;
+  Error.assertionOrAddSourceMessage(System.regularFileExists(file), Error.FILE_NOT_FOUND_ERROR, {file}, Absyn.dummyInfo);
+  program := Parser.parse(file, "UTF-8", "", NONE(), acceptedGram = Flags.METAMODELICA);
+end parseBuiltinFile;
 
 public
 

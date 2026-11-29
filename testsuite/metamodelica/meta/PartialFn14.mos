@@ -1,6 +1,6 @@
 // name:     PartialFn14
 // keywords: PartialFn
-// cflags:   -g=MetaModelica -d=gen -d=-newInst
+// cflags:   -g=MetaModelica -d=gen
 // status:   correct
 // teardown_command: rm -rf PartialFn14_*
 // suite: metamodelica

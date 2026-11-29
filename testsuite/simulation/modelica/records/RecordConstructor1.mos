@@ -1,7 +1,6 @@
 // name:     RecordConstructor1
 // keywords: record
 // status:   correct
-// cflags:   -d=newInst
 
 loadString("
   record R

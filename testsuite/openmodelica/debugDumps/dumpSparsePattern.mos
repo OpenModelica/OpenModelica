@@ -1,7 +1,6 @@
 // name: dumpSparsePattern.mos
 // keywords: omc debug dump
 // status: correct
-// cflags: -d=-newInst
 // suite: disabled
 // 
 // omc debug dump: +d=dumpSparsePattern

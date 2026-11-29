@@ -13,7 +13,7 @@ model Record1
 equation
   r1 = R(0,0);
   r2 = R(0,0);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Record1;
 
 // Result:

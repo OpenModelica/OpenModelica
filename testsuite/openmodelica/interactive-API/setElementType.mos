@@ -1,7 +1,6 @@
 // name: setElementType
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the setElementType API function.
 //

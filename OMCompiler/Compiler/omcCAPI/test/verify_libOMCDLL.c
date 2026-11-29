@@ -195,7 +195,7 @@ int main(int argc, char **argv)
   check(GetOMCVersion(omc, &r) > 0 && r && r[0], 4, "GetOMCVersion()");
   printf("     version: %s\n", r);
 
-  check(SetCommandLineOptions(omc, "-d=newInst") > 0, 5,
+  check(SetCommandLineOptions(omc, "--simCodeTarget=C") > 0, 5,
         "SetCommandLineOptions()");
 
   check(SendCommand(omc, "1 + 2", &r) > 0 && contains(r, "3"), 6,

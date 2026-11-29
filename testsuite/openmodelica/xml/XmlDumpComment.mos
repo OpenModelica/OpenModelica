@@ -2,7 +2,6 @@
 // keywords: xml, dump
 // status: correct
 // teardown_command: rm -f XmlDumpComment.xml Modelica.Mechanics.MultiBody.Examples.Elementary.Pendulum.xml
-// cflags: -d=newInst
 //
 // Tests that < is escaped in Xml dumps
 //

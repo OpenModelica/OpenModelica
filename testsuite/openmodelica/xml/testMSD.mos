@@ -2,7 +2,6 @@
 // keywords: xml, dump
 // status: correct
 // teardown_command: rm -f stateSpace-MSD.xml
-// cflags: -d=newInst
 //
 // Tests that < is escaped in Xml dumps
 //

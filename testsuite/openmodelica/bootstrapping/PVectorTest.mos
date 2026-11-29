@@ -1,5 +1,5 @@
 // name: PVectorTest
-// cflags: -g=MetaModelica -d=rml -d=-newInst
+// cflags: -g=MetaModelica -d=rml
 // status: correct
 // teardown_command: rm -f PVectorTest_*
 // suite: disabled

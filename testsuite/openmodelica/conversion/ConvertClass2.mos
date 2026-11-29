@@ -1,6 +1,5 @@
 // name:   ConvertClass2
 // status: correct
-// cflags: -d=newInst
 // depends: scripts
 
 loadString("

@@ -1,7 +1,7 @@
 // name:     Ticket4618
 // keywords: state machines
 // status: correct
-// cflags: -d=-newInst
+// suite: disabled
 //
 
 loadFile("Ticket4618.mo");

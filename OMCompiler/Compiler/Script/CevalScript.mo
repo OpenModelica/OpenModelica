@@ -71,7 +71,6 @@ import Values;
 protected
 import Autoconf;
 import BaseHashSet;
-import Builtin;
 import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
@@ -1145,15 +1144,10 @@ algorithm
 
     case ("setCommandLineOptions",{Values.STRING(str)})
       algorithm
-        b := Flags.isSet(Flags.SCODE_INST);
         strs := System.strtok(str, " ");
         {} := FlagsUtil.readArgs(strs);
         FlagsUtil.applyNumProcEnvironment();
         outCache := FCore.emptyCache();
-
-        if b <> Flags.isSet(Flags.SCODE_INST) then
-          Builtin.clearInitialGraph();
-        end if;
       then
         Values.BOOL(true);
 
@@ -1175,33 +1169,6 @@ algorithm
 
     case ("clearCommandLineOptions",_)
       then Values.BOOL(false);
-
-    case ("enableNewInstantiation",_)
-      algorithm
-        if not Flags.isSet(Flags.SCODE_INST) then
-          Builtin.clearInitialGraph();
-          FlagsUtil.enableDebug(Flags.SCODE_INST);
-          outCache := FCore.emptyCache();
-        end if;
-      then
-        Values.BOOL(true);
-
-    case ("enableNewInstantiation",_)
-      then Values.BOOL(false);
-
-    case ("disableNewInstantiation",_)
-      algorithm
-        if Flags.isSet(Flags.SCODE_INST) then
-          FlagsUtil.disableDebug(Flags.SCODE_INST);
-          outCache := FCore.emptyCache();
-          Builtin.clearInitialGraph();
-        end if;
-      then
-        Values.BOOL(true);
-
-    case ("disableNewInstantiation",_)
-      then
-        Values.BOOL(false);
 
     case ("clearDebugFlags",_)
       algorithm

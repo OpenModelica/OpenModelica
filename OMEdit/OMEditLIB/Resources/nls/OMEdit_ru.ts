@@ -7765,21 +7765,6 @@ Continue?</source>
     </message>
 </context>
 <context>
-    <name>OMEditApplication</name>
-    <message>
-        <source>You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Switch to new frontend</source>
-        <translation>Переключиться на новый пользовательский интерфейс</translation>
-    </message>
-    <message>
-        <source>Keep using old frontend</source>
-        <translation>Продолжать использование старого пользовательского интерфейса</translation>
-    </message>
-</context>
-<context>
     <name>OMSCalibrationDialog</name>
     <message>
         <source>Calibrate</source>
@@ -9953,14 +9938,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Show additional information from the initialization process</source>
         <translation>Показать дополнительную информацию из процесса инициализации</translation>
-    </message>
-    <message>
-        <source>Enable old frontend for code generation (deprecated)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The old frontend is deprecated and will be removed after OpenModelica 1.28.0 is released.</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Enable FMU Import</source>

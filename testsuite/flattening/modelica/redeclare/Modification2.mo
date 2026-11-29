@@ -26,7 +26,6 @@ end P3;
 model Modification2
   P2.M m;
   P3.M m2;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Modification2;
 
 // Result:

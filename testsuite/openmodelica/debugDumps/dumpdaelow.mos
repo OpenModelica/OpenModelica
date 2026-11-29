@@ -5,7 +5,6 @@
 // omc debug dump: +d=dumpdaelow
 // 
 
-// cflags: -d=-newInst
 // suite: disabled
 // TODO: change this model to test the dump +d=dumpdaelow
 loadString("

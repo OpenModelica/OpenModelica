@@ -1,7 +1,6 @@
 // name: loadClassContentString2
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   model M

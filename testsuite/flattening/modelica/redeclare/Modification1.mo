@@ -17,7 +17,6 @@ end m2;
 
 model Modification1
   extends m2(replaceable Real x(min = 3.0));
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Modification1;
 
 // Result:

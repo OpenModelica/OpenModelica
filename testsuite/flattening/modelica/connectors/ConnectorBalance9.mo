@@ -14,7 +14,7 @@ model ConnectorBalance9
   C c1, c2;
 equation
   connect(c1, c2);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst, --allowNonStandardModelica=unbalancedModel");
+  annotation(__OpenModelica_commandLineOptions="--allowNonStandardModelica=unbalancedModel");
 end ConnectorBalance9;
 
 // Result:

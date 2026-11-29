@@ -112,7 +112,7 @@ thread_local! {
 
     // Index 13 — builtinIndex
     // Declared in openmodelica_frontend::Globals.
-    // Type: List<((i32, bool), (Absyn::Program, List<metamodelica::Ref<SCode::Element>>))>
+    // Type: List<(i32, (Absyn::Program, List<metamodelica::Ref<SCode::Element>>))>
 
     // Index 14 — builtinEnvIndex
     // Type: unknown; not used in generated code seen so far.

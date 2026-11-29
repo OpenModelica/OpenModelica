@@ -1,7 +1,6 @@
 // name: problem2 [kinsol]
 // status: correct
 // teardown_command: rm -f nonlinear_system.problem2* _nonlinear_system.problem2* output.log
-// cflags: -d=-newInst
 // suite: disabled
 
 loadFile("nlsTestPackage.mo"); getErrorString();

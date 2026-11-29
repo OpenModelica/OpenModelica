@@ -1,4 +1,4 @@
-// cflags: -g=MetaModelica -d=gen -d=-newInst
+// cflags: -g=MetaModelica -d=gen
 // status: correct
 // suite: metamodelica
 

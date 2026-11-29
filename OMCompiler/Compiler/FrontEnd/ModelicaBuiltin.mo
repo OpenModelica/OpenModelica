@@ -1745,20 +1745,6 @@ external "builtin";
 annotation(preferredView="text");
 end setCompilerFlags;
 
-impure function enableNewInstantiation
-  "Enables the new (default) instantiation."
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end enableNewInstantiation;
-
-impure function disableNewInstantiation
-  "Disables the new (default) instantiation."
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end disableNewInstantiation;
-
 impure function setDebugFlags
   "Sets compiler debug flags."
   input String debugFlags;

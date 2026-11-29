@@ -1,5 +1,5 @@
 // status: correct
-// cflags: -d=-newInst +g=MetaModelica
+// cflags: +g=MetaModelica
 // suite: metamodelica
 
 loadString("function polymorphicReduction

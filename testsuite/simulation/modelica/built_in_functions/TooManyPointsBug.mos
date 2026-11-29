@@ -2,7 +2,6 @@
 // keywords: events
 // status: correct
 // teardown_command: rm -rf TooManyPointsBug_* TooManyPointsBug TooManyPointsBug.exe TooManyPointsBug.cpp TooManyPointsBug.makefile TooManyPointsBug.libs TooManyPointsBug.log output.log
-// cflags: -d=-newInst
 //
 // Event handling
 //

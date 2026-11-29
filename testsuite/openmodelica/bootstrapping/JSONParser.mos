@@ -1,7 +1,7 @@
 // name: JSONParser
 // depends: test.json
 // status: correct
-// cflags: -d=-newInst -g=MetaModelica -d=gen,rml,noevalfunc
+// cflags: -g=MetaModelica -d=gen,rml,noevalfunc
 // suite: metamodelica
 
 echo(false);

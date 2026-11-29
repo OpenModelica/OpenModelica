@@ -26,7 +26,6 @@ model M
   Real x;
 equation
   x=f(x);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end M;
 
 model ReplaceFunction = M(redeclare function f = Cos);   // Error

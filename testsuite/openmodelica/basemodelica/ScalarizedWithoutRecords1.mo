@@ -52,7 +52,7 @@ equation
   ma[1].r1.x = 0;
   ma[1].r1.z[2] = 0;
   ma[1].r1 = cr1;
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f --baseModelicaFormat=scalarized,withoutRecords");
+  annotation(__OpenModelica_commandLineOptions="-f --baseModelicaFormat=scalarized,withoutRecords");
 end ScalarizedWithoutRecords1;
 
 // Result:

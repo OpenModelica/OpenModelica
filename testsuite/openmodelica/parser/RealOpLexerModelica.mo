@@ -11,7 +11,6 @@ model A
 constant Real x = 1+.2 "1+.2";
 constant Real y = 1+. 2 "1+. 2"; // Invalid Modelica syntax
 constant Real z = 1+ .2 "1+ .2";
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end A;
 
 // Result:

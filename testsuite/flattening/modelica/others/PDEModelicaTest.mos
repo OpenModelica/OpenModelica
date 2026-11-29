@@ -2,7 +2,6 @@
 // keywords: PDEModelica field, indomain, pder, extrapolateField, domain
 // status:   correct
 // teardown_command: rm -rf pdeTest*
-// cflags: -d=newInst
 //
 // Test main features of PDEModelica
 //
