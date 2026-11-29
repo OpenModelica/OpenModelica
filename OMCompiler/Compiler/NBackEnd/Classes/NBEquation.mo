@@ -4827,6 +4827,17 @@ public
       attr.clock_idx := clock_idx;
     end setKind;
 
+    function element
+      "the attributes of an element of a record or tuple equation. a discrete element
+      of a continuous equation is discrete, other kinds (e.g. clocked) stay."
+      input output EquationAttributes attr;
+      input Type ty "the type of the element";
+    algorithm
+      if attr.kind == EquationKind.CONTINUOUS and Type.isDiscrete(ty) then
+        attr.kind := EquationKind.DISCRETE;
+      end if;
+    end element;
+
     function setResidualVar
       input output EquationAttributes attr;
       input Pointer<Variable> residualVar;
