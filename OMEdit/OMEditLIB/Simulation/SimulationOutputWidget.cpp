@@ -917,15 +917,27 @@ void SimulationOutputWidget::runSimulationExecutable()
   fileName = fileName.replace("//", "/");
   // run the simulation executable to create the result file
 #if defined(_WIN32)
-  QString errorMsg;
-  QProcessEnvironment processEnvironment = StringHandler::modelicaSimulationProcessEnvironment(fileName + ".bat", &errorMsg);
-  if (!errorMsg.isEmpty()) {
-    writeSimulationOutput(errorMsg, StringHandler::Error, true);
+  SimulationPage *pSimulationPage = OptionsDialog::instance()->getSimulationPage();
+  mIsWslSimulation = pSimulationPage->getTargetBuildComboBox()->currentData().toString() == "wsl";
+  if (mIsWslSimulation) {
+    // The Linux executable runs in WSL. Under its default NAT networking it cannot
+    // reach the TCP port, so the XML log comes on stdout.
+    args = QStringList() << "--cd" << QDir::toNativeSeparators(QString(Helper::OpenModelicaHome) + "/share/omc/scripts")
+                         << "--exec" << "sh" << "wsl-run.sh"
+                         << QDir::toNativeSeparators(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory())
+                         << fileName << "-logFormat=xml" << mSimulationOptions.getSimulationFlags();
+    fileName = "wsl.exe";
+  } else {
+    QString errorMsg;
+    QProcessEnvironment processEnvironment = StringHandler::modelicaSimulationProcessEnvironment(fileName + ".bat", &errorMsg);
+    if (!errorMsg.isEmpty()) {
+      writeSimulationOutput(errorMsg, StringHandler::Error, true);
+    }
+    fileName = fileName.append(".exe");
+    QFileInfo fileInfo(mSimulationOptions.getFileName());
+    processEnvironment.insert("PATH", fileInfo.absoluteDir().absolutePath() + ";" + processEnvironment.value("PATH"));
+    mpSimulationProcess->setProcessEnvironment(processEnvironment);
   }
-  fileName = fileName.append(".exe");
-  QFileInfo fileInfo(mSimulationOptions.getFileName());
-  processEnvironment.insert("PATH", fileInfo.absoluteDir().absolutePath() + ";" + processEnvironment.value("PATH"));
-  mpSimulationProcess->setProcessEnvironment(processEnvironment);
 #endif
   // make the output tab enabled and current
   mpGeneratedFilesTabWidget->setTabEnabled(1, true);
@@ -1322,9 +1334,14 @@ void SimulationOutputWidget::simulationProcessStarted()
     progressStr = tr("Running simulation of %1. Please wait for a while.").arg(mSimulationOptions.getClassName());
   }
   mpProgressLabel->setText(progressStr);
-  mpProgressBar->setRange(0, 100);
-  mpProgressBar->setValue(0);
-  mpProgressBar->setTextVisible(true);
+  if (mIsWslSimulation) {
+    mpProgressBar->setRange(0, 0);
+    mpProgressBar->setTextVisible(false);
+  } else {
+    mpProgressBar->setRange(0, 100);
+    mpProgressBar->setValue(0);
+    mpProgressBar->setTextVisible(true);
+  }
   updateMessageTab(progressStr);
   mpCancelButton->setText(Helper::cancelSimulation);
   mpCancelButton->setEnabled(true);
@@ -1345,7 +1362,9 @@ void SimulationOutputWidget::readSimulationStandardOutput()
    */
   QRegularExpression rx("info/network");
   QString stdOutput = mpSimulationProcess->readAllStandardOutput();
-  if (!stdOutput.contains(rx)) {
+  if (mIsWslSimulation) {
+    writeSimulationOutput(stdOutput, StringHandler::Unknown, false);
+  } else if (!stdOutput.contains(rx)) {
     mSimulationStandardOutput.append(stdOutput);
   }
 }

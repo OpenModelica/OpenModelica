@@ -15320,6 +15320,17 @@ algorithm
       String str, omdevPath, msysPath, mingwDir, installDir;
       Boolean isMSVC;
       list<String> locations_lst, omDirs, libDirs;
+    // --target=wsl: wsl-run.sh runs the executable in WSL, in this directory,
+    // with WSL paths for the Windows paths among its arguments.
+    case SimCode.SIMCODE() guard Config.simulationCodeTarget() == "wsl"
+      algorithm
+        fileName := code.fileNamePrefix + ".bat";
+        File.open(file, fileName, File.Mode.Write);
+        File.write(file, "@echo off\n"
+             + "wsl.exe --cd \"" + System.stringReplace(Settings.getInstallationDirectoryPath() + "/share/omc/scripts", "/", "\\")
+             + "\" --exec sh wsl-run.sh \"%CD%\" ./" + code.fileNamePrefix + " %*\n"
+             + "exit /b %ERRORLEVEL%\n");
+      then fileName;
     case SimCode.SIMCODE()
       algorithm
         fileName := code.fileNamePrefix + ".bat";

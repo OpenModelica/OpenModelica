@@ -3,8 +3,11 @@
 # Windows: <out>.exe with NSIS 3, <out>.msi with wixl (msitools). The version
 # is OM_DESCRIBE, by default `git describe` of this checkout.
 #
-#   windows-installer.sh <tree> <out.exe|out.msi>
+#   windows-installer.sh <tree> <out.exe|out.msi> [<linux-tree>]
 #   windows-installer.sh --uninstaller <Uninstall.exe>
+#
+# <linux-tree>, the self-contained install tree of an x86-64 Linux build, adds
+# the optional component that --target=wsl builds against.
 #
 # The second form writes the uninstaller of the .exe alone, with wine, so that
 # it can be signed. UNINSTALLER=<that file> makes the .exe install it.
@@ -16,11 +19,11 @@ set -eu
 if [ "${1:-}" = --uninstaller ] && [ $# -eq 2 ]; then
   tree=
   out=$2
-elif [ $# -eq 2 ]; then
+elif [ $# -ge 2 ] && [ $# -le 3 ]; then
   tree=$(cd "$1" && pwd)
   out=$2
 else
-  echo "usage: $0 <tree> <out.exe|out.msi>" >&2
+  echo "usage: $0 <tree> <out.exe|out.msi> [<linux-tree>]" >&2
   echo "       $0 --uninstaller <Uninstall.exe>" >&2
   exit 2
 fi
@@ -29,6 +32,7 @@ installer=$(cd "$(dirname "$0")/../installer" && pwd)
 out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
 MAKENSIS=${MAKENSIS:-makensis}
 WIXL=${WIXL:-wixl}
+linux=${3:+$(cd "$3" && pwd)}
 
 describe=${OM_DESCRIBE:-$(git -C "$installer" describe --match 'v*.*' --always)}
 tag=$(git -C "$installer" describe --match 'v*.*' --always --abbrev=0)
@@ -67,11 +71,11 @@ if [ -z "$tree" ]; then
 else
   case "$out" in
     *.msi)
-      python3 "$installer/msi.py" "$tree" "$work/OpenModelica.wxs" "$version"
+      python3 "$installer/msi.py" "$tree" "$work/OpenModelica.wxs" "$version" $linux
       "$WIXL" -a x64 -o "$out" "$work/OpenModelica.wxs"
       ;;
     *)
-      python3 "$installer/files.py" "$tree" "$work/files.nsh"
+      python3 "$installer/files.py" "$tree" "$work/files.nsh" $linux
       uninstaller=${UNINSTALLER:+$(cd "$(dirname "$UNINSTALLER")" && pwd)/$(basename "$UNINSTALLER")}
       run_makensis -DFILES="$work/files.nsh" -DOUTFILE="$out" ${uninstaller:+"-DUNINSTALLER=$uninstaller"}
       ;;

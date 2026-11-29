@@ -29,16 +29,19 @@
 //                          the .exe and .dll files of the Windows distribution
 //                          and the Windows FMU loaders of every distribution.
 //                          The packaging stages put the signed files in.
-//   5. 'package'           the Windows zip, installer and MSI, the Linux tar.gz,
-//                          .deb and .rpm packages, and `lipo` over the two macOS
-//                          trees into one universal distribution. The full
-//                          distributions carry the User's Guide. Beside them, a
-//                          source tarball that builds without network access.
+//   5. 'package'           the Windows zip, the Linux tar.gz, .deb and .rpm
+//                          packages, and `lipo` over the two macOS trees into one
+//                          universal distribution. The full distributions carry
+//                          the User's Guide. Beside them, a source tarball that
+//                          builds without network access.
 //                          The command-line tools ship on their own as
 //                          OpenModelica-CLI-* whether or not the GUI clients
 //                          were built. The linux64 tarballs and packages are
 //                          uploaded by stage 6 instead, and only if it passes.
-//   6. 'linux64 checks'    the linux64 CLI tarball and the .deb packages on a
+//   6. 'installer and checks'
+//                          the Windows installer and MSI, whose WSL component is
+//                          the Linux runtime of the linux64 tarball. Beside them,
+//                          the linux64 CLI tarball and the .deb packages on a
 //                          bare newer Ubuntu, the .rpm packages on a bare
 //                          Fedora: a simulation and an FMU export must link and
 //                          load, and the packages must install and remove.
@@ -528,15 +531,33 @@ pipeline {
       }
     }
 
-    // Stage 6. The linux64 CLI tarball and packages in bare images of newer
-    // distributions: a simulation and an FMU of a model that links HDF5 through
-    // ModelicaStandardTables. Each uploads what it checked if that works.
-    stage('linux64 checks') {
-      when {
-        beforeAgent true
-        expression { params.BUILD_LINUX }
-      }
+    stage('installer and checks') {
       parallel {
+        // Stage 6. The Windows installer and MSI, with the Linux runtime of
+        // stage 5 as their WSL component.
+        stage('windows installer') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              label 'linux'
+              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_WINDOWS && params.BUILD_GUI_CLIENTS }
+          }
+          steps {
+            script { common.checkoutSCM() }
+            script { common.buildRustNightlyWindowsInstaller(['nightly-omc-win64'], ['nightly-gui-win64']) }
+          }
+        }
+        // Stage 6. The linux64 CLI tarball and packages in bare images of newer
+        // distributions: a simulation and an FMU of a model that links HDF5
+        // through ModelicaStandardTables. Each uploads what it checked if that
+        // works.
         stage('ubuntu 26.04') {
           agent {
             docker {
@@ -548,6 +569,10 @@ pipeline {
               args '-u root'
               customWorkspace 'ws/OpenModelica-check'
             }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_LINUX }
           }
           options {
             // The bare image has no git.
@@ -566,6 +591,10 @@ pipeline {
               args '-u root'
               customWorkspace 'ws/OpenModelica-check-rpm'
             }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_LINUX }
           }
           options {
             skipDefaultCheckout false

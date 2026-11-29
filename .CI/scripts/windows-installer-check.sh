@@ -42,7 +42,7 @@ fail() {
 case "$exe" in
   *.msi)
     wine msiexec /i "$exe" /qn ADDLOCAL=ALL "INSTALLDIR=$om\\"
-    installed=(bin/omc.exe)
+    installed=(bin/omc.exe lib/x86_64-linux-gnu/omc/toolchain.txt)
     ;;
   *)
     wine "$exe" /S "/D=$om"

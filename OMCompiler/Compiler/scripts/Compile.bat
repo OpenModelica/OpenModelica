@@ -4,7 +4,7 @@ REM Called by CevalScript.compileModel and by OMEdit.
 REM
 REM Arguments
 REM 1 fileprefix
-REM 2 target (gcc|msvc)
+REM 2 target (gcc|msvc|wsl)
 REM 3 platform (ucrt64|mingw64|msvc64|msvc32)
 REM 4 serial/parallel
 REM 5 linkType (dynamic|static)
@@ -12,8 +12,9 @@ REM 6 number of processors
 REM 7 LOGGING 0/1
 REM
 REM The target says which makefile dialect omc generated: "gcc" is a GNU
-REM makefile for mingw32-make, "msvc" an nmake one. Set OMC_TOOLCHAIN=clang-cl
-REM to build the msvc target with clang-cl rather than cl.
+REM makefile for mingw32-make, "msvc" an nmake one, "wsl" a GNU makefile for
+REM Linux that is built in WSL. Set OMC_TOOLCHAIN=clang-cl to build the msvc
+REM target with clang-cl rather than cl.
 if not "%5"=="" (set LINK_TYPE=%5) else (set LINK_TYPE=dynamic)
 if not "%6"=="" (set NUM_PROCS=%6) else (set NUM_PROCS=%NUMBER_OF_PROCESSORS%)
 if not "%7"=="" (set LOGGING=%7) else (set LOGGING=1)
@@ -31,6 +32,7 @@ REM The MinGW branch cd's away, so name the log absolutely.
 set LOGFILE=%CURRENT_DIR%\%1.log
 set MAKEFILE=%1.makefile
 
+if /I "%2"=="wsl"    goto :WSL
 if /I "%2"=="msvc"   goto :MSVC
 if /I "%2"=="msvc10" goto :MSVC
 if /I "%2"=="msvc12" goto :MSVC
@@ -86,6 +88,21 @@ goto :Final
 call :FAIL No MSVC toolchain found.
 call :FAIL Install the Visual Studio Build Tools with the Desktop development
 call :FAIL with C++ workload, or run this from a Developer Command Prompt.
+goto :Final
+
+REM ------------------------------------------------------------------ WSL ---
+:WSL
+where wsl.exe >nul 2>&1
+if errorlevel 1 goto :NO_WSL
+set ADDITIONAL_ARGS=1
+if "%4"=="parallel" set ADDITIONAL_ARGS=%NUM_PROCS%
+call :RUN wsl.exe --cd "%~dp0." --exec sh wsl-build.sh "%CD%" %MAKEFILE% %ADDITIONAL_ARGS%
+goto :Final
+
+:NO_WSL
+call :FAIL wsl.exe not found. Install the Windows Subsystem for Linux with a
+call :FAIL distribution that has make and clang, e.g. wsl --install Ubuntu and
+call :FAIL then sudo apt install make clang in it.
 goto :Final
 
 REM ------------------------------------------------------------------------
