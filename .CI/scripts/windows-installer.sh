@@ -1,7 +1,7 @@
 #!/bin/bash
 # Make the Windows installer of an OpenModelica install tree, on Linux or
 # Windows: <out>.exe with NSIS 3, <out>.msi with wixl (msitools). The version
-# is `git describe` of this checkout.
+# is OM_DESCRIBE, by default `git describe` of this checkout.
 #
 #   windows-installer.sh <tree> <out.exe|out.msi>
 #   windows-installer.sh --uninstaller <Uninstall.exe>
@@ -30,7 +30,7 @@ out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
 MAKENSIS=${MAKENSIS:-makensis}
 WIXL=${WIXL:-wixl}
 
-describe=$(git -C "$installer" describe --match 'v*.*' --always)
+describe=${OM_DESCRIBE:-$(git -C "$installer" describe --match 'v*.*' --always)}
 tag=$(git -C "$installer" describe --match 'v*.*' --always --abbrev=0)
 version=${describe#v}
 tag=${tag#v}

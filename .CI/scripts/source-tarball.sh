@@ -13,6 +13,7 @@
 #
 # <doc-tree> is an install tree with share/doc/OpenModelica/UsersGuide in it.
 # cargo must be the one rust-toolchain.toml pins, with its rust-src component.
+# The version is OM_DESCRIBE, by default `git describe` of this checkout.
 
 set -euo pipefail
 
@@ -26,7 +27,7 @@ out=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 downloads=$(cd "$2" && pwd)
 doc=${3:+$(cd "$3" && pwd)}
 
-describe=$(git -C "$src" describe --match 'v*.*' --always)
+describe=${OM_DESCRIBE:-$(git -C "$src" describe --match 'v*.*' --always)}
 name=openmodelica-${describe#v}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
