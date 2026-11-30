@@ -820,7 +820,7 @@ algorithm
 
     case((c1,r1), (c2,r2)) // if equal order by cref
       guard realEq(r1, r2)
-      then ComponentRef.compare(c1, c2) == 1;
+      then stringCompare(ComponentRef.toString(c1), ComponentRef.toString(c2)) == 1;
 
     case((_,r1), (_,r2))
       then r1 > r2;
@@ -1322,7 +1322,7 @@ algorithm
   try
     i1 := UnorderedMap.getOrFail(cref1, rooted);
     i2 := UnorderedMap.getOrFail(cref2, rooted);
-    result := i1 <= i2;
+    result := i1 < i2;
   else
     // in fail case return true
     result := true;
