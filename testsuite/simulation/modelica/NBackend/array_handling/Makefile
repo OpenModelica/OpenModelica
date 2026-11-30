@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+emptyArrayReduction.mos \
 identityRealCast.mos \
 sumRecordArraySlice.mos \
 arrayEquationRowLoop.mos \
