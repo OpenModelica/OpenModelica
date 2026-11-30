@@ -1725,19 +1725,19 @@ public
       case MULTARY() guard List.all(subscript :: restSubscripts, isCheapSubscript)
         then applySubscriptMultary(subscript, exp, restSubscripts, applyToScope);
 
-      case UNARY() guard Type.isArray(Operator.typeOf(exp.operator))
+      case UNARY()
         algorithm
           outExp := applySubscript(subscript, exp.exp, restSubscripts, applyToScope);
         then
           UNARY(Operator.setType(typeOf(outExp), exp.operator), outExp);
 
-      case LUNARY() guard Type.isArray(Operator.typeOf(exp.operator))
+      case LUNARY()
         algorithm
           outExp := applySubscript(subscript, exp.exp, restSubscripts, applyToScope);
         then
           LUNARY(Operator.setType(typeOf(outExp), exp.operator), outExp);
 
-      case LBINARY() guard Type.isArray(Operator.typeOf(exp.operator)) and List.all(subscript :: restSubscripts, isCheapSubscript)
+      case LBINARY() guard List.all(subscript :: restSubscripts, isCheapSubscript)
         algorithm
           e1 := applySubscript(subscript, exp.exp1, restSubscripts, applyToScope);
           outExp := applySubscript(subscript, exp.exp2, restSubscripts, applyToScope);
