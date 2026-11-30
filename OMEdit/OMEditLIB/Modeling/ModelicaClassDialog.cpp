@@ -932,6 +932,10 @@ void DuplicateClassDialog::duplicateClassHelper(LibraryTreeItem *pDestinationLib
   }
   QString beforeClassText = pSourceLibraryTreeItem->getClassText(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel());
   beforeClassText = StringHandler::removeLeadingSpaces(beforeClassText);
+  // diffModelicaFileListings keeps the within clause of beforeClassText when classText has none.
+  if (pDestinationLibraryTreeItem->parent()->isRootItem() && !pSourceLibraryTreeItem->parent()->isRootItem()) {
+    beforeClassText = StringHandler::removeLine(beforeClassText, QString("within %1;").arg(pSourceLibraryTreeItem->parent()->getNameStructure()));
+  }
   /* Ticket #3912
    * In order to preserve the formatting we use OMCProxy::diffModelicaFileListings()
    */
