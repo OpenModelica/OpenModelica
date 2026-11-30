@@ -30,17 +30,18 @@
 //                          and the Windows FMU loaders of every distribution.
 //                          The packaging stages put the signed files in.
 //   5. 'package'           the Windows zip, installer and MSI, the Linux tar.gz,
-//                          and `lipo` over the two macOS trees into one
-//                          universal distribution. The full distributions carry
-//                          the User's Guide. Beside them, a source tarball that
-//                          builds without network access.
+//                          .deb and .rpm packages, and `lipo` over the two macOS
+//                          trees into one universal distribution. The full
+//                          distributions carry the User's Guide. Beside them, a
+//                          source tarball that builds without network access.
 //                          The command-line tools ship on their own as
 //                          OpenModelica-CLI-* whether or not the GUI clients
-//                          were built. The linux64 tarballs are uploaded by
-//                          stage 6 instead, and only if it passes.
-//   6. 'linux64 on ubuntu 26.04'
-//                          the linux64 CLI tarball in a bare newer distribution:
-//                          a simulation and an FMU export must link and load.
+//                          were built. The linux64 tarballs and packages are
+//                          uploaded by stage 6 instead, and only if it passes.
+//   6. 'linux64 checks'    the linux64 CLI tarball and the .deb packages on a
+//                          bare newer Ubuntu, the .rpm packages on a bare
+//                          Fedora: a simulation and an FMU export must link and
+//                          load, and the packages must install and remove.
 //   7. 'sign windows installers'
 //                          on windows.openmodelica.org, which has the eToken:
 //                          the installer and the MSI are signed and uploaded.
@@ -524,31 +525,52 @@ pipeline {
       }
     }
 
-    // Stage 6. The linux64 CLI tarball in a bare image of a newer distribution:
-    // a simulation and an FMU of a model that links HDF5 through
-    // ModelicaStandardTables. Uploads both linux64 tarballs if that works.
-    stage('linux64 on ubuntu 26.04') {
-      agent {
-        docker {
-          alwaysPull true
-          image 'ubuntu:26.04'
-          label 'linux'
-          // root for apt-get. A workspace of its own, so the root-owned files a
-          // mistake would leave cannot break the other stages' git clean.
-          args '-u root'
-          customWorkspace 'ws/OpenModelica-check'
-        }
-      }
+    // Stage 6. The linux64 CLI tarball and packages in bare images of newer
+    // distributions: a simulation and an FMU of a model that links HDF5 through
+    // ModelicaStandardTables. Each uploads what it checked if that works.
+    stage('linux64 checks') {
       when {
         beforeAgent true
         expression { params.BUILD_LINUX }
       }
-      options {
-        // The bare image has no git.
-        skipDefaultCheckout false
-      }
-      steps {
-        script { common.checkRustNightlyLinux('linux64') }
+      parallel {
+        stage('ubuntu 26.04') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'ubuntu:26.04'
+              label 'linux'
+              // root for apt-get. A workspace of its own, so the root-owned files a
+              // mistake would leave cannot break the other stages' git clean.
+              args '-u root'
+              customWorkspace 'ws/OpenModelica-check'
+            }
+          }
+          options {
+            // The bare image has no git.
+            skipDefaultCheckout false
+          }
+          steps {
+            script { common.checkRustNightlyLinux('linux64') }
+          }
+        }
+        stage('fedora 44') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'fedora:44'
+              label 'linux'
+              args '-u root'
+              customWorkspace 'ws/OpenModelica-check-rpm'
+            }
+          }
+          options {
+            skipDefaultCheckout false
+          }
+          steps {
+            script { common.checkRustNightlyLinuxRpm('linux64') }
+          }
+        }
       }
     }
     // Stage 7, on the release build machine again.

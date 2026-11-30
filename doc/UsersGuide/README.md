@@ -15,7 +15,7 @@ Getting all dependencies right is a nightmare. Just use the dev container
 `GITHUB_AUTH`.
 
 - an installed OpenModelica (omc, OMSimulator and omgendoc, which only the
-  Rust port builds: `-DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_OMGENDOC=ON`)
+  Rust port builds on Linux: `-DOM_OMC_ENABLE_RUST=ON`)
 - Inkscape > v1.0
 - [Sphinx](http://sphinx-doc.org/)
 - pandoc
@@ -49,7 +49,7 @@ hour.
 As part of an OpenModelica build, after installing it:
 
 ```bash
-cmake -S . -B build_cmake -DOM_ENABLE_DOCS=ON -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_OMGENDOC=ON
+cmake -S . -B build_cmake -DOM_ENABLE_DOCS=ON -DOM_OMC_ENABLE_RUST=ON
 cmake --build build_cmake
 cmake --install build_cmake
 cmake --build build_cmake --target usersguide
