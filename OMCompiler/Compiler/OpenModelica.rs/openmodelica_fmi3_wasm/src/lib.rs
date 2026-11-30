@@ -1515,6 +1515,23 @@ impl<E: FmiHost + 'static> MeState<E> {
         })
     }
 
+    /// C's `initialization()` up to the initial system, with the sets made so far:
+    /// the bound parameters and variable attributes, without a solve.
+    fn seed_bound_values(&mut self) -> Result<(), Status> {
+        set_param_overrides(
+            self.init_overrides.clone(),
+            self.init_start_overrides.clone(),
+            Vec::new(),
+        );
+        let start_time = self.read_f64(TIME_OFF);
+        if let Err(err) =
+            driver::run_initialization_bound_values(&mut self.engine, self.sim_data, &self.layout, &[], start_time)
+        {
+            return Err(failed(&mut self.engine, self.sim_data, err));
+        }
+        Ok(())
+    }
+
     /// C's `initialization()`, repeatable: the overrides stay, so the importer can
     /// keep setting and get a fresh solve each time.
     fn run_init(&mut self) -> driver::Result<()> {
@@ -1883,7 +1900,13 @@ macro_rules! me_instance_methods {
         Ok((0..st.layout.n_states).map(|i| st.read_f64(REAL_OFF + i * 8)).collect())
     }
     $($vis)? fn get_nominals_of_continuous_states(&self) -> Result<Vec<f64>, Status> {
-        let st = self.st.borrow();
+        let mut st = self.st.borrow_mut();
+        // A nominal attribute may be bound to parameters. In Initialization Mode the
+        // initialization, which evaluates such attributes, may not have run yet:
+        // evaluate the bound parameters and attributes, which needs no initial solve.
+        if st.mode == Mode::Init && st.need_update {
+            st.seed_bound_values()?;
+        }
         driver::state_nominals(&st.engine, st.sim_data, &st.layout).map_err(err_status)
     }
     $($vis)? fn get_number_of_event_indicators(&self) -> Result<u64, Status> {

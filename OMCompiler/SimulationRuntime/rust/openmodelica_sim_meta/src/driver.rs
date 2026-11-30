@@ -2863,6 +2863,22 @@ pub fn run_initialization(
     Ok(dss)
 }
 
+/// C's `initialization` up to the initial system: the start values with the bound
+/// parameters and variable attributes evaluated, and no initial solve. For an FMI
+/// getter that needs only those in Initialization Mode
+/// (`fmi3GetNominalsOfContinuousStates`); [`run_initialization`] starts over.
+pub fn run_initialization_bound_values(
+    e: &mut dyn SimEngine,
+    sim_data: u32,
+    layout: &SimLayout,
+    inputs: &[crate::InputVar],
+    start_time: f64,
+) -> Result<()> {
+    write_time(e, sim_data, start_time)?;
+    set_assert_hold(AssertHold::Throw);
+    seed_start_values(e, sim_data, layout, inputs, None)
+}
+
 /// [`run_initialization`] where the caller has the metadata the `LOG_SOTI` dump
 /// and the discrete start attributes need.
 pub fn run_initialization_model(e: &mut dyn SimEngine, sim_data: u32, model: &SimMeta) -> Result<StateSelection> {

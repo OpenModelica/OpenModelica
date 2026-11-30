@@ -3255,6 +3255,33 @@ fmiXStatus FMIX(GetNominalsOfContinuousStates)(fmiXComponent c, fmiXReal x_nomin
   if (invalidState(comp, FMIX_STR "GetNominalsOfContinuousStates", GET_NOMINALS_ME_STATES, 0))
     return fmiXError;
 
+  /* A nominal attribute may be bound to parameters. In Initialization Mode the
+   * initialization, which evaluates such attributes, may not have run yet: evaluate the
+   * bound parameters and attributes, which needs no initial solve. */
+  if (model_state_initialization_mode == comp->state && comp->_need_update)
+  {
+    threadData_t *threadData = comp->threadData;
+    jmp_buf *old_jmp = threadData->mmc_jumper;
+    int success = 0;
+
+    setThreadData(comp);
+    /* TRY */
+    OMC_TRY_INTERNAL(simulationJumpBuffer)
+    threadData->mmc_jumper = threadData->simulationJumpBuffer;
+    comp->fmuData->callback->updateBoundParameters(comp->fmuData, threadData);
+    comp->fmuData->callback->updateBoundVariableAttributes(comp->fmuData, threadData);
+    success = 1;
+    /* CATCH */
+    OMC_CATCH_INTERNAL(simulationJumpBuffer)
+    threadData->mmc_jumper = old_jmp;
+    if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); success = 0; }
+    if (!success)
+    {
+      FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, FMIX_STR "GetNominalsOfContinuousStates: terminated by an assertion.")
+      return fmiXError;
+    }
+  }
+
   return internalGetNominalsOfContinuousStates(c, x_nominal, nx);
 }
 

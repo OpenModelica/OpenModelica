@@ -32,6 +32,8 @@ fmi3_fmustate_bounds.mos \
 fmi3_fmustate_recover.mos \
 fmi3_instantiate_args.mos \
 fmi3_me_exitinit_assert.mos \
+fmi3_nominals_initialization_mode.mos \
+fmi3_nominals_initialization_mode_c_rust.mos \
 fmi3_graphics.mos \
 fmi3_graphics_inherited.mos \
 fmi3_icon_text_bitmap.mos \
