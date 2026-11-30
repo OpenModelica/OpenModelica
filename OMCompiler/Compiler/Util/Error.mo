@@ -880,8 +880,6 @@ public constant ErrorTypes.Message INVALID_SPECIALIZATION_FOR_BINDING_EQUATION =
   "Component '%s' may not have a binding equation due to class specialization '%s'.");
 public constant ErrorTypes.Message INVALID_SPECIALIZATION_IN_ASSIGNMENT = ErrorTypes.MESSAGE(401, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component '%s' may not be assigned to due to class specialization '%s'.");
-public constant ErrorTypes.Message NF_PDE_NOT_IMPLEMENTED = ErrorTypes.MESSAGE(402, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "PDEModelica is not yet supported by the new front-end, using the old front-end instead.");
 public constant ErrorTypes.Message NON_CONSTANT_IN_ENCLOSING_SCOPE = ErrorTypes.MESSAGE(403, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component '%s' was found in an enclosing scope but is not a constant.");
 public constant ErrorTypes.Message PARTIAL_DERIVATIVE_INPUT_NOT_FOUND = ErrorTypes.MESSAGE(404, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
