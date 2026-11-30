@@ -1,0 +1,47 @@
+// name:      booleanArrayNot
+// keywords:  NewBackend, alias, Boolean, array
+// status:    correct
+//
+// Subscripted logical array operations after alias removal, see #18254.
+
+loadString("
+model BooleanArrayNot
+  Boolean b[2] = {false, true};
+  Boolean nb[2] = not b;
+  Boolean n1 = not b[1];
+  Boolean c[2] = {true, true};
+  Boolean a[2] = b and c;
+end BooleanArrayNot;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(BooleanArrayNot, stopTime = 0.01); getErrorString();
+val(b[1], 0.0);
+val(b[2], 0.0);
+val(nb[1], 0.0);
+val(nb[2], 0.0);
+val(n1, 0.0);
+val(a[1], 0.0);
+val(a[2], 0.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "BooleanArrayNot_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.01, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'BooleanArrayNot', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.0
+// 1.0
+// 1.0
+// 0.0
+// 1.0
+// 0.0
+// 1.0
+// endResult

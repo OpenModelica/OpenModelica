@@ -1700,6 +1700,8 @@ public
     input list<Subscript> restSubscripts = {};
     input Boolean applyToScope = false;
     output Expression outExp;
+  protected
+    Expression e1;
   algorithm
     outExp := match exp
       case CREF() then applySubscriptCref(subscript, exp.cref, restSubscripts, applyToScope);
@@ -1728,6 +1730,19 @@ public
           outExp := applySubscript(subscript, exp.exp, restSubscripts, applyToScope);
         then
           UNARY(Operator.setType(typeOf(outExp), exp.operator), outExp);
+
+      case LUNARY() guard Type.isArray(Operator.typeOf(exp.operator))
+        algorithm
+          outExp := applySubscript(subscript, exp.exp, restSubscripts, applyToScope);
+        then
+          LUNARY(Operator.setType(typeOf(outExp), exp.operator), outExp);
+
+      case LBINARY() guard Type.isArray(Operator.typeOf(exp.operator)) and List.all(subscript :: restSubscripts, isCheapSubscript)
+        algorithm
+          e1 := applySubscript(subscript, exp.exp1, restSubscripts, applyToScope);
+          outExp := applySubscript(subscript, exp.exp2, restSubscripts, applyToScope);
+        then
+          LBINARY(e1, Operator.setType(typeOf(e1), exp.operator), outExp);
 
       case UNBOX()
         algorithm
