@@ -184,6 +184,9 @@ algorithm
     (binaryExp, resultType) := match operator.op
       case Op.ADD then checkBinaryOperationAdd(exp1, type1, exp2, type2, info);
       case Op.SUB then checkBinaryOperationSub(exp1, type1, exp2, type2, info);
+      // the backend uses MUL for elementwise multiplication of arrays
+      case Op.MUL guard(retype and Type.isArray(type1) and Type.isArray(type2))
+        then checkBinaryOperationEW(exp1, type1, exp2, type2, Op.MUL, info);
       case Op.MUL then checkBinaryOperationMul(exp1, type1, exp2, type2, info);
       case Op.DIV then checkBinaryOperationDiv(exp1, type1, exp2, type2, info, isElementWise = retype);
       case Op.POW then checkBinaryOperationPow(exp1, type1, exp2, type2, info);
