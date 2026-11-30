@@ -187,7 +187,7 @@ algorithm
       // the backend uses MUL for elementwise multiplication of arrays
       case Op.MUL
         algorithm
-          if retype and Type.isArray(type1) then
+          if retype then
             (binaryExp, resultType) := checkBinaryOperationEW(exp1, type1, exp2, type2, Op.MUL, info);
           else
             (binaryExp, resultType) := checkBinaryOperationMul(exp1, type1, exp2, type2, info);
