@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+ArrayAliasFunctionCall.mos \
 aliasAttributeLookup.mos \
 AliasParameterFixedFalse.mos \
 AliasIntegerNonTrivial.mos \
