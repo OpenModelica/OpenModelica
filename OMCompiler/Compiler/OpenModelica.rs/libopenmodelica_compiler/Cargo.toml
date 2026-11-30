@@ -44,6 +44,11 @@ tikv-jemallocator = { version = "0.7", optional = true }
 # artifact cache, hence native only.
 openmodelica_wasm_jit.workspace = true
 
+# The library-documentation generator behind the `omgendoc` launcher. Its
+# memory budget reads glibc's malloc statistics, hence Linux only.
+[target.'cfg(target_os = "linux")'.dependencies]
+openmodelica_gendoc = { path = "../openmodelica_gendoc", default-features = false }
+
 # wasm build: the JS bindings (src/wasm_api.rs). Pinned to match the
 # wasm-bindgen the wasmer `js` backend targets (see the workspace Cargo.lock);
 # since wasmer 7.2 this is the same recent wasm-bindgen the OMShell GUIs use.
@@ -100,7 +105,7 @@ scripting_api = ["dep:openmodelica_scripting_qt"]
 # A/B the backend allocation-bound phases (matching/sorting, loadModel).
 # `jemalloc` wins if both are set, so there is never a duplicate allocator.
 mimalloc = ["dep:libmimalloc-sys"]
-jemalloc = ["dep:tikv-jemallocator"]
+jemalloc = ["dep:tikv-jemallocator", "openmodelica_gendoc/jemalloc"]
 
 # Forward the wasm-jit engine choice (default wasmtime; see
 # openmodelica_codegen_wasm_jit).

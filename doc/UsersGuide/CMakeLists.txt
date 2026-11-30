@@ -6,10 +6,11 @@ cmake_minimum_required(VERSION 3.14)
 # the text and prints their real output, OMSimulator prints its own help, and the
 # scripting API chapter is generated from the compiler's builtin definitions. So
 # this needs a complete, installed OpenModelica, which CMake cannot express as a
-# target dependency. The scripting API chapter needs omgendoc from the Rust port.
+# target dependency. The scripting API chapter needs omgendoc from the Rust port
+# (Linux).
 # Build and install the project first, then build the guide:
 #
-#   cmake -S . -B build -DOM_ENABLE_DOCS=ON -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_OMGENDOC=ON
+#   cmake -S . -B build -DOM_ENABLE_DOCS=ON -DOM_OMC_ENABLE_RUST=ON
 #   cmake --build build && cmake --install build
 #   cmake --build build --target usersguide
 #
@@ -71,10 +72,11 @@ foreach(tool SPHINX_BUILD_EXECUTABLE PANDOC_EXECUTABLE INKSCAPE_EXECUTABLE)
 endforeach()
 
 # In a build of the whole project, omgendoc is not installed yet.
-if(NOT OM_USERSGUIDE_SCRIPTING_API AND NOT RUST_OMC_OMGENDOC AND NOT EXISTS "${OM_USERSGUIDE_OMGENDOC}")
+if(NOT OM_USERSGUIDE_SCRIPTING_API AND NOT (OM_OMC_ENABLE_RUST AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+   AND NOT EXISTS "${OM_USERSGUIDE_OMGENDOC}")
   message(FATAL_ERROR
     "${OM_USERSGUIDE_OMGENDOC} not found, which the User's Guide needs for the scripting "
-    "API chapter. Build OpenModelica with -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_OMGENDOC=ON, "
+    "API chapter. Build OpenModelica on Linux with -DOM_OMC_ENABLE_RUST=ON, "
     "or set OM_USERSGUIDE_SCRIPTING_API to the output of omgendoc --scripting-api.")
 endif()
 

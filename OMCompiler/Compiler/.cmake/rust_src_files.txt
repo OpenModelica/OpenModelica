@@ -98,6 +98,7 @@ omshell_wgpu/src/gyroid.wgsl
 omshell_wgpu/src/lib.rs
 openmodelica/Cargo.toml
 openmodelica/build.rs
+openmodelica/src/bin/openmodelica-gendoc.rs
 openmodelica/src/lib.rs
 openmodelica/src/main.rs
 openmodelica_animation/Cargo.toml
@@ -365,6 +366,7 @@ openmodelica_gendoc/src/heap.rs
 openmodelica_gendoc/src/html.rs
 openmodelica_gendoc/src/icons.rs
 openmodelica_gendoc/src/index.rs
+openmodelica_gendoc/src/lib.rs
 openmodelica_gendoc/src/links.rs
 openmodelica_gendoc/src/main.rs
 openmodelica_gendoc/src/packages.rs

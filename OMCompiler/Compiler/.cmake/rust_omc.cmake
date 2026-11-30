@@ -143,6 +143,11 @@ else()
   set(RUST_OMC_EXE_SUFFIX "")
   set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.so")
 endif()
+if(RUST_OMC_TARGET MATCHES "linux-gnu$" OR (NOT RUST_OMC_TARGET AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"))
+  set(RUST_OMC_TARGET_LINUX ON)
+else()
+  set(RUST_OMC_TARGET_LINUX OFF)
+endif()
 
 # Cargo incremental compilation: ON for fast local iteration, OFF for CI (set by
 # RUST_OMC_CI). Honoured by every cargo invocation via CARGO_ENV below.
@@ -190,9 +195,10 @@ option(RUST_OMC_OMSHELL_CLIENTS
   "Build the desktop egui OMShell client. Off by default: it is a separate cargo feature resolution and rebuilds every compiler crate."
   OFF)
 
-# The target always exists (`--target rust_omgendoc`); this adds it to ALL and
-# to install.
-option(RUST_OMC_OMGENDOC "Build and install omgendoc, the library-documentation generator." OFF)
+# The target always exists (`--target rust_omgendoc`); this adds it to ALL. The
+# installed bin/omgendoc of a Linux build is a launcher into the cdylib instead;
+# the standalone binary is only installed by `--component omgendoc`.
+option(RUST_OMC_OMGENDOC "Build omgendoc, the standalone library-documentation generator." OFF)
 
 # cargo target/ lives in the build tree, not the source crate tree.
 set(RUST_OMC_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/rust-target
@@ -1322,10 +1328,15 @@ function(omc_rust_setup_codegen)
     add_dependencies(rust_libopenmodelica rust_ipopt_native_collect)
   endif()
 
+  if(RUST_OMC_TARGET_LINUX)
+    set(_omc_launcher_features --features gendoc)
+  else()
+    set(_omc_launcher_features "")
+  endif()
   add_custom_target(rust_omc ALL
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
-    COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} ${RUST_OMC_TIMINGS_FLAG} -p openmodelica
+    COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} ${RUST_OMC_TIMINGS_FLAG} -p openmodelica ${_omc_launcher_features}
     DEPENDS rust_codegen rust_libopenmodelica
     COMMENT "Rust: building omc (cargo build -p openmodelica, ${RUST_OMC_PROFILE})"
     VERBATIM)
@@ -1342,6 +1353,10 @@ function(omc_rust_setup_codegen)
   set(RUST_OMC_ARTIFACT_DIR ${RUST_TARGET_DIR}/${RUST_OMC_ARTIFACT_SUBDIR})
   install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
           DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc)
+  if(RUST_OMC_TARGET_LINUX)
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica-gendoc
+            DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omgendoc COMPONENT omc)
+  endif()
   # Windows resolves a DLL from the executable's directory, so the cdylib is
   # installed next to omc.exe in bin/; unix puts the .so under lib/<triple>/omc
   # (next to the simulation-runtime libs) where the launcher's rpath finds it.
@@ -1452,10 +1467,6 @@ function(omc_rust_setup_codegen)
     DEPENDS rust_codegen
     COMMENT "Rust: building omgendoc (${RUST_OMC_PROFILE})"
     VERBATIM)
-  if(RUST_OMC_OMGENDOC)
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
-  endif()
 
   set(_omc_builtin_mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_1_x.mo
@@ -1471,8 +1482,8 @@ function(omc_rust_setup_codegen)
     # omgendoc deduces OPENMODELICAHOME from its own path, so its component
     # carries the builtins too and needs no omc built beside it.
     install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc)
-    install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omgendoc)
+            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc EXCLUDE_FROM_ALL)
+    install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omgendoc EXCLUDE_FROM_ALL)
   endif()
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/scripts
           DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/omc/ COMPONENT omc)

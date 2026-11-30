@@ -327,25 +327,7 @@ pub extern "C" fn omc_cli_run(argc: c_int, argv: *const *const c_char) -> c_int 
             }
         };
     }
-    let args: Vec<ArcStr> = if argv.is_null() || argc <= 0 {
-        Vec::new()
-    } else {
-        // Skip argv[0] (the program name), mirroring `args().skip(1)`.
-        (1..argc as isize)
-            .filter_map(|i| {
-                // SAFETY: caller guarantees `argv` holds `argc` valid (or null)
-                // NUL-terminated C strings.
-                let p = unsafe { *argv.offset(i) };
-                if p.is_null() {
-                    None
-                } else {
-                    let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
-                    Some(ArcStr::from(String::from_utf8_lossy(bytes)))
-                }
-            })
-            .collect()
-    };
-    let arglist: metamodelica::List<_> = args.into_iter().collect();
+    let arglist: metamodelica::List<_> = cli_args(argc, argv).into_iter().map(ArcStr::from).collect();
     openmodelica_util::System::set_exit_hook(prepare_exit);
     let status = catch_unwind(AssertUnwindSafe(|| openmodelica_backend_main::Main::main(arglist)));
     prepare_exit();
@@ -366,6 +348,32 @@ pub extern "C" fn omc_cli_run(argc: c_int, argv: *const *const c_char) -> c_int 
             1
         }
     }
+}
+
+/// `argv` without `argv[0]`, as `std::env::args().skip(1)` would give it. Null
+/// entries are skipped; a null `argv` is no arguments.
+#[cfg(not(target_arch = "wasm32"))]
+fn cli_args(argc: c_int, argv: *const *const c_char) -> Vec<String> {
+    if argv.is_null() || argc <= 0 {
+        return Vec::new();
+    }
+    (1..argc as isize)
+        .filter_map(|i| {
+            // SAFETY: caller guarantees `argv` holds `argc` valid (or null)
+            // NUL-terminated C strings.
+            let p = unsafe { *argv.offset(i) };
+            (!p.is_null()).then(|| String::from_utf8_lossy(unsafe { CStr::from_ptr(p) }.to_bytes()).into_owned())
+        })
+        .collect()
+}
+
+/// The entry point of the `omgendoc` launcher, with the same `argc`/`argv`
+/// contract as [`omc_cli_run`].
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub extern "C" fn omgendoc_cli_run(argc: c_int, argv: *const *const c_char) -> c_int {
+    let args = cli_args(argc, argv);
+    catch_unwind(move || openmodelica_gendoc::cli_main(args)).unwrap_or(1)
 }
 
 /// Initialise the compiler runtime on the calling thread.

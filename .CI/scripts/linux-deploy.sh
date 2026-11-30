@@ -12,12 +12,15 @@
 # closure is read with readelf and resolved by hand, because ldd cannot load a
 # foreign architecture -- and patchelf is architecture-neutral.
 #
-# No rpath rewriting is needed, which is why the layout is what it is. The tree's
-# own binaries already carry RUNPATH $ORIGIN/../lib/<triple>/omc, and Qt's own
-# libraries use $ORIGIN, so Qt goes in under a kit-shaped qt/ subdirectory (its
-# plugins resolve $ORIGIN/../../lib to qt/lib on their own) and is symlinked into
-# the RUNPATH directory for the executables to find. bin/qt.conf points Qt at
-# that prefix, which is also how QtWebEngine finds resources/ and locales.
+# Qt goes in under a kit-shaped lib/<triple>/omc/qt, and bin/qt.conf points Qt
+# at that prefix, which is also how QtWebEngine finds resources/ and locales.
+#
+# qt/ is self-contained: the libraries Qt needs from the host (X11, xcb, NSS,
+# fontconfig, ...) go into qt/lib, and nothing in qt/ resolves anything outside
+# it. The Linux packages ship qt/ as a package of its own. The rest of the tree
+# finds Qt through its RUNPATH, never through a symlink into qt/lib: ld.so takes
+# $ORIGIN from the path it loaded a library through, so a Qt library loaded
+# from outside qt/lib would look for its own dependencies in the wrong place.
 set -euo pipefail
 
 TREE=$(readlink -f "${1:?usage: linux-deploy.sh <install-tree> <qt-prefix>}")
@@ -82,7 +85,7 @@ for so in libxcb-cursor.so.0; do
     [ -e "$dir/$so" ] && { src=$dir/$so; break; }
   done
   if [ -n "$src" ]; then
-    cp -aL "$src" "$LIBDIR/$so"
+    cp -aL "$src" "$QTOUT/lib/$so"
   else
     echo "WARNING: $so not installed for $TRIPLE; OMEdit will not start" >&2
   fi
@@ -97,20 +100,19 @@ mkdir -p "$QTOUT/translations"
   cp -a "$QT/translations/qtwebengine_locales" "$QTOUT/translations/"
 fi
 
-# Where a DT_NEEDED name is looked for, in order: the tree's own directories
-# first (so internal links stay internal), then the Qt kit, then the target's
-# multiarch directories on the build host.
-SEARCH=()
-while read -r d; do SEARCH+=("$d"); done < <(find "$TREE/lib" -type d 2>/dev/null)
-[ -n "$QT" ] && SEARCH+=("$QT/lib")
-SEARCH+=("/usr/lib/$TRIPLE" "/lib/$TRIPLE" "/usr/lib" "/lib")
+# The target's multiarch directories on the build host, and the tree's own
+# library directories outside qt/.
+HOST_DIRS=("/usr/lib/$TRIPLE" "/lib/$TRIPLE" "/usr/lib" "/lib")
+TREE_DIRS=()
+while read -r d; do TREE_DIRS+=("$d"); done < <(find "$TREE/lib" -type d \
+  -not -path "$QTOUT" -not -path "$QTOUT/*" 2>/dev/null)
 
-# Always succeeds: an unresolvable name is not an error (it is a system library
-# the target provides), and under `set -e` a failing command substitution would
-# take the script down with it.
+# The first of the directories after the name that has it, or nothing: an
+# unresolvable name is a system library the target provides.
 resolve() {
   local name=$1 dir
-  for dir in "${SEARCH[@]}"; do
+  shift
+  for dir in "$@"; do
     if [ -e "$dir/$name" ]; then
       printf '%s\n' "$dir/$name"
       return 0
@@ -119,49 +121,80 @@ resolve() {
   return 0
 }
 
-# The closure: walk every ELF in the tree, resolve what it needs, copy anything
-# that came from outside, and repeat until nothing new appears.
-while :; do
-  added=0
+needed() {
+  readelf -d "$1" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
+}
+
+# A Qt library from the host would be the distribution's Qt, another version.
+not_in_kit() {
+  echo "ERROR: $1 needs $2, which is not in the Qt kit $QT" >&2
+  exit 1
+}
+
+# One pass over qt/: what Qt needs comes from qt/lib, the kit or the host, and
+# is copied into qt/lib.
+deploy_qt() {
+  local elf name src
   while read -r elf; do
     is_elf "$elf" || continue
     while read -r name; do
       is_system "/$name" && continue
-      src=$(resolve "$name")
+      [ -e "$QTOUT/lib/$name" ] && continue
+      [[ $name != libQt6* ]] || [ -e "$QT/lib/$name" ] || not_in_kit "$elf" "$name"
+      src=$(resolve "$name" "$QT/lib" "${HOST_DIRS[@]}")
       [ -n "$src" ] || continue
-      case $src in "$TREE"/*) continue ;; esac
-      if [ -n "$QT" ] && [[ $src == "$QT"/* ]]; then
-        dest=$QTOUT/lib/$name
-        link=$LIBDIR/$name
-      else
-        dest=$LIBDIR/$name
-        link=
-      fi
-      [ -e "$dest" ] && continue
-      cp -aL "$src" "$dest"
-      # Qt libraries live under qt/lib so their plugins resolve them; the
-      # executables find them through their own RUNPATH via this symlink.
-      [ -n "$link" ] && ln -sfn "qt/lib/$name" "$link"
+      cp -aL "$src" "$QTOUT/lib/$name"
       added=1
-    done < <(readelf -d "$elf" 2>/dev/null |
-             sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
-  done < <(find "$TREE/bin" "$TREE/lib" -type f 2>/dev/null)
+    done < <(needed "$elf")
+  done < <(find "$QTOUT" -type f)
+}
+
+# One pass over the rest of the tree. A Qt library goes into qt/lib; anything
+# else from the host is copied into the RUNPATH directory.
+deploy_tree() {
+  local elf name src
+  while read -r elf; do
+    is_elf "$elf" || continue
+    while read -r name; do
+      is_system "/$name" && continue
+      [ -n "$(resolve "$name" "${TREE_DIRS[@]}")" ] && continue
+      if [ -n "$QT" ]; then
+        [[ $name != libQt6* ]] || [ -e "$QTOUT/lib/$name" ] || [ -e "$QT/lib/$name" ] ||
+          not_in_kit "$elf" "$name"
+        if [ ! -e "$QTOUT/lib/$name" ] && [ -e "$QT/lib/$name" ]; then
+          cp -aL "$QT/lib/$name" "$QTOUT/lib/$name"
+          added=1
+        fi
+        [ -e "$QTOUT/lib/$name" ] && continue
+      fi
+      src=$(resolve "$name" "${HOST_DIRS[@]}")
+      [ -n "$src" ] || continue
+      cp -aL "$src" "$LIBDIR/$name"
+      added=1
+    done < <(needed "$elf")
+  done < <(find "$TREE/bin" "$TREE/lib" \( -path "$QTOUT" -prune \) -o -type f -print 2>/dev/null)
+}
+
+while :; do
+  added=0
+  [ -n "$QT" ] && deploy_qt
+  deploy_tree
   [ "$added" = 0 ] && break
 done
 
 # RUNPATHs. Not every object arrives with one that reaches the others: the Rust
 # cdylib is linked without any at all, and DT_RUNPATH is not inherited from the
-# executable, so a library it needs is unfindable even sitting beside it. Give
-# each directory a RUNPATH reaching both halves of the deployment and the
-# question stops depending on who linked what.
-# Every ELF in the deployment gets a RUNPATH reaching both halves of it,
-# computed from where that file actually sits -- the qml/ tree nests to several
-# depths, so a fixed number of ".." segments would be wrong somewhere.
+# executable, so a library it needs is unfindable even sitting beside it. Every
+# ELF gets a RUNPATH computed from where it sits -- the qml/ tree nests to
+# several depths: qt/lib for the files in qt/, the RUNPATH directory and qt/lib
+# for the others.
 patch_rpath() {
   local dir=$1 f rpath
-  rpath='$ORIGIN:$ORIGIN/'$(realpath --relative-to="$dir" "$LIBDIR")
-  if [ -n "$QT" ]; then
-    rpath=$rpath:'$ORIGIN/'$(realpath --relative-to="$dir" "$QTOUT/lib")
+  if [ -n "$QT" ] && [[ $dir == "$QTOUT" || $dir == "$QTOUT"/* ]]; then
+    rpath='$ORIGIN:$ORIGIN/'$(realpath --relative-to="$dir" "$QTOUT/lib")
+  else
+    rpath='$ORIGIN:$ORIGIN/'$(realpath --relative-to="$dir" "$LIBDIR")
+    [ -n "$QT" ] && rpath=$rpath:'$ORIGIN/'$(realpath --relative-to="$dir" "$QTOUT/lib")
   fi
   for f in "$dir"/*; do
     [ -f "$f" ] || continue
@@ -172,7 +205,7 @@ patch_rpath() {
 }
 while read -r d; do
   patch_rpath "$d"
-done < <({ echo "$LIBDIR"; [ -n "$QT" ] && find "$QTOUT" -type d; } | sort -u)
+done < <({ echo "$TREE/bin"; echo "$LIBDIR"; [ -n "$QT" ] && find "$QTOUT" -type d; } | sort -u)
 
 # Simulating a model links the generated code against this very directory:
 #   -L<tree>/lib/<triple>/omc ... -llapack -lblas

@@ -767,7 +767,8 @@ String qtMacPrefix() { return '/opt/Qt/6.11.2/macos' }
 
 // The Linux Qt kit in the ubuntu-22.04 image. Same 6.11.2 the other platforms
 // ship, rather than 22.04's packaged 6.2.4, so the three clients are one version.
-String qtLinuxPrefix() { return '/opt/Qt/6.11.2/gcc_64' }
+String qtLinuxVersion() { return '6.11.2' }
+String qtLinuxPrefix() { return "/opt/Qt/${qtLinuxVersion()}/gcc_64" }
 
 // One nightly cross target:
 //   triple    the rustc target triple (RUST_OMC_TARGET, and cargo's subdirectory)
@@ -833,8 +834,7 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      // omgendoc writes the scripting API chapter of the User's Guide.
-      configure: ['-DRUST_OMC_OMGENDOC=ON'],
+      configure: [],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
@@ -1194,7 +1194,8 @@ void zipRustNightlyWindows(String zip) {
   uploadRustNightly(zip)
 }
 
-// Stage 5, Linux: the same two-distribution split as Windows, for one target.
+// Stage 5, Linux: the same two-distribution split as Windows, for one target,
+// as tarballs and as .deb and .rpm packages (.CI/scripts/linux-packages.py).
 // An empty guiStashes leaves the CLI distribution as the only one, which is what
 // linux-aarch64 ships.
 void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
@@ -1204,11 +1205,17 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir(name)], 'shared')
+  String describe = env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
+  String pkgs = nightlyLinuxPackagesDir(name)
+  String args = "--tree ${nightlyInstallDir(name)} --out ${pkgs} --files cli-files-${name}.txt " +
+                "--describe ${describe} --triple ${t.multiarch}"
+  sh "rm -rf ${pkgs}"
   // No Qt prefix: the CLI tree has no GUI clients, but it still needs its own
   // libraries bundled -- omc pulls in libgfortran and libcurl-gnutls, neither of
   // which a target is required to have.
   List tgzs = ["OpenModelica-CLI-${tagName()}-${t.arch}-linux.tar.gz"]
   tarRustNightlyLinux(t, tgzs[0], '')
+  sh ".CI/scripts/linux-packages.py cli ${args}"
   if (guiStashes) {
     for (s in guiStashes) {
       unstash s
@@ -1217,13 +1224,34 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
     addNightlyUsersGuide(nightlyInstallDir(t.name))
     tgzs << "OpenModelica-${tagName()}-${t.arch}-linux.tar.gz"
     tarRustNightlyLinux(t, tgzs[1], qtLinuxPrefix())
+    sh ".CI/scripts/linux-packages.py gui ${args} --qt-version ${qtLinuxVersion()} --published ${nightlyLinuxPackagesUrl()}"
   }
-  // A checked target is uploaded by checkRustNightlyLinux, once it has passed.
+  sh "ls -l ${pkgs}"
+  // A checked target is uploaded by checkRustNightlyLinux*, once it has passed.
   if (t.checked) {
     stash name: "nightly-tarballs-${name}", includes: tgzs.join(',')
+    stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
   } else {
     for (tgz in tgzs) {
       uploadRustNightly(tgz)
+    }
+    uploadRustNightlyLinuxPackages(pkgs, ['deb', 'rpm', 'manifest'])
+  }
+}
+
+String nightlyLinuxPackagesDir(String name) { return "linux-packages-${name}" }
+
+// Where master's .deb and .rpm packages go. apt-build copies them into the APT
+// and RPM repositories.
+String nightlyLinuxPackagesUrl() { return 'https://build.openmodelica.org/omc/rust/linux-packages/' }
+
+// The files of these types in dir, except the ones linux-packages.py found
+// already published.
+void uploadRustNightlyLinuxPackages(String dir, List types) {
+  List published = fileExists("${dir}/published.txt") ? readFile("${dir}/published.txt").tokenize("\n") : []
+  for (f in findFiles(glob: "${dir}/*")) {
+    if (types.contains(f.name.tokenize('.').last()) && !published.contains(f.name)) {
+      uploadRustNightly(f.path, 'linux-packages', dir)
     }
   }
 }
@@ -1247,6 +1275,7 @@ void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
 void checkRustNightlyLinux(String name) {
   Map t = nightlyTarget(name)
   unstash "nightly-tarballs-${name}"
+  unstash "nightly-packages-${name}"
   sh """#!/bin/bash
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
@@ -1255,10 +1284,19 @@ void checkRustNightlyLinux(String name) {
     tree=\$(mktemp -d)
     tar -C "\$tree" -xzf OpenModelica-CLI-${tagName()}-${t.arch}-linux.tar.gz
     .CI/scripts/linux-tarball-check.sh "\$tree"
+    .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
   """
   for (tgz in findFiles(glob: "OpenModelica-*${t.arch}-linux.tar.gz")) {
     uploadRustNightly(tgz.name)
   }
+  uploadRustNightlyLinuxPackages(nightlyLinuxPackagesDir(name), ['deb', 'manifest'])
+}
+
+// Stage 6, the .rpm packages: the same check on a bare Fedora, and the upload.
+void checkRustNightlyLinuxRpm(String name) {
+  unstash "nightly-packages-${name}"
+  sh ".CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}"
+  uploadRustNightlyLinuxPackages(nightlyLinuxPackagesDir(name), ['rpm'])
 }
 
 // Stage 5, macOS: lipo the two per-architecture install trees into one universal
@@ -1375,14 +1413,14 @@ void packageRustNightlySource() {
 // build.openmodelica.org/omc/rust/latest/, under the artifact's own name
 // (tagName() is `latest` on master and on pull requests), or pr-testing/ for a
 // pull request. `rust-builds` is the publisher config rooted at omc/rust/.
-void uploadRustNightly(String archive) {
-  String dir = env.BRANCH_NAME == 'master' ? 'latest' : isPR() ? 'pr-testing' : null
+void uploadRustNightly(String archive, String masterDir = 'latest', String removePrefix = '') {
+  String dir = env.BRANCH_NAME == 'master' ? masterDir : isPR() ? 'pr-testing' : null
   if (!dir) {
     echo "${env.BRANCH_NAME} is not master or a pull request: not publishing ${archive}"
     return
   }
   sshPublisher(publishers: [sshPublisherDesc(configName: 'rust-builds',
-    transfers: [sshTransfer(sourceFiles: archive, remoteDirectory: dir)])])
+    transfers: [sshTransfer(sourceFiles: archive, removePrefix: removePrefix, remoteDirectory: dir)])])
 }
 
 // One partest shard against the Rust-built omc (unstashed) for one simCodeTarget.
