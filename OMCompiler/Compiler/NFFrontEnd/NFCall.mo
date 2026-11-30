@@ -3204,7 +3204,9 @@ protected
     output Option<Expression> defaultValue;
   algorithm
     if Type.isArray(ty) then
-      defaultValue := NONE();
+      // only sum allows array elements, an empty sum of arrays is an array of zeros
+      defaultValue := if Type.hasKnownSize(ty) and AbsynUtil.pathFirstIdent(Function.name(fn)) == "sum"
+        then SOME(Expression.makeZero(ty)) else NONE();
     else
       defaultValue := match AbsynUtil.pathFirstIdent(Function.name(fn))
         case "sum" then SOME(Expression.makeZero(ty));
