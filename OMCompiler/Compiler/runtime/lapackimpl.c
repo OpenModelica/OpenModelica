@@ -328,7 +328,7 @@ void LapackImpl__dgegv(const char *jobvl, const char *jobvr, int N, void *A, int
   alphai = alloc_zeroed_real_vector(n);
   beta = alloc_zeroed_real_vector(n);
   vl = alloc_zeroed_real_matrix(ldvl, n);
-  vr = alloc_zeroed_real_matrix(ldvl, n);
+  vr = alloc_zeroed_real_matrix(ldvr, n);
   work = alloc_real_vector(lwork, inWORK);
 
   OMC_LAPACK(dgegv_)(&*jobvl, &*jobvr, &n, a, &lda, b, &ldb, alphar, alphai, beta, vl,
@@ -338,7 +338,7 @@ void LapackImpl__dgegv(const char *jobvl, const char *jobvr, int N, void *A, int
   *ALPHAI = mk_rml_real_vector(n, alphai);
   *BETA = mk_rml_real_vector(n, beta);
   *VL = mk_rml_real_matrix(ldvl, n, vl);
-  *VR = mk_rml_real_matrix(ldvl, n, vr);
+  *VR = mk_rml_real_matrix(ldvr, n, vr);
   *outWORK = mk_rml_real_vector(lwork, work);
   *INFO = info;
 
@@ -371,13 +371,13 @@ void LapackImpl__dgels(const char *trans, int M, int N, int NRHS, void *inA,
   lwork = LWORK;
 
   a = alloc_real_matrix(lda, n, inA);
-  b = alloc_real_matrix(lda, nrhs, inB);
+  b = alloc_real_matrix(ldb, nrhs, inB);
   work = alloc_real_vector(lwork, inWORK);
 
   OMC_LAPACK(dgels_)(&*trans, &m, &n, &nrhs, a, &lda, b, &ldb, work, &lwork, &info);
 
   *outA = mk_rml_real_matrix(lda, n, a);
-  *outB = mk_rml_real_matrix(lda, nrhs, b);
+  *outB = mk_rml_real_matrix(ldb, nrhs, b);
   *outWORK = mk_rml_real_vector(lwork, work);
   *INFO = info;
 
@@ -413,7 +413,7 @@ void LapackImpl__dgelsx(int M, int N, int NRHS, void *inA, int LDA,
   OMC_LAPACK(dgelsx_)(&m, &n, &nrhs, a, &lda, b, &ldb, jpvt, &rcond, &rank, work, &info);
 
   *outA = mk_rml_real_matrix(lda, n, a);
-  *outB = mk_rml_real_matrix(lda, nrhs, b);
+  *outB = mk_rml_real_matrix(ldb, nrhs, b);
   *outJPVT = mk_rml_int_vector(n, jpvt);
   *RANK = rank;
   *INFO = info;
@@ -451,7 +451,7 @@ void LapackImpl__dgelsy(int M, int N, int NRHS, void *inA, int LDA,
   OMC_LAPACK(dgelsy_)(&m, &n, &nrhs, a, &lda, b, &ldb, jpvt, &rcond, &rank, work, &lwork, &info);
 
   *outA = mk_rml_real_matrix(lda, n, a);
-  *outB = mk_rml_real_matrix(lda, nrhs, b);
+  *outB = mk_rml_real_matrix(ldb, nrhs, b);
   *outJPVT = mk_rml_int_vector(n, jpvt);
   *RANK = rank;
   *outWORK = mk_rml_real_vector(lwork, work);

@@ -173,6 +173,7 @@ CevalFuncAssert2.mo \
 CevalFuncFor1.mo \
 CevalFuncFor2.mo \
 CevalFuncIf1.mo \
+CevalFuncLapack1.mo \
 CevalFuncRecord1.mo \
 CevalFuncRecord2.mo \
 CevalFuncRecord3.mo \
