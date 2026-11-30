@@ -2704,6 +2704,7 @@ void VariablesWidget::updatePlotWindows()
           } else if (pPlotWindow->isPlotArray()) {
             foreach (PlotCurve* curve, curves) {
               QString varName = curve->getYVariable();
+              pPlotWindow->initializeFile(curve->getAbsoluteFilePath());
               pPlotWindow->setVariablesList(QStringList(varName));
               pPlotWindow->plotArray(time, curve);
             }
@@ -2711,6 +2712,7 @@ void VariablesWidget::updatePlotWindows()
             foreach (PlotCurve* curve, curves) {
               QString xVarName = curve->getXVariable();
               QString yVarName = curve->getYVariable();
+              pPlotWindow->initializeFile(curve->getAbsoluteFilePath());
               pPlotWindow->setVariablesList({xVarName, yVarName});
               pPlotWindow->plotArrayParametric(time, curve);
             }
