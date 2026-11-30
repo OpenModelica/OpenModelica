@@ -102,6 +102,9 @@ pipeline {
             }
             checkout(scm).each { k, v -> env.setProperty(k, v) }
           }
+          // Each node of a PR build makes its own merge commit, so `git describe`
+          // differs between the stages.
+          env.OM_DESCRIBE = sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
           common = load("${env.workspace}/.CI/common.groovy")
         }
       }
