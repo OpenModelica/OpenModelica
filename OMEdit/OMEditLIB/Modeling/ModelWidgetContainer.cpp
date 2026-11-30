@@ -1039,17 +1039,25 @@ void GraphicsView::addElementToClass(Element *pElement)
  * \param insertedClassName - the name of the class that is dragged or duplicated.
  * \param containingClassName - the name of the containing class where the component is dropped or duplicated model is added.
  * \param updateParentText - update the text of the parent.
+ * \param version - the version of the package. If empty, the version of the loaded package is used.
  */
-void GraphicsView::addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText)
+void GraphicsView::addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText, const QString &version)
 {
   LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
   // get the toplevel class of dragged component or duplicated model
   QString packageName = StringHandler::getFirstWordBeforeDot(insertedClassName);
-  LibraryTreeItem *pPackageLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(packageName);
+  QString packageVersion = version;
+  if (packageVersion.isEmpty()) {
+    LibraryTreeItem *pPackageLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(packageName);
+    if (!pPackageLibraryTreeItem) {
+      return;
+    }
+    packageVersion = pPackageLibraryTreeItem->mClassInformation.version;
+  }
   // get the top level class of containing class
   QString topLevelClassName = StringHandler::getFirstWordBeforeDot(containingClassName);
   LibraryTreeItem *pTopLevelLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(topLevelClassName);
-  if (pPackageLibraryTreeItem && pTopLevelLibraryTreeItem) {
+  if (pTopLevelLibraryTreeItem) {
     // get uses annotation of the toplevel class
     QList<QList<QString > > usesAnnotation = MainWindow::instance()->getOMCProxy()->getUses(pTopLevelLibraryTreeItem->getNameStructure());
     QStringList newUsesAnnotation;
@@ -1061,10 +1069,10 @@ void GraphicsView::addUsesAnnotation(const QString &insertedClassName, const QSt
       }
     }
     // if the package has version only then add the uses annotation
-    if (!pPackageLibraryTreeItem->mClassInformation.version.isEmpty() &&
+    if (!packageVersion.isEmpty() &&
         // Do not add a uses-annotation to itself
         pTopLevelLibraryTreeItem->getNameStructure() != packageName) {
-      newUsesAnnotation.append(QString("%1(version=\"%2\")").arg(packageName).arg(pPackageLibraryTreeItem->mClassInformation.version));
+      newUsesAnnotation.append(QString("%1(version=\"%2\")").arg(packageName).arg(packageVersion));
       QString usesAnnotationString = QString("annotate=$annotation(uses(%1))").arg(newUsesAnnotation.join(","));
       MainWindow::instance()->getOMCProxy()->addClassAnnotation(pTopLevelLibraryTreeItem->getNameStructure(), usesAnnotationString);
       // if save folder structure then update the parent package

@@ -74,6 +74,10 @@ set(OMEDIT_TEST_DIAGRAM_SOURCES Diagram/Diagram.cpp
                                 Diagram/Diagram.h)
 add_omedit_test(Diagram "${OMEDIT_TEST_DIAGRAM_SOURCES}")
 
+set(OMEDIT_TEST_DUPLICATECLASS_SOURCES DuplicateClass/DuplicateClassTest.cpp
+                                       DuplicateClass/DuplicateClassTest.h)
+add_omedit_test(DuplicateClass "${OMEDIT_TEST_DUPLICATECLASS_SOURCES}")
+
 set(OMEDIT_TEST_DYNAMICANNOTATION_SOURCES DynamicAnnotation/DynamicAnnotationTest.cpp
                                            DynamicAnnotation/DynamicAnnotationTest.h)
 add_omedit_test(DynamicAnnotation "${OMEDIT_TEST_DYNAMICANNOTATION_SOURCES}")
