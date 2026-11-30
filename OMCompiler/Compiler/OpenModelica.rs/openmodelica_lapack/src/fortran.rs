@@ -614,8 +614,7 @@ pub unsafe extern "C" fn dgesdd_(
 
 // ─────────────────── eigenvalues / Schur / Hessenberg ───────────────────
 
-/// `VL`/`VR` are untouched: [`gev::dgegv`] serves `JOBVL = JOBVR = "N"` only and
-/// reports anything else as a bad argument.
+/// `DGEGV` has the arguments of `DGGEV`.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn dgegv_(
@@ -629,32 +628,19 @@ pub unsafe extern "C" fn dgegv_(
     alphar: *mut f64,
     alphai: *mut f64,
     beta: *mut f64,
-    _vl: *mut f64,
-    _ldvl: *const i32,
-    _vr: *mut f64,
-    _ldvr: *const i32,
+    vl: *mut f64,
+    ldvl: *const i32,
+    vr: *mut f64,
+    ldvr: *const i32,
     work: *mut f64,
     lwork: *const i32,
     info: *mut i32,
 ) {
-    let (n, lda, ldb) = unsafe { (u(n), u(lda), u(ldb)) };
-    if unsafe { query(lwork, work, 8 * n.max(1)) } {
-        unsafe { *info = 0 };
-        return;
-    }
-    let r = gev::dgegv(
-        unsafe { ch(jobvl) },
-        unsafe { ch(jobvr) },
-        n,
-        slc!(a, lda * n.max(1)),
-        lda,
-        slc!(b, ldb * n.max(1)),
-        ldb,
-        sl!(alphar, n),
-        sl!(alphai, n),
-        sl!(beta, n),
-    );
-    unsafe { *info = r };
+    unsafe {
+        dggev_(
+            jobvl, jobvr, n, a, lda, b, ldb, alphar, alphai, beta, vl, ldvl, vr, ldvr, work, lwork, info,
+        )
+    };
 }
 
 #[unsafe(no_mangle)]

@@ -368,9 +368,7 @@ pub fn dgegv(
     let mut alphai = vec![0.0f64; inN.max(0) as usize];
     let mut beta = vec![0.0f64; inN.max(0) as usize];
     let mut vl = vec![0.0f64; (inLDVL.max(0) * inN.max(0)) as usize];
-    // lapackimpl.c sizes vr with ldvl (not ldvr); reproduce it (they are equal
-    // in practice, both = N).
-    let mut vr = vec![0.0f64; (inLDVL.max(0) * inN.max(0)) as usize];
+    let mut vr = vec![0.0f64; (inLDVR.max(0) * inN.max(0)) as usize];
     let mut work = vec_in(inLWORK, &inWORK);
     let (jobvl, jobvr) = (ch(&inJOBVL), ch(&inJOBVR));
     let mut info = 0;
@@ -400,7 +398,7 @@ pub fn dgegv(
         vec_out(inN, &alphai),
         vec_out(inN, &beta),
         mat_out(inLDVL, inN, &vl),
-        mat_out(inLDVL, inN, &vr),
+        mat_out(inLDVR, inN, &vr),
         vec_out(inLWORK, &work),
         info,
     )
@@ -419,7 +417,7 @@ pub fn dgels(
     inLWORK: i32,
 ) -> (Mat, Mat, Vec64, i32) {
     let mut a = mat_in(inLDA, inN, &inA);
-    let mut b = mat_in(inLDA, inNRHS, &inB);
+    let mut b = mat_in(inLDB, inNRHS, &inB);
     let mut work = vec_in(inLWORK, &inWORK);
     let trans = ch(&inTRANS);
     let mut info = 0;
@@ -440,7 +438,7 @@ pub fn dgels(
     }
     (
         mat_out(inLDA, inN, &a),
-        mat_out(inLDA, inNRHS, &b),
+        mat_out(inLDB, inNRHS, &b),
         vec_out(inLWORK, &work),
         info,
     )
@@ -486,7 +484,7 @@ pub fn dgelsx(
     }
     (
         mat_out(inLDA, inN, &a),
-        mat_out(inLDA, inNRHS, &b),
+        mat_out(inLDB, inNRHS, &b),
         ivec_out(inN, &jpvt),
         rank,
         info,
@@ -532,7 +530,7 @@ pub fn dgelsy(
     }
     (
         mat_out(inLDA, inN, &a),
-        mat_out(inLDA, inNRHS, &b),
+        mat_out(inLDB, inNRHS, &b),
         ivec_out(inN, &jpvt),
         rank,
         vec_out(inLWORK, &work),
