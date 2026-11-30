@@ -1768,7 +1768,6 @@ protected
   Boolean dumpValidFlatModelicaNF;
   String flatString = "", NFFlatString = "";
   Boolean restart;
-  list<String> structuralParameters;
 
 algorithm
   // BUILD_MODEL starts only once the translation is through, so clear it too:
@@ -1883,12 +1882,7 @@ algorithm
       fail();
     end try;
     ErrorExt.delCheckpoint(getInstanceName());
-
-    structuralParameters := getGlobalRoot(Global.structuralParameters);
-    if not listEmpty(structuralParameters) then
-      Error.addMessage(Error.EVALUATED_ZERO_COEFFICIENT, {stringDelimitList(listReverse(structuralParameters), ", ")});
-      setGlobalRoot(Global.structuralParameters, {});
-    end if;
+    setGlobalRoot(Global.structuralParameters, {});
   end if;
 
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);

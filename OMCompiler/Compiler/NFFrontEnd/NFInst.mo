@@ -193,6 +193,7 @@ protected
   InstSettings settings;
   list<Expression> constraints;
   list<tuple<String, Expression>> opt_attrs;
+  list<String> evaluated;
 algorithm
   resetGlobalFlags();
   context := if relaxedFrontend or Flags.getConfigBool(Flags.CHECK_MODEL) or Flags.isSet(Flags.NF_API) then
@@ -234,8 +235,12 @@ algorithm
   execStat("NFInst.instExpressions");
 
   // Mark structural parameters.
-  updateImplicitVariability(inst_cls, Flags.isSet(Flags.EVAL_PARAM), context);
+  evaluated := updateImplicitVariability(inst_cls, Flags.isSet(Flags.EVAL_PARAM), context);
   execStat("NFInst.updateImplicitVariability");
+
+  if not listEmpty(evaluated) then
+    Error.addMessage(Error.EVALUATED_ZERO_COEFFICIENT, {stringDelimitList(listReverse(evaluated), ", ")});
+  end if;
 
   // Type the class.
   Error.checkCancel();
@@ -4628,6 +4633,7 @@ function updateImplicitVariability
   input InstNode node;
   input Boolean parentEval;
   input InstContext.Type context;
+  input output list<String> evaluated = {} "Parameters evaluated since they are in Global.structuralParameters.";
 protected
   Class cls = InstNode.getClass(node);
   ClassTree cls_tree;
@@ -4636,7 +4642,7 @@ algorithm
     case Class.INSTANCED_CLASS(elements = cls_tree as ClassTree.FLAT_TREE())
       algorithm
         for c in cls_tree.components loop
-          updateImplicitVariabilityComp(c, parentEval, context);
+          evaluated := updateImplicitVariabilityComp(c, parentEval, context, evaluated);
         end for;
 
         Sections.apply(cls.sections,
@@ -4651,14 +4657,14 @@ algorithm
           Structural.markDimension(dim);
         end for;
 
-        updateImplicitVariability(cls.baseClass, parentEval, context);
+        evaluated := updateImplicitVariability(cls.baseClass, parentEval, context, evaluated);
       then
         ();
 
     case Class.INSTANCED_BUILTIN(elements = cls_tree as ClassTree.FLAT_TREE())
       algorithm
         for c in cls_tree.components loop
-          updateImplicitVariabilityComp(c, parentEval, context);
+          evaluated := updateImplicitVariabilityComp(c, parentEval, context, evaluated);
         end for;
       then
         ();
@@ -4681,6 +4687,7 @@ function updateImplicitVariabilityComp
   input InstNode component;
   input Boolean parentEval;
   input InstContext.Type context;
+  input output list<String> evaluated;
 protected
   InstNode node;
   Component c;
@@ -4696,7 +4703,7 @@ algorithm
     local
       Binding binding, condition;
       Option<Boolean> opt_eval;
-      Boolean eval;
+      Boolean eval, forced;
 
     case Component.COMPONENT(binding = binding, condition = condition)
       algorithm
@@ -4709,9 +4716,13 @@ algorithm
           InstNode.updateComponent(Component.setVariability(Variability.NON_STRUCTURAL_PARAMETER, c), node);
         else
           // Otherwise check if we should mark it as structural.
-          if Structural.isStructuralComponent(c, c.attributes, binding, node,
-               eval or (c.attributes.variability == Variability.PARAMETER and isForcedStructural(node)), parentEval, context) then
+          forced := not eval and c.attributes.variability == Variability.PARAMETER and isForcedStructural(node);
+          if Structural.isStructuralComponent(c, c.attributes, binding, node, eval or forced, parentEval, context) then
             Structural.markComponent(c, node);
+
+            if forced then
+              evaluated := AbsynUtil.pathString(InstNode.scopePath(node)) :: evaluated;
+            end if;
           end if;
         end if;
 
@@ -4731,7 +4742,7 @@ algorithm
         end if;
 
         if not InstNode.isEmpty(c.classInst) then
-          updateImplicitVariability(c.classInst, eval or parentEval, context);
+          evaluated := updateImplicitVariability(c.classInst, eval or parentEval, context, evaluated);
         end if;
       then
         ();

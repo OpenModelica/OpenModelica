@@ -201,8 +201,9 @@ protected function checkSolveCoefficient
   "Checks the coefficient that solving lhs = rhs for cr divides by. If it only
    depends on parameters and is zero for their compile-time values, the
    parameters are added to Global.structuralParameters, so that translateModel
-   evaluates them and translates the model again. Otherwise an assert that the
-   coefficient stays nonzero is added to the parameter asserts."
+   evaluates them and translates the model again. Otherwise, or if the frontend
+   does not evaluate them, an assert that the coefficient stays nonzero is
+   added to the parameter asserts."
   input DAE.Exp lhs;
   input DAE.Exp rhs;
   input DAE.ComponentRef cr "$DER-prefixed for a state";
@@ -210,11 +211,12 @@ protected function checkSolveCoefficient
   input output BackendDAE.Shared shared;
 protected
   DAE.Exp coef, value, cond;
-  list<DAE.ComponentRef> params, zeroParams;
-  list<String> names;
+  list<DAE.ComponentRef> params, zeroParams, keptParams = {};
+  list<String> names, newNames;
   BackendDAE.Var v;
   DAE.Type ty;
-  String msg;
+  String coefStr, msg;
+  Boolean recompile;
   DAE.Statement stmt;
 algorithm
   try
@@ -226,6 +228,9 @@ algorithm
     for p in params loop
       (v :: _, _) := BackendVariable.getVar(p, shared.globalKnownVars);
       true := BackendVariable.isParam(v) and BackendVariable.varFixed(v);
+      if BackendVariable.hasVarEvaluateAnnotationFalse(v) then
+        keptParams := p :: keptParams;
+      end if;
     end for;
     value := evaluateParameterExp(coef, shared.globalKnownVars);
     true := Expression.isConst(value);
@@ -238,21 +243,35 @@ algorithm
     if listEmpty(zeroParams) then
       zeroParams := params;
     end if;
+    // A parameter that is already in the list was not evaluated by the frontend.
     names := getGlobalRoot(Global.structuralParameters);
+    newNames := names;
     for p in zeroParams loop
-      names := List.unionElt(ComponentReferenceBasics.printComponentRefStr(ComponentReference.crefStripSubs(p)), names);
+      if not List.isMemberOnTrue(p, keptParams, ComponentReferenceBasics.crefEqual) then
+        newNames := List.unionElt(ComponentReferenceBasics.printComponentRefStr(ComponentReference.crefStripSubs(p)), newNames);
+      end if;
     end for;
-    setGlobalRoot(Global.structuralParameters, names);
-  else
-    ty := Expression.typeof(coef);
-    cond := DAE.RELATION(coef, DAE.NEQUAL(ty), Expression.makeConstZero(ty), -1, NONE());
-    msg := if Expression.isCref(coef)
-      then "Parameter " + ExpressionBasics.printExpStr(coef) + " cannot be set to zero at run time, because that causes a structural change in the equations; set " + ExpressionBasics.printExpStr(coef) + " = 0 in the model and recompile it."
-      else "The parameters in " + ExpressionBasics.printExpStr(coef) + " cannot be set so that it is zero at run time, because that causes a structural change in the equations; set their values in the model and recompile it.";
-    stmt := DAE.STMT_ASSERT(cond, DAE.SCONST(msg), DAE.ASSERTIONLEVEL_ERROR, source);
-    if not List.any(shared.parameterAsserts, function assertCondEqual(stmt2 = stmt)) then
-      shared.parameterAsserts := stmt :: shared.parameterAsserts;
+    if listLength(newNames) > listLength(names) then
+      setGlobalRoot(Global.structuralParameters, newNames);
+      return;
     end if;
+  end if;
+
+  recompile := not Expression.isZero(value) and listEmpty(keptParams);
+  coefStr := ExpressionBasics.printExpStr(coef);
+  msg := if Expression.isCref(coef) then
+      (if recompile
+       then "Parameter " + coefStr + " cannot be set to zero at run time, because that causes a structural change in the equations; set " + coefStr + " = 0 in the model and recompile it."
+       else "Parameter " + coefStr + " must not be zero, because an equation is solved by dividing by it.")
+    else
+      (if recompile
+       then "The parameters in " + coefStr + " cannot be set so that it is zero at run time, because that causes a structural change in the equations; set their values in the model and recompile it."
+       else "The parameters in " + coefStr + " must not make it zero, because an equation is solved by dividing by it.");
+  ty := Expression.typeof(coef);
+  cond := DAE.RELATION(coef, DAE.NEQUAL(ty), Expression.makeConstZero(ty), -1, NONE());
+  stmt := DAE.STMT_ASSERT(cond, DAE.SCONST(msg), DAE.ASSERTIONLEVEL_ERROR, source);
+  if not List.any(shared.parameterAsserts, function assertCondEqual(stmt2 = stmt)) then
+    shared.parameterAsserts := stmt :: shared.parameterAsserts;
   end if;
 end checkSolveCoefficient;
 
