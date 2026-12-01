@@ -1,7 +1,7 @@
 // name: symbolicJacobianEvaluation
 // keywords: NewBackend, differentiation, jacobian, adjoint, bidirectional, solver
 // status: correct
-// teardown_command: rm -rf dassl_fwd.mat dassl_adj.mat dassl_bi.mat ida_fwd.mat ida_adj.mat ida_bi.mat gbode_fwd.mat gbode_adj.mat gbode_bi.mat
+// teardown_command: rm -rf cvode_fwd.mat cvode_adj.mat cvode_bi.mat ida_fwd.mat ida_adj.mat ida_bi.mat gbode_fwd.mat gbode_adj.mat gbode_bi.mat
 // suite: gbode
 
 loadString("
@@ -20,10 +20,10 @@ buildModel(assymetric, stopTime = 1.0, tolerance = 1e-10); getErrorString();
 
 // Re-run the model through simulate so wasm-jit can execute its in-process model.
 echo(false);
-// dassl
-simulate(assymetric, simflags="-s=dassl -jacobian=coloredSymbolical -r=dassl_fwd.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
-simulate(assymetric, simflags="-s=dassl -jacobian=coloredSymbolicalAdjoint -r=dassl_adj.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
-simulate(assymetric, simflags="-s=dassl -jacobian=bicoloredSymbolical -r=dassl_bi.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
+// cvode
+simulate(assymetric, simflags="-s=cvode -jacobian=coloredSymbolical -r=cvode_fwd.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
+simulate(assymetric, simflags="-s=cvode -jacobian=coloredSymbolicalAdjoint -r=cvode_adj.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
+simulate(assymetric, simflags="-s=cvode -jacobian=bicoloredSymbolical -r=cvode_bi.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
 
 // ida
 simulate(assymetric, simflags="-s=ida -jacobian=coloredSymbolical -r=ida_fwd.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
@@ -36,9 +36,9 @@ simulate(assymetric, simflags="-s=gbode -jacobian=coloredSymbolicalAdjoint -r=gb
 simulate(assymetric, simflags="-s=gbode -jacobian=bicoloredSymbolical -r=gbode_bi.mat -lv=-LOG_SUCCESS", resimulateExecutable="assymetric");
 echo(true);
 
-diffSimulationResults("dassl_fwd.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
-diffSimulationResults("dassl_adj.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
-diffSimulationResults("dassl_bi.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
+diffSimulationResults("cvode_fwd.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
+diffSimulationResults("cvode_adj.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
+diffSimulationResults("cvode_bi.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
 diffSimulationResults("ida_fwd.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
 diffSimulationResults("ida_adj.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});
 diffSimulationResults("ida_bi.mat", "ReferenceFiles/symbolicJacobianEvaluation_res.mat", "diff", vars = {"x", "y"});

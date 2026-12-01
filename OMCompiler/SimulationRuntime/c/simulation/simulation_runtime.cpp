@@ -869,6 +869,9 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   simData->real_time_sync.scaling = getFlagReal(FLAG_RT, 0.0);
 
   solverID = readSolverMethod(simData->simulationInfo->solverMethod, threadData);
+  if (solverID == S_DASSL) {
+    warningStreamPrint(OMC_LOG_STDOUT, 0, "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.");
+  }
   solverID = resolveAutoSolver(simData, solverID);
   solverID = resolveGbodeShorthand(solverID);
 

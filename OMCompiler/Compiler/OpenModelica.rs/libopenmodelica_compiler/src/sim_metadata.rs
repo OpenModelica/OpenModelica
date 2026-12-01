@@ -364,7 +364,7 @@ pub static SOLVER_METHOD_NAME: CStrTable<15> = CStrTable([
 pub static SOLVER_METHOD_DESC: CStrTable<15> = CStrTable([
     c"unknown".as_ptr(),
     c"auto (default) - chooses the method from the model: euler for a model without states, ida for a model compiled with --daeMode, otherwise cvode".as_ptr(),
-    c"dassl - BDF method - implicit (dense solver), variable step size control, adaptive order 1-5, event location".as_ptr(),
+    c"dassl - deprecated, use ida - BDF method - implicit (dense solver), variable step size control, adaptive order 1-5, event location".as_ptr(),
     c"ida - SUNDIALS IDA solver - BDF method - implicit (sparse/dense solver, default sparse) variable step size control, adaptive order 1-5, event location - additional simulation flags: -idaMaxErrorTestFails -idaMaxNonLinIters -idaMaxConvFails -idaNonLinConvCoef -idaLS -idaScaling -idaSensitivity".as_ptr(),
     c"cvode - SUNDIALS CVODE solver - BDF or Adams-Moulton solver - implicit (sparse/dense solver, default sparse), variable step-size control, adaptive order 1-12, event location - additional simulation flags -cvodeLinearMultistepMethod -cvodeNonlinearSolverIteration".as_ptr(),
     c"gbode - generic Runge-Kutta ODE solver - implicit (sparse solver)/explicit, fixed/variable step size control, order 1-14, event location, optional bi-rate integration - additional simulation flags -gbm -gbctrl -gbratio - additional advanced flags -gbctrl_filter -gbctrl_fhr -gberr -gbint -gbnls -gbfm -gbfctrl -gbferr -gbfint -gbfnls".as_ptr(),
