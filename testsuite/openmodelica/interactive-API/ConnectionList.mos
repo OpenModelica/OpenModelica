@@ -1,6 +1,5 @@
 // name: ConnectionList
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the getConnectionList API function.
 //

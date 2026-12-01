@@ -44,6 +44,5 @@ class A
 equation
   a = cp.blue;    //Should NOT work, since blue was protected from
                   //the beginning.
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end A;
 

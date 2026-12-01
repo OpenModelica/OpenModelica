@@ -1,7 +1,6 @@
 // name:     ModelicaIO_readRealMatrix
 // keywords: ffi
 // status:   correct
-// cflags:   -d=newInst
 // depends:  matrix.mat
 //
 //

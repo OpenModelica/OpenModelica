@@ -37,9 +37,6 @@ encapsulated package NFFlatten
 " file:        NFFlatten.mo
   package:     NFFlatten
   description: Flattening
-
-
-  New instantiation, enable with -d=newInst.
 "
 
 import Binding = NFBinding;

@@ -58,7 +58,6 @@ import Error;
 import List;
 import FGraph;
 import Config;
-import Flags;
 import SCodeUtil;
 
 public
@@ -843,21 +842,11 @@ public function isEncapsulated
 algorithm
   b := match inNode
     case FCore.N(data = FCore.CL(e = SCode.CLASS(encapsulatedPrefix = SCode.ENCAPSULATED()))) then true;
-    case FCore.N(data = FCore.CO()) guard boolEq(Config.acceptMetaModelicaGrammar(), false) and boolNot(Flags.isSet(Flags.GRAPH_INST))
+    case FCore.N(data = FCore.CO()) guard boolEq(Config.acceptMetaModelicaGrammar(), false)
       then true;
     else false;
   end match;
 end isEncapsulated;
-
-public function isReference
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    case FCore.N(data = FCore.REF()) then true;
-    else false;
-  end match;
-end isReference;
 
 public function isUserDefined
   input Node inNode;
@@ -886,16 +875,6 @@ algorithm
     else false;
   end match;
 end isTop;
-
-public function isExtends
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    case FCore.N(data = FCore.EX()) then true;
-    else false;
-  end match;
-end isExtends;
 
 public function isDerived
   input Node inNode;
@@ -928,27 +907,6 @@ algorithm
   end match;
 end isInstance;
 
-public function isRedeclare
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    case FCore.N(data = FCore.CL(e = SCode.CLASS(prefixes = SCode.PREFIXES(redeclarePrefix = SCode.REDECLARE())))) then true;
-    case FCore.N(data = FCore.CO(e = SCode.COMPONENT(prefixes = SCode.PREFIXES(redeclarePrefix = SCode.REDECLARE())))) then true;
-    else false;
-  end match;
-end isRedeclare;
-
-public function isClassExtends
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    case FCore.N(data = FCore.CL(e = SCode.CLASS(classDef = SCode.CLASS_EXTENDS()))) then true;
-    else false;
-  end match;
-end isClassExtends;
-
 public function isComponent
   input Node inNode;
   output Boolean b;
@@ -968,16 +926,6 @@ algorithm
     else false;
   end match;
 end isConstrainClass;
-
-public function isCref
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    case FCore.N(data = FCore.CR()) then true;
-    else false;
-  end match;
-end isCref;
 
 public function isBasicType
   input Node inNode;
@@ -1046,17 +994,6 @@ algorithm
     else false;
   end match;
 end isMod;
-
-public function isModHolder
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    local Name n;
-    case FCore.N(name = n, data = FCore.MO()) then stringEq(n, modNodeName);
-    else false;
-  end match;
-end isModHolder;
 
 public function isClone
 "a node is a clone if its parent is a version node"
@@ -1143,87 +1080,6 @@ algorithm
         nonImplicitRefFromScope(rest);
   end match;
 end nonImplicitRefFromScope;
-
-public function namesUpToParentName
-"@author: adrpo
- returns the names of parents up
- to the given name. if the name
- is not found up to the top the
- empty list is returned.
- note that for A.B.C.D.E.F searching for B from F will give you
- {C, D, E, F}"
-  input Ref inRef;
-  input Name inName;
-  output Names outNames;
-algorithm
-   outNames := namesUpToParentName_dispatch(inRef, inName, {});
-end namesUpToParentName;
-
-protected function namesUpToParentName_dispatch
-"@author: adrpo
- returns the names of parents up
- to the given name. if the name
- is not found up to the top the
- empty list is returned.
- note that for A.B.C.D.E.F searching for B from F will give you
- {C, D, E, F}"
-  input Ref inRef;
-  input Name inName;
-  input Names acc;
-  output Names outNames;
-algorithm
-   outNames := match(inRef, inName)
-    local
-      Ref r;
-      Name name;
-
-    // bah, error!
-    case (r, _) guard isRefTop(r)
-      then
-        {};
-
-    // we're done, return
-    case (r, _) guard stringEq(inName, refName(r))
-      then
-        acc;
-
-    // up the parent
-    case (r, name)
-      then
-        namesUpToParentName_dispatch(refOriginalParent(r), name, refName(r) :: acc);
-
-  end match;
-end namesUpToParentName_dispatch;
-
-public function getModifierTarget
-"@author: adrpo
- returns the target of the modifer"
-  input Ref inRef;
-  output Ref outRef;
-algorithm
-   outRef := matchcontinue inRef
-    local
-      Ref r;
-
-    // bah, error!
-    case r guard isRefTop(r)
-      then
-        fail();
-
-    // we're done, return
-    case r guard isRefModHolder(r)
-      algorithm
-        // get his parent
-        r := refOriginalParent(r);
-        r::_ := refRefTargetScope(r);
-      then
-        r;
-
-    // up the parent
-    else getModifierTarget(refOriginalParent(inRef));
-
-  end matchcontinue;
-end getModifierTarget;
 
 public function originalScope
 "@author:
@@ -1424,13 +1280,6 @@ algorithm
   end if;
 end filter_work;
 
-public function isRefExtends
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := isExtends(fromRef(inRef));
-end isRefExtends;
-
 public function isRefDerived
   input Ref inRef;
   output Boolean b;
@@ -1465,34 +1314,6 @@ public function isRefInstance
 algorithm
   b := isInstance(fromRef(inRef));
 end isRefInstance;
-
-public function isRefRedeclare
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := isRedeclare(fromRef(inRef));
-end isRefRedeclare;
-
-public function isRefClassExtends
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := isClassExtends(fromRef(inRef));
-end isRefClassExtends;
-
-public function isRefCref
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := isCref(fromRef(inRef));
-end isRefCref;
-
-public function isRefReference
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := isReference(fromRef(inRef));
-end isRefReference;
 
 public function isRefUserDefined
   input Ref inRef;
@@ -1549,13 +1370,6 @@ public function isRefMod
 algorithm
   b := isMod(fromRef(inRef));
 end isRefMod;
-
-public function isRefModHolder
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := isModHolder(fromRef(inRef));
-end isRefModHolder;
 
 public function isRefClone
   input Ref inRef;
@@ -1634,24 +1448,6 @@ algorithm
   outExtraArg := inApply(refName(inRef), inRef, outExtraArg);
 end apply1;
 
-public function hasImports
-  input Node inNode;
-  output Boolean b;
-algorithm
-  b := match inNode
-    local list<Import> qi, uqi;
-
-    case _
-      algorithm
-        FCore.IMPORT_TABLE(_, qi, uqi) := importTable(fromRef(refImport(toRef(inNode))));
-        b := boolOr(not listEmpty(qi), not listEmpty(uqi));
-      then
-        b;
-
-    else false;
-  end match;
-end hasImports;
-
 public function imports
   input Node inNode;
   output list<Import> outQualifiedImports;
@@ -1668,44 +1464,6 @@ algorithm
   end match;
 end imports;
 
-public function derivedRef
-  input Ref inRef;
-  output Refs outRefs;
-algorithm
-  outRefs := match inRef
-    local    case _ guard isRefDerived(inRef)
-      then
-        {child(inRef, refNodeName)};
-
-    else {};
-
-  end match;
-end derivedRef;
-
-
-public function extendsRefs
-  input Ref inRef;
-  output Refs outRefs;
-algorithm
-  outRefs := match inRef
-    local
-      Refs refs, rd;
-
-    case _ guard isRefClass(inRef) // we have a class
-      algorithm
-        // get the derived ref
-        rd := derivedRef(inRef);
-        // get the extends
-        refs := filter(inRef, isRefExtends);
-        refs := List.flatten(List.map1(refs, filter, isRefReference));
-        refs := listAppend(rd,refs);
-      then
-        refs;
-
-    else {};
-
-  end match;
-end extendsRefs;
 
 public function cloneRef
 "@author: adrpo
@@ -2016,31 +1774,6 @@ public function refInstance
 algorithm
   r := child(inRef, itNodeName);
 end refInstance;
-
-public function isRefRefUnresolved
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := matchcontinue inRef
-
-    case _
-      algorithm
-        refRef(inRef); // node exists
-        b := listEmpty(refRefTargetScope(inRef)); // with non empty scope
-      then
-        b;
-
-    else true;
-
-  end matchcontinue;
-end isRefRefUnresolved;
-
-public function isRefRefResolved
-  input Ref inRef;
-  output Boolean b;
-algorithm
-  b := not isRefRefUnresolved(inRef);
-end isRefRefResolved;
 
 public function refRef
   input Ref inRef;

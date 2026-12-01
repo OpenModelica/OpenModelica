@@ -18,5 +18,4 @@ end A;
 class ScopeDeclaration4
   Real y;
   extends A;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ScopeDeclaration4;

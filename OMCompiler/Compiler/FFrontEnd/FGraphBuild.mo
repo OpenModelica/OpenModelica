@@ -78,41 +78,6 @@ import SCodeInstUtil;
 import Util;
 import FMod;
 
-public function mkProgramGraph
-"builds nodes out of classes"
-  input SCode.Program inProgram;
-  input Kind inKind;
-  input Graph inGraph;
-  output Graph outGraph;
-protected
-  Ref topRef;
-algorithm
-  topRef := FGraph.top(inGraph);
-  outGraph := List.fold2(inProgram, mkClassGraph, topRef, inKind, inGraph);
-end mkProgramGraph;
-
-protected function mkClassGraph
-"Extends the graph with a class."
-  input SCode.Element inClass;
-  input Ref inParentRef;
-  input Kind inKind;
-  input Graph inGraph;
-  output Graph outGraph;
-algorithm
-  outGraph := match(inClass, inGraph)
-    local
-      Graph g;
-
-    // class (we don't care here if is replaceable or not we can get that from the class)
-    case (SCode.CLASS(), g)
-      algorithm
-        g := mkClassNode(inClass, inParentRef, inKind, g);
-      then
-        g;
-
-  end match;
-end mkClassGraph;
-
 public function mkClassNode
   input SCode.Element inClass;
   input Ref inParentRef;
@@ -1338,33 +1303,6 @@ algorithm
 
   end match;
 end mkRefNode;
-
-public function mkAssertNode
-  input Name inName;
-  input String inMessage;
-  input Ref inParentRef;
-  input Graph inGraph;
-  output Graph outGraph;
-  output Ref outRef;
-algorithm
-  (outGraph, outRef) := match inGraph
-    local
-      Node n;
-      Ref rn;
-      Graph g;
-
-    case g
-      algorithm
-        (g, n) := FGraph.node(g, inName, {inParentRef}, FCore.ASSERT(inMessage));
-        // make a ref
-        rn := FNode.toRef(n);
-        // add the ref node
-        FNode.addChildRef(inParentRef, inName, rn);
-      then
-        (g, rn);
-
-  end match;
-end mkAssertNode;
 
 /*
 public function mkCloneNode

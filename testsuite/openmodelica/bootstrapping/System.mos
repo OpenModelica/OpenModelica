@@ -1,6 +1,6 @@
 // name: System
 // status: correct
-// cflags: -d=-newInst -g=MetaModelica -d=rml,noevalfunc,gen
+// cflags: -g=MetaModelica -d=rml,noevalfunc,gen
 // suite: metamodelica
 
 loadFile("../../../OMCompiler/Compiler/Util/System.mo");

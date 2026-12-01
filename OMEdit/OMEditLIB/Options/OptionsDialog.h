@@ -227,7 +227,6 @@ private:
   bool mEvaluateAllParameters;
   bool mNLSanalyticJacobian;
   bool mParmodauto;
-  bool mOldInstantiation;
   bool mEnableFMUImport;
   QString mProfiling;
   QString mAdditionalTranslationFlags;
@@ -814,12 +813,6 @@ class NotificationsPage : public QWidget
 {
   Q_OBJECT
 public:
-  enum OldFrontend {
-    AlwaysAskForOF = 0,
-    TryOnceWithOF = 1,
-    SwitchPermanentlyToOF = 2,
-    KeepUsingNF = 3
-  };
   NotificationsPage(OptionsDialog *pOptionsDialog);
   QCheckBox* getQuitApplicationCheckBox() {return mpQuitApplicationCheckBox;}
   QCheckBox* getItemDroppedOnItselfCheckBox() {return mpItemDroppedOnItselfCheckBox;}

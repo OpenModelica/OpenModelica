@@ -8,7 +8,7 @@ end A;
 model ArrayBinding1
   final parameter Real P = 1;
   A a[4,4,4](each p = P);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f -d=-nfScalarize,vectorizeBindings,evaluateAllParameters");
+  annotation(__OpenModelica_commandLineOptions="-f -d=-nfScalarize,vectorizeBindings,evaluateAllParameters");
 end ArrayBinding1;
 
 // Result:

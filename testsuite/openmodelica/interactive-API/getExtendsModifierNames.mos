@@ -1,7 +1,6 @@
 // name: getExtendsModifierNames
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   record R

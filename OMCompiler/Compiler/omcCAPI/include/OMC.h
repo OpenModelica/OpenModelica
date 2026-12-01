@@ -145,7 +145,7 @@ int OMC_DLL LoadFile(OMCData *omcData, const char *fileName);
 int OMC_DLL SendCommand(OMCData *omcData, const char *expression, char **result);
 
 /**
- * \brief Apply a command-line option string, e.g. "-d=newInst" / "--simCodeTarget=Cpp".
+ * \brief Apply a command-line option string, e.g. "-d=failtrace" / "--simCodeTarget=Cpp".
  * \param [in] omcData    omc instance
  * \param [in] expression option string
  * \return status flag

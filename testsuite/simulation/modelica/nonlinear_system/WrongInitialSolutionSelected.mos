@@ -1,7 +1,6 @@
 // name: WrongInitialSolutionSelected
 // status: correct
 // teardown_command: rm -f SolverFailure.WrongInitialSolutionSelected* output.log
-// cflags: -d=-newInst
 // suite: disabled
 
 loadModel(Modelica, {"4.1.0"});

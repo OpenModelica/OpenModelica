@@ -1,7 +1,7 @@
 // name: UtilTest
 // status: correct
 // teardown_command: rm -f Util_* UtilTest_*
-// cflags: -d=-newInst -g=MetaModelica -n=1
+// cflags: -g=MetaModelica -n=1
 // suite: metamodelica
 
 echo(false);

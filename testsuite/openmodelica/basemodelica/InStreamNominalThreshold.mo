@@ -31,7 +31,7 @@ model InStreamNominalThreshold
 equation
   instream_a_s1 = inStream(a.s1.s);
   instream_a_s2 = inStream(a.s2.s);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end InStreamNominalThreshold;
 
 // Result:

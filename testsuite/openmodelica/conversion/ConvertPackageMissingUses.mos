@@ -1,6 +1,5 @@
 // name:   ConvertPackageMissingUses
 // status: correct
-// cflags: -d=newInst
 // depends: scripts
 
 loadString("

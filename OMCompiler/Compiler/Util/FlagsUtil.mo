@@ -125,7 +125,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.STATIC,
   Flags.TPL_PERF_TIMES,
   Flags.CHECK_SIMPLIFY,
-  Flags.SCODE_INST,
+  Flags.PARAMETER_DIVISORS,
   Flags.WRITE_TO_BUFFER,
   Flags.DUMP_BACKENDDAE_INFO,
   Flags.GEN_DEBUG_SYMBOLS,
@@ -136,9 +136,9 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.SHOW_START_ORIGIN,
   Flags.DUMP_SIMCODE,
   Flags.DUMP_INITIAL_SYSTEM,
-  Flags.GRAPH_INST,
-  Flags.GRAPH_INST_RUN_DEP,
-  Flags.GRAPH_INST_GEN_GRAPH,
+  Flags.TIME_INVARIANT_BLOCKS,
+  Flags.HOMOTOPY_IN_RESIDUALS,
+  Flags.NF_SCRIPTING,
   Flags.DUMP_CONST_REPL,
   Flags.SHOW_EQUATION_SOURCE,
   Flags.LS_ANALYTIC_JACOBIAN,
@@ -262,11 +262,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.CHECK_DEF_USE,
   Flags.TEARING_COST,
   Flags.OMEDIT,
-  Flags.CHECK_USED_ELEMENTS_LOOKUP,
-  Flags.NF_SCRIPTING,
-  Flags.HOMOTOPY_IN_RESIDUALS,
-  Flags.TIME_INVARIANT_BLOCKS,
-  Flags.PARAMETER_DIVISORS
+  Flags.CHECK_USED_ELEMENTS_LOOKUP
 };
 
 protected

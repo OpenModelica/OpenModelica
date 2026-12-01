@@ -1,7 +1,6 @@
 // name:     OpenModelica_regex
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 //
 //
 

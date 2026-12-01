@@ -21,7 +21,7 @@ end f2;
 
 model Functional1
   Real x = f(time, f2);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Functional1;
 
 // Result:

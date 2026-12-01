@@ -1,7 +1,6 @@
 // name: StoreAST
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the storeAST/restoreAST API.
 //

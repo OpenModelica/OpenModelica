@@ -37,8 +37,6 @@ encapsulated package NFInst
 " file:        NFInst.mo
   package:     NFInst
   description: Instantiation
-
-  New instantiation, enable with -d=newInst.
 "
 
 import Absyn;

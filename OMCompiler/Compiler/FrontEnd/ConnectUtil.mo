@@ -3248,31 +3248,13 @@ public function topLevelInput "author: PA
   input DAE.ConnectorType connectorType;
   input DAE.VarVisibility visibility = DAE.PUBLIC();
   output Boolean isTopLevel;
-protected
-  // the new frontend only keeps top level inputs, obsoleting bogus check for DAE.CREF_IDENT
-  Boolean newInst = Flags.isSet(Flags.SCODE_INST);
 algorithm
-  isTopLevel := match (varDirection, componentRef, visibility, newInst)
-    case (          _,                _, DAE.PROTECTED(),    _) then false;
-    case (DAE.INPUT(),                _,               _, true) then true;
-    case (DAE.INPUT(), DAE.CREF_IDENT(),               _,    _) then true;
-    case (DAE.INPUT(),                _,               _,    _)
-      guard(faceEqual(componentFaceType(componentRef), Face.OUTSIDE()))
-      then topLevelConnectorType(connectorType);
+  isTopLevel := match (varDirection, visibility)
+    case (_, DAE.PROTECTED()) then false;
+    case (DAE.INPUT(), _) then true;
     else false;
   end match;
 end topLevelInput;
-
-protected function topLevelConnectorType
-  input DAE.ConnectorType inConnectorType;
-  output Boolean isTopLevel;
-algorithm
-  isTopLevel := match inConnectorType
-    case DAE.FLOW() then true;
-    case DAE.POTENTIAL() then true;
-    else false;
-  end match;
-end topLevelConnectorType;
 
 public function getAllExpandableCrefsFromDAE
 "@author: adrpo

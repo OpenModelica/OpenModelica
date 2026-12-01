@@ -4,7 +4,7 @@
 loadFile("TestChoices.mo"); getErrorString();
 getElementAnnotations(TestChoices); getErrorString();
 
-setCommandLineOptions({"-d=nfAPI,newInst"}); getErrorString();
+setCommandLineOptions({"-d=nfAPI"}); getErrorString();
 getElementAnnotations(TestChoices); getErrorString();
 
 // Result:

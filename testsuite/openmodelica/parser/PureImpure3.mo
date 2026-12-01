@@ -1,7 +1,7 @@
 // name: PureImpure3
 // keywords:
 // status: incorrect
-// cflags: -d=newInst --std=3.2 --strict
+// cflags: --std=3.2 --strict
 // suite: antlr
 //
 // Checks that pure/impure are not allowed in Modelica 3.2 when using --strict.

@@ -14,7 +14,6 @@ class ClassExtendsInvalid1
  extends Y;
 
  redeclare model extends X end X;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ClassExtendsInvalid1;
 
 // Result:

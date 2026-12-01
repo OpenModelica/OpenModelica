@@ -83,13 +83,6 @@ int OMC_DLL InitOMC(OMCData **omcDataPtr, const char *compiler, const char *open
   CP_TD();
   MMC_CATCH_TOP(return OMC_STATUS_ERROR)
 
-  if (SetCommandLineOptions(omcData, "-d=newInst") == OMC_STATUS_ERROR) {
-    char *errorMsg = nullptr;
-    GetError(omcData, &errorMsg);
-    std::cerr << "omcCAPI: could not set default options '-d=newInst': "
-              << (errorMsg ? errorMsg : "") << std::endl;
-    return OMC_STATUS_ERROR;
-  }
   return OMC_STATUS_OK;
 }
 

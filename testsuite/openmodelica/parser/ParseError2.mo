@@ -8,7 +8,6 @@
 
 model ParseError2
   Real 1x;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ParseError2;
 
 // Result:

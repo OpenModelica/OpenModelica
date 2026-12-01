@@ -67,7 +67,6 @@ import BlockCallRewrite;
 import CevalScript;
 import CodegenWasmJit;
 import CodegenWasmJitFunctions;
-import CheckModel;
 import ClassInf;
 import ClockIndexes;
 import CodegenFMU;
@@ -87,7 +86,6 @@ import FBuiltin;
 import FGraph;
 import Figaro;
 import FindZeroCrossings;
-import FInst;
 import Flags;
 import FlagsUtil;
 import FlatModel = NFFlatModel;
@@ -97,8 +95,6 @@ import FunctionTree = NFFlatten.FunctionTree;
 import GCExt;
 import GlobalScript;
 import Graph;
-import InnerOuter;
-import Inst;
 import List;
 import ModelicaDiff;
 import NFApi;
@@ -3638,18 +3634,12 @@ protected function runFrontEndWork
         output String flatString = "";
 protected
   Integer numError = Error.getNumErrorMessages();
-  Boolean graph_inst, nf_inst, nf_inst_actual;
-  SCode.Program scodeP;
   AvlTreePathFunction.Tree funcs;
   NFFlatModel flat_model;
   NFFlatten.FunctionTree nf_funcs;
 algorithm
-  graph_inst := Flags.isSet(Flags.GRAPH_INST);
-  nf_inst := Flags.isSet(Flags.SCODE_INST);
-  nf_inst_actual := nf_inst;
-
-  (cache,env,dae) := matchcontinue (graph_inst, nf_inst)
-    case (false, true)
+  (cache,env,dae) := matchcontinue ()
+    case ()
       algorithm
         (flat_model, nf_funcs, flatString) := runFrontEndWorkNF(className, relaxedFrontEnd, dumpFlat);
         (dae, funcs) := NFConvertDAE.convert(flat_model, nf_funcs);
@@ -3660,30 +3650,7 @@ algorithm
       then
         (cache, env, dae);
 
-   case (true, false)
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_CLOCK_FINST);
-        dae := FInst.instPath(className, SymbolTable.getSCode());
-      then
-        (cache,env,dae);
-
-    case (false, false)
-      algorithm
-        // MetaModelica is only supported by the old frontend.
-        if not (nf_inst_actual or Config.acceptMetaModelicaGrammar()) then
-          Error.addMessage(Error.OLD_FRONTEND_DEPRECATED, {});
-        end if;
-        scodeP := SymbolTable.getSCode();
-        ExecStat.execStat("FrontEnd - Absyn->SCode");
-
-        (cache,env,_,dae) := Inst.instantiateClass(cache,InnerOuter.emptyInstHierarchy,scodeP,className,true,relaxedFrontEnd);
-        dae := DAEUtil.mergeAlgorithmSections(dae);
-
-        // adrpo: do not add it to the instantiated classes, it just consumes memory for nothing.
-        DAEUtil.getFunctionList(FCore.getFunctionTree(cache),failOnError=true); // Make sure that the functions are valid before returning success
-      then (cache,env,dae);
-
-    case (_, _)
+    case ()
       guard Error.getNumErrorMessages() == numError
       algorithm
         // A user cancel unwinds with its message rolled back by the failed
@@ -3692,13 +3659,9 @@ algorithm
         Error.checkCancel();
         Error.addMessage(Error.INTERNAL_ERROR,
           {"Instantiation of " + AbsynUtil.pathString(className) + " failed with no error message."});
-        FlagsUtil.set(Flags.SCODE_INST, nf_inst_actual);
       then
         fail();
   end matchcontinue;
-
-  // Switch back to the new frontend in case we changed it at the beginning of the function.
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst_actual);
 end runFrontEndWork;
 
 public function runFrontEndWorkNF
@@ -6758,13 +6721,7 @@ public function checkModel
         output Values.Value outValue;
 algorithm
   FlagsUtil.setConfigBool(Flags.CHECK_MODEL, true);
-
-  if Flags.isSet(Flags.SCODE_INST) then
-    outValue := checkModelNF(className);
-  else
-    (cache, outValue) := checkModelOF(cache, env, className);
-  end if;
-
+  outValue := checkModelNF(className);
   FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
 end checkModel;
 
@@ -6867,43 +6824,6 @@ algorithm
   FlagsUtil.saveFlags(flags);
   outValue := Values.STRING(retStr);
 end checkModelNF;
-
-public function checkModelOF
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input Absyn.Path className;
-        output Values.Value outValue;
-protected
-  DAE.DAElist dae;
-  Integer eqnSize, varSize, simpleEqnSize;
-  String retStr, classNameStr;
-  Flags.Flag flags;
-algorithm
-  classNameStr := AbsynUtil.pathString(className);
-  ExecStat.execStatReset();
-  flags := loadCommandLineOptionsFromModel(className);
-
-  try
-    (cache, _, SOME(dae), _) := runFrontEnd(cache, env, className, false);
-    (varSize, eqnSize, simpleEqnSize) := CheckModel.checkModel(dae);
-
-    retStr := stringAppendList({
-      "Check of ", classNameStr, " completed successfully.\n",
-      "Class ", classNameStr, " has ", String(eqnSize), " equation(s) and ", String(varSize), " variable(s).\n",
-      String(simpleEqnSize), " of these are trivial equation(s)."
-    });
-  else
-    if Interactive.existClass(className, SymbolTable.getAbsyn()) then
-      retStr := stringAppendList({"Check of ", classNameStr, " failed."});
-    else
-      // Return nothing if the class doesn't exist, the frontend will emit an error in that case.
-      retStr := "";
-    end if;
-  end try;
-
-  FlagsUtil.saveFlags(flags);
-  outValue := Values.STRING(retStr);
-end checkModelOF;
 
 protected function getWithinStatement "To get a correct Within-path with unknown input-path."
   input Absyn.Path ip;
@@ -8484,15 +8404,12 @@ protected function getTotalProgramNF
   output SCode.Element cls "The class as saved.";
 protected
   UnorderedSet<String> used;
-  Boolean nf_inst;
   SCode.Program builtin_p, annotation_p;
 algorithm
   cls := InteractiveUtil.getPathedSCodeElementInProgram(classPath, SymbolTable.getSCode());
 
   // Only the used elements are wanted from the lookups, not their messages.
   ErrorExt.setCheckpoint(getInstanceName());
-  // The new frontend needs its own builtin classes, also with -d=nonewInst.
-  nf_inst := FlagsUtil.set(Flags.SCODE_INST, true);
 
   try
     (_, builtin_p) := FBuiltin.getInitialFunctions();
@@ -8504,7 +8421,6 @@ algorithm
     used := UnorderedSet.new<String>(stringHashDjb2, stringEq);
   end try;
 
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst);
   ErrorExt.rollBack(getInstanceName());
   markElementUsed(cls, used);
 
@@ -8574,7 +8490,6 @@ protected function getClassDiagram
   output String result = "";
 protected
   SCode.Program program, builtin_p, annotation_p;
-  Boolean nf_inst;
 algorithm
   if format <> "plantuml" and format <> "mermaid" and format <> "drawio" then
     Error.addCompilerError("getClassDiagram: unknown format " + format + ", expected plantuml, mermaid or drawio.");
@@ -8592,7 +8507,6 @@ algorithm
 
   // Only the uses are wanted from the lookups, not their messages, see collectDefUse.
   ErrorExt.setCheckpoint(getInstanceName());
-  nf_inst := FlagsUtil.set(Flags.SCODE_INST, true);
 
   try
     (_, builtin_p) := FBuiltin.getInitialFunctions();
@@ -8603,7 +8517,6 @@ algorithm
   else
   end try;
 
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst);
   ErrorExt.rollBack(getInstanceName());
 
   if not stringEmpty(fileName) and not stringEmpty(result) then
@@ -8769,13 +8682,10 @@ public function collectDefUse
   output list<NFUsedElements.Use> unresolved = {};
 protected
   SCode.Program builtin_p, annotation_p;
-  Boolean nf_inst;
   list<String> lookup_differences = {};
 algorithm
   // Only the uses are wanted from the lookups, not their messages.
   ErrorExt.setCheckpoint(getInstanceName());
-  // The new frontend needs its own builtin classes, also with -d=nonewInst.
-  nf_inst := FlagsUtil.set(Flags.SCODE_INST, true);
 
   try
     (_, builtin_p) := FBuiltin.getInitialFunctions();
@@ -8786,7 +8696,6 @@ algorithm
   else
   end try;
 
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst);
   ErrorExt.rollBack(getInstanceName());
 
   // -d=checkUsedElementsLookup, after the rollback so that they're kept.

@@ -309,8 +309,8 @@ constant DebugFlag TPL_PERF_TIMES = DEBUG_FLAG(63, "tplPerfTimes", EXTERNAL(), f
   "Enables output of template performance data for rendering text to file.");
 constant DebugFlag CHECK_SIMPLIFY = DEBUG_FLAG(64, "checkSimplify", EXTERNAL(), false,
   "Enables checks for expression simplification and prints a notification whenever an undesirable transformation has been performed.");
-constant DebugFlag SCODE_INST = DEBUG_FLAG(65, "newInst", EXTERNAL(), true,
-  "Enables new instantiation phase.");
+constant DebugFlag PARAMETER_DIVISORS = DEBUG_FLAG(65, "parameterDivisors", EXTERNAL(), true,
+  "Checks the divisors that only depend on parameters once after the parameter equations, not at each division.");
 constant DebugFlag WRITE_TO_BUFFER = DEBUG_FLAG(66, "writeToBuffer", EXTERNAL(), false,
   "Enables writing simulation results to buffer.");
 constant DebugFlag DUMP_BACKENDDAE_INFO = DEBUG_FLAG(67, "backenddaeinfo", EXTERNAL(), false,
@@ -331,12 +331,12 @@ constant DebugFlag DUMP_SIMCODE = DEBUG_FLAG(74, "dumpSimCode", EXTERNAL(), fals
   "Dumps the simCode model used for code generation.");
 constant DebugFlag DUMP_INITIAL_SYSTEM = DEBUG_FLAG(75, "dumpinitialsystem", EXTERNAL(), false,
   "Dumps the initial equation system.");
-constant DebugFlag GRAPH_INST = DEBUG_FLAG(76, "graphInst", EXTERNAL(), false,
-  "Do graph based instantiation.");
-constant DebugFlag GRAPH_INST_RUN_DEP = DEBUG_FLAG(77, "graphInstRunDep", EXTERNAL(), false,
-  "Run scode dependency analysis. Use with -d=graphInst");
-constant DebugFlag GRAPH_INST_GEN_GRAPH = DEBUG_FLAG(78, "graphInstGenGraph", EXTERNAL(), false,
-  "Dumps a graph of the program. Use with -d=graphInst");
+constant DebugFlag TIME_INVARIANT_BLOCKS = DEBUG_FLAG(76, "timeInvariantBlocks", EXTERNAL(), true,
+  "Solves the blocks whose values cannot change during the simulation in the initialization and at events, not at every step.");
+constant DebugFlag HOMOTOPY_IN_RESIDUALS = DEBUG_FLAG(77, "homotopyInResiduals", EXTERNAL(), false,
+  "Keeps homotopy() in the DAE residuals, the generated code evaluates the branches that lambda selects.");
+constant DebugFlag NF_SCRIPTING = DEBUG_FLAG(78, "nfScripting", EXTERNAL(), true,
+  "Evaluates scripts with the new frontend.");
 constant DebugFlag DUMP_CONST_REPL = DEBUG_FLAG(79, "dumpConstrepl", EXTERNAL(), false,
   "Dump the found replacements for constants.");
 constant DebugFlag SHOW_EQUATION_SOURCE = DEBUG_FLAG(80, "showEquationSource", EXTERNAL(), false,
@@ -585,14 +585,6 @@ constant DebugFlag OMEDIT = DEBUG_FLAG(201, "omedit", EXTERNAL(), false,
   "Set by OMEdit, so the compiler can emit output only a GUI consumes.");
 constant DebugFlag CHECK_USED_ELEMENTS_LOOKUP = DEBUG_FLAG(202, "checkUsedElementsLookup", EXTERNAL(), false,
   "Checks the classes found by the lookup of getDefUseChains and getClassDiagram against the new frontend's lookup.");
-constant DebugFlag NF_SCRIPTING = DEBUG_FLAG(203, "nfScripting", EXTERNAL(), true,
-  "Evaluates scripts with the new frontend.");
-constant DebugFlag HOMOTOPY_IN_RESIDUALS = DEBUG_FLAG(204, "homotopyInResiduals", EXTERNAL(), false,
-  "Keeps homotopy() in the DAE residuals, the generated code evaluates the branches that lambda selects.");
-constant DebugFlag TIME_INVARIANT_BLOCKS = DEBUG_FLAG(205, "timeInvariantBlocks", EXTERNAL(), true,
-  "Solves the blocks whose values cannot change during the simulation in the initialization and at events, not at every step.");
-constant DebugFlag PARAMETER_DIVISORS = DEBUG_FLAG(206, "parameterDivisors", EXTERNAL(), true,
-  "Checks the divisors that only depend on parameters once after the parameter equations, not at each division.");
 
 public
 // CONFIGURATION FLAGS

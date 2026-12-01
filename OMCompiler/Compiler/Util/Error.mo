@@ -1102,8 +1102,6 @@ public constant ErrorTypes.Message EVALUATED_ZERO_COEFFICIENT = ErrorTypes.MESSA
   "Evaluated the parameters %s, since an equation would be solved by dividing by zero otherwise. Use annotation(Evaluate=false) to keep them changeable after translation.");
 public constant ErrorTypes.Message NON_CAUSAL_BLOCK_CONNECTOR = ErrorTypes.MESSAGE(633, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Public connector %s in a block may only have variables that are input or output, but the following are neither: %s.");
-public constant ErrorTypes.Message OLD_FRONTEND_DEPRECATED = ErrorTypes.MESSAGE(634, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
-  "The old frontend (-d=-newInst) is deprecated and will be removed after OpenModelica 1.28.0 is released. Please report models that only work with the old frontend, see https://github.com/OpenModelica/OpenModelica/issues/17177.");
 public constant ErrorTypes.Message POST_OPT_MODULE_DISCARDED_TEARING = ErrorTypes.MESSAGE(635, ErrorTypes.SYMBOLIC(), ErrorTypes.WARNING(),
   "The post-optimization module %s discarded the tearing of %s strong component(s), which are now solved without tearing. Run modules that change the equations before tearingSystem.");
 public constant ErrorTypes.Message PACKAGE_ORDER_BOM = ErrorTypes.MESSAGE(636, ErrorTypes.GRAMMAR(), ErrorTypes.WARNING(),

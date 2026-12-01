@@ -1,7 +1,6 @@
 // name: TestComplexSum2
 // keywords: operator overload complex sum
 // status: correct
-// cflags: -d=newInst
 //
 //
 

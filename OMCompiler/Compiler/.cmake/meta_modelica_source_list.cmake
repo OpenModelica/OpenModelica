@@ -75,16 +75,11 @@ set(OMC_MM_ALWAYS_SOURCES
   # "FFrontEnd";
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FBuiltin.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FCore.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FExpand.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraph.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuild.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuildEnv.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FLookup.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FMod.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FNode.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FResolve.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FTraverse.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FVisit.mo
 
    # NF files required for bootstrapping are put in the FrontEnd folder
    # NF files not required for bootstrapping are put together with the backend files
@@ -256,9 +251,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/VisualXML.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/XMLDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ZeroCrossings.mo
-
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FInst.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DumpGraphviz.mo

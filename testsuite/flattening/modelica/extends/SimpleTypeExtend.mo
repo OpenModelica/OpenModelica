@@ -10,7 +10,6 @@
 model SimpleTypeExtend
   extends Real;
   Real illegalReal;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end SimpleTypeExtend;
 
 // Result:

@@ -43,7 +43,6 @@ model InnerClass1
   end mybar;
   B b;
   A a;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end InnerClass1;
 
 // Result:

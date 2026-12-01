@@ -20,7 +20,6 @@ model Inline3
 equation
   x = 5;
   y = inlineFac(x);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Inline3;
 
 // Result:

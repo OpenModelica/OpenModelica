@@ -25,5 +25,4 @@ end ModelA;
 // should NOT work
 model ModelB
   extends PackageA;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ModelB;

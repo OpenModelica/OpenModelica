@@ -10,7 +10,7 @@
 model Array4
   parameter Integer p;
   Real y[p](start = fill(0.0,p));
-  annotation(__OpenModelica_commandLineOptions="+a -d=-newInst");
+  annotation(__OpenModelica_commandLineOptions="+a");
 end Array4;
 
 // Result:

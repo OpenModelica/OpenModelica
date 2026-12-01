@@ -9,7 +9,6 @@
 model WrongSubscriptType1
   Real x[3] = {1, 2, 3};
   Real y = x[3.0];
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end WrongSubscriptType1;
 
 // Result:

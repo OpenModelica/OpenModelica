@@ -19,7 +19,6 @@ model Vectorizable2
   Real x[3];
 equation
   x=foo({1,2,3},[1,2;3,4;5,6]);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Vectorizable2;
 
 // function foo

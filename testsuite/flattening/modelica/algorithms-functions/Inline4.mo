@@ -29,7 +29,6 @@ equation
   x = 4;
   y = x + 4;
   z = inlineTwoArgs(x, inlineTwoArgs(x, simpleInline(y)));
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Inline4;
 
 // Result:

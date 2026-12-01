@@ -7815,21 +7815,6 @@ Vill du fortsätta?</numerusform>
     </message>
 </context>
 <context>
-    <name>OMEditApplication</name>
-    <message>
-        <source>You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?</source>
-        <translation>Du har aktiverat den gamla frontenden för kodgenerering. Den är föråldrad och tas bort efter att OpenModelica 1.28.0 har släppts. Vill du byta till den nya frontenden?</translation>
-    </message>
-    <message>
-        <source>Switch to new frontend</source>
-        <translation>Byt till den nya frontenden</translation>
-    </message>
-    <message>
-        <source>Keep using old frontend</source>
-        <translation>Fortsätt använda den gamla frontenden</translation>
-    </message>
-</context>
-<context>
     <name>OMSCalibrationDialog</name>
     <message>
         <source>Calibrate</source>
@@ -10008,14 +9993,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Show additional information from the initialization process</source>
         <translation>Visa ytterligare information från initieringen</translation>
-    </message>
-    <message>
-        <source>Enable old frontend for code generation (deprecated)</source>
-        <translation>Aktivera den gamla frontenden för kodgenerering (föråldrad)</translation>
-    </message>
-    <message>
-        <source>The old frontend is deprecated and will be removed after OpenModelica 1.28.0 is released.</source>
-        <translation>Den gamla frontenden är föråldrad och tas bort efter att OpenModelica 1.28.0 har släppts.</translation>
     </message>
     <message>
         <source>Enable FMU Import</source>

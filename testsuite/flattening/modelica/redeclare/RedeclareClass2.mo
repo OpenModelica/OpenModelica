@@ -27,7 +27,6 @@ model RedeclareClass2
   P2.M1 m1;
 equation
   m1.r = 1.0;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end RedeclareClass2;
 
 // Result:

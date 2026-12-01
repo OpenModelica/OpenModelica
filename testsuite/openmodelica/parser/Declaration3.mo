@@ -8,7 +8,6 @@
 
 class Declaration3
   constant parameter Real x;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Declaration3;
 
 // Result:

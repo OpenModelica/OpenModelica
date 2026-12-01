@@ -1,7 +1,7 @@
 // name:     UniontypeFunc1
 // keywords: uniontype function
 // status:   correct
-// cflags:   -g=MetaModelica -d=gen -d=-newInst
+// cflags:   -g=MetaModelica -d=gen
 // suite: metamodelica
 //
 // Tests functions inside of uniontypes.

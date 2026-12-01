@@ -1,6 +1,5 @@
 // name:     ExternalObjectSize1
 // keywords: external object
-// cflags:   -d=newInst
 // status:   correct
 //
 // description: External object in extended class

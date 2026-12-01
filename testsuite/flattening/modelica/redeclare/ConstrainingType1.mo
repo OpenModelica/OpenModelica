@@ -15,7 +15,6 @@ class ConstrainType1
   extends C;
 
   redeclare Real r(min = 3.0);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ConstrainType1;
 
 // Result:

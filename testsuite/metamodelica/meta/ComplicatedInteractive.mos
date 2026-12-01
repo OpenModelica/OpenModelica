@@ -1,7 +1,7 @@
 // name:     ComplicatedInteractive
 // keywords: MetaModelica
 // status:   correct
-// cflags:   +g=MetaModelica -d=-newInst
+// cflags:   +g=MetaModelica
 // suite: metamodelica
 //
 // Testing nested complex datatypes, like tuple, list, option...

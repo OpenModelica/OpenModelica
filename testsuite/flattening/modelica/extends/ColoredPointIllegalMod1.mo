@@ -45,6 +45,5 @@ equation
   a = cp.y;       //Should NOT work, since x was declared protected in the
                   //point class. Public inheritance preserves the protection
 
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end A;
 

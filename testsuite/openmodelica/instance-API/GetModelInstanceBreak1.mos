@@ -1,7 +1,6 @@
 // name: GetModelInstanceBreak1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 //
 

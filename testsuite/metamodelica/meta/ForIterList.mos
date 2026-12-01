@@ -1,5 +1,5 @@
 // status: correct
-// cflags: -d=-newInst -g=MetaModelica -d=gen
+// cflags: -g=MetaModelica -d=gen
 // suite: metamodelica
 
 loadString("package ForIterList

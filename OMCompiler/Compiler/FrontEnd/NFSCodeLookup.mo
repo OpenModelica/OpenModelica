@@ -1517,101 +1517,6 @@ algorithm
     NO_BUILTIN_TYPES(), inInfo, SOME(Error.LOOKUP_FUNCTION_ERROR));
 end lookupFunctionName;
 
-protected function crefStripEnvPrefix
-  "Removes the entire environment prefix from the given component reference, or
-  returns the unchanged reference. This is done because models might import
-  local packages, for example:
-
-    package P
-      import myP = InsideP;
-
-      package InsideP
-        function f end f;
-      end InsideP;
-
-      constant c = InsideP.f();
-    end P;
-
-    package P2
-      extends P;
-    end P2;
-
-  When P2 is instantiated all elements from P will be brought into P2's scope
-  due to the extends. The binding of c will still point to P.InsideP.f though, so
-  the lookup will try to instantiate P which might fail if P is a partial
-  package or for other reasons. This is really a bug in Lookup (it shouldn't
-  need to instantiate the whole package just to find a function), but to work
-  around this problem for now this function will remove the environment prefix
-  when InsideP.f is looked up in P, so that it resolves to InsideP.f and not
-  P.InsideP.f. This allows P2 to find it in the local scope instead, since the
-  InsideP package has been inherited from P."
-  input Absyn.ComponentRef inCref;
-  input Env inEnv;
-  output Absyn.ComponentRef outCref;
-algorithm
-  outCref := matchcontinue inEnv
-    local
-      Absyn.Path env_path;
-      Absyn.ComponentRef cref1, cref2;
-
-    case _
-      algorithm
-        false := Flags.isSet(Flags.STRIP_PREFIX);
-      then inCref;
-
-    case _
-      algorithm
-        // Don't do this if -d=newInst is used, it messed up the new
-        // instantiation which handles this correctly.
-        false := Flags.isSet(Flags.SCODE_INST);
-        env_path := NFSCodeEnv.getEnvPath(inEnv);
-        cref1 := AbsynUtil.unqualifyCref(inCref);
-        // try to strip as much as possible
-        cref2 := crefStripEnvPrefix2(cref1, env_path);
-        // check if we really did anything, fail if we did nothing!
-        false := AbsynUtil.crefEqual(cref1, cref2);
-      then
-        cref2;
-
-    else inCref;
-  end matchcontinue;
-end crefStripEnvPrefix;
-
-protected function crefStripEnvPrefix2
-  input Absyn.ComponentRef inCref;
-  input Absyn.Path inEnvPath;
-  output Absyn.ComponentRef outCref;
-algorithm
-  outCref := matchcontinue(inCref, inEnvPath)
-    local
-      Absyn.Ident id1, id2;
-      Absyn.ComponentRef cref;
-      Absyn.Path env_path;
-
-    case (Absyn.CREF_QUAL(name = id1, subscripts = {}, componentRef = cref),
-          Absyn.QUALIFIED(name = id2, path = env_path))
-      algorithm
-        true := stringEqual(id1, id2);
-      then
-        crefStripEnvPrefix2(cref, env_path);
-
-    case (Absyn.CREF_QUAL(name = id1, subscripts = {}, componentRef = cref),
-          Absyn.IDENT(name = id2))
-      algorithm
-        true := stringEqual(id1, id2);
-      then
-        cref;
-
-    // adrpo: leave it as stripped as you can if you can't match it above!
-    case (Absyn.CREF_QUAL(name = id1, subscripts = {}),
-          Absyn.IDENT(name = id2))
-      algorithm
-        false := stringEqual(id1, id2);
-      then
-        inCref;
-  end matchcontinue;
-end crefStripEnvPrefix2;
-
 public function lookupComponentRef
   "Look up a component reference in the environment and returns it fully
   qualified."
@@ -1640,7 +1545,6 @@ algorithm
         cref := NFSCodeFlattenImports.flattenComponentRefSubs(inCref, inEnv, inInfo);
         // Then look up the component reference itself.
         (cref,_) := lookupComponentRef2(cref, inEnv);
-        cref := crefStripEnvPrefix(cref, inEnv);
       then
         cref;
 

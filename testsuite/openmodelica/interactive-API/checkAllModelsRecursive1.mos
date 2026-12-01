@@ -1,7 +1,6 @@
 // name: checkAllModelsRecursive1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 
 loadString("

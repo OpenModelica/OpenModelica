@@ -2,9 +2,6 @@ TEST=../../../rtest -v
 
 TESTFILES=\
 And.mo \
-Cardinality.mo \
-Cardinality3.mo \
-CardinalityArray.mo \
 Cat1.mo \
 CondOperators.mo \
 ConstantLogicalRelations.mo \

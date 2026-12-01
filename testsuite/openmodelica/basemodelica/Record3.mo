@@ -17,7 +17,7 @@ model Record3
 equation
   r1 = P.R2(0,0);
   r2 = R3(0,0);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Record3;
 
 // Result:

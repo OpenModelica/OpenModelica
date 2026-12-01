@@ -1,7 +1,6 @@
 // name:     CopyClassInvalid1
 // keywords:
 // status:   correct
-// cflags:   -d=newInst
 //
 // Checks that copyClass can handle references to non-existent elements.
 //

@@ -3553,15 +3553,6 @@ algorithm
   end match;
 end setBaseClassPath;
 
-public function getBaseClassPath
-"@auhtor: adrpo
- return the base class path in extends"
-  input SCode.Element inE;
-  output Absyn.Path outBcPath;
-algorithm
-  SCode.EXTENDS(baseClassPath = outBcPath) := inE;
-end getBaseClassPath;
-
 public function setComponentTypeSpec
   "Sets the typespec of a component element."
   input output SCode.Element element;

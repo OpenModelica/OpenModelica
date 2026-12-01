@@ -29,5 +29,4 @@ model OperatorIllegal
 equation
   mr.r = 1.0;
   mr.k = 2.0;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end OperatorIllegal;

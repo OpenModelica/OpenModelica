@@ -15,7 +15,6 @@ class ConstrainType2
   extends C;
 
   redeclare Integer r;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ConstrainType2;
 
 // Result:

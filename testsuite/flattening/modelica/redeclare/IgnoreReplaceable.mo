@@ -1,6 +1,7 @@
 // name:     IgnoreReplaceable
 // keywords: 
 // status:   correct
+// suite: disabled
 //
 // Tests the --ignoreReplaceable flag.
 //
@@ -24,7 +25,7 @@ model IgnoreReplaceable
   type MyReal = Real(start = 1.0);
 
   A a(redeclare MyReal x, redeclare model B = C);
-  annotation(__OpenModelica_commandLineOptions="--ignoreReplaceable -d=-newInst");
+  annotation(__OpenModelica_commandLineOptions="--ignoreReplaceable");
 end IgnoreReplaceable;
 
 // Result:

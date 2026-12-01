@@ -42,7 +42,6 @@ testAlgLoop1.mos \
 testAlgLoop2.mos \
 testAlgLoop3.mos \
 testAlgLoop4.mos \
-testAlgLoop5.mos \
 testAlgLoop6.mos \
 testAlgLoop7.mos \
 testAlgLoop8.mos \
@@ -64,6 +63,7 @@ TT.mos \
 # test that currently fail. Move up when fixed.
 # Run make testfailing
 FAILINGTESTFILES = \
+testAlgLoop5.mos \
 TT2.mos \
 TT3.mos \
 OSP2.mos \

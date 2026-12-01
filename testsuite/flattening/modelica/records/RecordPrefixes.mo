@@ -14,7 +14,6 @@ model RecordPrefixes
   TestRecord tr;
 equation
   tr.i = 1;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end RecordPrefixes;
 
 // Result:

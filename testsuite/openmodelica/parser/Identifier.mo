@@ -10,7 +10,6 @@ model Identifier
   Real model;
 equation
   model = 2;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Identifier;
 
 // Result:

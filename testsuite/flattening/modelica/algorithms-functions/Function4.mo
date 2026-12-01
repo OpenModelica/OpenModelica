@@ -18,5 +18,4 @@ model Function4
   Real x, y;
 equation
   x = f(y);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Function4;

@@ -13,7 +13,6 @@ model Cardinality2
   Integer i[2];
 equation
   i = cardinality(c);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Cardinality2;
 
 // Result:

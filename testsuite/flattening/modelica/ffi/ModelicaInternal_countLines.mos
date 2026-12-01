@@ -1,7 +1,6 @@
 // name:     ModelicaInternal_countLines
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 // suite: smoke
 //
 //
@@ -13,7 +12,7 @@ instantiateModel(FFITest.ExternalC.ModelicaInternal_countLines); getErrorString(
 // true
 // ""
 // "class FFITest.ExternalC.ModelicaInternal_countLines
-//   constant Integer lines = 20;
+//   constant Integer lines = 19;
 // end FFITest.ExternalC.ModelicaInternal_countLines;
 // "
 // ""

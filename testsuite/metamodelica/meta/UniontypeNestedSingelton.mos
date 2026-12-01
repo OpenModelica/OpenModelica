@@ -1,7 +1,7 @@
 // name:     UniontypeConst4
 // keywords: uniontype singelton record
 // status:   correct
-// cflags:   -g=MetaModelica -d=gen -d=-newInst
+// cflags:   -g=MetaModelica -d=gen
 // suite: metamodelica
 //
 // This tests check that asserts that singelton uniontype

@@ -1,7 +1,6 @@
 // name:     ModelicaStrings_scanInteger
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 //
 //
 

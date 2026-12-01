@@ -1,7 +1,6 @@
 // name: Obfuscation5
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 
 setCommandLineOptions("--obfuscate=protected");

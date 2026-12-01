@@ -44,9 +44,7 @@
 #include "Util/Helper.h"
 #include "MainWindow.h"
 #include "Modeling/LibraryTreeWidget.h"
-//! @todo Remove this once new frontend is used as default and old frontend is removed.
 #include "Options/OptionsDialog.h"
-#include "Simulation/TranslationFlagsWidget.h"
 #include "PlotTranslator.h"
 
 #include <locale.h>
@@ -513,27 +511,6 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
 #else
     WasmSplash::finish();
 #endif
-    //! @todo Remove this once new frontend is used as default and old frontend is removed.
-    //! Fixes issue #7456
-    if (OptionsDialog::instance()->getSimulationPage()->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->isChecked()) {
-      QMessageBox *pMessageBox = new QMessageBox;
-      pMessageBox->setWindowTitle(QString("%1 - %2").arg(Helper::applicationName, Helper::question));
-      pMessageBox->setIcon(QMessageBox::Question);
-      pMessageBox->setAttribute(Qt::WA_DeleteOnClose);
-      pMessageBox->setText(tr("You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?"));
-      pMessageBox->addButton(tr("Switch to new frontend"), QMessageBox::AcceptRole);
-      pMessageBox->addButton(tr("Keep using old frontend"), QMessageBox::RejectRole);
-      int answer = pMessageBox->exec();
-      switch (answer) {
-        case QMessageBox::AcceptRole:
-          OptionsDialog::instance()->getSimulationPage()->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->setChecked(false);
-          OptionsDialog::instance()->saveSimulationSettings();
-          break;
-        case QMessageBox::RejectRole:
-        default:
-          break;
-      }
-    }
   }
   }; // initMainWindow
 #if defined(__EMSCRIPTEN__)

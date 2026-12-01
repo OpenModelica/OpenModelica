@@ -1,7 +1,6 @@
 // name: Obfuscation1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 // teardown_command: rm BranchingDynamicPipes.mo BranchingDynamicPipes_mapping.json
 //
 

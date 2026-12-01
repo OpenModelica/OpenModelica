@@ -89,11 +89,11 @@ The object constructor requires a minimum of 2 input arguments which are strings
 
 -  The fourth input argument (optional), which is used to set the command line options e.g.,
 
->>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",["Modelica", "SystemDynamics", "dcmotor.mo"],"-d=newInst")
+>>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",["Modelica", "SystemDynamics", "dcmotor.mo"],"-d=initialization")
 
 Matlab does not support keyword arguments, and hence inorder to skip an argument, empty list should be used "[]" e.g.,
 
->>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",[],"-d=newInst")
+>>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",[],"-d=initialization")
 
 
 WorkDirectory
