@@ -46,6 +46,13 @@ diffSimulationResults("AliasCyclic4_res.mat", "ReferenceFiles/AliasCyclic4_res.m
 // <No Clocked Alias Sets>
 //
 //
+// ==================================
+//   [dumprepl] Initial Alias Sets:
+// ==================================
+//
+// <No Initial Alias Sets>
+//
+//
 // record SimulationResult
 //     resultFile = "AliasCyclic4_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AliasCyclic4', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
