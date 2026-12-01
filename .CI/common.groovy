@@ -159,8 +159,6 @@ void partest(partition=1,partitionmodulo=1,cache=true,extraArgs='') {
   // tree; just check the stashed one is usable, like partestRust does.
   sh label: 'Check the omc-diff version', script: 'build/bin/omc-diff -v1.4'
 
-  // Susan's generated *.mo live in the CMake build tree.
-  withEnv(["OMCOMPILERGENERATEDSOURCES=${generatedMoDir()}"]) {
   sh (label: "Run the testsuite (partition ${partition}/${partitionmodulo}${extraArgs ? ', ' + extraArgs : ''})", script: """#!/bin/bash -x
   ulimit -t 1500
   # On top of the cgroup limit, to catch a single runaway process early
@@ -180,7 +178,6 @@ void partest(partition=1,partitionmodulo=1,cache=true,extraArgs='') {
     cp ../runtest.db.* "${env.RUNTESTDB}/${cacheBranchEscape()}/"
   fi
   """ : ''))
-  }
 
   }
 
@@ -206,16 +203,6 @@ void installTestLibraries() {
   cp libraries/index.json libraries/.openmodelica/libraries/
   ( cd libraries && "\$PWD/../build/bin/omc" index.mos )
   """
-}
-
-// The Susan-generated *.mo files live in the CMake build tree, not next to the
-// templates they come from. Tests that load the compiler sources by path (the
-// bootstrapping tests, MatlabTranslator) read OMCOMPILERGENERATEDSOURCES to find
-// them; see testsuite/rtest and Compiler/.cmake/template_compilation.cmake.
-// env.WORKSPACE is null in the docker agent, so read the path from pwd.
-String generatedMoDir() {
-  def ws = sh(script: 'pwd', returnStdout: true).trim()
-  return "${ws}/build_cmake/OMCompiler/Compiler/generated-mo"
 }
 
 // Build the testsuite dependencies against an installed omc in build/, for the
@@ -1519,20 +1506,17 @@ void uploadRustNightly(String archive, String masterDir = 'latest', String remov
 void partestRust(String simCodeTarget, partition, partitionmodulo) {
   standardSetup()
   unstash 'omc-rust'
-  // OMSimulator + libomcruntime aren't produced by the Rust omc build; pull the
-  // prebuilt binaries from the clang job (file sets are disjoint from build/**'s
-  // rust omc, so this adds to the tree without overwriting it). Needed by the
-  // OMSimulator tests and the -lomcruntime bootstrapping tests respectively.
+  // OMSimulator isn't produced by the Rust omc build; pull the prebuilt binaries
+  // from the clang job (file sets are disjoint from build/**'s rust omc, so this
+  // adds to the tree without overwriting it). Needed by the OMSimulator tests.
   unstash 'omsimulator'
-  unstash 'omcruntime'
   installTestLibraries()
   extractReferenceFiles()
   sh 'build/bin/omc-diff -v1.4'
   boolean isWasmTarget = ['wasm-jit', 'wasm'].contains(simCodeTarget)
   String simCodeTargetArg = simCodeTarget ? " -simCodeTarget=${simCodeTarget}" : ''
   // Properties of the Rust omc itself, so excluded for every target.
-  // cpp/hpcom: the Rust omc is built without the C++ runtime. metamodelica:
-  // MetaModelica code generation only works against the C runtime.
+  // cpp/hpcom: the Rust omc is built without the C++ runtime.
   // 63bit/antlr: the port's Integer is i32 and its parser is winnow, not ANTLR
   // stackoverflow: Rust aborts on stack overflow, MMC unwinds out of the SEGV handler
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
@@ -1541,7 +1525,7 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
   // works. gbode: disabled in the Rust simulation runtime. ofScripting and
   // nfScripting: see ofScriptingArgs().
-  String suites = '-cpp,-hpcom,-metamodelica,-63bit,-antlr,-stackoverflow,+wasm,+rustOmc,+hdf5,-gbode,+ofScripting,-nfScripting'
+  String suites = '-cpp,-hpcom,-63bit,-antlr,-stackoverflow,+wasm,+rustOmc,+hdf5,-gbode,+ofScripting,-nfScripting'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.
@@ -1917,12 +1901,7 @@ void buildGccOMC() {
                   'build_cmake/OMCompiler/Compiler/msvc-c-sources/*.h,' +
                   'build_cmake/OMCompiler/Compiler/msvc-c-sources/*.cpp'
 
-  // Susan's *.mo and Autoconf.mo travel along because the bootstrapping tests
-  // load the compiler sources by path (see ctestStashed).
-  stash name: 'omc-gcc',
-        includes: 'build/**,' +
-                  'build_cmake/OMCompiler/Compiler/generated-mo/**,' +
-                  'OMCompiler/Compiler/Util/Autoconf.mo'
+  stash name: 'omc-gcc', includes: 'build/**'
 
   // Coverage counters (*.gcda), written by the instrumented binaries as the
   // testsuite runs, land next to the *.gcno files below, at whatever absolute
@@ -1964,23 +1943,17 @@ void buildClangOMC() {
   getVersion()
   // Resolve symbolic links to make Jenkins happy
   sh 'cp -Lr build build.new && rm -rf build && mv build.new build'
-  // Susan's *.mo and Autoconf.mo travel along because the bootstrapping and
-  // MatlabTranslator tests load the compiler sources by path (generatedMoDir()).
-  stash name: 'omc-clang',
-        includes: 'build/**,' +
-                  'build_cmake/OMCompiler/Compiler/generated-mo/**,' +
-                  'OMCompiler/Compiler/Util/Autoconf.mo'
-  // The Rust omc build (GUI off, no full C++ runtime) lacks OMSimulator and
-  // libomcruntime, which the rust testsuite shard needs. Hand the prebuilt
-  // binaries over so partestRust doesn't have to rebuild them. Kept narrow so
-  // unstashing on top of the rust build/** doesn't clobber the rust omc.
+  stash name: 'omc-clang', includes: 'build/**'
+  // The Rust omc build (GUI off, no full C++ runtime) lacks OMSimulator, which
+  // the rust testsuite shard needs. Hand the prebuilt binaries over so
+  // partestRust doesn't have to rebuild them. Kept narrow so unstashing on top
+  // of the rust build/** doesn't clobber the rust omc.
   stash name: 'omsimulator',
         includes: 'build/bin/OMSimulator*,' +
                   'build/lib/**/libOMSimulator*,' +
                   'build/lib/**/OMSimulator/**,' +
                   'build/include/omc/OMSimulator/**,' +
                   'build/share/OMSimulator/**'
-  stash name: 'omcruntime', includes: 'build/lib/**/libomcruntime*'
 }
 
 void checks() {
@@ -2052,8 +2025,7 @@ void ctestStashed(stashName, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
 
   def ws = sh(script: 'pwd', returnStdout: true).trim()
-  withEnv(["OMCOMPILERGENERATEDSOURCES=${generatedMoDir()}",
-           "GCOV_PREFIX=${ws}/gcda-out"]) {
+  withEnv(["GCOV_PREFIX=${ws}/gcda-out"]) {
     sh """
     cmake -DTESTSUITE_DIR=${ws}/testsuite -DOUTPUT_DIR=${ws}/build-testsuite-ctest \\
           -DTESTSUITE_SUITES=${sharedTestSuites()} \\
@@ -2327,10 +2299,6 @@ void testMisc() {
   unstash 'omc-clang'
   partest(1, 1, false, '-j1 -parmodexp')
   makeLibsAndCache()
-  // The translator loads the compiler sources by path, Susan's *.mo included.
-  withEnv(["OMCOMPILERGENERATEDSOURCES=${generatedMoDir()}"]) {
-    sh label: 'Matlab translator', script: 'make -C testsuite/special/MatlabTranslator/ test'
-  }
   sh label: 'Icon generator', script: 'make -C testsuite/openmodelica/icon-generator test'
 }
 

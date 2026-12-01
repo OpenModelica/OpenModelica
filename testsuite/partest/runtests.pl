@@ -83,14 +83,13 @@ my $osname = $^O;
 # it belongs to are enabled. 'disabled' is such a tag: a test carrying it is not
 # part of the testsuite at all, see %suite_enabled.
 my @category_suites = qw(default cpp cppmsl tearing hpcom);
-my @tag_suites = qw(metamodelica 63bit antlr cSources fmuCSources stackoverflow wasm rustOmc hdf5 arrow nativeSharedLib realTime smoke gbode ofScripting nfScripting disabled);
+my @tag_suites = qw(63bit antlr cSources fmuCSources stackoverflow wasm rustOmc hdf5 arrow nativeSharedLib realTime smoke gbode ofScripting nfScripting disabled);
 my %suite_enabled = (
   default      => 1,  # Everything not claimed by another category.
   cpp          => 1,  # */cppruntime/*
   cppmsl       => 0,  # simulation/libraries/msl41_cpp; slow, so opt-in.
   tearing      => 1,  # */tearing/*
   hpcom        => 1,  # */hpcom/*
-  metamodelica => 1,  # Needs MetaModelica code generation, i.e. the C runtime.
   '63bit'      => 1,  # Needs a 63/64-bit Modelica Integer.
   antlr        => 1,  # Expects ANTLR's syntax error positions and wording.
   cSources     => 1,  # Inspects the generated C files and the init XML beside them,
@@ -362,8 +361,6 @@ sub read_makefile {
   my $header = shift;
 
   return if($fast == 1 and $dir =~ m"/libraries/"); # Skip libraries if -f is given.
-  return if($fast == 1 and $dir =~ m"/bootstrapping"); # Skip libraries if -f is given.
-  return if($fast == 1 and $dir =~ m"/metamodelica"); # Skip libraries if -f is given.
   return if($fast == 1 and $dir =~ m"/3rdParty/"); # Skip libraries if -f is given.
   return if($fast == 1 and $dir =~ m"/openmodelica/fmi"); # Skip libraries if -f is given.
   return if($gitlibs == 0 and $dir =~ m"/GitLibraries"); # Skip libraries unless -gitlibs is given.

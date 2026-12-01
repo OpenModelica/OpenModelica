@@ -140,7 +140,7 @@ if(UNIX AND NOT APPLE)
   target_link_libraries(omcruntime PUBLIC ${UUID_LIB})
 endif()
 
-# Install omcruntime. It is needed by bootstrapping tests.
+# Install omcruntime for functions with Library = "omcruntime".
 install(TARGETS omcruntime)
 
 

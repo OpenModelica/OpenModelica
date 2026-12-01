@@ -1,8 +1,7 @@
 
 # Where the *.mo (and the Susan log) generated from the *.tpl are written.
 # Consumers refer to this directory rather than Compiler/Template:
-# meta_modelica_source_list.cmake for the compiler build, and
-# LoadCompilerSources.mos via OMCOMPILERGENERATEDSOURCES for the bootstrapping tests.
+# meta_modelica_source_list.cmake for the compiler build.
 # The source layout is mirrored below it (generated-mo/Template,
 # generated-mo/susan_codegen, ...) so a consumer only has to swap the root.
 set(OMC_GENERATED_MO_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated-mo
