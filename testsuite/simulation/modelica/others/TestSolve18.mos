@@ -1,6 +1,5 @@
 // name: Test ExpressionSolve fail
 // status: correct
-// suite: antlr
 //
 // Checks that ExpressionSolve failed
 //

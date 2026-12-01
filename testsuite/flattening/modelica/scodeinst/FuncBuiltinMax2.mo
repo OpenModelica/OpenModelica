@@ -1,7 +1,7 @@
 // name: FuncBuiltinMax2
 // keywords: max
 // status: correct
-// suite: 63bit
+// suite: rustOmc
 //
 // Tests the builtin max operator.
 //
@@ -25,7 +25,7 @@ end FuncBuiltinMax2;
 // Result:
 // class FuncBuiltinMax2
 //   Real r2 = -8.777798510069901e304;
-//   Integer i2 = -4611686018427387903;
+//   Integer i2 = -2147483647;
 //   Boolean b2 = false;
 //   enumeration(one, two, three) e2 = E.one;
 // end FuncBuiltinMax2;

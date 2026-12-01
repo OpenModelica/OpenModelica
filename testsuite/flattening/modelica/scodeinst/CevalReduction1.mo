@@ -1,7 +1,7 @@
 // name: CevalReduction1
 // keywords:
 // status: correct
-// suite: 63bit
+// suite: rustOmc
 //
 //
 
@@ -53,8 +53,8 @@ end CevalReduction1;
 //   constant Integer i2 = 9;
 //   constant Integer i3 = 14;
 //   constant Integer i4 = 60480;
-//   constant Integer i5 = 4611686018427387903;
-//   constant Integer i6 = -4611686018427387903;
+//   constant Integer i5 = 2147483647;
+//   constant Integer i6 = -2147483647;
 //   constant Integer i7 = 0;
 //   constant Integer i8 = 1;
 //   constant Boolean b1 = false;

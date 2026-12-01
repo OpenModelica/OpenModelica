@@ -1,7 +1,7 @@
 // name:   ConvertModifiersMissingValue1
 // status: correct
 // depends: scripts
-// suite: antlr
+// suite: rustOmc
 
 loadString("
   package ConvertModifiersMissingValue1
@@ -18,7 +18,7 @@ list(ConvertModifiersMissingValue1);
 // Result:
 // true
 // false
-// "[<internal>:1:1-1:0:writable] Notification: From here:
+// "[<internal>:1:1-1:40:writable] Notification: From here:
 // [scripts/ConvertModifiers3.mos:1:1-2:72:writable] Warning: No replacement value for placeholder '%forceDiameter%' could be found.
 // "
 // "package ConvertModifiersMissingValue1

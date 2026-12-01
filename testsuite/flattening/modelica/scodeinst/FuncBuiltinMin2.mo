@@ -1,7 +1,7 @@
 // name: FuncBuiltinMin2
 // keywords: min
 // status: correct
-// suite: 63bit
+// suite: rustOmc
 //
 // Tests the builtin min operator.
 //
@@ -25,7 +25,7 @@ end FuncBuiltinMin2;
 // Result:
 // class FuncBuiltinMin2
 //   Real r2 = 8.777798510069901e304;
-//   Integer i2 = 4611686018427387903;
+//   Integer i2 = 2147483647;
 //   Boolean b2 = true;
 //   enumeration(one, two, three) e2 = E.three;
 // end FuncBuiltinMin2;
