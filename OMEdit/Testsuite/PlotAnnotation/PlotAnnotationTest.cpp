@@ -113,6 +113,15 @@ void PlotAnnotationTest::plotAndSaveDocumentationFigure()
   }
   QVERIFY(pAnnotatedPlotWindow);
   QVERIFY(pPlotSubWindow);
+  // The figure is shown in the empty default plot window, which gets the figure title.
+  int plotWindowCount = 0;
+  for (QMdiSubWindow *pSubWindow : pPlotWindowContainer->subWindowList()) {
+    if (qobject_cast<OMPlot::PlotWindow*>(pSubWindow->widget())) {
+      plotWindowCount++;
+    }
+  }
+  QCOMPARE(plotWindowCount, 1);
+  QCOMPARE(pAnnotatedPlotWindow->windowTitle(), QStringLiteral("Annotated decay"));
   QCOMPARE(pAnnotatedPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str()).toString(), QStringLiteral("Annotated decay"));
   QCOMPARE(pAnnotatedPlotWindow->getPlot()->getPlotCurvesList().size(), 1);
   QCOMPARE(pAnnotatedPlotWindow->getPlot()->getPlotCurvesList().first()->getYVariable(), QStringLiteral("x"));
@@ -158,6 +167,25 @@ void PlotAnnotationTest::plotAndSaveDocumentationFigure()
   QVERIFY(modelCurve());
   QCOMPARE(modelCurve()->getLegend(), QStringLiteral("State"));
   QVERIFY(modelCurve()->getYAxis() == ModelInstance::Curve::YAxis::Left);
+
+  // Saving a renamed window renames the figure instead of adding a second one.
+  pAnnotatedPlotWindow->setWindowTitle(QStringLiteral("Renamed decay"));
+  pPlotWindowContainer->setActiveSubWindow(pPlotSubWindow);
+  pPlotWindowContainer->saveFigureInModel();
+  pDocumentation = pModelWidget->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
+  QVERIFY(pDocumentation);
+  QCOMPARE(pDocumentation->getFigures().size(), size_t(1));
+  QCOMPARE(pDocumentation->getFigures().at(0)->getTitle(), QStringLiteral("Renamed decay"));
+  QVERIFY(!pDocumentation->toString().contains(QStringLiteral("Annotated decay")));
+  QCOMPARE(pAnnotatedPlotWindow->windowTitle(), QStringLiteral("Renamed decay"));
+  QCOMPARE(pAnnotatedPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str()).toString(), QStringLiteral("Renamed decay"));
+
+  pModelWidget->getUndoStack()->undo();
+  QApplication::processEvents();
+  pDocumentation = pModelWidget->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
+  QVERIFY(pDocumentation);
+  QCOMPARE(pDocumentation->getFigures().size(), size_t(1));
+  QCOMPARE(pDocumentation->getFigures().at(0)->getTitle(), QStringLiteral("Annotated decay"));
 }
 
 /*!
