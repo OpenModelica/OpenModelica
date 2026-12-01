@@ -238,6 +238,15 @@ void ModelInstanceTest::documentationFigures()
   QCOMPARE(documentation.getFigures().size(), size_t(3));
   QCOMPARE(documentation.getFigures().at(2)->getTitle(), QString("New figure"));
 
+  // A figure with a new title replaces the figure with oldTitle, i.e., the figure is renamed.
+  const QString renamedFigureSerialization = documentation.toString(*makeFigure("Renamed figure", "w"), "New figure");
+  QVERIFY(!renamedFigureSerialization.contains("Figure(title=\"New figure\""));
+  QVERIFY(renamedFigureSerialization.contains("Figure(title=\"Renamed figure\",preferred=true,plots={Plot(curves={Curve(y=w)})})"));
+  documentation.setFigure(makeFigure("Renamed figure", "w"), "New figure");
+  QCOMPARE(documentation.toString(), renamedFigureSerialization);
+  QCOMPARE(documentation.getFigures().size(), size_t(3));
+  QCOMPARE(documentation.getFigures().at(2)->getTitle(), QString("Renamed figure"));
+
   // yAxis is written only when it is Right, the default is Left.
   const QJsonObject rightCurve = makeRecord("Curve", QJsonArray{
                                               QJsonObject{

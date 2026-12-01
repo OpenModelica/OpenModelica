@@ -18,7 +18,7 @@ val(x5,{0, 0.1, 0.5, 1});
 val(x6,{0, 0.1, 0.5, 1});
 val(x7,{0, 0.1, 0.5, 1});
 
-simulate(testSolver.problem4, startTime = 0, stopTime=1, numberOfIntervals=10, method="dassl");
+simulate(testSolver.problem4, startTime = 0, stopTime=1, numberOfIntervals=10, method="ida");
 getErrorString();
 
 val(x ,{0, 0.1, 0.8, 1});
@@ -52,7 +52,7 @@ val(x7,{0, 0.1, 0.5, 1});
 // {1.0,4.07862874004546,1351.485305317174,3928860.780205216}
 // record SimulationResult
 //     resultFile = "testSolver.problem4_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-06, method = 'dassl', fileNamePrefix = 'testSolver.problem4', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-06, method = 'ida', fileNamePrefix = 'testSolver.problem4', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
 //     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "

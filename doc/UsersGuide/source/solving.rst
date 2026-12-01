@@ -143,6 +143,9 @@ with these properties it is quite stable for a wide range of models. Furthermore
 it has a mature source code, which was originally developed in the eighties an
 initial description may be found in :cite:`PetzoldDASSL:1982`.
 
+DASSL is deprecated and will be removed in OpenModelica 2.0.0. Use
+:ref:`IDA <sundials_ida>` instead, which uses the same BDF methods.
+
 This solver is based on backward differentiation formula (BDF), which is
 a family of implicit methods for numerical integration. The used implementation
 is called DASPK2.0 (see [#f1]_) and it is translated automatically to C

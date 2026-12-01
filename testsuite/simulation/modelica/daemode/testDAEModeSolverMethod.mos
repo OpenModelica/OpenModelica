@@ -5,7 +5,7 @@
 //
 // The default method auto chooses cvode, or ida for --daeMode. A model
 // without states runs with euler, whatever the method. Otherwise a method
-// given explicitly is never replaced: --daeMode with dassl is an error.
+// given explicitly is never replaced: --daeMode with cvode is an error.
 // See #17727.
 
 loadString("
@@ -49,10 +49,10 @@ setCommandLineOptions("--daeMode"); getErrorString();
 simulate(SolverMethod); getErrorString();
 val(x, 1.0);
 
-simulate(SolverMethod, method = "dassl"); getErrorString();
+simulate(SolverMethod, method = "cvode"); getErrorString();
 
 echo(false);
-res := simulate(SolverMethod, method = "dassl", simflags = "-s=auto -lv=LOG_SOLVER");
+res := simulate(SolverMethod, method = "cvode", simflags = "-s=auto -lv=LOG_SOLVER");
 messages := res.messages;
 echo(true);
 getErrorString();
@@ -88,7 +88,7 @@ val(x, 1.0);
 // 0.3678794515335972
 // record SimulationResult
 //     resultFile = "",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'SolverMethod', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'cvode', fileNamePrefix = 'SolverMethod', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
 //     messages = "Simulation execution failed for model: SolverMethod
 // LOG_ASSERT        | debug   | The model was compiled with --daeMode, which works only with -s=ida or -s=auto.
 // "

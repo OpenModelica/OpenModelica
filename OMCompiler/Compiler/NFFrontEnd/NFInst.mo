@@ -4717,7 +4717,9 @@ algorithm
         else
           // Otherwise check if we should mark it as structural.
           forced := not eval and c.attributes.variability == Variability.PARAMETER and isForcedStructural(node);
-          if Structural.isStructuralComponent(c, c.attributes, binding, node, eval or forced, parentEval, context) then
+          // The backend already evaluated the binding of a forced parameter, however deep it is.
+          if Structural.isStructuralComponent(c, c.attributes, binding, node, eval or forced, parentEval, context,
+               maxDepth = if forced then 100 else 4) then
             Structural.markComponent(c, node);
 
             if forced then

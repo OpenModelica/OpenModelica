@@ -60,6 +60,7 @@ public
     input Boolean compEval "If the component has an Evaluate=true annotation";
     input Boolean parentEval "If any parent has an Evaluate=true annotation";
     input InstContext.Type context;
+    input Integer maxDepth = 4 "How many bindings deep the binding is checked to be fixed";
     output Boolean isStructural;
   protected
     Binding binding;
@@ -89,7 +90,7 @@ public
         end if;
 
         isStructural := false;
-      elseif isBindingNotFixed(binding, requireFinal = false) then
+      elseif isBindingNotFixed(binding, requireFinal = false, maxDepth = maxDepth) then
         // Except parameters that depend on non-fixed parameters.
         isStructural := false;
       else
