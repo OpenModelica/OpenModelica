@@ -67,7 +67,7 @@ private slots:
   void componentNameSameAsModelName();
   /*!
    * \brief topLevelModelUses
-   * Checks that a new top level model gets the uses annotation of the top level class of the model it is created from.
+   * Checks that a new top level model uses the libraries of the top level class of the model it is created from, and that class.
    */
   void topLevelModelUses();
   void cleanupTestCase();

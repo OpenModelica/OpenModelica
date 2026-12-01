@@ -150,9 +150,11 @@ void CreateModelFromSelectionTest::topLevelModelUses()
   QVERIFY(pGraphicsView->createModelFromSelection(topLevelClassName, "", "", "", false));
   QVERIFY(pOMCProxy->existClass(topLevelClassName));
   const QList<QList<QString> > uses = pOMCProxy->getUses(topLevelClassName);
-  QCOMPARE(uses.size(), 1);
+  QCOMPARE(uses.size(), 2);
   QCOMPARE(uses.at(0).at(0), QString("Modelica"));
   QCOMPARE(uses.at(0).at(1), QString("4.1.0"));
+  QCOMPARE(uses.at(1).at(0), QString(packageName));
+  QCOMPARE(uses.at(1).at(1), QString("1.0.0"));
 }
 
 void CreateModelFromSelectionTest::cleanupTestCase()

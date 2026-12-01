@@ -4748,14 +4748,24 @@ bool GraphicsView::createModelFromSelection(const QString &name, const QString &
   if (!portConnections.isEmpty()) {
     portItems << "equation" << portConnections;
   }
-  // A new top level class uses the same libraries as the top level class of the model it is created from.
+  /* A new top level class uses the same libraries as the top level class of the model it is created from,
+   * and that top level class if the model is in a package that has a version.
+   */
   QString usesAnnotation;
   if (pParentLibraryTreeItem->isRootItem()) {
+    const QString topLevelClassName = StringHandler::getFirstWordBeforeDot(pLibraryTreeItem->getNameStructure());
     QStringList uses;
-    foreach (const QList<QString> &library, pOMCProxy->getUses(StringHandler::getFirstWordBeforeDot(pLibraryTreeItem->getNameStructure()))) {
+    bool topLevelClassInUses = false;
+    foreach (const QList<QString> &library, pOMCProxy->getUses(topLevelClassName)) {
       if (library.size() > 1) {
         uses.append(QString("%1(version=\"%2\")").arg(library.at(0), library.at(1)));
+        topLevelClassInUses = topLevelClassInUses || library.at(0).compare(topLevelClassName) == 0;
       }
+    }
+    LibraryTreeItem *pTopLevelLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(topLevelClassName);
+    if (pTopLevelLibraryTreeItem && pTopLevelLibraryTreeItem != pLibraryTreeItem && !topLevelClassInUses
+        && !pTopLevelLibraryTreeItem->mClassInformation.version.isEmpty()) {
+      uses.append(QString("%1(version=\"%2\")").arg(topLevelClassName, pTopLevelLibraryTreeItem->mClassInformation.version));
     }
     if (!uses.isEmpty()) {
       usesAnnotation = ", uses(" % uses.join(", ") % ")";
