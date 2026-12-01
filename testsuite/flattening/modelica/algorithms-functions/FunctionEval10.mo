@@ -18,7 +18,6 @@ end fun;
 
 model FunctionEval10
   Real r[:] = fun(5);
-  annotation(__OpenModelica_commandLineOptions="+d=nogen");
 end FunctionEval10;
 
 // Result:

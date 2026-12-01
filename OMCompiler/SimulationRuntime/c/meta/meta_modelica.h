@@ -32,7 +32,7 @@
  */
 
 /* Including this header makes the translation unit MetaModelica. Generated
-   code compiled with plain flags (-d=gen, bootstrapping) gets the define here,
+   code compiled with plain flags (bootstrapping) gets the define here,
    before util/modelica.h picks the counted vocabulary. */
 #ifndef OMC_METAMODELICA_RUNTIME
 #define OMC_METAMODELICA_RUNTIME 1

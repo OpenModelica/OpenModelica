@@ -34,6 +34,8 @@ pub fn take_engine_error_detail() -> Option<String> {
 
 #[cfg(feature = "jit")]
 pub mod host;
+#[cfg(all(test, feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
+mod runtime_abi_tests;
 
 #[cfg(all(feature = "jit", not(target_arch = "wasm32")))]
 mod engine_config;

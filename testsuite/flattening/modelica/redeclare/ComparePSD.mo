@@ -63,7 +63,6 @@ model ComparePSD
   Noise.PRNG WhiteNoise(redeclare function PSD = Noise.WhiteNoise, redeclare function PDF = Noise.Uniform(interval = {-1, 1}));
   Noise.PRNG IdealLowPass(redeclare function PSD = Noise.Interpolation(n = 10), redeclare function PDF = Noise.Uniform(interval = {-1, 1}));
   Noise.PRNG Linear(redeclare function PSD = Noise.LinearInterpolation(n = 5), redeclare function PDF = Noise.Uniform(interval = {-1, 1}));
-  annotation(__OpenModelica_commandLineOptions="-d=nogen");
 end ComparePSD;
 
 // Result:

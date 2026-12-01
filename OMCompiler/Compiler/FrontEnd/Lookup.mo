@@ -52,13 +52,11 @@ public import AbsynUtil;
 public import ClassInf;
 public import DAE;
 public import FCore;
-public import HashTableStringToPath;
 public import InstTypes;
 public import SCode;
 public import Util;
 public import Types;
 
-protected import BaseHashTable;
 protected import Builtin;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
@@ -364,76 +362,6 @@ algorithm
         (cache,t,env_3);
   end matchcontinue;
 end lookupType2;
-
-public function lookupMetarecordsRecursive
-"Takes a list of paths to Uniontypes. Use this list to create a list of T_METARECORD.
-The function is guarded against recursive definitions by accumulating all paths it
-starts to traverse."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Path> inUniontypePaths;
-  output FCore.Cache outCache;
-  output list<DAE.Type> outMetarecordTypes;
-algorithm
-  (outCache,_,outMetarecordTypes) := lookupMetarecordsRecursive2(inCache, inEnv, inUniontypePaths, HashTableStringToPath.emptyHashTable(), {});
-end lookupMetarecordsRecursive;
-
-protected function lookupMetarecordsRecursive2
-"Takes a list of paths to Uniontypes. Use this list to create a list of T_METARECORD.
-The function is guarded against recursive definitions by accumulating all paths it
-starts to traverse."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Path> inUniontypePaths;
-  input HashTableStringToPath.HashTable inHt;
-  input list<DAE.Type> inAcc;
-  output FCore.Cache outCache = inCache;
-  output HashTableStringToPath.HashTable outHt = inHt;
-  output list<DAE.Type> outMetarecordTypes = inAcc;
-algorithm
-  for first in inUniontypePaths loop
-    (outCache, outHt, outMetarecordTypes) :=
-      lookupMetarecordsRecursive3(outCache, inEnv, first, AbsynUtil.pathString(first), outHt, outMetarecordTypes);
-  end for;
-end lookupMetarecordsRecursive2;
-
-protected function lookupMetarecordsRecursive3
-"Takes a list of paths to Uniontypes. Use this list to create a list of T_METARECORD.
-The function is guarded against recursive definitions by accumulating all paths it
-starts to traverse."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.Path path;
-  input String str;
-  input HashTableStringToPath.HashTable inHt;
-  input list<DAE.Type> inAcc;
-  output FCore.Cache outCache;
-  output HashTableStringToPath.HashTable outHt;
-  output list<DAE.Type> outMetarecordTypes;
-algorithm
-  (outCache,outHt,outMetarecordTypes) := match (inCache, inEnv, inHt, inAcc)
-    local
-      FCore.Cache cache;
-      FCore.Graph env;
-      list<Absyn.Path> uniontypePaths;
-      list<DAE.Type>    uniontypeTypes;
-      DAE.Type ty;
-      list<DAE.Type> acc;
-      HashTableStringToPath.HashTable ht;
-
-    case (cache, _, ht, acc) guard BaseHashTable.hasKey(str, ht)
-      then (cache, ht, acc);
-    case (cache, env, ht, acc)
-      algorithm
-        ht := BaseHashTable.add((str,path),ht);
-        (cache, ty, _) := lookupType(cache, env, path, SOME(Absyn.dummyInfo));
-        acc := ty::acc;
-        uniontypeTypes := Types.getAllInnerTypesOfType(ty, Types.uniontypeFilter);
-        uniontypePaths := List.flatten(List.map(uniontypeTypes, Types.getUniontypePaths));
-        (cache, ht, acc) := lookupMetarecordsRecursive2(cache, env, uniontypePaths, ht, acc);
-      then (cache,ht,acc);
-  end match;
-end lookupMetarecordsRecursive3;
 
 public function lookupClass "Tries to find a specified class in an environment"
   input FCore.Cache inCache;

@@ -1964,7 +1964,6 @@ protected function translateModelCallBackendOB
   output list<tuple<String, Values.Value>> resultValues;
   output Boolean restart = false "the backend added parameters that the frontend must evaluate";
 protected
-  Boolean generateFunctions = false;
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
   Integer numStructuralParameters = listLength(getGlobalRoot(Global.structuralParameters));
 algorithm
@@ -1997,7 +1996,6 @@ algorithm
       GCExt.free(inDae);
       // inDae := DAE.emptyDae;
 
-      generateFunctions := FlagsUtil.set(Flags.GEN, false);
       // We should not need to lookup constants and classes in the backend,
       // so let's free up the old graph and just make it the initial environment.
       if not Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
@@ -2088,10 +2086,6 @@ algorithm
 
   end match;
 
-  if generateFunctions then
-    FlagsUtil.set(Flags.GEN, true);
-  end if;
-
   resultValues := {("timeTemplates", Values.REAL(timeTemplates)),
                   ("timeSimCode", Values.REAL(timeSimCode)),
                   ("timeBackend", Values.REAL(timeBackend))};
@@ -2112,7 +2106,6 @@ public function translateModelCallBackendOBDAEMode
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
 protected
-  Boolean generateFunctions = false;
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
 algorithm
   (outLibs, outFileDir) :=
@@ -2139,7 +2132,6 @@ algorithm
       end if;
       GCExt.free(inDae);
 
-      generateFunctions := FlagsUtil.set(Flags.GEN, false);
       // We should not need to lookup constants and classes in the backend,
       // so let's free up the old graph and just make it the initial environment.
       if not Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
@@ -2191,10 +2183,6 @@ algorithm
     then fail();
 
   end matchcontinue;
-
-  if generateFunctions then
-    FlagsUtil.set(Flags.GEN, true);
-  end if;
 
   resultValues := {("timeTemplates", Values.REAL(timeTemplates)),
                   ("timeSimCode", Values.REAL(timeSimCode)),

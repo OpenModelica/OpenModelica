@@ -1,4 +1,4 @@
-//! Function signatures: main signature types, variable/type -> `SigTy`.
+//! Function signatures: variable/type -> `SigTy`.
 
 use super::*;
 

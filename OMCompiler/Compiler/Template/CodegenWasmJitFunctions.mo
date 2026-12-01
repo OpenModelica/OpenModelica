@@ -34,38 +34,12 @@
  */
 
 encapsulated package CodegenWasmJitFunctions
-" Code generator target `wasm-jit` (selected with +simCodeTarget=wasm-jit), the
-  function half of the WebAssembly JIT pipeline used by -d=gen. Instead of
-  generating C, building a shared object and dlopen'ing it, the functions are
-  lowered to a WebAssembly module that is JIT-compiled and executed in-process.
+" Code generator target `wasm-jit` (selected with +simCodeTarget=wasm-jit),
+  the parts that the scripting API calls.
 
   This package is a placeholder: the real implementation is hand-written in Rust
-  (openmodelica_codegen_wasm_jit), using the `wasm-encoder` crate to emit the
-  module and `wasmtime` to JIT and run it. The bodies below exist only so the
+  (openmodelica_codegen_wasm_jit). The bodies below exist only so the
   declarations type-check in the MetaModelica sources. "
-
-import SimCodeFunction;
-import Values;
-
-function translateFunctions
-  " Lower the functions in `fnCode` to a WebAssembly module written to
-    <fnCode.name>.wasm. Counterpart of CodegenCFunctions.translateFunctions for
-    the C target. Implemented in Rust. "
-  input SimCodeFunction.FunctionCode fnCode;
-algorithm
-end translateFunctions;
-
-function loadAndExecute
-  " Instantiate the module <fileName>.wasm with wasmtime, call the exported entry
-    for `name`, marshalling `args` in and the result back. Counterpart of
-    System.loadLibrary + DynLoad.executeFunction for the C target. Implemented in
-    Rust. "
-  input String fileName;
-  input String name;
-  input list<Values.Value> args;
-  output Values.Value result = Values.NORETCALL();
-algorithm
-end loadAndExecute;
 
 function prebuiltExternalsABI
   " The ABI of the prebuilt external \"C\" modules installPackage fetches: for

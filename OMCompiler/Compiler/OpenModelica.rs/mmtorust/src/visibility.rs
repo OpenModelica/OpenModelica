@@ -55,13 +55,11 @@ use crate::unused_functions::RefScan;
 const HANDWRITTEN_EXPORTS: &[&str] = &[
     // openmodelica/src/main.rs → the program entry point.
     "Main.main",
-    // openmodelica_script_util/src/{DynLoadExt,SimulationResults,UnitParserExt,Unzip}.rs,
+    // openmodelica_script_util/src/{SimulationResults,UnitParserExt,Unzip}.rs,
     // openmodelica_backend/src/SerializeSparsityPattern.rs → error reporting.
     "Error.addMessage",
-    // openmodelica_script_util/src/DynLoadExt.rs → diagnostics / flag access.
-    "Error.getCurrentComponent",
+    // openmodelica_backend_main/src/capi.rs → path printing.
     "AbsynUtil.pathString",
-    "Flags.getFlags",
     // openmodelica_frontend/src/Globals.rs → global-state initialisers.
     "Flags.getConfigInt",
     "BaseHashTable.emptyHashTableWork",

@@ -22,7 +22,6 @@ end addmatrices;
   Real c[2,2];
 equation
   c = addmatrices(a,b);
-  annotation(__OpenModelica_commandLineOptions="-d=gen");
 end ExternalFunction3;
 
 // Result:

@@ -83,7 +83,6 @@ import Config;
 import DAEUtil;
 import Debug;
 import Dump;
-import DynLoad;
 import Error;
 import ErrorExt;
 import ExecStat.{execStat,execStatReset};
@@ -1880,15 +1879,6 @@ algorithm
   end match;
 end errorLevelToValue;
 
-protected function generateFunctionName
-"@author adrpo:
- generate the function name from a path."
-  input Absyn.Path functionPath;
-  output String functionName;
-algorithm
-  functionName := AbsynUtil.pathStringUnquoteReplaceDot(functionPath, "_");
-end generateFunctionName;
-
 protected function generateFunctionFileName
 "@author adrpo:
  generate the function name from a path."
@@ -1906,118 +1896,6 @@ algorithm
     functionName := functionName + "_" + intString(tick());
   end if;
 end generateFunctionFileName;
-
-public function getFunctionDependencies
-"returns all function dependencies as paths, also the main function and the function tree"
-  input FCore.Cache cache;
-  input Absyn.Path functionName;
-  output DAE.Function mainFunction "the main function";
-  output list<Absyn.Path> dependencies "the dependencies as paths";
-  output AvlTreePathFunction.Tree funcs "the function tree";
-algorithm
-  funcs := FCore.getFunctionTree(cache);
-  // First check if the main function exists... If it does not it might be an interactive function...
-  mainFunction := DAEUtil.getNamedFunction(functionName, funcs);
-  dependencies := SimCodeFunctionUtil.getCalledFunctionsInFunction(functionName,funcs);
-end getFunctionDependencies;
-
-public function collectDependencies
-"collects all function dependencies, also the main function, uniontypes, metarecords"
-  input FCore.Cache inCache;
-  input FCore.Graph env;
-  input Absyn.Path functionName;
-  output FCore.Cache outCache;
-  output DAE.Function mainFunction;
-  output list<DAE.Function> dependencies;
-  output list<DAE.Type> metarecordTypes;
-protected
-  list<Absyn.Path> uniontypePaths,paths;
-  AvlTreePathFunction.Tree funcs;
-algorithm
-  (mainFunction, paths, funcs) := getFunctionDependencies(inCache, functionName);
-  // The list of functions is not ordered, so we need to filter out the main function...
-  dependencies := List.map1(paths, DAEUtil.getNamedFunction, funcs);
-  dependencies := List.setDifference(dependencies, {mainFunction});
-  uniontypePaths := DAEUtil.getUniontypePaths(dependencies,{});
-  (outCache,metarecordTypes) := Lookup.lookupMetarecordsRecursive(inCache, env, uniontypePaths);
-end collectDependencies;
-
-public function cevalGenerateFunction "Generates code for a given function name."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.Program program;
-  input Absyn.Path inPath;
-  output FCore.Cache outCache;
-  output String functionName;
-  output String functionFileName;
-algorithm
-  (outCache,functionName,functionFileName) := matchcontinue (inCache, inEnv, inPath)
-    local
-      String pathstr, fileName, target;
-      FCore.Graph env;
-      Absyn.Path path;
-      FCore.Cache cache;
-      DAE.Function mainFunction;
-      list<DAE.Function> dependencies;
-      list<DAE.Type> metarecordTypes;
-      AvlTreePathFunction.Tree funcs;
-    // template based translation
-    case (cache, env, path) guard Flags.isSet(Flags.GEN) and (not Flags.isSet(Flags.GENERATE_CODE_CHEAT))
-      algorithm
-        if Config.acceptMetaModelicaGrammar() and not Autoconf.haveMetaModelicaRuntime and
-           Config.simCodeTarget() <> "wasm-jit" then
-          Error.addMessage(Error.UNSUPPORTED_LANGUAGE_FEATURE,
-            {"compiling a MetaModelica function to C in this omc", "evaluate it with -d=evalfunc"});
-          fail();
-        end if;
-        (cache, mainFunction, dependencies, metarecordTypes) := collectDependencies(cache, env, path);
-        pathstr  := generateFunctionName(path);
-        fileName := generateFunctionFileName(path);
-        // omc loads the library, so --target=wsl builds it for omc's own platform.
-        target := Config.simulationCodeTarget();
-        if target == "wsl" then
-          FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
-        end if;
-        try
-          translateFunctions(program, fileName, SOME(mainFunction), dependencies, metarecordTypes, {});
-          // The wasm-jit target produces a WebAssembly module that is JIT-compiled
-          // in-process; there is no C source to compile into a shared object.
-          if Config.simCodeTarget() <> "wasm-jit" then
-            compileModel(fileName, {});
-          end if;
-        else
-          FlagsUtil.setConfigString(Flags.TARGET, target);
-          fail();
-        end try;
-        FlagsUtil.setConfigString(Flags.TARGET, target);
-      then
-        (cache, pathstr, fileName);
-    // Cheat if we want to generate code for Main.main
-    // * Don't do dependency analysis of what functions to generate; just generate all of them
-    // * Don't generate extra code for unreferenced MetaRecord types (for external functions)
-    //   This could be an annotation instead anyway.
-    // * Don't compile the generated files
-    case (cache, _, path) guard Flags.isSet(Flags.GEN) and Flags.isSet(Flags.GENERATE_CODE_CHEAT)
-      algorithm
-        funcs := FCore.getFunctionTree(cache);
-        // First check if the main function exists... If it does not it might be an interactive function...
-        pathstr := generateFunctionName(path);
-        fileName := generateFunctionFileName(path);
-        // The list of functions is not ordered, so we need to filter out the main function...
-        dependencies := DAEUtil.getFunctionList(funcs);
-        translateFunctions(program, fileName, NONE(), dependencies, {}, {});
-      then
-        (cache, pathstr, fileName);
-    case (cache, env, path) guard Flags.isSet(Flags.GEN) and Flags.isSet(Flags.FAILTRACE)
-      algorithm
-        (cache,false) := Static.isExternalObjectFunction(cache,env,path);
-        pathstr := generateFunctionName(path);
-        fileName := generateFunctionFileName(path);
-        Debug.trace("CevalScript.cevalGenerateFunction failed:\nfunction: " + pathstr + "\nfile: " + fileName + "\n");
-      then
-        fail();
-  end matchcontinue;
-end cevalGenerateFunction;
 
 protected function getExternalFunctions
   "Describes every external \"C\" function in a library as JSON, for the
@@ -2569,7 +2447,7 @@ algorithm
         System.writeFile(name + ".deps", "$(GEN_DIR)" + name + ".o: $(GEN_DIR)" + name + ".c" + " " + stringDelimitList(strs," "));
         dependencies := List.map1(dependencies,stringAppend,"\"");
         dependencies := List.map1r(dependencies,stringAppend,"#include \"");
-        translateFunctions(p, name, NONE(), d, {}, dependencies);
+        translateFunctions(p, name, d, dependencies);
         str := Tpl.tplString(Unparsing.programExternalHeaderFromTypes, metarecords);
         System.writeFile(name + "_records.c","#include <meta/meta_modelica.h>\n" + str);
         cache := if cleanCache then icache else cache;
@@ -2657,8 +2535,7 @@ algorithm
 end addNonPartialClassRef;
 
 public function cevalCallFunction "This function evaluates CALL expressions, i.e. function calls.
-  They are currently evaluated by generating code for the function and
-  then dynamicly load the function and call it."
+  They are evaluated with the function interpreter."
   input FCore.Cache inCache;
   input FCore.Graph inEnv;
   input DAE.Exp inExp;
@@ -2682,7 +2559,6 @@ algorithm
       list<DAE.Var> pubVarLst, proVarLst, varLst;
       list<String> pubVarNames, proVarNames, varNames;
       DAE.Type ty;
-      Boolean bIsCompleteFunction;
 
     // External functions that are "known" should be evaluated without compilation, e.g. all math functions
     case (cache, env, (DAE.CALL(path = funcpath)), vallst, msg)
@@ -2717,21 +2593,16 @@ algorithm
       then
         (cache,Values.RECORD(funcpath,vallst,varNames,-1));
 
-    // evaluate or generate non-partial and non-replaceable functions
+    // evaluate non-partial and non-replaceable functions
     case (cache, env, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(ty = ty, builtin = false)), _, msg)
       algorithm
         failure(cevalIsExternalObjectConstructor(cache, funcpath, env, msg));
         if Flags.isSet(Flags.DYN_LOAD) then
-          Debug.traceln("CALL: try to evaluate or generate function: " + AbsynUtil.pathString(funcpath));
+          Debug.traceln("CALL: try to evaluate function: " + AbsynUtil.pathString(funcpath));
         end if;
 
-        bIsCompleteFunction := isCompleteFunction(cache, env, funcpath);
         false := Types.hasMetaArray(ty);
-
-        if Flags.isSet(Flags.DYN_LOAD) then
-          Debug.traceln("CALL: is complete function: " + AbsynUtil.pathString(funcpath) + " " +  (if bIsCompleteFunction then "[true]" else "[false]"));
-        end if;
-        (cache, newval) := cevalCallFunctionEvaluateOrGenerate(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg,bIsCompleteFunction);
+        (cache, newval) := cevalCallFunctionEvaluate(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
 
         // Debug.fprintln(Flags.DYN_LOAD, "CALL: constant evaluation success: " + AbsynUtil.pathString(funcpath));
       then
@@ -2765,29 +2636,27 @@ end cevalCallFunction;
 
 protected
 
-function cevalCallFunctionEvaluateOrGenerate
+function cevalCallFunctionEvaluate
 "This function evaluates CALL expressions, i.e. function calls.
-  They are currently evaluated by generating code for the function and
-  then dynamicly load the function and call it."
+  They are evaluated with the function interpreter."
   input FCore.Cache inCache;
   input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
   input Absyn.Msg inMsg;
-  input Boolean bIsCompleteFunction;
   output FCore.Cache outCache;
   output Values.Value outValue;
 protected
   Integer numCheckpoints;
 algorithm
-  // Only add a stack overflow checkpoint for the top-most cevalCallFunctionEvaluateOrGenerate
+  // Only add a stack overflow checkpoint for the top-most cevalCallFunctionEvaluate
   if isNone(getGlobalRoot(Global.stackoverFlowIndex)) then
     setGlobalRoot(Global.stackoverFlowIndex, SOME(1));
     numCheckpoints:=ErrorExt.getNumCheckpoints();
     try
       StackOverflow.clearStacktraceMessages();
-      (outCache,outValue) := cevalCallFunctionEvaluateOrGenerate2(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg,bIsCompleteFunction);
+      (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
     else
       setGlobalRoot(Global.stackoverFlowIndex, NONE());
       ErrorExt.rollbackNumCheckpoints(ErrorExt.getNumCheckpoints()-numCheckpoints);
@@ -2799,21 +2668,19 @@ algorithm
     end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
     setGlobalRoot(Global.stackoverFlowIndex, NONE());
   else
-    (outCache,outValue) := cevalCallFunctionEvaluateOrGenerate2(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg,bIsCompleteFunction);
+    (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
   end if;
-end cevalCallFunctionEvaluateOrGenerate;
+end cevalCallFunctionEvaluate;
 
-function cevalCallFunctionEvaluateOrGenerate2
+function cevalCallFunctionEvaluate2
 "This function evaluates CALL expressions, i.e. function calls.
-  They are currently evaluated by generating code for the function and
-  then dynamicly load the function and call it."
+  They are evaluated with the function interpreter."
   input FCore.Cache inCache;
   input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
   input Absyn.Msg inMsg;
-  input Boolean bIsCompleteFunction;
   output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
@@ -2822,15 +2689,9 @@ algorithm
       Values.Value newval;
       FCore.Graph env;
       Absyn.Path funcpath;
-      Boolean  print_debug;
       list<Values.Value> vallst;
       Absyn.Msg msg;
       FCore.Cache cache;
-      Absyn.Program p;
-      Integer libHandle, funcHandle;
-      String funcstr,fileName;
-      SourceInfo        info;
-      Absyn.Within      w;
       SCode.Element sc;
       DAE.Function func;
 
@@ -2864,79 +2725,16 @@ algorithm
       then
         (cache, newval);
 
-    // not in CF list, we have a symbol table, generate function and update symtab
-    case (cache, env, (DAE.CALL(path = funcpath,attr = DAE.CALL_ATTR( builtin = false))), vallst, msg)
-      guard (bIsCompleteFunction and Flags.isSet(Flags.GEN)) // yeha! we have a symboltable!
-      algorithm
-        failure(cevalIsExternalObjectConstructor(cache,funcpath,env,msg));
-
-        if Flags.isSet(Flags.DYN_LOAD) then
-          print("[dynload]: [SOME SYMTAB] not in in CF list: " + AbsynUtil.pathString(funcpath) + "\n");
-        end if;
-
-        p := SymbolTable.getAbsyn();
-        // now is safe to generate code
-        (cache, funcstr, fileName) := cevalGenerateFunction(cache, env, p, funcpath);
-        print_debug := Flags.isSet(Flags.DYN_LOAD);
-        execStatReset();
-        if Config.simCodeTarget() == "wasm-jit" then
-          // JIT and run the generated WebAssembly module in-process; no shared
-          // object to load or free.
-          newval := CodegenWasmJitFunctions.loadAndExecute(fileName, funcstr, vallst);
-        else
-          libHandle := System.loadLibrary(fileName + Autoconf.dllExt, relativePath = true, printDebug = print_debug);
-          funcHandle := System.lookupFunction(libHandle, stringAppend("in_", funcstr));
-          newval := DynLoad.executeFunction(funcHandle, vallst, print_debug);
-          // lookupFunction takes a reference on the library, so freeing the
-          // library alone only drops the count from two to one and the shared
-          // object is never unloaded. On Windows that keeps the file locked, and
-          // the next call to the same function cannot relink its .dll: the code
-          // generation fails and the call silently evaluates to nothing.
-          //
-          // Only Windows needs the unload. Unix can relink a loaded .so, since
-          // that just replaces the inode, and unloading there would change
-          // behaviour: a generated function's shared object carries static state
-          // that currently survives between calls in a session, e.g. the seed
-          // behind System.realRand.
-          if Autoconf.os == "Windows_NT" then
-            System.freeFunction(funcHandle, print_debug);
-          end if;
-          System.freeLibrary(libHandle, print_debug);
-        end if;
-        execStat("executeFunction("+AbsynUtil.pathString(funcpath)+")");
-        // update the build time in the class!
-        Absyn.CLASS(restriction=Absyn.R_FUNCTION(_),info=info) := ProgramUtil.getPathedClassInProgram(funcpath, p);
-
-        w := ProgramUtil.buildWithin(funcpath);
-
-        if Flags.isSet(Flags.DYN_LOAD) then
-          print("[dynload]: Updating build time for function path: " + AbsynUtil.pathString(funcpath) + " within: " + Dump.unparseWithin(w) + "\n");
-        end if;
-
-        // p = Interactive.updateProgram(Absyn.PROGRAM({Absyn.CLASS(name,ppref,fpref,epref,Absyn.R_FUNCTION(funcRest),body,info)},w,ts), p);
-
-        if Flags.isSet(Flags.DYN_LOAD) then
-          print("[dynload]: [SOME SYMTAB] not in in CF list [finished]: " +
-          AbsynUtil.pathString(funcpath) + "\n");
-        end if;
-      then
-        (cache,newval);
-
     case (_, _, (DAE.CALL(path = funcpath)), _, _)
       algorithm
         if Flags.isSet(Flags.DYN_LOAD) then
           print("[dynload]: FAILED to constant evaluate function: " + AbsynUtil.pathString(funcpath) + "\n");
         end if;
-        //TODO: readd this when testsuite is okay.
-        //Error.addMessage(Error.FAILED_TO_EVALUATE_FUNCTION, {error_Str});
-        false := Flags.isSet(Flags.GEN);
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("- codegeneration is turned off. switch \"nogen\" flag off\n");
       then
         fail();
 
   end matchcontinue;
-end cevalCallFunctionEvaluateOrGenerate2;
+end cevalCallFunctionEvaluate2;
 
 function cevalIsExternalObjectConstructor
   input FCore.Cache cache;
@@ -3435,72 +3233,37 @@ public function translateFunctions "
   Called from other places in the compiler."
   input Absyn.Program program;
   input String name;
-  input Option<DAE.Function> optMainFunction;
   input list<DAE.Function> idaeElements;
-  input list<DAE.Type> metarecordTypes;
   input list<String> inIncludes;
+protected
+  list<SimCodeFunction.Function> fns;
+  list<String> includes, libs, libPaths, includeDirs;
+  SimCodeFunction.MakefileParams makefileParams;
+  SimCodeFunction.FunctionCode fnCode;
+  list<SimCodeFunction.RecordDeclaration> extraRecordDecls;
+  list<DAE.Exp> literals;
+  list<DAE.Function> daeElements;
+  Tpl.Text midCode;
+  list<MidCode.Function> midfuncs;
 algorithm
   setGlobalRoot(Global.optionSimCode, NONE());
+  (daeElements,literals) := SimCodeFunctionUtil.findLiterals(idaeElements);
+  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, {}, literals, inIncludes);
+  makefileParams := SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true);
+  // remove OpenModelica.threadData.ThreadData
+  fns := removeThreadDataFunction(fns, {});
+  extraRecordDecls := removeThreadDataRecord(extraRecordDecls, {});
+  fnCode := SimCodeFunction.FUNCTIONCODE(name, NONE(), fns, literals, includes, makefileParams, extraRecordDecls);
+  SimCodeFunctionUtil.setTrivialRecords(extraRecordDecls);
 
-  () := match (optMainFunction, idaeElements, inIncludes)
-    local
-      DAE.Function daeMainFunction;
-      SimCodeFunction.Function mainFunction;
-      list<SimCodeFunction.Function> fns;
-      list<String> includes, libs, libPaths,includeDirs;
-      SimCodeFunction.MakefileParams makefileParams;
-      SimCodeFunction.FunctionCode fnCode;
-      list<SimCodeFunction.RecordDeclaration> extraRecordDecls;
-      list<DAE.Exp> literals;
-      list<DAE.Function> daeElements;
-      Tpl.Text midCode;
-      list<MidCode.Function> midfuncs;
-    case (SOME(daeMainFunction), daeElements, includes)
-      algorithm
-        // Create FunctionCode
-        (daeElements,literals) := SimCodeFunctionUtil.findLiterals(daeMainFunction::daeElements);
-        (mainFunction::fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, metarecordTypes, literals, includes);
-        SimCodeFunctionUtil.checkValidMainFunction(name, mainFunction);
-        makefileParams := SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true);
-        fnCode := SimCodeFunction.FUNCTIONCODE(name, SOME(mainFunction), fns, literals, includes, makefileParams, extraRecordDecls);
-        SimCodeFunctionUtil.setTrivialRecords(extraRecordDecls);
-
-        if Config.simCodeTarget() == "wasm-jit" then
-          CodegenWasmJitFunctions.translateFunctions(fnCode);
-        elseif Config.simCodeTarget() == "MidC" then
-          Tpl.tplString(CodegenCFunctions.translateFunctionHeaderFiles, fnCode);
-          midfuncs := DAEToMid.DAEFunctionsToMid(mainFunction::fns);
-          midCode := Tpl.tplCallWithFailError(CodegenMidToC.genProgram, MidCode.PROGRAM(name, midfuncs));
-          Tpl.textFileConvertLines(midCode, name + ".c");
-        else
-          Tpl.tplString(CodegenCFunctions.translateFunctions, fnCode);
-        end if;
-      then
-        ();
-    case (NONE(), daeElements, includes)
-      algorithm
-        // Create FunctionCode
-        (daeElements,literals) := SimCodeFunctionUtil.findLiterals(daeElements);
-        (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, metarecordTypes, literals, includes);
-        makefileParams := SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true);
-        // remove OpenModelica.threadData.ThreadData
-        fns := removeThreadDataFunction(fns, {});
-        extraRecordDecls := removeThreadDataRecord(extraRecordDecls, {});
-        fnCode := SimCodeFunction.FUNCTIONCODE(name, NONE(), fns, literals, includes, makefileParams, extraRecordDecls);
-        SimCodeFunctionUtil.setTrivialRecords(extraRecordDecls);
-
-        if Config.simCodeTarget() == "MidC" then
-          Tpl.tplString(CodegenCFunctions.translateFunctionHeaderFiles, fnCode);
-          midfuncs := DAEToMid.DAEFunctionsToMid(fns);
-          midCode := Tpl.tplCallWithFailError(CodegenMidToC.genProgram, MidCode.PROGRAM(name, midfuncs));
-          Tpl.textFileConvertLines(midCode, name + ".c");
-        else
-          Tpl.tplString(CodegenCFunctions.translateFunctions, fnCode);
-        end if;
-      then
-        ();
-
-  end match;
+  if Config.simCodeTarget() == "MidC" then
+    Tpl.tplString(CodegenCFunctions.translateFunctionHeaderFiles, fnCode);
+    midfuncs := DAEToMid.DAEFunctionsToMid(fns);
+    midCode := Tpl.tplCallWithFailError(CodegenMidToC.genProgram, MidCode.PROGRAM(name, midfuncs));
+    Tpl.textFileConvertLines(midCode, name + ".c");
+  else
+    Tpl.tplString(CodegenCFunctions.translateFunctions, fnCode);
+  end if;
 end translateFunctions;
 
 protected function removeThreadDataRecord

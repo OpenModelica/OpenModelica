@@ -43,7 +43,6 @@
  * $Id$
  */
 
-setDebugFlags("nogen") /* Don't generate dll/so-files when instantiating classes (performance) */;
 setCommandLineOptions("--noSimplify");
 
 // rmSymlinks

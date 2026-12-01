@@ -365,7 +365,6 @@ openmodelica_nf_frontend/src/NFUnitCheck.rs
 openmodelica_nf_frontend/src/NFVariable.rs
 openmodelica_nf_frontend/src/NFVerifyModel.rs
 openmodelica_program_util/src/ProgramUtil.rs
-openmodelica_script_util/src/DynLoad.rs
 openmodelica_script_util/src/GlobalScriptUtil.rs
 openmodelica_script_util/src/PackageManagement.rs
 openmodelica_simcode_types/src/AvlTreeCRToInt.rs

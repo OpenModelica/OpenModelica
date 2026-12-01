@@ -49,10 +49,10 @@ openmodelica_zip.workspace = true
 serde_json.workspace = true
 
 [features]
-# The in-process wasm JIT engine (function eval for `-d=gen`, and the wasm-jit
-# simulation target). Default on. Built without it, the crate still *emits* wasm
-# modules but cannot execute them (the entry points report the engine absent),
-# and neither wasmtime nor wasmer is pulled in.
+# The in-process wasm JIT engine of the wasm-jit simulation target. Default on.
+# Built without it, the crate still *emits* wasm modules but cannot execute them
+# (the entry points report the engine absent), and neither wasmtime nor wasmer
+# is pulled in.
 default = ["jit", "sundials", "fmu-native", "artifact"]
 # `jit` pulls the native default engine (wasmtime); on wasm32 the wasmtime dep
 # is target-absent and wasmer-js is used instead (requires `engine-wasmer`).

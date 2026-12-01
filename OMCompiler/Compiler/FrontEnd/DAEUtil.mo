@@ -59,7 +59,6 @@ import AvlTreePathFunction;
 import ClassInfUtil;
 import ComponentReference;
 import ComponentReferenceBasics;
-import Config;
 import DAEDump;
 import Debug;
 import DoubleEnded;
@@ -2789,16 +2788,6 @@ algorithm
   end match;
 end getFunctionVisibility;
 
-protected function getFunctionsElements
-  input list<DAE.Function> elements;
-  output list<DAE.Element> els;
-protected
-  list<list<DAE.Element>> elsList;
-algorithm
-  elsList := List.map(elements, getFunctionElements);
-  els := List.flatten(elsList);
-end getFunctionsElements;
-
 public function getFunctionElements
   input DAE.Function fn;
   output list<DAE.Element> els;
@@ -4913,87 +4902,6 @@ algorithm
   end match;
 end isIfEquation;
 
-public function collectLocalDecls
-"Used to traverse expressions and collect all local declarations"
-  input DAE.Exp e;
-  input list<DAE.Element> inElements;
-  output DAE.Exp outExp;
-  output list<DAE.Element> outElements;
-algorithm
-  (outExp,outElements) := match (e,inElements)
-    local
-      list<DAE.Element> ld1,ld2,ld;
-    case (DAE.MATCHEXPRESSION(localDecls = ld1),ld2)
-      algorithm
-        ld := listAppend(ld1,ld2);
-      then (e,ld);
-    else (e,inElements);
-  end match;
-end collectLocalDecls;
-
-public function getUniontypePaths
-"Traverses DAE elements to find all Uniontypes, and return the paths
-of all of their records. This list contains duplicates; handle that in
-the other function."
-  input list<DAE.Function> funcs;
-  input list<DAE.Element> els;
-  output list<Absyn.Path> outPaths;
-protected
-  list<Absyn.Path> paths1,paths2;
-algorithm
-  outPaths := matchcontinue els
-    case _
-      algorithm
-        false := Config.acceptMetaModelicaGrammar();
-      then {};
-    else
-      algorithm
-        paths1 := getUniontypePathsFunctions(funcs);
-        paths2 := getUniontypePathsElements(els,{});
-        // Use accumulators? Small gain as T_METAUNIONTYPE has lists of paths anyway?
-        outPaths := listAppend(paths1, paths2);
-      then outPaths;
-  end matchcontinue;
-end getUniontypePaths;
-
-protected function getUniontypePathsFunctions
-"May contain duplicates."
-  input list<DAE.Function> elements;
-  output list<Absyn.Path> outPaths;
-algorithm
-  outPaths := match elements
-    local
-      list<DAE.Element> els,els1,els2;
-    case _
-      algorithm
-        (_,(_,els1)) := traverseDAEFunctions(elements, Expression.traverseSubexpressionsHelper, (collectLocalDecls,{}));
-        els2 := getFunctionsElements(elements);
-        els := listAppend(els1, els2);
-        outPaths := getUniontypePathsElements(els,{});
-      then outPaths;
-  end match;
-end getUniontypePathsFunctions;
-
-protected function getUniontypePathsElements
-"May contain duplicates."
-  input list<DAE.Element> elements;
-  input list<DAE.Type> acc;
-  output list<Absyn.Path> outPaths;
-algorithm
-  outPaths := match elements
-    local
-      list<DAE.Element> rest;
-      list<DAE.Type> tys;
-      DAE.Type ft;
-    case {} then List.applyAndFold(acc, listAppend, Types.getUniontypePaths, {});
-    case DAE.VAR(ty = ft)::rest
-      algorithm
-        tys := Types.getAllInnerTypesOfType(ft, Types.uniontypeFilter);
-      then getUniontypePathsElements(rest,listAppend(tys,acc));
-    case _::rest then getUniontypePathsElements(rest,acc);
-  end match;
-end getUniontypePathsElements;
-
 protected function getDAEDeclsFromValueblocks
   input list<DAE.Exp> exps;
   output list<DAE.Element> outEls = {};
@@ -5128,39 +5036,6 @@ algorithm
         str;
   end match;
 end printBindingExpStr;
-
-public function collectValueblockFunctionRefVars
-"Collect the function names of variables in valueblock local sections"
-  input DAE.Exp exp;
-  input list<Absyn.Path> acc;
-  output DAE.Exp outExp;
-  output list<Absyn.Path> outAcc;
-algorithm
-  (outExp,outAcc) := match exp
-    local
-      list<DAE.Element> decls;
-    case DAE.MATCHEXPRESSION(localDecls = decls)
-      algorithm
-        outAcc := List.fold(decls, collectFunctionRefVarPaths, acc);
-      then (exp,outAcc);
-    else (exp,acc);
-  end match;
-end collectValueblockFunctionRefVars;
-
-public function collectFunctionRefVarPaths
-"Collect the function names of declared variables"
-  input DAE.Element inElem;
-  input list<Absyn.Path> acc;
-  output list<Absyn.Path> outAcc;
-algorithm
-  outAcc := match inElem
-    local
-      Absyn.Path path;
-    case DAE.VAR(ty = DAE.T_FUNCTION(path = path))
-      then path::acc;
-    else acc;
-  end match;
-end collectFunctionRefVarPaths;
 
 public function addFunctionDefinition
 "adds a functionDefinition to a function. can be used to add function_der_mapper to a function"

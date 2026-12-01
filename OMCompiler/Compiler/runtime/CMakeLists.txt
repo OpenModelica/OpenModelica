@@ -40,6 +40,7 @@ omc_check_function_exists_and_define(ctime_r)
 ##################################################################################################
 set(OMC_RUNTIME_SOURCES
     Error_omc.cpp
+    # Only bomc calls DynLoad_executeFunction: its bootstrap sources still have DynLoad.mo.
     Dynload_omc.cpp
     Print_omc.c
     ModelInstanceReference_omc.c

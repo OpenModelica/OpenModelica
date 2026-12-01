@@ -495,8 +495,7 @@ mod ext_report_hosted {
         fn rt_host_ext_error(msg: u32);
     }
 
-    /// The model's thrower; 0 (wasm-lld's null slot) is unset, as in the `-d=gen`
-    /// function JIT, which instantiates no model.
+    /// The model's thrower; 0 (wasm-lld's null slot) is unset.
     static THROW_SLOT: AtomicU32 = AtomicU32::new(0);
 
     #[unsafe(no_mangle)]

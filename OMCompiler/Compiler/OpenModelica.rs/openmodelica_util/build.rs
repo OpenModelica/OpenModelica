@@ -13,9 +13,9 @@ fn main() {
         return;
     }
 
-    // Runtime error interception shim for evaluated external C functions
-    // (see src/runtime_error_shim.c and the rebinding in dynload::ensure_runtime).
-    // The `va_list` formatting it performs cannot be written in stable Rust.
+    // Runtime error interception shim for external C functions the simulation
+    // host calls (see src/runtime_error_shim.c). The `va_list` formatting it
+    // performs cannot be written in stable Rust.
     println!("cargo:rerun-if-changed=src/runtime_error_shim.c");
     let mut build = cc::Build::new();
     build.file("src/runtime_error_shim.c");

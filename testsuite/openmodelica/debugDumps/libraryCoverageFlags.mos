@@ -5,7 +5,7 @@
 // 
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
-setCommandLineOptions("+d=nogen,initialization,backenddaeinfo,discreteinfo,stateselection"); getErrorString();
+setCommandLineOptions("+d=initialization,backenddaeinfo,discreteinfo,stateselection"); getErrorString();
 buildModel(Modelica.Utilities.Examples.readRealParameterModel); getErrorString();
 
 // Result:

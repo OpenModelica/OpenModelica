@@ -5208,16 +5208,6 @@ algorithm
   end for;
 end getAllInnerTypes;
 
-public function uniontypeFilter
-  input DAE.Type ty;
-  output Boolean outMatch;
-algorithm
-  outMatch := match ty
-    case DAE.T_METAUNIONTYPE(__) then true;
-    else false;
-  end match;
-end uniontypeFilter;
-
 public function metarecordFilter
   input DAE.Type ty;
   output Boolean outMatch;
@@ -5227,17 +5217,6 @@ algorithm
     else false;
   end match;
 end metarecordFilter;
-
-public function getUniontypePaths
-  input DAE.Type ty;
-  output list<Absyn.Path> outPaths;
-algorithm
-  outPaths := match ty
-    local
-      list<Absyn.Path> paths;
-    case DAE.T_METAUNIONTYPE(paths=paths) then paths;
-  end match;
-end getUniontypePaths;
 
 public function makeFunctionPolymorphicReference
 "Takes a function reference. If it contains any types that are not boxed, we

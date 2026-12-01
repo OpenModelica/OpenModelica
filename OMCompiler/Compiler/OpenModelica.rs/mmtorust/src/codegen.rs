@@ -212,10 +212,7 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     "ZeroMQ",
     // The `wasm-jit` simCodeTarget code generators. Both bodies are
     // placeholders in the .mo sources; the real implementation is hand-written
-    // in Rust (`openmodelica_codegen_wasm_jit`): CodegenWasmJitFunctions lowers
-    // SimCodeFunction bodies to a WebAssembly module (via `wasm-encoder`) and
-    // JIT-runs them with `wasmtime` for -d=gen, replacing the C->.so->dlopen
-    // path. CodegenWasmJit is a placeholder for the future simulation target.
+    // in Rust (`openmodelica_codegen_wasm_jit`).
     "CodegenWasmJitFunctions",
     "CodegenWasmJit",
     // All bodies are `external "C"` into `runtime/OMGraphics.cpp` (the Qt-free
@@ -2308,8 +2305,7 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
 /// The native build is unaffected. `Some(stub)` → native real file +
 /// `#[cfg(wasm32)] #[path = stub]`; `None` → native-only, absent on wasm.
 const WASM_GATED_TOP_MODULES: &[(&str, Option<&str>)] = &[
-    // dlopen loader for the `-d=gen` C/.so function-eval pipeline; wasm evaluates
-    // through the in-process wasm JIT instead.
+    // dlopen loader for `System.loadLibrary`; wasm loads wasm side modules instead.
     ("dynload", Some("dynload_wasm.rs")),
     // libffi dynamic call for `external "C"` compile-time evaluation.
     ("FFI", Some("FFI_wasm.rs")),
@@ -2411,14 +2407,10 @@ fn generate_lib_file(hier: &InstanceHierarchy<'_>, this_dir: &str, default_dir: 
     if std::path::Path::new(&parser_path).exists() {
         writeln!(out, "pub mod parser;").unwrap();
     }
-    // Hand-written helpers for the `-d=gen` dynamic-load pipeline, neither of
-    // which has a MetaModelica source: the dlopen loader (`openmodelica_util`)
-    // and the `Values` marshalling (`openmodelica_script_util`). Declared when
-    // their file is present in this crate's source directory.
-    for (file, module) in [("dynload.rs", "dynload"), ("DynLoadExt.rs", "DynLoadExt")] {
-        if std::path::Path::new(&format!("{this_dir}/{file}")).exists() {
-            emit_top_mod_decl(&mut out, module);
-        }
+    // Hand-written dlopen loader (`openmodelica_util`), which has no
+    // MetaModelica source. Declared when present in this crate.
+    if std::path::Path::new(&format!("{this_dir}/dynload.rs")).exists() {
+        emit_top_mod_decl(&mut out, "dynload");
     }
     // Hand-written port of the `NBASSC` `external "C"` bodies
     // (`runtime/ASSCEXT_omc.cpp`); referenced from generated `NBASSC.rs` via

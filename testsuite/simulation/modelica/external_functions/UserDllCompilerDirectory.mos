@@ -14,8 +14,7 @@
 // win64 returns 2, for the function that omc calls and for the simulation.
 // The other toolchains only have the library that returns 1. The package is
 // copied, not linked, so that its Resources are those of the test directory.
-// The old frontend's script loop does not call f before a simulation without
-// -d=gen.
+// The old frontend's script loop cannot call f.
 //
 
 loadFile("UserDllCompilerDirectory/package.mo"); getErrorString();

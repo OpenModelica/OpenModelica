@@ -30,7 +30,6 @@ model FunctionEval12
 equation
   res1 = myFun( {{1,2,3}});
   res2 = myFun( {{1,2,3,4,5}});
-  annotation(__OpenModelica_commandLineOptions="+d=nogen");
 end FunctionEval12;
 
 // Result:

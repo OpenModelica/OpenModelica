@@ -1,6 +1,6 @@
 //! Frontend-free wasm-signature types shared by the function codegen and the
 //! simulation host: how a Modelica value type maps to wasm value types and to
-//! the `.wasm.sig` sidecar encoding, plus the external-"C" call shape.
+//! its text encoding, plus the external-"C" call shape.
 
 use std::sync::Arc;
 
@@ -21,10 +21,8 @@ impl WTyVal for WTy {
     }
 }
 
-/// One Modelica value type, as the wasm-jit models it and as recorded in the
-/// `.wasm.sig` sidecar so `loadAndExecute` can map wasm values back to the right
-/// `Values.Value` constructor (an `i32` result is otherwise ambiguous between
-/// Integer, Boolean and a heap handle).
+/// One Modelica value type, as the wasm-jit models it. It tells apart what the
+/// wasm value type cannot: an `i32` is an Integer, a Boolean or a heap handle.
 ///
 /// Scalars map to a wasm value type ([`SigTy::wty`]). `Str` and `Array` are
 /// reference-counted heap values represented by an `i32` handle into the shared
@@ -69,7 +67,8 @@ pub enum SigTy {
 }
 
 impl SigTy {
-    /// Append this type's `.wasm.sig` encoding to `out`. Scalars are a single
+    /// Append this type's text encoding to `out` (for an exported FMU's
+    /// `resources/native_externals.txt`). Scalars are a single
     /// letter; a rank-`k` array is `k` `'['`s followed by its scalar element
     /// encoding (e.g. `"[R"` for `Real[:]`, `"[[I"` for `Integer[:,:]`). The
     /// `'['` prefix lets the reader consume one whole type without separators.

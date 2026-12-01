@@ -160,7 +160,7 @@ thread_local! {
     ///
     /// Set to `None` before code that may overflow; set to `Some(1)` as a
     /// marker when stack-overflow handling has been armed for the current
-    /// evaluation (see `CevalScript.cevalCallFunctionEvaluateOrGenerate`,
+    /// evaluation (see `CevalScript.cevalCallFunctionEvaluate`,
     /// which does `setGlobalRoot(Global.stackoverFlowIndex, SOME(1))` and tests
     /// it with `isNone(getGlobalRoot(...))`).
     /// Source: `CevalScript.mo` (`SOME(1)` store), plus `NONE()` clears in
