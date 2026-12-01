@@ -5,6 +5,8 @@
 // Parameters that make a coefficient an equation is solved with zero are
 // evaluated, and setting a nonzero one to zero at run time gives an assert.
 // A parameter with Evaluate=false is not evaluated and gets the assert.
+// The binding of an evaluated parameter can depend on a long chain of
+// parameters.
 
 loadString("
 package ZeroCoefficient
@@ -58,6 +60,15 @@ package ZeroCoefficient
     i = sin(time);
     L*der(i) = v;
   end DrivenInductor;
+
+  model DeepZeroInductor
+    parameter Boolean useL = false;
+    parameter Real L1 = if useL then 0.1 else 0;
+    parameter Real L2 = L1;
+    parameter Real L3 = L2;
+    parameter Real L4 = L3;
+    extends Inductor(L = L4);
+  end DeepZeroInductor;
 end ZeroCoefficient;
 "); getErrorString();
 
@@ -71,6 +82,8 @@ val(v, 0.0);
 simulate(ZeroCoefficient.CheckedInductor, stopTime = 0.1); getErrorString();
 simulate(ZeroCoefficient.TunableInductor, stopTime = 0.1); getErrorString();
 simulate(ZeroCoefficient.TunableInductor, stopTime = 0.1, simflags = "-override L=0.1"); getErrorString();
+val(i, 0.1);
+simulate(ZeroCoefficient.DeepZeroInductor, stopTime = 0.1); getErrorString();
 val(i, 0.1);
 
 // Result:
@@ -149,4 +162,14 @@ val(i, 0.1);
 // "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
 // "
 // 0.6321239110064408
+// record SimulationResult
+//     resultFile = "ZeroCoefficient.DeepZeroInductor_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ZeroCoefficient.DeepZeroInductor', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Notification: Evaluated the parameters L, since an equation would be solved by dividing by zero otherwise. Use annotation(Evaluate=false) to keep them changeable after translation.
+// "
+// 1.0
 // endResult
