@@ -541,12 +541,13 @@ private:
     const QString &getInfoHeader() const {return mInfoHeader;}
     const QStringList &getStyleSheets() const {return mStyleSheets;}
     void setDocumentation(const QString &info, const QString &revisions, const QString &infoHeader);
-    void setFigure(std::unique_ptr<Figure> pFigure);
+    void setFigure(std::unique_ptr<Figure> pFigure, const QString &oldTitle = QString());
     QString toString() const;
     QString toString(const QString &info, const QString &revisions, const QString &infoHeader) const;
-    QString toString(const Figure &figure) const;
+    QString toString(const Figure &figure, const QString &oldTitle = QString()) const;
   private:
-    QString toString(const QString &info, const QString &revisions, const QString &infoHeader, const Figure *pNewFigure) const;
+    QString toString(const QString &info, const QString &revisions, const QString &infoHeader, const Figure *pNewFigure,
+                     const QString &oldTitle) const;
     QString mInfo;
     QString mRevisions;
     QString mInfoHeader;

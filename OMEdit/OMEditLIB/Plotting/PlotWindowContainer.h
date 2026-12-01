@@ -47,6 +47,8 @@
 #include "Util/Utilities.h"
 #include "OMPlot.h"
 
+#include <QSet>
+
 class AnimationWindow;
 class DiagramWindow;
 class VariablesTreeItem;
@@ -70,6 +72,7 @@ public:
   bool isPlotWindow(QObject *pObject);
   bool isAnimationWindow(QObject *pObject);
   bool isDiagramWindow(QObject *pObject);
+  QString getNextName(const QString &name, QWidget *pWindow, const QSet<QString> &usedNames = QSet<QString>());
   bool isUniqueName(QString name);
   bool eventFilter(QObject *pObject, QEvent *pEvent);
   void removePlotCurves(OMPlot::PlotWindow *pPlotWindow);

@@ -56,6 +56,7 @@
 #include <QMessageBox>
 #include <QMenu>
 #include <QMap>
+#include <QRegularExpression>
 #include <QVariant>
 
 #include <algorithm>
@@ -107,6 +108,31 @@ QString PlotWindowContainer::getUniqueName(QString name, int number)
     }
   }
   return newName;
+}
+
+/*!
+ * \brief PlotWindowContainer::getNextName
+ * Returns the next free "<name>:N" for name, e.g., "Plot:2" for "Plot:1" or "Plot : 1".
+ * \param name
+ * \param pWindow - the window that gets the name. Its own name is not taken.
+ * \param usedNames - names that are taken in addition to the window names.
+ * \return
+ */
+QString PlotWindowContainer::getNextName(const QString &name, QWidget *pWindow, const QSet<QString> &usedNames)
+{
+  QSet<QString> takenNames = usedNames;
+  foreach (QMdiSubWindow *pSubWindow, subWindowList()) {
+    if (pSubWindow->widget() != pWindow) {
+      takenNames.insert(pSubWindow->widget()->windowTitle());
+    }
+  }
+  const QRegularExpressionMatch match = QRegularExpression("^(.*\\S)\\s*:\\s*\\d+$").match(name);
+  const QString prefix = (match.hasMatch() ? match.captured(1) : name) + ":";
+  int number = 1;
+  while (takenNames.contains(prefix + QString::number(number))) {
+    number++;
+  }
+  return prefix + QString::number(number);
 }
 
 bool PlotWindowContainer::isUniqueName(QString name)
@@ -342,7 +368,7 @@ PlotWindow* PlotWindowContainer::addPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOT);
-    pPlotWindow->setWindowTitle(getUniqueName("Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -385,7 +411,7 @@ void PlotWindowContainer::addParametricPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOTPARAMETRIC);
-    pPlotWindow->setWindowTitle(getUniqueName("Parametric Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Parametric Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -425,7 +451,7 @@ void PlotWindowContainer::addArrayPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOTARRAY);
-    pPlotWindow->setWindowTitle(getUniqueName("Array Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Array Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -519,7 +545,7 @@ void PlotWindowContainer::addArrayParametricPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOTARRAYPARAMETRIC);
-    pPlotWindow->setWindowTitle(getUniqueName("Array Parametric Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Array Parametric Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -565,7 +591,7 @@ void PlotWindowContainer::addAnimationWindow()
 {
 #if !defined(WITHOUT_ANIMATION)
   AnimationWindow *pAnimationWindow = new AnimationWindow(this);
-  pAnimationWindow->setWindowTitle(getUniqueName("Animation : "));
+  pAnimationWindow->setWindowTitle(getUniqueName("Animation:"));
   bool maximize = subWindowList().isEmpty();
   QMdiSubWindow *pSubWindow = addSubWindow(pAnimationWindow);
   addCloseActionsToSubWindowSystemMenu(pSubWindow);
@@ -632,7 +658,7 @@ void PlotWindowContainer::renamePlotWindow()
                                        tr("Name:"),
                                        QLineEdit::Normal,
                                        pMdiSubWindow->windowTitle(), &okPressed);
-  if (okPressed && !text.isEmpty()) {
+  if (okPressed && !text.isEmpty() && text != pMdiSubWindow->windowTitle()) {
     if (isUniqueName(text)) {
       pMdiSubWindow->widget()->setWindowTitle(text);
     }
@@ -816,7 +842,27 @@ void PlotWindowContainer::saveFigureInModel()
   const bool yRightAxisAutoScale = pPlotWindow->getPlot()->axisAutoScale(QwtPlot::yRight);
   const QString plotTitle = pPlotWindow->getPlot()->title().text();
   const QVariant figureTitleProperty = pPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str());
-  const QString figureTitle = figureTitleProperty.isValid() ? figureTitleProperty.toString() : pPlotWindow->windowTitle();
+  // The figure gets the title of the window and replaces the figure that the window is linked to, if any.
+  const QString oldFigureTitle = figureTitleProperty.toString();
+  QString figureTitle = pPlotWindow->windowTitle();
+  if (figureTitle != oldFigureTitle) {
+    // Do not replace another figure with the same title.
+    QSet<QString> figureTitles;
+    foreach (const QString &className, curvesByModel.keys()) {
+      LibraryTreeItem *pLibraryTreeItem = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->findLibraryTreeItem(className);
+      if (pLibraryTreeItem && pLibraryTreeItem->getModelWidget() && pLibraryTreeItem->getModelWidget()->getModelInstance()) {
+        const ModelInstance::DocumentationAnnotation *pDocumentationAnnotation = pLibraryTreeItem->getModelWidget()->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
+        if (pDocumentationAnnotation) {
+          for (const auto &pFigure : pDocumentationAnnotation->getFigures()) {
+            figureTitles.insert(pFigure->getTitle());
+          }
+        }
+      }
+    }
+    if (figureTitles.contains(figureTitle)) {
+      figureTitle = getNextName(figureTitle, pPlotWindow, figureTitles);
+    }
+  }
   bool savedAnyFigure = false;
   foreach (const QString &className, curvesByModel.keys()) {
     auto pPlot = std::make_unique<ModelInstance::Plot>();
@@ -906,14 +952,14 @@ void PlotWindowContainer::saveFigureInModel()
     const ModelInstance::DocumentationAnnotation *pDocumentationAnnotation = pModelInstance->getAnnotation()->getDocumentationAnnotation();
     const ModelInstance::DocumentationAnnotation emptyDocumentation;
     const ModelInstance::DocumentationAnnotation &documentation = pDocumentationAnnotation ? *pDocumentationAnnotation : emptyDocumentation;
-    const QString newAnnotation = QString("annotate=%1").arg(documentation.toString(*pFigure));
+    const QString newAnnotation = QString("annotate=%1").arg(documentation.toString(*pFigure, oldFigureTitle));
 
     ModelInfo oldModelInfo = pModelWidget->createModelInfo();
     if (!MainWindow::instance()->getOMCProxy()->addClassAnnotation(className, newAnnotation)) {
       continue;
     }
     // Keep the loaded model-instance data in sync without reloading it from OMC.
-    pModelInstance->getOrCreateAnnotation()->getOrCreateDocumentationAnnotation()->setFigure(std::move(pFigure));
+    pModelInstance->getOrCreateAnnotation()->getOrCreateDocumentationAnnotation()->setFigure(std::move(pFigure), oldFigureTitle);
     ModelInfo newModelInfo = pModelWidget->createModelInfo();
     pModelWidget->getUndoStack()->push(new OMCUndoCommand(pLibraryTreeItem, oldModelInfo, newModelInfo, tr("Save Figure in model %1").arg(className), true));
     pModelWidget->updateModelText();
@@ -923,6 +969,9 @@ void PlotWindowContainer::saveFigureInModel()
   }
   if (!savedAnyFigure) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Could not save the figure in any model."), Helper::scriptingKind, Helper::errorLevel));
+  } else {
+    pPlotWindow->setProperty(Helper::modelicaFigureTitle.toStdString().c_str(), figureTitle);
+    pPlotWindow->setWindowTitle(figureTitle);
   }
 }
 

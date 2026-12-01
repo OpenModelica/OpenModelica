@@ -2154,6 +2154,17 @@ void SimulationDialog::plotAnnotatedFigures(const QString &className, const QStr
         return pPlotWindow;
       }
     }
+    // Reuse an empty plot window that is not linked to a figure, e.g., the one opened with the plotting perspective.
+    for (QMdiSubWindow *pSubWindow : pPlotWindowContainer->subWindowList()) {
+      OMPlot::PlotWindow *pPlotWindow = qobject_cast<OMPlot::PlotWindow*>(pSubWindow->widget());
+      if (pPlotWindow && (parametric ? pPlotWindow->isPlotParametric() : pPlotWindow->isPlot())
+          && !pPlotWindow->property("modelicaAnnotatedPlotKey").isValid()
+          && !pPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str()).isValid()
+          && pPlotWindow->getPlot()->getPlotCurvesList().isEmpty()) {
+        pPlotWindowContainer->setActiveSubWindow(pSubWindow);
+        return pPlotWindow;
+      }
+    }
 
     if (parametric) {
       pPlotWindowContainer->addParametricPlotWindow();
@@ -2253,7 +2264,11 @@ void SimulationDialog::plotAnnotatedFigures(const QString &className, const QStr
 
         if (!figure->getTitle().isEmpty()) {
           if (pPlotWindow->property("modelicaAnnotatedPlotKey").toString() != windowKey) {
-            pPlotWindow->setWindowTitle(pPlotWindowContainer->getUniqueName(figure->getTitle() + " : "));
+            const QString &figureTitle = figure->getTitle();
+            if (pPlotWindow->windowTitle() != figureTitle) {
+              pPlotWindow->setWindowTitle(pPlotWindowContainer->isUniqueName(figureTitle) ? figureTitle
+                                                                                          : pPlotWindowContainer->getNextName(figureTitle, pPlotWindow));
+            }
           }
           // Keep the model title separate from the unique MDI title used to distinguish windows.
           pPlotWindow->setProperty(Helper::modelicaFigureTitle.toStdString().c_str(), figure->getTitle());
