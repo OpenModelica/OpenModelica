@@ -2176,6 +2176,13 @@ void SimulationDialog::plotAnnotatedFigures(const QString &className, const QStr
     return std::isfinite(bound);
   };
   auto applyAxis = [getAxisBound](OMPlot::PlotWindow *pPlotWindow, const ModelInstance::Axis *pAxis, int axis) {
+    const bool logScale = pAxis && pAxis->getScale() && pAxis->getScale()->getScaleType() == QStringLiteral("Log");
+    // OMPlot has one log setting for both y axes, so only the left y axis sets it.
+    if (axis == QwtPlot::xBottom) {
+      pPlotWindow->setLogX(logScale);
+    } else if (axis == QwtPlot::yLeft) {
+      pPlotWindow->setLogY(logScale);
+    }
     QwtPlot *pPlot = pPlotWindow->getPlot();
     pPlot->setAxisAutoScale(axis, pPlotWindow->getAutoScaleButton()->isChecked());
     double min = 0.0;
