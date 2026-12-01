@@ -69,7 +69,7 @@ set(WITH_UUID "#define WITH_LIBUUID 1")
 
 set(USE_GRAPH 0)
 
-set(RUNTIMECFLAGS "-fPIC -DOM_HAVE_PTHREADS")
+set(RUNTIMECFLAGS "-fPIC -fwrapv -DOM_HAVE_PTHREADS")
 
 # Generate into the build tree (not the shared source tree) so the CMake and
 # autotools builds don't clobber each other's omc_config.unix.h. omc_config.h

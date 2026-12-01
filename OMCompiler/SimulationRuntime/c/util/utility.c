@@ -469,5 +469,5 @@ modelica_real realMaxLit(void)
 
 modelica_integer intMaxLit(void)
 {
-  return LONG_MAX / 2;
+  return INT_MAX;
 }

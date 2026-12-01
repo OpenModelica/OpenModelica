@@ -192,7 +192,7 @@ if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
     set(_om_x86_cflags " -mfpmath=sse")
   endif()
   file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/toolchain.txt
-       "cflags=-DOM_HAVE_PTHREADS -fPIC -falign-functions${_om_x86_cflags} -fno-dollars-in-identifiers -Wno-parentheses-equality \${MODELICAUSERCFLAGS}\n"
+       "cflags=-DOM_HAVE_PTHREADS -fPIC -falign-functions -fwrapv${_om_x86_cflags} -fno-dollars-in-identifiers -Wno-parentheses-equality \${MODELICAUSERCFLAGS}\n"
        "ldflags=\n"
        "exeext=\n"
        "dllext=.so\n"

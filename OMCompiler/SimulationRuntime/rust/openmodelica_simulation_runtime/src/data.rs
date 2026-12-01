@@ -6,9 +6,9 @@
 //! So this module allocates those arrays the way `model_help.c` does, and then
 //! builds a *region map* from the layout's address space onto them. Reading
 //! `sim_data + layout.pre_real_off + 8*i` reaches `simulationInfo->realVarsPre[i]`
-//! with no copying; where the two ABIs disagree on a width (a `modelica_integer`
-//! is 4 bytes in wasm and 8 here) the map converts, and the regions C has no
-//! home for (the driver's own scratch) fall through to a buffer this module owns.
+//! with no copying; where the two ABIs lay a value out differently the map
+//! converts, and the regions C has no home for (the driver's own scratch) fall
+//! through to a buffer this module owns.
 
 use core::ffi::{c_int, c_long, c_uint, c_ulong, c_void};
 
@@ -96,8 +96,6 @@ pub fn extra(layout: &Layout, md: &MODEL_DATA) -> Extra {
 enum Backing {
     /// Byte-for-byte the same; `base` is the native start of the region.
     Direct(*mut u8),
-    /// 4-byte flat slots over 8-byte `modelica_integer`s.
-    WidenInt(*mut modelica_integer),
     /// `SAMPLE_INFO[i].start` / `.interval` behind flat `(f64, f64)` pairs.
     Samples(*mut SAMPLE_INFO),
     /// `BASECLOCK_DATA[i]` / `SUBCLOCK_DATA[i]` behind the driver's flat blocks:
@@ -292,16 +290,6 @@ impl RtData {
                     unsafe { core::ptr::copy_nonoverlapping(base.add(off as usize), buf.as_mut_ptr(), buf.len()) };
                     Ok(())
                 }
-                Backing::WidenInt(base) => {
-                    if buf.len() % 4 != 0 || off % 4 != 0 {
-                        return Err("SimData integer read is not a whole number of 4-byte slots");
-                    }
-                    for (k, out) in buf.chunks_exact_mut(4).enumerate() {
-                        let v = unsafe { *base.add(off as usize / 4 + k) } as i32;
-                        out.copy_from_slice(&v.to_ne_bytes());
-                    }
-                    Ok(())
-                }
                 Backing::Samples(base) => {
                     if buf.len() % 8 != 0 || off % 8 != 0 {
                         return Err("SimData sample read is not a whole number of 8-byte slots");
@@ -376,16 +364,6 @@ impl RtData {
             Some((backing, off)) => match backing {
                 Backing::Direct(base) => {
                     unsafe { core::ptr::copy_nonoverlapping(buf.as_ptr(), base.add(off as usize), buf.len()) };
-                    Ok(())
-                }
-                Backing::WidenInt(base) => {
-                    if buf.len() % 4 != 0 || off % 4 != 0 {
-                        return Err("SimData integer write is not a whole number of 4-byte slots");
-                    }
-                    for (k, src) in buf.chunks_exact(4).enumerate() {
-                        let v = i32::from_ne_bytes(src.try_into().unwrap());
-                        unsafe { *base.add(off as usize / 4 + k) = v as modelica_integer };
-                    }
                     Ok(())
                 }
                 Backing::Samples(base) => {
@@ -1361,19 +1339,19 @@ pub fn build_regions(rt: &mut RtData) {
         regions.push(Region {
             start: l.int_off,
             end: l.int_off + n_int * 4,
-            backing: Backing::WidenInt(sd0.integerVars),
+            backing: Backing::Direct(sd0.integerVars as *mut u8),
         });
         regions.push(Region {
             start: l.pre_int_off,
             end: l.pre_int_off + n_int * 4,
-            backing: Backing::WidenInt(si.integerVarsPre),
+            backing: Backing::Direct(si.integerVarsPre as *mut u8),
         });
     }
     if md.nParametersInteger > 0 {
         regions.push(Region {
             start: l.iparam_off,
             end: l.iparam_off + md.nParametersInteger as u32 * 4,
-            backing: Backing::WidenInt(si.integerParameter),
+            backing: Backing::Direct(si.integerParameter as *mut u8),
         });
     }
     if l.n_samples > 0 {

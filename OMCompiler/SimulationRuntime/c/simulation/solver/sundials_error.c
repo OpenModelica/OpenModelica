@@ -871,22 +871,22 @@ void sundialsPrintSparseMatrix(SUNMatrix A, const char* name, const int logLevel
     /* Print indexvals array */
     buffer[0] = 0;
     for (i=0; i<lengthData-1; i++) {
-      snprintf(tmpBuffer, tmpBuffSize, OMC_INT_FORMAT ", ", indexvals[i]);
+      snprintf(tmpBuffer, tmpBuffSize, "%lld, ", (long long) indexvals[i]);
       strncat(buffer, tmpBuffer, tmpBuffSize);
     }
-    snprintf(tmpBuffer, tmpBuffSize, OMC_INT_FORMAT, indexvals[lengthData-1]);
+    snprintf(tmpBuffer, tmpBuffSize, "%lld", (long long) indexvals[lengthData-1]);
     strncat(buffer, tmpBuffer, tmpBuffSize);
     infoStreamPrint(logLevel, 0, "indexvals = {%s}", buffer);
 
     /* Print indexptrs array */
     buffer[0] = 0;
     for (i=0; i<SUNSparseMatrix_NP(A); i++) {
-      snprintf(tmpBuffer, tmpBuffSize, OMC_INT_FORMAT ", ", indexptrs[i]);
+      snprintf(tmpBuffer, tmpBuffSize, "%lld, ", (long long) indexptrs[i]);
       strncat(buffer, tmpBuffer, tmpBuffSize);
     }
-    snprintf(tmpBuffer, tmpBuffSize, OMC_INT_FORMAT, indexptrs[SUNSparseMatrix_NP(A)]);
+    snprintf(tmpBuffer, tmpBuffSize, "%lld", (long long) indexptrs[SUNSparseMatrix_NP(A)]);
     strncat(buffer, tmpBuffer, tmpBuffSize);
-    infoStreamPrint(logLevel, 0, "indexvals = {%s}", buffer);
+    infoStreamPrint(logLevel, 0, "indexptrs = {%s}", buffer);
 
     messageClose(logLevel);
     free(buffer);

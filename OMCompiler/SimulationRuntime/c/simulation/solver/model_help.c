@@ -1976,12 +1976,12 @@ modelica_integer _event_integer(modelica_real x, modelica_integer index, DATA *d
   modelica_real value;
   if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
   {
-    data->simulationInfo->mathEventsValuePre[index] = (modelica_integer)floor(x);
+    data->simulationInfo->mathEventsValuePre[index] = floor(x);
   }
 
   value = data->simulationInfo->mathEventsValuePre[index];
 
-  return value;
+  return modelica_integer_from_real(value);
 }
 
 /*! \fn _event_floor

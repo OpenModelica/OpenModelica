@@ -13,16 +13,11 @@
 use core::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
 pub type modelica_real = f64;
-/// `mmc_sint_t` is pointer-sized: `long` on LP64 but `long long` under `_WIN64`,
-/// where `c_long` would be half its width.
-#[cfg(target_pointer_width = "64")]
-pub type modelica_integer = i64;
-#[cfg(not(target_pointer_width = "64"))]
-pub type modelica_integer = i32;
+/// A simulation's `modelica_integer` and `_index_t` are a C `int`.
+pub type modelica_integer = c_int;
 pub type modelica_boolean = c_int;
 /// A boxed MetaModelica string (`modelica_metatype`); opaque here.
 pub type modelica_string = *mut c_void;
-/// Also `mmc_sint_t`.
 pub type _index_t = modelica_integer;
 
 /// `gc/omc_gc.h`'s `errorStage`: `threadData->currentErrorStage`.

@@ -7497,7 +7497,7 @@ let &sub = buffer ""
     let constIndex = daeExp(index, context, &preExp, &varDecls, &varFrees, &auxFunction)
     match context
     case ZEROCROSSINGS_CONTEXT(__) then
-      '((modelica_integer)floor(<%exp%>))'
+      'modelica_integer_from_real(floor(<%exp%>))'
     else
       '(_event_integer(<%exp%>, <%constIndex%>, data))'
 
@@ -7523,7 +7523,8 @@ let &sub = buffer ""
 
   case CALL(path=IDENT(name="integer"), expLst={inExp}) then
     let exp = daeExp(inExp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    '((modelica_integer)floor(<%exp%>))'
+    if isParallelFunctionContext(context) then '((modelica_integer)floor(<%exp%>))'
+    else 'modelica_integer_from_real(floor(<%exp%>))'
 
   case CALL(path=IDENT(name="mod"), expLst={e1,e2}, attr=CALL_ATTR(ty=ty)) then
     let tp_str = expTypeModelica(ty)

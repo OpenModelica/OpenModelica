@@ -241,7 +241,7 @@ static void read_value(OMC_FMU_INIT *init, int kind, base_array_t *a, uint64_t k
 static void put_default(int kind, int attribute, base_array_t *a)
 {
   static const modelica_real REALS[] = {0.0, -DBL_MAX, DBL_MAX, 1.0};
-  static const modelica_integer INTEGERS[] = {0, -LONG_MAX, LONG_MAX, 0};
+  static const modelica_integer INTEGERS[] = {0, -MODELICA_INT_MAX, MODELICA_INT_MAX, 0};
   resize(a, kind, 1);
   switch (kind) {
     case KIND_REAL: put_real_element(REALS[attribute], 0, a); break;

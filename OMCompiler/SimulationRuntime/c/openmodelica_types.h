@@ -45,8 +45,8 @@ extern "C" {
 #define PRINT_MMC_UINT_T "lu"
 typedef unsigned long mmc_uint_t;
 typedef long mmc_sint_t;
-#define MODELICA_INT_MIN LONG_MIN
-#define MODELICA_INT_MAX LONG_MAX
+#define MMC_SINT_MIN LONG_MIN
+#define MMC_SINT_MAX LONG_MAX
 
 #elif defined(_LLP64) || defined(_WIN64) || defined(__MINGW64__) /* windows 64bit */
 
@@ -63,8 +63,8 @@ typedef long mmc_sint_t;
 #define PRINT_MMC_UINT_T PRIu64
 typedef unsigned long long mmc_uint_t;
 typedef long long mmc_sint_t;
-#define MODELICA_INT_MIN LONG_MIN
-#define MODELICA_INT_MAX LONG_MAX
+#define MMC_SINT_MIN LLONG_MIN
+#define MMC_SINT_MAX LLONG_MAX
 
 #else /* 32bit platforms */
 
@@ -75,8 +75,8 @@ typedef long long mmc_sint_t;
 #define PRINT_MMC_UINT_T "u"
 typedef unsigned int mmc_uint_t;
 typedef int mmc_sint_t;
-#define MODELICA_INT_MIN INT_MIN
-#define MODELICA_INT_MAX INT_MAX
+#define MMC_SINT_MIN INT_MIN
+#define MMC_SINT_MAX INT_MAX
 
 #endif
 
@@ -94,19 +94,6 @@ typedef int mmc_switch_type;
 #define MMC_SWITCH_CAST(X) (X)
 #endif
 
-/* helpers for mmc_sint_t: printing / div */
-#if defined(_WIN64) || defined(__MINGW64__)
-#define modelica_div_integer lldiv
-#define OMC_INT_FORMAT "%lld"
-#define OMC_INT_WIDTH_FORMAT "%*lld"
-#define OMC_INT_WIDTH_LEFT_FORMAT "%-*lld"
-#else
-#define modelica_div_integer ldiv
-#define OMC_INT_FORMAT "%ld"
-#define OMC_INT_WIDTH_FORMAT "%*ld"
-#define OMC_INT_WIDTH_LEFT_FORMAT "%-*ld"
-#endif
-
 typedef void* modelica_complex; /* currently only External objects are represented using modelica_complex.*/
 typedef void* modelica_metatype; /* MetaModelica extension, added by sjoelund */
 /* A MetaModelica string as an opaque handle, for util/read_write.h. */
@@ -118,18 +105,43 @@ pointers, some changes need to be done to code generation */
 typedef void* modelica_fnptr;
 
 typedef double modelica_real;
-typedef mmc_sint_t modelica_integer;
 typedef int modelica_boolean;
-/* The String of whichever runtime this is. A simulation's is its own pointer
-   type, so confusing it with modelica_metatype is a compile error; the
-   compiler's strings are MetaModelica values, so there the two are one. */
+/* The Integer, array index and String of whichever runtime this is. A
+   MetaModelica Integer is a machine word. A simulation uses the minimal
+   recommended range of a Modelica Integer (MLS 3.7, section 4.9.2), 32 bits
+   like the int of an external C function, also for array sizes and
+   subscripts. A simulation's String is its own pointer type, so confusing it
+   with modelica_metatype is a compile error; the compiler's strings are
+   MetaModelica values, so there the two are one. */
 #if defined(OMC_METAMODELICA_RUNTIME)
+typedef mmc_sint_t modelica_integer;
+typedef mmc_sint_t _index_t;
+#define MODELICA_INT_MIN MMC_SINT_MIN
+#define MODELICA_INT_MAX MMC_SINT_MAX
+#if defined(_WIN64) || defined(__MINGW64__)
+#define modelica_div_integer lldiv
+#define OMC_INT_FORMAT "%lld"
+#define OMC_INT_WIDTH_FORMAT "%*lld"
+#define OMC_INT_WIDTH_LEFT_FORMAT "%-*lld"
+#else
+#define modelica_div_integer ldiv
+#define OMC_INT_FORMAT "%ld"
+#define OMC_INT_WIDTH_FORMAT "%*ld"
+#define OMC_INT_WIDTH_LEFT_FORMAT "%-*ld"
+#endif
 typedef modelica_metatype modelica_string;
 #else
+typedef int modelica_integer;
+typedef int _index_t;
+#define MODELICA_INT_MIN INT_MIN
+#define MODELICA_INT_MAX INT_MAX
+#define modelica_div_integer div
+#define OMC_INT_FORMAT "%d"
+#define OMC_INT_WIDTH_FORMAT "%*d"
+#define OMC_INT_WIDTH_LEFT_FORMAT "%-*d"
 struct omc_string_s;
 typedef struct omc_string_s *modelica_string;
 #endif
-typedef mmc_sint_t         _index_t;
 
 #ifndef FALSE
 #define FALSE 0

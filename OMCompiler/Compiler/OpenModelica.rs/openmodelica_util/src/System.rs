@@ -409,13 +409,13 @@ const X86_CFLAGS_WINDOWS: &str = if cfg!(target_arch = "x86_64") {
 
 const DEFAULT_CFLAGS: &str = if cfg!(windows) {
     const_str::concat!(
-        "-DOM_HAVE_PTHREADS -Wno-parentheses-equality -falign-functions",
+        "-DOM_HAVE_PTHREADS -Wno-parentheses-equality -falign-functions -fwrapv",
         X86_CFLAGS_WINDOWS,
         " ${MODELICAUSERCFLAGS}"
     )
 } else {
     const_str::concat!(
-        "-DOM_HAVE_PTHREADS -fPIC -falign-functions",
+        "-DOM_HAVE_PTHREADS -fPIC -falign-functions -fwrapv",
         X86_CFLAGS,
         " -fno-dollars-in-identifiers -Wno-parentheses-equality ${MODELICAUSERCFLAGS}"
     )

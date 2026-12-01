@@ -43,7 +43,7 @@ static int generic_array_ndims_eq(const base_array_t* src, const base_array_t* d
     return 1;
 }
 
-#define omc_FORMAT "src->dim_size[%d] != dst->dim_size[%d], %" PRINT_MMC_SINT_T " != %" PRINT_MMC_SINT_T "\n"
+#define omc_FORMAT "src->dim_size[%d] != dst->dim_size[%d], %ld != %ld\n"
 
 static int generic_array_dimsizes_eq(const base_array_t* src, const base_array_t* dst, int print_error)
 {
@@ -52,7 +52,7 @@ static int generic_array_dimsizes_eq(const base_array_t* src, const base_array_t
         if(src->dim_size[i] != dst->dim_size[i]) {
             if (print_error) {
                 fprintf(stderr, omc_FORMAT,
-                        i, i, src->dim_size[i], dst->dim_size[i]);
+                        i, i, (long) src->dim_size[i], (long) dst->dim_size[i]);
             }
             return 0;
         }
