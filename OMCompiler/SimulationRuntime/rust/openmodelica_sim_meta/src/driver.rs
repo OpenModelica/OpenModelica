@@ -5659,7 +5659,15 @@ fn resolve_sim_solver_method<'a>(method: &'a str, layout: &SimLayout) -> Result<
         true => layout.n_dae_res + layout.n_dae_alg < 1,
         false => layout.n_states < 1,
     };
-    let method = choose_solver_method(read_solver_method(method)?, layout.compiled_dae_mode, no_states);
+    let method = read_solver_method(method)?;
+    if is_dassl(method) {
+        omclog::warning!(
+            omclog::STDOUT,
+            false,
+            "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead."
+        );
+    }
+    let method = choose_solver_method(method, layout.compiled_dae_mode, no_states);
     if no_states && (layout.compiled_dae_mode || method != "optimization") {
         if method != "euler" {
             omclog::info!(

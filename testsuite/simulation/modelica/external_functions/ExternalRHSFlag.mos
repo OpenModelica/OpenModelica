@@ -33,7 +33,8 @@ getErrorString();
 // record SimulationResult
 //     resultFile = "ExternalRHSFlagFunc_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 100, tolerance = 1e-5, method = 'dassl', fileNamePrefix = 'ExternalRHSFlagFunc', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-noEquidistantTimeGrid'",
-//     messages = "RHSFinlaFlag NOT set!
+//     messages = "LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
+// RHSFinlaFlag NOT set!
 // RHSFinlaFlag NOT set!
 // LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // RHSFinlaFlag NOT set!
