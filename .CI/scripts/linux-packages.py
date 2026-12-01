@@ -357,10 +357,10 @@ def build_cli(args, v, deb_arch, rpm_arch, machine):
                   f'''The OpenModelica compiler omc, OMSimulator and omgendoc, in {prefix}.
 /usr/bin/omc-{v.suffix} runs this version; the "openmodelica" alternatives
 group selects the one /usr/bin/omc runs.''')
-    pkg.depends = deb_depends(system) + ['python3', 'python3-lxml']
-    pkg.recommends = ['clang', 'make', 'cmake']
-    pkg.requires = rpm_requires(system) + ['python3', 'python3-lxml']
-    pkg.rpm_recommends = ['clang', 'make', 'cmake']
+    pkg.depends = deb_depends(system) + ['python3', 'python3-lxml', 'clang', 'make']
+    pkg.recommends = ['cmake']
+    pkg.requires = rpm_requires(system) + ['python3', 'python3-lxml', 'clang', 'make']
+    pkg.rpm_recommends = ['cmake']
     pkg.postinst = f'if [ "$1" = configure ]; then\n  {register}\nfi\n'
     remove = f'update-alternatives --remove openmodelica /usr/bin/omc-{v.suffix}'
     pkg.prerm = f'if [ "$1" = remove ] || [ "$1" = deconfigure ]; then\n  {remove}\nfi\n'

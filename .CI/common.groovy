@@ -1295,7 +1295,12 @@ void checkRustNightlyLinux(String name) {
 // Stage 6, the .rpm packages: the same check on a bare Fedora, and the upload.
 void checkRustNightlyLinuxRpm(String name) {
   unstash "nightly-packages-${name}"
-  sh ".CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}"
+  sh """#!/bin/bash
+    set -euo pipefail
+    # dnf skips a Recommends that needs an upgrade of an installed package.
+    dnf install -y -q cmake >/dev/null
+    .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
+  """
   uploadRustNightlyLinuxPackages(nightlyLinuxPackagesDir(name), ['rpm'])
 }
 
