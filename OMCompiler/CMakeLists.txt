@@ -182,6 +182,25 @@ if(NOT OM_OMC_WASM)
   endforeach()
 endif()
 
+# How omc on another host builds against this runtime (SimCodeFunctionUtil.targetToolchain):
+# --target=wsl reads it from the Linux runtime. The flags are the defaults of the Rust omc
+# for Linux (System.rs).
+if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/runtime/rt_ldflags_generated_code.cmake)
+  set(_om_x86_cflags "")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    set(_om_x86_cflags " -mfpmath=sse")
+  endif()
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/toolchain.txt
+       "cflags=-DOM_HAVE_PTHREADS -fPIC -falign-functions${_om_x86_cflags} -fno-dollars-in-identifiers -Wno-parentheses-equality \${MODELICAUSERCFLAGS}\n"
+       "ldflags=\n"
+       "exeext=\n"
+       "dllext=.so\n"
+       "ldflags_runtime_sim=${RT_LDFLAGS_GENERATED_CODE_SIM}\n"
+       "ldflags_runtime_sim_rust=${RT_LDFLAGS_GENERATED_CODE_SIM_RUST}\n")
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/toolchain.txt DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
+
 # What a link line naming libfmilib.a needs besides it (Autoconf.fmilibLibs), i.e. the code of an
 # imported FMU. FMIL merges only the expat and minizip it builds itself into the archive, so with
 # OM_USE_SYSTEM_EXPAT/OM_USE_SYSTEM_MINIZIP their XML_* and unz* functions are left undefined.

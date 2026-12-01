@@ -5402,6 +5402,8 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
 #else
   mpTargetBuildComboBox->addItem("Visual Studio (msvc)", "msvc");
 #endif
+  // Built and run in the Windows Subsystem for Linux, against the Linux runtime.
+  mpTargetBuildComboBox->addItem("WSL (Linux)", "wsl");
 #else
   mpTargetBuildComboBox->addItem("GNU Make", "gcc");
 #endif
@@ -5547,7 +5549,8 @@ QString SimulationPage::getOutputMode()
  */
 void SimulationPage::targetBuildChanged(int index)
 {
-  if (mpTargetBuildComboBox->itemData(index).toString() == "gcc") {
+  const QString target = mpTargetBuildComboBox->itemData(index).toString();
+  if (target == "gcc" || target == "wsl") {
     mpCompilerComboBox->setEnabled(true);
     mpCXXCompilerComboBox->setEnabled(true);
   } else {

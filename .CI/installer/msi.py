@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Write the WiX source of an MSI of an OpenModelica install tree, for wixl.
 
-  msi.py <tree> <out.wxs> <version>
+  msi.py <tree> <out.wxs> <version> [<linux-tree>]
 
 <version> is the version without the leading v, as for OpenModelica.nsi. The MSI
 registers the installation like the NSIS installer does (SOFTWARE\\OpenModelica
-<version>, OPENMODELICAHOME_<version>) and has these features:
+<version>, OPENMODELICAHOME_<version>) and has three features:
 
   Core     everything in <tree> but the User's Guide
   Docs     the User's Guide (files.USERSGUIDE)
+  WSL      what --target=wsl builds against, from <linux-tree> (files.py);
+           not installed unless asked for: msiexec /i ... ADDLOCAL=WSL
   Default  OPENMODELICAHOME and the .mo and .onb file associations
 
 A nightly build replaces the previous nightly build of the same release series.
@@ -21,7 +23,7 @@ import sys
 import uuid
 from xml.sax.saxutils import quoteattr
 
-from files import CLIENTS, DOCS, USERSGUIDE
+from files import CLIENTS, DOCS, USERSGUIDE, wsl_files
 
 NAMESPACE = uuid.UUID('4c6d2a1e-9f0b-4f63-8a57-0d0b6b6c8f51')
 COMPANY = 'Open Source Modelica Consortium (OSMC) and Linköping University (LiU)'
@@ -52,7 +54,7 @@ class Writer:
     self.version = version
     self.lines = []
     self.n = 0
-    self.features = {'Core': [], 'Docs': [], 'Default': []}
+    self.features = {'Core': [], 'Docs': [], 'WSL': [], 'Default': []}
 
   def id(self, prefix):
     self.n += 1
@@ -80,7 +82,7 @@ class Writer:
       self.add(depth, '</Directory>')
 
 
-def tree_of(tree):
+def tree_of(tree, linux):
   root = {'dirs': {}, 'files': []}
 
   def node(rel):
@@ -95,10 +97,13 @@ def tree_of(tree):
     feature = 'Docs' if (rel + '/').startswith(USERSGUIDE + '/') else 'Core'
     for name in sorted(names):
       n['files'].append((name, os.path.join(dirpath, name), feature))
+  if linux:
+    for rel, path in wsl_files(tree, os.path.abspath(linux)):
+      node(os.path.dirname(rel))['files'].append((os.path.basename(rel), path, 'WSL'))
   return root
 
 
-def main(tree, out, version):
+def main(tree, out, version, linux=None):
   tree = os.path.abspath(tree)
   product_version, upgrade_code, nightly = versions(version)
   env_version = re.sub(r'[^A-Za-z0-9]', '_', version)
@@ -123,7 +128,7 @@ def main(tree, out, version):
   w.add(2, '<Directory Id="TARGETDIR" Name="SourceDir">')
   w.add(3, '<Directory Id="ProgramFiles64Folder">')
   w.add(4, '<Directory Id="INSTALLDIR" Name=%s>' % quoteattr('OpenModelica' + version))
-  w.directory(5, tree_of(tree), '')
+  w.directory(5, tree_of(tree, linux), '')
   w.component(5, 'Core', 'registration', [
     '<RegistryValue Root="HKLM" Key=%s Name="Path" Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>' % quoteattr(regkey),
     '<RegistryValue Root="HKLM" Key=%s Name="Version" Type="string" Value=%s/>' % (quoteattr(regkey), quoteattr(version)),
@@ -166,6 +171,7 @@ def main(tree, out, version):
   w.add(2, '</Directory>')
   titles = {'Core': ('OpenModelica', 1, ' Absent="disallow"'),
             'Docs': ("User's Guide", 1, ''),
+            'WSL': ('Linux runtime for WSL', 1000, ''),
             'Default': ('Default installation', 1, '')}
   for feature, components in w.features.items():
     if not components:
@@ -182,6 +188,6 @@ def main(tree, out, version):
 
 
 if __name__ == '__main__':
-  if len(sys.argv) != 4:
-    sys.exit('usage: msi.py <tree> <out.wxs> <version>')
+  if len(sys.argv) not in (4, 5):
+    sys.exit('usage: msi.py <tree> <out.wxs> <version> [<linux-tree>]')
   main(*sys.argv[1:])

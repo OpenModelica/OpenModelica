@@ -4636,6 +4636,10 @@ algorithm
     outValue := Values.STRING("");
   else
     flags := loadCommandLineOptionsFromModel(className);
+    // An FMU is built for Windows, not for the Linux of --target=wsl.
+    if Config.simulationCodeTarget() == "wsl" then
+      FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
+    end if;
     fmuMethodToSimulationFlag(method, isWasmFMUExport(FMUVersion, platforms));
     fmuAnnotationSimulationFlags(className, isWasmFMUExport(FMUVersion, platforms));
 

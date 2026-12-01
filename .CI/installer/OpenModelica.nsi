@@ -250,6 +250,13 @@ Section "User's Guide" SectionUsersGuide
 SectionEnd
 !endif
 
+!ifdef OM_HAVE_WSL
+Section /o "Linux runtime for WSL" SectionWsl
+  SetOverwrite on
+  !insertmacro OM_INSTALL_WSL_FILES
+SectionEnd
+!endif
+
 Section -Main
   ${AddItem} "$INSTDIR\InstallMode.txt"
   FileOpen $4 "$INSTDIR\InstallMode.txt" w
@@ -328,10 +335,16 @@ LangString DESC_SectionDefault ${LANG_ENGLISH} "Make this the default OpenModeli
 !ifdef OM_HAVE_USERSGUIDE
 LangString DESC_SectionUsersGuide ${LANG_ENGLISH} "The OpenModelica User's Guide, in HTML and PDF."
 !endif
+!ifdef OM_HAVE_WSL
+LangString DESC_SectionWsl ${LANG_ENGLISH} "Build and run simulations in the Windows Subsystem for Linux: Target Build WSL (Linux) in OMEdit, or omc --target=wsl. The WSL distribution needs make and clang or gcc."
+!endif
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SectionCore} $(DESC_SectionCore)
   !ifdef OM_HAVE_USERSGUIDE
     !insertmacro MUI_DESCRIPTION_TEXT ${SectionUsersGuide} $(DESC_SectionUsersGuide)
+  !endif
+  !ifdef OM_HAVE_WSL
+    !insertmacro MUI_DESCRIPTION_TEXT ${SectionWsl} $(DESC_SectionWsl)
   !endif
   !insertmacro MUI_DESCRIPTION_TEXT ${SectionDefault} $(DESC_SectionDefault)
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

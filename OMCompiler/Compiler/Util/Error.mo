@@ -1393,6 +1393,8 @@ public constant ErrorTypes.Message EXTERNAL_STRUCT_TAG_CONFLICT = ErrorTypes.MES
   "Records %s and %s have the same C struct tag %s, but their members are different.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_NO_INCLUDE = ErrorTypes.MESSAGE(7045, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "The C struct of record %s is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.");
+public constant ErrorTypes.Message TARGET_RUNTIME_MISSING = ErrorTypes.MESSAGE(7046, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "--target=%s needs the %s runtime, which is not installed (%s not found).");
 
 constant SourceInfo dummyInfo = SOURCEINFO("",false,0,0,0,0,0.0);
 

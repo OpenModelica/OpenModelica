@@ -426,8 +426,28 @@ algorithm
   end if;
   target := Flags.getConfigString(Flags.TARGET);
   triple := listHead(System.strtok(Autoconf.triple, "-")) +
-    (if StringUtil.startsWith(target, "msvc") or target == "debugrt" then "-windows-msvc" else "-windows-gnu");
+    (if target == "wsl" then "-linux-gnu"
+     elseif StringUtil.startsWith(target, "msvc") or target == "debugrt" then "-windows-msvc"
+     else "-windows-gnu");
 end targetTriple;
+
+public function hostTarget
+  "The --target that builds code omc itself loads, e.g. functions under -d=gen."
+  output String target;
+algorithm
+  target := if StringUtil.startsWith(System.openModelicaPlatform(), "msvc") then "msvc" else "gcc";
+end hostTarget;
+
+public function targetIsWindows
+  "Whether the code --target builds runs on Windows."
+  output Boolean b = Autoconf.os == "Windows_NT" and Flags.getConfigString(Flags.TARGET) <> "wsl";
+end targetIsWindows;
+
+public function targetModelicaPlatform
+  "The Resources/Library/<platform> of --target, as System.modelicaPlatform() is omc's own."
+  output String platform = if Autoconf.os == "Windows_NT" and Flags.getConfigString(Flags.TARGET) == "wsl"
+                           then "linux64" else System.modelicaPlatform();
+end targetModelicaPlatform;
 
 public function simCodeRustRuntime "+simCodeTarget=C+Rust: link libSimulationRuntimeRust instead of libSimulationRuntimeC."
   output Boolean rust;

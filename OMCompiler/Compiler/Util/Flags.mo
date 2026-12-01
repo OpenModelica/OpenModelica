@@ -609,8 +609,8 @@ constant ConfigFlag SHOW_VERSION = CONFIG_FLAG(4, "version",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Print the version and exit.");
 constant ConfigFlag TARGET = CONFIG_FLAG(5, "target", NONE(), EXTERNAL(),
-  STRING_FLAG("gcc"), SOME(STRING_OPTION({"gcc", "msvc","msvc10","msvc12","msvc13","msvc15","msvc19", "vxworks69", "debugrt"})),
-  "Sets the target compiler to use.");
+  STRING_FLAG("gcc"), SOME(STRING_OPTION({"gcc", "msvc","msvc10","msvc12","msvc13","msvc15","msvc19", "vxworks69", "debugrt", "wsl"})),
+  "Sets the target compiler to use. wsl builds and runs the simulation in the Windows Subsystem for Linux.");
 constant ConfigFlag GRAMMAR = CONFIG_FLAG(6, "grammar", SOME("g"), EXTERNAL(),
   ENUM_FLAG(MODELICA, {("Modelica", MODELICA), ("MetaModelica", METAMODELICA), ("ParModelica", PARMODELICA), ("Optimica", OPTIMICA), ("PDEModelica", PDEMODELICA)}),
   NONE(),

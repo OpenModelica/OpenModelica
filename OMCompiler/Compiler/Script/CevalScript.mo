@@ -1994,7 +1994,7 @@ public function cevalGenerateFunction "Generates code for a given function name.
 algorithm
   (outCache,functionName,functionFileName) := matchcontinue (inCache, inEnv, inPath)
     local
-      String pathstr, fileName;
+      String pathstr, fileName, target;
       FCore.Graph env;
       Absyn.Path path;
       FCore.Cache cache;
@@ -2014,12 +2014,23 @@ algorithm
         (cache, mainFunction, dependencies, metarecordTypes) := collectDependencies(cache, env, path);
         pathstr  := generateFunctionName(path);
         fileName := generateFunctionFileName(path);
-        translateFunctions(program, fileName, SOME(mainFunction), dependencies, metarecordTypes, {});
-        // The wasm-jit target produces a WebAssembly module that is JIT-compiled
-        // in-process; there is no C source to compile into a shared object.
-        if Config.simCodeTarget() <> "wasm-jit" then
-          compileModel(fileName, {});
+        // omc loads the library, so --target=wsl builds it for omc's own platform.
+        target := Config.simulationCodeTarget();
+        if target == "wsl" then
+          FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
         end if;
+        try
+          translateFunctions(program, fileName, SOME(mainFunction), dependencies, metarecordTypes, {});
+          // The wasm-jit target produces a WebAssembly module that is JIT-compiled
+          // in-process; there is no C source to compile into a shared object.
+          if Config.simCodeTarget() <> "wasm-jit" then
+            compileModel(fileName, {});
+          end if;
+        else
+          FlagsUtil.setConfigString(Flags.TARGET, target);
+          fail();
+        end try;
+        FlagsUtil.setConfigString(Flags.TARGET, target);
       then
         (cache, pathstr, fileName);
     // Cheat if we want to generate code for Main.main

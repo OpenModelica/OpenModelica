@@ -1133,10 +1133,7 @@ void applyNightlySignatures(List trees, String name) {
 
 // Stage 5, Windows. Two distributions off the same install tree: the CLI one is
 // the omc stages' tree alone, the full one is that tree with the GUI stages'
-// files unstashed on top, so the CLI zip has to be made before they are. The
-// full one ships as a zip, an installer and an MSI (.CI/installer). The
-// installers are uploaded by signRustNightlyWindowsInstallers when they are
-// signed.
+// files unstashed on top, so the CLI zip has to be made before they are.
 void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   standardSetup()
   for (s in omcStashes) {
@@ -1153,10 +1150,36 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   addNightlyUsersGuide(nightlyInstallDir('win64'))
   zipRustNightlyWindows("OpenModelica-${tagName()}-x86_64-windows.zip")
+}
+
+// Stage 6, the installer and the MSI of the full Windows distribution
+// (.CI/installer). Their optional WSL component is the Linux runtime that the
+// linux64 tarball stage made self-contained (nightlyWslRuntimeDir), when that
+// stage ran. Uploaded by signRustNightlyWindowsInstallers when they are signed.
+void buildRustNightlyWindowsInstaller(List omcStashes, List guiStashes) {
+  standardSetup()
+  for (s in omcStashes) {
+    unstash s
+  }
+  applyNightlySignatures([nightlyInstallDir('win64')], 'omc-win64')
+  for (s in guiStashes) {
+    unstash s
+  }
+  if (guiStashes) {
+    applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
+  }
+  addNightlyUsersGuide(nightlyInstallDir('win64'))
+  String linux = ''
+  try {
+    unstash 'nightly-wsl-runtime'
+    linux = nightlyWslRuntimeDir()
+  } catch (e) {
+    echo "No Linux runtime for the WSL component: ${e}"
+  }
   List installers = nightlyWindowsInstallers()
   withEnv(params.SIGN_WINDOWS ? ["UNINSTALLER=${nightlySignDir()}/Uninstall.exe"] : []) {
     for (f in installers) {
-      sh ".CI/scripts/windows-installer.sh ${nightlyInstallDir('win64')} ${f}"
+      sh ".CI/scripts/windows-installer.sh ${nightlyInstallDir('win64')} ${f} ${linux}"
       sh ".CI/scripts/windows-installer-check.sh ${f}"
     }
   }
@@ -1188,6 +1211,8 @@ void signRustNightlyWindowsInstallers() {
   }
 }
 
+String nightlyWslRuntimeDir() { return 'install/wsl-runtime' }
+
 void zipRustNightlyWindows(String zip) {
   sh "rm -f ${zip} && (cd ${nightlyInstallDir('win64')} && zip -q -r -9 -y ${env.WORKSPACE}/${zip} .)"
   sh "ls -l ${zip}"
@@ -1216,6 +1241,18 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
   List tgzs = ["OpenModelica-CLI-${tagName()}-${t.arch}-linux.tar.gz"]
   tarRustNightlyLinux(t, tgzs[0], '')
   sh ".CI/scripts/linux-packages.py cli ${args}"
+  // What --target=wsl of the Windows distribution builds against.
+  if (name == 'linux64') {
+    String tree = nightlyInstallDir(name)
+    String wsl = nightlyWslRuntimeDir()
+    sh """
+      rm -rf ${wsl} && mkdir -p ${wsl}/lib
+      cp -a ${tree}/include ${wsl}/
+      cp -a ${tree}/lib/${t.multiarch} ${wsl}/lib/
+      rm -f ${wsl}/lib/${t.multiarch}/omc/libOpenModelicaCompiler.so
+    """
+    stash name: 'nightly-wsl-runtime', includes: "${wsl}/**"
+  }
   if (guiStashes) {
     for (s in guiStashes) {
       unstash s

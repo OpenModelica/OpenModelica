@@ -2627,22 +2627,22 @@ algorithm
 
   () := match(uri,path,inLibs)
     local
-  case(_, _,{"-lWinmm"}) guard Autoconf.os=="Windows_NT"
+  case(_, _,{"-lWinmm"}) guard Config.targetIsWindows()
     algorithm
     //Winmm has to be linked from the windows system but not from the resource directories.
     //This is a fix for M_DD since otherwise the dummy pthread.dll that breaks the built will be linked
-      libPaths := {(installationDir + "/lib/" + Autoconf.triple + "/omc")};
+      libPaths := {(installationDir + "/lib/" + Config.targetTriple() + "/omc")};
     then ();
   case(, _,_)
     algorithm
-      libPaths := listAppend(uri :: uri + "/" + System.modelicaPlatform() :: msvcLibraryDirectoryPaths(uri + "/" + System.modelicaPlatform()),
+      libPaths := listAppend(uri :: uri + "/" + Config.targetModelicaPlatform() :: msvcLibraryDirectoryPaths(uri + "/" + Config.targetModelicaPlatform()),
                   {uri + "/" + System.openModelicaPlatform(),
                    uri + "/" + System.openModelicaPlatformAlternative(),
                    (Settings.getHomeDir(false) + "/.openmodelica/binaries/" + AbsynUtil.pathFirstIdent(path)),
                    // Where an MSL-shaped build project forces its CMAKE_INSTALL_LIBDIR.
-                   (userCompiledBinariesDirectory(path) + "/Library/" + System.modelicaPlatform()),
+                   (userCompiledBinariesDirectory(path) + "/Library/" + Config.targetModelicaPlatform()),
                    (installationDir + "/lib/"),
-                   (installationDir + "/lib/" + Autoconf.triple + "/omc")});
+                   (installationDir + "/lib/" + Config.targetTriple() + "/omc")});
 
       // A build project run for a wasm target installs beside, not over, the host build.
       if isWasmSimCodeTarget() then
@@ -2651,7 +2651,7 @@ algorithm
                     libPaths;
       end if;
 
-      if Autoconf.os == "Windows_NT" then
+      if Config.targetIsWindows() then
         libPaths := List.appendElt(installationDir + "/bin/", libPaths);
       end if;
 
@@ -2990,7 +2990,7 @@ algorithm
       then  ({str},{});
 
     //do not link X11.dll for Modelica Device Drivers as it is not needed under windows
-    case Absyn.STRING("X11") guard Autoconf.os=="Windows_NT"
+    case Absyn.STRING("X11") guard Config.targetIsWindows()
       algorithm
         Error.addCompilerNotification("X11 library is not needed under Windows. It is not linked from the external library resource directory.\n");
       then  ({},{});
@@ -3002,7 +3002,7 @@ algorithm
 
     case Absyn.STRING(str as "omcruntime")
       algorithm
-        if "Windows_NT" == Autoconf.os then
+        if Config.targetIsWindows() then
           // omcruntime on windows needs linking with wsock and then some :)
           str := "-l" + str;
           strs := str :: "-lintl" :: "-liconv" :: "-lexpat" :: "-lsqlite3" :: "-ltre" :: "-lws2_32" :: "-lRpcrt4" :: "-lregex" :: {};
@@ -3013,7 +3013,7 @@ algorithm
 
     // One element per library, which the wasm-jit loads one by one.
     case Absyn.STRING("fmilib")
-      then (if Autoconf.os=="Windows_NT" then {"-lfmilib","-lshlwapi"}
+      then (if Config.targetIsWindows() then {"-lfmilib","-lshlwapi"}
             elseif Autoconf.fmilibLibs == "" then {"-lfmilib"}
             else "-lfmilib" :: Util.stringSplitAtChar(Autoconf.fmilibLibs, " "),{});
 
@@ -3487,10 +3487,59 @@ algorithm
             elseif Config.simCodeRustRuntime() then Autoconf.ldflags_runtime_sim_rust
             else Autoconf.ldflags_runtime_sim;
   platform := System.modelicaPlatform();
+  if not isFunction and Config.simulationCodeTarget() == "wsl" then
+    (cflags, ldflags, exeext, dllext, rtlibs) := targetToolchain(omhome);
+    linker := ccompiler + " -shared";
+    platform := Config.targetModelicaPlatform();
+  end if;
   compileDir :=  System.pwd() + Autoconf.pathDelimiter;
   makefileParams := SimCodeFunction.MAKEFILE_PARAMS(ccompiler, cxxcompiler, linker, exeext, dllext,
         omhome, cflags, ldflags, rtlibs, includes, libs,libPaths, platform,compileDir);
 end createMakefileParams;
+
+protected function targetToolchain
+  "How to build against the runtime of a target that is not omc's own, from the
+   key=value lines of lib/<triple>/omc/toolchain.txt that its build installed.
+   The compiler is the one set for omc (setCompiler), as for its own target."
+  input String omhome;
+  output String cflags, ldflags, exeext, dllext, rtlibs;
+protected
+  String file = omhome + "/lib/" + Config.targetTriple() + "/omc/toolchain.txt";
+  list<tuple<String, String>> entries = {};
+  Integer i;
+algorithm
+  if not System.regularFileExists(file) then
+    Error.addMessage(Error.TARGET_RUNTIME_MISSING, {Config.simulationCodeTarget(), Config.targetTriple(), file});
+    fail();
+  end if;
+  for line in System.strtok(System.stringReplace(System.readFile(file), "\r", ""), "\n") loop
+    i := System.stringFind(line, "=");
+    if i > 0 and not StringUtil.startsWith(line, "#") then
+      entries := (substring(line, 1, i), if i + 1 < stringLength(line) then substring(line, i + 2, stringLength(line)) else "") :: entries;
+    end if;
+  end for;
+  cflags := toolchainValue("cflags", entries);
+  ldflags := toolchainValue("ldflags", entries);
+  exeext := toolchainValue("exeext", entries);
+  dllext := toolchainValue("dllext", entries);
+  rtlibs := toolchainValue(if Config.simCodeRustRuntime() then "ldflags_runtime_sim_rust" else "ldflags_runtime_sim", entries);
+end targetToolchain;
+
+protected function toolchainValue
+  input String key;
+  input list<tuple<String, String>> entries;
+  output String value = "";
+protected
+  String k;
+algorithm
+  for entry in entries loop
+    (k, value) := entry;
+    if k == key then
+      return;
+    end if;
+  end for;
+  value := "";
+end toolchainValue;
 
 public
 
