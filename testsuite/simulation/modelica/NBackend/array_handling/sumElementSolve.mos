@@ -1,0 +1,63 @@
+// name: sumElementSolve
+// keywords: NewBackend
+// status: correct
+//
+// An element of x is solved from sum(x) by expanding the sum.
+
+loadString("
+connector Port
+  Real p;
+  flow Real m_flow;
+end Port;
+model Source
+  parameter Integer nPorts = 2;
+  input Real m_flow;
+  Port ports[nPorts];
+equation
+  -m_flow = sum(ports.m_flow);
+  for i in 1:nPorts loop
+    ports[i].p = 1e5;
+  end for;
+end Source;
+model FlowSink
+  Port port;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  port.m_flow = x;
+end FlowSink;
+model Sink
+  Port port;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = port.m_flow - x;
+end Sink;
+model sumElementSolve
+  Source src(m_flow = 1 + time);
+  FlowSink a;
+  Sink b;
+equation
+  connect(src.ports[1], a.port);
+  connect(src.ports[2], b.port);
+end sumElementSolve;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(sumElementSolve, stopTime = 1); getErrorString();
+val(b.port.m_flow, 1); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "sumElementSolve_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'sumElementSolve', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.6321217680210105
+// ""
+// endResult
