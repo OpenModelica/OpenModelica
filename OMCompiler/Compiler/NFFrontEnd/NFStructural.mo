@@ -132,13 +132,13 @@ public
   function isComponentBindingNotFixed
     input Component component;
     input InstNode node;
+    input InstNode parent "the record component of a record field";
     input Boolean requireFinal;
     input Integer maxDepth;
     input Boolean isRecord = false;
     output Boolean isNotFixed;
   protected
     Binding binding;
-    InstNode parent;
   algorithm
     binding := Component.getBinding(component);
 
@@ -147,10 +147,8 @@ public
         // TODO: Check whether the record fields have bindings or not.
         isNotFixed := false;
       else
-        parent := InstNode.parent(node);
-
         if InstNode.isComponent(parent) and InstNode.isRecord(parent) then
-          isNotFixed := isComponentBindingNotFixed(InstNode.component(parent), parent, requireFinal, maxDepth, true);
+          isNotFixed := isComponentBindingNotFixed(InstNode.component(parent), parent, InstNode.EMPTY_NODE(), requireFinal, maxDepth, true);
         else
           binding := Component.getTypeAttributeBinding(component, "start");
           isNotFixed := isBindingNotFixed(binding, requireFinal, maxDepth);
@@ -169,9 +167,10 @@ public
   algorithm
     isNotFixed := match exp
       local
-        InstNode node;
+        InstNode node, parent;
         Component c;
         Variability var;
+        ComponentRef rest_cref;
 
       case Expression.CREF()
         guard ComponentRef.isCref(exp.cref) and not ComponentRef.isIterator(exp.cref)
@@ -189,7 +188,10 @@ public
                    (not requireFinal or Component.isFinal(c)) and
                    not Component.isExternalObject(c) and
                    Component.isFixed(c) then
-              isNotFixed := isComponentBindingNotFixed(c, node, requireFinal, maxDepth - 1);
+              // the node parent of an inherited field is the base class, use the cref instead
+              rest_cref := ComponentRef.rest(exp.cref);
+              parent := if ComponentRef.isCref(rest_cref) then ComponentRef.node(rest_cref) else InstNode.parent(node);
+              isNotFixed := isComponentBindingNotFixed(c, node, parent, requireFinal, maxDepth - 1);
             else
               isNotFixed := true;
             end if;
