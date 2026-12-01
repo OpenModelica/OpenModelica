@@ -24,6 +24,7 @@ end resizableArrayAlias;
 
 simulate(resizableArrayAlias, stopTime = 0.1, simflags = "-override=N=5"); getErrorString();
 val(x[5], 0.1);
+
 // Result:
 // true
 // ""
@@ -46,6 +47,13 @@ val(x[5], 0.1);
 // ==================================
 //
 // <No Clocked Alias Sets>
+//
+//
+// ==================================
+//   [dumprepl] Initial Alias Sets:
+// ==================================
+//
+// <No Initial Alias Sets>
 //
 //
 // record SimulationResult
