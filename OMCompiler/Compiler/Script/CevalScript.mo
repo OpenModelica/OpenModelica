@@ -106,6 +106,8 @@ import List;
 import Lookup;
 import Mod;
 import NFApi;
+import NFConvertDAE;
+import NFFlatten;
 import PackageManagement;
 import Parser;
 import Print;
@@ -1375,7 +1377,7 @@ algorithm
 
     case ("getExternalFunctions",{Values.CODE(Absyn.C_TYPENAME(path))})
       algorithm
-        (outCache, str) := getExternalFunctions(outCache, env, path);
+        str := getExternalFunctions(path);
       then
         Values.STRING(str);
 
@@ -2030,44 +2032,31 @@ end cevalGenerateFunction;
 protected function getExternalFunctions
   "Describes every external \"C\" function in a library as JSON, for the
    package manager that builds wasm modules for them."
-  input FCore.Cache inCache;
-  input FCore.Graph env;
   input Absyn.Path className;
-  output FCore.Cache cache = inCache;
   output String json = "";
 protected
   Absyn.Program program = SymbolTable.getAbsyn();
-  list<Absyn.Path> paths, fnPaths;
-  list<SimCodeFunction.FunctionCode> fnCodes = {};
-  SimCodeFunction.FunctionCode fnCode;
-  SCode.Element cl;
-  FCore.Graph cenv;
+  list<tuple<Absyn.Path, list<Absyn.Path>>> classes;
+  Absyn.Path path;
+  list<Absyn.Path> fnPaths;
+  list<SimCodeFunction.FunctionCode> fnCodes = {}, classCodes;
 algorithm
   try
-    paths := externalCFunctionPaths(className, ProgramUtil.getPathedClassInProgram(className, program), {});
+    classes := externalCFunctionPaths(className, ProgramUtil.getPathedClassInProgram(className, program), {});
   else
     Error.addMessage(Error.LOOKUP_ERROR, {AbsynUtil.pathString(className), "<TOP>"});
     return;
   end try;
   setGlobalRoot(Global.optionSimCode, NONE());
-  for path in listReverse(paths) loop
+  for cls in listReverse(classes) loop
+    (path, fnPaths) := cls;
     ErrorExt.setCheckpoint(getInstanceName());
     try
-      (cache, cl, cenv) := Lookup.lookupClass(cache, env, path);
-      if SCodeUtil.classIsExternalObject(cl) then
-        // As instantiating a component of the class does: the constructor and
-        // destructor only instantiate inside its scope.
-        cenv := FGraph.openScope(cenv, SCode.NOT_ENCAPSULATED(), SCodeUtil.className(cl), FGraph.restrictionToScopeType(SCodeUtil.getClassRestriction(cl)));
-        (cache) := InstFunction.instantiateExternalObject(cache, cenv, InnerOuter.emptyInstHierarchy, SCodeUtil.getClassElements(cl), DAE.NOMOD(), false, SCode.noComment, SCodeUtil.elementInfo(cl));
-        fnPaths := {AbsynUtil.suffixPath(path, "constructor"), AbsynUtil.suffixPath(path, "destructor")};
-      else
-        (cache, Util.SUCCESS()) := Static.instantiateDaeFunction(cache, env, path, false, NONE(), true);
-        fnPaths := {path};
-      end if;
-      for fnPath in fnPaths loop
-        (cache, fnCode) := elaborateFunctionCode(cache, env, program, fnPath);
-        fnCodes := fnCode :: fnCodes;
+      classCodes := {};
+      for p in fnPaths loop
+        classCodes := List.consOption(elaborateFunctionCode(program, p), classCodes);
       end for;
+      fnCodes := listAppend(classCodes, fnCodes);
       ErrorExt.delCheckpoint(getInstanceName());
     else
       ErrorExt.rollBack(getInstanceName());
@@ -2346,34 +2335,51 @@ algorithm
 end externalUnsupported;
 
 protected function elaborateFunctionCode
-  "The SimCode of an instantiated function, as translateFunctions builds it."
-  input output FCore.Cache cache;
-  input FCore.Graph env;
+  "The SimCode of an external function and the functions it calls, as
+   translateFunctions builds it. NONE() if the generated code calls the
+   external function directly."
   input Absyn.Program program;
   input Absyn.Path path;
-  output SimCodeFunction.FunctionCode fnCode;
+  output Option<SimCodeFunction.FunctionCode> fnCode;
 protected
+  NFFlatten.FunctionTree nfFunctions;
+  AvlTreePathFunction.Tree functions;
   DAE.Function daeMainFunction;
   list<DAE.Function> dependencies, daeElements;
-  list<DAE.Type> metarecordTypes;
   list<DAE.Exp> literals;
   SimCodeFunction.Function mainFunction;
   list<SimCodeFunction.Function> fns;
   list<SimCodeFunction.RecordDeclaration> extraRecordDecls;
   list<String> includes, includeDirs, libs, libPaths;
+  Absyn.Path name;
 algorithm
-  (cache, daeMainFunction, dependencies, metarecordTypes) := collectDependencies(cache, env, path);
+  (_, nfFunctions) := CevalScriptBackend.runFrontEndWorkNF(path, relaxedFrontend = true);
+  functions := NFConvertDAE.convertFunctionTree(nfFunctions);
+  // The frontend does not collect a function it handles as builtin, e.g. one
+  // that only calls sin.
+  if not AvlTreePathFunction.hasKey(functions, path) then
+    fnCode := NONE();
+    return;
+  end if;
+  daeMainFunction := DAEUtil.getNamedFunction(path, functions);
+  dependencies := list(f for f guard not referenceEq(f, daeMainFunction) in DAEUtil.getFunctionList(functions));
   (daeElements, literals) := SimCodeFunctionUtil.findLiterals(daeMainFunction::dependencies);
-  (mainFunction::fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, metarecordTypes, literals, {});
-  fnCode := SimCodeFunction.FUNCTIONCODE(generateFunctionFileName(path), SOME(mainFunction), fns, literals, includes,
-    SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true), extraRecordDecls);
+  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, {}, literals, {});
+  fnCode := match fns
+    case (mainFunction as SimCodeFunction.EXTERNAL_FUNCTION(name = name)) :: fns
+      guard AbsynUtil.pathEqual(AbsynUtil.makeNotFullyQualified(name), path)
+      then SOME(SimCodeFunction.FUNCTIONCODE(generateFunctionFileName(path), SOME(mainFunction), fns, literals, includes,
+        SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true), extraRecordDecls));
+    else NONE();
+  end match;
 end elaborateFunctionCode;
 
 protected function externalCFunctionPaths
-  "The external \"C\" functions and the external object classes in a class."
+  "The external \"C\" functions and the external object classes in a class,
+   each with the functions to describe for it."
   input Absyn.Path path;
   input Absyn.Class cls;
-  input output list<Absyn.Path> paths;
+  input output list<tuple<Absyn.Path, list<Absyn.Path>>> paths;
 protected
   Option<String> lang;
   list<Absyn.ElementItem> elts;
@@ -2383,7 +2389,7 @@ algorithm
       try
         Absyn.EXTERNAL(externalDecl = Absyn.EXTERNALDECL(lang = lang)) := AbsynUtil.getExternalDecl(cls);
         if Util.getOptionOrDefault(lang, "C") == "C" then
-          paths := path :: paths;
+          paths := (path, {path}) :: paths;
         end if;
       else
       end try;
@@ -2392,7 +2398,7 @@ algorithm
   end if;
   elts := AbsynUtil.getElementItemsInClass(cls);
   if List.any(elts, isExternalObjectExtends) then
-    paths := path :: paths;
+    paths := (path, {AbsynUtil.suffixPath(path, "constructor"), AbsynUtil.suffixPath(path, "destructor")}) :: paths;
     return;
   end if;
   for e in elts loop
