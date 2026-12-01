@@ -699,15 +699,20 @@ void buildRustWebQt(List inputs) {
   }
 }
 
+// The Qt GUI clients and the OMEdit testsuite. The clients link the
+// libOpenModelicaCompiler of the omc-rust install tree (build/), so the omc in
+// the tests finds its installation there.
 void buildRustGUI() {
   standardSetup()
+  unstash 'omc-rust'
   unstash 'omc-rust-gui-inputs'
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
       -DOM_OMC_ENABLE_RUST=ON \
       -DOM_ENABLE_GUI_CLIENTS=ON \
-      -DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/build_cmake/OMCompiler/Compiler/rust-target/release/libOpenModelicaCompiler.so \
+      -DOM_OMEDIT_ENABLE_TESTS=ON \
+      -DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/build/lib/x86_64-linux-gnu/omc/libOpenModelicaCompiler.so \
       -DRUST_OMC_PREBUILT_SCRIPTING_API_QT_DIR=${env.WORKSPACE}/build_cmake/OMCompiler/Compiler/scripting-api-qt \
       -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
       -DOM_OMC_ENABLE_CPP_RUNTIME=OFF \
@@ -721,6 +726,33 @@ void buildRustGUI() {
   """
   withSccache {
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()}"
+  }
+
+  // The build runs lupdate (OM_UPDATE_TRANSLATIONS) on OMEdit, OMNotebook, OMPlot and OMShell and
+  // rewrites their *.ts files in the source tree. Any difference means the checked-in
+  // translations were out of date.
+  sh label: 'CheckTranslationsUpToDate', script: '''
+    if ! git diff --exit-code --stat -- 'OMEdit/*.ts' 'OMNotebook/*.ts' 'OMPlot/*.ts' 'OMShell/*.ts'; then
+      echo "ERROR: The translation files (*.ts) are out of date." >&2
+      echo "Build OpenModelica with CMake (lupdate runs automatically) and commit the updated *.ts files." >&2
+      exit 1
+    fi
+  '''
+
+  // The tests browse the MSL, so they need the test libraries and a writable HOME.
+  installTestLibraries()
+  try {
+    // These GUI tests are flaky, so each is retried up to 5 times.
+    sh label: 'RunOMEditTestsuite', script: """
+    export OPENMODELICAHOME="\$PWD/build"
+    export HOME="\$PWD/libraries"
+    xvfb-run ctest --test-dir build_cmake/OMEdit/Testsuite \
+                   --repeat until-pass:5 \
+                   --output-on-failure \
+                   --output-junit "\$PWD/omedit-testsuite.xml"
+    """
+  } finally {
+    junit testResults: 'omedit-testsuite.xml', allowEmptyResults: true
   }
 }
 
@@ -1606,55 +1638,6 @@ void ctestRust() {
     // junit only reads inside the workspace.
     sh "cp ${work}/target/nextest/ci/junit.xml nextest-junit.xml || true"
     junit testResults: 'nextest-junit.xml', allowEmptyResults: true
-  }
-}
-
-// Build the whole tree with the GUI clients and run the OMEdit testsuite. The
-// OMEdit tests are CTest tests registered with absolute build-tree paths, so
-// they run in the stage that builds them.
-void buildGUIAndRunOMEditTestsuite() {
-  withSccache {
-    buildOMC([
-      // RelWithDebInfo, not Release: OMEdit's crash report shells out to gdb
-      // (CrashReport/GDBBacktrace.cpp - the in-process backtrace.c is _WIN32-only),
-      // and without -g that backtrace has no line numbers.
-      "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-      "-DOM_COMPILER_CACHE=sccache",
-      "-DCMAKE_INSTALL_PREFIX=build",
-      "-DCMAKE_C_COMPILER=clang",
-      "-DCMAKE_CXX_COMPILER=clang++",
-      "-DOM_DOWNLOADS_DIR=/cache/thirdparty",
-      "-DOM_OMEDIT_ENABLE_TESTS=ON"], 'cmake', false)
-  }
-
-  // The build runs lupdate (OM_UPDATE_TRANSLATIONS) on OMEdit, OMNotebook, OMPlot and OMShell and
-  // rewrites their *.ts files in the source tree. Any difference means the checked-in
-  // translations were out of date.
-  sh label: 'CheckTranslationsUpToDate', script: '''
-    if ! git diff --exit-code --stat -- 'OMEdit/*.ts' 'OMNotebook/*.ts' 'OMPlot/*.ts' 'OMShell/*.ts'; then
-      echo "ERROR: The translation files (*.ts) are out of date." >&2
-      echo "Build OpenModelica with CMake (lupdate runs automatically) and commit the updated *.ts files." >&2
-      exit 1
-    fi
-  '''
-
-  // The tests browse the MSL, so they need the test libraries and a writable HOME.
-  makeLibsAndCache()
-  try {
-    // These GUI tests are flaky, so each is retried up to 5 times.
-    sh label: 'RunOMEditTestsuite', script: """
-    # The test binaries live in the build tree, not in build/bin, so they cannot
-    # deduce the installation dir from their own path; and omc needs a writable
-    # HOME holding the test libraries.
-    export OPENMODELICAHOME="\$PWD/build"
-    export HOME="\$PWD/libraries"
-    xvfb-run ctest --test-dir build_cmake/OMEdit/Testsuite \
-                   --repeat until-pass:5 \
-                   --output-on-failure \
-                   --output-junit "\$PWD/omedit-testsuite.xml"
-    """
-  } finally {
-    junit testResults: 'omedit-testsuite.xml', allowEmptyResults: true
   }
 }
 
