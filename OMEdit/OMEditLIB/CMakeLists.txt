@@ -528,8 +528,9 @@ install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Resources/nls
 #   OM_OMEDIT_BUNDLE_LANGUAGE_SERVER=OFF   ship no server at all.
 option(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER
        "Install the Modelica language server with OMEdit" ON)
-set(MODELICA_LS_VERSION "0.3.8"
-    CACHE STRING "modelica-language-server release to install, and the one the options page offers to download")
+# Not a cache variable: the hashes below belong to this release, so the version
+# must change with the source tree.
+set(MODELICA_LS_VERSION "0.3.8")
 set(MODELICA_LS_DIR ""
     CACHE PATH "Directory holding an already-built modelica-language-server. Installed instead of downloading a release.")
 
@@ -619,12 +620,6 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
     endif()
   endif()
 
-  # The hashes above belong to one release. Asking for another version still
-  # works, unverified, rather than failing on a hash that cannot match.
-  if(NOT MODELICA_LS_VERSION STREQUAL "0.3.8")
-    set(_ls_sha256 "")
-  endif()
-
   if(NOT _ls_asset)
     message(STATUS "Modelica language server: no standalone build published for "
                    "${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR} "
@@ -649,13 +644,7 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
     foreach(_ls_entry ${_ls_assets})
       string(REPLACE "|" ";" _ls_parts "${_ls_entry}")
       list(GET _ls_parts 0 _ls_name)
-      # An unpinned version leaves the platform asset's hash empty, which makes
-      # the split one element long.
-      set(_ls_hash "")
-      list(LENGTH _ls_parts _ls_nparts)
-      if(_ls_nparts GREATER 1)
-        list(GET _ls_parts 1 _ls_hash)
-      endif()
+      list(GET _ls_parts 1 _ls_hash)
       omc_download("https://github.com/OpenModelica/modelica-language-server/releases/download/v${MODELICA_LS_VERSION}/${_ls_name}"
                    "${_ls_cache}/${_ls_name}" "${_ls_hash}" _ls_dl TIMEOUT 300 SHOW_PROGRESS)
       if(_ls_dl)
