@@ -2941,42 +2941,49 @@ protected
   end filterIndices;
 
   function recordFieldComponent
-    "a record equation as inner component solved for all fields of its lhs record, or the rhs
-    record if the lhs is no cref, like causalization does. NONE() if not all these fields are
-    iteration variables."
+    "a record equation as inner component solved for all fields of its lhs record, or of its rhs
+    record if the fields of the lhs are no iteration variables. NONE() if there is no such record."
     input Pointer<Equation> eqn;
     input UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices;
     output Option<StrongComponent> comp = NONE();
     output list<Slice<VariablePointer>> slices = {};
   protected
-    ComponentRef rec;
-    Option<Slice<VariablePointer>> field;
-    Integer size = 0;
+    list<ComponentRef> recs;
   algorithm
-    rec := match Pointer.access(eqn)
-      case Equation.RECORD_EQUATION(lhs = Expression.CREF(cref = rec)) then rec;
-      case Equation.RECORD_EQUATION(rhs = Expression.CREF(cref = rec)) then rec;
-      else ComponentRef.EMPTY();
+    recs := match Pointer.access(eqn)
+      local
+        Equation rec_eqn;
+      case rec_eqn as Equation.RECORD_EQUATION() then list(Expression.toCref(e) for e guard(Expression.isCref(e)) in {rec_eqn.lhs, rec_eqn.rhs});
+      else {};
     end match;
-    if ComponentRef.isEmpty(rec) then
-      return;
-    end if;
+    for rec in recs loop
+      slices := recordFieldSlices(rec, loop_slices);
+      if not listEmpty(slices) and sum(Slice.size(s, function BVariable.size(resize = false)) for s in slices) == Equation.size(eqn) then
+        comp := SOME(StrongComponent.MULTI_COMPONENT(slices, Slice.SLICE(eqn, {}), NBSolve.Status.UNPROCESSED));
+        return;
+      end if;
+    end for;
+    slices := {};
+  end recordFieldComponent;
+
+  function recordFieldSlices
+    "the slices of all fields of a record, {} if not all of them are iteration variables"
+    input ComponentRef rec;
+    input UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices;
+    output list<Slice<VariablePointer>> slices = {};
+  protected
+    Option<Slice<VariablePointer>> field, loop_slice;
+  algorithm
     for leaf in recordLeaves(rec) loop
       field := fieldSlice(leaf);
-      if not (isSome(field) and sliceCovers(UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(leaf), loop_slices,
-          Slice.SLICE(Pointer.create(NBVariable.DUMMY_VARIABLE), {-1})), Util.getOption(field))) then
+      loop_slice := UnorderedMap.get(ComponentRef.stripSubscriptsAll(leaf), loop_slices);
+      if not (isSome(field) and isSome(loop_slice) and sliceCovers(Util.getOption(loop_slice), Util.getOption(field))) then
         slices := {};
         return;
       end if;
       slices := Util.getOption(field) :: slices;
-      size := size + Slice.size(Util.getOption(field), function BVariable.size(resize = false));
     end for;
-    if size > 0 and size == Equation.size(eqn) then
-      comp := SOME(StrongComponent.MULTI_COMPONENT(slices, Slice.SLICE(eqn, {}), NBSolve.Status.UNPROCESSED));
-    else
-      slices := {};
-    end if;
-  end recordFieldComponent;
+  end recordFieldSlices;
 
   function recordLeaves
     "the crefs of all fields of a record cref that are no records, also of nested records"

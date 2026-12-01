@@ -1,0 +1,47 @@
+// name:      recordEquationRhs
+// keywords:  NewBackend, tearing, record
+// status:    correct
+//
+// The record equation s[1] = m in a loop is solved for m, because s[1] is
+// already solved by s[1] = f(z).
+
+loadString("
+package RecordEquationRhs
+  record R
+    Real x;
+    Real y;
+    Integer i;
+  end R;
+
+  function f
+    input Real u;
+    output R r;
+  algorithm
+    r := R(u + 1, u*u + 2, if u > 0 then 1 else 2);
+    annotation(Inline = false);
+  end f;
+
+  model M
+    R s[2];
+    R m;
+    Real z(start = 0.5);
+  equation
+    s[1] = f(z);
+    s[1] = m;
+    s[2] = f(2*z);
+    z = 1 - 0.1*sin(m.x)*m.y - 0.01*m.i + time;
+  end M;
+end RecordEquationRhs;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+translateModel(RecordEquationRhs.M); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// endResult

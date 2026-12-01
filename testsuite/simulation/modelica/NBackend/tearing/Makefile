@@ -25,6 +25,7 @@ cellierEntwined.mos \
 cellierParameterCoefficient.mos \
 linearSystemResidualIndex.mos \
 minimalTearingDiscrete.mos \
+recordEquationRhs.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest
