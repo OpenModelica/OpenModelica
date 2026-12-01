@@ -335,9 +335,9 @@ pipeline {
     }
     stage('tests + extras') {
       parallel {
-        // One testsuite per simulation runtime: gcc (coverage-instrumented) on
-        // --simCodeTarget=C, clang on --simCodeTarget=C+Rust without the C++
-        // runtime tests and with the old frontend's script loop.
+        // One testsuite per simulation runtime: the gcc build of the bootstrapped
+        // omc (coverage-instrumented) on --simCodeTarget=C, the Rust omc on
+        // --simCodeTarget=C+Rust without the C++ runtime tests.
         stage('04 testsuite-gcc 1/2') {
           agent {
             node {
@@ -396,7 +396,7 @@ pipeline {
           }
         }
 
-        stage('06 testsuite-clang C+Rust 1/2') {
+        stage('06 testsuite-rust C+Rust 1/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -417,15 +417,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-26.04-rust',
                                      common.testCacheMounts('runtest-clang-cache')) {
-                common.partestStashed('omc-clang', 1, 2, 'C+Rust', common.rustRuntimeTestSuites(), common.ofScriptingArgs())
+                common.partestStashed('omc-rust', 1, 2, 'C+Rust', common.rustRuntimeTestSuites())
               }
             }
           }
         }
 
-        stage('07 testsuite-clang C+Rust 2/2') {
+        stage('07 testsuite-rust C+Rust 2/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -446,9 +446,9 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-26.04-rust',
                                      common.testCacheMounts('runtest-clang-cache')) {
-                common.partestStashed('omc-clang', 2, 2, 'C+Rust', common.rustRuntimeTestSuites(), common.ofScriptingArgs())
+                common.partestStashed('omc-rust', 2, 2, 'C+Rust', common.rustRuntimeTestSuites())
               }
             }
           }

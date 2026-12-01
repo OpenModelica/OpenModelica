@@ -1515,22 +1515,20 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
   boolean isWasmTarget = ['wasm-jit', 'wasm'].contains(simCodeTarget)
   String simCodeTargetArg = simCodeTarget ? " -simCodeTarget=${simCodeTarget}" : ''
-  // Properties of the Rust omc itself, so excluded for every target.
-  // cpp/hpcom: the Rust omc is built without the C++ runtime.
-  // 63bit/antlr: the port's Integer is i32 and its parser is winnow, not ANTLR
-  // stackoverflow: Rust aborts on stack overflow, MMC unwinds out of the SEGV handler
+  // cpp/hpcom: tests of the C++ runtime and of the parallel C code; the gcc and
+  // C+Rust shards run them.
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
-  // rustOmc: off everywhere else - these tests need a feature of the Rust omc.
+  // rustOmc: expects the output of the Rust omc, which the gcc shards do not run.
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
-  // works. gbode: disabled in the Rust simulation runtime. ofScripting and
-  // nfScripting: see ofScriptingArgs().
-  String suites = '-cpp,-hpcom,-63bit,-antlr,-stackoverflow,+wasm,+rustOmc,+hdf5,-gbode,+ofScripting,-nfScripting'
+  // works. gbode: disabled in the Rust simulation runtime.
+  String suites = '-cpp,-hpcom,+wasm,+rustOmc,+hdf5,-gbode'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.
+  // int64 expects 64-bit Integers in the simulation; the wasm-jit runtime has 32.
   if (isWasmTarget) {
-    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-realTime'
+    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-realTime,-int64'
   }
   // wasmtime reserves ~4 GiB of address space per wasm memory, and shrinking that
   // reservation to fit an RLIMIT_AS costs the bounds-check-free fast path.
@@ -1545,7 +1543,7 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
       .CI/scripts/cgroup-memory.sh check
       cd testsuite/partest
       set -x
-      ./runtests.pl -j${numPhysicalCPU()} -partition=${partition}/${partitionmodulo} -nocolour -with-xml -suites=${suites}${simCodeTargetArg} ${ofScriptingArgs()} 2>&1 | tee runtests-${partition}.log
+      ./runtests.pl -j${numPhysicalCPU()} -partition=${partition}/${partitionmodulo} -nocolour -with-xml -suites=${suites}${simCodeTargetArg} 2>&1 | tee runtests-${partition}.log
       CODE=\${PIPESTATUS[0]}
       set +x
       ../../.CI/scripts/cgroup-memory.sh report
@@ -1976,23 +1974,16 @@ String sharedTestSuites() {
   return '+hdf5'
 }
 
-// The clang shards run --simCodeTarget=C+Rust, which does not change the C++
-// runtime, so its tests run in the gcc shards only. fmuCSources expects the
-// sources of a C FMU. The Rust runtime has gbode disabled. The clang shards
-// evaluate scripts with the old frontend, see ofScriptingArgs().
+// The C+Rust shards run the Rust omc with --simCodeTarget=C+Rust, which does
+// not change the C++ runtime, so its tests run in the gcc shards only.
+// rustOmc expects the output of the Rust omc, which the gcc shards do not run.
+// fmuCSources expects the sources of a C FMU. The Rust runtime has gbode
+// disabled.
 String rustRuntimeTestSuites() {
-  return "${sharedTestSuites()},-cpp,-fmuCSources,-gbode,+ofScripting,-nfScripting"
+  return "${sharedTestSuites()},-cpp,+rustOmc,-fmuCSources,-gbode"
 }
 
-// The C+Rust and wasm-jit lanes evaluate scripts with the old frontend
-// (#17473): they run the ofScripting tests in place of the nfScripting ones,
-// whose expected output is the new frontend's. The gcc lanes use the new
-// frontend, the default.
-String ofScriptingArgs() {
-  return '-omcflags=-d=-nfScripting'
-}
-
-// A partest shard against a stashed CMake install tree (see buildClangOMC).
+// A partest shard against a stashed CMake install tree (see buildRustOMC).
 void partestStashed(stashName, partition, partitionmodulo, String simCodeTarget = '', String suites = sharedTestSuites(), String extraArgs = '') {
   standardSetup()
   unstash stashName

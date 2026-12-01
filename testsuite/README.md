@@ -44,9 +44,9 @@ rtest special directives added to help creating testcases:
   and has to reach through the host.
 * teardown_command: rm -f ...  
   Will execute the provided command after running omc.
-* suite: 63bit, antlr
+* suite: cSources, realTime
   Puts the test in one or more test suites, so that a run which cannot support
-  them can deselect it: `partest/runtests.pl -suites=-63bit,-antlr`.
+  them can deselect it: `partest/runtests.pl -suites=-cSources,-realTime`.
   Run `runtests.pl -h` for the suites and their defaults. The directive must be
   in the test's header, i.e. before the first line of code.
 * suite: wasm — says that the test selects the `wasm-jit` or `wasm` simCodeTarget
