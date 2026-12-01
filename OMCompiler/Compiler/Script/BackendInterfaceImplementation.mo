@@ -138,7 +138,7 @@ algorithm
   end if;
 
   // Only these look classes up in the old frontend's environment.
-  env := if listMember(name, {"generateCode", "generateHeader",
+  env := if listMember(name, {"generateHeader",
                               "generateSeparateCode", "generateSeparateCodeDependencies"})
     then SymbolTable.buildEnv() else FGraph.empty();
   (_, result) := CevalScript.cevalInteractiveFunctions2(FCore.emptyCache(), env,

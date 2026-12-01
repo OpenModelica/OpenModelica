@@ -2348,17 +2348,6 @@ external "builtin";
 annotation(preferredView="text");
 end instantiateModel;
 
-impure function generateCode
-  "Generates code for a function."
-  input TypeName className;
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html>
-<p>The input is a function name for which C-code is generated and compiled into a dll/so.</p>
-</html>"),
-  preferredView="text");
-end generateCode;
-
 impure function getExternalFunctions
   "Describes the external \"C\" functions of a library."
   input TypeName className;

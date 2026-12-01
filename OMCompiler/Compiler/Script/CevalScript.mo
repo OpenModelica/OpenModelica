@@ -1365,16 +1365,6 @@ algorithm
     case ("generateHeader",_)
       then Values.BOOL(false);
 
-    case ("generateCode",{Values.CODE(Absyn.C_TYPENAME(path))})
-      algorithm
-        (outCache, Util.SUCCESS()) := Static.instantiateDaeFunction(outCache, env, path, false, NONE(), true);
-        outCache := cevalGenerateFunction(outCache,env,SymbolTable.getAbsyn(),path);
-      then
-        Values.BOOL(true);
-
-    case ("generateCode",_)
-      then Values.BOOL(false);
-
     case ("getExternalFunctions",{Values.CODE(Absyn.C_TYPENAME(path))})
       algorithm
         str := getExternalFunctions(path);
