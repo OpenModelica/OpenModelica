@@ -1,0 +1,17 @@
+[package]
+name = "omc_capi"
+version = "0.1.0"
+edition = "2024"
+
+# libOMCDLL (omcCAPI/include/OMC.h). build.rs links libOpenModelicaCompiler as
+# the launcher does. The `lib` prefix gives Windows the libOMCDLL.dll of earlier
+# releases; the install drops the extra `lib` on unix. No test target: it would
+# need a dev-profile libOpenModelicaCompiler, which is never built.
+[lib]
+name = "libOMCDLL"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+openmodelica = { path = "../openmodelica" }

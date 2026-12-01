@@ -3983,6 +3983,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "omc_capi"
+version = "0.1.0"
+dependencies = [
+ "openmodelica",
+]
+
+[[package]]
 name = "omshell_core"
 version = "0.1.0"
 dependencies = [

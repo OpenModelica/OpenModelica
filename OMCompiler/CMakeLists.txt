@@ -78,17 +78,15 @@ endif()
 
 # libOMCDLL: the omc C-API wrapper library (Compiler/omcCAPI). Lets external
 # programs drive omc in-process (InitOMC/SendCommand/...). Windows releases used
-# to ship it; keep that the default there, opt-in elsewhere. Not built by the
-# Rust omc port. MSVC has never built the wrapper -> default OFF there too.
+# to ship it; keep that the default there, opt-in elsewhere. The Rust omc always
+# builds it (the omc_capi crate). MSVC has never built the C wrapper -> default
+# OFF there too.
 if(WIN32 AND NOT MSVC)
   set(OM_OMC_BUILD_OMCDLL_DEFAULT ON)
 else()
   set(OM_OMC_BUILD_OMCDLL_DEFAULT OFF)
 endif()
 omc_option(OM_OMC_BUILD_OMCDLL "Build libOMCDLL, the omc C-API wrapper library (InitOMC/SendCommand/...)." ${OM_OMC_BUILD_OMCDLL_DEFAULT})
-if(OM_OMC_BUILD_OMCDLL AND OM_OMC_ENABLE_RUST)
-  message(WARNING "OM_OMC_BUILD_OMCDLL is not supported together with OM_OMC_ENABLE_RUST; libOMCDLL will not be built.")
-endif()
 
 
 # Remove -DNDEBUG from release build command lines. The reason is that -DNDEBUG completely

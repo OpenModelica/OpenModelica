@@ -433,7 +433,7 @@ endif()
 # libOMCDLL — the omc C-API wrapper (see omcCAPI/). Needs the OpenModelicaCompiler
 # target defined above and its generated OpenModelicaScriptingAPI.h. Off by
 # default except on MinGW Windows (OM_OMC_BUILD_OMCDLL, declared in
-# OMCompiler/CMakeLists.txt); not available in the Rust omc build.
+# OMCompiler/CMakeLists.txt). The Rust omc builds the omc_capi crate instead.
 if(OM_OMC_BUILD_OMCDLL)
   omc_add_subdirectory(omcCAPI)
 endif()

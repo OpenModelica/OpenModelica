@@ -1341,6 +1341,16 @@ function(omc_rust_setup_codegen)
     COMMENT "Rust: building omc (cargo build -p openmodelica, ${RUST_OMC_PROFILE})"
     VERBATIM)
 
+  # libOMCDLL (omcCAPI/include/OMC.h), linked against the cdylib like the
+  # launcher. After rust_omc: concurrent cargo-xwin runs race on the clang-cl wrapper.
+  add_custom_target(rust_omcdll ALL
+    WORKING_DIRECTORY ${RUST_OMC_DIR}
+    ${OMC_JOB_SERVER_AWARE}
+    COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} -p omc_capi
+    DEPENDS rust_omc
+    COMMENT "Rust: building libOMCDLL (${RUST_OMC_PROFILE})"
+    VERBATIM)
+
   # -------------------------------------------------------------------------
   # Install into the standard layout, mirroring the C build's install rules
   # (OMCompiler/Compiler/CMakeLists.txt, skipped in rust mode): the omc launcher
@@ -1366,6 +1376,34 @@ function(omc_rust_setup_codegen)
   else()
     install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${RUST_OMC_CDYLIB_NAME}
             DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc)
+  endif()
+
+  # cargo names the omc_capi cdylib like the compiler's: libOMCDLL.dll, and
+  # liblibOMCDLL.so/.dylib, which installs without the extra lib.
+  string(REPLACE OpenModelicaCompiler libOMCDLL _omcdll ${RUST_OMC_CDYLIB_NAME})
+  if(RUST_OMC_TARGET MATCHES "windows")
+    set(_omcdll_installed ${_omcdll})
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    install(FILES ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}.lib
+            DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libOMCDLL.lib COMPONENT omc)
+  else()
+    string(REPLACE liblib lib _omcdll_installed ${_omcdll})
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+            DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME ${_omcdll_installed} COMPONENT omc)
+  endif()
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/include/OMC.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/include/OMCAPI.h
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT omc)
+  # Runs against the install tree, where omc finds its installation.
+  if(BUILD_TESTING AND RUST_OMC_TARGET STREQUAL "")
+    add_executable(verify_libOMCDLL ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/test/verify_libOMCDLL.c)
+    target_link_libraries(verify_libOMCDLL PRIVATE ${CMAKE_DL_LIBS})
+    cmake_path(ABSOLUTE_PATH CMAKE_INSTALL_LIBDIR BASE_DIRECTORY ${CMAKE_INSTALL_PREFIX}
+               OUTPUT_VARIABLE _omcdll_dir)
+    add_test(NAME omcCAPI-libOMCDLL-usable
+             COMMAND verify_libOMCDLL ${_omcdll_dir}/${_omcdll_installed})
+    set_tests_properties(omcCAPI-libOMCDLL-usable PROPERTIES LABELS omcCAPI)
   endif()
 
   # The FMI 3.0 loader libraries an exported wasm FMU is given for a native

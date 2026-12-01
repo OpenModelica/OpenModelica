@@ -29,16 +29,20 @@ fn run(entry: Entry) -> i32 {
     unsafe { entry(ptrs.len() as c_int, ptrs.as_ptr()) }
 }
 
-/// Runs `entry` on a thread with a large stack and exits with its status.
-pub fn launch(entry: Entry) -> std::process::ExitCode {
-    let stack_size = std::env::var("OPENMODELICA_STACK_SIZE_KB")
+/// The stack of a thread that runs omc.
+pub fn stack_size() -> usize {
+    std::env::var("OPENMODELICA_STACK_SIZE_KB")
         .ok()
         .and_then(|s| s.parse::<usize>().ok())
         .map(|kb| kb * 1024)
-        .unwrap_or(DEFAULT_STACK_SIZE);
+        .unwrap_or(DEFAULT_STACK_SIZE)
+}
+
+/// Runs `entry` on a thread with a large stack and exits with its status.
+pub fn launch(entry: Entry) -> std::process::ExitCode {
     match std::thread::Builder::new()
         .name("omc-main".to_owned())
-        .stack_size(stack_size)
+        .stack_size(stack_size())
         .spawn(move || {
             let code = run(entry);
             // Exit from inside the worker, skipping thread-local destructors:

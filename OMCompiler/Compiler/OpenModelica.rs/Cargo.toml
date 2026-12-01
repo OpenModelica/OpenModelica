@@ -79,6 +79,7 @@ members = [
   "openmodelica_scripting_qt",
   "openmodelica_modelica_utilities",
   "libopenmodelica_compiler",
+  "omc_capi",
   "openmodelica_wasi",
   "openmodelica_wasi_libc",
   "openmodelica_zip",
