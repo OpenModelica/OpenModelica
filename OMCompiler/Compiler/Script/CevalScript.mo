@@ -2901,7 +2901,7 @@ algorithm
           // that just replaces the inode, and unloading there would change
           // behaviour: a generated function's shared object carries static state
           // that currently survives between calls in a session, e.g. the seed
-          // behind System.realRand (openmodelica/bootstrapping/System.mos).
+          // behind System.realRand.
           if Autoconf.os == "Windows_NT" then
             System.freeFunction(funcHandle, print_debug);
           end if;
