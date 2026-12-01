@@ -20,5 +20,6 @@ package CreateModelFromSelectionTest
       Line(points = {{51, 0}, {60, 0}, {60, -6}, {68, -6}}, color = {0, 0, 127}));
   end M;
   annotation(
+    version = "1.0.0",
     uses(Modelica(version = "4.1.0")));
 end CreateModelFromSelectionTest;
