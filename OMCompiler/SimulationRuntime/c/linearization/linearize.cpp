@@ -548,7 +548,7 @@ int linearize(DATA* data, threadData_t *threadData)
     }
 
     /* Can currently only extract data recovery matrices Cz and Dz numerically, so we do this first if necessary */
-    if(do_data_recovery > 0 || data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A].sizeTmpVars == 0){
+    if(do_data_recovery > 0 || data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A].evalColumn == NULL){
         /* Calculate numeric Jacobian */
         if(functionJacAC_num(data, threadData, matrixA, matrixC, matrixCz))
         {
@@ -563,7 +563,7 @@ int linearize(DATA* data, threadData_t *threadData)
     }
 
     /* Check if symbolic Jacobian available, if it is then use it (overwriting A,B,C,D if also doing data recovery) */
-    if (data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A].sizeTmpVars > 0){
+    if (data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A].evalColumn != NULL){
         /* Retrieve symbolic Jacobian */
         /* Determine Matrix A */
         JACOBIAN* jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A]);
