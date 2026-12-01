@@ -17,6 +17,8 @@
 //                          macOS x86-64 and arm64 are separate stages: the two
 //                          share nothing to compile, so running them side by
 //                          side halves the wall clock for the same CPU-seconds.
+//                          Beside them, the web bundle of the playground and
+//                          its Qt pages.
 //   3. 'GUI clients'       the Qt clients per target, off stage 2's cdylib
 //                          (RUST_OMC_PREBUILT_CDYLIB), so no cargo build of the
 //                          compiler runs a second time. These are the only
@@ -33,7 +35,8 @@
 //                          packages, and `lipo` over the two macOS trees into one
 //                          universal distribution. The full distributions carry
 //                          the User's Guide. Beside them, a source tarball that
-//                          builds without network access.
+//                          builds without network access, and the upload of the
+//                          playground.
 //                          The command-line tools ship on their own as
 //                          OpenModelica-CLI-* whether or not the GUI clients
 //                          were built. The linux64 tarballs and packages are
@@ -77,6 +80,7 @@ pipeline {
     booleanParam(name: 'BUILD_GUI_CLIENTS', defaultValue: true, description: 'Build the Qt GUI clients (OMEdit, OMShell, OMNotebook, OMPlot)')
     booleanParam(name: 'BUILD_USERSGUIDE', defaultValue: true, description: "Build the User's Guide with the Linux x86-64 omc (needs BUILD_LINUX)")
     booleanParam(name: 'SIGN_WINDOWS', defaultValue: true, description: 'Sign the Windows binaries, the FMU loaders and the installers with the eToken on windows.openmodelica.org')
+    booleanParam(name: 'BUILD_WEB', defaultValue: true, description: 'Build the playground (the web bundle and its Qt pages) and upload it to playground.openmodelica.org')
     booleanParam(name: 'BUILD_SOURCE_TARBALL', defaultValue: true, description: 'Make a source tarball with the vendored crates, the configure-time downloads and the User\'s Guide')
     // Read at queue time by the jobGroup option above. A nightly yields to
     // everything a person is waiting for.
@@ -256,6 +260,59 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script { common.buildRustNightlyOMC('linux-aarch64') }
+          }
+        }
+        // The playground. Like the target stages, only off stage 1.
+        stage('web') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-wasm'
+              label 'linux'
+              // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
+              // and the ASYNCIFY/memory-growth variants) is built once, not per run.
+              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                   "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
+                   "-e EM_CACHE=/cache/emscripten " +
+                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_WEB }
+          }
+          steps {
+            script { common.checkoutSCM() }
+            script { common.buildRustNightlyWeb() }
+          }
+        }
+        stage('qt web') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-wasm'
+              label 'linux&&!slow'
+              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                   "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
+                   "-e EM_CACHE=/cache/emscripten " +
+                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_WEB && params.BUILD_GUI_CLIENTS }
+          }
+          steps {
+            script { common.checkoutSCM() }
+            script { common.buildRustNightlyWebQt() }
           }
         }
       }
@@ -526,6 +583,28 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script { common.packageRustNightlySource() }
+          }
+        }
+        stage('playground') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              label 'linux'
+              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_WEB }
+          }
+          steps {
+            script { common.checkoutSCM() }
+            script {
+              common.uploadRustNightlyWeb(
+                params.BUILD_GUI_CLIENTS ? ['nightly-web', 'nightly-web-qt'] : ['nightly-web'])
+            }
           }
         }
       }

@@ -7,7 +7,6 @@ def shouldWeEnableMacOSCMakeBuild
 def shouldWeBuildWindows
 def shouldWeRunTests
 def shouldWeBuildRustGUI
-def isPublishedBranch
 
 pipeline {
   agent none
@@ -76,7 +75,6 @@ pipeline {
           shouldWeBuildWindows = buildFlags.shouldWeBuildWindows
           shouldWeRunTests = buildFlags.shouldWeRunTests
           shouldWeBuildRustGUI = buildFlags.shouldWeBuildRustGUI
-          isPublishedBranch = buildFlags.isPublishedBranch
         }
       }
     }
@@ -458,7 +456,8 @@ pipeline {
 
         // The WebAssembly/web bundle, embedding the wasm-jit runtime built by
         // the rust-clang stage (OM_OMC_WASM forces the Rust port and a
-        // wasm32 build of just the browser/Node deliverable).
+        // wasm32 build of just the browser/Node deliverable). Not uploaded:
+        // .CI/Jenkinsfile.rust-nightly uploads the playground.
         stage('10 web target') {
           agent {
             docker {
@@ -484,13 +483,12 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustWeb()
+              common.buildRustWeb(common.restoreRustWebInputs())
             }
           }
         }
 
-        // The slow Qt web pages (OMShell/OMNotebook/OMEdit-qt), in parallel;
-        // merged by upload-web.
+        // The slow Qt web pages (OMShell/OMNotebook/OMEdit-qt), in parallel.
         stage('10b qt-web target') {
           agent {
             docker {
@@ -514,7 +512,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustWebQt()
+              common.buildRustWebQt(common.restoreRustWebInputs())
             }
           }
         }
@@ -902,25 +900,6 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script { common.uploadDoc() }
-          }
-        }
-        stage('upload-web') {
-          agent {
-            docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
-              label 'linux'
-              alwaysPull true
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          when {
-            beforeAgent true
-            expression { isPublishedBranch }
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.uploadWeb() }
           }
         }
       }
