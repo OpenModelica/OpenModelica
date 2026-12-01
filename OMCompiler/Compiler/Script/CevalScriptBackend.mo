@@ -46,7 +46,6 @@ import ProgramUtil;
 import AbsynUtil;
 import AbsynJLDumpTpl;
 import BackendDAE;
-import Ceval;
 import DAE;
 import FCore;
 import Interactive;
@@ -101,7 +100,6 @@ import Graph;
 import InnerOuter;
 import Inst;
 import List;
-import Lookup;
 import ModelicaDiff;
 import NFApi;
 import NFCheckModel;
@@ -112,9 +110,6 @@ import NFFlatModel;
 import NFFlatten;
 import NFInst;
 import NFRestriction;
-import NFSCodeEnv;
-import NFSCodeFlatten;
-import NFSCodeLookup;
 import NFUsedElements;
 import Obfuscate;
 import OMGraphics;
@@ -2057,24 +2052,6 @@ algorithm
                             Values.BOOL(_), Values.BOOL(_), Values.BOOL(_)})
       then Values.BOOL(false);
 
-    case ("previous_saveTotalModel",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(classpath)),
-                                     Values.BOOL(b1), Values.BOOL(b2), Values.BOOL(b3)})
-      algorithm
-        access := Interactive.checkAccessAnnotationAndEncryption(classpath, SymbolTable.getAbsyn());
-        if access >= Access.all then
-          saveTotalModel(filename, classpath, b1, b2, b3, previous = true);
-          b := true;
-        else
-          Error.addMessage(Error.SAVE_ENCRYPTED_CLASS_ERROR, {});
-          b := false;
-        end if;
-      then
-        Values.BOOL(b);
-
-    case ("previous_saveTotalModel",{Values.STRING(_),Values.CODE(Absyn.C_TYPENAME(_)),
-                                     Values.BOOL(_), Values.BOOL(_), Values.BOOL(_)})
-      then Values.BOOL(false);
-
     case ("saveTotalModelDebug",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(classpath)),
                                  Values.BOOL(b1), Values.BOOL(b2), Values.BOOL(b3)})
       algorithm
@@ -2292,7 +2269,7 @@ algorithm
     case ("getComponentsTest",{Values.CODE(Absyn.C_TYPENAME(classpath))})
       algorithm
         absynClass := ProgramUtil.getPathedClassInProgram(classpath, SymbolTable.getAbsyn());
-        genv := Interactive.getClassEnv(SymbolTable.getAbsyn(), classpath);
+        genv := Interactive.GRAPHIC_ENV(SymbolTable.getAbsyn(), classpath);
         valsLst := list(getComponentInfo(c, genv, isProtected=false) for c in InteractiveUtil.getPublicComponentsInClass(absynClass));
         valsLst := listAppend(list(getComponentInfo(c, genv, isProtected=true) for c in InteractiveUtil.getProtectedComponentsInClass(absynClass)), valsLst);
       then ValuesMake.makeArray(List.flatten(valsLst));
@@ -8440,15 +8417,10 @@ protected function saveTotalModel
   input Boolean stripAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
-  input Boolean previous = false "Use previousGetTotalModel.";
 protected
   String result, obfuscate_map;
 algorithm
-  if previous then
-    (result, obfuscate_map) := previousGetTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
-  else
-    (result, obfuscate_map) := getTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
-  end if;
+  (result, obfuscate_map) := getTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
   if obfuscate then
     System.writeFile(StringUtil.stripFileExtension(filename) + "_mapping.json", obfuscate_map);
   end if;
@@ -8496,46 +8468,6 @@ algorithm
     result := result + "\nmodel " + str1 + str2 + "\n  extends " + AbsynUtil.pathString(cls_path) + ";\n" + str3 + "end " + str1 + ";\n";
   end if;
 end getTotalModel;
-
-protected function previousGetTotalModel
-  "The previous implementation of getTotalModel, which finds the used classes
-   with NFSCodeFlatten. Kept for comparison by previous_saveTotalModel."
-  input Absyn.Path classpath;
-  input Boolean stripAnnotations;
-  input Boolean stripComments;
-  input Boolean obfuscate;
-  output String result;
-  output String obfuscate_map = "";
-protected
-  SCode.Program scodeP;
-  String str,str1,str2,str3;
-  NFSCodeEnv.Env env;
-  SCode.Comment cmt;
-  Absyn.Path cls_path = classpath;
-algorithm
-  loadProgram(cls_path);
-  scodeP := SymbolTable.getSCode();
-  (scodeP, env) := NFSCodeFlatten.flattenClassInProgram(cls_path, scodeP);
-  (NFSCodeEnv.CLASS(cls=SCode.CLASS(cmt=cmt)),_,_) := NFSCodeLookup.lookupClassName(cls_path, env, Absyn.dummyInfo);
-  scodeP := SCodeUtil.removeBuiltinsFromTopScope(scodeP);
-
-  if stripAnnotations or stripComments then
-    scodeP := SCodeUtil.stripCommentsFromProgram(scodeP, stripAnnotations, stripComments);
-  end if;
-
-  if obfuscate then
-    (scodeP, cls_path, cmt, obfuscate_map) := Obfuscate.obfuscateProgram(scodeP, cls_path, cmt);
-  end if;
-
-  str := SCodeDump.programStr(scodeP,SCodeDump.defaultOptions);
-  str1 := AbsynUtil.pathLastIdent(cls_path) + "_total";
-  str2 := if stripComments then "" else SCodeDump.printCommentStr(cmt);
-  str2 := if stringEq(str2,"") then "" else (" " + str2);
-  str3 := if stripAnnotations then "" else SCodeDump.printAnnotationStr(cmt,SCodeDump.defaultOptions);
-  str3 := if stringEq(str3,"") then "" else (str3 + ";\n");
-  str1 := "\nmodel " + str1 + str2 + "\n  extends " + AbsynUtil.pathString(cls_path) + ";\n" + str3 + "end " + str1 + ";\n";
-  result := str + str1;
-end previousGetTotalModel;
 
 protected function getTotalProgramNF
   "Returns the loaded program reduced to the given class and what it uses. The
@@ -9652,7 +9584,7 @@ algorithm
         typename := matchcontinue ()
           case ()
             algorithm
-              (_, p_1) := Interactive.mkFullyQual(inEnv, p);
+              p_1 := Interactive.mkFullyQual(inEnv, p);
             then AbsynUtil.pathString(p_1);
           else AbsynUtil.pathString(p);
         end matchcontinue;

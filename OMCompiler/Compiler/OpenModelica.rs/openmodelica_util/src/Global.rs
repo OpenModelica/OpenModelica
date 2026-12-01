@@ -83,7 +83,6 @@ pub fn initialize() -> () {
     // ── Cross-crate roots — reset by the owning crate, not here ───────────
     // openmodelica_frontend::Globals::{rewriteRulesIndex, inlineHashTable,
     //   instNFInstCacheIndex, instNFNodeCacheIndex, instNFLookupCacheIndex}
-    // openmodelica_backend::Globals::{interactiveCache}
     // Thread-local storage guarantees a fresh default on each new thread.
     ()
 }
@@ -99,8 +98,6 @@ pub const instNFLookupCacheIndex: i32 = 12;
 pub const instNFNodeCacheIndex: i32 = 11;
 
 pub const instOnlyForcedFunctions: i32 = 0;
-
-pub const interactiveCache: i32 = 26;
 
 pub const isInStream: i32 = 27;
 

@@ -214,10 +214,6 @@ thread_local! {
     // Declared in openmodelica_codegen_util::Globals.
     // Type: Option<SimCode::SimCode> — from openmodelica_simcode_types::SimCode.
 
-    // Index 26 — interactiveCache
-    // Declared in openmodelica_backend::Globals.
-    // Type: Option<List<(Absyn::Program, metamodelica::Ref<Absyn::Path>, Interactive::GraphicEnvCache)>>
-
     /// Index 27 — Whether currently processing stream connectors.
     ///
     /// Set to `Some(true)` during stream-connector processing;

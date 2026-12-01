@@ -16218,15 +16218,9 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
         "optionSimCode" | "fmi3VariableAliasCache" | "timeIndependentVars" | "timeAliasVars" | "jacobianOffsets" => {
             Some("openmodelica_codegen_util")
         }
-        // openmodelica_backend_main — the interactive cache holds a tuple
-        // whose third element is `Interactive.GraphicEnvCache`, a uniontype
-        // defined in Script/Interactive.mo (→ openmodelica_backend_main). The
-        // root cannot be declared in openmodelica_backend (which does not, and
-        // must not, depend on backend_main); its only accessor is also in
-        // backend_main, so place the thread_local there.
         // fmuTranslation holds a SimCodeMain.FmuTranslation, a uniontype defined
-        // in SimCode/SimCodeMain.mo, which is in this crate.
-        "interactiveCache" | "fmuTranslation" => Some("openmodelica_backend_main"),
+        // in SimCode/SimCodeMain.mo (→ openmodelica_backend_main).
+        "fmuTranslation" => Some("openmodelica_backend_main"),
         _ => None,
     };
     let pkg_top = grc.pkg.split('.').next().unwrap_or(&grc.pkg);
