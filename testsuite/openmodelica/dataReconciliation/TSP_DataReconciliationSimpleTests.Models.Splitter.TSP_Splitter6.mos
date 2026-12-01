@@ -7,7 +7,7 @@
 
 setCommandLineOptions("--preOptModules+=dataReconciliation");
 getErrorString();
-loadModel(TSP_DataReconciliationSimpleTests, {"4.0.0"});
+loadModel(TSP_DataReconciliationSimpleTests, {"4.0.0-master"});
 getErrorString();
 
 AnnotationNamedModifiers:=getAnnotationNamedModifiers(TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter6, "__OpenModelica_simulationFlags");
@@ -35,7 +35,7 @@ echo(false); getErrorString(); echo(true);
 // {"lv", "eps", "s", "sx"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/resources/NewDataReconciliationSimpleTests.TSP_Splitter6_Inputs.csv
+// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Splitter6_Inputs.csv
 //
 // ModelInfo: TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter6
 // ==========================================================================
