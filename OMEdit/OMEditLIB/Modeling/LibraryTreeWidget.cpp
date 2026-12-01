@@ -5444,7 +5444,7 @@ void LibraryWidget::saveTotalLibraryTreeItemHelper(LibraryTreeItem *pLibraryTree
 
 /*!
  * \brief LibraryWidget::isConflictWithLoadedLibraries
- * Checks if there was a version warning and a newly loaded class uses one of the already loaded classes.
+ * Checks if there was a version warning and a newly loaded class uses another version of one of the already loaded classes.
  * A version warning between classes loaded in the same operation is not resolved by unloading all classes, see #18423.
  * \param classes - the classes loaded before the operation.
  * \return
@@ -5457,7 +5457,8 @@ bool LibraryWidget::isConflictWithLoadedLibraries(const QStringList &classes)
   foreach (const QString &loadedClass, MainWindow::instance()->getOMCProxy()->getClassNames()) {
     if (!classes.contains(loadedClass)) {
       foreach (const QList<QString> &usedLibrary, MainWindow::instance()->getOMCProxy()->getUses(loadedClass)) {
-        if (!usedLibrary.isEmpty() && classes.contains(usedLibrary.at(0))) {
+        if (usedLibrary.size() > 1 && !usedLibrary.at(1).isEmpty() && classes.contains(usedLibrary.at(0))
+            && usedLibrary.at(1).compare(MainWindow::instance()->getOMCProxy()->getVersion(usedLibrary.at(0))) != 0) {
           return true;
         }
       }
