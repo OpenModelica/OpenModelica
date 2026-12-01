@@ -280,7 +280,7 @@ case FUNCTIONCODE(makefileParams=MAKEFILE_PARAMS(__)) then
   OMHOME=<%makefileParams.omhome%>
   OMLIB=$(OMHOME)/lib/<%Config.targetTriple()%>/omc
   CFLAGS=/nologo /MD /std:c17 /Od /wd4068 /DOM_HAVE_PTHREADS /DIMPORT_INTO
-  CPPFLAGS=<%makefileParams.includes ; separator=" "%> /I"$(OMHOME)/include/omc/c" /I"$(OMHOME)/include/omc"<%
+  CPPFLAGS=<%makefileParams.includes ; separator=" "%> /I"$(OMHOME)/include/<%Config.targetTriple()%>/omc" /I"$(OMHOME)/include/omc/c" /I"$(OMHOME)/include/omc"<%
     if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then " /DOMC_GENERATE_RELOCATABLE_CODE"
   %>
   LDFLAGS=/link /STACK:16777216 /LIBPATH:"$(OMLIB)" <%libsStr%> <%if metaModelicaRuntime() then "OpenModelicaCompiler.lib"%> <%makefileParams.runtimelibs%>
@@ -312,7 +312,7 @@ case FUNCTIONCODE(makefileParams=MAKEFILE_PARAMS(__)) then
   DLLEXT=<%makefileParams.dllext%>
   DEBUG_FLAGS=<% if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then " -g" else "$(SIM_OR_DYNLOAD_OPT_LEVEL)" %>
   CFLAGS= $(DEBUG_FLAGS) <%makefileParams.cflags%>
-  CPPFLAGS= <%makefileParams.includes ; separator=" "%> -I"<%makefileParams.omhome%>/include/omc/c" -I"<%makefileParams.omhome%>/include/omc" <%
+  CPPFLAGS= <%makefileParams.includes ; separator=" "%> -I"<%makefileParams.omhome%>/include/<%Config.targetTriple()%>/omc" -I"<%makefileParams.omhome%>/include/omc/c" -I"<%makefileParams.omhome%>/include/omc" <%
     if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then " -DOMC_GENERATE_RELOCATABLE_CODE"
   %>
   # define OMC_LDFLAGS_LINK_TYPE env variable to "static" to override this

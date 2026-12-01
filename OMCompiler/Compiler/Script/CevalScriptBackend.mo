@@ -6595,7 +6595,7 @@ algorithm
 
   // 5. build the combined model.
   logFile := workdir + "/" + outPrefix + ".log";
-  cmd := Autoconf.make + " -f " + outPrefix + ".makefile OPENMODELICAHOME=\"" + omhome + "\"";
+  cmd := Autoconf.make + " -f " + outPrefix + ".makefile OPENMODELICAHOME=\"" + omhome + "\" OMTRIPLE=" + Config.targetTriple();
   buildOk := System.systemCall(cmd, logFile) == 0;
   exe := workdir + "/" + outPrefix;
 
