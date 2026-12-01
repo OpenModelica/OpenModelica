@@ -1,4 +1,4 @@
-//! Reading FMUs — FMI 1.0, 2.0 and 3.0, plus the fmi-ls-wasm layered standard.
+//! Reading FMUs — FMI 2.0 and 3.0, plus the fmi-ls-wasm layered standard.
 //!
 //! [`Fmu`] is an FMU archive (or an already-extracted directory): its
 //! [`ModelDescription`], its files, and the binaries it offers per platform.

@@ -26,7 +26,7 @@ impl XmlVar {
 }
 
 /// What the XML says, grouped the way `read_input_xml` consumes it. The default is
-/// what an FMU has instead: the generated `<Model>_read_input_fmu` fills
+/// what an FMU has instead: `_init.bin` (util/omc_fmu_init.c) fills
 /// `MODEL_DATA` directly.
 #[derive(Default)]
 pub struct InitXml {

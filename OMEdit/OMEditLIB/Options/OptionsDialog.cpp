@@ -6479,14 +6479,12 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   mpExportGroupBox = new QGroupBox(Helper::exportt);
   // FMI export version
   mpVersionGroupBox = new QGroupBox(Helper::version);
-  mpVersion1RadioButton = new QRadioButton(tr("1.0 (deprecated)"));
   mpVersion2RadioButton = new QRadioButton("2.0");
   mpVersion3RadioButton = new QRadioButton("3.0");
   setFMIExportVersion(OptionsDefaults::FMI::version);
   // set the version groupbox layout
   QVBoxLayout *pVersionLayout = new QVBoxLayout;
   pVersionLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-  pVersionLayout->addWidget(mpVersion1RadioButton);
   pVersionLayout->addWidget(mpVersion2RadioButton);
   pVersionLayout->addWidget(mpVersion3RadioButton);
   mpVersionGroupBox->setLayout(pVersionLayout);
@@ -6658,9 +6656,7 @@ const QString FMIPage::FMU_SHORT_CLASS_NAME_PLACEHOLDER = "{shortName}";
  */
 void FMIPage::setFMIExportVersion(QString version)
 {
-  if (version == "1.0" || version == "1") {
-    mpVersion1RadioButton->setChecked(true);
-  } else if (version == "3.0" || version == "3") {
+  if (version == "3.0" || version == "3") {
     mpVersion3RadioButton->setChecked(true);
   } else {
     mpVersion2RadioButton->setChecked(true);
@@ -6674,9 +6670,7 @@ void FMIPage::setFMIExportVersion(QString version)
  */
 QString FMIPage::getFMIExportVersion()
 {
-  if (mpVersion1RadioButton->isChecked()) {
-    return "1.0";
-  } else if (mpVersion3RadioButton->isChecked()) {
+  if (mpVersion3RadioButton->isChecked()) {
     return "3.0";
   } else {
     return "2.0";

@@ -86,7 +86,6 @@ import CodegenUtil.*;
 import CodegenCpp.*; //unqualified import, no need the CodegenC is optional when calling a template; or mandatory when the same named template exists in this package (name hiding)
 import CodegenCppCommon.*;
 import CodegenFMUModelDescription;
-import CodegenCppInit;
 import CodegenFMUCommon;
 import CodegenFMU2;
 
@@ -98,16 +97,8 @@ match simCode
 case SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
   let guid = getUUIDStr()
   let target  = simulationCodeTarget()
-  let stateDerVectorName = "__zDot"
   let &extraFuncs = buffer "" /*BUFD*/
   let &extraFuncsDecl = buffer "" /*BUFD*/
-  let &complexStartExpressions = buffer ""
-
-  let numRealVars = numRealvars(modelInfo)
-  let numIntVars = numIntvars(modelInfo)
-  let numBoolVars = numBoolvars(modelInfo)
-  let numStringVars = numStringvars(modelInfo)
-
   let extraAnnotations = Flags.getConfigString(FMI_EXTRA_ANNOTATIONS)
 
   let _ = FlagsUtil.set(Flags.HARDCODED_START_VALUES, true)
@@ -115,8 +106,7 @@ case SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
   let()= textFile(fmuWriteOutputHeaderFile(simCode , &extraFuncs , &extraFuncsDecl, ""),'OMCpp<%fileNamePrefix%>WriteOutput.h')
   let()= textFile(fmuModelHeaderFile(simCode, extraFuncs, extraFuncsDecl, "",guid, FMUVersion), 'OMCpp<%fileNamePrefix%>FMU.h')
   let()= textFile(fmuModelCppFile(simCode, extraFuncs, extraFuncsDecl, "",guid, FMUVersion), 'OMCpp<%fileNamePrefix%>FMU.cpp')
-  let()= textFile((if isFMIVersion10(FMUVersion) then CodegenCppInit.modelInitXMLFile(simCode, numRealVars, numIntVars, numBoolVars, numStringVars, FMUVersion, FMUType, guid, true, "cpp-runtime", complexStartExpressions, stateDerVectorName) else
-                   CodegenFMUModelDescription.fmuModelDescriptionFile(simCode, guid, FMUVersion, FMUType, sourceFiles)), 'modelDescription.xml')
+  let()= textFile(CodegenFMUModelDescription.fmuModelDescriptionFile(simCode, guid, FMUVersion, FMUType, sourceFiles), 'modelDescription.xml')
   let()= textFile(CodegenFMUCommon.fmudeffile(simCode, FMUVersion), '<%fileNamePrefix%>.def')
   let()= textFile(fmuMakefile(target, simCode, extraFuncs, extraFuncsDecl, "", FMUVersion, "", "", "", "", extraAnnotations), '<%fileNamePrefix%>_FMU.makefile')
   let()= textFile(fmuCalcHelperMainfile(simCode), 'OMCpp<%fileNamePrefix%>CalcHelperMain.cpp')
@@ -265,9 +255,7 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, algVars=algVa
   <%ModelDefineData(modelInfo)%>
   #define NUMBER_OF_EVENT_INDICATORS <%CodegenFMUCommon.getNumberOfEventIndicators(simCode)%>
 
-  <%if isFMIVersion10(FMUVersion) then
-    '#include <FMU/FMUWrapper.h>'
-  else if isFMIVersion30(FMUVersion) then
+  <%if isFMIVersion30(FMUVersion) then
     '#include "FMU3/FMU3Wrapper.cpp"'
   else
     '#include "FMU2/FMU2Wrapper.cpp"'%>
@@ -276,8 +264,6 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, algVars=algVa
     // provided by FMU3Interface.cpp using the per-base-type value-reference
     // offsets defined here (see SimCodeCodegenUtil.getFMI3TypeOffset).
     (fmi3CppOffsetDefines(simCode) + "\n  #include \"FMU3/FMU3Interface.cpp\"")
-  else if isFMIVersion10(FMUVersion) then
-    '#include <FMU/FMULibInterface.h>'
   else
     '#include "FMU2/FMU2Interface.cpp"'%>
 
@@ -792,7 +778,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
   MODELICA_UTILITIES_LIB=OMCppModelicaUtilities_static.lib
   EXTRA_LIBS=<%dirExtra%> <%libsExtra%>
 
-  LDFLAGS=/link /DLL /NOENTRY /LIBPATH:"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc/cpp" /LIBPATH:"<%makefileParams.omhome%>/bin" OMCppSystem_static.lib OMCppMath_static.lib OMCppExtensionUtilities_static.lib OMCppFMU_static.lib $(OMCPP_SOLVER_LIBS) $(EXTRA_LIBS) $(MODELICA_UTILITIES_LIB)
+  LDFLAGS=/link /DLL /NOENTRY /LIBPATH:"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc/cpp" /LIBPATH:"<%makefileParams.omhome%>/bin" OMCppSystem_static.lib OMCppMath_static.lib OMCppExtensionUtilities_static.lib $(OMCPP_SOLVER_LIBS) $(EXTRA_LIBS) $(MODELICA_UTILITIES_LIB)
 
   PLATFORM="<%makefileParams.platform%>"
 
@@ -814,9 +800,8 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
   let dirExtra = if modelInfo.directory then '-L"<%modelInfo.directory%>"' //else ""
   let libsExtra = (makefileParams.libs |> lib => lib ;separator=" ")
   let extraCflags = match sopt case SOME(s as SIMULATION_SETTINGS(__)) then ""
-  // Note: FMI 1.0 did not distinguish modelIdentifier from fileNamePrefix
   // FMI 3.0 uses the "{arch}-{os}" platform tuple for the binaries folder
-  // (e.g. x86_64-linux), unlike FMI 1.0/2.0 which use "{os}{bitness}" (linux64).
+  // (e.g. x86_64-linux), unlike FMI 2.0 which uses "{os}{bitness}" (linux64).
   let platformstr = if isFMIVersion30(FMUVersion) then
       (match makefileParams.platform
          case "i386-pc-linux" case "linux32" case "i686-linux" then 'i686-linux'
@@ -906,7 +891,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
 
   BINARIES=<%fileNamePrefix%>$(DLLEXT)
 
-  OMCPP_LIBS=-lOMCppSystem_static -lOMCppMath_static -lOMCppFMU_static $(OMCPP_SOLVER_LIBS) -lOMCppExtensionUtilities_static
+  OMCPP_LIBS=-lOMCppSystem_static -lOMCppMath_static $(OMCPP_SOLVER_LIBS) -lOMCppExtensionUtilities_static
   MODELICA_UTILITIES_LIB=-lOMCppModelicaUtilities_static
   EXTRA_LIBS=<%dirExtra%> <%libsExtra%>
   LIBS=$(EXTRA_LIBS) $(OMCPP_LIBS) $(MODELICA_UTILITIES_LIB) $(BASE_LIB)

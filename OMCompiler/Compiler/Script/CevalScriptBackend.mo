@@ -1749,9 +1749,6 @@ algorithm
         /* Initialize FMI objects */
         (b, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList) := FMIExt.initializeFMIImport(filename, workdir, fmiLogLevel, inputConnectors, outputConnectors);
         true := b; /* if something goes wrong while initializing */
-        if FMI.isFMIVersion10(FMI.getFMIVersion(fmiInfo)) then
-          Error.addMessage(Error.FMU_IMPORT_FMI1_DEPRECATED, {});
-        end if;
         fmiTypeDefinitionsList := listReverse(quoteFMIEnumerationItems(td) for td in fmiTypeDefinitionsList);
         fmiModelVariablesList := listReverse(fmiModelVariablesList);
         s1 := System.tolower(Autoconf.platform);
@@ -1795,9 +1792,6 @@ algorithm
         (b, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList) :=
           FMIExt.initializeFMIImport(modeldescriptionfilename, tmpDir, fmiLogLevel, inputConnectors, outputConnectors, true);
         true := b; /* if something goes wrong while initializing */
-        if FMI.isFMIVersion10(FMI.getFMIVersion(fmiInfo)) then
-          Error.addMessage(Error.FMU_IMPORT_FMI1_DEPRECATED, {});
-        end if;
         fmiTypeDefinitionsList := listReverse(quoteFMIEnumerationItems(td) for td in fmiTypeDefinitionsList);
         fmiModelVariablesList := listReverse(fmiModelVariablesList);
         s1 := System.tolower(Autoconf.platform);
@@ -4089,7 +4083,7 @@ protected
   Flags.Flag flags;
 algorithm
   flags := loadCommandLineOptionsFromModel(className);
-  fmuMethodToSimulationFlag(method, isWasmFMUExport(FMUVersion, platforms));
+  fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));
 
   try
     (success, cache, outValue) := callTranslateModelFMU(inCache,inEnv,className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
@@ -4117,7 +4111,7 @@ algorithm
   canExport := isWasmFMU or
                (target == "C" or target == "wasm-jit" or target == "wasm") and
                ((FMI.isFMIVersion30(FMUVersion) and FMI.isFMIMEType(FMUType)) or
-                (not FMI.isFMIVersion10(FMUVersion) and not FMI.isFMIMEType(FMUType)));
+                not FMI.isFMIMEType(FMUType));
 end canExportDaeModeFMU;
 
 protected function daeModeFMUType
@@ -4155,10 +4149,15 @@ protected
   SimCode.SimulationSettings simSettings;
   list<String> libs;
   String FMUType = inFMUType;
-  Boolean isWasmFMU = isWasmFMUExport(FMUVersion, platforms);
+  Boolean isWasmFMU = isWasmFMUExport(platforms);
 algorithm
   cache := inCache;
-  if not FMI.checkFMIVersion(FMUVersion) then
+  if FMUVersion == "1.0" then
+    success := false;
+    outValue := Values.STRING("");
+    Error.addMessage(Error.FMU_EXPORT_FMI1, {});
+    return;
+  elseif not FMI.checkFMIVersion(FMUVersion) then
     success :=false;
     outValue := Values.STRING("");
     Error.addMessage(Error.UNKNOWN_FMU_VERSION, {FMUVersion});
@@ -4174,9 +4173,6 @@ algorithm
     outValue := Values.STRING("");
     Error.addMessage(Error.FMU_EXPORT_NOT_SUPPORTED, {FMUType, FMUVersion});
     return;
-  end if;
-  if FMI.isFMIVersion10(FMUVersion) then
-    Error.addMessage(Error.FMU_EXPORT_FMI1_DEPRECATED, {});
   end if;
   if Config.simCodeTarget() == "Cpp" and FMI.isFMICSType(FMUType) then
     Error.addMessage(Error.FMU_EXPORT_NOT_SUPPORTED_CPP, {FMUType});
@@ -4195,7 +4191,7 @@ algorithm
   // NOTE: The FMUs use fileNamePrefix for the internal name when it would be expected to be fileNamePrefix that decides the .fmu filename
   //       The scripting environment from a user's perspective is like that. fmuTargetName is the name of the .fmu in the templates, etc.
   filenameprefix := Util.stringReplaceChar(if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix, ".", "_");
-  fmuTargetName := if FMUVersion == "1.0" then filenameprefix else (if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix);
+  fmuTargetName := if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix;
   if isSome(inSimSettings)  then
     SOME(simSettings) := inSimSettings;
   else
@@ -4353,24 +4349,6 @@ algorithm
     // no model instance / no graphics: skip graphical representation
   end try;
 end generateFMI3GraphicalRepresentation;
-
-public function generateFMI1ModelIcon
-  "Writes model.png, the FMI 1.0 icon of the FMU. As the FMI 3.0 icon.png, it
-   has no connectors: the importer draws them. No file if the model has no icon."
-  input Absyn.Path className;
-  input String fmutmp;
-protected
-  Integer handle;
-algorithm
-  try
-    Values.INTEGER(handle) := NFApi.getModelInstanceIconReference(className);
-    if handle > 0 then
-      OMGraphics.writeIconPNGFromHandle(handle, AbsynUtil.pathLastIdent(className), fmutmp + "/model.png");
-      Values.BOOL(_) := NFApi.releaseModelInstanceReference(handle);
-    end if;
-  else
-  end try;
-end generateFMI1ModelIcon;
 
 protected function spliceGraphicalRepresentation
   "Insert a <GraphicalRepresentation> block in FMI 3.0 schema order: right before
@@ -4603,8 +4581,8 @@ algorithm
     if Config.simulationCodeTarget() == "wsl" then
       FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
     end if;
-    fmuMethodToSimulationFlag(method, isWasmFMUExport(FMUVersion, platforms));
-    fmuAnnotationSimulationFlags(className, isWasmFMUExport(FMUVersion, platforms));
+    fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));
+    fmuAnnotationSimulationFlags(className, isWasmFMUExport(platforms));
 
     try
       (cache, outValue) := callBuildModelFMU(inCache,inEnv,className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
@@ -4642,11 +4620,9 @@ protected
   String platformName;
   String FMUVersion = inFMUVersion;
   String FMUType = inFMUType;
-  // FMI 1.0 is deprecated and the wasm export does not serve it; such a request
-  // is the C export's business even under the wasm simCodeTarget.
   Boolean wasmRequested = listMember("wasm", platforms);
   Boolean wasmTarget = Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm";
-  Boolean isWasmFMU = isWasmFMUExport(FMUVersion, platforms);
+  Boolean isWasmFMU = isWasmFMUExport(platforms);
   Option<SimCode.SimCode> keptSimCode;
   SimCode.SimCode keptTranslation;
   // Reached through the target, the caller still wants an FMU the ordinary
@@ -4657,7 +4633,7 @@ algorithm
   cache := inCache;
   // Internal, for OpenModelicaLibraryTesting only: an FMI 3.0 binary that also
   // serves FMI 2.0, in an FMU laid out for FMI 2.0. modelDescription.fmi3.xml is
-  // the FMI 3.0 description. A wasm simCodeTarget gets the C export, as FMI 1.0 does.
+  // the FMI 3.0 description. A wasm simCodeTarget gets the C export.
   if FMUVersion == "2.0+3.0" then
     if wasmRequested or not (Config.simCodeTarget() == "C" or wasmTarget) then
       outValue := Values.STRING("");
@@ -4668,7 +4644,11 @@ algorithm
     withFMI2 := true;
     isWasmFMU := false;
   end if;
-  if not FMI.checkFMIVersion(FMUVersion) then
+  if FMUVersion == "1.0" then
+    outValue := Values.STRING("");
+    Error.addMessage(Error.FMU_EXPORT_FMI1, {});
+    return;
+  elseif not FMI.checkFMIVersion(FMUVersion) then
     outValue := Values.STRING("");
     Error.addMessage(Error.UNKNOWN_FMU_VERSION, {FMUVersion});
     return;
@@ -4681,14 +4661,6 @@ algorithm
     outValue := Values.STRING("");
     Error.addMessage(Error.FMU_EXPORT_NOT_SUPPORTED, {FMUType, FMUVersion});
     return;
-  end if;
-  if wasmRequested and FMUVersion == "1.0" then
-    outValue := Values.STRING("");
-    Error.addMessage(Error.FMU_EXPORT_WASM_FMI1, {});
-    return;
-  end if;
-  if FMI.isFMIVersion10(FMUVersion) then
-    Error.addMessage(Error.FMU_EXPORT_FMI1_DEPRECATED, {});
   end if;
   // without a native binary to load it, the wasm model is only reachable as fmi-ls-wasm,
   // which is layered on FMI 3.0
@@ -4713,7 +4685,7 @@ algorithm
   // NOTE: The FMUs use fileNamePrefix for the internal name when it would be expected to be fileNamePrefix that decides the .fmu filename
   //       The scripting environment from a user's perspective is like that. fmuTargetName is the name of the .fmu in the templates, etc.
   filenameprefix := Util.stringReplaceChar(if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix, ".", "_");
-  fmuTargetName := if FMUVersion == "1.0" then filenameprefix else (if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix);
+  fmuTargetName := if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix;
   if isSome(inSimSettings)  then
     SOME(simSettings) := inSimSettings;
   else
@@ -4867,13 +4839,12 @@ end callBuildModelFMU;
 
 protected function isWasmFMUExport
   "Whether `buildModelFMU` takes the wasm (fmi-ls-wasm) route: the `wasm` platform
-   was asked for, or the simCodeTarget is already a wasm one. FMI 1.0 never does."
-  input String FMUVersion;
+   was asked for, or the simCodeTarget is already a wasm one."
   input list<String> platforms;
   output Boolean isWasm;
 algorithm
-  isWasm := (listMember("wasm", platforms) or Config.simCodeTarget() == "wasm-jit"
-             or Config.simCodeTarget() == "wasm") and FMUVersion <> "1.0";
+  isWasm := listMember("wasm", platforms) or Config.simCodeTarget() == "wasm-jit"
+            or Config.simCodeTarget() == "wasm";
 end isWasmFMUExport;
 
 protected function isNotWasmPlatform

@@ -1399,8 +1399,6 @@ void read_alias_var(DATA_ALIAS* alias,
 /**
  * @brief Reads initial values from init XML file.
  *
- * Can be FMI 1.0 modelDescription.xml or in a similar style.
- *
  *   - Parse init XML file or content written in C with Expat.
  *   - Checks GUID.
  *   - Read number of variables / parameters from XML.

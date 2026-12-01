@@ -449,7 +449,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCppHpcom.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCppInit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU1.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU2.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU3.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCommon.mo

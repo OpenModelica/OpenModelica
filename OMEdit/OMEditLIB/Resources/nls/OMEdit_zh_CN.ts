@@ -1782,11 +1782,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>FMI 1.0</source>
-        <extracomment>question importerVersions, answer 1.0</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>FMI 2.0</source>
         <extracomment>question importerVersions, answer 2.0</extracomment>
         <translation type="unfinished"></translation>
@@ -2277,11 +2272,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Deprecated. Model Exchange only.</source>
-        <extracomment>setting fmiVersion, option 1.0, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Interfaces in the FMU</source>
         <extracomment>setting fmiType</extracomment>
         <translation type="unfinished"></translation>
@@ -2290,11 +2280,6 @@ Select the models for which you want to discard the local translation flag and a
         <source>Model Exchange and Co-Simulation</source>
         <extracomment>setting fmiType, option me_cs</extracomment>
         <translation type="unfinished">模型交互和联合仿真</translation>
-    </message>
-    <message>
-        <source>OpenModelica exports FMI 1.0 as Model Exchange only.</source>
-        <extracomment>setting fmiType, option me_cs, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>FMI 3.0 only.</source>
@@ -2632,11 +2617,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Not in FMI 1.0.</source>
-        <extracomment>setting fmuState, option getset, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Always exported. Nothing to set.</source>
         <extracomment>setting fmuState, option getset, how to select it</extracomment>
         <translation type="unfinished"></translation>
@@ -2719,11 +2699,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>WebAssembly</source>
         <extracomment>setting platforms, option wasm</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Not for FMI 1.0.</source>
-        <extracomment>setting platforms, option wasm, why it is impossible</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2957,11 +2932,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The importing tool does not read FMI 1.0.</source>
-        <extracomment>rule importer-lacks-fmi1, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The importing tool does not read FMI 2.0.</source>
         <extracomment>rule importer-lacks-fmi2, reason</extracomment>
         <translation type="unfinished"></translation>
@@ -2969,11 +2939,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>The importing tool does not read FMI 3.0.</source>
         <extracomment>rule importer-lacks-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>FMI 1.0 export is deprecated in OpenModelica.</source>
-        <extracomment>rule fmi1-deprecated, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3004,11 +2969,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>FMI 3.0 clocks let the importing tool keep sampled parts in step.</source>
         <extracomment>rule coupled-samplers-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A WebAssembly FMU cannot be FMI 1.0.</source>
-        <extracomment>rule wasm-not-fmi1, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3497,10 +3457,6 @@ A source-code only FMU is generated if no platform is selected.</source>
     <message>
         <source>Delete FMU directory and generated model when OMEdit is closed</source>
         <translation>关闭OMEdit时删除 FMU 目录并且生成模型</translation>
-    </message>
-    <message>
-        <source>1.0 (deprecated)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
@@ -8629,14 +8585,6 @@ Set the value to 0 if you don&apos;t want any delay.</source>
     <message>
         <source>Could not create the DLL loading mechanism(C-API test).</source>
         <translation>无法创建DLL加载机制（C-API测试）。</translation>
-    </message>
-    <message>
-        <source>fmi1_import_get_state_value_references returned failure code %1</source>
-        <translation>fmi1_import_get_state_value_references返回失败代码%1</translation>
-    </message>
-    <message>
-        <source>fmi1_import_instantiate_model failed.</source>
-        <translation>fmi1_import_instantiate_model 失败。</translation>
     </message>
     <message>
         <source>fmi2_import_instantiate_model failed.</source>

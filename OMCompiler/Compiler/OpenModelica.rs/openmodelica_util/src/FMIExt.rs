@@ -6,7 +6,7 @@
 // The C implementation drives fmilib: `fmi_import_get_fmi_version` extracts
 // the FMU zip into the working directory and reads the `fmiVersion`
 // attribute of `modelDescription.xml`; `fmi*_import_parse_xml` then parses
-// the same file and `FMIImpl__initializeFMI{1,2}Import` walk the parsed
+// the same file and `FMIImpl__initializeFMI{2,3}Import` walk the parsed
 // model to build the `FMI.Info` / `FMI.TypeDefinitions` /
 // `FMI.ExperimentAnnotation` / `FMI.ModelVariables` records. We do the same
 // in pure Rust (the `zip` crate + `roxmltree`), so there is nothing to keep
@@ -49,6 +49,7 @@ use openmodelica_error::ErrorTypes;
 
 // Error templates from FMIImpl.c (gettext'd there; untranslated here).
 const VERSION_ERR: &str = "The FMU version is %s. Unknown/Unsupported FMU version.";
+const FMI1_ERR: &str = "The FMU uses FMI 1.0, which is not supported. Import an FMI 2.0 or 3.0 FMU instead.";
 const PARSE_ERR: &str = "Error parsing the modelDescription.xml file.";
 const CS_UNSUPPORTED_ERR: &str =
     "The FMU version is 2.0 and FMU type is %s. Unsupported FMU type. Only FMI 2.0 ModelExchange is supported.";
@@ -155,7 +156,7 @@ pub fn initializeFMIImport(
     let _ = JM_LOG_LEVEL.set(inFMILogLevel);
     // `fmi_import_get_fmi_version`: extract the FMU into the working
     // directory, then read the fmiVersion attribute. Every failure mode up
-    // to and including "fmiVersion attribute is not 1.0/2.0" maps to the
+    // to and including "fmiVersion attribute is not 1.0/2.0/3.0" maps to the
     // same error the C code raises: fmi_version_to_string yields "unknown"
     // for both the unknown and the unsupported enum value.
     if extract_fmu(&inFileName, &inWorkingDirectory).is_err() {
@@ -192,15 +193,10 @@ pub fn initializeFMIImport(
         None
     };
     match version {
-        Some("1.0") => match parse_fmi1(&root, inInputConnectors, inOutputConnectors) {
-            Some((info, typedefs, experiment, vars)) => {
-                Ok((true, Some(0), Some(0), info, typedefs, experiment, Some(0), vars))
-            }
-            None => {
-                add_scripting_error(PARSE_ERR, &[]);
-                Ok(failure())
-            }
-        },
+        Some("1.0") => {
+            add_scripting_error(FMI1_ERR, &[]);
+            Ok(failure())
+        }
         Some("2.0") => {
             let Some((info, typedefs, experiment, vars)) = parse_fmi2(&root, inInputConnectors, inOutputConnectors)
             else {
@@ -315,7 +311,7 @@ fn parse_xml_bool(s: &str) -> Option<bool> {
     }
 }
 
-/// One parsed `<ScalarVariable>` type child, shared between FMI 1/2.
+/// One parsed FMI 2.0 `<ScalarVariable>` type child.
 struct VariableType<'a> {
     /// Tag of the type element: Real/Integer/Boolean/String/Enumeration.
     tag: &'static str,
@@ -437,12 +433,11 @@ fn build_variable(
     })
 }
 
-/// `<DefaultExperiment>` of either FMI version: startTime (default 0),
-/// stopTime (default 1.0), tolerance (default 1e-4) — fmilib's
-/// FMI{1,2}_DEFAULT_EXPERIMENT_TOLERANCE. Returns `None` on a malformed
-/// number (fmilib parse error). `version` (1 or 2) only names the fmilib
-/// module the missing-attribute warnings come from.
-fn parse_default_experiment(root: &roxmltree::Node<'_, '_>, version: u32) -> Option<FMI::ExperimentAnnotation> {
+/// The FMI 2.0 `<DefaultExperiment>`: startTime (default 0), stopTime
+/// (default 1.0), tolerance (default 1e-4) — fmilib's
+/// FMI2_DEFAULT_EXPERIMENT_TOLERANCE. Returns `None` on a malformed number
+/// (fmilib parse error).
+fn parse_default_experiment(root: &roxmltree::Node<'_, '_>) -> Option<FMI::ExperimentAnnotation> {
     let de = child_element(root, "DefaultExperiment");
     // Each fmilib getter warns when its attribute was absent; FMIImpl.c reads
     // them in this order.
@@ -455,9 +450,9 @@ fn parse_default_experiment(root: &roxmltree::Node<'_, '_>, version: u32) -> Opt
         match de.as_ref().and_then(|de| de.attribute(attribute)) {
             Some(v) => *value = v.trim().parse().ok()?,
             None => jm_log_warning(
-                &format!("FMI{version}XML"),
+                "FMI2XML",
                 &format!(
-                    "fmi{version}_xml_get_default_experiment_{getter}: \
+                    "fmi2_xml_get_default_experiment_{getter}: \
                      returning default value, since no attribute was defined in modelDescription"
                 ),
             ),
@@ -481,23 +476,14 @@ fn prepended_list<T: Clone>(items: impl IntoIterator<Item = T>) -> List<T> {
 }
 
 /// An enumeration `<Item>`'s pieces: (value, ENUMERATIONITEM record).
-/// FMI2 items carry an explicit integer value; FMI1 items are implicitly
-/// numbered by document position (1-based ordinal).
-fn enumeration_items(
-    enum_node: &roxmltree::Node<'_, '_>,
-    explicit_values: bool,
-) -> Option<Vec<(i32, FMI::EnumerationItem)>> {
+fn enumeration_items(enum_node: &roxmltree::Node<'_, '_>) -> Option<Vec<(i32, FMI::EnumerationItem)>> {
     let mut items = Vec::new();
-    for (idx, item) in element_children(enum_node, "Item").enumerate() {
-        let value = if explicit_values {
-            item.attribute("value")?.trim().parse::<i32>().ok()?
-        } else {
-            (idx + 1) as i32
-        };
+    for item in element_children(enum_node, "Item") {
+        let value = item.attribute("value")?.trim().parse::<i32>().ok()?;
         items.push((
             value,
             FMI::EnumerationItem {
-                // name is a required attribute in both FMI versions.
+                // name is a required attribute.
                 name: ArcStr::from(item.attribute("name")?),
                 description: attr_or_empty(&item, "description"),
             },
@@ -563,8 +549,8 @@ fn parse_fmi2(
         fmiNumberOfEventIndicators: descending_int_list(number_of_event_indicators),
     };
 
-    let typedefs = parse_type_definitions(root, "SimpleType", true)?;
-    let experiment = parse_default_experiment(root, 2)?;
+    let typedefs = parse_type_definitions(root)?;
+    let experiment = parse_default_experiment(root)?;
 
     // Model variables in document order (C uses sortOrder = 0).
     let mut variables: Vec<FMI::ModelVariables> = Vec::new();
@@ -608,159 +594,29 @@ fn parse_fmi2(
     Some((info, typedefs, experiment, prepended_list(variables)))
 }
 
-// ───────────────────────────────── FMI 1.0 ───────────────────────────────
-
-fn parse_fmi1(
-    root: &roxmltree::Node<'_, '_>,
-    input_connectors: bool,
-    output_connectors: bool,
-) -> Option<ParsedModelDescription> {
-    let model_name = ArcStr::from(root.attribute("modelName")?);
-    let model_identifier = ArcStr::from(root.attribute("modelIdentifier")?);
-    let guid = ArcStr::from(root.attribute("guid")?);
-
-    // FMI1 kind from <Implementation>: none → me (0),
-    // CoSimulation_StandAlone → 1, CoSimulation_Tool → 2
-    // (fmi1_fmu_kind_enu_t; see also FMI.getFMIType's "1.0" cases).
-    let fmi_type = match child_element(root, "Implementation") {
-        None => 0,
-        Some(imp) => {
-            if child_element(&imp, "CoSimulation_StandAlone").is_some() {
-                1
-            } else if child_element(&imp, "CoSimulation_Tool").is_some() {
-                2
-            } else {
-                // <Implementation> with neither child fails fmilib's parse.
-                return None;
-            }
-        }
-    };
-
-    // Both counts are required attributes in FMI 1.0.
-    let number_of_continuous_states: u32 = root.attribute("numberOfContinuousStates")?.trim().parse().ok()?;
-    let number_of_event_indicators: u32 = root.attribute("numberOfEventIndicators")?.trim().parse().ok()?;
-
-    let info = FMI::Info {
-        fmiVersion: arcstr::literal!("1.0"),
-        fmiType: fmi_type,
-        fmiModelName: model_name,
-        fmiModelIdentifier: model_identifier,
-        fmiGuid: guid,
-        fmiDescription: escaped_description(root.attribute("description")),
-        fmiGenerationTool: attr_or_empty(root, "generationTool"),
-        fmiGenerationDateAndTime: attr_or_empty(root, "generationDateAndTime"),
-        fmiVariableNamingConvention: ArcStr::from(root.attribute("variableNamingConvention").unwrap_or("flat")),
-        fmiNumberOfContinuousStates: descending_int_list(number_of_continuous_states),
-        fmiNumberOfEventIndicators: descending_int_list(number_of_event_indicators),
-    };
-
-    let typedefs = parse_type_definitions(root, "Type", false)?;
-    let experiment = parse_default_experiment(root, 1)?;
-
-    let mut variables: Vec<FMI::ModelVariables> = Vec::new();
-    let mut placements = (60, 60);
-    if let Some(mv) = child_element(root, "ModelVariables") {
-        for sv in element_children(&mv, "ScalarVariable") {
-            let vt = variable_type(&sv)?;
-            // FMI1 defaults: causality "internal", variability "continuous".
-            // getFMI1ModelVariableCausality: input/output pass through,
-            // internal/none/unknown → "".
-            let causality = match sv.attribute("causality").unwrap_or("internal") {
-                "input" => arcstr::literal!("input"),
-                "output" => arcstr::literal!("output"),
-                _ => arcstr::literal!(""),
-            };
-            // getFMI1ModelVariableVariability: constant/parameter pass
-            // through, discrete/continuous/unknown → "".
-            let variability = match sv.attribute("variability").unwrap_or("continuous") {
-                "constant" => arcstr::literal!("constant"),
-                "parameter" => arcstr::literal!("parameter"),
-                _ => arcstr::literal!(""),
-            };
-            // FMI1 isFixed (fmi1_xml_get_variable_is_fixed = structKind==start
-            // && type->isFixed): a start value is present AND the `fixed`
-            // attribute (default true) is set.
-            //
-            // fmilib quirk: `fmi1_xml_handle_String` parses the `fixed`
-            // attribute but — unlike the Real/Integer/Boolean/Enumeration
-            // handlers — never assigns it back to `start->typeBase.isFixed`,
-            // which therefore keeps its init default of 0. So a String
-            // variable's isFixed is *always* false regardless of `start`/`fixed`.
-            // Mirror that, otherwise FMU-imported String parameters become
-            // fixed bindings (`= "x"`) instead of the unbound `(start="x")`
-            // declarations the C/fmilib oracle produces.
-            let is_fixed = if vt.tag == "String" {
-                false
-            } else {
-                match (vt.start, vt.node.attribute("fixed")) {
-                    (None, _) => false,
-                    (Some(_), None) => true,
-                    (Some(_), Some(f)) => parse_xml_bool(f)?,
-                }
-            };
-            variables.push(build_variable(
-                &sv,
-                &vt,
-                variability,
-                causality,
-                is_fixed,
-                input_connectors,
-                output_connectors,
-                &mut placements,
-            )?);
-        }
-    }
-    Some((info, typedefs, experiment, prepended_list(variables)))
-}
-
 // ────────────────────────────── TypeDefinitions ──────────────────────────
 
-/// Walk `<TypeDefinitions>` and collect the enumeration types. `type_tag`
-/// is `SimpleType` (FMI2) or `Type` (FMI1); `explicit_values` selects
-/// FMI2-style `<Item value=…>` vs FMI1's implicit 1-based ordinals.
+/// Walk the FMI 2.0 `<TypeDefinitions>` and collect the enumeration types.
 ///
 /// fmilib sorts the typedef table by name (jm_compare_named/strcmp), and
 /// FMIImpl iterates it in that order consing each enum type — so the
 /// returned (reversed) list has the names in *descending* byte order; the
 /// MM caller's listReverse restores ascending.
-fn parse_type_definitions(
-    root: &roxmltree::Node<'_, '_>,
-    type_tag: &'static str,
-    explicit_values: bool,
-) -> Option<List<FMI::TypeDefinitions>> {
+fn parse_type_definitions(root: &roxmltree::Node<'_, '_>) -> Option<List<FMI::TypeDefinitions>> {
     let mut enums: Vec<FMI::TypeDefinitions> = Vec::new();
     if let Some(td) = child_element(root, "TypeDefinitions") {
-        for ty in element_children(&td, type_tag) {
+        for ty in element_children(&td, "SimpleType") {
             let name = ty.attribute("name")?;
             // Only enumeration types are imported (C `continue`s otherwise).
-            let enum_tag = if explicit_values {
-                "Enumeration"
-            } else {
-                "EnumerationType"
-            };
-            let Some(enum_node) = child_element(&ty, enum_tag) else {
+            let Some(enum_node) = child_element(&ty, "Enumeration") else {
                 continue;
             };
-            let items = enumeration_items(&enum_node, explicit_values)?;
-            // min/max: FMI2 takes the smallest/largest item value (items
-            // are value-sorted); FMI1 reads the EnumerationType min/max
-            // attributes (fmilib defaults: min 1, max INT_MAX).
-            let (min, max) = if explicit_values {
-                (
-                    items.first().map(|(v, _)| *v).unwrap_or(0),
-                    items.last().map(|(v, _)| *v).unwrap_or(0),
-                )
-            } else {
-                let min = match enum_node.attribute("min") {
-                    Some(v) => v.trim().parse().ok()?,
-                    None => 1,
-                };
-                let max = match enum_node.attribute("max") {
-                    Some(v) => v.trim().parse().ok()?,
-                    None => i32::MAX,
-                };
-                (min, max)
-            };
+            let items = enumeration_items(&enum_node)?;
+            // min/max: the smallest/largest item value (items are value-sorted).
+            let (min, max) = (
+                items.first().map(|(v, _)| *v).unwrap_or(0),
+                items.last().map(|(v, _)| *v).unwrap_or(0),
+            );
             enums.push(FMI::TypeDefinitions {
                 name: ArcStr::from(make_string_fmi_safe(name)),
                 description: attr_or_empty(&ty, "description"),
@@ -1013,8 +869,8 @@ fn terminals_and_icons_diagnostics(working_directory: &str) {
 /// the view is written out: fmilib's spellings, and the reversed lists the
 /// MetaModelica caller expects.
 ///
-/// FMI 1.0 and 2.0 keep their own readers below — they must reproduce fmilib's
-/// quirks, which the shared reader deliberately does not have.
+/// FMI 2.0 keeps its own reader above — it must reproduce fmilib's quirks,
+/// which the shared reader deliberately does not have.
 fn parse_fmi3(xml: &str, input_connectors: bool, output_connectors: bool) -> Option<ParsedModelDescription> {
     use openmodelica_fmi::{Causality, Dimension, Start, VarType, Variability};
 
@@ -1045,7 +901,7 @@ fn parse_fmi3(xml: &str, input_connectors: bool, output_connectors: bool) -> Opt
         fmiNumberOfEventIndicators: descending_int_list(md.number_of_event_indicators),
     };
 
-    // Only enumeration types are imported, as in FMI 1.0/2.0.
+    // Only enumeration types are imported, as in FMI 2.0.
     let mut enums: Vec<FMI::TypeDefinitions> = Vec::new();
     for td in md.type_definitions.iter().filter(|t| t.ty == VarType::Enumeration) {
         let mut items: Vec<_> = td.items.iter().collect();

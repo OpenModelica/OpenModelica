@@ -342,7 +342,7 @@ async function openFile(file) {
     renderDoc(documentationHtml(probe.documentation));
     renderFields();
     applyDefaults();
-    // An FMI 1.0/2.0 FMU numbers its value references per base type, which the
+    // An FMI 2.0 FMU numbers its value references per base type, which the
     // masters do not translate: it is shown, but it cannot be run here.
     const old = !/^3/.test(String(probe.fmiVersion));
     runBtn.disabled = old;

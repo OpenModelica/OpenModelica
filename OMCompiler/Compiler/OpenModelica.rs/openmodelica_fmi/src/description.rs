@@ -1,15 +1,13 @@
-//! The model description an importer works with. FMI 1.0, 2.0 and 3.0 all parse
+//! The model description an importer works with. FMI 2.0 and 3.0 both parse
 //! into these types: where the versions differ, the 3.0 spelling is the one kept
-//! and the older forms are normalised onto it (`guid` → `instantiation_token`,
+//! and the 2.0 forms are normalised onto it (`guid` → `instantiation_token`,
 //! FMI 2.0's `Real` → `Float64`, a derivative's variable *index* → its value
-//! reference). What only one version has (FMI 1.0 aliases, FMI 3.0 clocks) is
-//! kept as it is.
+//! reference). What only FMI 3.0 has (clocks) is kept as it is.
 
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FmiVersion {
-    Fmi1,
     Fmi2,
     Fmi3,
 }
@@ -17,7 +15,6 @@ pub enum FmiVersion {
 impl FmiVersion {
     pub fn as_str(self) -> &'static str {
         match self {
-            FmiVersion::Fmi1 => "1.0",
             FmiVersion::Fmi2 => "2.0",
             FmiVersion::Fmi3 => "3.0",
         }
@@ -41,7 +38,7 @@ impl InterfaceKind {
     }
 }
 
-/// FMI 3.0's variable types. FMI 1.0/2.0 `Real` is a [`VarType::Float64`],
+/// FMI 3.0's variable types. FMI 2.0 `Real` is a [`VarType::Float64`],
 /// `Integer` an [`VarType::Int32`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum VarType {
@@ -132,16 +129,6 @@ pub enum Initial {
     Calculated,
 }
 
-/// FMI 1.0 `<ScalarVariable alias=…>`: an alias shares another variable's value
-/// reference, so a master must not treat it as an independent variable.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Alias {
-    #[default]
-    NoAlias,
-    Alias,
-    NegatedAlias,
-}
-
 /// Start values, one per element of an array variable (scalars have one).
 #[derive(Clone, PartialEq, Debug)]
 pub enum Start {
@@ -222,7 +209,7 @@ pub struct VariableAlias {
 pub struct Variable {
     pub name: String,
     pub value_reference: u32,
-    /// 1-based position in `<ModelVariables>`, which is how FMI 1.0/2.0
+    /// 1-based position in `<ModelVariables>`, which is how FMI 2.0
     /// `<ModelStructure>` and `<DirectDependency>` refer to a variable.
     pub index: u32,
     pub description: Option<String>,
@@ -251,21 +238,17 @@ pub struct Variable {
     pub clock: Option<ClockInfo>,
     pub binary: Option<BinaryInfo>,
     pub aliases: Vec<VariableAlias>,
-    /// FMI 1.0 only; [`Alias::NoAlias`] everywhere else.
-    pub alias: Alias,
     pub can_handle_multiple_set_per_time_instant: bool,
 }
 
 impl Variable {
     /// A variable a master may set: an input, or a parameter during
-    /// initialization. FMI 1.0 aliases are excluded — setting one sets the
-    /// variable it aliases.
+    /// initialization.
     pub fn is_settable(&self) -> bool {
-        self.alias == Alias::NoAlias
-            && matches!(
-                self.causality,
-                Causality::Input | Causality::Parameter | Causality::StructuralParameter
-            )
+        matches!(
+            self.causality,
+            Causality::Input | Causality::Parameter | Causality::StructuralParameter
+        )
     }
 
     /// Number of elements: the product of the fixed dimensions. `None` when a
@@ -295,7 +278,7 @@ pub enum DependenciesKind {
 #[derive(Clone, Debug)]
 pub struct Unknown {
     pub value_reference: u32,
-    /// FMI 1.0/2.0 spell the unknown as a 1-based variable index; 0 for FMI 3.0.
+    /// FMI 2.0 spells the unknown as a 1-based variable index; 0 for FMI 3.0.
     pub index: u32,
     /// `None` when the attribute is absent, which means "depends on everything"
     /// — not the same as an empty list, which means "depends on nothing".
@@ -310,7 +293,7 @@ pub struct ModelStructure {
     pub continuous_state_derivatives: Vec<Unknown>,
     pub clocked_states: Vec<Unknown>,
     pub initial_unknowns: Vec<Unknown>,
-    /// FMI 3.0 only: 1.0/2.0 carry the count in `numberOfEventIndicators`.
+    /// FMI 3.0 only: 2.0 carries the count in `numberOfEventIndicators`.
     pub event_indicators: Vec<Unknown>,
 }
 
@@ -337,7 +320,7 @@ pub struct Interface {
     pub provides_per_element_dependencies: bool,
     pub provides_evaluate_discrete_states: bool,
     /// FMI 3.0 spelling; FMI 2.0's `completedIntegratorStepNotNeeded` is
-    /// inverted into it, and FMI 1.0 always needs the call.
+    /// inverted into it.
     pub needs_completed_integrator_step: bool,
     pub can_handle_variable_communication_step_size: bool,
     pub fixed_internal_step_size: Option<f64>,
@@ -347,13 +330,9 @@ pub struct Interface {
     pub might_return_early_from_do_step: bool,
     pub can_return_early_after_intermediate_update: bool,
     pub has_event_mode: bool,
-    /// FMI 1.0/2.0 Co-Simulation.
+    /// FMI 2.0 Co-Simulation.
     pub can_interpolate_inputs: bool,
     pub can_run_asynchronously: bool,
-    /// FMI 1.0 `<Capabilities>`.
-    pub can_handle_events: bool,
-    pub can_reject_steps: bool,
-    pub can_signal_events: bool,
     /// `<SourceFiles>`, when the FMU ships its sources.
     pub source_files: Vec<String>,
 }
@@ -455,13 +434,9 @@ pub struct ModelDescription {
     pub type_definitions: Vec<TypeDefinition>,
     pub log_categories: Vec<LogCategory>,
     pub tool_annotations: Vec<ToolAnnotation>,
-    /// FMI 1.0/2.0 attribute; for FMI 3.0 the `<EventIndicator>` count.
+    /// FMI 2.0 attribute; for FMI 3.0 the `<EventIndicator>` count.
     pub number_of_event_indicators: u32,
-    /// FMI 1.0 attribute. Later versions derive the count from
-    /// `<ContinuousStateDerivative>`.
-    pub number_of_continuous_states: Option<u32>,
-    /// `valueReference` → index into `variables`. FMI 1.0 lets several
-    /// variables share one, so this is the first (non-alias) of them.
+    /// `valueReference` → index into `variables`.
     pub(crate) vr_index: HashMap<u32, usize>,
 }
 
@@ -481,9 +456,7 @@ impl ModelDescription {
     pub(crate) fn build_index(&mut self) {
         self.vr_index.clear();
         for (i, v) in self.variables.iter().enumerate() {
-            if v.alias == Alias::NoAlias {
-                self.vr_index.entry(v.value_reference).or_insert(i);
-            }
+            self.vr_index.entry(v.value_reference).or_insert(i);
         }
         if self.fmi_version == FmiVersion::Fmi3 {
             self.number_of_event_indicators = self.model_structure.event_indicators.len() as u32;
@@ -530,10 +503,7 @@ impl ModelDescription {
     }
 
     pub fn number_of_continuous_states(&self) -> u32 {
-        match self.number_of_continuous_states {
-            Some(n) => n,
-            None => self.model_structure.continuous_state_derivatives.len() as u32,
-        }
+        self.model_structure.continuous_state_derivatives.len() as u32
     }
 
     /// The independent variable (`time`), when one is declared.
@@ -595,7 +565,6 @@ impl Default for ModelDescription {
             log_categories: Vec::new(),
             tool_annotations: Vec::new(),
             number_of_event_indicators: 0,
-            number_of_continuous_states: None,
             vr_index: HashMap::new(),
         }
     }

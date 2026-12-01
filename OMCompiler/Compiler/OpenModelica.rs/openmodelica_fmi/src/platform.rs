@@ -1,4 +1,4 @@
-//! `binaries/<platform>/` naming. FMI 1.0 and 2.0 standardise `linux64`,
+//! `binaries/<platform>/` naming. FMI 2.0 standardises `linux64`,
 //! `win64`, `darwin64` and their 32-bit forms; FMI 3.0 uses an architecture-OS
 //! tuple. Both spellings exist in the wild for the same machine, so a host
 //! matches either.
@@ -9,7 +9,7 @@ pub const WASM_DIR: &str = "wasm32-wasip2";
 pub struct Platform {
     /// FMI 3.0 tuple, e.g. `x86_64-linux`.
     pub fmi3: &'static str,
-    /// FMI 1.0/2.0 directory, e.g. `linux64`.
+    /// FMI 2.0 directory, e.g. `linux64`.
     pub fmi2: &'static str,
     /// Shared-library extension, with the dot.
     pub ext: &'static str,

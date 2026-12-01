@@ -1442,7 +1442,7 @@ end simulationArguments;
 partial function fmuArguments
   "The arguments of buildModelFMU and translateModelFMU that come before the experiment."
   input TypeName className "the class that should translated";
-  input String version = "2.0" "FMU version, 2.0 or 3.0 (1.0 is deprecated).";
+  input String version = "2.0" "FMU version, 2.0 or 3.0.";
   input String fmuType = "me" "FMU type, me (model exchange), cs (co-simulation), me_cs (both model exchange and co-simulation)";
   input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
   input String platforms[:] = {"static"} "The list of platforms to generate code for.

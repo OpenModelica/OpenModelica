@@ -984,8 +984,8 @@ struct MeState<E: FmiHost + 'static> {
 }
 
 /// The parameter dependencies and what the importer set, per slot (see
-/// [`param_deps`]). Without dependencies (an FMI 1.0 FMU) every set is allowed
-/// and nothing is updated.
+/// [`param_deps`]). Without dependencies every set is allowed and nothing is
+/// updated.
 struct Tunable {
     deps: Option<ParamDeps>,
     /// Tunable parameters set since the last update, and what depends on them.

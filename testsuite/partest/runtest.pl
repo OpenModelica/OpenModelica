@@ -81,7 +81,7 @@ sub make_link {
 # correctly regardless of how many '../' the path contains.
 #
 # The link lands OUTSIDE the sandbox, in a directory shared by every test below
-# it (e.g. ModelExchange/1.0 and ModelExchange/3.0 tests both map ../../foo.py
+# it (e.g. ModelExchange/2.0 and ModelExchange/3.0 tests both map ../../foo.py
 # to ModelExchange/foo.py). partest runs those tests concurrently, so the link
 # must NOT be owned/removed by any single test: if test A removed it on exit
 # while test B were still running, B's "python3 ../../foo.py" would fail. We
