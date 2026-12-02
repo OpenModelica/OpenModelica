@@ -2056,7 +2056,7 @@ void coverageReportStage(int shardCount) {
   // gcov and gcov-tool have to be the ones that match the compiler the data
   // was produced with, which is this image's; the testsuite caches are of no
   // use here because this stage runs no tests.
-  insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04', extraMounts) {
+  insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04-1.28.0', extraMounts) {
     sh """#!/bin/bash -xe
     # Fails the stage right here if the mount above did not take effect,
     # rather than further down with an empty report.
@@ -2169,7 +2169,7 @@ void testWindowsSmokeWine(String installDir) {
 }
 
 void crossBuildFMU() {
-  def deps = docker.image('docker.openmodelica.org/build-deps:ubuntu-24.04')
+  def deps = docker.image('docker.openmodelica.org/build-deps:ubuntu-24.04-1.28.0')
   deps.pull()
   def dockergid = sh (script: 'stat -c %g /var/run/docker.sock', returnStdout: true).trim()
   deps.inside("-v /var/run/docker.sock:/var/run/docker.sock --group-add '${dockergid}' " +

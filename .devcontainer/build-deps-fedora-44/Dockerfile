@@ -1,4 +1,4 @@
-FROM docker.openmodelica.org/build-deps:fedora-44
+FROM docker.openmodelica.org/build-deps:fedora-44-1.28.0
 
 ENV SHELL=/bin/bash
 
