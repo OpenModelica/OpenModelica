@@ -6,6 +6,11 @@
 // flags, so it might need to be updated if the flags change.
 //
 
+// Unknown flags in the __OpenModelica_commandLineOptions annotation give a
+// warning and are skipped, the other flags still apply.
+loadString("model M Real x = 1; annotation(__OpenModelica_commandLineOptions = \"-d=fish --fish -f\"); end M;"); getErrorString();
+instantiateModel(M); getErrorString();
+
 // Should work, long flags.
 setCommandLineOptions("--debug"); getErrorString();
 setCommandLineOptions("--debug="); getErrorString();
@@ -74,6 +79,18 @@ setCommandLineOptions("-i="); getErrorString();
 setCommandLineOptions("--debug -failtrace");
 
 // Result:
+// true
+// ""
+// "//! base 0.1.0
+// package 'M'
+//   model 'M'
+//     Real 'x' = 1.0;
+//   end 'M';
+// end 'M';
+// "
+// "Warning: Unknown debug flag fish.
+// Warning: Unknown option --fish.
+// "
 // true
 // ""
 // true
