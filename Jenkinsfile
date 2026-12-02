@@ -84,7 +84,7 @@ pipeline {
         stage('noble-clang') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args '''
@@ -106,7 +106,7 @@ pipeline {
         stage('noble-gcc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args '''
@@ -128,7 +128,7 @@ pipeline {
         stage('alpine-clang') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:alpine-3.24'
+              image common.buildDepsImage('alpine-3.24')
               label 'linux'
               alwaysPull true
               args '''
@@ -160,7 +160,7 @@ pipeline {
         stage('enterprise-linux-gcc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:almalinux-10'
+              image common.buildDepsImage('almalinux-10')
               label 'linux'
               alwaysPull true
               args '''
@@ -195,7 +195,7 @@ pipeline {
         stage('fedora-gcc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:fedora-44'
+              image common.buildDepsImage('fedora-44')
               label 'linux'
               alwaysPull true
               args '''
@@ -290,7 +290,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux && !slow'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -313,7 +313,7 @@ pipeline {
         stage('checks') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args '''
@@ -359,7 +359,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-24.04'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
                 common.ctestStashed('omc-gcc', 1, 2)
               }
@@ -388,7 +388,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-24.04'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
                 common.ctestStashed('omc-gcc', 2, 2)
               }
@@ -417,7 +417,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-26.04-rust',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-clang-cache')) {
                 common.partestStashed('omc-rust', 1, 2, 'C+Rust', common.rustRuntimeTestSuites())
               }
@@ -446,7 +446,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-26.04-rust',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-clang-cache')) {
                 common.partestStashed('omc-rust', 2, 2, 'C+Rust', common.rustRuntimeTestSuites())
               }
@@ -462,7 +462,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-wasm'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-wasm')
               label 'linux'
               // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
               // and the ASYNCIFY/memory-growth variants) is built once, not per run.
@@ -493,7 +493,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-wasm'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-wasm')
               label 'linux&&!slow'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -524,7 +524,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -558,7 +558,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -610,7 +610,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args '''
                 --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
@@ -642,7 +642,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               args '''
                 --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
@@ -694,7 +694,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-24.04'),
                                      common.testCacheMounts('runtest-clang-icon-generator')) {
                 common.testMisc()
               }
@@ -733,7 +733,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-26.04-rust',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-rust-cache')) {
                 common.partestRust('wasm-jit', 1, 1)
               }
@@ -774,7 +774,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-win-x86_64'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-win-x86_64')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -801,7 +801,7 @@ pipeline {
           agent {
             docker {
               label 'linux'
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04'
+              image common.buildDepsImage('ubuntu-26.04')
               alwaysPull true
               customWorkspace 'ws/OpenModelica'
             }
@@ -841,7 +841,7 @@ pipeline {
         stage('upload-compliance') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -863,7 +863,7 @@ pipeline {
         stage('upload-doc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"

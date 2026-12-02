@@ -4,7 +4,7 @@
   "name": "build-deps:ubuntu-24.04",
 
   // Dockerfile
-  "image": "docker.openmodelica.org/build-deps:ubuntu-24.04-debug",
+  "image": "docker.openmodelica.org/build-deps:ubuntu-24.04-debug-2.0.0",
 
   // Additional VSCode extensions
   "customizations": {
