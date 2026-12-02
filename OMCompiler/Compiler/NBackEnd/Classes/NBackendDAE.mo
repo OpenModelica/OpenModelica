@@ -2107,14 +2107,15 @@ protected
     ComponentRef cref;
     Expression rhs, condition;
   algorithm
-    // traverse in reverse to create innermost first, the last branch has to be the else branch
+    // traverse in reverse to create innermost first, the last branch has to be the else branch.
+    // with parameter conditions the else branch can be left out, then one of the branches is taken.
     branch_assignments := list(lowerWhenIfBranch(branch) for branch in listReverse(branches));
     if List.all(branch_assignments, listEmpty) then
       assignments := {};
       return;
     end if;
     condition :: conditions := list(lowerWhenIfCondition(branch) for branch in listReverse(branches));
-    if not Expression.isTrue(condition) then
+    if not (Expression.isTrue(condition) or List.all(branches, isParameterBranch)) then
       Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because an if-equation inside a when-equation has no else branch."});
       fail();
     end if;
@@ -2149,6 +2150,16 @@ protected
 
     assignments := UnorderedMap.toList(if_map);
   end lowerWhenIf;
+
+  function isParameterBranch
+    input FEquation.Branch branch;
+    output Boolean res;
+  algorithm
+    res := match branch
+      case FEquation.BRANCH() then branch.conditionVar <= NFPrefixes.Variability.PARAMETER;
+      else false;
+    end match;
+  end isParameterBranch;
 
   function lowerWhenIfCondition
     input FEquation.Branch branch;

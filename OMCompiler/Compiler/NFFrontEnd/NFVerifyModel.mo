@@ -201,9 +201,10 @@ protected
     Equation.Branch.BRANCH(body = body) :: rest_branches := branches;
     crefs1 := whenEquationBranchCrefs(body);
 
-    // without an else branch the variables are not assigned if no condition is true
+    // the else branch has the condition true, it may only be left out for parameter conditions
     Equation.Branch.BRANCH(condition = condition) := List.last(branches);
-    if not listEmpty(crefs1) and not Expression.isTrue(condition) then
+    if not listEmpty(crefs1) and not Expression.isTrue(condition) and
+       List.any(branches, isNonParameterBranch) then
       Error.addSourceMessage(Error.IF_EQUATION_MISSING_ELSE, {}, ElementSource.getInfo(source));
       fail();
     end if;
@@ -218,6 +219,16 @@ protected
 
     crefs := listAppend(crefs1, crefs);
   end whenEquationIfCrefs;
+
+  function isNonParameterBranch
+    input Equation.Branch branch;
+    output Boolean res;
+  algorithm
+    res := match branch
+      case Equation.Branch.BRANCH() then branch.conditionVar > Variability.PARAMETER;
+      else true;
+    end match;
+  end isNonParameterBranch;
 
   function checkCrefSetEquality
     input list<ComponentRef> crefs1;
