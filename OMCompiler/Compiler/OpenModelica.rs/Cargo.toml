@@ -165,13 +165,8 @@ serde_json = "1"
 # in .cargo/config.toml (this image has no libzmq.pc).
 zmq = "0.10"
 # WebAssembly JIT backend for the `wasm-jit` simCodeTarget
-# (openmodelica_codegen_wasm_jit): wasm-encoder emits the module, wasmer
-# JIT-compiles and runs it in-process, replacing the C->.so->dlopen path of
-# -d=gen. wasmer (not wasmtime) is used because its `js` backend can later JIT
-# *inside* a browser-wasm build of omc, which wasmtime cannot; here we select
-# the native `sys`/cranelift backend. wasmer errors are wrapped with
-# anyhow::anyhow! via the `wt` helper (their Debug formatting), since the
-# crate's many engine error types do not share one anyhow-convertible type.
+# (openmodelica_codegen_wasm_jit): wasm-encoder emits the module, which an
+# engine below JIT-compiles and runs in-process.
 wasm-encoder = "0.263"
 # Engine backends for the wasm-jit target, selected by feature/target in
 # openmodelica_codegen_wasm_jit: wasmtime (native default, fastest cranelift),

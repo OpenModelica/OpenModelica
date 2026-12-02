@@ -45,7 +45,7 @@ pub(super) fn emit_string_builtin(ctx: &mut FnCtx, argv: &[&metamodelica::Ref<DA
     // (`Ceval.cevalBuiltinString` uses `AbsynUtil.pathLastIdent`); the wasm-jit
     // value model carries only the Integer index, so reject rather than silently
     // stringify the index. Carrying enum names would need the literal table
-    // threaded through from the DAE type into the sidecar/runtime.
+    // threaded through from the DAE type into the runtime.
     if exp_is_enumeration(argv[0]) {
         // `String(enum, format)` formats the 1-based index (C's `String(x, "d")`),
         // not the name, and does not trap on an out-of-range value.

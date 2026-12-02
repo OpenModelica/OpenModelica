@@ -70,10 +70,6 @@ pub const isWasm: bool = cfg!(target_arch = "wasm32");
 
 pub const isWindows: bool = cfg!(windows);
 
-/// No MetaModelica runtime ships with this omc, so a MetaModelica function
-/// cannot be compiled to C and loaded.
-pub const haveMetaModelicaRuntime: bool = false;
-
 pub const platform: &str = if isWindows && is64Bit {
     "WIN64"
 } else if isWindows {
@@ -167,7 +163,8 @@ pub const ldflags_runtime: &str = match option_env!("OMC_RT_LDFLAGS_GENERATED_CO
     }
 };
 
-/// `@RT_LDFLAGS_GENERATED_CODE_MMC@`: empty, see [`haveMetaModelicaRuntime`].
+/// `@RT_LDFLAGS_GENERATED_CODE_MMC@`: empty, no MetaModelica runtime ships with
+/// this omc.
 pub const ldflags_runtime_mmc: &str = "";
 
 /// `@RT_LDFLAGS_GENERATED_CODE_SIM@` (CMake-configured via OMC_RT_LDFLAGS_*; the

@@ -68,9 +68,9 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.EVENTS,
   Flags.DUMP_INLINE_SOLVER,
   Flags.EVAL_FUNC,
-  Flags.GEN,
+  Flags.CHECK_USED_ELEMENTS_LOOKUP,
   Flags.DYN_LOAD,
-  Flags.GENERATE_CODE_CHEAT,
+  Flags.OMEDIT,
   Flags.CGRAPH_GRAPHVIZ_FILE,
   Flags.CGRAPH_GRAPHVIZ_SHOW,
   Flags.GC_PROF,
@@ -260,9 +260,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.FLOW_ALIAS_ELIMINATION,
   Flags.DUMP_CHECK_MODEL,
   Flags.CHECK_DEF_USE,
-  Flags.TEARING_COST,
-  Flags.OMEDIT,
-  Flags.CHECK_USED_ELEMENTS_LOOKUP
+  Flags.TEARING_COST
 };
 
 protected

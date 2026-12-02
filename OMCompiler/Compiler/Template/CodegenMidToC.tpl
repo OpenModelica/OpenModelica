@@ -121,45 +121,12 @@ template genFunction(MidCode.Function fn)
        <% genExit(fn) %>
     }
 
-    <%genInFunction(fn)%>
     <%genBoxPtrFunction(fn)%>
 
     >>
 
   end match
 end genFunction;
-
-template genInFunction(MidCode.Function fn)
-::=
-  match fn
-  case MidCode.FUNCTION(__) then
-    let inputDefs = (inputs |> i => <<<%genVarType(i)%> <%genVarName(i)%>;>>; separator="\n")
-    let outputDefs = (outputs |> o => <<<%genVarType(o)%> <%genVarName(o)%>;>>; separator="\n")
-    let inputLines = (inputs |> i => <<if(<%varModelicaRead(i)%>) return 1;>>; separator="\n")
-    let outputLines = (outputs |> o => <<<%varModelicaWrite(o)%>;>>; separator="\n")
-    let callretval = if not listEmpty(outputs) then <<<%genVarName(listHead(outputs))%> = >>
-    let callargs = {
-      ("threadData"),
-      (inputs |> i => <<<%genVarName(i)%>>> ; separator=", "),
-      (List.restOrEmpty(outputs) |> o => <<&<%genVarName(o)%>>> ; separator=", ")
-    } ; separator=",\n    "
-    <<
-    int in_<%underscorePath(name)%>(threadData_t *threadData, type_description *inArgs, type_description *outVar)
-    {
-      <%inputDefs%>
-      <%outputDefs%>
-      <%inputLines%>
-      OMC_TRY_TOP_INTERNAL()
-      <%callretval%>omc_<%underscorePath(name)%>(<%callargs%>);
-      OMC_CATCH_TOP(return 1)
-      <%outputLines%>
-      <%if listEmpty(outputs) then "write_noretcall(outVar);"%>
-      fflush(NULL);
-      return 0;
-    }
-    >>
-  end match
-end genInFunction;
 
 template genBoxPtrFunction(MidCode.Function fn)
 ::=
@@ -670,44 +637,6 @@ template varUnbox2(MidCode.Var var)
     end match
   end match
 end varUnbox2;
-
-template varModelicaRead(MidCode.Var var)
-::=
-  match var case VAR(name=name,ty=ty) then
-    match ty
-    case T_INTEGER(__) then 'read_modelica_integer(&inArgs, &<%name%>)'
-    case T_BOOL(__) then 'read_modelica_integer(&inArgs, &<%name%>)'
-    case T_REAL(__) then 'read_modelica_real(&inArgs, &<%name%>)'
-    case T_STRING(__) then 'read_modelica_string(&inArgs, &<%name%>)'
-    case T_ENUMERATION(__) then 'read_modelica_integer(&inArgs, &<%name%>)'
-    case T_COMPLEX(__) then 'read_modelica_metatype(&inArgs, &<%name%>)' //?
-    case T_METAUNIONTYPE(__)
-    case T_METALIST(__)
-    case T_METAARRAY(__)
-    case T_METAOPTION(__)
-    case T_METATUPLE(__) then 'read_modelica_metatype(&inArgs, &<%name%>)'
-    end match
-  end match
-end varModelicaRead;
-
-template varModelicaWrite(MidCode.Var var)
-::=
-  match var case VAR(name=name,ty=ty) then
-    match ty
-    case T_INTEGER(__) then 'write_modelica_integer(outVar, &<%name%>)'
-    case T_BOOL(__) then 'write_modelica_integer(outVar, &<%name%>)'
-    case T_REAL(__) then 'write_modelica_real(outVar, &<%name%>)'
-    case T_STRING(__) then 'write_modelica_string(outVar, &<%name%>)'
-    case T_ENUMERATION(__) then 'write_modelica_integer(outVar, &<%name%>)'
-    case T_COMPLEX(__) then 'write_modelica_metatype(outVar, &<%name%>)' //?
-    case T_METAUNIONTYPE(__)
-    case T_METALIST(__)
-    case T_METAARRAY(__)
-    case T_METAOPTION(__)
-    case T_METATUPLE(__) then 'write_modelica_metatype(outVar, &<%name%>)'
-    end match
-  end match
-end varModelicaWrite;
 
 template identName(Absyn.Path path)
 ::=

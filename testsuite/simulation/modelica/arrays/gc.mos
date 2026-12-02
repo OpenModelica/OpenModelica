@@ -9,8 +9,7 @@
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 loadFile("gc.mo"); getErrorString();
 
-// use DLL loading!
-setCommandLineOptions("-d=noevalfunc,gen"); getErrorString();
+setCommandLineOptions("-d=noevalfunc"); getErrorString();
 
 instantiateModel(gctest); getErrorString();
 simulate(gctest, numberOfIntervals=2); getErrorString();

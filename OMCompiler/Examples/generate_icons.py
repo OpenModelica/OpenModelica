@@ -45,7 +45,7 @@ from OMPython import OMCSessionZMQ
 omc = OMCSessionZMQ()
 
 # OpenModelica setup commands
-OMC_SETUP_COMMANDS = ['setCommandLineOptions("-d=nogen,noevalfunc")']
+OMC_SETUP_COMMANDS = ['setCommandLineOptions("-d=noevalfunc")']
 
 def classToFileName(cl):
   """

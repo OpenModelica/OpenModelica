@@ -1120,8 +1120,8 @@ pub fn modelica_utilities_imports(
             },
         )
     };
-    // C sends both to `OMC_LOG_STDOUT`. The `-d=gen` function JIT has no run and no
-    // such log, and neither does the compiler process in C.
+    // C sends both to `OMC_LOG_STDOUT`. Outside a run there is no such log, and
+    // neither does the compiler process in C have one.
     let in_run = rt.nls.is_some();
     let warn = move |msg: &str| {
         if in_run {
@@ -1240,7 +1240,7 @@ pub struct ExtRt {
     pub free: wasmtime::TypedFunc<u32, ()>,
     pub record_new: wasmtime::TypedFunc<(u32, u32), u32>,
     pub record_release: wasmtime::TypedFunc<u32, ()>,
-    /// A run's solver state; the `-d=gen` function JIT has no solver.
+    /// A run's solver state; `None` outside a run.
     pub nls: Option<NlsHooks>,
 }
 
@@ -1267,8 +1267,8 @@ impl NlsHooks {
 /// End the call the way C's `throwStreamPrint` does: with the model's
 /// `model_error` tag, which the `ext` call site catches — inside a residual to
 /// reject the trial, outside one to end the run (so only then is the message
-/// worth reporting). With no tag registered (the `-d=gen` function JIT, whose
-/// module has no solver to recover into) it stays a trap.
+/// worth reporting). With no tag registered (a module without a solver to
+/// recover into) it stays a trap.
 pub fn raise_model_error(
     nls: &Option<NlsHooks>,
     caller: &mut wasmtime::Caller<'_, HostState>,
@@ -1279,8 +1279,8 @@ pub fn raise_model_error(
         None => false,
     };
     if !recovering {
-        // An artifact reports through its own runtime, a run through its log, the
-        // function JIT through the Error buffer.
+        // An artifact reports through its own runtime, a run through its log,
+        // anything else through the Error buffer.
         match (caller.data().ext_error_report.clone(), nls) {
             (Some(report), _) => report.call(&mut *caller, ptr as u32)?,
             (None, Some(_)) => crate::sim_driver::note_runtime_error(&shared_cstr(caller, ptr)),

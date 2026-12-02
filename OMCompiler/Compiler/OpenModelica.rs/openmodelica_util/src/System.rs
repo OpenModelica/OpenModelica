@@ -487,11 +487,7 @@ pub fn getLDFlags() -> ArcStr {
 
 // ───────────────────────────────── dynamic library loading ────────────────────
 
-// The `-d=gen` pipeline compiles a MetaModelica function to C, builds it into a
-// shared object linking the C MetaModelica runtime, loads it and marshals the
-// argument/result `Values`. The loader state lives in `crate::dynload`; the
-// `Values` marshalling (`DynLoad.executeFunction`) lives in
-// `openmodelica_script_util` since it needs the frontend `Values` type.
+// The loader state lives in `crate::dynload`.
 
 pub fn loadLibrary(inLib: ArcStr, relativePath: bool, printDebug: bool) -> Result<i32> {
     crate::dynload::load_library(&inLib, relativePath, printDebug)

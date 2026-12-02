@@ -432,7 +432,7 @@ algorithm
 end targetTriple;
 
 public function hostTarget
-  "The --target that builds code omc itself loads, e.g. functions under -d=gen."
+  "The --target that builds code for the platform omc runs on, e.g. an FMU under --target=wsl."
   output String target;
 algorithm
   target := if StringUtil.startsWith(System.openModelicaPlatform(), "msvc") then "msvc" else "gcc";

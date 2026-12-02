@@ -1437,30 +1437,6 @@ algorithm
   end match;
 end optMRFAElem;
 
-public function checkValidMainFunction
-"Verifies that an in-function can be generated.
-This is not the case if the input involves function-pointers."
-  input String name;
-  input SimCodeFunction.Function fn;
-algorithm
-  () := matchcontinue fn
-    local
-      list<SimCodeFunction.Variable> inVars;
-    case SimCodeFunction.FUNCTION(functionArguments = inVars)
-      algorithm
-        failure(List.find(inVars, isFunctionPtr));
-      then ();
-    case SimCodeFunction.EXTERNAL_FUNCTION(inVars = inVars)
-      algorithm
-        failure(List.find(inVars, isFunctionPtr));
-      then ();
-    else
-      algorithm
-        Error.addMessage(Error.GENERATECODE_INVARS_HAS_FUNCTION_PTR, {name});
-      then fail();
-  end matchcontinue;
-end checkValidMainFunction;
-
 public function isBoxedFunction
 "Verifies that an in-function can be generated.
 This is not the case if the input involves function-pointers."
@@ -1483,18 +1459,6 @@ algorithm
     else false;
   end matchcontinue;
 end isBoxedFunction;
-
-protected function isFunctionPtr
-"Checks if an input variable is a function pointer"
-  input SimCodeFunction.Variable var;
-  output Boolean b;
-algorithm
-  b := match var
-      /* Yes, they are VARIABLE, not SimCodeFunction.FUNCTION_PTR. */
-    case SimCodeFunction.FUNCTION_PTR() then true;
-    else false;
-  end match;
-end isFunctionPtr;
 
 protected function isBoxedArg
 "Checks if a variable is a boxed datatype"
@@ -2113,29 +2077,6 @@ protected function useZerocrossing
 algorithm
   res := Flags.isSet(Flags.EVENTS);
 end useZerocrossing;
-
-protected function getCrefFromExp "Assume input Exp is CREF and return the ComponentRef, fail otherwise."
-  input DAE.Exp e;
-  output Absyn.ComponentRef c;
-algorithm
-  c := match e
-    local
-      DAE.ComponentRef crefe;
-      Absyn.ComponentRef crefa;
-
-    case DAE.CREF(componentRef = crefe)
-      algorithm
-        crefa := ComponentReference.unelabCref(crefe);
-      then
-        crefa;
-
-    else
-      algorithm
-        Error.addInternalError("function getCrefFromExp failed: input was not of type DAE.CREF", sourceInfo());
-      then
-        fail();
-  end match;
-end getCrefFromExp;
 
 protected function collectRecDeclsFromType
 "Helper function to generateStructsForRecords."
@@ -3246,151 +3187,6 @@ algorithm
       then rest_expr;
   end matchcontinue;
 end getImplicitRecordConstructors;
-
-protected function getCalledFunctionsInFunctions "Goes through the given DAE, finds the given functions and collects
-  the names of the functions called from within those functions"
-  input list<Absyn.Path> paths;
-  input HashTableStringToPath.HashTable inHt;
-  input AvlTreePathFunction.Tree funcs;
-  output HashTableStringToPath.HashTable outHt;
-algorithm
-  outHt := match (paths, inHt)
-    local
-      list<Absyn.Path> rest;
-      Absyn.Path path;
-      HashTableStringToPath.HashTable ht;
-
-    case ({}, ht) then ht;
-    case (path::rest, ht)
-      algorithm
-        ht := getCalledFunctionsInFunction2(path, AbsynUtil.pathStringNoQual(path), ht, funcs);
-        ht := getCalledFunctionsInFunctions(rest, ht, funcs);
-      then ht;
-  end match;
-end getCalledFunctionsInFunctions;
-
-public function getCalledFunctionsInFunction2 "Goes through the given DAE, finds the given function and collects
-  the names of the functions called from within those functions"
-  input Absyn.Path inPath;
-  input String pathstr;
-  input HashTableStringToPath.HashTable inHt "paths to not add";
-  input AvlTreePathFunction.Tree funcs;
-  output HashTableStringToPath.HashTable outHt "paths to not add";
-algorithm
-  outHt := matchcontinue (inPath, inHt)
-    local
-      String str;
-      Absyn.Path path;
-      DAE.Function funcelem;
-      list<Absyn.Path> calledfuncs, varfuncs;
-      list<DAE.Element> els;
-      HashTableStringToPath.HashTable ht;
-
-    case (_, ht)
-      guard BaseHashTable.hasKey(pathstr, ht)
-      then ht;
-
-    case (path, ht)
-      algorithm
-        funcelem := DAEUtil.getNamedFunction(path, funcs);
-        els := DAEUtil.getFunctionElements(funcelem);
-        // SimCodeFunction.Function reference variables are filtered out
-        varfuncs := List.fold(els, DAEUtil.collectFunctionRefVarPaths, {});
-        (_, (_, varfuncs)) := DAEUtil.traverseDAEElementList(els, Expression.traverseSubexpressionsHelper, (DAEUtil.collectValueblockFunctionRefVars, varfuncs));
-        (_, (_, (calledfuncs, _))) := DAEUtil.traverseDAEElementList(els, Expression.traverseSubexpressionsHelper, (matchNonBuiltinCallsAndFnRefPaths, ({}, varfuncs)));
-        ht := BaseHashTable.add((pathstr, path), ht);
-        ht := addDestructor(funcelem, ht);
-        ht := getCalledFunctionsInFunctions(calledfuncs, ht, funcs);
-      then ht;
-
-    case (path, _)
-      algorithm
-        failure(DAEUtil.getNamedFunction(path, funcs));
-        str := "function getCalledFunctionsInFunction2: Class " + pathstr + " not found in global scope.";
-        Error.addInternalError(str, sourceInfo());
-      then
-        fail();
-  end matchcontinue;
-end getCalledFunctionsInFunction2;
-
-public function getCalledFunctionsInFunction
-"Goes through the given DAE, finds the given function and collects
-  the names of the functions called from within those functions.
-  Lives here (next to its helper getCalledFunctionsInFunction2) rather than in
-  SimCodeFunction so the SimCodeFunction datatype package does not depend on
-  this function package."
-  input Absyn.Path path;
-  input AvlTreePathFunction.Tree funcs;
-  output list<Absyn.Path> outPaths;
-protected
-  HashTableStringToPath.HashTable ht;
-algorithm
-  ht := HashTableStringToPath.emptyHashTable();
-  ht := getCalledFunctionsInFunction2(path,AbsynUtil.pathStringNoQual(path),ht,funcs);
-  outPaths := BaseHashTable.hashTableValueList(ht);
-end getCalledFunctionsInFunction;
-
-protected function addDestructor
-  input DAE.Function func;
-  input HashTableStringToPath.HashTable inHt;
-  output HashTableStringToPath.HashTable outHt;
-algorithm
-  outHt := match func
-    local
-      Absyn.Path path;
-    case DAE.FUNCTION(type_=DAE.T_FUNCTION(funcResultType=DAE.T_COMPLEX(complexClassType=ClassInf.EXTERNAL_OBJ(path=path))))
-      algorithm
-        path := AbsynUtil.joinPaths(path,Absyn.IDENT("destructor"));
-      then addDestructor2(path,AbsynUtil.pathStringNoQual(path),inHt);
-    else inHt;
-  end match;
-end addDestructor;
-
-protected function addDestructor2
-  input Absyn.Path path;
-  input String pathstr;
-  input HashTableStringToPath.HashTable inHt;
-  output HashTableStringToPath.HashTable ht = inHt;
-algorithm
-  if not BaseHashTable.hasKey(pathstr, ht) then
-    ht := BaseHashTable.add((pathstr, path), ht);
-  end if;
-end addDestructor2;
-
-protected function matchNonBuiltinCallsAndFnRefPaths "The extra argument is a tuple<list, list>; the second list is the list of variable
-  names to filter out (so we don't add function references variables)"
-  input DAE.Exp inExp;
-  input tuple<list<Absyn.Path>, list<Absyn.Path>> itpl;
-  output DAE.Exp outExp;
-  output tuple<list<Absyn.Path>, list<Absyn.Path>> otpl;
-algorithm
-  (outExp,otpl) := matchcontinue (inExp,itpl)
-    local
-      Absyn.Path path;
-      list<Absyn.Path> acc, filter;
-    case (DAE.CALL(path = path, attr = DAE.CALL_ATTR(builtin = false)), (acc, filter))
-      algorithm
-        path := AbsynUtil.makeNotFullyQualified(path);
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    case (DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path)), (acc, filter))
-      algorithm
-        false := List.isMemberOnTrue(path, {Absyn.IDENT("list"),Absyn.IDENT("listReverse"),Absyn.IDENT("array"),Absyn.IDENT("min"),Absyn.IDENT("max"),Absyn.IDENT("sum"),Absyn.IDENT("product")}, AbsynUtil.pathEqual);
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    case (DAE.PARTEVALFUNCTION(path = path), (acc, filter))
-      algorithm
-        path := AbsynUtil.makeNotFullyQualified(path);
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    case (DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_FUNC(builtin = false)), (acc, filter))
-      algorithm
-        path := AbsynUtil.crefToPath(getCrefFromExp(inExp));
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    else (inExp,itpl);
-  end matchcontinue;
-end matchNonBuiltinCallsAndFnRefPaths;
 
 protected function aliasRecordDeclarations
   input SimCodeFunction.RecordDeclaration inDecl;

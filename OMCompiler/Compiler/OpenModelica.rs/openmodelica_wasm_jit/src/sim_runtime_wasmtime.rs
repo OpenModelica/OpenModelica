@@ -1055,8 +1055,7 @@ fn prepare_cif(sig: &crate::sig::ExtCallSig) -> Option<PreparedCif> {
     })
 }
 
-/// Bind `ext.<sig.name>` to native `addr` through the libffi trampoline. Shared
-/// with the `-d=gen` function JIT, whose externals resolve the same way.
+/// Bind `ext.<sig.name>` to native `addr` through the libffi trampoline.
 pub fn define_native_external(
     linker: &mut wasmtime::Linker<HostState>,
     sig: &crate::sig::ExtCallSig,
@@ -1386,8 +1385,8 @@ unsafe fn call_external(
         }
         let msg = openmodelica_error::ErrorExt::take_last_runtime_error();
         // A run reports itself through its log alone, as C's separate executable
-        // does. The `-d=gen` function JIT (no solver, hence no `nls`) has no log:
-        // there the buffer is how the error reaches `getErrorString`.
+        // does. Outside a run (no `nls`) there is no log: there the buffer is how
+        // the error reaches `getErrorString`.
         if rt.nls.is_some() {
             openmodelica_error::ErrorExt::rollBack(EXT_CHECKPOINT);
             sim_driver::note_runtime_error(&msg.unwrap_or_else(|| format!("external \"C\" `{}` failed", sig.name)));

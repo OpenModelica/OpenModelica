@@ -23,7 +23,6 @@ end f;
 
 model RecordSliceAssign
   Real y[:] = f(4);
-  annotation(__OpenModelica_commandLineOptions="-d=gen");
 end RecordSliceAssign;
 
 // Result:

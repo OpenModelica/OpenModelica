@@ -151,7 +151,6 @@ set(OMC_MM_ALWAYS_SOURCES
     #${CMAKE_CURRENT_SOURCE_DIR}/Util/Database.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Debug.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/DoubleEnded.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/DynLoad.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ErrorExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Error.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ErrorTypes.mo

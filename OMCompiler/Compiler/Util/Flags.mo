@@ -194,12 +194,12 @@ constant DebugFlag DUMP_INLINE_SOLVER = DEBUG_FLAG(6, "dumpInlineSolver", EXTERN
   "Dumps the inline solver equation system.");
 constant DebugFlag EVAL_FUNC = DEBUG_FLAG(7, "evalfunc", EXTERNAL(), true,
   "Turns on/off symbolic function evaluation.");
-constant DebugFlag GEN = DEBUG_FLAG(8, "gen", EXTERNAL(), false,
-  "Turns on/off dynamic loading of functions that are compiled during translation. Only enable this if external functions are needed to calculate structural parameters or constants.");
+constant DebugFlag CHECK_USED_ELEMENTS_LOOKUP = DEBUG_FLAG(8, "checkUsedElementsLookup", EXTERNAL(), false,
+  "Checks the classes found by the lookup of getDefUseChains and getClassDiagram against the new frontend's lookup.");
 constant DebugFlag DYN_LOAD = DEBUG_FLAG(9, "dynload", EXTERNAL(), false,
-  "Display debug information about dynamic loading of compiled functions.");
-constant DebugFlag GENERATE_CODE_CHEAT = DEBUG_FLAG(10, "generateCodeCheat", EXTERNAL(), false,
-  "Used to generate code for the bootstrapped compiler.");
+  "Display debug information about function evaluation in the old frontend and the compilation of models.");
+constant DebugFlag OMEDIT = DEBUG_FLAG(10, "omedit", EXTERNAL(), false,
+  "Set by OMEdit, so the compiler can emit output only a GUI consumes.");
 constant DebugFlag CGRAPH_GRAPHVIZ_FILE = DEBUG_FLAG(11, "cgraphGraphVizFile", EXTERNAL(), false,
   "Generates a graphviz file of the connection graph.");
 constant DebugFlag CGRAPH_GRAPHVIZ_SHOW = DEBUG_FLAG(12, "cgraphGraphVizShow", EXTERNAL(), false,
@@ -580,10 +580,6 @@ constant DebugFlag CHECK_DEF_USE = DEBUG_FLAG(199, "checkDefUse", EXTERNAL(), fa
   "Warns about variables in functions that cannot statically be proven to be defined (given a value) before they are used, e.g. variables only assigned on some control flow paths. Per the Modelica specification using an uninitialized variable is an error.");
 constant DebugFlag TEARING_COST = DEBUG_FLAG(200, "tearingCost", EXTERNAL(), false,
   "Dumps the estimated cost of every torn system against solving it untorn.");
-constant DebugFlag OMEDIT = DEBUG_FLAG(201, "omedit", EXTERNAL(), false,
-  "Set by OMEdit, so the compiler can emit output only a GUI consumes.");
-constant DebugFlag CHECK_USED_ELEMENTS_LOOKUP = DEBUG_FLAG(202, "checkUsedElementsLookup", EXTERNAL(), false,
-  "Checks the classes found by the lookup of getDefUseChains and getClassDiagram against the new frontend's lookup.");
 
 public
 // CONFIGURATION FLAGS

@@ -211,11 +211,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/math_builtins.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/module.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/records.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/relations.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/runtime_stub.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/runtime_wasmer.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/runtime_wasmtime.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/shared_lits.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sidecar.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/signatures.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sim_access.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sim_keys.rs
@@ -663,7 +659,6 @@ openmodelica_revision/Cargo.toml
 openmodelica_revision/build.rs
 openmodelica_revision/src/lib.rs
 openmodelica_script_util/Cargo.toml
-openmodelica_script_util/src/DynLoadExt.rs
 openmodelica_script_util/src/SimulationResults.rs
 openmodelica_script_util/src/UnitParserExt.rs
 openmodelica_script_util/src/PackageManagerExt.rs
@@ -760,6 +755,7 @@ openmodelica_wasm_jit/src/isolate.rs
 openmodelica_wasm_jit/src/lib.rs
 openmodelica_wasm_jit/src/model.rs
 openmodelica_wasm_jit/src/result_sink.rs
+openmodelica_wasm_jit/src/runtime_abi_tests.rs
 openmodelica_wasm_jit/src/sig.rs
 openmodelica_wasm_jit/src/sim_driver.rs
 openmodelica_wasm_jit/src/sim_runtime_stub.rs

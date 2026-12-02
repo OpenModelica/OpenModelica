@@ -6,7 +6,7 @@
 // trampoline resets after unmarshalling the results into in-wasm strings.
 //
 // The same `ModelicaAllocateString` symbol is also referenced by the compile-time
-// `-d=gen` function-eval path, which legitimately uses the C runtime's GC version.
+// FFI evaluation of an external "C" function, which uses the C runtime's version.
 // A thread-local flag distinguishes them: the simulation trampoline brackets each
 // external call with [`omrs_sim_external_begin`]/[`omrs_sim_external_end`], so only
 // then do we allocate from the arena; otherwise (native) we forward to the C
@@ -40,8 +40,8 @@ fn arena_alloc(len: usize) -> *mut c_char {
 
 /// Allocation used outside simulation mode. Native: the C runtime's own
 /// allocator, one hop up the symbol chain (past ours) — present when a runtime
-/// library is loaded (`-d=gen`, or the FFI evaluation of an external "C"
-/// function); a leaking `malloc` otherwise (the caller contract is that the buffer
+/// library is loaded (the FFI evaluation of an external "C" function); a
+/// leaking `malloc` otherwise (the caller contract is that the buffer
 /// is not freed by the caller). Wasm: no C runtime, so the arena is the only
 /// allocator.
 ///

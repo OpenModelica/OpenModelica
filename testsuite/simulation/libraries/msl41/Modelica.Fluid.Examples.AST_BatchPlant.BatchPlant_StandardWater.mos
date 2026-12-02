@@ -9,7 +9,6 @@
 runScript("../common/ModelTestingDefaults.mos"); getErrorString();
 
 packageVersion := "4.1.0";
-setCommandLineOptions("+d=nogen"); getErrorString();
 stopTime := 100;
 
 
@@ -60,8 +59,6 @@ runScript(modelTesting);getErrorString();
 // "
 // ""
 // "4.1.0"
-// true
-// ""
 // 100
 // OpenModelicaModelTesting.Kind.SuppressedSimulation
 // Modelica.Fluid.Examples.AST_BatchPlant.BatchPlant_StandardWater

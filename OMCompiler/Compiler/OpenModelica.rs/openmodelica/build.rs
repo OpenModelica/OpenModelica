@@ -84,12 +84,10 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=-lOpenModelicaCompiler");
     println!("cargo:rerun-if-changed={dir}/{lib}");
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{origin}");
-    // libomcruntime.so (dlopened by the `-d=gen` pipeline) resolves the
-    // compiler callback `omc_Error_getCurrentComponent`. In the static build it
-    // came from the binary's own Error module (DynLoadExt.rs); now that the
-    // compiler lives in libOpenModelicaCompiler.so, the .so exports it and ld.so
-    // resolves it from there (the .so is a DT_NEEDED, so its dynamic symbols are
-    // in the global scope for later dlopen()s). The `-u`/--export-dynamic-symbol
+    // libomcruntime.so (dlopened by `dynload`) resolves the compiler callback
+    // `omc_Error_getCurrentComponent` from libOpenModelicaCompiler.so, which
+    // exports it (the .so is a DT_NEEDED, so its dynamic symbols are in the
+    // global scope for later dlopen()s). The `-u`/--export-dynamic-symbol
     // are kept as a harmless safety net; ld64 spells neither, and a Mach-O
     // dylib's exports are already visible to a later dlopen().
     if target_os != "macos" {

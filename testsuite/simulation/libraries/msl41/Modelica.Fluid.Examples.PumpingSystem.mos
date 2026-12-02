@@ -9,7 +9,6 @@
 runScript("../common/ModelTestingDefaults.mos"); getErrorString();
 
 packageVersion := "4.1.0";
-setCommandLineOptions("+d=nogen"); getErrorString();
 
 // Stop before the controller switches at t=1999.5; the stop time would cut off the ramp it starts
 stopTime := 1999;
@@ -33,8 +32,6 @@ runScript(modelTesting);getErrorString();
 // "
 // ""
 // "4.1.0"
-// true
-// ""
 // 1999
 // OpenModelicaModelTesting.Kind.VerifiedSimulation
 // Modelica.Fluid.Examples.PumpingSystem

@@ -451,11 +451,6 @@ pub fn initAssertionFunctions() {
     // the assertion fails. The message carries no source position, so it
     // renders as `Error: <msg>`, exactly like the C compiler.
     metamodelica::setAssertHook(add_runtime_error_message);
-    // Also request that the dlopened C runtime's `omc_assert` be rebound (see
-    // `dynload::ensure_runtime`), so assertions raised inside an evaluated
-    // external function reach the buffer instead of the default
-    // `omc_assert_function` stderr print.
-    ASSERT_FUNCTIONS_REGISTERED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 std::thread_local! {
@@ -473,8 +468,7 @@ pub fn take_last_runtime_error() -> Option<String> {
 /// of `c_add_message(NULL, 0, ErrorType_runtime, ErrorLevel_error, str, ...)`.
 /// With no source location it renders as `Error: <msg>`, matching the C
 /// compiler. Shared by the `omc_assert` hook and the external-function
-/// `ModelicaError`/`ModelicaFormatError` interception (see
-/// [`registerModelicaFormatError`]).
+/// `ModelicaError`/`ModelicaFormatError` interception (`runtime_error_shim.c`).
 fn add_runtime_error_message(msg: &str) {
     LAST_RUNTIME_ERROR.with(|c| *c.borrow_mut() = Some(msg.to_owned()));
     addSourceMessage(
@@ -490,16 +484,6 @@ fn add_runtime_error_message(msg: &str) {
         ArcStr::from("%s"),
         cons(ArcStr::from(msg), nil()),
     );
-}
-
-/// Whether [`initAssertionFunctions`] ran and so the dlopened runtime's
-/// `omc_assert` should be rebound (the rebinding happens in
-/// `dynload::ensure_runtime`, once the runtime is loaded).
-static ASSERT_FUNCTIONS_REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Read by `dynload::ensure_runtime` to decide whether to rebind `omc_assert`.
-pub fn assertFunctionsRegistered() -> bool {
-    ASSERT_FUNCTIONS_REGISTERED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Exported for the C interception shim (`src/runtime_error_shim.c`): append an
@@ -541,18 +525,6 @@ pub unsafe extern "C" fn omrs_add_runtime_error_pos(
         ArcStr::from(text.as_ref()),
         nil(),
     );
-}
-
-/// Whether the host requested `ModelicaError`/`ModelicaFormatError` interception
-/// (i.e. [`registerModelicaFormatError`] ran). The rebinding itself happens in
-/// `dynload::ensure_runtime`, once the C runtime that owns the
-/// `OpenModelica_Modelica*Error` function pointers has been loaded.
-static MODELICA_ERROR_REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether [`registerModelicaFormatError`] has been called. Read by
-/// `dynload::ensure_runtime` to decide whether to rebind the runtime pointers.
-pub fn modelicaFormatErrorRegistered() -> bool {
-    MODELICA_ERROR_REGISTERED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Exported for the C interception shim (`src/runtime_error_shim.c`): append a
@@ -782,19 +754,11 @@ pub fn pushMessages(handles: List<i32>) {
     });
 }
 
-/// Mirror `Error_registerModelicaFormatError` (`runtime/Error_omc.cpp`): make
-/// `ModelicaError`/`ModelicaFormatError` raised inside an evaluated external C
-/// function route to the error buffer (as a `RUNTIME`/`Error` message) rather
-/// than only streaming to the simulation log.
-///
-/// The C compiler rebinds the `OpenModelica_Modelica{,V}FormatError` function
-/// pointers here directly, because it links the runtime statically. The Rust
-/// port dlopens the runtime lazily, so the pointers do not exist yet; we only
-/// record the request and let `dynload::ensure_runtime` perform the rebinding
-/// once the runtime is loaded (see [`modelicaFormatErrorRegistered`]).
-pub fn registerModelicaFormatError() {
-    MODELICA_ERROR_REGISTERED.store(true, std::sync::atomic::Ordering::Relaxed);
-}
+/// `Error_registerModelicaFormatError` (`runtime/Error_omc.cpp`) rebinds the
+/// `OpenModelica_Modelica{,V}FormatError` function pointers of the runtime the
+/// C compiler links statically. The Rust port links no runtime: `FFI` catches a
+/// `ModelicaError` itself, and the simulation host installs its own shims.
+pub fn registerModelicaFormatError() {}
 
 /// Roll back messages added since the most recent checkpoint and discard
 /// them. The checkpoint itself is removed.

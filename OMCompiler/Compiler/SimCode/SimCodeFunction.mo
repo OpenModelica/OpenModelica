@@ -55,7 +55,7 @@ public uniontype FunctionCode
   generate C functions for Modelica/MetaModelica functions."
   record FUNCTIONCODE
     String name;
-    Option<Function> mainFunction "This function is special; the 'in'-function should be generated for it";
+    Option<Function> mainFunction "The external function getExternalFunctions describes";
     list<Function> functions;
     list<DAE.Exp> literals "shared literals";
     list<String> externalFunctionIncludes;

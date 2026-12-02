@@ -19,13 +19,11 @@ The target uses 32-bit integers rather than 63-bit in MMC.
 because of the 32-bit integer issue and some differences in columns for error-
 messages.
 
-There is also `--simCodeTarget=wasm-jit` which can be used with -d=gen
-to JIT-compile functions, or simply with `simulate()` to skip code generation
-and create a WASM-file that is loaded into memory to run the simulation.
-The JIT compilation is limited at the moment (no external "C" functions yet although
-that could possibly be done via FFI or Emscripten), and the simulation target
-has only 1 dense linear solver, a Newton non-linear solver (numerical
-Jacobian), Euler, and dassl.
+There is also `--simCodeTarget=wasm-jit` which can be used with `simulate()`
+to skip code generation and create a WASM-file that is loaded into memory to
+run the simulation.
+The simulation target has only 1 dense linear solver, a Newton non-linear
+solver (numerical Jacobian), Euler, and dassl.
 The web target only supports the `wasm-jit` target (and does not compile the other
 code generators into the image).
 

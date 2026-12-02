@@ -850,8 +850,7 @@ fn is_native_external(name: &str) -> bool {
 
 thread_local! {
     /// The `model_error` tag, while lowering a module that catches an external
-    /// `ModelicaError` rather than letting it trap. Unset for the `-d=gen`
-    /// function JIT, which has no solver to recover into.
+    /// `ModelicaError` rather than letting it trap.
     static EXT_ERROR_CATCH: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 

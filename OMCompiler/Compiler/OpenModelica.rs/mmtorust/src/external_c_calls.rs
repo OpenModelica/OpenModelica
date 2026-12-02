@@ -120,9 +120,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // MMC_THROW / c_add_message / status return to MetaModelica.
         m.insert("ColPackBicoloring_starBicolor", Infallible);
 
-        // ── Dynload_omc.cpp ────────────────────────────────────────────────
-        m.insert("DynLoad_executeFunction", Fallible); // throws on lookup/call failure
-
         // ── errorext.cpp / Error_omc.cpp ──────────────────────────────────
         // Message-stack accounting; none of these throw on their own.
         m.insert("ErrorImpl__setCheckpoint", Infallible);
@@ -808,10 +805,6 @@ pub fn external_c_impl_path(c_name: &str) -> Option<&'static str> {
         "ASSC_bareiss" => Some("crate::NBASSCExt::ASSC_bareiss"),
         "ASSC_getNumberOfOperations" => Some("crate::NBASSCExt::ASSC_getNumberOfOperations"),
         "ASSC_getOperations" => Some("crate::NBASSCExt::ASSC_getOperations"),
-        // `-d=gen` dynamic-load pipeline: marshal the argument/result `Values`
-        // through the dynamically loaded `in_*` entry point. Only called from
-        // `DynLoad.executeFunction` (same crate), hence the `crate::` path.
-        "DynLoad_executeFunction" => Some("crate::DynLoadExt::executeFunction"),
         // In-memory model-instance reference store (runtime/
         // ModelInstanceReference_omc.c, issue #15219). Hand-written in
         // `openmodelica_util/src/ModelInstanceReference.rs`.

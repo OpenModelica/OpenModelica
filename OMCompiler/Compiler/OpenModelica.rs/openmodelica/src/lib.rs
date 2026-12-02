@@ -46,12 +46,9 @@ pub fn launch(entry: Entry) -> std::process::ExitCode {
         .spawn(move || {
             let code = run(entry);
             // Exit from inside the worker, skipping thread-local destructors:
-            // the `-d=gen` dynamic-load pipeline initialises the dlopened MMC
-            // runtime's GC and thread keys on this thread, and letting the
-            // thread wind down normally runs those keys' destructors against
-            // state the runtime has already torn down (observed as a SIGSEGV
-            // at exit after any Print-buffer use in a gen'd function). The C
-            // omc never destroys its main thread before exit either, so this
+            // those of C runtime libraries dlopened on this thread can run
+            // against state the runtime has already torn down. The C omc
+            // never destroys its main thread before exit either, so this
             // matches its lifecycle. Flush explicitly: `process::exit` skips
             // Rust's stdout flush-on-main-return.
             let _ = std::io::stdout().flush();
