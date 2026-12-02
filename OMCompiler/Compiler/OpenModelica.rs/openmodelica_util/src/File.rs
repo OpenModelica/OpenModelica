@@ -343,16 +343,8 @@ fn fmt_int_field(data: i32, zero: bool, width: usize) -> String {
 }
 
 pub fn writeReal(file: File, data: metamodelica::Real, format: ArcStr) -> Result<()> {
-    // The MetaModelica formal is `input Real data`; `Real` maps to
-    // `metamodelica::Real` (`OrderedFloat<f64>`) in generated code, so callers
-    // pass that. Operate on the inner `f64` via `.0`.
-    let data = data.0;
+    let s = crate::System::sprintff(format, data)?;
     let mut guard = file.inner.lock().unwrap();
-    let s = match format.as_str() {
-        "%.15g" => format!("{:.15e}", data).replace("e0", ""),
-        // Generic fallback: just print using Rust's default Display.
-        _ => data.to_string(),
-    };
     guard.write_bytes(s.as_bytes(), "writeReal")
 }
 
