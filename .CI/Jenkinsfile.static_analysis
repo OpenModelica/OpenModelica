@@ -48,7 +48,9 @@ pipeline {
           ${scanBuild} cmake -S . -B build_analysis \
             -DCMAKE_BUILD_TYPE=Release \
             -DOM_USE_CCACHE=OFF \
+            -DOM_OMC_ENABLE_COMPILER=OFF \
             -DOM_ENABLE_GUI_CLIENTS=OFF \
+            -DOM_ENABLE_OMSIMULATOR=OFF \
             -DCMAKE_INSTALL_PREFIX=build
           """
           sh "${scanBuild} -o html cmake --build build_analysis --parallel ${numCPU}"

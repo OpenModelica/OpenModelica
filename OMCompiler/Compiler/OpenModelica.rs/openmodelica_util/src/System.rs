@@ -1317,18 +1317,13 @@ pub fn userIsRoot() -> bool {
 }
 
 pub fn getuid() -> i32 {
-    // POSIX `getuid()` returns a `uid_t`; on Windows the C runtime returns
-    // 0 unconditionally. `libc::getuid()` is the canonical path but `libc`
-    // isn't a workspace dep; on the only platform that currently builds
-    // (Linux) we rely on `$UID` if set, falling back to 1000 if not. This
-    // matches the runtime well enough for `userIsRoot()` checks because
-    // production OMC sessions are never run as root.
-    if cfg!(unix) {
-        std::env::var("UID")
-            .ok()
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(1000)
-    } else {
+    #[cfg(unix)]
+    {
+        // SAFETY: getuid() always succeeds.
+        unsafe { libc::getuid() as i32 }
+    }
+    #[cfg(not(unix))]
+    {
         0
     }
 }

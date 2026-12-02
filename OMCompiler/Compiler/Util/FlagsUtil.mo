@@ -466,8 +466,14 @@ end saveFlags;
 
 public function createConfigFlags
   output array<Flags.FlagData> configFlags;
+protected
+  // Not in Flags.TARGET itself: a constant's initialiser cannot reach
+  // another package.
+  Boolean msvc = StringUtil.startsWith(System.openModelicaPlatform(), "msvc");
 algorithm
-  configFlags := listArray(list(flag.defaultValue for flag in allConfigFlags));
+  configFlags := listArray(list(
+    if msvc and configFlagsIsEqualIndex(flag, Flags.TARGET) then Flags.STRING_FLAG("msvc") else flag.defaultValue
+    for flag in allConfigFlags));
 end createConfigFlags;
 
 public function createDebugFlags
@@ -490,11 +496,6 @@ algorithm
       checkConfigFlags();
       flags := Flags.FLAGS(createDebugFlags(), createConfigFlags());
       saveFlags(flags);
-      // Not in Flags.TARGET itself: a constant's initialiser cannot reach
-      // another package. new() calls readArgs() after this, so --target wins.
-      if StringUtil.startsWith(System.openModelicaPlatform(), "msvc") then
-        setConfigString(Flags.TARGET, "msvc");
-      end if;
     else
       print("Flag loading failed!\n");
       flags := Flags.NO_FLAGS();

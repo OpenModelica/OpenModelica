@@ -37,6 +37,5 @@ jobs:
           env
           freebsd-version
 
-          cmake -S . -B build_cmake
+          cmake -S . -B build_cmake -DOM_OMC_ENABLE_COMPILER=OFF -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_ENABLE_OMSIMULATOR=OFF
           cmake --build build_cmake --target install --parallel 2
-          ./build_cmake/install_cmake/bin/omc --help

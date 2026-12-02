@@ -80,51 +80,28 @@ pipeline {
     }
     stage('setup') {
       parallel {
-        // Linux build stages
-        stage('noble-clang') {
+        // The Rust omc with the C/C++ simulation runtimes instrumented for
+        // coverage, for the 04/05 testsuite shards. See common.buildRustCoverageOMC().
+        stage('rust-coverage') {
           agent {
             docker {
-              image common.buildDepsImage('ubuntu-24.04')
-              label 'linux'
               alwaysPull true
-              args '''
-                --mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty \
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
+              image common.buildDepsImage('ubuntu-26.04-rust')
+              label 'linux && !slow'
+              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
           steps {
             script { common.checkoutSCM() }
-            script { common.buildClangOMC() }
+            script { common.buildRustCoverageOMC() }
           }
         }
-        stage('noble-gcc') {
-          agent {
-            docker {
-              image common.buildDepsImage('ubuntu-24.04')
-              label 'linux'
-              alwaysPull true
-              args '''
-                --mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty \
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.buildGccOMC() }
-          }
-        }
+        // The other platforms build the simulation runtimes only: the Rust
+        // nightly builds and packages omc for them. See common.buildRuntime().
         stage('alpine-clang') {
           agent {
             docker {
@@ -148,7 +125,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildOMC([
+              common.buildRuntime([
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DOM_USE_CCACHE=OFF",
                 "-DCMAKE_INSTALL_PREFIX=build",
@@ -181,7 +158,7 @@ pipeline {
             script { common.checkoutSCM() }
             script {
               common.withSccache {
-                common.buildOMC([
+                common.buildRuntime([
                   "-DCMAKE_BUILD_TYPE=Release",
                   "-DOM_COMPILER_CACHE=sccache",
                   "-DCMAKE_INSTALL_PREFIX=build",
@@ -216,7 +193,7 @@ pipeline {
             script { common.checkoutSCM() }
             script {
               common.withSccache {
-                common.buildOMC([
+                common.buildRuntime([
                   "-DCMAKE_BUILD_TYPE=Release",
                   "-DOM_COMPILER_CACHE=sccache",
                   "-DCMAKE_INSTALL_PREFIX=build",
@@ -245,7 +222,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildOMC([
+              common.buildRuntime([
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DOM_USE_CCACHE=OFF",
                 "-DCMAKE_INSTALL_PREFIX=build",
@@ -276,7 +253,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildOMC([
+              common.buildRuntime([
                 '-DCMAKE_BUILD_TYPE=Release',
                 '-DCMAKE_INSTALL_PREFIX=build',
                 '-G "MSYS Makefiles"'])
@@ -335,10 +312,10 @@ pipeline {
     }
     stage('tests + extras') {
       parallel {
-        // One testsuite per simulation runtime: the gcc build of the bootstrapped
-        // omc (coverage-instrumented) on --simCodeTarget=C, the Rust omc on
-        // --simCodeTarget=C+Rust without the C++ runtime tests.
-        stage('04 testsuite-gcc 1/2') {
+        // One testsuite per simulation runtime, all with the Rust omc: the
+        // coverage-instrumented build on --simCodeTarget=C, the rust-cmake
+        // build on --simCodeTarget=C+Rust without the C++ runtime tests.
+        stage('04 testsuite-rust C 1/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -359,15 +336,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage(common.buildDepsImage('ubuntu-24.04'),
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
-                common.ctestStashed('omc-gcc', 1, 2)
+                common.ctestStashed('omc-rust-coverage', 1, 2)
               }
             }
           }
         }
 
-        stage('05 testsuite-gcc 2/2') {
+        stage('05 testsuite-rust C 2/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -388,9 +365,9 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage(common.buildDepsImage('ubuntu-24.04'),
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
-                common.ctestStashed('omc-gcc', 2, 2)
+                common.ctestStashed('omc-rust-coverage', 2, 2)
               }
             }
           }
@@ -642,7 +619,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-24.04')
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args '''
                 --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
@@ -674,8 +651,7 @@ pipeline {
               // Intel only: ParModelica compiles its OpenCL kernels through the node's ICD,
               // which on AMD is PoCL. Jammy's PoCL 1.8 (LLVM 14) could not name a Zen CPU it
               // did not know and fell back to the target CPU 'generic', which LLVM
-              // rejects. Noble's PoCL 5.0 has the POCL_LLVM_CPU_NAME override, but it is
-              // still built against LLVM 14 and has not been tried on the AMD nodes.
+              // rejects. The PoCL of the 26.04 image has not been tried on the AMD nodes.
               label 'linux-intel-x64'
               customWorkspace 'ws/OpenModelica'
             }
@@ -694,7 +670,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage(common.buildDepsImage('ubuntu-24.04'),
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-clang-icon-generator')) {
                 common.testMisc()
               }
@@ -741,35 +717,9 @@ pipeline {
           }
         }
 
-        // The smoke set (every test in '// suite: smoke', see
-        // testsuite/runWindowsTests.sh), against the install tree
-        // 'OMDev-gcc' stashed as 'omc-windows'. Its own stage, not
-        // part of that build, so a test failure here reads as a testsuite
-        // failure rather than a build failure.
-        stage('20 testsuite-windows') {
-          agent {
-            node {
-              label 'windows-no-release'
-            }
-          }
-          when {
-            beforeAgent true
-            expression { shouldWeBuildWindows }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script {
-              common.testWindowsSmoke()
-            }
-          }
-        }
-
-        // The C omc cross-compiled to Windows (MSVC) from the C sources
-        // 'noble-gcc' translated, and the Windows smoke set run against
-        // it under wine. See common.crossBuildOMCWindows().
+        // The Rust omc cross-compiled to Windows (MSVC) as the nightly does it,
+        // and the Windows smoke set run against it under wine. See
+        // common.crossBuildOMCWindows().
         stage('21 cross-build-omc-msvc') {
           agent {
             docker {
@@ -778,6 +728,7 @@ pipeline {
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -814,7 +765,7 @@ pipeline {
             script { common.fmpyLinux() }
           }
         }
-        // Turns the coverage counters of the testsuite-gcc shards into a
+        // Turns the coverage counters of the 04/05 testsuite shards into a
         // report. Unlike the uploads it is not gated on !isPR: the point is to
         // get the number on every PR.
         stage('coverage-report') {

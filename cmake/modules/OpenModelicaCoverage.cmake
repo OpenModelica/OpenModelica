@@ -78,7 +78,8 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
   # left once this is in effect.
   set(OM_COVERAGE_CLANG_COMPILATION_DIR "${CMAKE_SOURCE_DIR}/.omc-coverage-abs-paths"
       CACHE STRING "Recorded compilation directory that keeps Clang's coverage paths absolute")
-  add_compile_options("-ffile-compilation-dir=${OM_COVERAGE_CLANG_COMPILATION_DIR}")
+  # Not for Fortran: gfortran does not know the option.
+  add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-ffile-compilation-dir=${OM_COVERAGE_CLANG_COMPILATION_DIR}>")
 else()
   message(WARNING
     "OM_ENABLE_COVERAGE with ${CMAKE_C_COMPILER_ID}: the Susan-generated "
@@ -99,6 +100,10 @@ set(OM_COVERAGE_GCOV "${_default_gcov}" CACHE STRING
     "The gcov tool gcovr uses; has to match the compiler that built the sources")
 
 set(OM_COVERAGE_DIR "${CMAKE_BINARY_DIR}/coverage")
+# Each directory holds the *.gcno tree of this build and the counters of one
+# run, possibly on another machine. gcovr adds up the counters of all of them.
+set(OM_COVERAGE_SEARCH_PATHS "${CMAKE_BINARY_DIR}" CACHE STRING
+    "The directories gcovr reads the coverage counters (*.gcda) from")
 set(OM_COVERAGE_TITLE
     "${CMAKE_SYSTEM_NAME} ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} Code Coverage Report"
     CACHE STRING "Title of the generated HTML coverage report")
@@ -189,7 +194,7 @@ add_custom_target(coverage-report
                           # that as a tracefile is what puts both into one
                           # report without running gcov a second time.
                           --json "${OM_COVERAGE_DIR}/coverage.json"
-                          "${CMAKE_BINARY_DIR}"
+                          ${OM_COVERAGE_SEARCH_PATHS}
                   COMMAND ${Python3_EXECUTABLE}
                           "${CMAKE_CURRENT_LIST_DIR}/OpenModelicaCoverageTemplates.py"
                           --gcovr-json "${OM_COVERAGE_DIR}/coverage.json"
