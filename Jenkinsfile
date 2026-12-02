@@ -860,6 +860,7 @@ pipeline {
             script { common.uploadCompliance() }
           }
         }
+        // The guide of master comes from .CI/Jenkinsfile.rust-nightly.
         stage('upload-doc') {
           agent {
             docker {
@@ -872,7 +873,7 @@ pipeline {
           }
           when {
             beforeAgent true
-            expression { !isPR }
+            expression { !isPR && env.BRANCH_NAME != 'master' }
           }
           options {
             retry(count: 2, conditions: [nonresumable()])
