@@ -1,7 +1,6 @@
 // name: getProbeTree2
 // keywords: probe tree, CodeProber
 // status: correct
-// suite: rustOmc
 //
 // Tests the syntax errors getProbeTree returns for a file that doesn't parse.
 

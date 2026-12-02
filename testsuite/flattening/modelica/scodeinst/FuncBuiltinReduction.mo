@@ -1,7 +1,6 @@
 // name: FuncBuiltinReduction
 // keywords: reduction
 // status: correct
-// suite: rustOmc
 //
 // Tests the builtin reduction operators.
 //

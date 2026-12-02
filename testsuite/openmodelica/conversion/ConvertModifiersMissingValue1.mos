@@ -1,7 +1,6 @@
 // name:   ConvertModifiersMissingValue1
 // status: correct
 // depends: scripts
-// suite: rustOmc
 
 loadString("
   package ConvertModifiersMissingValue1

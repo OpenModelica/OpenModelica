@@ -91,7 +91,6 @@ endif()
 
 add_library(omc::simrt::runtime ALIAS OpenModelicaRuntimeC)
 
-# meta/ belongs to libOpenModelicaRuntimeMMC only.
 target_link_libraries(OpenModelicaRuntimeC
   PUBLIC
     omc::simrt::runtime::gc
@@ -120,7 +119,7 @@ install(TARGETS OpenModelicaRuntimeC
 # The ffi/ DLLs the Rust omc loads import ModelicaUtilities from a DLL, so MSVC
 # needs a shared copy as well. Its import library and PDB get their own names so
 # that they do not replace the static library's.
-if(MSVC AND OM_OMC_ENABLE_RUST)
+if(MSVC)
   add_library(OpenModelicaRuntimeC_shared SHARED)
   target_link_libraries(OpenModelicaRuntimeC_shared
     PUBLIC

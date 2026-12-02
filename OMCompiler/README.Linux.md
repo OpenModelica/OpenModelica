@@ -112,8 +112,7 @@ sudo apt-get install rustup
 rustup default stable
 ```
 
-`-DOM_OMC_ENABLE_RUST=ON` builds the compiler itself as the Rust port, which
-needs the pinned nightly toolchain described in
+The compiler itself needs the pinned nightly toolchain described in
 [Compiler/OpenModelica.rs/README.md](Compiler/OpenModelica.rs/README.md).
 
 ## 2 Compile OpenModelica

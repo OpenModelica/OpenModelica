@@ -1,7 +1,6 @@
 // name: RealOpLexerModelica
 // keywords: real, lexing
 // status: incorrect
-// suite: rustOmc
 //
 // tests that the lexer/parser handles proper Modelica syntax for real operations
 // also tests that the MetaModelica realAdd operator works
@@ -17,7 +16,7 @@ end A;
 // Error processing file: RealOpLexerModelica.mo
 // Failed to parse file: RealOpLexerModelica.mo!
 //
-// [openmodelica/parser/RealOpLexerModelica.mo:12:19-12:19:writable] Error: No viable alternative near token: 1
+// [openmodelica/parser/RealOpLexerModelica.mo:11:19-11:19:writable] Error: No viable alternative near token: 1
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

@@ -1,7 +1,6 @@
 // name: FuncBuiltinMin
 // keywords: min
 // status: correct
-// suite: rustOmc
 //
 // Tests the builtin min operator.
 //

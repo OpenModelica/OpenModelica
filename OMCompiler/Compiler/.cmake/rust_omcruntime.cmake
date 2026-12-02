@@ -1,5 +1,5 @@
-# libomcruntime_rust (Compiler/runtime/rust): the parts of the C omc's compiler
-# runtime written in Rust, linked statically into omcruntime and OMEdit. Built
+# libomcruntime_rust (Compiler/runtime/rust): Rust helpers with a C ABI, linked
+# statically into OMEdit. Built
 # from its own cargo workspace root, so a stable cargo suffices.
 # Defines the IMPORTED target omc::runtime_rust.
 include(${CMAKE_CURRENT_LIST_DIR}/rust_cargo.cmake)
@@ -19,10 +19,6 @@ function(omc_runtime_rust_library)
   file(GLOB_RECURSE _rust_srcs CONFIGURE_DEPENDS
        ${_crate}/src/*.rs ${_zip}/src/*.rs
        ${_crate}/../../OpenModelica.rs/openmodelica_wasi/src/*.rs
-       ${_crate}/../../OpenModelica.rs/openmodelica_download/src/*.rs
-       ${_crate}/../../OpenModelica.rs/openmodelica_package_manager/src/*.rs
-       ${_crate}/../../OpenModelica.rs/openmodelica_version/src/*.rs
-       ${_crate}/../../OpenModelica.rs/openmodelica_modelica_diff/src/*.rs
        ${_crate}/../../OpenModelica.rs/openmodelica_fmi_guide/src/*.rs
        ${_crate}/../../OpenModelica.rs/openmodelica_fmi_guide/fmi-settings.json)
   add_custom_command(
@@ -31,10 +27,6 @@ function(omc_runtime_rust_library)
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${_env} ${CARGO_EXECUTABLE} ${_cargo_cmd} --release --locked --target-dir ${_target_dir} ${_target_flag}
     DEPENDS ${_rust_srcs} ${_crate}/Cargo.toml ${_crate}/Cargo.lock ${_zip}/Cargo.toml
-            ${_crate}/../../OpenModelica.rs/openmodelica_download/Cargo.toml
-            ${_crate}/../../OpenModelica.rs/openmodelica_package_manager/Cargo.toml
-            ${_crate}/../../OpenModelica.rs/openmodelica_version/Cargo.toml
-            ${_crate}/../../OpenModelica.rs/openmodelica_modelica_diff/Cargo.toml
     COMMENT "Rust: building libomcruntime_rust"
     VERBATIM)
   add_custom_target(rust_omcruntime DEPENDS ${_lib})
@@ -50,13 +42,5 @@ function(omc_runtime_rust_library)
   elseif(NOT APPLE AND NOT RUST_OMC_TARGET MATCHES "apple-darwin$")
     find_package(Threads REQUIRED)
     set_property(TARGET omc::runtime_rust PROPERTY INTERFACE_LINK_LIBRARIES Threads::Threads ${CMAKE_DL_LIBS} m)
-  endif()
-  # openmodelica_download links the system libcurl; Windows builds compile
-  # libcurl in, with schannel, which needs these system libraries instead.
-  if(WIN32 OR RUST_OMC_TARGET MATCHES "windows")
-    set_property(TARGET omc::runtime_rust APPEND PROPERTY INTERFACE_LINK_LIBRARIES crypt32 secur32 iphlpapi normaliz wldap32)
-  else()
-    find_package(CURL REQUIRED)
-    set_property(TARGET omc::runtime_rust APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${CURL_LIBRARIES})
   endif()
 endfunction()

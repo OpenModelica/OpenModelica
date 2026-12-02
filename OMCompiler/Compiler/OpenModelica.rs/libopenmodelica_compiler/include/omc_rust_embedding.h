@@ -250,6 +250,7 @@ void *omc_Main_init(void *threadData, void *args);
 int   omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
 void  omc_System_initGarbageCollector(void *threadData);
 void  omc_Main_setWindowsPaths(threadData_t *threadData, void *inOMHome);
+const char *SettingsImpl__getInstallationDirectoryPath(void);
 
 /* ───────────── in-memory model-instance JSON walker (issue #15219) ─────────
  * Implemented in Rust (openmodelica_backend_main::ModelInstanceReference).

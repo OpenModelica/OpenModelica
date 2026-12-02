@@ -1,7 +1,6 @@
 // name: Identifier
 // keywords: identifier
 // status: incorrect
-// suite: rustOmc
 //
 // Using reserved words as identifiers
 //
@@ -16,7 +15,7 @@ end Identifier;
 // Error processing file: Identifier.mo
 // Failed to parse file: Identifier.mo!
 //
-// [openmodelica/parser/Identifier.mo:10:8-10:12:writable] Error: No viable alternative near token: model
+// [openmodelica/parser/Identifier.mo:9:8-9:12:writable] Error: No viable alternative near token: model
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

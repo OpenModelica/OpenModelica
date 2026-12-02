@@ -1,11 +1,9 @@
 # The host SUNDIALS and Ipopt archives the Rust crates link, collected into fixed
 # directories and published as global properties: the cargo environment cannot
-# carry a generator expression, and both libSimulationRuntimeRust and (when omc
-# is the Rust port) libOpenModelicaCompiler need the same hand-off.
+# carry a generator expression, and both libSimulationRuntimeRust and
+# libOpenModelicaCompiler need the same hand-off.
 #
-# Included from OMCompiler/CMakeLists.txt after 3rdParty and before Compiler, so
-# that `--simCodeTarget=C+Rust` gets CVODE/IDA and `method="optimization"` in a
-# build of the bootstrapped C omc as well.
+# Included from OMCompiler/CMakeLists.txt after 3rdParty and before Compiler.
 
 # The archives are the C runtime's own (3rdParty), not a second build: they are
 # already position-independent (`libSimulationRuntimeC.so` links them), and

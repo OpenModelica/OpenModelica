@@ -62,8 +62,6 @@
 #include <QStyleHints>
 #endif // #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 
-#include "../../OMCompiler/Compiler/runtime/settingsimpl.h"
-
 #define QT_LIBRRY_INFO_PATH_OR_LOCATION QLibraryInfo::path
 #define QT_LIBRRY_INFO_QMLIP QLibraryInfo::QmlImportsPath
 

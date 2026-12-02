@@ -408,7 +408,6 @@ void configureRustOMC(List extraFlags = []) {
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
-      -DOM_OMC_ENABLE_RUST=ON \
       -DRUST_OMC_CI=ON \
       -DOM_ENABLE_GUI_CLIENTS=OFF \
       -DOM_USE_CCACHE=OFF \
@@ -646,7 +645,6 @@ void buildRustGUI() {
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
-      -DOM_OMC_ENABLE_RUST=ON \
       -DOM_ENABLE_GUI_CLIENTS=ON \
       -DOM_OMEDIT_ENABLE_TESTS=ON \
       -DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/build/lib/x86_64-linux-gnu/omc/libOpenModelicaCompiler.so \
@@ -839,7 +837,6 @@ void buildRustNightlyShared() {
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
-      -DOM_OMC_ENABLE_RUST=ON \
       -DRUST_OMC_CI=ON \
       -DOM_ENABLE_GUI_CLIENTS=OFF \
       -DRUST_OMC_SCRIPTING_API=ON \
@@ -894,7 +891,6 @@ void restoreNightlyShared() {
 // The configure flags shared by a target's omc stage and its GUI stage.
 List nightlyCommonFlags(Map t) {
   List flags = ['-DCMAKE_BUILD_TYPE=Release',
-                '-DOM_OMC_ENABLE_RUST=ON',
                 '-DRUST_OMC_CI=ON',
                 "-DRUST_OMC_TARGET=${t.triple}",
                 '-DOM_USE_CCACHE=OFF',
@@ -1462,7 +1458,7 @@ void packageRustNightlySource() {
   sh """
     rm -rf ${downloads}
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \
-      -DOM_OMC_ENABLE_RUST=ON -DOM_ENABLE_GUI_CLIENTS=ON \
+      -DOM_ENABLE_GUI_CLIENTS=ON \
       -DCMAKE_PREFIX_PATH=/opt/Qt/6.11.2/gcc_64 -DOM_DOWNLOADS_DIR=\$PWD/${downloads}
     rm -rf build_cmake
   """
@@ -1551,10 +1547,9 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   // C+Rust shards run them.
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
-  // rustOmc: expects the output of the Rust omc. hdf5: the CMake build this
-  // stage uses links the system HDF5, so MAT v7.3 works. gbode: disabled in the
-  // Rust simulation runtime.
-  String suites = '-cpp,-hpcom,+wasm,+rustOmc,+hdf5,-gbode'
+  // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
+  // works. gbode: disabled in the Rust simulation runtime.
+  String suites = '-cpp,-hpcom,+wasm,+hdf5,-gbode'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.
@@ -1866,15 +1861,14 @@ void checks() {
   sh 'bash cmake/source_checks.sh utf8-error .'
   sh 'bash cmake/source_checks.sh thumbsdb-error .'
   sh 'bash cmake/spellcheck.sh . aspell'
-  sh label: 'Find unused imports', script: 'cd OMCompiler/Compiler/boot && ./find-unused-import.sh ../*/*.mo'
+  sh label: 'Find unused imports', script: 'cd OMCompiler/Compiler && .cmake/find-unused-import.sh */*.mo'
 }
 
 // The suites the --simCodeTarget=C testsuite shards run. The CMake build links
-// the system HDF5 (MAT v7.3). rustOmc expects the output of the Rust omc, which
-// every shard runs. Partitioning is computed over these; see -partition-suites
-// in testsuite/partest/runtests.pl.
+// the system HDF5 (MAT v7.3). Partitioning is computed over these; see
+// -partition-suites in testsuite/partest/runtests.pl.
 String sharedTestSuites() {
-  return '+hdf5,+rustOmc'
+  return '+hdf5'
 }
 
 // The C+Rust shards run --simCodeTarget=C+Rust, which does not change the C++

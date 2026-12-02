@@ -178,7 +178,7 @@ How they are applied:
 
 ```bash
 cd ../../..
-cmake -S . -B build-cmake-rust -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_PROFILE=debug
+cmake -S . -B build-cmake-rust -DRUST_OMC_PROFILE=debug
 cmake --build build-cmake-rust --target install -j16
 cmake --build build-cmake-rust --target ctestsuite-depends -j16
 cd build && ctest --output-on-failure --output-junit junit.xml # Note that tests take a while to compile - they use a different profile than the builds
@@ -188,7 +188,7 @@ cd build && ctest --output-on-failure --output-junit junit.xml # Note that tests
 
 ```bash
 cd ../../..
-cmake -S . -B build -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON
+cmake -S . -B build -DRUST_OMC_CI=ON
 cmake --build build --target install -j16
 ```
 
@@ -218,7 +218,7 @@ cargo install cargo-xwin
 ln -s "$(command -v llvm-lib-21)" ~/.local/bin/llvm-lib   # must be on PATH
 
 cd ../../..
-cmake -S . -B build-win -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON \
+cmake -S . -B build-win -DRUST_OMC_CI=ON \
       -DRUST_OMC_TARGET=x86_64-pc-windows-msvc -DOM_ENABLE_GUI_CLIENTS=OFF
 cmake --build build-win --target install
 # -> install_cmake/bin/{omc.exe, OpenModelicaCompiler.dll}
@@ -265,7 +265,7 @@ ln -s "$(command -v llvm-rc-21)" ~/.local/bin/llvm-rc
 cmake -S . -B build-win \
       -DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/xwin-toolchain.cmake \
       -DCMAKE_BUILD_TYPE=Release \
-      -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON \
+      -DRUST_OMC_CI=ON \
       -DRUST_OMC_TARGET=x86_64-pc-windows-msvc -DOM_ENABLE_GUI_CLIENTS=OFF
 ```
 
@@ -296,7 +296,7 @@ cmake -S . -B build-win \
   -DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/xwin-toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Release -Dpthreads_DIR=<pthreads4w-prefix> \
   -DOM_OMC_ENABLE_FORTRAN=OFF -DOM_OMC_ENABLE_MOO=OFF -DOM_OMC_ENABLE_OPTIMIZATION=OFF \
-  -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON \
+  -DRUST_OMC_CI=ON \
   -DRUST_OMC_TARGET=x86_64-pc-windows-msvc -DOM_ENABLE_GUI_CLIENTS=OFF
 ```
 
@@ -323,7 +323,7 @@ cd ../../..
 cmake -S . -B build-mac \
   -DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/darwin-toolchain.cmake \
   -DDARWIN_SDK=/path/to/MacOSX26.5.sdk -DDARWIN_ARCH=arm64 \
-  -DCMAKE_BUILD_TYPE=Release -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON \
+  -DCMAKE_BUILD_TYPE=Release -DRUST_OMC_CI=ON \
   -DRUST_OMC_TARGET=aarch64-apple-darwin -DOM_ENABLE_GUI_CLIENTS=OFF \
   -DOM_OMC_ENABLE_FORTRAN=OFF -DOM_OMC_ENABLE_MOO=OFF -DOM_OMC_ENABLE_OPTIMIZATION=OFF \
   -DOM_ENABLE_OMSIMULATOR=OFF -DOM_OMC_ENABLE_COLPACK=OFF
@@ -343,11 +343,11 @@ built *for*, but producing it needs a wasm toolchain and several minutes. One
 build can therefore produce it for the others:
 
 ```bash
-cmake -S . -B build-stage1 -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON \
+cmake -S . -B build-stage1 -DRUST_OMC_CI=ON \
       -DRUST_OMC_WASM_ARTIFACTS_OUT=/somewhere/wasm
 cmake --build build-stage1 --target rust_codegen rust_wasm_runtime rust_wasm_artifacts
 
-cmake -S . -B build-win -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_CI=ON \
+cmake -S . -B build-win -DRUST_OMC_CI=ON \
       -DRUST_OMC_TARGET=x86_64-pc-windows-msvc \
       -DRUST_OMC_PREBUILT_WASM_DIR=/somewhere/wasm \
       -DRUST_OMC_FMU_LOADERS=build-stage1/OMCompiler/Compiler/fmu-loaders \
@@ -402,7 +402,7 @@ both symbol sets and an FMU declares one `fmiVersion` — so omc needs one per
 platform; the host's own is always built, the rest are named as rustc triples:
 
 ```bash
-cmake -S . -B build -DOM_OMC_ENABLE_RUST=ON \
+cmake -S . -B build \
   -DRUST_OMC_FMU_NATIVE_TARGETS=aarch64-unknown-linux-gnu,x86_64-pc-windows-msvc,aarch64-apple-darwin \
   -DRUST_OMC_MACOS_SDK=/path/to/MacOSX15.5.sdk
 ```

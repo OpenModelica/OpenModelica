@@ -9,7 +9,7 @@ model to OMJLIR when this package is loaded (its `OMBackendOMCompilerExt` extens
 The library is only built by the Rust port of omc:
 
 ```sh
-cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_OMC_ENABLE_RUST=ON
+cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_ENABLE_GUI_CLIENTS=OFF
 cmake --build build_cmake --target install --parallel <N>
 ```
 

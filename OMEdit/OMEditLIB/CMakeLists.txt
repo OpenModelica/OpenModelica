@@ -397,7 +397,7 @@ omc_add_qt_lupdate(OMEditLib
 # Wait for the generated Qt API (rust_codegen); AUTOGEN_TARGET_DEPENDS so AUTOMOC waits too.
 # In the prebuilt GUI-only build (RUST_OMC_PREBUILT_CDYLIB) there is no codegen target —
 # the Qt sources are supplied ready-made — so only wire the dependency when it exists.
-if(OM_OMC_ENABLE_RUST AND TARGET rust_codegen)
+if(TARGET rust_codegen)
   add_dependencies(OMEditLib rust_codegen)
   set_property(TARGET OMEditLib APPEND PROPERTY AUTOGEN_TARGET_DEPENDS rust_codegen)
 endif()

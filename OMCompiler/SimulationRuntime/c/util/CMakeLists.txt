@@ -112,29 +112,3 @@ endif()
 install(
   FILES ${OMC_SIMRT_UTIL_HEADERS}
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/c/util)
-
-# The same sources for the MetaModelica runtime, minus the counted string and
-# box: meta/meta_modelica_string.h owns those names there. modelica_string.c
-# stays for the String(x) formatters.
-if(NOT OM_OMC_ENABLE_RUST)
-  set(OMC_SIMRT_UTIL_SOURCES_MMC ${OMC_SIMRT_UTIL_SOURCES})
-  list(REMOVE_ITEM OMC_SIMRT_UTIL_SOURCES_MMC
-    "modelica_string_lit.c"
-    "omc_box.c"
-    "omc_string.c")
-
-  add_library(OpenModelicaRuntimeCUtilMMC OBJECT ${OMC_SIMRT_UTIL_SOURCES_MMC})
-  add_library(omc::mmc::util ALIAS OpenModelicaRuntimeCUtilMMC)
-  target_compile_definitions(OpenModelicaRuntimeCUtilMMC PUBLIC OMC_METAMODELICA_RUNTIME=1)
-  set_target_properties(OpenModelicaRuntimeCUtilMMC PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  target_include_directories(OpenModelicaRuntimeCUtilMMC PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>)
-  target_link_libraries(OpenModelicaRuntimeCUtilMMC PUBLIC omc::3rd::omcgc OMCPThreads::OMCPThreads)
-
-  if(MINGW)
-    target_link_libraries(OpenModelicaRuntimeCUtilMMC PUBLIC regex)
-  elseif(MSVC)
-    target_link_libraries(OpenModelicaRuntimeCUtilMMC PUBLIC omc::3rd::regex)
-  endif()
-endif()
