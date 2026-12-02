@@ -5375,14 +5375,15 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
   mpTargetBuildLabel = new Label(tr("Target Build:"));
   mpTargetBuildComboBox = new ComboBox;
 #ifdef Q_OS_WIN
-  // Whichever toolchain this was built with: the simulation runtime it ships
-  // is that toolchain's ABI, so the other one could not link a model anyway.
-  // No versioned msvc10..msvc19 - Compile.bat builds with whichever Visual
-  // Studio vswhere reports.
+  // The simulation runtime of a MinGW build has its ABI, so MSVC cannot link a
+  // model. That of an MSVC build uses the UCRT, which MinGW compilers for the
+  // UCRT link too. No versioned msvc10..msvc19 - Compile.bat builds with
+  // whichever Visual Studio vswhere reports.
 #ifdef __MINGW32__
   mpTargetBuildComboBox->addItem("MinGW", "gcc");
 #else
   mpTargetBuildComboBox->addItem("Visual Studio (msvc)", "msvc");
+  mpTargetBuildComboBox->addItem("MinGW (MSYS2, llvm-mingw)", "gcc");
 #endif
   // Built and run in the Windows Subsystem for Linux, against the Linux runtime.
   mpTargetBuildComboBox->addItem("WSL (Linux)", "wsl");

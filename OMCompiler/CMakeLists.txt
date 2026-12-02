@@ -180,9 +180,9 @@ if(NOT OM_OMC_WASM)
   endforeach()
 endif()
 
-# How omc on another host builds against this runtime (SimCodeFunctionUtil.targetToolchain):
-# --target=wsl reads it from the Linux runtime. The flags are the defaults of the Rust omc
-# for Linux (System.rs).
+# How omc builds against this runtime with another toolchain (SimCodeFunctionUtil.targetToolchain):
+# --target=wsl reads it from the Linux runtime, --target=gcc of an MSVC omc from its own. The
+# flags are the defaults of the Rust omc for Linux and Windows (System.rs).
 if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
   include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/runtime/rt_ldflags_generated_code.cmake)
   set(_om_x86_cflags "")
@@ -196,6 +196,24 @@ if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
        "dllext=.so\n"
        "ldflags_runtime_sim=${RT_LDFLAGS_GENERATED_CODE_SIM}\n"
        "ldflags_runtime_sim_rust=${RT_LDFLAGS_GENERATED_CODE_SIM_RUST}\n")
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/toolchain.txt DESTINATION ${CMAKE_INSTALL_LIBDIR})
+elseif(MSVC AND OM_OMC_ENABLE_C_RUNTIME)
+  # A MinGW compiler for the UCRT links the import libraries of this build. They are named in
+  # full: -lSimulationRuntimeRust would find the static libSimulationRuntimeRust.a first.
+  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/runtime/rt_ldflags_generated_code.cmake)
+  set(_om_x86_cflags "")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    set(_om_x86_cflags " -mstackrealign -msse2 -mfpmath=sse")
+  endif()
+  string(REGEX REPLACE "([^ ]+\\.lib)" "-l:\\1" _om_mingw_sim "${RT_LDFLAGS_GENERATED_CODE_SIM}")
+  string(REGEX REPLACE "([^ ]+\\.lib)" "-l:\\1" _om_mingw_sim_rust "${RT_LDFLAGS_GENERATED_CODE_SIM_RUST}")
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/toolchain.txt
+       "cflags=-DOM_HAVE_PTHREADS -DOMC_UCRT_RUNTIME -Wno-parentheses-equality -falign-functions -fwrapv${_om_x86_cflags} \${MODELICAUSERCFLAGS}\n"
+       "ldflags=\n"
+       "exeext=.exe\n"
+       "dllext=.dll\n"
+       "ldflags_runtime_sim=${_om_mingw_sim} -l:omcmingwcompat.lib\n"
+       "ldflags_runtime_sim_rust=${_om_mingw_sim_rust} -l:omcmingwcompat.lib\n")
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/toolchain.txt DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
 
@@ -251,6 +269,15 @@ endif()
 # wasm mode (leaving `make all` to build only the wasm target).
 if(NOT OM_OMC_WASM)
   omc_add_subdirectory(SimulationRuntime)
+endif()
+# The static libraries that generated code links: lld, as MinGW linker (toolchain.txt), fails
+# on the MSVC libraries their object files would name.
+if(MSVC)
+  foreach(_om_lib zlib ModelicaExternalC ModelicaIO ModelicaMatIO ModelicaStandardTables)
+    if(TARGET ${_om_lib})
+      target_compile_options(${_om_lib} PRIVATE /Zl)
+    endif()
+  endforeach()
 endif()
 # The ANTLR Modelica parser (omparse) is part of the C omc toolchain only — the
 # Rust omc port has its own parser and does not link it. It also pulls in the C

@@ -2404,7 +2404,7 @@ algorithm
           // the module it loads is there already.
           if not (isWasm and max(System.regularFileExists(d + n) for d in "" :: list(d + "/" for d in dirs), n in {name + ".wasm", "lib" + name + ".wasm"})) then
             if getGerneralTarget(target)=="msvc" or Autoconf.os=="Windows_NT" then
-              fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib"};
+              fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib", name + ".lib"};
             else
               fullLibNames := {"lib" + name + ".a", "lib" + name + Autoconf.dllExt};
             end if;
@@ -3283,7 +3283,7 @@ algorithm
             elseif Config.simCodeRustRuntime() then Autoconf.ldflags_runtime_sim_rust
             else Autoconf.ldflags_runtime_sim;
   platform := System.modelicaPlatform();
-  if not isFunction and Config.simulationCodeTarget() == "wsl" then
+  if not isFunction and Config.targetUsesToolchainFile() then
     (cflags, ldflags, exeext, dllext, rtlibs) := targetToolchain(omhome);
     linker := ccompiler + " -shared";
     platform := Config.targetModelicaPlatform();
