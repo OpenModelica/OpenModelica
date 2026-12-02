@@ -1143,7 +1143,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'omc-win64')
-  zipRustNightlyWindows("OpenModelica-CLI-${tagName()}-x86_64-windows.zip")
+  zipRustNightlyWindows("OpenModelica-CLI-${nightlyTag()}-x86_64-windows.zip")
   if (!guiStashes) {
     return
   }
@@ -1152,7 +1152,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   addNightlyUsersGuide(nightlyInstallDir('win64'))
-  zipRustNightlyWindows("OpenModelica-${tagName()}-x86_64-windows.zip")
+  zipRustNightlyWindows("OpenModelica-${nightlyTag()}-x86_64-windows.zip")
   List installers = nightlyWindowsInstallers()
   withEnv(params.SIGN_WINDOWS ? ["UNINSTALLER=${nightlySignDir()}/Uninstall.exe"] : []) {
     for (f in installers) {
@@ -1163,14 +1163,12 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   if (params.SIGN_WINDOWS) {
     stash name: 'nightly-windows-installers', includes: (installers + ['.CI/scripts/windows-sign.ps1']).join(',')
   } else {
-    for (f in installers) {
-      uploadRustNightly(f)
-    }
+    uploadRustNightlyBuild('windows', installers)
   }
 }
 
 List nightlyWindowsInstallers() {
-  return ["OpenModelica-${tagName()}-x86_64-windows.exe", "OpenModelica-${tagName()}-x86_64-windows.msi"]
+  return ["OpenModelica-${nightlyTag()}-x86_64-windows.exe", "OpenModelica-${nightlyTag()}-x86_64-windows.msi"]
 }
 
 // Stage 7, on the release build machine, the only node with the eToken: sign the
@@ -1183,15 +1181,13 @@ void signRustNightlyWindowsInstallers() {
   withCredentials([string(credentialsId: 'osmc-token-password', variable: 'TOKEN_PW')]) {
     powershell ".\\.CI\\scripts\\windows-sign.ps1 ${installers.join(' ')}"
   }
-  for (f in installers) {
-    uploadRustNightly(f)
-  }
+  uploadRustNightlyBuild('windows', installers)
 }
 
 void zipRustNightlyWindows(String zip) {
   sh "rm -f ${zip} && (cd ${nightlyInstallDir('win64')} && zip -q -r -9 -y ${env.WORKSPACE}/${zip} .)"
   sh "ls -l ${zip}"
-  uploadRustNightly(zip)
+  uploadRustNightlyBuild('windows', [zip])
 }
 
 // Stage 5, Linux: the same two-distribution split as Windows, for one target,
@@ -1213,7 +1209,10 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
   // No Qt prefix: the CLI tree has no GUI clients, but it still needs its own
   // libraries bundled -- omc pulls in libgfortran and libcurl-gnutls, neither of
   // which a target is required to have.
-  List tgzs = ["OpenModelica-CLI-${tagName()}-${t.arch}-linux.tar.gz"]
+  if (nightlyTag() == 'latest') {
+    args += ' --nightly'
+  }
+  List tgzs = ["OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz"]
   tarRustNightlyLinux(t, tgzs[0], '')
   sh ".CI/scripts/linux-packages.py cli ${args}"
   if (guiStashes) {
@@ -1222,38 +1221,46 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
     }
     applyNightlySignatures([nightlyInstallDir(name)], 'shared')
     addNightlyUsersGuide(nightlyInstallDir(t.name))
-    tgzs << "OpenModelica-${tagName()}-${t.arch}-linux.tar.gz"
+    tgzs << "OpenModelica-${nightlyTag()}-${t.arch}-linux.tar.gz"
     tarRustNightlyLinux(t, tgzs[1], qtLinuxPrefix())
     sh ".CI/scripts/linux-packages.py gui ${args} --qt-version ${qtLinuxVersion()} --published ${nightlyLinuxPackagesUrl()}"
   }
   sh "ls -l ${pkgs}"
-  // A checked target is uploaded by checkRustNightlyLinux*, once it has passed.
+  stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
+  // A checked target's tarballs are uploaded by checkRustNightlyLinux, once it has passed.
   if (t.checked) {
     stash name: "nightly-tarballs-${name}", includes: tgzs.join(',')
-    stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
   } else {
-    for (tgz in tgzs) {
-      uploadRustNightly(tgz)
-    }
-    uploadRustNightlyLinuxPackages(pkgs, ['deb', 'rpm', 'manifest'])
+    uploadRustNightlyBuild('linux', tgzs)
   }
 }
 
 String nightlyLinuxPackagesDir(String name) { return "linux-packages-${name}" }
 
-// Where master's .deb and .rpm packages go. apt-build copies them into the APT
-// and RPM repositories.
-String nightlyLinuxPackagesUrl() { return 'https://build.openmodelica.org/omc/rust/linux-packages/' }
+// The pool of the universal APT suite: the .deb packages and the manifests of
+// the Qt packages. LINUX_BUILDS (apt-build) makes the suite out of it and out of
+// nightlyRpmRepo(), and signs it.
+String nightlyAptPool() { return 'apt/pool/contrib-rust' }
+String nightlyRpmRepo() { return 'rpm/universal' }
+String nightlyLinuxPackagesUrl() { return "https://build.openmodelica.org/${nightlyAptPool()}/" }
 
-// The files of these types in dir, except the ones linux-packages.py found
-// already published.
-void uploadRustNightlyLinuxPackages(String dir, List types) {
-  List published = fileExists("${dir}/published.txt") ? readFile("${dir}/published.txt").tokenize("\n") : []
-  for (f in findFiles(glob: "${dir}/*")) {
-    if (types.contains(f.name.tokenize('.').last()) && !published.contains(f.name)) {
-      uploadRustNightly(f.path, 'linux-packages', dir)
-    }
+// The last stage: the .deb and .rpm packages of these targets, once every one of
+// them was built and checked. A file that is already in the repository is not
+// uploaded again. A pull request's go to omc/rust/pr-testing/ instead.
+void publishRustNightlyLinuxPackages(List names) {
+  List files = []
+  for (name in names) {
+    unstash "nightly-packages-${name}"
+    files += findFiles(glob: "${nightlyLinuxPackagesDir(name)}/*.*").collect { it.path }
   }
+  if (isPR() || !nightlyDir()) {
+    for (f in files) {
+      uploadRustNightly(f)
+    }
+    return
+  }
+  uploadToBuildServer(nightlyAptPool(), files.findAll { !it.endsWith('.rpm') }, true)
+  uploadToBuildServer(nightlyRpmRepo(), files.findAll { it.endsWith('.rpm') }, true)
 }
 
 void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
@@ -1267,11 +1274,12 @@ void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
   sh "ls -l ${tgz}"
 }
 
-// Stage 6: the CLI tarball on a bare distribution newer than the one it was
-// built on, with only the C toolchain a user is told to install. The build
-// agents have every -dev package, so a build-host path on a generated link line
-// only fails here. Runs as root for apt-get, so nothing is written into the
-// workspace. Both tarballs are uploaded only if the check passes.
+// Stage 6: the CLI tarball and the .deb packages on a bare distribution newer
+// than the one they were built on, with only the C toolchain a user is told to
+// install. The build agents have every -dev package, so a build-host path on a
+// generated link line only fails here. Runs as root for apt-get, so nothing is
+// written into the workspace. Both tarballs are uploaded only if the check
+// passes.
 void checkRustNightlyLinux(String name) {
   Map t = nightlyTarget(name)
   unstash "nightly-tarballs-${name}"
@@ -1282,17 +1290,14 @@ void checkRustNightlyLinux(String name) {
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends clang make cmake ca-certificates >/dev/null
     tree=\$(mktemp -d)
-    tar -C "\$tree" -xzf OpenModelica-CLI-${tagName()}-${t.arch}-linux.tar.gz
+    tar -C "\$tree" -xzf OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz
     .CI/scripts/linux-tarball-check.sh "\$tree"
     .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
   """
-  for (tgz in findFiles(glob: "OpenModelica-*${t.arch}-linux.tar.gz")) {
-    uploadRustNightly(tgz.name)
-  }
-  uploadRustNightlyLinuxPackages(nightlyLinuxPackagesDir(name), ['deb', 'manifest'])
+  uploadRustNightlyBuild('linux', findFiles(glob: "OpenModelica-*${t.arch}-linux.tar.gz").collect { it.name })
 }
 
-// Stage 6, the .rpm packages: the same check on a bare Fedora, and the upload.
+// Stage 6, the .rpm packages: the same check on a bare Fedora.
 void checkRustNightlyLinuxRpm(String name) {
   unstash "nightly-packages-${name}"
   sh """#!/bin/bash
@@ -1301,7 +1306,6 @@ void checkRustNightlyLinuxRpm(String name) {
     dnf install -y -q cmake >/dev/null
     .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
   """
-  uploadRustNightlyLinuxPackages(nightlyLinuxPackagesDir(name), ['rpm'])
 }
 
 // Stage 5, macOS: lipo the two per-architecture install trees into one universal
@@ -1317,10 +1321,10 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String cli = 'install/mac-universal-cli'
   macUniversalTree(cli)
-  String tgz = "OpenModelica-CLI-${tagName()}-macos-universal.tar.gz"
+  String tgz = "OpenModelica-CLI-${nightlyTag()}-macos-universal.tar.gz"
   sh "rm -f ${tgz} && tar -C ${cli} -czf ${tgz} ."
   sh "ls -l ${tgz}"
-  uploadRustNightly(tgz)
+  uploadRustNightlyBuild('mac/binaries', [tgz])
   if (!guiStashes) {
     return
   }
@@ -1332,9 +1336,9 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   macUniversalTree(out)
   addNightlyUsersGuide(out)
   sh ".CI/scripts/mac-app-bundle.sh ${out} install/OMEdit.app ${qtMacPrefix()}"
-  String dmg = "OpenModelica-${tagName()}-macos-universal.dmg"
+  String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
   sh ".CI/scripts/mac-dmg.sh install/OMEdit.app ${dmg} OpenModelica"
-  uploadRustNightly(dmg)
+  uploadRustNightlyBuild('mac/binaries', [dmg])
 }
 
 void macUniversalTree(String out) {
@@ -1375,12 +1379,19 @@ void buildRustNightlyUsersGuide() {
     test -f ${ug}/OpenModelicaUsersGuide.pdf
   """
   stash name: 'nightly-usersguide', includes: "${d}/**"
-  String html = "OpenModelicaUsersGuide-${tagName()}.html.tar.xz"
-  String pdf = "OpenModelicaUsersGuide-${tagName()}.pdf"
+  String html = "OpenModelicaUsersGuide-${nightlyTag()}.html.tar.xz"
+  String pdf = "OpenModelicaUsersGuide-${nightlyTag()}.pdf"
   sh "tar --transform 's/^html/OpenModelicaUsersGuide/' -cJf ${html} -C ${ug} html"
   sh "cp ${ug}/OpenModelicaUsersGuide.pdf ${pdf}"
-  uploadRustNightly(html)
-  uploadRustNightly(pdf)
+  // The guide of master, where the main pipeline published it before. The
+  // maintenance branches publish theirs from the main pipeline.
+  if (env.BRANCH_NAME == 'master') {
+    sh "cp build_usersguide/build/epub/OpenModelicaUsersGuide.epub OpenModelicaUsersGuide-${nightlyTag()}.epub"
+    publishUsersGuide(nightlyTag())
+  } else if (isPR()) {
+    uploadRustNightly(html)
+    uploadRustNightly(pdf)
+  }
 }
 
 // Copy the User's Guide over an install tree. Its stage may fail, and a nightly
@@ -1410,22 +1421,72 @@ void packageRustNightlySource() {
   """
   String doc = 'install/source-doc'
   addNightlyUsersGuide(doc)
-  String tarball = "OpenModelica-${tagName()}-source.tar.xz"
+  String tarball = "OpenModelica-${nightlyTag()}-source.tar.xz"
   sh ".CI/scripts/source-tarball.sh ${tarball} ${downloads} \$(test -d ${doc} && echo ${doc})"
   uploadRustNightly(tarball)
 }
 
-// build.openmodelica.org/omc/rust/latest/, under the artifact's own name
-// (tagName() is `latest` on master and on pull requests), or pr-testing/ for a
-// pull request. `rust-builds` is the publisher config rooted at omc/rust/.
-void uploadRustNightly(String archive, String masterDir = 'latest', String removePrefix = '') {
-  String dir = env.BRANCH_NAME == 'master' ? masterDir : isPR() ? 'pr-testing' : null
+// The name of the Rust builds of a branch in their file names: latest for
+// master, rust-X.Y for maintenance/vX.Y below 2.0, X.Y from 2.0 on. A pull
+// request has the name of the branch it targets.
+String nightlyTag() {
+  String t = tagName()
+  return t ==~ /1\.[0-9]+/ ? "rust-${t}" : t
+}
+
+// The directory of the Rust builds of master and the maintenance branches:
+// nightlyTag(). null for the other branches and the pull requests.
+String nightlyDir() {
+  return env.BRANCH_NAME == 'master' || env.BRANCH_NAME.startsWith('maintenance/') ? nightlyTag() : null
+}
+
+// build.openmodelica.org/omc/builds/<platform>/<nightlyDir()>/, or
+// omc/rust/pr-testing/ for a pull request.
+void uploadRustNightlyBuild(String platform, List files) {
+  if (isPR()) {
+    for (f in files) {
+      uploadRustNightly(f)
+    }
+  } else if (nightlyDir()) {
+    uploadToBuildServer("omc/builds/${platform}/${nightlyDir()}", files)
+  } else {
+    echo "${env.BRANCH_NAME} is not published: not uploading ${files.join(' ')}"
+  }
+}
+
+// build.openmodelica.org/omc/rust/<nightlyDir()>/ (the source tarball), or
+// omc/rust/pr-testing/ for a pull request. `rust-builds` is the publisher
+// config rooted at omc/rust/.
+void uploadRustNightly(String file) {
+  String dir = isPR() ? 'pr-testing' : nightlyDir()
   if (!dir) {
-    echo "${env.BRANCH_NAME} is not master or a pull request: not publishing ${archive}"
+    echo "${env.BRANCH_NAME} is not published: not uploading ${file}"
     return
   }
+  String prefix = file.contains('/') ? file.substring(0, file.lastIndexOf('/')) : ''
   sshPublisher(publishers: [sshPublisherDesc(configName: 'rust-builds',
-    transfers: [sshTransfer(sourceFiles: archive, removePrefix: removePrefix, remoteDirectory: dir)])])
+    transfers: [sshTransfer(sourceFiles: file, removePrefix: prefix, remoteDirectory: dir)])])
+}
+
+String buildServerRoot() { return '/var/www/build.openmodelica.org' }
+
+// Copies files into dir, relative to the web root of build.openmodelica.org.
+// keep: do not replace the files that are already there.
+void uploadToBuildServer(String dir, List files, boolean keep = false) {
+  String path = "${buildServerRoot()}/${dir}"
+  withCredentials([sshUserPrivateKey(credentialsId: 'Hudson-SSH-Key', keyFileVariable: 'identity')]) {
+    def remote = [name: 'build', host: 'build.openmodelica.org', allowAnyHosts: true, user: 'hudson', identityFile: env.identity]
+    sshCommand remote: remote, command: "mkdir -p ${path}"
+    List there = keep ? sshCommand(remote: remote, command: "ls -A ${path}").tokenize("\n") : []
+    for (f in files) {
+      String name = f.tokenize('/').last()
+      if (there.contains(name)) {
+        echo "Already in ${dir}: ${name}"
+      } else {
+        sshPut remote: remote, from: f, into: "${path}/"
+      }
+    }
+  }
 }
 
 // One partest shard against the Rust-built omc (unstashed) for one simCodeTarget.
@@ -2278,9 +2339,14 @@ void uploadCompliance() {
 void uploadDoc() {
   unstash 'usersguide'
   echo "${env.NODE_NAME}"
-  sh "tar xJf OpenModelicaUsersGuide-${tagName()}.html.tar.xz"
-  sh "mv OpenModelicaUsersGuide ${tagName()}"
-  sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${tagName()}*,${tagName()}/**")])])
+  publishUsersGuide(tagName())
+}
+
+// OpenModelicaUsersGuide-<name>.{html.tar.xz,pdf,epub} in the workspace, and the
+// HTML unpacked into <name>/.
+void publishUsersGuide(String name) {
+  sh "rm -rf ${name} OpenModelicaUsersGuide && tar xJf OpenModelicaUsersGuide-${name}.html.tar.xz && mv OpenModelicaUsersGuide ${name}"
+  sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**")])])
 }
 
 // Merge the Qt pages into the main web tree (both unstash to the same path).
