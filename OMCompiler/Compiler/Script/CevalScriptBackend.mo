@@ -1365,16 +1365,10 @@ algorithm
         ret_val;
 
     case ("checkModel",{Values.CODE(Absyn.C_TYPENAME(className))})
-      algorithm
-        (outCache, ret_val) := checkModel(outCache, inEnv, className);
-      then
-        ret_val;
+      then checkModel(className);
 
     case ("checkAllModelsRecursive",{Values.CODE(Absyn.C_TYPENAME(className)),Values.BOOL(showProtected),Values.BOOL(b)})
-      algorithm
-        (outCache, ret_val) := checkAllModelsRecursive(outCache, inEnv, className, showProtected, b);
-      then
-        ret_val;
+      then checkAllModelsRecursive(className, showProtected, b);
 
     case ("translateGraphics",{Values.CODE(Absyn.C_TYPENAME(className))})
       then translateGraphics(className, msg);
@@ -6686,17 +6680,6 @@ end createSimulationResultFromcallModelExecutable;
 
 public function checkModel
   "Checks a model and returns the number of variables and equations."
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input Absyn.Path className;
-        output Values.Value outValue;
-algorithm
-  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, true);
-  outValue := checkModelNF(className);
-  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
-end checkModel;
-
-public function checkModelNF " checks a model and returns number of variables and equations"
   input Absyn.Path className;
   output Values.Value outValue;
 protected
@@ -6732,6 +6715,7 @@ protected
     end if;
   end format_errors;
 algorithm
+  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, true);
   warnings := ErrorExt.getNumWarningMessages();
   errors := ErrorExt.getNumErrorMessages();
   classNameStr := AbsynUtil.pathString(className);
@@ -6751,24 +6735,31 @@ algorithm
     msg_lines := {stringAppendList({"Check of ", classNameStr, " completed successfully",
                                     format_errors(warnings, errors), "."})};
 
+    // Report if the class is globally balanced or not for non-functions.
     if not NFRestriction.isFunction(flatModel.restriction) then
       resStr := NFRestriction.toString(flatModel.restriction);
       simpleEqnsStr := stringAppendList({simpleEqnsStr, " of these are trivial equation(s)."});
 
       if varsStr == eqnsStr and not System.getHasPartialInstances() then
+        // The class is globally balanced and has no partial parts.
         msg_lines := stringAppendList({"The ", resStr, " is globally balanced with ", varsStr,
                                         " equation(s) and variable(s)."}) :: msg_lines;
         msg_lines := simpleEqnsStr :: msg_lines;
       else
+        // The class is not globally balanced, report the number of equations and variables.
         msg_lines := stringAppendList({"The ", resStr, " has ", eqnsStr, " equation(s) and ", varsStr, " variables(s)."}) :: msg_lines;
         msg_lines := simpleEqnsStr :: msg_lines;
 
+        // Give more information if the class isn't partial.
         if not flatModel.isPartial then
           if System.getHasPartialInstances() then
+            // The class contains partial components that need to be redeclared before using it.
             msg_lines := stringAppendList({"The ", resStr, " contains replaceable partial components that must be redeclared to determine global balancedness."}) :: msg_lines;
           elseif not (NFExpression.isInteger(varSizeExp) and NFExpression.isInteger(eqnSizeExp)) then
+            // The balance of the class depends on parameters with no default values.
             msg_lines := stringAppendList({"The global balance of the ", resStr, " depends on parameters with no default values."}) :: msg_lines;
           else
+            // The class is just globally unbalanced.
             varSize := stringInt(varsStr);
             eqnSize := stringInt(eqnsStr);
             msg_lines := stringAppendList({"Error: The ", resStr, " has ", String(abs(eqnSize - varSize)),
@@ -6794,7 +6785,8 @@ algorithm
 
   FlagsUtil.saveFlags(flags);
   outValue := Values.STRING(retStr);
-end checkModelNF;
+  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
+end checkModel;
 
 protected function getWithinStatement "To get a correct Within-path with unknown input-path."
   input Absyn.Path ip;
@@ -7100,41 +7092,26 @@ end getAllClassPathsRecursive;
 public function checkAllModelsRecursive
 "@author adrpo
  checks all models and returns number of variables and equations"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className;
-  input Boolean inCheckProtected;
+  input Boolean checkProtected;
   input Boolean reportTimes;
-  output FCore.Cache outCache;
   output Values.Value outValue;
+protected
+  list<Absyn.Path> allClassPaths;
+  String ret;
+  Integer failed;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inCheckProtected)
-    local
-      list<Absyn.Path> allClassPaths;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String ret;
-      FCore.Graph env;
-      Boolean b;
-      Integer failed;
+  try
+    allClassPaths := getAllClassPathsRecursive(className, checkProtected, SymbolTable.getAbsyn());
+    print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
+    // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
+    failed := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
+    ret := "Number of classes checked / failed: " + intString(listLength(allClassPaths)) + "/" + intString(failed);
+  else
+    ret := stringAppend("Error checking: ", AbsynUtil.pathString(className));
+  end try;
 
-    case (cache, env, b)
-      algorithm
-        allClassPaths := getAllClassPathsRecursive(className, b, SymbolTable.getAbsyn());
-        print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
-        // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
-        failed := checkAll(cache, env, allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
-        ret := "Number of classes checked / failed: " + intString(listLength(allClassPaths)) + "/" + intString(failed);
-      then
-        (cache,Values.STRING(ret));
-
-    else
-      algorithm
-        ret := stringAppend("Error checking: ", AbsynUtil.pathString(className));
-      then
-        (inCache,Values.STRING(ret));
-  end matchcontinue;
+  outValue := Values.STRING(ret);
 end checkAllModelsRecursive;
 
 function failOrSuccess
@@ -7163,8 +7140,6 @@ end failOrSuccess;
 function checkAll
 "@author adrpo
  checks all models and returns number of variables and equations"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Absyn.Path> allClasses;
   input Boolean reportTimes;
   input output Integer failed;
@@ -7194,7 +7169,7 @@ algorithm
         false := Interactive.isType(className, p);
         print("Checking: " + Dump.unparseClassAttributesStr(c) + " " + AbsynUtil.pathString(className) + "... ");
         t1 := clock();
-        (_,Values.STRING(str)) := checkModel(FCore.emptyCache(), inEnv, className);
+        Values.STRING(str) := checkModel(className);
         t2 := clock();
         elapsedTime := t2 - t1;
         s := realString(elapsedTime);
@@ -7219,14 +7194,14 @@ algorithm
           (if reportTimes then realString(elapsedTime) + ", " else "") +
           AbsynUtil.pathString(className) + "\n");
         print ("-------------------------------------------------------------------------\n");
-        failed := checkAll(inCache, inEnv, rest, reportTimes, failed);
+        failed := checkAll(rest, reportTimes, failed);
       then ();
 
     case className::rest
       algorithm
         c := ProgramUtil.getPathedClassInProgram(className, p);
         print("Checking skipped: " + Dump.unparseClassAttributesStr(c) + " " + AbsynUtil.pathString(className) + "...\n");
-        failed := checkAll(inCache, inEnv, rest, reportTimes, failed);
+        failed := checkAll(rest, reportTimes, failed);
       then
         ();
   end matchcontinue;

@@ -188,6 +188,18 @@ readFile("XmlEx.part.xml");
 //     </fun:Assign>
 //     <fun:Assign>
 //       <exp:Identifier>
+//         <exp:QualifiedNamePart name=\"$whenCondition1\"/>
+//       </exp:Identifier>
+//       <fun:Expression>
+//         <exp:Pre>
+//           <exp:Identifier>
+//             <exp:QualifiedNamePart name=\"$whenCondition1\"/>
+//           </exp:Identifier>
+//         </exp:Pre>
+//       </fun:Expression>
+//     </fun:Assign>
+//     <fun:Assign>
+//       <exp:Identifier>
 //         <exp:QualifiedNamePart name=\"q\">
 //           <exp:ArraySubscripts>
 //             <exp:IndexExpression>
@@ -220,18 +232,6 @@ readFile("XmlEx.part.xml");
 //         <exp:Pre>
 //           <exp:Identifier>
 //             <exp:QualifiedNamePart name=\"$whenCondition2\"/>
-//           </exp:Identifier>
-//         </exp:Pre>
-//       </fun:Expression>
-//     </fun:Assign>
-//     <fun:Assign>
-//       <exp:Identifier>
-//         <exp:QualifiedNamePart name=\"$whenCondition1\"/>
-//       </exp:Identifier>
-//       <fun:Expression>
-//         <exp:Pre>
-//           <exp:Identifier>
-//             <exp:QualifiedNamePart name=\"$whenCondition1\"/>
 //           </exp:Identifier>
 //         </exp:Pre>
 //       </fun:Expression>

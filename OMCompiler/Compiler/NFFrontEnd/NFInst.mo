@@ -118,7 +118,6 @@ import EvalConstants = NFEvalConstants;
 import VerifyModel = NFVerifyModel;
 import Structural = NFStructural;
 import UnorderedMap;
-import CheckModel = NFCheckModel;
 import EvalFunction = NFEvalFunction;
 import MetaModelica.Dangerous.listReverseInPlace;
 
@@ -326,9 +325,6 @@ algorithm
      Flags.getConfigString(Flags.OBFUSCATE) == "encrypted" then
     flatModel := FlatModel.obfuscate(flatModel);
   end if;
-
-  //(var_count, eq_count) := CheckModel.checkModel(flatModel);
-  //print(AbsynUtil.pathString(classPath) + " has " + String(var_count) + " variable(s) and " + String(eq_count) + " equation(s).\n");
 
   clearCaches();
 end instClassInProgram2;
