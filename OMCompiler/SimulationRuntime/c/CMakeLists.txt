@@ -214,6 +214,15 @@ endif()
 
 
 # ######################################################################################################################
+# Library: omcmingwcompat, for --target=gcc of an MSVC build (see toolchain.txt in OMCompiler/CMakeLists.txt).
+if(MSVC AND OM_OMC_ENABLE_C_RUNTIME)
+  add_library(omcmingwcompat STATIC util/omc_mingw_compat.c)
+  target_compile_options(omcmingwcompat PRIVATE /GS- /Zl)
+  install(TARGETS omcmingwcompat)
+endif()
+
+
+# ######################################################################################################################
 # include the configuration for (source code) FMI runtime and generate RuntimeSources.mo
 # This is separated into another file just for clarity. Once it is cleaned up and organized
 # it can be brought back here.

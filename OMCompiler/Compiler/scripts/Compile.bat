@@ -14,7 +14,9 @@ REM
 REM The target says which makefile dialect omc generated: "gcc" is a GNU
 REM makefile for mingw32-make, "msvc" an nmake one, "wsl" a GNU makefile for
 REM Linux that is built in WSL. Set OMC_TOOLCHAIN=clang-cl to build the msvc
-REM target with clang-cl rather than cl.
+REM target with clang-cl rather than cl. The gcc target of an MSVC omc
+REM (platform msvc64) uses MinGW compilers for the UCRT: MSYS2 CLANG64 or
+REM UCRT64, or llvm-mingw on the PATH.
 if not "%5"=="" (set LINK_TYPE=%5) else (set LINK_TYPE=dynamic)
 if not "%6"=="" (set NUM_PROCS=%6) else (set NUM_PROCS=%NUMBER_OF_PROCESSORS%)
 if not "%7"=="" (set LOGGING=%7) else (set LOGGING=1)
@@ -26,6 +28,7 @@ set C_INCLUDE_PATH=
 set LIBRARY_PATH=
 set OLD_PATH=%PATH%
 set RESULT=1
+set CC_OVERRIDE=
 for %%I in ("%OPENMODELICAHOME%") do set OPENMODELICAHOME=%%~sI
 for %%I in ("%CD%") do set CURRENT_DIR=%%~sI
 REM The MinGW branch cd's away, so name the log absolutely.
@@ -45,6 +48,7 @@ REM ---------------------------------------------------------------- MinGW ---
 REM An OMDev or OpenModelica installation ships its toolchain under
 REM tools\msys\<platform>; a stand-alone MSYS2 is used through the PATH.
 :MINGW
+if /I "%OM_PLATFORM:~0,4%"=="msvc" goto :MINGW_UCRT
 set MINGW=%OPENMODELICAHOME%\tools\msys\%OM_PLATFORM%
 if not "%OMDEV%"=="" set MINGW=%OMDEV%\tools\msys\%OM_PLATFORM%
 set MINGW_MAKE=
@@ -63,14 +67,49 @@ if "%MINGW_MAKE%"=="" goto :NO_MINGW
 :MINGW_BUILD
 set ADDITIONAL_ARGS=
 if "%4"=="parallel" set ADDITIONAL_ARGS=-j%NUM_PROCS%
-call :RUN "%MINGW_MAKE%" -w -f %MAKEFILE% OMC_LDFLAGS_LINK_TYPE=%LINK_TYPE% %ADDITIONAL_ARGS%
+call :RUN "%MINGW_MAKE%" -w -f %MAKEFILE% OMC_LDFLAGS_LINK_TYPE=%LINK_TYPE% %CC_OVERRIDE% %ADDITIONAL_ARGS%
 goto :Final
 
 :NO_MINGW
 call :FAIL No MinGW toolchain found. Searched %MINGW%\bin\mingw32-make.exe and the PATH.
 call :FAIL Install OMDev, or MSYS2 from https://www.msys2.org with the packages
-call :FAIL mingw-w64-ucrt-x86_64-gcc and mingw-w64-ucrt-x86_64-make,
-call :FAIL or build with MSVC instead: omc --target=msvc
+call :FAIL mingw-w64-ucrt-x86_64-clang and mingw-w64-ucrt-x86_64-make.
+goto :Final
+
+REM An MSVC omc links its own runtime, which uses the UCRT, as toolchain.txt
+REM says. The compiler is the CC of the makefile, clang unless set otherwise;
+REM gcc stands in for clang when there is none.
+:MINGW_UCRT
+set MAKE_CC=
+for /f "tokens=2 delims== " %%A in ('findstr /B /C:"CC=" "%MAKEFILE%"') do if not defined MAKE_CC set MAKE_CC=%%~nA
+if not defined MAKE_CC set MAKE_CC=clang
+set CC_OVERRIDE=
+call :FIND_MINGW_UCRT %MAKE_CC%
+if not defined MINGW_BIN if /I "%MAKE_CC%"=="clang" (
+  call :FIND_MINGW_UCRT gcc
+  set CC_OVERRIDE=CC=gcc CXX=g++
+)
+if not defined MINGW_BIN goto :NO_MINGW_UCRT
+set MINGW_MAKE=
+if exist "%MINGW_BIN%\mingw32-make.exe" set "MINGW_MAKE=%MINGW_BIN%\mingw32-make.exe"
+for %%I in (mingw32-make.exe make.exe) do if not defined MINGW_MAKE set "MINGW_MAKE=%%~$PATH:I"
+if not defined MINGW_MAKE goto :NO_MINGW_UCRT_MAKE
+set "PATH=%MINGW_BIN%;%PATH%"
+goto :MINGW_BUILD
+
+:NO_MINGW_UCRT
+call :FAIL No MinGW compiler for the UCRT found: searched %MAKE_CC%.exe in MSYS2 CLANG64
+call :FAIL and UCRT64 under %SystemDrive%\msys64 and OMDEV, and on the PATH.
+call :FAIL Install MSYS2 from https://www.msys2.org and run in its UCRT64 shell
+call :FAIL   pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make
+call :FAIL or put the bin directory of llvm-mingw for the UCRT on the PATH,
+call :FAIL or build with Visual Studio instead: omc --target=msvc
+goto :Final
+
+:NO_MINGW_UCRT_MAKE
+call :FAIL Found %MINGW_BIN%\%MAKE_CC%.exe, but no mingw32-make.exe there or on the PATH.
+call :FAIL In MSYS2, install the make package of the environment, e.g.
+call :FAIL   pacman -S mingw-w64-ucrt-x86_64-make
 goto :Final
 
 REM ----------------------------------------------------------------- MSVC ---
@@ -121,6 +160,23 @@ if "%LOGGING%"=="1" (
 )
 set RESULT=%ERRORLEVEL%
 if "%LOGGING%"=="1" echo RESULT: %RESULT% >> "%LOGFILE%"
+EXIT /B 0
+
+REM Set MINGW_BIN to the directory of the MinGW compiler %1 for the UCRT, or
+REM clear it. The environments of MSYS2 that use the UCRT come first.
+:FIND_MINGW_UCRT
+set MINGW_BIN=
+for %%R in ("%OMDEV%\tools\msys" "%SystemDrive%\msys64") do (
+  for %%E in (clang64 ucrt64) do (
+    if not defined MINGW_BIN if exist "%%~R\%%E\bin\%1.exe" set "MINGW_BIN=%%~R\%%E\bin"
+  )
+)
+if defined MINGW_BIN EXIT /B 0
+for %%I in (%1.exe) do set "MINGW_BIN=%%~dp$PATH:I"
+if not defined MINGW_BIN EXIT /B 0
+set "MINGW_BIN=%MINGW_BIN:~0,-1%"
+REM A clang for MSVC, e.g. that of Visual Studio, does not take MinGW flags.
+"%MINGW_BIN%\%1.exe" -dumpmachine 2>NUL | findstr /C:"-mingw32" /C:"-windows-gnu" >NUL || set MINGW_BIN=
 EXIT /B 0
 
 REM Report a setup problem where omc will find it: the model's .log file.

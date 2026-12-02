@@ -46,6 +46,10 @@ extern "C" {
 #include <assert.h>
 #include <float.h>
 
+#if defined(OMC_UCRT_RUNTIME) && defined(__MINGW32__) && !defined(_UCRT)
+#error "This OpenModelica runtime uses the UCRT. Use a MinGW toolchain for the UCRT, e.g. MSYS2 UCRT64 or CLANG64 or llvm-mingw, not one for msvcrt.dll such as MSYS2 MINGW64."
+#endif
+
 #include "omc_dll.h"
 
 #if __STDC_VERSION__ >= 199901L || __cplusplus >= 201103L

@@ -4571,8 +4571,8 @@ algorithm
     outValue := Values.STRING("");
   else
     flags := loadCommandLineOptionsFromModel(className);
-    // An FMU is built for Windows, not for the Linux of --target=wsl.
-    if Config.simulationCodeTarget() == "wsl" then
+    // An FMU is built with the toolchain of omc's own runtime.
+    if Config.targetUsesToolchainFile() then
       FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
     end if;
     fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));

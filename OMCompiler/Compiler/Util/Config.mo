@@ -414,8 +414,9 @@ algorithm
 end simCodeTarget;
 
 public function targetTriple
-  "The lib/<triple>/omc holding the runtime --target builds against. Autoconf.triple
-   is omc's own build, which is the same only while one toolchain is shipped."
+  "The lib/<triple>/omc holding the runtime --target builds against. --target=gcc
+   uses the runtime of omc's own build: a MinGW compiler for the UCRT also links
+   the MSVC one."
   output String triple;
 protected
   String target;
@@ -425,11 +426,26 @@ algorithm
     return;
   end if;
   target := Flags.getConfigString(Flags.TARGET);
-  triple := listHead(System.strtok(Autoconf.triple, "-")) +
-    (if target == "wsl" then "-linux-gnu"
-     elseif StringUtil.startsWith(target, "msvc") then "-windows-msvc"
-     else "-windows-gnu");
+  if target == "wsl" then
+    triple := listHead(System.strtok(Autoconf.triple, "-")) + "-linux-gnu";
+  elseif StringUtil.startsWith(target, "msvc") then
+    triple := listHead(System.strtok(Autoconf.triple, "-")) + "-windows-msvc";
+  else
+    triple := Autoconf.triple;
+  end if;
 end targetTriple;
+
+public function targetUsesToolchainFile
+  "Whether --target compiles with another toolchain than the runtime it links was
+   built with: wsl, or gcc with an MSVC omc. lib/<triple>/omc/toolchain.txt then
+   gives the flags."
+  output Boolean b;
+protected
+  String target = Flags.getConfigString(Flags.TARGET);
+algorithm
+  b := Autoconf.os == "Windows_NT" and
+       (target == "wsl" or (target == "gcc" and hostTarget() == "msvc"));
+end targetUsesToolchainFile;
 
 public function hostTarget
   "The --target that builds code for the platform omc runs on, e.g. an FMU under --target=wsl."
