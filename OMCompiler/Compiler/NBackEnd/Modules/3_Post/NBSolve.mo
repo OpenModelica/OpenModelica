@@ -421,7 +421,8 @@ public
                   ({generic_comp}, implicit_index) := solveStrongComponent(generic_comp, funcMap, kind, implicit_index, slicing_map, varData, eqData);
                 then ();
                 else algorithm
-                  (generic_comp, solve_status, implicit_index) := solveGenericEquation(slice, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+                  // every for-equation slice is called with the iterator values of the period
+                  (generic_comp, solve_status, implicit_index) := solveGenericEquation(slice, funcMap, kind, implicit_index, slicing_map, varData, eqData, true);
                 then ();
               end match;
             else
@@ -465,6 +466,7 @@ public
     input UnorderedMap<ComponentRef, list<Pointer<Equation>>> slicing_map;
     input VarData varData;
     input EqData eqData;
+    input Boolean keepIterations = false "a single iteration stays a for-equation";
   algorithm
     (comp, solve_status) := match comp
       local
@@ -473,13 +475,13 @@ public
         Equation eqn;
 
       case StrongComponent.SLICED_COMPONENT(var = var_slice, eqn = eqn_slice) guard(Equation.isForEquation(Slice.getT(eqn_slice))) algorithm
-        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData, keepIterations);
       then (comp, solve_status);
 
       // ToDo: make these actually resizable inside entwined equations (?)
       case StrongComponent.RESIZABLE_COMPONENT(var = var_slice, eqn = eqn_slice) guard(Equation.isForEquation(Slice.getT(eqn_slice))) algorithm
         eqn_slice := Slice.apply(eqn_slice, function Pointer.apply(func = function Equation.applyForOrder(order = comp.order)));
-        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData, keepIterations);
       then (comp, solve_status);
 
       // Scalar component inside an entwined block (no subscripts, full slice)
@@ -521,6 +523,7 @@ public
     input UnorderedMap<ComponentRef, list<Pointer<Equation>>> slicing_map;
     input VarData varData;
     input EqData eqData;
+    input Boolean keepIterations = false "a single iteration stays a for-equation";
   protected
     Pointer<Equation> eqn_ptr = Slice.getT(eqn_slice);
     Equation eqn;
@@ -536,7 +539,7 @@ public
     end if;
 
     // single iterations of resizable loops stay generic, their index is only known at the analysis sizes
-    if List.hasOneElement(indices) and isResizableForSlice(Slice.SLICE(eqn_ptr, indices)) then
+    if List.hasOneElement(indices) and (keepIterations or isResizableForSlice(Slice.SLICE(eqn_ptr, indices))) then
       iter_cref := iteratorCref(eqn_ptr, listHead(indices), cref);
     else
       iter_cref := NONE();

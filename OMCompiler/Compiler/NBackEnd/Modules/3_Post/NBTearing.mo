@@ -1729,13 +1729,20 @@ protected
   protected
     list<Integer> rows = List.sort(chain_rows, function cellierRowStepGt(row_step = row_step));
     UnorderedMap<Integer, ComponentRef> cref_map = UnorderedMap.new<ComponentRef>(Util.id, intEq);
+    UnorderedMap<Integer, Integer> bucket_map = UnorderedMap.new<Integer>(Util.id, intEq);
+    list<Integer> eqn_rows;
   algorithm
+    // the rows of a for-equation are one bucket
     for e in chain_eqns loop
       if Equation.isForEquation(EquationPointers.getEqnAt(eqns, e)) then
-        UnorderedMap.add(e, cellierChainCref(e, list(q for q guard(mapping.eqn_StA[q] == e) in rows), row_var, mapping, vars, eqns, solvabilities[eqn_glob[e]]), cref_map);
+        eqn_rows := list(q for q guard(mapping.eqn_StA[q] == e) in rows);
+        UnorderedMap.add(e, cellierChainCref(e, eqn_rows, row_var, mapping, vars, eqns, solvabilities[eqn_glob[e]]), cref_map);
+        for q in eqn_rows loop
+          UnorderedMap.add(q, e, bucket_map);
+        end for;
       end if;
     end for;
-    comp := StrongComponent.tryPseudoEntwined(rows, row_var, mapping, vars, eqns, cref_map);
+    comp := StrongComponent.tryPseudoEntwined(rows, row_var, mapping, vars, eqns, bucket_map, cref_map);
   end cellierEntwinedComponent;
 
   function cellierChainCref
