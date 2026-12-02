@@ -71,8 +71,8 @@ if [ -n "$gui" ]; then
     { echo "ERROR: OMEdit did not get to the display:" >&2; echo "$out" >&2; exit 1; }
   remove "$gui"
   [ ! -e /usr/bin/OMEdit ] || { echo "ERROR: /usr/bin/OMEdit is left after removing $gui" >&2; exit 1; }
-  [ -z "$(ls /usr/share/applications/"$cli"-*.desktop 2>/dev/null)" ] ||
-    { echo "ERROR: menu entries are left after removing $gui" >&2; exit 1; }
+  entries=(/usr/share/applications/"$cli"-*.desktop)
+  [ ${#entries[@]} = 0 ] || { echo "ERROR: ${entries[*]} are left after removing $gui" >&2; exit 1; }
   "/usr/bin/omc-$suffix" --version
   names=$(grep -v -x -F "$gui" <<<"$names")
 fi
