@@ -517,9 +517,10 @@ pipeline {
           }
         }
 
-        // Qt GUI clients linked against the stage-1 cdylib (no cargo/codegen
-        // rerun), in parallel with the tests. See common.buildRustGUI().
-        stage('11 build-gui-rust') {
+        // Qt GUI clients linked against the stage-1 omc (no cargo/codegen
+        // rerun) and the OMEdit testsuite, in parallel with the tests. See
+        // common.buildRustGUI().
+        stage('11 build-gui-rust + omedit-testsuite') {
           agent {
             docker {
               alwaysPull true
@@ -528,9 +529,16 @@ pipeline {
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
+          }
+          environment {
+            LIBRARIES = "/cache/omlibrary"
+          }
+          options {
+            retry(count: 2, conditions: [nonresumable()])
           }
           when {
             beforeAgent true
@@ -654,34 +662,6 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script { common.buildUsersGuide() }
-          }
-        }
-
-        stage('17 build-gui-clang + omedit-testsuite') {
-          agent {
-            docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
-              label 'linux'
-              alwaysPull true
-              args "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          environment {
-            // makeLibsAndCache() only reads runtest.db from RUNTESTDB (and
-            // tolerates it being absent); the omlibrary cache is the one that
-            // matters here, so no runtest volume is mounted.
-            RUNTESTDB = "/cache/runtest/"
-            LIBRARIES = "/cache/omlibrary"
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.buildGUIAndRunOMEditTestsuite() }
           }
         }
 
