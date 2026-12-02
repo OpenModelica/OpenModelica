@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the .deb and .rpm packages of a Linux nightly from its deployed tree.
 
-  linux-packages.py cli --tree T --out O --files F --describe D --triple X
+  linux-packages.py cli --tree T --out O --files F --describe D --triple X [--nightly]
   linux-packages.py gui --tree T --out O --files F --describe D --triple X \\
-                        --qt-version 6.11.2 [--published URL]
+                        --qt-version 6.11.2 [--published URL] [--nightly]
 
 cli packages the tree linux-deploy.sh made without Qt as openmodelica-<X.Y>
 and writes its paths to F. gui packages the tree deployed with Qt: the paths
@@ -16,9 +16,17 @@ side. /usr/bin/omc-<X.Y> (and the same for the other tools) runs one of them;
 the "openmodelica" alternatives group, which the C omc RPMs also use, selects
 the one /usr/bin/omc runs.
 
+The graphical clients get a menu entry per release series, named after it
+("OMEdit 2.0"), as the packages of different series install side by side.
+
+--nightly also makes openmodelica-nightly (cli) or openmodelica-nightly-gui
+(gui), which depend on the packages of this release series by name. Their
+version is the series, so they change only when the series does. The RPMs
+have epoch 1, as the RPMs of the earlier C nightly builds were also named
+openmodelica-nightly.
+
 The Qt package changes only when its content does. Its revision is the first
-one whose manifest under --published is missing or the same as this one; the
-files of a revision that is already published are listed in O/published.txt.
+one whose manifest under --published is missing or the same as this one.
 """
 
 import argparse
@@ -37,6 +45,20 @@ ARCHES = {
 }
 
 ALTERNATIVES_SLAVES = ['OMSimulator', 'omgendoc', 'OMEdit', 'OMShell', 'OMShell-terminal', 'OMNotebook', 'OMPlot']
+
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+
+# The menu entries: icon in the source tree, comment, categories, terminal, arguments.
+DESKTOP_ENTRIES = {
+    'OMEdit': ('OMEdit/OMEditLIB/Resources/icons/omedit.png', 'A Modelica connection editor',
+               'Science;Math;Engineering;', False, ' %f'),
+    'OMNotebook': ('OMNotebook/OMNotebook/OMNotebookGUI/Resources/OMNotebook_icon.svg',
+                   'An electronic notebook for Modelica', 'Science;Math;Engineering;', False, ' %f'),
+    'OMShell': ('OMShell/OMShell/OMShellGUI/Resources/omshell-large.svg', 'An interactive OpenModelica session',
+                'Development;IDE;', False, ''),
+    'OMShell-terminal': ('OMShell/OMShell/OMShellGUI/Resources/omshell-terminal-large.svg',
+                         'An interactive OpenModelica session in a terminal', 'Development;IDE;', True, ''),
+}
 
 # The libraries linux-deploy.sh leaves to the target system, with the Debian
 # package that has each.
@@ -222,11 +244,12 @@ def write_script(path, body):
 
 
 class Package:
-    def __init__(self, name, deb_version, rpm_version, summary, description, revision=1):
+    def __init__(self, name, deb_version, rpm_version, summary, description, revision=1, epoch=0):
         self.name = name
         self.deb_version = deb_version
         self.rpm_version = rpm_version
         self.revision = revision
+        self.epoch = epoch
         self.summary = summary
         self.description = description
         self.depends = []
@@ -279,6 +302,10 @@ class Package:
             '%define debug_package %{nil}',
             '%define _build_id_links none',
             f'Name: {self.name}',
+        ]
+        if self.epoch:
+            lines.append(f'Epoch: {self.epoch}')
+        lines += [
             f'Version: {self.rpm_version}',
             f'Release: {self.revision}',
             f'Summary: {self.summary}',
@@ -298,9 +325,9 @@ class Package:
             if body:
                 lines += [section, body, '']
         lines += ['%files', '%defattr(-,root,root,-)']
-        lines += ['/opt/' + rel for rel in sorted(os.listdir(os.path.join(root, 'opt')))]
-        if os.path.isdir(os.path.join(root, 'usr/bin')):
-            lines += ['/usr/bin/' + rel for rel in sorted(os.listdir(os.path.join(root, 'usr/bin')))]
+        for d in ('/opt', '/usr/bin', '/usr/share/applications'):
+            if os.path.isdir(root + d):
+                lines += [f'{d}/{rel}' for rel in sorted(os.listdir(root + d))]
         with open(spec, 'w') as f:
             f.write('\n'.join(lines) + '\n')
         run('rpmbuild', '-bb', '--quiet', '--target', f'{arch}-linux',
@@ -319,6 +346,27 @@ def usr_bin_links(stage, prefix, suffix, tools):
         os.symlink(os.path.relpath(f'{prefix}/bin/{tool}', '/usr/bin'), os.path.join(stage, f'usr/bin/{tool}-{suffix}'))
 
 
+def desktop_entries(stage, prefix, v, tools):
+    apps = os.path.join(stage, 'usr/share/applications')
+    pixmaps = stage + prefix + '/share/pixmaps'
+    for tool in tools:
+        if tool not in DESKTOP_ENTRIES:
+            continue
+        icon, comment, categories, terminal, args = DESKTOP_ENTRIES[tool]
+        os.makedirs(apps, exist_ok=True)
+        os.makedirs(pixmaps, exist_ok=True)
+        shutil.copy(os.path.join(REPO, icon), pixmaps)
+        exe = f'{prefix}/bin/{tool}'
+        lines = ['[Desktop Entry]', 'Type=Application', f'Name={tool} {v.major}.{v.minor}',
+                 'GenericName=Physical modeling and simulation tool', f'Comment={comment}',
+                 f'TryExec={exe}', f'Exec={exe}{args}', f'Icon={prefix}/share/pixmaps/{os.path.basename(icon)}',
+                 f'Terminal={str(terminal).lower()}', f'Categories={categories}']
+        if not terminal:
+            lines.append('StartupNotify=true')
+        with open(os.path.join(apps, f'{v.name}-{tool.lower()}.desktop'), 'w') as f:
+            f.write('\n'.join(lines) + '\n')
+
+
 def alternatives_script(prefix, v):
     tools = ' '.join(ALTERNATIVES_SLAVES)
     return f'''#!/bin/sh
@@ -333,6 +381,22 @@ for tool in {tools}; do
 done
 update-alternatives --install /usr/bin/omc openmodelica /usr/bin/omc-{v.suffix} {v.priority} $slaves
 '''
+
+
+def build_nightly(args, v, deb_arch, rpm_arch, name, depends, summary):
+    work = tempfile.mkdtemp(dir=args.out)
+    stage = os.path.join(work, 'stage')
+    os.makedirs(stage)
+    series = f'{v.major}.{v.minor}'
+    pkg = Package(name, series, series, summary,
+                  f'''Installs {depends[0]}, the release series of the nightly builds of
+OpenModelica. When the nightly builds move on to the next series, an upgrade
+installs that one.''', epoch=1)
+    pkg.depends = depends
+    pkg.requires = depends
+    print(pkg.build_deb(stage, deb_arch, args.out))
+    print(pkg.build_rpm(stage, rpm_arch, args.out, work))
+    shutil.rmtree(work)
 
 
 def build_cli(args, v, deb_arch, rpm_arch, machine):
@@ -369,6 +433,9 @@ group selects the one /usr/bin/omc runs.''')
     print(pkg.build_deb(stage, deb_arch, args.out))
     print(pkg.build_rpm(stage, rpm_arch, args.out, work))
     shutil.rmtree(work)
+    if args.nightly:
+        build_nightly(args, v, deb_arch, rpm_arch, 'openmodelica-nightly', [v.name],
+                      'OpenModelica nightly build, command-line tools')
 
 
 def manifest(root):
@@ -432,14 +499,8 @@ OpenModelica packages run with, in {qt_prefix}, with the libraries they
 need that a system does not always have. Not for use by other programs.''', revision)
     qt.depends = deb_depends(qt_system)
     qt.requires = rpm_requires(qt_system)
-    qt_deb = qt.build_deb(qt_stage, deb_arch, args.out)
-    qt_rpm = qt.build_rpm(qt_stage, rpm_arch, args.out, work)
-    print(qt_deb)
-    print(qt_rpm)
-    if published is not None:
-        with open(os.path.join(args.out, 'published.txt'), 'a') as f:
-            for path in (qt_deb, qt_rpm, os.path.join(args.out, base + '.manifest')):
-                f.write(os.path.basename(path) + '\n')
+    print(qt.build_deb(qt_stage, deb_arch, args.out))
+    print(qt.build_rpm(qt_stage, rpm_arch, args.out, work))
 
     stage = os.path.join(work, 'gui')
     gui_paths = [p for p in tree_paths(args.tree)
@@ -452,12 +513,13 @@ need that a system does not always have. Not for use by other programs.''', revi
     tools = [t for t in ALTERNATIVES_SLAVES
              if f'bin/{t}' in gui_paths and os.path.exists(os.path.join(args.tree, 'bin', t))]
     usr_bin_links(stage, prefix, v.suffix, tools)
+    desktop_entries(stage, prefix, v, tools)
 
     provided = {os.path.basename(p) for p in cli_paths | set(gui_paths)} | qt_names
     system = system_needs(stage, machine, provided)
     pkg = Package(f'{v.name}-gui', v.deb, v.rpm, f'OpenModelica {v.major}.{v.minor} graphical clients',
                   f'''OMEdit, OMShell, OMNotebook and OMPlot of {v.name}, and the
-OpenModelica User's Guide, in {prefix}.''')
+OpenModelica User's Guide, in {prefix}, with menu entries.''')
     pkg.depends = [f'{v.name} (= {v.deb}-1)', f'{qt_name} (>= {args.qt_version}-{revision})'] + deb_depends(system)
     pkg.requires = [f'{v.name} = {v.rpm}-1', f'{qt_name} >= {args.qt_version}-{revision}'] + rpm_requires(system)
     register = f'{prefix}/share/omc/register-alternatives'
@@ -468,6 +530,9 @@ OpenModelica User's Guide, in {prefix}.''')
     print(pkg.build_deb(stage, deb_arch, args.out))
     print(pkg.build_rpm(stage, rpm_arch, args.out, work))
     shutil.rmtree(work)
+    if args.nightly:
+        build_nightly(args, v, deb_arch, rpm_arch, 'openmodelica-nightly-gui',
+                      [f'{v.name}-gui', 'openmodelica-nightly'], 'OpenModelica nightly build, graphical clients')
 
 
 def main():
@@ -480,6 +545,7 @@ def main():
     p.add_argument('--triple', required=True, choices=sorted(ARCHES))
     p.add_argument('--qt-version')
     p.add_argument('--published', default='')
+    p.add_argument('--nightly', action='store_true')
     args = p.parse_args()
     args.tree = os.path.abspath(args.tree)
     args.out = os.path.abspath(args.out)
