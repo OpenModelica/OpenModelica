@@ -1432,7 +1432,8 @@ public
       input output list<Integer> indices "zero based";
     protected
       Equation eqn = Pointer.access(eqn_ptr), body;
-      Integer iter_size, row;
+      Integer iter_size, row, body_size;
+      Option<Equation> if_row;
     algorithm
       () := match eqn
         case FOR_EQUATION(body = {body as ARRAY_EQUATION()}) guard(not listEmpty(indices) and not Type.isResizable(body.ty)) algorithm
@@ -1445,6 +1446,19 @@ public
             indices := list(i - row * iter_size for i in indices);
           end if;
         then ();
+        // the scalar indices of an if-equation body are iteration major
+        case FOR_EQUATION(body = {body as IF_EQUATION()}) guard(not listEmpty(indices) and body.size > 1) algorithm
+          body_size := body.size;
+          row := mod(listHead(indices), body_size);
+          if List.all(indices, function rowIsMod(size = body_size, row = row)) then
+            if_row := ifRow(body, row);
+            if isSome(if_row) then
+              eqn.body := {Util.getOption(if_row)};
+              eqn_ptr := Pointer.create(eqn);
+              indices := list(intDiv(i, body_size) for i in indices);
+            end if;
+          end if;
+        then ();
         else ();
       end match;
     end forBodyRow;
@@ -1455,6 +1469,55 @@ public
       input Integer row;
       output Boolean b = intDiv(index, iter_size) == row;
     end rowIs;
+
+    function rowIsMod
+      input Integer index;
+      input Integer size;
+      input Integer row;
+      output Boolean b = mod(index, size) == row;
+    end rowIsMod;
+
+    function ifRow
+      "the if-equation over one row of the array equations in its branches.
+      NONE() if a branch has not exactly one such equation."
+      input Equation eqn;
+      input Integer row "zero based";
+      output Option<Equation> row_eqn;
+    protected
+      Option<IfEquationBody> body;
+    algorithm
+      row_eqn := match eqn
+        case ARRAY_EQUATION() guard(not Type.isResizable(eqn.ty)) then SOME(arrayRow(Pointer.create(eqn), row));
+        case IF_EQUATION() algorithm
+          body := ifBodyRow(eqn.body, row);
+        then if isSome(body) then SOME(IF_EQUATION(1, Util.getOption(body), eqn.source, eqn.attr)) else NONE();
+        else NONE();
+      end match;
+    end ifRow;
+
+    function ifBodyRow
+      input IfEquationBody body;
+      input Integer row;
+      output Option<IfEquationBody> row_body = NONE();
+    protected
+      Option<Equation> then_row;
+      Option<IfEquationBody> else_row = NONE();
+    algorithm
+      if not List.hasOneElement(body.then_eqns) then
+        return;
+      end if;
+      then_row := ifRow(Pointer.access(listHead(body.then_eqns)), row);
+      if isNone(then_row) then
+        return;
+      end if;
+      if isSome(body.else_if) then
+        else_row := ifBodyRow(Util.getOption(body.else_if), row);
+        if isNone(else_row) then
+          return;
+        end if;
+      end if;
+      row_body := SOME(IfEquationBody.IF_EQUATION_BODY(body.condition, {Pointer.create(Util.getOption(then_row))}, else_row));
+    end ifBodyRow;
 
     function rowElement
       "the element of an array expression, expanded to make it solvable"
