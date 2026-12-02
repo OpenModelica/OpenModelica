@@ -9184,10 +9184,6 @@ Can cause high overhead but values will not be missed.</source>
         <translation>端口&lt;b&gt;%1&lt;/b&gt;已被&lt;b&gt;%2&lt;/b&gt;的交互式仿真占用，无法启动交互式仿真。</translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>为目标生成 %1 的 %2 生成代码。</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation>&lt;b&gt;%1&lt;/b&gt; 转换失败。</translation>
     </message>

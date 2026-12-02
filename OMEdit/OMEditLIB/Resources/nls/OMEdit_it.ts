@@ -9290,10 +9290,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
         <translation>La porta &lt;b&gt;%1&lt;/b&gt; è già in uso per la simulazione interattiva di &lt;b&gt;%2&lt;/b&gt;. Impossibile eseguire la simulazione interattiva.</translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>Codice generato per la build di destinazione &lt;b&gt;%1&lt;/b&gt; in %2.</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation>La traduzione di &lt;b&gt;%1&lt;/b&gt; non è riuscita.</translation>
     </message>

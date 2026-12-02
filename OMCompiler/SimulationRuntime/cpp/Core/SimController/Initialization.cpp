@@ -65,7 +65,7 @@ void Initialization::initializeSystem()
   //while((restart /*|| cond_restart*/) && !(iter++ > 15))
   //{
   //  event_system->getConditions(conditions0);
-  //  _system->initEquations();    // vxworksupdate
+  //  _system->initEquations();
   //  restart = event_system->checkForDiscreteEvents();
   //  event_system->getConditions(conditions1);
   //  //Deactivated: event_system->saveDiscreteVars();

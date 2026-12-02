@@ -33,10 +33,6 @@
 #include <Core/ModelicaDefine.h>  // This has to be first to include
 #include <Core/Modelica.h>        // But... why?
 
-#if defined(__vxworks)
-#include<wvLib.h>
-#endif
-
 #include <kinsol/kinsol.h>                  // Main header file for KINSOL
 #include <nvector/nvector_serial.h>         // Default serial vectors
 #include <sunlinsol/sunlinsol_dense.h>      // Default dense linear solver

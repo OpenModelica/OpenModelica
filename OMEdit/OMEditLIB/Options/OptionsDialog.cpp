@@ -5389,8 +5389,6 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
 #else
   mpTargetBuildComboBox->addItem("GNU Make", "gcc");
 #endif
-  mpTargetBuildComboBox->addItem("vxworks69", "vxworks69");
-  mpTargetBuildComboBox->addItem("debugrt", "debugrt");
   connect(mpTargetBuildComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SimulationPage::targetBuildChanged);
   // C Compiler
   mpCompilerLabel = new Label(tr("C Compiler:"));

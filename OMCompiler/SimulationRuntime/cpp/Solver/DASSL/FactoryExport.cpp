@@ -27,10 +27,7 @@
 
 #include <Core/ModelicaDefine.h>
 #include <Core/Modelica.h>
-#if defined(__vxworks)
-
-
-#elif defined(SIMSTER_BUILD)
+#if defined(SIMSTER_BUILD)
 
 #include <Solver/DASSL/DASSL.h>
 

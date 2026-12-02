@@ -9247,10 +9247,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Port &lt;b&gt;%1&lt;/b&gt; används redan för interaktiv simulering av &lt;b&gt;%2&lt;/b&gt;. Kan inte köra den interaktiva simuleringen.</translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>Genererade kod för byggmålet &lt;b&gt;%1&lt;/b&gt; i %2.</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation>Översättningen av &lt;b&gt;%1&lt;/b&gt; misslyckades.</translation>
     </message>

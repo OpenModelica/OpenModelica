@@ -30,7 +30,7 @@
  *
  *  @{
  */
-#if defined(__TRICORE__) || defined(__vxworks)
+#if defined(__TRICORE__)
 #define BOOST_EXTENSION_STATESELECT_DECL
 #endif
 

@@ -395,7 +395,7 @@ void SimManager::runSingleProcess()
     {
         _timeevent_system->computeTimeEventConditions(_tStart);
     }
-   // _cont_system->evaluateAll(IContinuous::CONTINUOUS);      // vxworksupdate
+   // _cont_system->evaluateAll(IContinuous::CONTINUOUS);
     _event_system->getZeroFunc(_zeroVal);
 
     for (int i = 0; i < _dimZeroFunc; i++)
@@ -510,7 +510,7 @@ void SimManager::runSingleProcess()
                 {
                   closestTimeEvent = _timeevent_system->computeNextTimeEvents(startTime);
                   _timeevent_system->computeTimeEventConditions(_tEnd);
-                  _cont_system->evaluateAll(IContinuous::CONTINUOUS);   // vxworksupdate
+                  _cont_system->evaluateAll(IContinuous::CONTINUOUS);
                   _event_system->getZeroFunc(_zeroVal);
                   for (int i = 0; i < _dimZeroFunc; i++)
                   {

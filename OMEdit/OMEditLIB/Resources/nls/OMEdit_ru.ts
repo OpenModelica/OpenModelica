@@ -9225,10 +9225,6 @@ Can cause high overhead but values will not be missed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>Генерируемый код для целевой сборки &lt;b&gt;%1&lt;/b&gt; в %2.</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation type="unfinished"></translation>
     </message>

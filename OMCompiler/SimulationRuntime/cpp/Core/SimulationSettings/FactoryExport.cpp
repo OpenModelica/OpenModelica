@@ -32,7 +32,7 @@
 
 #include <Core/ModelicaDefine.h>
 #include <Core/Modelica.h>
-#if defined(__vxworks) || defined(__TRICORE__)
+#if defined(__TRICORE__)
 
 
 
