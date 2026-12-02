@@ -81,7 +81,7 @@
 #define omc_dummyFileInfo __LINE__
 
 /* modelica_integer must have the exact same size as on the host */
-typedef long  modelica_integer;
+typedef int  modelica_integer;
 
 /* ocl_get_device() rejects devices without fp64, so this should be unreachable. */
 #ifndef DOUBLE_PREC_AVAILABLE

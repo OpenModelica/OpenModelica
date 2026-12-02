@@ -1560,9 +1560,8 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.
-  // int64 expects 64-bit Integers in the simulation; the wasm-jit runtime has 32.
   if (isWasmTarget) {
-    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-realTime,-int64'
+    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-realTime'
   }
   // wasmtime reserves ~4 GiB of address space per wasm memory, and shrinking that
   // reservation to fit an RLIMIT_AS costs the bounds-check-free fast path.

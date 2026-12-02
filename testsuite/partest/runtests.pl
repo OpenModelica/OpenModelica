@@ -83,7 +83,7 @@ my $osname = $^O;
 # it belongs to are enabled. 'disabled' is such a tag: a test carrying it is not
 # part of the testsuite at all, see %suite_enabled.
 my @category_suites = qw(default cpp cppmsl tearing hpcom);
-my @tag_suites = qw(cSources fmuCSources wasm rustOmc int64 hdf5 arrow nativeSharedLib realTime smoke gbode ofScripting nfScripting disabled);
+my @tag_suites = qw(cSources fmuCSources wasm rustOmc hdf5 arrow nativeSharedLib realTime smoke gbode ofScripting nfScripting disabled);
 my %suite_enabled = (
   default      => 1,  # Everything not claimed by another category.
   cpp          => 1,  # */cppruntime/*
@@ -101,8 +101,6 @@ my %suite_enabled = (
   rustOmc      => 0,  # Expects the output of the Rust omc: a feature only it has
                       # (the text and images of the FMU icon PNG), its 32-bit
                       # Integer or its parser's syntax errors.
-  int64        => 1,  # Expects 64-bit Integer arithmetic in the simulation, which
-                      # the C runtime has and the wasm-jit runtime does not (#18562).
   hdf5         => 0,  # Needs ModelicaMatIO built with HAVE_HDF5, i.e. MAT v7.3.
                       # Only the CMake build provides HDF5 (OM_ENABLE_HDF5, Linux
                       # for now); the autotools one never defines it, so this is

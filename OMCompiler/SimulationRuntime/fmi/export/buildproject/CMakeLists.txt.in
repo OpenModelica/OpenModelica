@@ -642,6 +642,11 @@ target_include_directories(${FMU_NAME_HASH} PRIVATE ${FMI_INTERFACE_HEADER_FILES
 # Set compiler definitions
 target_compile_definitions(${FMU_NAME_HASH} PRIVATE OMC_MINIMAL_RUNTIME=1;OMC_FMI_RUNTIME=1;CMINPACK_NO_DLL${OMC_FMI_SOLVER_DEFINITIONS})
 
+# An Integer overflow wraps around (two's complement).
+if(NOT MSVC)
+  target_compile_options(${FMU_NAME_HASH} PRIVATE -fwrapv)
+endif()
+
 if(BUILD_SHARED_LIBS)
   # Override FMI2_FUNCTION_PREFIX if FMU compiled dynamically (shared-library FMUs
   # must export the plain, unprefixed fmiX function names).

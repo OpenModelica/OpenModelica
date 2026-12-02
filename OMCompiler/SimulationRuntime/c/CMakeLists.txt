@@ -11,6 +11,8 @@ set(CMAKE_C_EXTENSIONS OFF)
 ## Enforce standards as strictly as possible
 if(NOT MSVC)
   add_compile_options(-Wpedantic -pedantic-errors)
+  # An Integer overflow wraps around (two's complement).
+  add_compile_options(-fwrapv)
   # Clang puts designated-initializer warnings under -Werror=c23-extensions and
   # -Wc++20-extensions / -Wc++23-extensions (warning-level, not
   # extension-level), so -pedantic-errors alone does not promote them to errors.

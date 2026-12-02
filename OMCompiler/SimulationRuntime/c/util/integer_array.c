@@ -1454,7 +1454,7 @@ void linspace_integer_array(modelica_integer x1, modelica_integer x2, int n,
 modelica_integer max_integer_array(const integer_array a)
 {
     size_t nr_of_elements;
-    modelica_integer max_element = LONG_MIN;
+    modelica_integer max_element = MODELICA_INT_MIN;
 
     omc_assert_macro(base_array_ok(&a));
 
@@ -1476,7 +1476,7 @@ modelica_integer max_integer_array(const integer_array a)
 modelica_integer min_integer_array(const integer_array a)
 {
   size_t nr_of_elements;
-  modelica_integer min_element = LONG_MAX;
+  modelica_integer min_element = MODELICA_INT_MAX;
 
   omc_assert_macro(base_array_ok(&a));
 
@@ -1610,7 +1610,9 @@ void unpack_integer_array(integer_array *a)
 void pack_alloc_integer_array(integer_array *a, integer_array *dest)
 {
   if (sizeof(int) == sizeof(modelica_integer)) {
+    /* The caller releases dest as well as a. */
     *dest = *a;
+    omc_array_retain(dest);
   } else {
     /* We only handle the case where int is smaller than modelica_integer. */
     omc_assert_macro(sizeof(int) < sizeof(modelica_integer));
