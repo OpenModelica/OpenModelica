@@ -38,6 +38,10 @@ macro(add_omedit_test test_name test_source_files)
   message(STATUS "Added OMEdit test ${test_name}.")
 endmacro()
 
+set(OMEDIT_TEST_ALGORITHMICDEBUGGER_SOURCES AlgorithmicDebugger/AlgorithmicDebuggerTest.cpp
+                                            AlgorithmicDebugger/AlgorithmicDebuggerTest.h)
+add_omedit_test(AlgorithmicDebugger "${OMEDIT_TEST_ALGORITHMICDEBUGGER_SOURCES}")
+
 set(OMEDIT_TEST_AUTOCOMPLETION_SOURCES AutoCompletion/AutoCompletionTest.cpp
                                         AutoCompletion/AutoCompletionTest.h)
 add_omedit_test(AutoCompletion "${OMEDIT_TEST_AUTOCOMPLETION_SOURCES}")
