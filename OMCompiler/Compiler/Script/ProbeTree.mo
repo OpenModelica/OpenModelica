@@ -1188,7 +1188,7 @@ protected
     CLASS_DATA(path = path) := node.data;
     ErrorExt.setCheckpoint(getInstanceName());
     try
-      (_, v) := CevalScriptBackend.checkModel(FCore.emptyCache(), FGraph.empty(), path);
+      v := CevalScriptBackend.checkModel(path);
       str := match v
         case Values.STRING() then v.string;
         else "";

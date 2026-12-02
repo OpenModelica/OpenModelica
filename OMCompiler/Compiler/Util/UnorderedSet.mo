@@ -126,6 +126,17 @@ public
     end if;
   end add;
 
+  function addList
+    "Adds a list of keys to the set, with the same result as calling add on
+     each element in the list."
+    input list<T> keys;
+    input UnorderedSet<T> set;
+  algorithm
+    for key in keys loop
+      add(key, set);
+    end for;
+  end addList;
+
   function addNew
     "Adds a key to the set without checking if it already exists. Faster than
      add since it doesn't need to check if the key exists, but will lead to

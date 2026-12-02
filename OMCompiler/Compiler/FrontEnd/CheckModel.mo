@@ -40,301 +40,22 @@ encapsulated package CheckModel "
 
 "
 
-public import Absyn;
-public import DAE;
+public
+  import DAE;
 
-protected import BaseHashSet;
-protected import ClassInf;
-protected import ComponentReference;
-protected import ComponentReferenceBasics;
-protected import DAEDump;
-protected import DAEUtil;
-protected import Debug;
-protected import ExecStat;
-protected import Expression;
-protected import Flags;
-protected import HashSet;
-protected import List;
-protected import PrefixUtil;
-protected import Util;
-protected import Error;
-
-public function checkModel "This function perform a model check. Count Variables and equations and
-  detect the simple equations."
-  input DAE.DAElist inDAELst;
-  output Integer varSize;
-  output Integer eqnSize;
-  output Integer simpleEqnSize;
 protected
-  list<DAE.Element> eqns, lst;
-  HashSet.HashSet hs;
-  Boolean debug_dump = Flags.isSet(Flags.DUMP_CHECK_MODEL);
-  CountVarEqnFoldArg arg;
-algorithm
-  ExecStat.execStat("CheckModel - start counting");
-  DAE.DAE(lst) := inDAELst;
-  hs := HashSet.emptyHashSet();
-  (varSize, eqnSize, eqns, hs) := countVarEqnSizeList(lst, (0, 0, {}, hs), debug_dump);
-  simpleEqnSize := countSimpleEqnSize(eqns, 0, hs);
-  ExecStat.execStat("CheckModel - end counting");
-end checkModel;
-
-protected type CountVarEqnFoldArg =
-  tuple<Integer/*varSize*/, Integer/*eqnSize*/, list<DAE.Element>/*eqns*/, HashSet.HashSet/*vars*/>;
-
-protected function countVarEqnSizeList
-  input list<DAE.Element> elements;
-  input output CountVarEqnFoldArg arg;
-  input Boolean debugDump;
-algorithm
-  for e in elements loop
-    arg := countVarEqnSize(e, arg, debugDump);
-  end for;
-end countVarEqnSizeList;
-
-protected function countVarEqnSize
-  input DAE.Element element;
-  input CountVarEqnFoldArg inArg;
-  input Boolean debugDump;
-  output CountVarEqnFoldArg outArg;
-algorithm
-  outArg := match element
-    local
-      DAE.Exp e;
-      DAE.ComponentRef cr;
-      DAE.ElementSource source;
-      Integer varSize, eqnSize, size;
-      list<DAE.Element> eqns, daeElts;
-      HashSet.HashSet hs;
-      DAE.Algorithm alg;
-      list<DAE.ComponentRef> crlst;
-      DAE.Type tp;
-      DAE.Element elem;
-
-    // external Objects
-    case DAE.EXTOBJECTCLASS()
-      then inArg;
-
-    // external Variables
-    case DAE.VAR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.EXTERNAL_OBJ()))
-      then inArg;
-
-    // parameter variables
-    case DAE.VAR(kind = DAE.PARAM())
-      then inArg;
-
-    // constant variables
-    case DAE.VAR(kind = DAE.CONST())
-      then inArg;
-
-    // continuous/discrete variables
-    case DAE.VAR(componentRef=cr)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        size := Expression.sizeOf(element.ty);
-        varSize := varSize + size;
-        dumpVar(cr, size, debugDump);
-
-        if DAEUtil.isInput(element) and DAEUtil.isPublicVar(element) then
-          eqnSize := eqnSize + size;
-          dumpEqn(element, size, debugDump);
-        else
-          if isSome(element.binding) then
-            eqnSize := eqnSize + size;
-            elem := DAE.EQUATION(Expression.crefExp(element.componentRef), Util.getOption(element.binding), element.source);
-            dumpEqn(elem, size, debugDump);
-            eqns := elem :: eqns;
-          end if;
-
-          hs := BaseHashSet.add(cr, hs);
-        end if;
-      then
-        (varSize, eqnSize, eqns, hs);
-
-    // equations
-    case DAE.EQUATION(exp=e)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        size := Expression.sizeOf(Expression.typeof(e));
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, element::eqns, hs);
-
-    // initial equations
-    case DAE.INITIALEQUATION()
-      then inArg;
-
-    // effort variable equality equations
-    case DAE.EQUEQUATION(cr1 = cr)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        tp := ComponentReference.crefTypeConsiderSubs(cr);
-        size := Expression.sizeOf(tp);
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, element::eqns, hs);
-
-    // a solved equation
-    case DAE.DEFINE(componentRef = cr)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        tp := ComponentReference.crefTypeConsiderSubs(cr);
-        size := Expression.sizeOf(tp);
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, element::eqns, hs);
-
-    // complex equations
-    case DAE.COMPLEX_EQUATION(lhs = e)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        size := Expression.sizeOf(Expression.typeof(e));
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, element::eqns, hs);
-
-    // complex initial equations
-    case DAE.INITIAL_COMPLEX_EQUATION()
-      then inArg;
-
-    // array equations
-    case DAE.ARRAY_EQUATION()
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        size := Expression.sizeOf(Expression.typeof(element.exp));
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, element::eqns, hs);
-
-    // initial array equations
-    case DAE.INITIAL_ARRAY_EQUATION()
-      then inArg;
-
-    // when equations
-    case DAE.WHEN_EQUATION(equations = daeElts)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        (_, size, _, _) := countVarEqnSizeList(daeElts, (0, 0, {}, hs), false);
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, eqns, hs);
-
-    case DAE.INITIAL_FOR_EQUATION()
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        (_, size, _, _) := countVarEqnSizeList(element.equations, (0, 0, {}, hs), false);
-        size := size * Expression.sizeOf(Expression.typeof(element.range));
-        dumpEqn(element, size, debugDump);
-      then
-        (varSize, eqnSize+size, eqns, hs);
-
-    case DAE.FOR_EQUATION()
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        (_, size, _, _) := countVarEqnSizeList(element.equations, (0, 0, {}, hs), false);
-        size := size * Expression.sizeOf(Expression.typeof(element.range));
-        dumpEqn(element, size, debugDump);
-      then
-        (varSize, eqnSize+size, eqns, hs);
-
-    // if equation with condition false and no else
-    case DAE.IF_EQUATION(condition1 = {DAE.BCONST(false)}, equations3 = {})
-       then inArg;
-
-    // if equation
-    case DAE.IF_EQUATION(equations2 = daeElts::_)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        (_, size, _, _) := countVarEqnSizeList(daeElts, (0, 0, {}, hs), false);
-        dumpEqn(element, size, debugDump);
-      then (varSize, eqnSize+size, eqns, hs);
-
-    // initial if equation with condition false and no else
-    case DAE.INITIAL_IF_EQUATION(condition1 = {DAE.BCONST(false)}, equations3 = {})
-      then inArg;
-
-    // initial if equation
-    case DAE.INITIAL_IF_EQUATION()
-      then inArg;
-
-    // algorithm
-    case DAE.ALGORITHM(algorithm_ = alg, source = source)
-      algorithm
-        (varSize, eqnSize, eqns, hs) := inArg;
-        crlst := checkAndGetAlgorithmOutputs(alg, source, DAE.EXPAND());
-        size := listLength(crlst);
-        dumpEqn(element, size, debugDump);
-      then
-        (varSize, eqnSize+size, eqns, hs);
-
-    // initial algorithm
-    case DAE.INITIALALGORITHM()
-      then inArg;
-
-    // flat class / COMP
-    case DAE.COMP(dAElist = daeElts)
-      then countVarEqnSizeList(daeElts, inArg, debugDump);
-
-    // reinit
-    case DAE.REINIT()
-      then inArg;
-
-    // assert in equation
-    case DAE.ASSERT()
-      then inArg;
-
-    // assert in equation
-    case DAE.INITIAL_ASSERT()
-      then inArg;
-
-    // terminate in equation section is converted to ALGORITHM
-    case DAE.TERMINATE()
-      then inArg;
-
-    case DAE.INITIAL_TERMINATE()
-      then inArg;
-
-    case DAE.NORETCALL()
-      then inArg;
-
-    case DAE.INITIAL_NORETCALL()
-      then inArg;
-
-    // constraint (Optimica) Just pass the constraints for now. Should anything more be done here?
-    case DAE.CONSTRAINT()
-      then inArg;
-
-    // flat state machine section
-    case DAE.FLAT_SM(dAElist = daeElts)
-      then countVarEqnSizeList(daeElts, inArg, debugDump);
-
-    // a state/mode component in a state machine
-    case DAE.SM_COMP(dAElist = daeElts)
-      then countVarEqnSizeList(daeElts, inArg, debugDump);
-
-    else
-      algorithm
-        // show only on failtrace!
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.traceln("- CheckModel.countVarEqnSize failed on: " + DAEDump.dumpElementsStr({element}));
-      then
-        fail();
-  end match;
-end countVarEqnSize;
-
-protected function dumpVar
-  input DAE.ComponentRef cref;
-  input Integer size;
-  input Boolean dump;
-algorithm
-  if dump then
-    print("[var: " + String(size) + "] " + ComponentReferenceBasics.printComponentRefStr(cref) + "\n");
-  end if;
-end dumpVar;
-
-protected function dumpEqn
-  input DAE.Element eqn;
-  input Integer size;
-  input Boolean dump;
-algorithm
-  if dump then
-    print("[eqn: " + String(size) + "] " + DAEDump.dumpEquationStr(eqn));
-  end if;
-end dumpEqn;
+  import ClassInf;
+  import ComponentReference;
+  import ComponentReferenceBasics;
+  import DAEDump;
+  import DAEUtil;
+  import Debug;
+  import Error;
+  import Expression;
+  import Flags;
+  import List;
+  import PrefixUtil;
+  import UnorderedSet;
 
 public function checkAndGetAlgorithmOutputs
 "mahge:
@@ -380,13 +101,15 @@ public function isCrefListAlgorithmOutput
   input DAE.Expand inCrefExpansionRule;
   output Boolean outResult = false;
 protected
-  HashSet.HashSet ht = HashSet.emptyHashSet();
+  UnorderedSet<DAE.ComponentRef> ht;
   list<DAE.ComponentRef> algOutCrefs;
 algorithm
-  algOutCrefs := CheckModel.checkAndGetAlgorithmOutputs(inAlgorithm, inSource, inCrefExpansionRule);
-  ht := List.fold(algOutCrefs, BaseHashSet.add, ht);
+  algOutCrefs := checkAndGetAlgorithmOutputs(inAlgorithm, inSource, inCrefExpansionRule);
+  ht := UnorderedSet.fromList(algOutCrefs, ComponentReferenceBasics.hashComponentRef,
+    ComponentReferenceBasics.crefEqual);
+
   for cr in crefList loop
-    if not BaseHashSet.has(cr, ht) then
+    if not UnorderedSet.contains(cr, ht) then
       return;
     end if;
   end for;
@@ -417,24 +140,35 @@ public function algorithmStatementListOutputs "This function finds the the outpu
   input DAE.Expand inCrefExpansion "expand array to full dimension?";
   output list<DAE.ComponentRef> outCrefLst;
 protected
-  HashSet.HashSet hs;
+  UnorderedSet<DAE.ComponentRef> outputs;
 algorithm
-  hs := HashSet.emptyHashSet();
-  hs := List.fold1(inStmts, statementOutputs, inCrefExpansion, hs);
-  outCrefLst := BaseHashSet.hashSetList(hs);
+  outputs := UnorderedSet.new(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+
+  for stmt in inStmts loop
+    statementOutputs(stmt, inCrefExpansion, outputs);
+  end for;
+
+  outCrefLst := UnorderedSet.toList(outputs);
 end algorithmStatementListOutputs;
+
+protected function statementListOutputs
+  input list<DAE.Statement> statements;
+  input DAE.Expand expand;
+  input UnorderedSet<DAE.ComponentRef> outputs;
+algorithm
+  for stmt in statements loop
+    statementOutputs(stmt, expand, outputs);
+  end for;
+end statementListOutputs;
 
 protected function statementOutputs "Helper relation to algorithmOutputs"
   input DAE.Statement inStatement;
-  input DAE.Expand inCrefExpansion "expand array to full dimension?";
-  input  HashSet.HashSet iht;
-  output HashSet.HashSet oht;
+  input DAE.Expand expand "expand array to full dimension?";
+  input UnorderedSet<DAE.ComponentRef> outputs;
 algorithm
-  oht := matchcontinue inStatement
+  () := matchcontinue inStatement
     local
-      HashSet.HashSet ht;
       DAE.ComponentRef cr;
-      list<DAE.ComponentRef> crlst;
       DAE.Exp e, exp1;
       DAE.Statement stmt;
       list<DAE.Statement> stmts;
@@ -448,19 +182,20 @@ algorithm
     // a := expr;
     case DAE.STMT_ASSIGN(exp1 = exp1)
       algorithm
-        (_, (_, ht)) := Expression.traverseExpTopDown(exp1, statementOutputsCrefFinder, (inCrefExpansion, iht));
-      then ht;
+        statementOutputsCrefFinder(exp1, expand, outputs);
+      then ();
 
     // (a, b, ...) := expr;
     case DAE.STMT_TUPLE_ASSIGN(expExpLst = expl)
       algorithm
-        (_, (_, ht)) := Expression.traverseExpListTopDown(expl, statementOutputsCrefFinder, (inCrefExpansion, iht));
-      then ht;
+        for e in expl loop
+          statementOutputsCrefFinder(e, expand, outputs);
+        end for;
+      then ();
 
     // a := expr;  // where a is array
     case DAE.STMT_ASSIGN_ARR(lhs=exp1)
       algorithm
-        // (_, (_, ht)) = Expression.traverseExpTopDown(exp1, statementOutputsCrefFinder, (inCrefExpansion, iht));
         cr := Expression.expCref(exp1);
         subs := ComponentReference.crefLastSubs(cr);
         if not listEmpty(subs) // not an empty subs list
@@ -468,142 +203,145 @@ algorithm
           subs := List.fill(DAE.WHOLEDIM(), listLength(subs));
           cr := ComponentReference.crefSetLastSubs(cr, subs);
         end if;
-        crlst := ComponentReference.expandCref(cr, true);
-        ht := List.fold(crlst, BaseHashSet.add, iht);
-      then ht;
+
+        UnorderedSet.addList(ComponentReference.expandCref(cr, true), outputs);
+      then ();
 
     case DAE.STMT_IF(statementLst = stmts, else_ = elsebranch)
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-        ht := statementElseOutputs(elsebranch, inCrefExpansion, ht);
-      then ht;
+        statementListOutputs(stmts, expand, outputs);
+        statementElseOutputs(elsebranch, expand, outputs);
+      then ();
 
     case DAE.STMT_FOR(type_=tp, iter = iteratorName, range = e, statementLst = stmts)
       algorithm
         // replace the iterator variable with the range expression
         cr := ComponentReferenceBasics.makeCrefIdent(iteratorName, tp, {});
         (stmts, _) := DAEUtil.traverseDAEEquationsStmts(stmts, Expression.traverseSubexpressionsHelper, (Expression.replaceCref, (cr, e)));
-        ht := List.fold1(stmts, statementOutputs, DAE.EXPAND(), iht);
-      then ht;
+        statementListOutputs(stmts, DAE.EXPAND(), outputs);
+      then ();
 
     case DAE.STMT_PARFOR(type_=tp, iter = iteratorName, range = e, statementLst = stmts)
       algorithm
         // replace the iterator variable with the range expression
         cr := ComponentReferenceBasics.makeCrefIdent(iteratorName, tp, {});
         (stmts, _) := DAEUtil.traverseDAEEquationsStmts(stmts, Expression.traverseSubexpressionsHelper, (Expression.replaceCref, (cr, e)));
-        ht := List.fold1(stmts, statementOutputs, DAE.EXPAND(), iht);
-      then ht;
+        statementListOutputs(stmts, DAE.EXPAND(), outputs);
+      then ();
 
     case DAE.STMT_WHILE(statementLst = stmts)
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-      then ht;
+        statementListOutputs(stmts, expand, outputs);
+      then ();
 
     case DAE.STMT_WHEN(statementLst = stmts, elseWhen = NONE())
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-      then ht;
+        statementListOutputs(stmts, expand, outputs);
+      then ();
 
     case DAE.STMT_WHEN(statementLst = stmts, elseWhen = SOME(stmt))
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-        ht := statementOutputs(stmt, inCrefExpansion, ht);
-      then ht;
+        statementListOutputs(stmts, expand, outputs);
+        statementOutputs(stmt, expand, outputs);
+      then ();
 
-    case DAE.STMT_ASSERT() then iht;
-    case DAE.STMT_TERMINATE() then iht;
+    case DAE.STMT_ASSERT() then ();
+    case DAE.STMT_TERMINATE() then ();
 
     // reinit is not a output
-    case DAE.STMT_REINIT() then iht;
-    case DAE.STMT_NORETCALL() then iht;
-    case DAE.STMT_RETURN(_) then iht;
-    case DAE.STMT_BREAK(_) then iht;
-    case DAE.STMT_CONTINUE(_) then iht;
-    case DAE.STMT_ARRAY_INIT() then iht;
+    case DAE.STMT_REINIT() then ();
+    case DAE.STMT_NORETCALL() then ();
+    case DAE.STMT_RETURN(_) then ();
+    case DAE.STMT_BREAK(_) then ();
+    case DAE.STMT_CONTINUE(_) then ();
+    case DAE.STMT_ARRAY_INIT() then ();
     // MetaModelica extension. KS
     case DAE.STMT_FAILURE(body = stmts)
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-      then ht;
+        statementListOutputs(stmts, expand, outputs);
+      then ();
 
     else
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);
         str := DAEDump.ppStatementStr(inStatement);
         Debug.traceln("- CheckModel.statementOutputs failed for " + str);
-    then
-      fail();
+      then
+        fail();
 
   end matchcontinue;
 end statementOutputs;
 
 protected function statementElseOutputs "Helper function to statementOutputs"
   input DAE.Else inElseBranch;
-  input DAE.Expand inCrefExpansion "expand array to full dimension?";
-  input HashSet.HashSet iht;
-  output HashSet.HashSet oht;
+  input DAE.Expand expand "expand array to full dimension?";
+  input UnorderedSet<DAE.ComponentRef> outputs;
 algorithm
-  oht := match inElseBranch
-    local
-      list<DAE.Statement> stmts;
-      DAE.Else elseBranch;
-      HashSet.HashSet ht;
+  () := match inElseBranch
+    case DAE.NOELSE() then ();
 
-    case DAE.NOELSE() then iht;
-
-    case DAE.ELSEIF(statementLst=stmts, else_=elseBranch)
+    case DAE.ELSEIF()
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-        ht := statementElseOutputs(elseBranch, inCrefExpansion, ht);
-      then ht;
+        statementListOutputs(inElseBranch.statementLst, expand, outputs);
+        statementElseOutputs(inElseBranch.else_, expand, outputs);
+      then
+        ();
 
-    case DAE.ELSE(statementLst=stmts)
+    case DAE.ELSE()
       algorithm
-        ht := List.fold1(stmts, statementOutputs, inCrefExpansion, iht);
-      then ht;
+        statementListOutputs(inElseBranch.statementLst, expand, outputs);
+      then
+        ();
   end match;
 end statementElseOutputs;
 
-protected function statementOutputsCrefFinder "author: Frenkel TUD 2012-06"
-  input DAE.Exp inExp;
-  input tuple<DAE.Expand, HashSet.HashSet> inTpl;
-  output DAE.Exp outExp;
-  output Boolean cont;
-  output tuple<DAE.Expand, HashSet.HashSet> outTpl;
+protected function statementOutputsCrefFinder
+  input DAE.Exp exp;
+  input DAE.Expand expand;
+  input UnorderedSet<DAE.ComponentRef> outputs;
 algorithm
-  (outExp,cont,outTpl) := matchcontinue (inExp,inTpl)
+  _ := Expression.traverseExpTopDown(exp,
+    function statementOutputsCrefFinder_traverser(expand = expand, outputs = outputs), 0);
+end statementOutputsCrefFinder;
+
+protected function statementOutputsCrefFinder_traverser "author: Frenkel TUD 2012-06"
+  input output DAE.Exp inExp;
+  input        DAE.Expand expand;
+  input        UnorderedSet<DAE.ComponentRef> outputs;
+        output Boolean cont;
+  input output Integer dummy;
+algorithm
+  cont := matchcontinue (inExp, expand)
     local
-      DAE.Exp e, exp, e1, e2;
-      HashSet.HashSet ht;
+      DAE.Exp exp, e1, e2;
       DAE.ComponentRef cr, first_cref;
-      list<DAE.ComponentRef> crlst;
-      DAE.Expand expand;
 
     // Skip wild
-    case (e as DAE.CREF(componentRef=DAE.WILD()), _)
-      then (e, false, inTpl);
+    case (DAE.CREF(componentRef=DAE.WILD()), _)
+      then false;
 
     // Skip time
-    case (e as DAE.CREF(componentRef=DAE.CREF_IDENT(ident="time", subscriptLst={})), _)
-      then (e, false, inTpl);
+    case (DAE.CREF(componentRef=DAE.CREF_IDENT(ident="time", subscriptLst={})), _)
+      then false;
 
     // Skip external Objects
-    case (e as DAE.CREF(ty=DAE.T_COMPLEX(complexClassType = ClassInf.EXTERNAL_OBJ())), _)
-      then (e, false, inTpl);
+    case (DAE.CREF(ty=DAE.T_COMPLEX(complexClassType = ClassInf.EXTERNAL_OBJ())), _)
+      then false;
 
     // records are not arays, expand them always
-    case (e as DAE.CREF(componentRef=cr, ty=DAE.T_COMPLEX(complexClassType = ClassInf.RECORD())), (expand,ht))
+    case (DAE.CREF(componentRef=cr, ty=DAE.T_COMPLEX(complexClassType = ClassInf.RECORD())), _)
       algorithm
         cr := ComponentReference.crefStripSubs(cr);
-        crlst := ComponentReference.expandCref(cr, true);
-        ht := List.fold(crlst, BaseHashSet.add, ht);
-      then (e, false, (expand,ht));
+        UnorderedSet.addList(ComponentReference.expandCref(cr, true), outputs);
+      then
+        false;
 
     // NOT_EXPAND strategy (needed for equations translated to algorithms)
-    case (e as DAE.CREF(componentRef=cr), (expand as DAE.NOT_EXPAND(),ht))
+    case (DAE.CREF(componentRef=cr), DAE.NOT_EXPAND())
       algorithm
-        ht := List.fold({cr}, BaseHashSet.add, ht);
-      then (e, false, (expand,ht));
+        UnorderedSet.add(cr, outputs);
+      then
+        false;
 
     // EXPAND
     /* mahge:
@@ -612,385 +350,46 @@ algorithm
        complete array is initialized in this algorithm section"
       So we strip the all subs except for model subs and send the whole array to expansion. i.e. we consider the whole array as modified.
     */
-    case (e as DAE.CREF(componentRef=cr), (expand,ht))
+    case (DAE.CREF(componentRef=cr), _)
       algorithm
         cr := ComponentReference.crefStripSubsExceptModelSubs(cr);
         // check if first element already is in the set and only expand if not (saves a lot of expand work)
         // ticket #7832
         first_cref := ComponentReference.crefArrayGetFirstCref(cr);
-        if not BaseHashSet.has(first_cref, ht) then
-          crlst := ComponentReference.expandCref(cr, true);
-          ht := List.fold(crlst, BaseHashSet.add, ht);
+        if not UnorderedSet.contains(first_cref, outputs) then
+          UnorderedSet.addList(ComponentReference.expandCref(cr, true), outputs);
         end if;
-      then (e, false, (expand,ht));
+      then
+        false;
 
-    case (e as DAE.ASUB(exp=exp), _)
+    case (DAE.ASUB(exp=exp), _)
       algorithm
-        (_, outTpl) := Expression.traverseExpTopDown(exp, statementOutputsCrefFinder, inTpl);
-      then (e, false, outTpl);
+        statementOutputsCrefFinder(exp, expand, outputs);
+      then
+        false;
 
-    case (e as DAE.TSUB(exp=exp), _)
+    case (DAE.TSUB(exp=exp), _)
       algorithm
-        (_, outTpl) := Expression.traverseExpTopDown(exp, statementOutputsCrefFinder, inTpl);
-      then (e, false, outTpl);
+        statementOutputsCrefFinder(exp, expand, outputs);
+      then
+        false;
 
-    case (e as DAE.RELATION(), _)
-      then (e, false, inTpl);
+    case (DAE.RELATION(), _)
+      then false;
 
-    case (e as DAE.RANGE(), _)
-      then (e, false, inTpl);
+    case (DAE.RANGE(), _)
+      then false;
 
-    case (e as DAE.IFEXP(expThen=e1, expElse=e2), _)
+    case (DAE.IFEXP(expThen=e1, expElse=e2), _)
       algorithm
-        (_, outTpl) := Expression.traverseExpTopDown(e1, statementOutputsCrefFinder, inTpl);
-        (_, outTpl) := Expression.traverseExpTopDown(e2, statementOutputsCrefFinder, outTpl);
-      then (e, false, outTpl);
+        statementOutputsCrefFinder(e1, expand, outputs);
+        statementOutputsCrefFinder(e2, expand, outputs);
+      then
+        false;
 
-    case (e, _) then (e, true, inTpl);
-
+    else true;
   end matchcontinue;
-end statementOutputsCrefFinder;
-
-protected function countSimpleEqnSize
-  input list<DAE.Element> inEqns;
-  input Integer isimpleEqnSize;
-  input HashSet.HashSet ihs;
-  output Integer osimpleEqnSize;
-algorithm
-  osimpleEqnSize := List.applyAndFold1(inEqns, intAdd, countSimpleEqnSizeWork, ihs, 0);
-end countSimpleEqnSize;
-
-protected function countSimpleEqnSizeWork
-  input DAE.Element inEqns;
-  input HashSet.HashSet ihs;
-  output Integer osimpleEqnSize;
-algorithm
-  osimpleEqnSize := matchcontinue inEqns
-    local
-      DAE.Exp e1, e2;
-      DAE.ComponentRef cr;
-      DAE.Type tp;
-
-    // equations
-    case DAE.EQUATION(exp=e1, scalar=e2)
-      then simpleEquation(e1, e2, ihs);
-
-    // effort variable equality equations
-    case DAE.EQUEQUATION(cr1 = cr)
-      algorithm
-        tp := ComponentReference.crefTypeConsiderSubs(cr);
-      then Expression.sizeOf(tp);
-
-    // a solved equation
-    case DAE.DEFINE(componentRef = cr, exp=e2)
-      algorithm
-        e1 := Expression.crefExp(cr);
-      then simpleEquation(e1, e2, ihs);
-
-    // complex equations
-    case DAE.COMPLEX_EQUATION(lhs = e1, rhs = e2)
-      then simpleEquation(e1, e2, ihs);
-
-    // array equations
-    case DAE.ARRAY_EQUATION(exp = e1, array = e2)
-      then simpleEquation(e1, e2, ihs);
-
-    else 0;
-  end matchcontinue;
-end countSimpleEqnSizeWork;
-
-protected function simpleEquation
-  input DAE.Exp e1;
-  input DAE.Exp e2;
-  input HashSet.HashSet ihs;
-  output Integer osimpleEqnSize;
-algorithm
-  osimpleEqnSize := matchcontinue(e1, e2)
-    local
-      list<DAE.Exp> ea1, ea2;
-    // a = b;
-    case (DAE.CREF(), DAE.CREF())
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // a = -b;
-    case (DAE.CREF(), DAE.UNARY(DAE.UMINUS(_), DAE.CREF()))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.CREF(), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // -a = b;
-    case (DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.CREF())
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.CREF())
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // a + b = 0
-    case (DAE.BINARY(DAE.CREF(), DAE.ADD(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.BINARY(DAE.CREF(), DAE.ADD_ARR(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // a - b = 0
-    case (DAE.BINARY(DAE.CREF(), DAE.SUB(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.BINARY(DAE.CREF(), DAE.SUB_ARR(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // -a + b = 0
-    case (DAE.BINARY(DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.ADD(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.BINARY(DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.ADD_ARR(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // -a - b = 0
-    case (DAE.BINARY(DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.SUB(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.BINARY(DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.SUB_ARR(), DAE.CREF()), _)
-      algorithm
-        true := Expression.isZero(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // 0 = a + b
-    case (_, DAE.BINARY(DAE.CREF(), DAE.ADD(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (_, DAE.BINARY(DAE.CREF(), DAE.ADD_ARR(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // 0 = a - b
-    case (_, DAE.BINARY(DAE.CREF(), DAE.SUB(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (_, DAE.BINARY(DAE.CREF(), DAE.SUB_ARR(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // 0 = -a + b
-    case (_, DAE.BINARY(DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.ADD(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (_, DAE.BINARY(DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.ADD_ARR(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // 0 = -a - b
-    case (_, DAE.BINARY(DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.SUB(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (_, DAE.BINARY(DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.SUB_ARR(), DAE.CREF()))
-      algorithm
-        true := Expression.isZero(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // a = der(b);
-    case (DAE.CREF(), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()}))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // der(a) = b;
-    case (DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()}), DAE.CREF())
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    // a = -der(b);
-    case (DAE.CREF(), DAE.UNARY(DAE.UMINUS(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.CREF(), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // -der(a) = b;
-    case (DAE.UNARY(DAE.UMINUS(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})), DAE.CREF())
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})), DAE.CREF())
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    // -a = der(b);
-    case (DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()}))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()}))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // der(a) = -b;
-    case (DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()}), DAE.UNARY(DAE.UMINUS(_), DAE.CREF()))
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    case (DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()}), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()))
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    // -a = -der(b);
-    case (DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), DAE.UNARY(DAE.UMINUS(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})))
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // -der(a) = -b;
-    case (DAE.UNARY(DAE.UMINUS(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})), DAE.UNARY(DAE.UMINUS(_), DAE.CREF()))
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF()})), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()))
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-
-    // a = const;
-    case (DAE.CREF(), _)
-      algorithm
-        true := Expression.isConst(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // const = a;
-    case (_, DAE.CREF())
-      algorithm
-        true := Expression.isConst(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-
-    // -a = const;
-    case (DAE.UNARY(DAE.UMINUS(_), DAE.CREF()), _)
-      algorithm
-        true := Expression.isConst(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()), _)
-      algorithm
-        true := Expression.isConst(e2);
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-    // const = -a;
-    case (_, DAE.UNARY(DAE.UMINUS(_), DAE.CREF()))
-      algorithm
-        true := Expression.isConst(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-    case (_, DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF()))
-      algorithm
-        true := Expression.isConst(e1);
-      then
-        Expression.sizeOf(Expression.typeof(e2));
-
-    case(_, _)
-      algorithm
-        true := Expression.isArray(e1) or Expression.isMatrix(e1);
-        true := Expression.isArray(e2) or Expression.isMatrix(e2);
-        ea1 := Expression.flattenArrayExpToList(e1);
-        ea2 := Expression.flattenArrayExpToList(e2);
-      then
-        simpleEquations(ea1, ea2, 0, ihs);
-
-    case(_, _)
-      algorithm
-        (_, (_, _::{})) := Expression.traverseExpBottomUp(Expression.expSub(e1, e2), traversingComponentRefFinder, (ihs, {}));
-      then
-        Expression.sizeOf(Expression.typeof(e1));
-
-    else
-      then
-        0;
-  end matchcontinue;
-end simpleEquation;
-
-protected function traversingComponentRefFinder
-  input DAE.Exp inExp;
-  input tuple<HashSet.HashSet, list<DAE.ComponentRef>> inTpl;
-  output DAE.Exp outExp;
-  output tuple<HashSet.HashSet, list<DAE.ComponentRef>> outTpl;
-algorithm
-  (outExp,outTpl) := matchcontinue (inExp,inTpl)
-    local
-      HashSet.HashSet hs;
-      list<DAE.ComponentRef> crefs, crlst;
-      DAE.ComponentRef cr;
-      DAE.Exp e;
-
-    case (DAE.CREF(componentRef = DAE.WILD()), _)
-      then (inExp,inTpl);
-
-    case (e as DAE.CREF(componentRef=cr), (hs, crefs))
-      algorithm
-        crlst := ComponentReference.expandCref(cr, true);
-        crefs := getcr(crlst, hs, crefs);
-      then (e, (hs, crefs));
-
-    else (inExp,inTpl);
-
-  end matchcontinue;
-end traversingComponentRefFinder;
-
-protected function getcr
-  input list<DAE.ComponentRef> crefs;
-  input HashSet.HashSet hs;
-  input list<DAE.ComponentRef> iAcc;
-  output list<DAE.ComponentRef> oAcc;
-algorithm
-  oAcc := match crefs
-    local
-      DAE.ComponentRef cr;
-      list<DAE.ComponentRef> rest, crlst;
-    case {} then iAcc;
-    case cr::rest guard BaseHashSet.has(cr, hs)
-      algorithm
-        crlst := List.unionEltOnTrue(cr, iAcc, ComponentReferenceBasics.crefEqual);
-      then
-        getcr(rest, hs, crlst);
-    case _::rest
-      then
-        getcr(rest, hs, iAcc);
-  end match;
-end getcr;
-
-protected function simpleEquations
-  input list<DAE.Exp> e1lst;
-  input list<DAE.Exp> e2lst;
-  input Integer isimpleEqnSize;
-  input HashSet.HashSet ihs;
-  output Integer osimpleEqnSize;
-algorithm
-  osimpleEqnSize := match(e1lst, e2lst)
-    local
-      DAE.Exp e1, e2;
-      list<DAE.Exp> r1, r2;
-      Integer size;
-    case ({}, {}) then isimpleEqnSize;
-    case (e1::r1, e2::r2)
-      algorithm
-        size := simpleEquation(e1, e2, ihs);
-      then
-        simpleEquations(r1, r2, size+isimpleEqnSize, ihs);
-  end match;
-end simpleEquations;
+end statementOutputsCrefFinder_traverser;
 
 annotation(__OpenModelica_Interface="frontend");
 end CheckModel;
