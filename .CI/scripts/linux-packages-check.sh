@@ -26,6 +26,11 @@ fi
 [ ${#pkgs[@]} -gt 0 ] || { echo "ERROR: no packages in $DIR" >&2; exit 1; }
 echo "installed: $names"
 
+nightly=$(grep -e '^openmodelica-nightly' <<<"$names" || true)
+if [ -n "$nightly" ]; then
+  remove $nightly
+  names=$(grep -v -e '^openmodelica-nightly' <<<"$names")
+fi
 cli=$(grep -v -e '-gui$' -e '^openmodelica-qt-' <<<"$names")
 gui=$(grep -e '-gui$' <<<"$names" || true)
 prefix=/opt/$cli
@@ -50,6 +55,14 @@ if [ -n "$gui" ]; then
       fail=1
     fi
   done
+  entries=(/usr/share/applications/"$cli"-*.desktop)
+  [ ${#entries[@]} -gt 0 ] || { echo "ERROR: $gui has no menu entries" >&2; exit 1; }
+  for f in "${entries[@]}"; do
+    for key in TryExec Icon; do
+      path=$(sed -n "s/^$key=//p" "$f")
+      [ -f "$path" ] || { echo "ERROR: $f: $key $path does not exist" >&2; fail=1; }
+    done
+  done
   [ $fail = 0 ] || exit 1
   # Without a display, the xcb plugin is the last thing to load: reaching it
   # means Qt and its plugins resolved from the Qt package.
@@ -58,6 +71,8 @@ if [ -n "$gui" ]; then
     { echo "ERROR: OMEdit did not get to the display:" >&2; echo "$out" >&2; exit 1; }
   remove "$gui"
   [ ! -e /usr/bin/OMEdit ] || { echo "ERROR: /usr/bin/OMEdit is left after removing $gui" >&2; exit 1; }
+  [ -z "$(ls /usr/share/applications/"$cli"-*.desktop 2>/dev/null)" ] ||
+    { echo "ERROR: menu entries are left after removing $gui" >&2; exit 1; }
   "/usr/bin/omc-$suffix" --version
   names=$(grep -v -x -F "$gui" <<<"$names")
 fi

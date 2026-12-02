@@ -39,8 +39,9 @@
 //                          playground.
 //                          The command-line tools ship on their own as
 //                          OpenModelica-CLI-* whether or not the GUI clients
-//                          were built. The linux64 tarballs and packages are
-//                          uploaded by stage 6 instead, and only if it passes.
+//                          were built. The linux64 tarballs are uploaded by
+//                          stage 6 instead, and only if it passes; the .deb and
+//                          .rpm packages by stage 7.
 //   6. 'installer and checks'
 //                          the Windows installer and MSI, whose WSL component is
 //                          the Linux runtime of the linux64 tarball. Beside them,
@@ -48,9 +49,15 @@
 //                          bare newer Ubuntu, the .rpm packages on a bare
 //                          Fedora: a simulation and an FMU export must link and
 //                          load, and the packages must install and remove.
-//   7. 'sign windows installers'
-//                          on windows.openmodelica.org, which has the eToken:
-//                          the installer and the MSI are signed and uploaded.
+//   7. 'publish'           the .deb and .rpm packages of every Linux target, into
+//                          the universal APT and RPM repositories of
+//                          build.openmodelica.org. Beside them, on
+//                          windows.openmodelica.org, which has the eToken: the
+//                          installer and the MSI are signed and uploaded.
+//
+// The builds go to build.openmodelica.org/omc/builds/<platform>/<dir>/, with dir
+// latest for master and rust-X.Y for maintenance/vX.Y (common.nightlyDir()), the
+// builds of a pull request to omc/rust/pr-testing/.
 //
 // The stage bodies are in .CI/common.groovy (buildRustNightly*).
 def common
@@ -69,8 +76,9 @@ pipeline {
     LC_ALL = 'C.UTF-8'
   }
   triggers {
-    // Nightly on master; every other branch builds only when asked.
-    cron(env.BRANCH_NAME == 'master' ? 'H H(1-4) * * *' : '')
+    // Nightly on master and the maintenance branches when they have new commits;
+    // every other branch builds only when asked.
+    pollSCM(env.BRANCH_NAME == 'master' || env.BRANCH_NAME.startsWith('maintenance/') ? 'H H(1-4) * * *' : '')
   }
   parameters {
     booleanParam(name: 'BUILD_WINDOWS', defaultValue: true, description: 'Build the Windows x86-64 distribution')
@@ -684,20 +692,43 @@ pipeline {
         }
       }
     }
-    // Stage 7, on the release build machine again.
-    stage('sign windows installers') {
-      agent {
-        label 'windows.openmodelica.org'
-      }
-      options {
-        lock(resource: 'windows-release-build')
-      }
-      when {
-        beforeAgent true
-        expression { params.BUILD_WINDOWS && params.BUILD_GUI_CLIENTS && params.SIGN_WINDOWS }
-      }
-      steps {
-        script { common.signRustNightlyWindowsInstallers() }
+    // Stage 7. Runs only if every stage before it passed.
+    stage('publish') {
+      parallel {
+        stage('linux packages') {
+          agent {
+            node {
+              label 'linux'
+              customWorkspace 'ws/OpenModelica-publish'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_LINUX || params.BUILD_LINUX_AARCH64 }
+          }
+          steps {
+            script {
+              common.publishRustNightlyLinuxPackages(
+                (params.BUILD_LINUX ? ['linux64'] : []) + (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []))
+            }
+          }
+        }
+        // On the release build machine again.
+        stage('sign windows installers') {
+          agent {
+            label 'windows.openmodelica.org'
+          }
+          options {
+            lock(resource: 'windows-release-build')
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_WINDOWS && params.BUILD_GUI_CLIENTS && params.SIGN_WINDOWS }
+          }
+          steps {
+            script { common.signRustNightlyWindowsInstallers() }
+          }
+        }
       }
     }
   }
