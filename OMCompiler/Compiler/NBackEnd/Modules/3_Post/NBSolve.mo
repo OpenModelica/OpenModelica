@@ -766,6 +766,7 @@ public
     input EqData eqData;
   protected
     ComponentRef var_cref;
+    Equation solved_eqn;
   algorithm
     if ComponentRef.isEmpty(var.name) then
       // empty variable name implies equation without return value
@@ -773,7 +774,12 @@ public
     else
       (var_cref, status) := getVarSlice(var.name, SOME(var.name), eqn);
       var_cref := if status < Status.UNSOLVABLE then var_cref else var.name;
-      (eqn, status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+      (solved_eqn, status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+      // an element x[k] can only be solved from sum(x) with the sum expanded
+      if status == Status.UNSOLVABLE then
+        (solved_eqn, status, implicit_index, _) := solveEquation(Equation.map(eqn, expandReduction), var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+      end if;
+      eqn := solved_eqn;
     end if;
   end solveSingleStrongComponent;
 

@@ -4651,6 +4651,7 @@ public
       case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {call_exp})) guard(Call.isNamed(call, "sum")) algorithm
         set := collectDependencies(call_exp, depth, map, dep_map, sol_map, rep_set);
         Dependency.updateList(UnorderedSet.toList(set), -1, false, dep_map);
+        Dependency.removeSkipsList(UnorderedSet.toList(set), dep_map);
       then set;
 
       // delay(expr, delayTime, delayMax) with delayTime = delayMax only reads past values of expr
