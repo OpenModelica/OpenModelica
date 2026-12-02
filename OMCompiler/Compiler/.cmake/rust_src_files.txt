@@ -77,6 +77,9 @@ mmtorust/src/typedexp.rs
 mmtorust/src/unused_functions.rs
 mmtorust/src/validate.rs
 mmtorust/src/visibility.rs
+omc_capi/Cargo.toml
+omc_capi/build.rs
+omc_capi/src/lib.rs
 omshell_core/Cargo.toml
 omshell_core/src/backend.rs
 omshell_core/src/completion.rs

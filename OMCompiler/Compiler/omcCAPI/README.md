@@ -21,15 +21,22 @@ flag (`> 0` ok, `<= 0` error); `GetError()` returns the message.
 
 ## Building
 
-Built as part of the OpenModelica CMake build when `OM_OMC_BUILD_OMCDLL` is `ON`
+The Rust omc (`OM_OMC_ENABLE_RUST`) always builds it from the `omc_capi` crate
+in `../OpenModelica.rs/omc_capi`. Each `OMCData` instance runs omc on a thread
+of its own, and `InitOMC` does not use its `compiler` and `openModelicaHome`
+arguments: omc finds its installation from the location of
+`libOpenModelicaCompiler`.
+
+The C omc builds [src/OMC.cpp](src/OMC.cpp) when `OM_OMC_BUILD_OMCDLL` is `ON`
 (the default on MinGW Windows, opt-in elsewhere):
 
 ```
 cmake -DOM_OMC_BUILD_OMCDLL=ON ...
 ```
 
-It is installed as `<prefix>/bin/libOMCDLL.{dll,so,dylib}` (plus `OMC.h` /
-`OMCAPI.h` under `<prefix>/include/omc`).
+It is installed as `libOMCDLL.dll` in `<prefix>/bin` on Windows and as
+`libOMCDLL.{so,dylib}` next to `libOpenModelicaCompiler` elsewhere, plus `OMC.h`
+/ `OMCAPI.h` under `<prefix>/include/omc`.
 
 ## Test
 

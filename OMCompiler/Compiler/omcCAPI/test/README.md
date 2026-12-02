@@ -34,6 +34,9 @@ CMake passes the full path to `libOMCDLL` as the argument and provides the
 build-tree dependency directories and `OPENMODELICAHOME` via the test
 environment, so no manual setup is needed.
 
+The Rust omc build registers it for the installed `libOMCDLL`, so build the
+`install` target first.
+
 ## By hand
 
 Windows (MinGW / MSYS2 shell):

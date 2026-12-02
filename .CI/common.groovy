@@ -543,6 +543,8 @@ void buildRustOMC() {
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_runtime"
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
   }
+  // libOMCDLL in the install tree, with the MSL of the test libraries.
+  sh label: 'libOMCDLL', script: 'HOME="$PWD/libraries" ctest --test-dir build_cmake -R omcCAPI --output-on-failure'
   // cargo --timings HTML report for the omc artifact builds (RUST_OMC_TIMINGS=ON).
   archiveArtifacts artifacts: 'build_cmake/OMCompiler/Compiler/rust-target/cargo-timings/cargo-timing-*.html', allowEmptyArchive: true, fingerprint: true
   archiveArtifacts artifacts: 'runtime.wasm', fingerprint: true

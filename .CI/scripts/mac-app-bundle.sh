@@ -61,12 +61,16 @@ for d in lib share include; do
 done
 
 # To Frameworks, which the launchers carry an `@loader_path/../Frameworks` rpath
-# for. Everything the generated code dlopens by path stays where it is.
+# for, with libOMCDLL, which finds it through @loader_path. Everything the
+# generated code dlopens by path stays where it is.
 found=0
 for lib in "$out"/Contents/Resources/lib/*/omc/libOpenModelicaCompiler.dylib; do
   [ -e "$lib" ] || continue
   mv "$lib" "$out/Contents/Frameworks/"
   found=1
+done
+for lib in "$out"/Contents/Resources/lib/*/omc/libOMCDLL.dylib; do
+  [ -e "$lib" ] && mv "$lib" "$out/Contents/Frameworks/"
 done
 if [ "$found" -eq 0 ]; then
   echo "ERROR: no libOpenModelicaCompiler.dylib under $tree/lib/*/omc" >&2

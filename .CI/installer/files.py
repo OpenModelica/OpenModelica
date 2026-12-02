@@ -20,7 +20,7 @@ import glob
 import os
 import sys
 
-WSL_SKIP = ['libOpenModelicaCompiler.so', 'libOMSimulator.*', 'OMSimulator', 'omsicpp']
+WSL_SKIP = ['libOpenModelicaCompiler.so', 'libOMCDLL.so', 'libOMSimulator.*', 'OMSimulator', 'omsicpp']
 
 CLIENTS = ['OMEdit', 'OMNotebook', 'OMShell']
 
