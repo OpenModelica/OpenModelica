@@ -70,7 +70,7 @@ template translateModel(SimCode simCode)
       let numStringVars = numStringvars(modelInfo)
       let numPreVars = numPreVarsHpcom(modelInfo, hpcomData.hpcOmMemory)
 
-      let() = textFile(simulationMainFile(target, simCode, &extraFuncs, &extraFuncsDecl, "",
+      let() = textFile(simulationMainFile(simCode, &extraFuncs, &extraFuncsDecl, "",
                                           (if Flags.isSet(USEMPI) then "#include <mpi.h>" else ""),
                                           (if Flags.isSet(USEMPI) then mpiInit() else ""),
                                           (if Flags.isSet(USEMPI) then mpiFinalize() else ""),

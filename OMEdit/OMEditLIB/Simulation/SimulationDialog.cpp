@@ -1758,14 +1758,7 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
   QApplication::restoreOverrideCursor();
   mIsReSimulate = false;
   if (isTranslationSuccessful) {
-    // check if we can compile using the target build
     SimulationPage *pSimulationPage = OptionsDialog::instance()->getSimulationPage();
-    QString targetBuild = pSimulationPage->getTargetBuildComboBox()->itemData(pSimulationPage->getTargetBuildComboBox()->currentIndex()).toString();
-    if ((targetBuild.compare("vxworks69") == 0) || (targetBuild.compare("debugrt") == 0)) {
-      QString msg = tr("Generated code for the target build <b>%1</b> at %2.").arg(targetBuild).arg(simulationOptions.getWorkingDirectory());
-      MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, msg, Helper::scriptingKind, Helper::notificationLevel));
-      return;
-    }
     QString targetLanguage = pSimulationPage->getTargetLanguageComboBox()->currentText();
     // check if we can compile using the target language
     if ((targetLanguage.compare("C") == 0) || (targetLanguage.compare("Cpp") == 0)) {

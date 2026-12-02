@@ -48,7 +48,7 @@ public:
     void stopSimulation();
     void initialize();
 
-    // for real-time usage (VxWorks and BODAS)
+    // for real-time usage (BODAS)
     void runSingleStep();
     void SetCheckTimeout(bool checkTimeout); // When the labeling reduction is used, then checking the timeout is enabeled
 private:

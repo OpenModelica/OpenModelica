@@ -31,10 +31,9 @@
  */
 #include <Core/ModelicaDefine.h>
 #include <Core/Modelica.h>
-#if defined(__vxworks) || defined(__TRICORE__)
+#if defined(__TRICORE__)
 
-
-#include <SimCoreFactory/VxWorksFactory/VxWorksFactory.h>
+#include <SimCoreFactory/Policies/FactoryConfig.h>
 #include <Core/System/AlgLoopSolverFactory.h>
 
 extern "C" IAlgLoopSolverFactory* createAlgLoopSolverFactoryFunction(IGlobalSettings* globalSettings,PATH library_path,PATH modelicasystem_path)

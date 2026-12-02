@@ -30,7 +30,7 @@
  *  Nonlineaar solver class for Newton methods
  *  @{
  */
-#if defined(__vxworks) || defined(RUNTIME_STATIC_LINKING)
+#if defined(RUNTIME_STATIC_LINKING)
   #define BOOST_EXTENSION_LOGGER_DECL
   #define BOOST_EXTENSION_SOLVER_DECL
   #define BOOST_EXTENSION_SOLVERSETTINGS_DECL

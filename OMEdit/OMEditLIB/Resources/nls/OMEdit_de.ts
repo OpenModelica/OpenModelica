@@ -9299,10 +9299,6 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
         <translation>Der Port &lt;b&gt;%1&lt;/b&gt; wird bereits für die interaktive Simulation von &lt;b&gt;%2&lt;/b&gt; verwendet. Die interaktive Simulation kann nicht gestartet werden.</translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>Code für das Build-Ziel &lt;b&gt;%1&lt;/b&gt; in %2 erzeugt.</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation>Die Übersetzung von &lt;b&gt;%1&lt;/b&gt; ist fehlgeschlagen.</translation>
     </message>

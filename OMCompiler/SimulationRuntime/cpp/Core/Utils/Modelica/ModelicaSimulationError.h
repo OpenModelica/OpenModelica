@@ -84,7 +84,7 @@ class ModelicaSimulationError : public runtime_error
 };
 
  //Helper functions to convert the error id to a readable format
-#if defined (__vxworks) || defined (__TRICORE__)
+#if defined (__TRICORE__)
 /* adrpo: undefine BOOST_EXTENSION_EXPORT_DECL for these targets */
 #define BOOST_EXTENSION_EXPORT_DECL
 #endif

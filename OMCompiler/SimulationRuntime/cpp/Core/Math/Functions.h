@@ -52,7 +52,7 @@ Auxillary functions for open modelica.
 
 #define EPSILON    (std::numeric_limits<double>::epsilon( ))
 
-#if defined(__vxworks) || defined(__TRICORE__)
+#if defined(__TRICORE__)
 #define BOOST_EXTENSION_EXPORT_DECL
 #endif
 

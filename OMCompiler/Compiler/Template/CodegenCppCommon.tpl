@@ -541,15 +541,6 @@ case T_COMPLEX(complexClassType = record_state, varLst = var_lst) then
   '<%ret_var%>'
 end daeExpRecordCrefRhs;
 
-template crefST(ComponentRef cr, Boolean useFlatArrayNotation)
- "Generates C equivalent name for component reference."
-::=
-  match cr
-  case CREF_IDENT(ident = "time") then "_simTime"
-  case WILD(__) then ''
-  else crefToCStr(cr, useFlatArrayNotation)
-end crefST;
-
 template contextArrayCref(ComponentRef cr, Context context)
  "Generates code for an array component reference depending on the context."
 ::=
@@ -590,27 +581,6 @@ template arrayCrefCStr2(ComponentRef cr)
   case CREF_QUAL(__) then '<%unquoteIdentifier(ident)%>_P_<%arrayCrefCStr2(componentRef)%>'
   else "CREF_NOT_IDENT_OR_QUAL"
 end arrayCrefCStr2;
-
-template crefTypeST(ComponentRef cr) "template crefType
-  Like cref but with cast if type is integer."
-::=
-  match cr
-    case CREF_IDENT(__) then '<%expTypeShortSPS(identType)%>'
-    case CREF_QUAL(__)  then '<%crefTypeST(componentRef)%>'
-    else "crefType:ERROR"
-  end match
-end crefTypeST;
-
-template crefTypeMLPI(ComponentRef cr) "template crefType
-  Like cref but with cast if type is integer."
-::=
-  match cr
-    case CREF_IDENT(__) then '<%expTypeShortMLPI(identType)%>'
-    case CREF_QUAL(__)  then '<%crefTypeMLPI(componentRef)%>'
-    else "crefType:ERROR"
-  end match
-end crefTypeMLPI;
-
 
 template crefStartValueType(ComponentRef cr)
  "Returns type string for get/set<type>StartValue methods."
@@ -821,50 +791,6 @@ template expTypeFromExpArray(Exp exp)
 ::=
   expTypeFromExpFlag(exp, 4)
 end expTypeFromExpArray;
-
-template expTypeShortSPS(DAE.Type type)
-::=
-  match type
-  case T_INTEGER(__)         then "INT"
-  case T_REAL(__)        then "LREAL"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "metatype" else "string"
-  case T_BOOL(__)        then "BOOL"
-  case T_ENUMERATION(__) then "INT"
-  /* assumming real for uknown type! */
-  case T_UNKNOWN(__)     then "LREAL"
-  case T_ANYTYPE(__)     then "type not supported"
-  case T_ARRAY(__)       then expTypeShortSPS(ty)
-  case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
-                      then "type not supported"
-  case T_COMPLEX(__)     then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>Type'
-  case T_METATYPE(__) case T_METABOXED(__)    then "type not supported"
-  case T_FUNCTION(__)
-  case T_FUNCTION_REFERENCE_FUNC(__)
-  case T_FUNCTION_REFERENCE_VAR(__) then "type not supported"
-  else "expTypeShort:ERROR"
-end expTypeShortSPS;
-
-template expTypeShortMLPI(DAE.Type type)
-::=
-  match type
-  case T_INTEGER(__)     then "MLPI_IEC_INT"
-  case T_REAL(__)        then "MLPI_IEC_LREAL"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "metatype" else "string"
-  case T_BOOL(__)        then "MLPI_IEC_BOOL"
-  case T_ENUMERATION(__) then "MLPI_IEC_INT"
-  /* assumming real for uknown type! */
-  case T_UNKNOWN(__)     then "MLPI_IEC_LREAL"
-  case T_ANYTYPE(__)     then "type not supported"
-  case T_ARRAY(__)       then expTypeShortSPS(ty)
-  case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
-                      then "type not supported"
-  case T_COMPLEX(__)     then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>Type'
-  case T_METATYPE(__) case T_METABOXED(__)    then "type not supported"
-  case T_FUNCTION(__)
-  case T_FUNCTION_REFERENCE_FUNC(__)
-  case T_FUNCTION_REFERENCE_VAR(__) then "type not supported"
-  else "expTypeShort:ERROR"
-end expTypeShortMLPI;
 
 template expType(DAE.Type ty, Boolean isArray)
  "Generate type helper."
