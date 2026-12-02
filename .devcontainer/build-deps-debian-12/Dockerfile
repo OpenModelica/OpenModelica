@@ -1,4 +1,4 @@
-FROM docker.openmodelica.org/build-deps:debian-12-debug
+FROM docker.openmodelica.org/build-deps:debian-12-debug-2.0.0
 
 ENV SHELL=/bin/bash
 

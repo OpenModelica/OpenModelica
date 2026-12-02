@@ -1,4 +1,4 @@
-FROM docker.openmodelica.org/build-deps:ubuntu-26.04-rust
+FROM docker.openmodelica.org/build-deps:ubuntu-26.04-rust-2.0.0
 
 ENV SHELL=/bin/bash
 
