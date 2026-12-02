@@ -46,6 +46,7 @@ protected
 
 import Error;
 import ErrorExt;
+import ErrorTypes;
 import Global;
 import IOStream;
 import List;
@@ -656,6 +657,7 @@ public function readArgs
    accordingly. Returns a list of arguments that were not consumed, such as the
    model filename."
   input list<String> inArgs;
+  input Boolean ignoreUnknown = false "Warn about unknown flags and skip them instead of failing.";
   output list<String> outArgs = {};
 protected
   Flags.Flag flags;
@@ -673,7 +675,7 @@ algorithm
       // Stop parsing arguments if -- is encountered.
       break;
     else
-      (rest_args, outArgs) := readArg(arg, flags, rest_args, outArgs);
+      (rest_args, outArgs) := readArg(arg, flags, rest_args, outArgs, ignoreUnknown);
     end if;
   end while;
 
@@ -693,6 +695,7 @@ protected function readArg
   input Flags.Flag inFlags;
   input output list<String> restArgs;
   input output list<String> nonFlags;
+  input Boolean ignoreUnknown;
 protected
   String flagtype;
   Integer len;
@@ -704,33 +707,33 @@ algorithm
   if flagtype == "+" then
     if len == 1 then
       // + alone is not a valid flag.
-      parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+      parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
     else
-      restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, flagtype);
+      restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, ignoreUnknown, flagtype);
     end if;
   // Flags beginning with - must have another - for long flags, i.e. -h or --help.
   elseif flagtype == "-" then
     if len == 1 then
       // - alone is not a valid flag.
-      parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+      parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
     elseif len == 2 then
       // Short flag without argument, i.e. -h.
-      restArgs := parseFlag(substring(inArg, 2, 2), inFlags, restArgs, flagtype);
+      restArgs := parseFlag(substring(inArg, 2, 2), inFlags, restArgs, ignoreUnknown, flagtype);
     elseif stringGetStringChar(inArg, 2) == "-" then
       if len < 4 or stringGetStringChar(inArg, 4) == "=" then
         // Short flags may not be used with --, i.e. --h or --h=debug.
-        parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+        parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
       else
         // Long flag, i.e. --help or --help=debug.
-        restArgs := parseFlag(substring(inArg, 3, len), inFlags, restArgs, "--");
+        restArgs := parseFlag(substring(inArg, 3, len), inFlags, restArgs, ignoreUnknown, "--");
       end if;
     else
       if stringGetStringChar(inArg, 3) == "=" then
         // Short flag with argument, i.e. -h=debug.
-        restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, flagtype);
+        restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, ignoreUnknown, flagtype);
       else
         // Long flag used with -, i.e. -help, which is not allowed.
-        parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+        parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
       end if;
     end if;
   else
@@ -744,6 +747,7 @@ protected function parseFlag
   input String inFlag;
   input Flags.Flag inFlags;
   input output list<String> restArgs;
+  input Boolean ignoreUnknown;
   input String inFlagPrefix = "";
 protected
   String flag;
@@ -754,7 +758,7 @@ algorithm
   flag :: values := System.strtok(inFlag, "=");
   value := stringAppendList(values);
   missing_value := stringEmpty(value) and not StringUtil.endsWith(inFlag, "=");
-  restArgs := parseConfigFlag(flag, value, inFlags, restArgs, inFlagPrefix, missing_value);
+  restArgs := parseConfigFlag(flag, value, inFlags, restArgs, inFlagPrefix, missing_value, ignoreUnknown);
 end parseFlag;
 
 protected function parseConfigFlag
@@ -765,11 +769,18 @@ protected function parseConfigFlag
   input output list<String> restArgs;
   input String inFlagPrefix;
   input Boolean missingValue;
+  input Boolean ignoreUnknown;
 protected
+  Option<Flags.ConfigFlag> opt_flag;
   Flags.ConfigFlag config_flag;
   String value;
 algorithm
-  config_flag := lookupConfigFlag(inFlag, inFlagPrefix);
+  opt_flag := List.findOption(allConfigFlags, function matchConfigFlag(inFlagName = inFlag));
+  if isNone(opt_flag) then
+    addUnknownFlagMessage(Error.UNKNOWN_OPTION, inFlagPrefix + inFlag, ignoreUnknown);
+    return;
+  end if;
+  SOME(config_flag) := opt_flag;
 
   if missingValue and flagRequiresValue(config_flag) and not listEmpty(restArgs)
      and not StringUtil.startsWith(listHead(restArgs), "-") then
@@ -782,22 +793,25 @@ algorithm
     value := inValue;
   end if;
 
-  evaluateConfigFlag(config_flag, value, inFlags);
+  evaluateConfigFlag(config_flag, value, inFlags, ignoreUnknown);
 end parseConfigFlag;
 
-protected function lookupConfigFlag
-  "Lookup up the flag with the given name in the list of configuration flags."
-  input String inFlag;
-  input String inFlagPrefix;
-  output Flags.ConfigFlag outFlag;
+protected function addUnknownFlagMessage
+  "Adds an error and fails, or adds a warning if ignoreUnknown is true."
+  input ErrorTypes.Message msg;
+  input String flag;
+  input Boolean ignoreUnknown;
+protected
+  ErrorTypes.Message m = msg;
 algorithm
-  try
-    outFlag := List.getMemberOnTrue(inFlag, allConfigFlags, matchConfigFlag);
-  else
-    Error.addMessage(Error.UNKNOWN_OPTION, {inFlagPrefix + inFlag});
+  if ignoreUnknown then
+    m.severity := ErrorTypes.WARNING();
+  end if;
+  Error.addMessage(m, {flag});
+  if not ignoreUnknown then
     fail();
-  end try;
-end lookupConfigFlag;
+  end if;
+end addUnknownFlagMessage;
 
 protected function configFlagEq
   input Flags.ConfigFlag inFlag1;
@@ -847,6 +861,7 @@ protected function evaluateConfigFlag
   input Flags.ConfigFlag inFlag;
   input String inValue;
   input Flags.Flag inFlags;
+  input Boolean ignoreUnknown;
 algorithm
   () := match(inFlag, inFlags)
     local
@@ -857,7 +872,7 @@ algorithm
     // Special case for +d, +debug, set the given debug flags.
     case (Flags.CONFIG_FLAG(index = 1), Flags.FLAGS(debugFlags = debug_flags))
       algorithm
-        List.map1_0(splitCSV(inValue), setDebugFlag, debug_flags);
+        List.map2_0(splitCSV(inValue), setDebugFlag, debug_flags, ignoreUnknown);
       then
         ();
 
@@ -926,6 +941,7 @@ protected function setDebugFlag
   "Enables a debug flag given as a string, or disables it if it's prefixed with -."
   input String inFlag;
   input array<Boolean> inFlags;
+  input Boolean ignoreUnknown;
 protected
   Boolean negated,neg1,neg2;
   String flag_str;
@@ -935,32 +951,23 @@ algorithm
   negated :=  neg1 or neg2;
   flag_str := if negated then StringUtil.rest(inFlag) else inFlag;
   flag_str := if neg2 then StringUtil.rest(flag_str) else flag_str;
-  setDebugFlag2(flag_str, not negated, inFlags);
+  setDebugFlag2(flag_str, not negated, inFlags, ignoreUnknown);
 end setDebugFlag;
 
 protected function setDebugFlag2
   input String inFlag;
   input Boolean inValue;
   input array<Boolean> inFlags;
+  input Boolean ignoreUnknown;
+protected
+  Option<Flags.DebugFlag> flag;
 algorithm
-  () := matchcontinue inFlags
-    local
-      Flags.DebugFlag flag;
-
-    case _
-      algorithm
-        flag := List.getMemberOnTrue(inFlag, allDebugFlags, matchDebugFlag);
-        updateDebugFlagArray(inFlags, inValue, flag);
-      then
-        ();
-
-    else
-      algorithm
-        Error.addMessage(Error.UNKNOWN_DEBUG_FLAG, {inFlag});
-      then
-        fail();
-
-  end matchcontinue;
+  flag := List.findOption(allDebugFlags, function matchDebugFlag(inFlagName = inFlag));
+  if isSome(flag) then
+    updateDebugFlagArray(inFlags, inValue, Util.getOption(flag));
+  else
+    addUnknownFlagMessage(Error.UNKNOWN_DEBUG_FLAG, inFlag, ignoreUnknown);
+  end if;
 end setDebugFlag2;
 
 protected function matchDebugFlag

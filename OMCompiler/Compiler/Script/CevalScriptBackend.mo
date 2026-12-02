@@ -10286,7 +10286,7 @@ algorithm
 
   if not stringEmpty(opts) then
     args := System.strtok(opts, " ");
-    FlagsUtil.readArgs(args);
+    FlagsUtil.readArgs(args, ignoreUnknown = true);
   end if;
 end loadCommandLineOptionsFromModel;
 
