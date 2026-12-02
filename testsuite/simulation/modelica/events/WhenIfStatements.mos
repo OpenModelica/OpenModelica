@@ -1,7 +1,7 @@
 // name:     WhenIfStatements
 // keywords: when if noretcall assert reinit elsewhen
 // status:   correct
-// teardown_command: rm -rf WhenIfStatements.IfCall* WhenIfStatements.Mixed* output.log
+// teardown_command: rm -rf WhenIfStatements.IfCall* WhenIfStatements.Mixed* WhenIfStatements.ParameterNoElse* output.log
 //
 // Function calls, asserts, terminate and reinit inside if-equations of a
 // when-equation, next to assignments and in an elsewhen chain.
@@ -60,6 +60,20 @@ package WhenIfStatements
     end when;
   end Mixed;
 
+  model ParameterNoElse \"an if-equation with parameter conditions needs no else branch\"
+    discrete Integer k(start = 0, fixed = true);
+    parameter Boolean b = false;
+    parameter Boolean c = true;
+  equation
+    when time > 0.5 then
+      if b then
+        k = 1;
+      elseif c then
+        k = 2;
+      end if;
+    end when;
+  end ParameterNoElse;
+
   model Unbalanced \"an assignment missing in the else branch is an error, not an internal error\"
     discrete Real x(start = 0, fixed = true);
   equation
@@ -79,6 +93,11 @@ val(k, 0.35);
 val(x, 0.31);
 val(k, 0.8);
 val(m, 0.8);
+simulate(WhenIfStatements.ParameterNoElse, stopTime=1); getErrorString();
+val(k, 1);
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(WhenIfStatements.ParameterNoElse, stopTime=1); getErrorString();
+val(k, 1);
 translateModel(WhenIfStatements.Unbalanced); getErrorString();
 // Result:
 // true
@@ -104,10 +123,30 @@ translateModel(WhenIfStatements.Unbalanced); getErrorString();
 // end SimulationResult;
 // ""
 // 2.0
-// 0.3599999998699947
+// 0.3599999998699864
 // 4.0
 // 1.0
+// record SimulationResult
+//     resultFile = "WhenIfStatements.ParameterNoElse_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenIfStatements.ParameterNoElse', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// true
+// ""
+// record SimulationResult
+//     resultFile = "WhenIfStatements.ParameterNoElse_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenIfStatements.ParameterNoElse', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
 // false
-// "[<interactive>:58:7-60:13:writable] Error: The branches of an if-equation inside a when-equation must have the same set of component references on the left-hand side.
+// "[<interactive>:72:7-74:13:writable] Error: Missing else-clause in if-equation with non-parameter conditions.
 // "
 // endResult
