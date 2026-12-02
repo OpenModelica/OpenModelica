@@ -43,8 +43,6 @@ pub const classExtends_index: i32 = 25;
 
 pub const codegenFunctionList: i32 = 2;
 
-pub const codegenTryThrowIndex: i32 = 1;
-
 pub const currentInstVar: i32 = 23;
 
 pub const fgraph_nextId: i32 = 22;
@@ -66,7 +64,6 @@ pub fn initialize() -> () {
     crate::Globals::uncertaintyExtraction.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::trivialRecords.with(|__root| *__root.borrow_mut() = metamodelica::nil());
     crate::Globals::sharedLibraryCacheIndex.with(|__root| *__root.borrow_mut() = metamodelica::nil());
-    crate::Globals::codegenTryThrowIndex.with(|__root| *__root.borrow_mut() = metamodelica::nil());
     crate::Globals::profilerTime1Index.with(|__root| *__root.borrow_mut() = metamodelica::OrderedFloat(0.0_f64));
     crate::Globals::profilerTime2Index.with(|__root| *__root.borrow_mut() = metamodelica::OrderedFloat(0.0_f64));
     // NOTE: flagsIndex must NOT be reset here. MetaModelica's `Global.initialize`

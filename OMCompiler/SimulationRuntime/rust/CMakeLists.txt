@@ -99,7 +99,7 @@ set(_simrt_a ${_simrt_fmu_target_dir}/${_simrt_artifact_subdir}/${CMAKE_STATIC_L
 # real `simulation_data.h`; the test cannot find them from a mirrored working
 # copy. `|`-separated: a `;` would make CMake split the env assignment into
 # arguments, and a `:` is a Windows drive letter.
-set(_simrt_headers "${CMAKE_CURRENT_SOURCE_DIR}/../c|${CMAKE_CURRENT_SOURCE_DIR}/../../3rdParty/gc/include")
+set(_simrt_headers "${CMAKE_CURRENT_SOURCE_DIR}/../c")
 
 set(_simrt_env ${CMAKE_COMMAND} -E env "OMC_SIMRT_INCLUDE_DIRS=${_simrt_headers}")
 if(_simrt_sdkroot)

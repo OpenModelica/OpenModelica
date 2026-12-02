@@ -19,7 +19,7 @@ set(SOURCE_FMU_RUST_SOURCES_DIR ${CMAKE_INSTALL_DATAROOTDIR}/omc/sources/rust)
 # Common source files for all source-code-FMUs.
 #
 # Two lists, split along the same line the two runtime libraries are split along:
-# what libOpenModelicaRuntimeC covers (gc/, meta/, util/) and what
+# what libOpenModelicaRuntimeC covers (gc/, util/) and what
 # libSimulationRuntimeC covers (simulation/, math-support/). A source FMU built
 # with --simCodeTarget=C+Rust ships only the first, and links the Rust runtime for
 # the second. See Compiler/SimCode/SimCodeMain.mo.
@@ -58,8 +58,7 @@ set(SOURCE_FMU_RUNTIME_C_FILES_LIST "gc/omc_alloc.c"
                                     "util/string_array.c"
                                     "util/utility.c"
                                     "util/varinfo.c"
-                                    "util/write_csv.c"
-                                    "meta/meta_modelica_catch.c")
+                                    "util/write_csv.c")
 
 set(SOURCE_FMU_SIMRT_C_FILES_LIST "math-support/pivot.c"
                                   "simulation/arrayIndex.c"
@@ -170,13 +169,6 @@ set(SOURCE_FMU_COMMON_HEADERS "omc_dll.h"
                               "simulation/solver/sundials_util.h"
                               "simulation/solver/synchronous.h"
                               "simulation/solver/initialization/initialization.h"
-                              "meta/meta_modelica_builtin_boxptr.h"
-                              "meta/meta_modelica_builtin_boxvar.h"
-                              "meta/meta_modelica_builtin.h"
-                              "meta/meta_modelica.h"
-                              "meta/meta_modelica_data.h"
-                              "meta/meta_modelica_mk_box.h"
-                              "meta/meta_modelica_segv.h"
                               "gc/omc_alloc.h"
                               "gc/omc_gc.h"
                               "gc/omc_rc.h"

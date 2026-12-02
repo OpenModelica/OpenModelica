@@ -3276,9 +3276,7 @@ algorithm
   if Flags.getConfigBool(Flags.PARMODAUTO) and not Config.simCodeRustRuntime() then
     ldflags := " " + Autoconf.parModelicaAutoLibs + " " + ldflags;
   end if;
-  // A MetaModelica function library is dlopened into omc and hands values back
-  // through omc's own vocabulary, so it links the runtime omc links.
-  rtlibs := if isFunction then (if Config.acceptMetaModelicaGrammar() then Autoconf.ldflags_runtime_mmc else Autoconf.ldflags_runtime)
+  rtlibs := if isFunction then Autoconf.ldflags_runtime
             elseif isFMU then Autoconf.ldflags_runtime_fmu
             elseif Config.simCodeRustRuntime() then Autoconf.ldflags_runtime_sim_rust
             else Autoconf.ldflags_runtime_sim;
@@ -3339,40 +3337,6 @@ end toolchainValue;
 
 public
 
-function codegenResetTryThrowIndex
-algorithm
-  setGlobalRoot(Global.codegenTryThrowIndex, {});
-end codegenResetTryThrowIndex;
-
-function codegenPushTryThrowIndex
-  input Integer i;
-protected
-  list<Integer> lst;
-algorithm
-  lst := getGlobalRoot(Global.codegenTryThrowIndex);
-  setGlobalRoot(Global.codegenTryThrowIndex, i::lst);
-end codegenPushTryThrowIndex;
-
-function codegenPopTryThrowIndex
-protected
-  list<Integer> lst;
-algorithm
-  lst := getGlobalRoot(Global.codegenTryThrowIndex);
-  _::lst := lst;
-  setGlobalRoot(Global.codegenTryThrowIndex, lst);
-end codegenPopTryThrowIndex;
-
-function codegenPeekTryThrowIndex
-  output Integer i;
-protected
-  list<Integer> lst;
-algorithm
-  lst := getGlobalRoot(Global.codegenTryThrowIndex);
-  i := match lst
-    case i::_ then i;
-    else -1;
-  end match;
-end codegenPeekTryThrowIndex;
 
 public function varIndex
   input SimCodeVar.SimVar var;

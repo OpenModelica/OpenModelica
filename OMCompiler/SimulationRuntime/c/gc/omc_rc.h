@@ -74,12 +74,6 @@ static inline mmc_uint_t* omc_rc_hdr(void *obj)
 }
 
 /* A collected object has no count in front of it to touch. */
-#if defined(OMC_METAMODELICA_RUNTIME)
-
-static inline void* omc_rc_retain_inline(void *obj) { return obj; }
-static inline void omc_rc_release_inline(void *obj) { (void) obj; }
-
-#else
 
 static inline void* omc_rc_retain_inline(void *obj)
 {
@@ -102,7 +96,6 @@ static inline void omc_rc_release_inline(void *obj)
   }
 }
 
-#endif /* OMC_METAMODELICA_RUNTIME */
 
 #if defined(__cplusplus)
 } /* end extern "C" */

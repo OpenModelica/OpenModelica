@@ -990,8 +990,7 @@ end daeExpRange;
 
 template daeExpReduction(Exp exp, Context context, Text &preExp,
                          Text &varDecls,SimCode simCode, Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates code for a reduction expression. The code is quite messy because it handles all
-  special reduction functions (list, listReverse, array) and handles both list and array as input"
+ "Generates code for a reduction expression."
 ::=
   match exp
   case r as REDUCTION(reductionInfo=ri as REDUCTIONINFO(iterType=THREAD()),iterators=iterators)
@@ -1008,7 +1007,6 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   let &tmpVarDecls += '<%resType%> <%res%>;<%\n%>'
   let resTmp = tempDecl(resType,&varDecls)
   let &preDefault = buffer ""
-  let resTail = (match ri.path case IDENT(name="list") then tempDecl("modelica_metatype*",&tmpVarDecls))
   let defaultValue = (match ri.path
     case IDENT(name="array") then ""
     else (match ri.defaultValue
@@ -1019,13 +1017,6 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   let &tmpVarDecls += '<%bodyExprType%> <%reductionBodyExpr%>;<%\n%>'
   let &bodyExpPre += '<%reductionBodyExpr%> = <%reductionBodyExprWork%>;<%\n%>'
   let foldExp = (match ri.path
-    case IDENT(name="list") then
-    <<
-    *<%resTail%> = mmc_mk_cons(<%reductionBodyExpr%>,0);
-    <%resTail%> = &MMC_CDR(*<%resTail%>);
-    >>
-    case IDENT(name="listReverse") then // This is too easy; the damn list is already in the correct order
-      '<%res%> = mmc_mk_cons(<%reductionBodyExpr%>,<%res%>);'
     case IDENT(name="array") then
       match typeof(r.expr)
         case T_ARRAY(__) then
@@ -1154,10 +1145,8 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
     <%&tmpVarDecls%>
     <%&rangeExpPre%>
     <%firstValue%>
-    <% if resTail then '<%resTail%> = &<%res%>;' %>
     <%loop%>
     <% if foundFirst then 'if (!<%foundFirst%>) throw ModelicaSimulationError(MODEL_ARRAY_FUNCTION,"Internal error");' %>
-    <% if resTail then '*<%resTail%> = NULL;' %>
     <% resTmp %> = <% res %>;
   }<%\n%>
   >>
@@ -2130,9 +2119,6 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
             expLst={e1}) then
     daeExp(e1, context, &preExp, &varDecls,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
 
-  case CALL(path=IDENT(name="anyString"),
-            expLst={e1}) then
-    'mmc_anyString(<%daeExp(e1, context, &preExp, &varDecls,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>)'
 
   case CALL(path=IDENT(name="mmc_get_field"),
             expLst={s1, ICONST(integer=i)}) then

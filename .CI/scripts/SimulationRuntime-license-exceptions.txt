@@ -151,10 +151,6 @@ OMCompiler/SimulationRuntime/ParModelica/auto/json.hpp
 # TODO: Specific files missing license headers or needing updates
 # =============================================================================
 
-# Python code-generator scripts (produce meta_modelica box helpers).
-OMCompiler/SimulationRuntime/c/meta/meta_modelica_gen_boxvar.py
-OMCompiler/SimulationRuntime/c/meta/meta_modelica_gen_mk_box.py
-
 # =============================================================================
 # Testsuite files in testsuite/
 # =============================================================================

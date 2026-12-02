@@ -63,13 +63,6 @@ thread_local! {
     pub static instOnlyForcedFunctions: RefCell<Option<bool>> =
         const { RefCell::new(None) };
 
-    /// Index 1 — Codegen try/throw list.
-    ///
-    /// Stores the list of active try/throw levels during code generation.
-    /// Source: `SimCodeFunctionUtil.mo`.
-    pub static codegenTryThrowIndex: RefCell<metamodelica::List<i32>> =
-        RefCell::new(metamodelica::nil());
-
     /// Index 2 — Codegen function list.
     ///
     /// A double-ended mutable list of function names accumulated during

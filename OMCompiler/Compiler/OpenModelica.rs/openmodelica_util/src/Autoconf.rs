@@ -163,10 +163,6 @@ pub const ldflags_runtime: &str = match option_env!("OMC_RT_LDFLAGS_GENERATED_CO
     }
 };
 
-/// `@RT_LDFLAGS_GENERATED_CODE_MMC@`: empty, no MetaModelica runtime ships with
-/// this omc.
-pub const ldflags_runtime_mmc: &str = "";
-
 /// `@RT_LDFLAGS_GENERATED_CODE_SIM@` (CMake-configured via OMC_RT_LDFLAGS_*; the
 /// fallback matches the C runtime build per platform).
 pub const ldflags_runtime_sim: &str = match option_env!("OMC_RT_LDFLAGS_GENERATED_CODE_SIM") {

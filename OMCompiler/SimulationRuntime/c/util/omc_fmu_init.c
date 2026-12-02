@@ -34,9 +34,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(OMC_METAMODELICA_RUNTIME)
-#include "../meta/meta_modelica_string.h"
-#endif
 #include "../gc/omc_gc.h"
 #include "boolean_array.h"
 #include "integer_array.h"

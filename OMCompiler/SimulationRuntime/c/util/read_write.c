@@ -32,12 +32,7 @@ extern "C"
 
 #include "read_write.h"
 #include "omc_strdup.h"
-/* The MetaModelica build also converts type_descriptions to MMC values. */
-#if defined(OMC_METAMODELICA_RUNTIME)
-#include "../meta/meta_modelica.h"
-#else
 #include "omc_string.h"
-#endif
 #include "real_array.h"
 #include "integer_array.h"
 #include "boolean_array.h"
@@ -173,11 +168,7 @@ void puttype(const type_description *desc)
     }
     break;
   case TYPE_DESC_MMC:
-#if defined(OMC_METAMODELICA_RUNTIME)
-    fprintf(stderr, "%s\n", anyString(desc->data.mmc));
-#else
     fprintf(stderr, "<metatype>\n");
-#endif
     break;
   default:
     fprintf(stderr, "UNKNOWN: Values.Value!\n");
@@ -648,37 +639,6 @@ void write_modelica_fnptr(type_description *desc, const modelica_fnptr *fn)
   desc->data.function = *fn;
 }
 
-#if defined(OMC_METAMODELICA_RUNTIME)
-/* Converting a type_description to a MetaModelica value: only the compiler
-   does this, and only its build links the boxing primitives. */
-int read_modelica_metatype(type_description **descptr, modelica_metatype *ut)
-{
-  type_description *desc = (*descptr)++;
-  switch(desc->type) {
-  case TYPE_DESC_INT:
-    *ut = mmc_mk_icon(desc->data.integer);
-    return 0;
-  case TYPE_DESC_REAL:
-    *ut = mmc_mk_rcon(desc->data.real);
-    return 0;
-  case TYPE_DESC_STRING:
-    *ut = mmc_mk_scon(desc->data.string);
-    return 0;
-  case TYPE_DESC_BOOL:
-    *ut = mmc_mk_icon((desc->data.boolean == 0) ? 0 : 1);
-    return 0;
-  case TYPE_DESC_MMC:
-    *ut = desc->data.mmc;
-    return 0;
-  default:
-    break;
-  }
-
-  in_report("MMC type");
-  return -1;
-}
-#endif /* OMC_METAMODELICA_RUNTIME */
-
 void write_modelica_metatype(type_description *desc, const modelica_metatype *ut)
 {
   if(desc->type != TYPE_DESC_NONE) {
@@ -731,9 +691,6 @@ static int read_modelica_record_helper(type_description **descptr, va_list *arg)
         read_modelica_complex(&elem, va_arg(*arg, modelica_complex *));
         break;
       case TYPE_DESC_MMC:
-#if defined(OMC_METAMODELICA_RUNTIME)
-        read_modelica_metatype(&elem, va_arg(*arg, void **));
-#endif
         break;
       case TYPE_DESC_RECORD:
         read_modelica_record_helper(&elem, arg);

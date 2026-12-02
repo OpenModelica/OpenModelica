@@ -27,8 +27,7 @@
 
 /*
  * Adrian Pop [Adrian.Pop@liu.se]
- * This file defines the MetaModelica garbage collector (GC) interface
- * We use Boehm GC mark-and-sweep collector.
+ * This file defines the allocation interface of the runtime.
  *
  *
  */
@@ -166,13 +165,9 @@ typedef threadData_t OpenModelica_threadData_ThreadData;
 #define OMC_RESTORE_INTERNAL(X) threadData->X = old_jumper;
 #define OMC_SO() mmc_check_stackoverflow(threadData)
 
-/* A simulation returns a raised error so that no frame is skipped and every
-   release still runs; MetaModelica throws, and emits no check to catch one. */
-#if defined(OMC_METAMODELICA_RUNTIME)
-#define OMC_ERROR_RAISE()   OMC_THROW_INTERNAL()
-#else
+/* A raised error is returned, not thrown, so that no frame is skipped and every
+   release still runs. */
 #define OMC_ERROR_RAISE()   ((void) (threadData->errorState = 1))
-#endif
 #if defined(__GNUC__) || defined(__clang__)
 #define OMC_ERROR_RAISED()  (__builtin_expect(threadData->errorState != 0, 0))
 #else
@@ -186,12 +181,8 @@ typedef threadData_t OpenModelica_threadData_ThreadData;
 #define OMC_ERROR_CHECK_RETURN(X) do { if (OMC_ERROR_RAISED()) { return (X); } } while (0)
 /* An external function's ModelicaError, once the wrapper caught the jump and
    gave back what the call allocated. */
-#if defined(OMC_METAMODELICA_RUNTIME)
-#define OMC_EXTERNAL_ERROR() OMC_ERROR_RAISE()
-#else
 void omc_external_error(threadData_t *threadData);
 #define OMC_EXTERNAL_ERROR() omc_external_error(threadData)
-#endif
 #define OMC_TRY_STACK() { jmp_buf *oldMMCJumper = threadData->mmc_jumper; { OMC_TRY_INTERNAL(mmc_stack_overflow_jumper) threadData->mmc_stack_overflow_jumper = &new_mmc_jumper;
 #define OMC_CATCH_STACK() OMC_CATCH_INTERNAL(mmc_stack_overflow_jumper) } threadData->mmc_jumper = oldMMCJumper; }
 #define OMC_ELSE() } else { threadData->mmc_jumper = old_jumper;
@@ -215,13 +206,6 @@ static inline void* mmc_check_out_of_memory(void *ptr)
   return ptr;
 }
 
-/* Only MetaModelica collects; a simulation counts (omc_rc.h). */
-#if !defined(OMC_METAMODELICA_RUNTIME)
-#define OMC_NO_BOEHM_GC 1
-#endif
-
-#if defined(OMC_NO_BOEHM_GC)
-
 #define OMC_STATIC_ALLOC_IFACE omc_alloc_interface_rc
 
 #if !defined(OMC_NO_GC_MAPPING)
@@ -241,35 +225,10 @@ static inline void* mmc_check_out_of_memory(void *ptr)
 #define omc_GC_get_max_heap_size()        0
 #endif
 
-#else /* #if defined(OMC_NO_BOEHM_GC) */
-
-#include <gc.h>
-// No need for this I think. If you define GC_THREADS (linux) or GC_WIN32_PTHREADS (on Win/MinGW) before
-// including gc.h these will be picked up.
-// Make sure to define GC_THREADS (linux) or GC_WIN32_PTHREADS (on Win/MinGW) on the makefiles or
-// compiler command line so that everything is picked up consistently by all headers.
-
-/* gc.h doesn't include this by default; and the actual header redirects dlopen, which does not have an implementation */
-// #if defined(OM_HAVE_PTHREADS)
-// int GC_pthread_create(pthread_t *,const pthread_attr_t *,void *(*)(void *), void *);
-// int GC_pthread_join(pthread_t, void **);
-// #endif
-
-void omc_GC_set_max_heap_size(size_t);
-size_t omc_GC_get_max_heap_size(void);
-
-#endif /* #if defined(OMC_NO_BOEHM_GC) */
-
-/* A thread the collector has to know about, where there is one. Generated HPCOM
-   code starts its ODE threads with this. */
+/* Generated HPCOM code starts its ODE threads with these. */
 #if defined(OM_HAVE_PTHREADS)
-#if defined(OMC_NO_BOEHM_GC)
 #define omc_pthread_create pthread_create
 #define omc_pthread_join   pthread_join
-#else
-#define omc_pthread_create GC_pthread_create
-#define omc_pthread_join   GC_pthread_join
-#endif
 #endif
 
 #include "../openmodelica_types.h"
@@ -293,9 +252,6 @@ static inline void mmc_GC_init(void)
 {
   GC_init();
   GC_register_displacement(0);
-#ifdef RML_STYLE_TAGPTR
-  GC_register_displacement(3);
-#endif
   GC_set_force_unmap_on_gcollect(1);
 }
 
@@ -307,46 +263,27 @@ static inline void mmc_GC_init_default(void)
 #define mmc_GC_clear(void)
 #define mmc_GC_collect(local_GC_state)
 
-#if defined(OMC_RECORD_ALLOC_WORDS)
-void mmc_record_alloc_words(size_t n);
-void mmc_set_current_pos(const char *str);
-#endif
-
 static inline void* mmc_alloc_words_atomic(unsigned int nwords) {
-#if defined(OMC_RECORD_ALLOC_WORDS)
-  mmc_record_alloc_words((nwords) * sizeof(void*));
-#endif
   GC_RETURN_REPORT_ALLOC_FAILED(GC_malloc_atomic((nwords) * sizeof(void*)));
 }
 
 static inline void* mmc_alloc_words(unsigned int nwords) {
-#if defined(OMC_RECORD_ALLOC_WORDS)
-  mmc_record_alloc_words((nwords) * sizeof(void*));
-#endif
   GC_RETURN_REPORT_ALLOC_FAILED(GC_malloc((nwords) * sizeof(void*)));
 }
 
 /* for arrays only */
 static inline void* mmc_alloc_words_atomic_ignore_off_page(unsigned int nwords) {
-#if defined(OMC_RECORD_ALLOC_WORDS)
-  mmc_record_alloc_words((nwords) * sizeof(void*));
-#endif
   GC_RETURN_REPORT_ALLOC_FAILED(GC_malloc_atomic_ignore_off_page((nwords) * sizeof(void*)));
 }
 
 /* for arrays only */
 static inline void* mmc_alloc_words_ignore_off_page(unsigned int nwords) {
-#if defined(OMC_RECORD_ALLOC_WORDS)
-  mmc_record_alloc_words((nwords) * sizeof(void*));
-#endif
   GC_RETURN_REPORT_ALLOC_FAILED(GC_malloc_atomic_ignore_off_page((nwords) * sizeof(void*)));
 }
 #endif
 
-
 #include "omc_rc.h"
 #include "omc_alloc.h"
-
 
 #if defined(__cplusplus)
 }

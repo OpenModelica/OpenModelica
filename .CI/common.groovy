@@ -1634,7 +1634,7 @@ void ctestRust() {
     "OMC_EXTERNAL_C_SOURCES=${env.WORKSPACE}/OMCompiler/SimulationRuntime/ModelicaExternalC/C-Sources",
     // The runtime headers openmodelica_simulation_runtime's ABI test compiles;
     // without them it would skip rather than fail (cf. tests/abi_layout.rs).
-    "OMC_SIMRT_INCLUDE_DIRS=${env.WORKSPACE}/OMCompiler/SimulationRuntime/c|${env.WORKSPACE}/OMCompiler/3rdParty/gc/include",
+    "OMC_SIMRT_INCLUDE_DIRS=${env.WORKSPACE}/OMCompiler/SimulationRuntime/c",
   ]
   try {
     withSccache(wasmEnv) {

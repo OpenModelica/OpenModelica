@@ -5349,18 +5349,6 @@ annotation(
   preferredView="text");
 end getDerivedClassModifierValue;
 
-impure function generateEntryPoint
-  "Generates an entry point for a MetaModelica program."
-  input String fileName;
-  input TypeName entryPoint;
-  input String url = "https://trac.openmodelica.org/OpenModelica/newticket";
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Generates a main() function that calls the given MetaModelica entry point (assumed to have input list<String> and no outputs).</p>
-</html>"),
-  preferredView="text");
-end generateEntryPoint;
-
 impure function numProcessors
   "Returns the number of available processors or threads."
   output Integer result;
