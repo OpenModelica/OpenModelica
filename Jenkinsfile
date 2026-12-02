@@ -887,26 +887,6 @@ pipeline {
     }
     stage('publish') {
       parallel {
-        stage('push-to-master') {
-          agent {
-            node {
-              label 'linux'
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          when {
-            beforeAgent true
-            branch 'omlib-staging'
-            expression { return currentBuild.currentResult == 'SUCCESS' }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.pushToMaster() }
-          }
-        }
         stage('update-website-bibliography') {
           // www.openmodelica.org generates its bibliography pages from
           // doc/bibliography/openmodelica.bib on master when it is built
