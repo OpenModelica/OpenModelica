@@ -135,8 +135,10 @@ public
       case BackendDAE.MAIN(varData = varData, eqData = eqData)
         algorithm
           (varData, eqData) := func(varData, eqData, kind);
-          // allways apply clock alias
-          (varData, eqData) := aliasClocks(varData, eqData, kind);
+          // always apply clock alias for the simulation system
+          if not Partition.kindIsInitial(kind) then
+            (varData, eqData) := aliasClocks(varData, eqData, kind);
+          end if;
           bdae.varData := varData;
           bdae.eqData := eqData;
       then bdae;
