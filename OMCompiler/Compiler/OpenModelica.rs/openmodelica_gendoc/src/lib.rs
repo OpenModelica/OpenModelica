@@ -1,8 +1,5 @@
 //! Generates the Modelica library documentation published at
 //! <https://build.openmodelica.org/Documentation/>.
-//!
-//! Replaces OMCompiler/Examples/GenerateDoc.mos, which drove the scripting API
-//! statement by statement and shelled out to Python for every library's icons.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

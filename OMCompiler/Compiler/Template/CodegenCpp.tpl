@@ -2288,7 +2288,7 @@ case "gcc" then
 
             CPPFLAGS=$(CFLAGS)
 
-            SYSTEMFILE=OMCpp<%fileNamePrefix%><% if acceptMetaModelicaGrammar() then ".conv"%>.cpp
+            SYSTEMFILE=OMCpp<%fileNamePrefix%>.cpp
             MAINFILE = OMCpp<%fileNamePrefix%>Main.cpp
             MAINOBJ=<%fileNamePrefix%>$(EXEEXT)
             SYSTEMOBJ=OMCpp<%fileNamePrefix%>$(DLLEXT)
@@ -3825,7 +3825,6 @@ case FUNCTION(__) then
 
   let &varInits = buffer "" /*BUFD*/
   //let retVar = if outVars then tempDecl(retType, &varDecls /*BUFD*/)
-  //let stateVar = if not acceptMetaModelicaGrammar() then tempDecl("state", &varDecls /*BUFD*/)
   let _ = (variableDeclarations |> var as  VARIABLE(__) hasindex i1 fromindex 1 =>
       varInit(var, "", i1, &varDecls, &varInits, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ; empty /* increase the counter! */)
 
@@ -4056,7 +4055,7 @@ template readInVar(Variable var,SimCode simCode ,Text& extraFuncs,Text& extraFun
     >>
   case VARIABLE(name=cr, ty=T_STRING(__)) then
     <<
-    if (read_<%expTypeArrayIf(ty)%>(&inArgs, <%if not acceptMetaModelicaGrammar() then "(char**)"%> &<%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>)) return 1;
+    if (read_<%expTypeArrayIf(ty)%>(&inArgs, (char**) &<%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>)) return 1;
     >>
   case VARIABLE(__) then
     <<
@@ -4222,10 +4221,7 @@ template extArg(SimExtArg extArg, Text &preExp, Text &varDecls, Text &inputAssig
   case SIMEXTARG(cref=c, isInput=ii, outputIndex=0, type_=t) then
     let cr = '<%contextCref2(c,contextFunction)%>'
     let byref = match t case T_COMPLEX(complexClassType=RECORD(__)) then '&'
-    if acceptMetaModelicaGrammar() then
-      (match t case T_STRING(__) then 'MMC_STRINGDATA(<%cr%>)' else '<%cr%>_ext')
-    else
-      '<%byref%><%cr%><%match t case T_STRING(__) then ".c_str()" else "_ext"%>'
+    '<%byref%><%cr%><%match t case T_STRING(__) then ".c_str()" else "_ext"%>'
   case SIMEXTARG(cref=c, isInput=ii, outputIndex=oi, type_=t) then
     let extName = extVarName2(c)
     let &outputAssign += '<%contextCref2(c,contextFunction)%> = <%extName%>;<%\n%>'
@@ -4457,20 +4453,6 @@ match var
 /* The storage size of arrays is known at call time, so they can be allocated
  * before set_memory_state. Strings are not known, so we copy them, etc...
  */
-/*
- case var as VARIABLE(ty = T_STRING(__)) then
-    if not acceptMetaModelicaGrammar() then
-      // We need to strdup() all strings, then allocate them on the memory pool again, then free the temporary string
-      let strVar = tempDecl("string", &varDecls)
-      let &varAssign +=
-        <<
-       output = <%strVar%>;
-       >>
-      ""
-    else
-      let &varAssign += output= <%contextCref(var.name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)%>;<%\n%>'
-      ""
-      */
 case var as VARIABLE(__) then
   let marker = '<%contextCref(var.name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
   let &varInits += '// varOutputTuple varInits(<%marker%>)<%\n%>'
@@ -11187,7 +11169,7 @@ template assertCommon(Exp condition, Exp message,Exp level, Context context, Tex
   if (!<%condVar%>) {
     <%preExpMsg%>
     omc_fileInfo info = {<%infoArgs(info)%>};
-    MODELICA_ASSERT(info, <%if acceptMetaModelicaGrammar() then 'MMC_STRINGDATA(<%msgVar%>)' else msgVar%>);
+    MODELICA_ASSERT(info, <%msgVar%>);
   }
   >>
   */
@@ -12848,7 +12830,6 @@ template algStmtForGeneric_impl(Exp exp, Ident iterator, String type,
  "The implementation of algStmtForGeneric, which is also used by daeExpReduction."
 ::=
   let iterName = contextIteratorName(iterator, context)
-  //let stateVar = if not acceptMetaModelicaGrammar() then tempDecl("state", &varDecls)
   //let tvar = tempDecl("int", &varDecls)
   //let ivar = tempDecl(type, &varDecls)
   let &preExp = buffer ""

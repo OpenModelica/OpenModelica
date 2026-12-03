@@ -490,7 +490,7 @@ algorithm
   res := (false,{});
   try
     SimCodeCodegenUtil.resetFunctionIndex();
-    if /*Config.acceptMetaModelicaGrammar() or*/ Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then
+    if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then
       Tpl.textFileConvertLines(Tpl.tplCallWithFailErrorNoArg(func), file);
     else
       nErr := Error.getNumErrorMessages();

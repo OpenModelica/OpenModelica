@@ -2750,8 +2750,8 @@ fn external_part(input: &mut TokenInput) -> ModalResult<ClassBodyItem> {
         }
 
         // Argument list. Required by the grammar once a function name is
-        // present, but we accept the bare-identifier form gracefully — a few
-        // MetaModelicaBuiltin entries declare e.g. `external "C" foo;`.
+        // present, but we accept the bare-identifier form gracefully, e.g.
+        // `external "C" foo;`.
         if eat(input, TK::LParen) {
             let fa = function_arguments(input)?;
             t(TK::RParen).parse_next(input)?;
@@ -5999,9 +5999,9 @@ end P;\n\
 
     #[test]
     fn parse_builtin_files_metamodelica_grammar() {
-        // FBuiltin.getInitialFunctions parses these with -g=MetaModelica at
-        // startup; a parse failure there breaks every MetaModelica session.
-        for f in ["ModelicaBuiltin.mo", "MetaModelicaBuiltin.mo", "NFModelicaBuiltin.mo"] {
+        // FBuiltin.getInitialFunctions parses these with the MetaModelica
+        // grammar at startup; a parse failure there breaks every session.
+        for f in ["ModelicaBuiltin.mo", "NFModelicaBuiltin.mo"] {
             let path = format!("/projects/OpenModelica/build/lib/omc/{f}");
             let Ok(src) = std::fs::read_to_string(&path) else {
                 continue;
@@ -6014,8 +6014,8 @@ end P;\n\
 
     #[test]
     fn interactive_stmt_metamodelica_grammar() {
-        // .mos scripts must also parse under -g=MetaModelica (used by the
-        // metamodelica testsuite); statements must not silently vanish.
+        // .mos scripts must also parse with the MetaModelica grammar, which
+        // -g=ParModelica uses; statements must not silently vanish.
         let code = "loadFile(\"a.mo\");\ngetErrorString();\n";
         let stmts = parse_statements(code, "t.mos", "t.mos", Grammar::MetaModelica, false, 0.0).expect("parse");
         assert!(stmts.semicolon);

@@ -47,7 +47,6 @@ import SCode;
 protected
 import Absyn;
 
-import Flags;
 import Lookup;
 import SCodeUtil;
 import Types;
@@ -121,8 +120,7 @@ protected
   DAE.Type el_ty;
 algorithm
   el_ty := Types.arrayElementType(inType);
-  false := (not Types.isString(el_ty) and Types.isBoxedType(el_ty)) or
-    Flags.isSet(Flags.RML);
+  false := not Types.isString(el_ty) and Types.isBoxedType(el_ty);
 end checkArrayType;
 
 annotation(__OpenModelica_Interface="frontend");

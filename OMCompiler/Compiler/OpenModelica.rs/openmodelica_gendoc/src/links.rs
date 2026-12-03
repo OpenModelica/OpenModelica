@@ -206,8 +206,8 @@ fn find_scheme(haystack: &str) -> Option<(usize, usize)> {
     Some((start, 9 + slashes))
 }
 
-/// The same replacements the old GenerateDoc.mos used, so existing links to
-/// generated pages keep working.
+/// Do not change these replacements: existing links to generated pages use
+/// them.
 pub fn plain_stem(class: &str) -> String {
     class
         .replace('/', "Division")

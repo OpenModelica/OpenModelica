@@ -1689,7 +1689,7 @@ void compliance() {
   // ModelicaCompliance, and a CMake install tree has no Makefile to drive.
   unstash 'omc-rust'
   installTestLibraries()
-  sh 'HOME=$PWD/libraries/ build/bin/omc -g=MetaModelica build/share/doc/omc/testmodels/ComplianceSuite.mos'
+  sh 'HOME=$PWD/libraries/ build/bin/omc build/share/doc/omc/testmodels/ComplianceSuite.mos'
   sh "mv ${env.COMPLIANCEPREFIX}.html ${env.COMPLIANCEPREFIX}-current.html"
   sh "test -f ${env.COMPLIANCEPREFIX}.xml"
   // Only publish openmodelica-current.html if we are running master

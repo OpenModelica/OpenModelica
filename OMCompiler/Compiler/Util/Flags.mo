@@ -214,8 +214,8 @@ constant DebugFlag INSTANCE = DEBUG_FLAG(16, "instance", EXTERNAL(), false,
   "Prints extra failtrace from InstanceHierarchy.");
 constant DebugFlag CACHE = DEBUG_FLAG(17, "Cache", EXTERNAL(), true,
   "Turns off the instantiation cache.");
-constant DebugFlag RML = DEBUG_FLAG(18, "rml", EXTERNAL(), false,
-  "Converts Modelica-style arrays to lists.");
+constant DebugFlag TEARING_COST = DEBUG_FLAG(18, "tearingCost", EXTERNAL(), false,
+  "Dumps the estimated cost of every torn system against solving it untorn.");
 constant DebugFlag TAIL = DEBUG_FLAG(19, "tail", EXTERNAL(), false,
   "Prints out a notification if tail recursion optimization has been applied.");
 constant DebugFlag LOOKUP = DEBUG_FLAG(20, "lookup", EXTERNAL(), false,
@@ -466,8 +466,8 @@ constant DebugFlag DUMP_LOOPS_VERBOSE = DEBUG_FLAG(142, "dumpLoopsVerbose", EXTE
   "Dumps loop equation and enhanced adjacency matrix.");
 constant DebugFlag SKIP_INPUT_OUTPUT_SYNTACTIC_SUGAR = DEBUG_FLAG(143, "skipInputOutputSyntacticSugar", EXTERNAL(), false,
   "Used when bootstrapping to preserve the input output parsing of the code output by the list command.");
-constant DebugFlag OMC_RECORD_ALLOC_WORDS = DEBUG_FLAG(144, "metaModelicaRecordAllocWords", EXTERNAL(), false,
-  "Instrument the source code to record memory allocations (requires run-time and generated files compiled with -DOMC_RECORD_ALLOC_WORDS).");
+constant DebugFlag CHECK_DEF_USE = DEBUG_FLAG(144, "checkDefUse", EXTERNAL(), false,
+  "Warns about variables in functions that cannot statically be proven to be defined (given a value) before they are used, e.g. variables only assigned on some control flow paths. Per the Modelica specification using an uninitialized variable is an error.");
 constant DebugFlag TOTAL_TEARING_DUMP = DEBUG_FLAG(145, "totaltearingdump", EXTERNAL(), false,
   "Dumps total tearing information.");
 constant DebugFlag TOTAL_TEARING_DUMPVERBOSE = DEBUG_FLAG(146, "totaltearingdumpV", EXTERNAL(), false,
@@ -576,10 +576,6 @@ constant DebugFlag FLOW_ALIAS_ELIMINATION = DEBUG_FLAG(197, "flowAliasEliminatio
   "Enables simple alias elimination of flow variables in stream connectors.");
 constant DebugFlag DUMP_CHECK_MODEL = DEBUG_FLAG(198, "dumpCheckModel", EXTERNAL(), false,
   "Dumps the variables and equations found by checkModel.");
-constant DebugFlag CHECK_DEF_USE = DEBUG_FLAG(199, "checkDefUse", EXTERNAL(), false,
-  "Warns about variables in functions that cannot statically be proven to be defined (given a value) before they are used, e.g. variables only assigned on some control flow paths. Per the Modelica specification using an uninitialized variable is an error.");
-constant DebugFlag TEARING_COST = DEBUG_FLAG(200, "tearingCost", EXTERNAL(), false,
-  "Dumps the estimated cost of every torn system against solving it untorn.");
 
 public
 // CONFIGURATION FLAGS
@@ -599,7 +595,7 @@ constant ConfigFlag TARGET = CONFIG_FLAG(5, "target", NONE(), EXTERNAL(),
   STRING_FLAG("gcc"), SOME(STRING_OPTION({"gcc", "msvc","msvc10","msvc12","msvc13","msvc15","msvc19", "wsl"})),
   "Sets the target compiler to use. wsl builds and runs the simulation in the Windows Subsystem for Linux.");
 constant ConfigFlag GRAMMAR = CONFIG_FLAG(6, "grammar", SOME("g"), EXTERNAL(),
-  ENUM_FLAG(MODELICA, {("Modelica", MODELICA), ("MetaModelica", METAMODELICA), ("ParModelica", PARMODELICA), ("Optimica", OPTIMICA), ("PDEModelica", PDEMODELICA)}),
+  ENUM_FLAG(MODELICA, {("Modelica", MODELICA), ("ParModelica", PARMODELICA), ("Optimica", OPTIMICA), ("PDEModelica", PDEMODELICA)}),
   NONE(),
   "Sets the grammar and semantics to accept.");
 constant ConfigFlag ANNOTATION_VERSION = CONFIG_FLAG(7, "annotationVersion",

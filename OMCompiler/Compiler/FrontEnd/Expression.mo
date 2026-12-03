@@ -2623,7 +2623,7 @@ algorithm
       Type tp;
       Operator op;
       DAE.Exp e2,e,iterExp,operExp;
-      list<DAE.Exp> explist,exps;
+      list<DAE.Exp> exps;
       Absyn.Path p;
       String msg;
       DAE.Type ty, iterTp, operTp;
@@ -2656,16 +2656,7 @@ algorithm
     case DAE.ASUB(exp = e,sub=subs)
       algorithm
         // Count the number of scalar subscripts, and remove as many dimensions.
-        // adrpo: for some reason we need to handle this differenlty for MetaModelica grammar
-        // as if not we get errors such as:
-        // [Types.mo:8694:9-8694:125:writable] Error: Internal error Types.getMetaRecordFields
-        //   called on a non-singleton uniontype: array<BackendDAE.SubPartition>
-        if Config.acceptMetaModelicaGrammar() then
-          explist := list(Expression.getSubscriptExp(sub) for sub in subs);
-          i := sum(1 for e guard(isScalar(e)) in explist);
-        else
-          i := sum(1 for sub guard(isScalarSubscript(sub)) in subs);
-        end if;
+        i := sum(1 for sub guard(isScalarSubscript(sub)) in subs);
         tp := unliftArrayX(typeof(e), i);
       then
         tp;

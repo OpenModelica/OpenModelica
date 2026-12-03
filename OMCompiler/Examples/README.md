@@ -37,7 +37,7 @@ export COMPLIANCEPREFIX="compliance"
 ### Run script
 
 ```bash
-omc -g=MetaModelica ComplianceSuite.mos
+omc ComplianceSuite.mos
 ```
 
 The sucessfull result can be found in file [compliance.html](./compliance.html)

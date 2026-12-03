@@ -79,7 +79,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.CHECK_ASUB,
   Flags.INSTANCE,
   Flags.CACHE,
-  Flags.RML,
+  Flags.TEARING_COST,
   Flags.TAIL,
   Flags.LOOKUP,
   Flags.PATTERNM_SKIP_FILTER_UNUSED_AS_BINDINGS,
@@ -205,7 +205,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_LOOPS,
   Flags.DUMP_LOOPS_VERBOSE,
   Flags.SKIP_INPUT_OUTPUT_SYNTACTIC_SUGAR,
-  Flags.OMC_RECORD_ALLOC_WORDS,
+  Flags.CHECK_DEF_USE,
   Flags.TOTAL_TEARING_DUMP,
   Flags.TOTAL_TEARING_DUMPVERBOSE,
   Flags.PARALLEL_CODEGEN,
@@ -259,9 +259,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.FORCE_SCALARIZE,
   Flags.DEBUG_ADJOINT,
   Flags.FLOW_ALIAS_ELIMINATION,
-  Flags.DUMP_CHECK_MODEL,
-  Flags.CHECK_DEF_USE,
-  Flags.TEARING_COST
+  Flags.DUMP_CHECK_MODEL
 };
 
 protected

@@ -21,7 +21,6 @@ Identifier.mo \
 IfElseIf.mo \
 ImportFullyQualified.mo \
 InvalidPartialFunction.mo \
-MetaModelicaMatchElse.mo \
 MetaModelicaStringOpModelicaLexer.mo \
 MissingEquation.mo \
 MissingSemicolon.mo \
@@ -46,7 +45,6 @@ TimeKeyword.mo \
 TimeKeyword2.mo \
 UnitfulLiterals.mos \
 WildLexerModelica.mo \
-WildLexerMetaModelica.mo \
 ParseModel.mos \
 WithinComment1.mo
 

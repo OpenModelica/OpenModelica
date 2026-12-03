@@ -4599,10 +4599,6 @@ package ExpressionBasics
 end ExpressionBasics;
 
 package Config
-  function acceptMetaModelicaGrammar
-    output Boolean outBoolean;
-  end acceptMetaModelicaGrammar;
-
   function acceptParModelicaGrammar
     output Boolean outBoolean;
   end acceptParModelicaGrammar;
@@ -4699,7 +4695,6 @@ package Flags
   constant DebugFlag USEMPI;
   constant DebugFlag RUNTIME_STATIC_LINKING;
   constant DebugFlag HARDCODED_START_VALUES;
-  constant DebugFlag OMC_RECORD_ALLOC_WORDS;
   constant DebugFlag OMC_RELOCATABLE_FUNCTIONS;
   constant DebugFlag HOMOTOPY_IN_RESIDUALS;
   constant DebugFlag NF_SCALARIZE;

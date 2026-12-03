@@ -963,7 +963,7 @@ template functionHeaderBoxed(String fname, list<Variable> fargs, list<Variable> 
 ::=
   let boxvar =
     <<
-    static const OMC_DEFBOXLIT(boxvar_lit_<%fname%>,2,0) {(void*) <%if unboxedFunctionReferences() then 'omc_<%fname%>' else '<%if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then "&"%>boxptr_<%fname%>'%>,0}};
+    static const OMC_DEFBOXLIT(boxvar_lit_<%fname%>,2,0) {(void*) omc_<%fname%>,0}};
     #define boxvar_<%fname%> OMC_REFBOXLIT(boxvar_lit_<%fname%>)<%\n%>
     >>
   <<
@@ -5165,7 +5165,7 @@ end tempDeclZero;
   case e as IFEXP(__)           then daeExpIf(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as CALL(__)            then daeExpCall(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as RECORD(__)          then daeExpRecord(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as PARTEVALFUNCTION(__)then daeExpPartEvalFunction(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
+  case e as PARTEVALFUNCTION(__)then daeExpClosure(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as ARRAY(__)           then daeExpArray(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as MATRIX(__)          then daeExpMatrix(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as RANGE(__)           then daeExpRange(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -6261,13 +6261,6 @@ template daeExpRecord(Exp rec, Context context, Text &preExp, Text &varDecls, Te
   name
 end daeExpRecord;
 
-template daeExpPartEvalFunction(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
-::=
-  if unboxedFunctionReferences()
-  then daeExpClosure(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  else daeExpPartEvalFunctionBoxed(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-end daeExpPartEvalFunction;
-
 template daeExpClosure(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
  "The closure and what it captured are locals of the frame that makes it, and
   borrow what they hold from it."
@@ -6319,54 +6312,6 @@ template daeExpClosure(Exp exp, Context context, Text &preExp, Text &varDecls, T
     case PARTEVALFUNCTION(__) then
       error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
 end daeExpClosure;
-
-template daeExpPartEvalFunctionBoxed(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
-::=
-  match exp
-    case PARTEVALFUNCTION(ty=T_FUNCTION_REFERENCE_VAR(functionType = t as T_FUNCTION(__)),origType=T_FUNCTION_REFERENCE_VAR(functionType = orig as T_FUNCTION(functionAttributes=attr as FUNCTION_ATTRIBUTES(__), path=name))) then
-      let &varDeclInner = buffer ""
-      let &ret = buffer ""
-      let retInput = match t.funcResultType
-        case T_TUPLE(types=_::tys) then
-          (tys |> ty =>
-            let name = 'tmp<%System.tmpTick()%>'
-            let &ret += ', <%name%>'
-            ', <%expTypeArrayIf(ty)%> <%name%>')
-      let func = 'closure<%System.tmpTickIndex(2/*auxFunction*/)%>_<%underscorePath(name)%>'
-      let return = match t.funcResultType case T_NORETCALL(__) then "" else "return "
-      let closure = tempDecl("modelica_metatype",&varDecls, &varFrees)
-      let createClosure = (expList |> e => ', <%daeExp(e,context,&preExp,&varDecls, &varFrees,&auxFunction)%>') + (if attr.isFunctionPointer then ', _<%underscorePath(name)%>')
-      let &preExp += '<%closure%> = omc_mk_box<%if attr.isFunctionPointer then daeExpMetaHelperBoxStart(incrementInt(listLength(expList),1)) else daeExpMetaHelperBoxStart(listLength(expList))%>0<%createClosure%>);<%\n%>'
-      let &auxFunction +=
-      <<
-      static <%match t.funcResultType case T_NORETCALL(__) then "void" else "modelica_metatype"%> <%func%>(threadData_t *thData, modelica_metatype closure<%t.funcArg |> a as FUNCARG(__) => ', <%expTypeArrayIf(a.ty)%> <%a.name%>'%><%retInput%>)
-      {
-        <%varDeclInner%>
-        <%setDifference(orig.funcArg,t.funcArg) |> a as FUNCARG(__) hasindex i1 fromindex 1 => '<%expTypeArrayIf(a.ty)%> <%a.name%> = OMC_BOX_FIELD(closure, <%i1%>);<%\n%>'%>
-        <%
-        if attr.isFunctionPointer then
-          let fname = '_<%underscorePath(name)%>'
-          let func = '(OMC_BOX_FIELD(<%fname%>, 1))'
-          let typeCast1 = generateTypeCastFromType(orig, true)
-          let typeCast2 = generateTypeCastFromType(orig, false)
-          <<
-          modelica_fnptr <%fname%> = OMC_BOX_FIELD(closure, <%incrementInt(listLength(setDifference(orig.funcArg,t.funcArg)),1)%>);
-          if (OMC_BOX_FIELD(<%fname%>, 2)) {
-            <%return%> (<%typeCast1%> <%func%>) (thData, OMC_BOX_FIELD(<%fname%>, 2)<%orig.funcArg |> a as FUNCARG(__) => ', <%a.name%>'%><%ret%>);
-          } else { /* No closure in the called variable */
-            <%return%> (<%typeCast2%> <%func%>) (thData<%orig.funcArg |> a as FUNCARG(__) => ', <%a.name%>'%><%ret%>);
-          }
-          >>
-        else
-          '<%return%>boxptr_<%underscorePath(name)%>(thData<%orig.funcArg |> a as FUNCARG(__) => ', <%a.name%>'%><%ret%>);'
-        %>
-      }
-      >>
-      '(modelica_fnptr) omc_mk_box2(0,<%if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then "&"%><%func%>,<%closure%>)'
-      // error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
-    case PARTEVALFUNCTION(__) then
-      error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
-end daeExpPartEvalFunctionBoxed;
 
 template daeExpHomotopyLambda(Exp actual, Exp simplified, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates homotopy(actual, simplified) that evaluates only the branches lambda
@@ -7033,21 +6978,11 @@ case CALL(attr=attr as CALL_ATTR(__)) then
   let func = '(OMC_BOX_FIELD(<%n%>, 1))'
   let closure = '(OMC_BOX_FIELD(<%n%>, 2))'
   let args = (expLst |> exp => ", " + daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction))
-  if unboxedFunctionReferences() then
-    let ret = functionReferenceReturnType(attr.ty)
-    let tys = (expLst |> e => ', <%expTypeFromExpArrayIf(e)%>') + functionReferenceOutputTypes(attr.ty)
-    let callTxt = '(<%closure%> ? ((<%ret%>(*)(threadData_t*, void*<%tys%>)) <%func%>)(threadData, <%closure%><%args%><%additionalOutputs%>) : ((<%ret%>(*)(threadData_t*<%tys%>)) <%func%>)(threadData<%args%><%additionalOutputs%>))'
-    rcCallResult(callTxt, attr.ty, context, &preExp, &varDecls, &varFrees)
-  else
-    let typeCast1 = generateTypeCast(attr.ty, expLst, true)
-    let typeCast2 = generateTypeCast(attr.ty, expLst, false)
-    '<%closure%> ? (<%typeCast1%> <%func%>) (threadData, <%closure%><%args%><%additionalOutputs%>) : (<%typeCast2%> <%func%>) (threadData<%args%><%additionalOutputs%>)'
+  let ret = functionReferenceReturnType(attr.ty)
+  let tys = (expLst |> e => ', <%expTypeFromExpArrayIf(e)%>') + functionReferenceOutputTypes(attr.ty)
+  let callTxt = '(<%closure%> ? ((<%ret%>(*)(threadData_t*, void*<%tys%>)) <%func%>)(threadData, <%closure%><%args%><%additionalOutputs%>) : ((<%ret%>(*)(threadData_t*<%tys%>)) <%func%>)(threadData<%args%><%additionalOutputs%>))'
+  rcCallResult(callTxt, attr.ty, context, &preExp, &varDecls, &varFrees)
 end daeExpCallFunctionReference;
-
-template unboxedFunctionReferences()
- "See SimCodeCodegenUtil.unboxFunctionReferenceCall."
-::= if Config.acceptMetaModelicaGrammar() then "" else "x"
-end unboxedFunctionReferences;
 
 template functionReferenceReturnType(Type ty)
 ::=
@@ -7063,30 +6998,6 @@ template functionReferenceOutputTypes(Type ty)
   match ty
   case T_TUPLE(types=_::tys) then (tys |> t => ', <%expTypeArrayIf(t)%>*')
 end functionReferenceOutputTypes;
-
-template generateTypeCast(Type ty, list<DAE.Exp> es, Boolean isClosure)
-::=
-  let ret = (match ty
-    case T_NORETCALL(__) then "void"
-    else "modelica_metatype")
-  let inputs = es |> e => ', <%expTypeFromExpArrayIf(e)%>'
-  let outputs = match ty
-    case T_TUPLE(types=_::tys) then (tys |> t => ', <%expTypeArrayIf(t)%>')
-  '(<%ret%>(*)(threadData_t*<%if isClosure then ", modelica_metatype"%><%inputs%><%outputs%>))<%if boolAnd(boolNot(isClosure), Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS)) then "*(void**)"%>'
-end generateTypeCast;
-
-template generateTypeCastFromType(Type ty, Boolean isClosure)
-::=
-  let ret = (match ty
-    case T_FUNCTION(funcResultType=T_NORETCALL(__)) then "void"
-    else "modelica_metatype")
-  let inputs = match ty
-    case T_FUNCTION(__) then
-      (funcArg |> fa as FUNCARG(__) => ', <%expTypeArrayIf(fa.ty)%>')
-  let outputs = match ty
-    case T_FUNCTION(funcResultType=T_TUPLE(types=_::tys)) then (tys |> t => ', <%expTypeArrayIf(t)%>')
-  '(<%ret%>(*)(threadData_t*<%if isClosure then ", modelica_metatype"%><%inputs%><%outputs%>))<%if boolAnd(boolNot(isClosure), Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS)) then "*(void**)"%>'
-end generateTypeCastFromType;
 
 template daeExpTailCall(list<DAE.Exp> es, list<String> vs, Context context, Text &preExp, Text &postExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 ::=

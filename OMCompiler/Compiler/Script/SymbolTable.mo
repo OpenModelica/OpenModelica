@@ -59,7 +59,6 @@ import Lookup;
 import List;
 import AbsynToSCode;
 import BackendInterface;
-import Config;
 import MetaUtil;
 import System;
 import SCodeUtil;
@@ -402,11 +401,6 @@ protected
   list<SCode.Element> elements = {};
   Option<SCode.Element> elem;
 algorithm
-  // MetaUtil.createMetaClassesInProgram adds top-level classes.
-  if Config.acceptMetaModelicaGrammar() then
-    return;
-  end if;
-
   base_classes := UnorderedMap.new<Absyn.Class>(stringHashDjb2, stringEq);
   for cls in baseAst.classes loop
     if not referenceEq(UnorderedMap.tryAdd(cls.name, cls, base_classes), cls) then
@@ -793,7 +787,7 @@ algorithm
         algorithm
           dir := System.dirname(fileName);
           fileName := System.basename(fileName);
-          b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(fileName,"MetaModelicaBuiltin.mo") or stringEq(dir,".");
+          b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(dir,".");
           if not b then
             if AvlTreeStringString.hasKey(tree, name) then
               infos := list(cl.info for cl in classes);

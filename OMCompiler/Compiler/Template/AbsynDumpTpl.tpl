@@ -1083,7 +1083,7 @@ match cref
   case CREF_IDENT(__)
     then '<%name%><%dumpSubscripts(subscripts)%>'
   case CREF_FULLYQUALIFIED(__) then '.<%dumpCref(componentRef)%>'
-  case WILD(__) then if Config.acceptMetaModelicaGrammar() then "_" else ""
+  case WILD(__) then ""
   case ALLWILD(__) then '__'
 end dumpCref;
 

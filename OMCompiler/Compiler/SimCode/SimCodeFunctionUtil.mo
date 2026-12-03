@@ -1884,16 +1884,6 @@ algorithm
     () := match elem
       case DAE.VAR() algorithm
         collectRecDeclsFromType(elem.ty, recDeclsMap);
-
-        if isSome(elem.binding) and Config.acceptMetaModelicaGrammar() then
-          Expression.traverseExpBottomUp(Util.getOption(elem.binding), collectRecDeclsFromMetaRecCallExp, recDeclsMap);
-        end if;
-      then ();
-
-      case DAE.ALGORITHM() algorithm
-        if Config.acceptMetaModelicaGrammar() then
-          DAEUtil.traverseAlgorithmExps(elem.algorithm_, Expression.traverseSubexpressionsHelper, (collectRecDeclsFromMetaRecCallExp, recDeclsMap));
-        end if;
       then ();
 
       else ();
@@ -3128,7 +3118,7 @@ algorithm
           Mod.getUnelabedSubMod(inMod, "Include");
         str := "#line "+intString(lineNumberStart)+" \""+fileName+"\"";
         inc_1 := System.unescapedString(inc);
-        includes := if /*Config.acceptMetaModelicaGrammar() or*/ Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then {str,inc_1} else {inc_1};
+        includes := if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then {str,inc_1} else {inc_1};
       then includes;
     else {};
   end matchcontinue;

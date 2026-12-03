@@ -2,29 +2,7 @@ use crate::Dump;
 use metamodelica::Result;
 use metamodelica::*;
 use openmodelica_ast::Absyn;
-use openmodelica_util::{Flags, FlagsUtil};
 use std::sync::Arc;
-
-// Initialize flags with default values for the current thread.
-// Required by Config-using functions (printExpStr, WILD branch, etc.).
-fn init_flags() {
-    let config_vec: Vec<Flags::FlagData> = FlagsUtil::allConfigFlags
-        .clone()
-        .into_iter()
-        .cloned()
-        .map(|f| f.defaultValue.clone())
-        .collect();
-    let debug_vec: Vec<bool> = FlagsUtil::allDebugFlags
-        .clone()
-        .into_iter()
-        .cloned()
-        .map(|f| f.default)
-        .collect();
-    FlagsUtil::saveFlags(Flags::Flag::FLAGS {
-        debugFlags: metamodelica::arrayFromVec(debug_vec),
-        configFlags: metamodelica::arrayFromVec(config_vec),
-    });
-}
 
 fn ident_cref(name: &str) -> metamodelica::Ref<Absyn::ComponentRef> {
     metamodelica::Ref::new(Absyn::ComponentRef::CREF_IDENT {
@@ -299,11 +277,8 @@ fn print_component_ref_str_allwild() -> Result<()> {
     Ok(())
 }
 
-/// WILD branches on Config::acceptMetaModelicaGrammar() — needs flags.
-/// With default flags (grammar = Modelica), the result should be "".
 #[test]
-fn print_component_ref_str_wild_with_default_flags() -> Result<()> {
-    init_flags();
+fn print_component_ref_str_wild() -> Result<()> {
     let wild = metamodelica::Ref::new(Absyn::ComponentRef::WILD);
     assert_eq!(Dump::printComponentRefStr(&wild)?, "");
     Ok(())

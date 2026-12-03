@@ -1755,7 +1755,7 @@ end getRedeclarationNameInfo;
 
 public function buildInitialEnv
   "Build a new environment that contains some things that can't be represented
-  in ModelicaBuiltin or MetaModelicaBuiltin."
+  in ModelicaBuiltin."
   output Env outInitialEnv;
 protected
   EnvTree.Tree tree;
@@ -1775,7 +1775,7 @@ algorithm
 
   outInitialEnv := {FRAME(NONE(), NORMAL_SCOPE(), tree, exts, imps, SOME(is_used))};
 
-  // add the builtin classes from ModelicaBuiltin.mo and MetaModelicaBuiltin.mo
+  // add the builtin classes from ModelicaBuiltin.mo
   (_,p) := FBuiltin.getInitialFunctions();
   outInitialEnv := extendEnvWithClasses(p, outInitialEnv);
 end buildInitialEnv;
