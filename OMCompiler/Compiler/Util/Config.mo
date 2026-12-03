@@ -459,6 +459,11 @@ public function targetIsWindows
   output Boolean b = Autoconf.os == "Windows_NT" and Flags.getConfigString(Flags.TARGET) <> "wsl";
 end targetIsWindows;
 
+public function targetIsWSL
+  "Whether --target builds and runs the code in the Windows Subsystem for Linux."
+  output Boolean b = Autoconf.os == "Windows_NT" and Flags.getConfigString(Flags.TARGET) == "wsl";
+end targetIsWSL;
+
 public function targetModelicaPlatform
   "The Resources/Library/<platform> of --target, as System.modelicaPlatform() is omc's own."
   output String platform = if Autoconf.os == "Windows_NT" and Flags.getConfigString(Flags.TARGET) == "wsl"

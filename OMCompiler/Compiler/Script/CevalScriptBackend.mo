@@ -3781,7 +3781,7 @@ protected
   String quote, dquote, defaultFmiIncludeDirectoy;
   String CC;
   SimCodeFunction.MakefileParams makefileParams;
-  String msvcEnv, rmrf, simrtLib, cflags;
+  String msvcEnv, rmrf, simrtLib, cflags, wslCmd;
 algorithm
   makefileParams := SimCodeFunctionUtil.createMakefileParams({}, {}, {}, false, true);
   fmuSourceDir := fmutmp+"/sources/";
@@ -3803,11 +3803,11 @@ algorithm
   defaultFmiIncludeDirectoy := dquote + Settings.getInstallationDirectoryPath() + "/include/omc/c/fmi" + dquote;
   // Only this omc, building the FMU it just generated, knows that its archives
   // fit the sources. A docker build or a later rebuild compiles them instead.
-  simrtLib := "-DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Autoconf.triple + "/omc/libSimulationRuntimeFMI.a" + dquote
-            + " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Autoconf.triple + "/omc" + dquote;
+  simrtLib := "-DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc/libSimulationRuntimeFMI.a" + dquote
+            + " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc" + dquote;
   // As in a simulation executable; its Makefile expands MODELICAUSERCFLAGS itself.
   // The FMU's CMakeLists.txt defines OM_HAVE_PTHREADS if it finds pthreads.
-  cflags := System.stringReplace(System.getCFlags(), "${MODELICAUSERCFLAGS}",
+  cflags := System.stringReplace(if Config.targetIsWSL() then makefileParams.cflags else System.getCFlags(), "${MODELICAUSERCFLAGS}",
                                  Util.makeValueOrDefault(System.readEnv, "MODELICAUSERCFLAGS", ""));
   cflags := System.stringReplace(cflags, "-DOM_HAVE_PTHREADS", "");
   cflags := if isWindows then System.stringReplace(cflags, "\"", "\\\"") else System.stringReplace(cflags, "'", "'\\''");
@@ -3825,6 +3825,16 @@ algorithm
   // Remove old log file
   if System.regularFileExists(logfile) then
     System.removeFile(logfile);
+  end if;
+
+  if Config.targetIsWSL() and (platform == "static" or platform == "dynamic") then
+    wslCmd := SimCodeUtil.wslBuildScript() + " fmu " + dquote + System.realpath(fmuSourceDir) + dquote + " " +
+              intString(Config.noProc()) + " " + CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags;
+    if 0 <> System.systemCallRestrictedEnv(wslCmd, outFile=logfile) then
+      Error.addMessage(Error.SIMULATOR_BUILD_ERROR, {"cmd: " + wslCmd + "\n" + System.readFile(logfile)});
+      fail();
+    end if;
+    return;
   end if;
 
   () := match Util.stringSplitAtChar(platform, " ")
@@ -4571,8 +4581,8 @@ algorithm
     outValue := Values.STRING("");
   else
     flags := loadCommandLineOptionsFromModel(className);
-    // An FMU is built with the toolchain of omc's own runtime.
-    if Config.targetUsesToolchainFile() then
+    // An FMU is built with the toolchain of omc's own runtime, or in WSL.
+    if Config.targetUsesToolchainFile() and not Config.targetIsWSL() then
       FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
     end if;
     fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));

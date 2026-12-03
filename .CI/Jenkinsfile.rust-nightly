@@ -31,10 +31,10 @@
 //                          the .exe and .dll files of the Windows distribution
 //                          and the Windows FMU loaders of every distribution.
 //                          The packaging stages put the signed files in.
-//   5. 'package'           the Windows zip, the Linux tar.gz, .deb and .rpm
-//                          packages, and `lipo` over the two macOS trees into one
-//                          universal distribution. The full distributions carry
-//                          the User's Guide. Beside them, a source tarball that
+//   5. 'package'           the Linux tar.gz, .deb and .rpm packages, and `lipo`
+//                          over the two macOS trees into one universal
+//                          distribution. The full distributions carry the
+//                          User's Guide. Beside them, a source tarball that
 //                          builds without network access, and the upload of the
 //                          playground.
 //                          The command-line tools ship on their own as
@@ -43,8 +43,10 @@
 //                          stage 6 instead, and only if it passes; the .deb and
 //                          .rpm packages by stage 7.
 //   6. 'installer and checks'
-//                          the Windows installer and MSI, whose WSL component is
-//                          the Linux runtime of the linux64 tarball. Beside them,
+//                          the Windows zips, the installer and the MSI, with the
+//                          Linux runtime of the linux64 tarball for
+//                          --target=wsl: in the zips, and as the WSL component
+//                          of the installer and the MSI. Beside them,
 //                          the linux64 CLI tarball and the .deb packages on a
 //                          bare newer Ubuntu, the .rpm packages on a bare
 //                          Fedora: a simulation and an FMU export must link and
@@ -476,28 +478,6 @@ pipeline {
 
     stage('package') {
       parallel {
-        stage('windows') {
-          agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust')
-              label 'linux'
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          when {
-            beforeAgent true
-            expression { params.BUILD_WINDOWS }
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script {
-              common.packageRustNightlyWindows(['nightly-omc-win64'],
-                params.BUILD_GUI_CLIENTS ? ['nightly-gui-win64'] : [])
-            }
-          }
-        }
         stage('macos universal') {
           agent {
             docker {
@@ -620,6 +600,30 @@ pipeline {
 
     stage('installer and checks') {
       parallel {
+        // Stage 6. The Windows zips, with the Linux runtime of stage 5 for
+        // --target=wsl.
+        stage('windows zips') {
+          agent {
+            docker {
+              alwaysPull true
+              image common.buildDepsImage('ubuntu-26.04-rust')
+              label 'linux'
+              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              customWorkspace 'ws/OpenModelica'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_WINDOWS }
+          }
+          steps {
+            script { common.checkoutSCM() }
+            script {
+              common.packageRustNightlyWindows(['nightly-omc-win64'],
+                params.BUILD_GUI_CLIENTS ? ['nightly-gui-win64'] : [])
+            }
+          }
+        }
         // Stage 6. The Windows installer and MSI, with the Linux runtime of
         // stage 5 as their WSL component.
         stage('windows installer') {

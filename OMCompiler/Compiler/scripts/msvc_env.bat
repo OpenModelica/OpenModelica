@@ -26,4 +26,7 @@ exit /b 0
 :NOT_FOUND
 echo No Visual Studio with the C++ toolset found: install the Build Tools with the
 echo Desktop development with C++ workload, or run omc from a Developer Command Prompt.
+set USERSGUIDE=https://openmodelica.org/doc/OpenModelicaUsersGuide/latest
+if exist "%~dp0usersguide-url.txt" set /p USERSGUIDE=<"%~dp0usersguide-url.txt"
+echo See %USERSGUIDE%/introduction.html#c-compilers-on-windows
 exit /b 1

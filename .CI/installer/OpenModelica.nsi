@@ -336,7 +336,7 @@ LangString DESC_SectionDefault ${LANG_ENGLISH} "Make this the default OpenModeli
 LangString DESC_SectionUsersGuide ${LANG_ENGLISH} "The OpenModelica User's Guide, in HTML and PDF."
 !endif
 !ifdef OM_HAVE_WSL
-LangString DESC_SectionWsl ${LANG_ENGLISH} "Build and run simulations in the Windows Subsystem for Linux: Target Build WSL (Linux) in OMEdit, or omc --target=wsl. The WSL distribution needs make and clang or gcc."
+LangString DESC_SectionWsl ${LANG_ENGLISH} "Build and run simulations in the Windows Subsystem for Linux: Target Build WSL (Linux) in OMEdit, or omc --target=wsl. The WSL distribution needs make and clang or gcc, and cmake for FMU export."
 !endif
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SectionCore} $(DESC_SectionCore)

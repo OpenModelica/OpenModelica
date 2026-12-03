@@ -1777,7 +1777,8 @@ Simulation Options
 
   -  *Target Language* - sets the target language in which the code is generated.
 
-  -  *Target Build* - sets the target build that is used to compile the generated code.
+  -  *Target Build* - sets the target build that is used to compile the generated code. For the
+     choices on Windows, see :ref:`windows-c-compilers`.
 
   -  *C Compiler* - sets the C compiler for compiling the generated code.
 
