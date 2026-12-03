@@ -1,0 +1,42 @@
+# Architecture Constraints
+
+## Technical Constraints
+
+| Constraint                      | Background                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelica Language Specification | `omc` implements the specification of the Modelica Association. Standard Modelica takes priority over OpenModelica extensions.                                                                                                                                                                                                                                                                                                        |
+| FMI 2.0 and 3.0                 | FMU export and import follow the FMI standard. FMI 1.0 is removed in 2.0.0 ([#6143][i6143]).                                                                                                                                                                                                                                                                                                                                          |
+| Rust for `omc`                  | All compiler work is in Rust ([discussion #18453](https://github.com/OpenModelica/OpenModelica/discussions/18453)). The code that came from MetaModelica moves to idiomatic Rust step by step ([ADR-1](09-architecture-decisions.md#adr-1-path-to-idiomatic-rust)). The toolchain is a pinned nightly (`rust-toolchain.toml`); the compiler crates must also build with stable Rust.                                                  |
+| C and C++ runtimes              | Until 2.0.0, the move to Rust does not change the C and C++ simulation runtimes. After 2.0.0 they can be replaced by a Rust runtime, step by step ([ADR-9](09-architecture-decisions.md#adr-9-runtime-migration-strategy)). Removing the C or the C++ runtime is a breaking change and needs a major release (3.0). Before that, the Rust runtime must work for the users of both, in particular the users of the C++ runtime at ABB. |
+| Generated simulation code       | The C code generator writes C that the user's C compiler (GCC, Clang, MSVC) compiles. Source-code FMUs must build on the importer's machine. EDF's tool Dynawo works directly on the generated C code, so a change of the generated C code can break it. When the new backend is done, Dynawo is expected to no longer need this.                                                                                                     |
+| Platforms                       | Linux, macOS (arm64 and x86_64), Windows (MSVC, [migration plan, D11](https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md#4-decisions-to-make-before-the-branch)) and WebAssembly in the browser. A change must work on all of them.                                                                                                |
+| 32-bit Integers in `omc`        | The former MetaModelica `Integer` is `i32` ([migration plan, D4](https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md#4-decisions-to-make-before-the-branch)). Hashes, checksums and IDs must stay below 2^30 on wasm32.                                                                                                             |
+| Build                           | Today, CMake is the top-level build: it builds 3rdParty, the C/C++ runtimes and the clients, and calls cargo for the Rust crates. Target: `omc` is a normal Rust workspace that `cargo build` builds on a clean checkout ([ADR-12](09-architecture-decisions.md#adr-12-build-with-cargo)).                                                                                                                                            |
+| C ABI for clients               | OMEdit and other clients load `libOpenModelicaCompiler` through a C ABI. A change of the scripting API can break them.                                                                                                                                                                                                                                                                                                                |
+| Susan templates                 | The C, C++, FMU and XML code generators are Susan templates (`.tpl`), compiled to Rust by `build.rs`. Removing Susan is a target of this architecture (M4, [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)). Until then, a change of `SimCode` must keep the templates working.                                                                                                                                         |
+| Third-party libraries           | SUNDIALS, LAPACK, KLU, Ipopt, and others. Their licenses limit how they can be linked and shipped, for example in FMUs.                                                                                                                                                                                                                                                                                                               |
+
+## Organizational Constraints
+
+| Constraint                  | Background                                                                                                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open source, OSMC           | Developed by the Open Source Modelica Consortium and a community of contributors, under the OSMC Public License. All contributions are under the contributor agreement. |
+| Few full-time developers    | Large rewrites are not possible. The architecture improves in small steps, each one a pull request that people can review.                                              |
+| Squash-merged pull requests | One topic per pull request, reviewed by people. Exception: the flip PR is rebase-merged, so that git can follow the moved files.                                        |
+| Regression testsuite        | A change must pass the testsuite with the reference output for the simulation targets `C`, `C+Rust` and `wasm-jit` (Jenkins CI). A refactoring keeps the output.        |
+| Important users             | ABB (C++ runtime) and EDF (Dynawo, on the generated C code) are important OSMC members. A change that affects them is agreed with them first.                           |
+| Release branches            | `maintenance/v1.28` keeps the MetaModelica sources and the C `omc`. A fix there is forward-ported to `master` as Rust.                                                  |
+| Dates                       | The flip is done ([#18480][i18480]). OpenModelica 2.0.0 is planned for 2027-06-30 and is released with the state of `master` at that time.                              |
+
+## Conventions
+
+* [AGENTS.md](../../../AGENTS.md) and [CONTRIBUTING.md](../../../CONTRIBUTING.md):
+  building, testing, git, commit messages, pull requests.
+* Formatting and style of the Rust code: rustfmt with a line width of 120,
+  taplo for TOML, clippy in CI, see the README in
+  [OMCompiler/Compiler](../../../OMCompiler/Compiler).
+* ASD-STE100 (simple technical English) for issues, commits, pull requests and
+  this description.
+
+[i6143]: https://github.com/OpenModelica/OpenModelica/issues/6143
+[i18480]: https://github.com/OpenModelica/OpenModelica/issues/18480
