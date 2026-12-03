@@ -749,12 +749,9 @@ end checkPatchedModelicaServices;
 
 public function cevalInteractiveFunctions2
 "defined in the interactive environment."
-  input FCore.Cache cache;
-  input FCore.Graph env;
   input String functionName;
   input list<Values.Value> args;
   input Absyn.Msg msg;
-  output FCore.Cache outCache = cache;
   output Values.Value outValue;
 algorithm
   outValue := matchcontinue (functionName, args)
@@ -1001,7 +998,6 @@ algorithm
         strs := System.strtok(str, " ");
         {} := FlagsUtil.readArgs(strs);
         FlagsUtil.applyNumProcEnvironment();
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(true);
 
@@ -1246,7 +1242,6 @@ algorithm
         SymbolTable.setAbsyn(p);
         CodegenWasmJitFunctions.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(list(AbsynUtil.classFilename(c) for c in p.classes), CodegenWasmJitFunctions.prebuiltExternalsABI()));
         execStat("loadModel("+AbsynUtil.pathString(path)+")");
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(b);
 
@@ -1264,7 +1259,6 @@ algorithm
         newp := loadFile(name, encoding, SymbolTable.getAbsyn(), b, b1, requireExactVersion, allowWithin);
         execStat("loadFile("+name+")");
         SymbolTable.setAbsyn(newp);
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(true);
 
@@ -1284,7 +1278,6 @@ algorithm
           newp := checkUsesAndUpdateProgram(p, newp, b, Settings.getModelicaPath(Testsuite.isRunning()), b1, requireExactVersion, false);
         end for;
         SymbolTable.setAbsyn(newp);
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(true);
 
@@ -1335,7 +1328,6 @@ algorithm
             execStat("loadFile("+filename+")");
             SymbolTable.setAbsyn(newp);
           end if;
-          outCache := FCore.emptyCache();
         else
           b := false;
         end try;
@@ -1379,7 +1371,6 @@ algorithm
         newp := checkUsesAndUpdateProgram(parsed, SymbolTable.getAbsyn(), b,
           Settings.getModelicaPath(Testsuite.isRunning()), b1, requireExactVersion, mergeAST);
         SymbolTable.setAbsynLoaded(newp, parsed);
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(true);
 
@@ -1501,7 +1492,7 @@ algorithm
 
     else
       algorithm
-        (outCache,v) := CevalScriptBackend.cevalInteractiveFunctions3(outCache,env,functionName,args,msg);
+        v := CevalScriptBackend.cevalInteractiveFunctions3(functionName,args,msg);
       then
         v;
 

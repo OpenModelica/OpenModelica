@@ -60,8 +60,6 @@ import DumpGraphviz;
 import Error;
 import ErrorExt;
 import ExecStat.{execStat,execStatReset};
-import FCore;
-import FGraph;
 import Flags;
 import FlagsUtil;
 import Memory;
@@ -460,7 +458,7 @@ algorithm
           fmuType := stringDelimitList(fmuTypeList, "_");
           fmuPlatformsStr := Flags.getConfigString(Flags.FMU_PLATFORMS);
           fmuPlatforms := Util.stringSplitAtChar(fmuPlatformsStr, ",");
-          CevalScriptBackend.callBuildModelFMU(FCore.emptyCache(), FGraph.empty(), cname,
+          CevalScriptBackend.callBuildModelFMU(cname,
             fmuVersion, fmuType, fileNamePrefix, true, fmuPlatforms, NONE());
           showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
           System.fflush();
@@ -471,8 +469,7 @@ algorithm
           runBackend := Config.simulationCg();
           runSilent := Config.silent();
 
-          CevalScriptBackend.translateModel(FCore.emptyCache(), FGraph.empty(), cname,
-                                                                                  fileNamePrefix, runBackend, runSilent, NONE());
+          CevalScriptBackend.translateModel(cname, fileNamePrefix, runBackend, runSilent, NONE());
           showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
         end if;
       then ();

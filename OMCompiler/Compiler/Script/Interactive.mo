@@ -55,7 +55,6 @@ import Absyn;
 import ProgramUtil;
 import AbsynUtil;
 import DAE;
-import FCore;
 import Global;
 import SCode;
 import Settings;
@@ -75,7 +74,6 @@ import DAEUtil;
 import Dump;
 import Error;
 import ErrorExt;
-import FGraph;
 import Flags;
 import Memory;
 import GlobalScriptDump;
@@ -307,9 +305,9 @@ algorithm
     if tolerance > 0.0 then args := ("tolerance", Values.REAL(tolerance)) :: args; end if;
     if numberOfIntervals > 0 then args := ("numberOfIntervals", Values.INTEGER(numberOfIntervals)) :: args; end if;
     if stopTime > 0.0 then args := ("stopTime", Values.REAL(stopTime)) :: args; end if;
-    (_, value) := CevalScriptBackend.simulate(
+    value := CevalScriptBackend.simulate(
       CevalScriptBackend.simulationArguments(Parser.stringPath(className), args, "simulate"),
-      FCore.emptyCache(), FGraph.empty(), Absyn.MSG(Absyn.dummyInfo));
+      Absyn.MSG(Absyn.dummyInfo));
     result := ValuesDump.valStringInteractive(value);
   else
     result := "";

@@ -47,7 +47,6 @@ protected
 import BackendInterface;
 import BackendCevalInterface;
 import CevalScript;
-import FGraph;
 import NFApi;
 import NFInteractive;
 import RewriteRules;
@@ -103,8 +102,7 @@ algorithm
     return;
   end if;
 
-  (_, result) := CevalScript.cevalInteractiveFunctions2(FCore.emptyCache(), FGraph.empty(),
-    name, args, Absyn.MSG(info));
+  result := CevalScript.cevalInteractiveFunctions2(name, args, Absyn.MSG(info));
 end evalScriptingFunction;
 
 function noRewriteRulesFrontEnd
