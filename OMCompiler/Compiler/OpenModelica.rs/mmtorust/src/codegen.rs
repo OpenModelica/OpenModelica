@@ -22992,7 +22992,11 @@ fn try_emit_reference_eq<'a>(
             };
             Some(format!("referenceEq({}, {})", pointee(lhs), pointee(rhs)))
         }
-        Ty::Generic(name, _) if is_cell_ctor(name) => Some(format!("{name}::referenceEq(&({lhs}), &({rhs}))")),
+        // The module that compares a cell field need not import the cell package.
+        Ty::Generic(name, _) if is_cell_ctor(name) => {
+            let path = ctx.dotted_to_rust_path(name);
+            Some(format!("{path}::referenceEq(&({lhs}), &({rhs}))"))
+        }
         Ty::Option(inner) => {
             // The match borrows the operands, so `__refeq_l`/`__refeq_r` are
             // `&T` payload references; recurse with `*__refeq_l` as the value

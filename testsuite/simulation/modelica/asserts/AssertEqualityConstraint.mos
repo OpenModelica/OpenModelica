@@ -1,0 +1,80 @@
+// name:     AssertEqualityConstraint
+// keywords: assert, overconstrained connector, equalityConstraint
+// status:   correct
+// teardown_command: rm -f AssertEqualityConstraint.SameFrequency* AssertEqualityConstraint.DifferentAngle*
+//
+// A broken connection calls equalityConstraint also when its residue has
+// size zero, so that its assert is checked (#18615).
+//
+
+loadString("
+package AssertEqualityConstraint
+  type Angle
+    extends Real;
+    function equalityConstraint
+      input Angle theta1;
+      input Angle theta2;
+      output Real residue[0];
+    algorithm
+      assert(abs(theta1 - theta2) < 1e-10, \"Consistent angles\");
+    end equalityConstraint;
+  end Angle;
+
+  connector Plug
+    Angle theta;
+    Real v;
+    flow Real i;
+  end Plug;
+
+  model Source
+    parameter Real f;
+    parameter Boolean voltage = true;
+    Plug p;
+  equation
+    Connections.root(p.theta);
+    der(p.theta) = 2*3.141592653589793*f;
+    if voltage then
+      p.v = 1;
+    else
+      p.i = p.v;
+    end if;
+  end Source;
+
+  model SameFrequency
+    Source s1(f = 50, p.theta(start = 0, fixed = true));
+    Source s2(f = 50, voltage = false, p.theta(start = 0, fixed = true));
+  equation
+    connect(s1.p, s2.p);
+  end SameFrequency;
+
+  model DifferentAngle
+    extends SameFrequency(s2(p.theta(start = 1)));
+  end DifferentAngle;
+end AssertEqualityConstraint;
+"); getErrorString();
+simulate(AssertEqualityConstraint.SameFrequency, stopTime = 0.1); getErrorString();
+simulate(AssertEqualityConstraint.DifferentAngle, stopTime = 0.1); getErrorString();
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "AssertEqualityConstraint.SameFrequency_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AssertEqualityConstraint.SameFrequency', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AssertEqualityConstraint.DifferentAngle', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: AssertEqualityConstraint.DifferentAngle
+// LOG_ASSERT        | error   | [<interactive>:10:7-10:64:writable]
+// |                 | |       | The following assertion has been violated in function AssertEqualityConstraint.Angle.equalityConstraint(theta1=0, theta2=1)
+// |                 | |       | ((abs(theta1 - theta2) < 1e-10), theta1=0, theta2=1) --> \"Consistent angles\"
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// endResult

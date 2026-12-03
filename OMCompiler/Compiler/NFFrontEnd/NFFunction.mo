@@ -50,6 +50,7 @@ import BaseModelica;
 
 protected
 import ErrorExt;
+import Call = NFCall;
 import Inst = NFInst;
 import NFInst.InstSettings;
 import Binding = NFBinding;
@@ -286,6 +287,7 @@ uniontype Function
     array<FunctionInverse> inverses;
     Pointer<FunctionStatus> status;
     Pointer<Integer> callCounter "Used during function evaluation to limit recursion.";
+    Pointer<DAE.SideEffects> sideEffects;
   end FUNCTION;
 
   function new
@@ -304,7 +306,8 @@ uniontype Function
     status := if isBuiltinAttr(attr) then FunctionStatus.COLLECTED else FunctionStatus.INITIAL;
     fn := FUNCTION(path, InstNode.handle(node), inputs,
       list(InstNode.handle(o) for o in outputs), locals, NONE(), {}, Type.UNKNOWN(),
-      attr, {}, {}, listArray({}), Pointer.create(status), Pointer.create(0));
+      attr, {}, {}, listArray({}), Pointer.create(status), Pointer.create(0),
+      Pointer.create(if isBuiltinAttr(attr) then DAE.SideEffects.ABSENT else DAE.SideEffects.UNKNOWN));
   end new;
 
   function lookupFunctionSimple
@@ -2183,6 +2186,75 @@ uniontype Function
                                 Class.isExternalFunction(InstNode.getClass(InstNode.fromHandle(fn.node)));
   end isExternal;
 
+  function mayHaveSideEffects
+    "Returns true if a call of the function can do more than return its
+     outputs: if it is impure, external or a function pointer, or if it can
+     call assert or terminate, also through other functions."
+    input Function fn;
+    output Boolean res;
+  protected
+    Boolean cyclic;
+  algorithm
+    (res, cyclic) := analyseSideEffects(fn);
+
+    // All the functions that this function reaches have been analysed now.
+    if cyclic and not res then
+      Pointer.update(fn.sideEffects, DAE.SideEffects.ABSENT);
+    end if;
+  end mayHaveSideEffects;
+
+  function analyseSideEffects
+    input Function fn;
+    output Boolean res;
+    output Boolean cyclic "The result assumes that the functions still being
+      analysed have no side effects, so a result without side effects is not final.";
+  algorithm
+    (res, cyclic) := match Pointer.access(fn.sideEffects)
+      case DAE.SideEffects.ABSENT then (false, false);
+      case DAE.SideEffects.POSSIBLE then (true, false);
+      case DAE.SideEffects.PENDING then (false, true);
+      else
+        algorithm
+          Pointer.update(fn.sideEffects, DAE.SideEffects.PENDING);
+          res := isImpure(fn) or isExternal(fn) or isFunctionPointer(fn) or
+                 Statement.containsList(getBody(fn), Statement.isAssertOrTerminate);
+          cyclic := false;
+
+          if not res then
+            (res, cyclic) := foldExp(fn, callSideEffects, (false, false));
+          end if;
+
+          Pointer.update(fn.sideEffects, if res then DAE.SideEffects.POSSIBLE
+            elseif cyclic then DAE.SideEffects.UNKNOWN else DAE.SideEffects.ABSENT);
+        then
+          (res, cyclic);
+    end match;
+  end analyseSideEffects;
+
+  function callSideEffects
+    input Expression exp;
+    input output tuple<Boolean, Boolean> result "(side effects, cyclic)";
+  protected
+    Function f;
+    Boolean res, cyclic;
+  algorithm
+    if not Util.tuple21(result) then
+      () := match exp
+        case Expression.CALL(call = Call.TYPED_CALL(fn = f))
+          algorithm
+            (res, cyclic) := analyseSideEffects(f);
+
+            if res or cyclic then
+              result := (res, cyclic or Util.tuple22(result));
+            end if;
+          then
+            ();
+
+        else ();
+      end match;
+    end if;
+  end callSideEffects;
+
   function isExternalObjectConstructorOrDestructor
     input Function fn;
     output Boolean isExternal;
@@ -2281,7 +2353,7 @@ uniontype Function
     defs := def :: defs;
     daeFn := DAE.FUNCTION(fn.path, defs, ty, vis, par, impr, ity, unused_inputs,
       ElementSource.createElementSource(InstNode.info(InstNode.fromHandle(fn.node))),
-      SCodeUtil.getElementComment(InstNode.definition(InstNode.fromHandle(fn.node))));
+      SCodeUtil.getElementComment(InstNode.definition(InstNode.fromHandle(fn.node))), fn.sideEffects);
   end toDAE;
 
   function makeDAEType

@@ -47,6 +47,7 @@ encapsulated package DAE
 // public imports
 import Absyn;
 import ClassInf;
+import Pointer;
 import SCode;
 import Values;
 
@@ -427,6 +428,7 @@ public uniontype Function
     list<Integer> unusedInputs "The indices of any inputs not used in the function.";
     ElementSource source "the origin of the component/equation/algorithm" ;
     Option<SCode.Comment> comment;
+    Pointer<SideEffects> sideEffects;
   end FUNCTION;
 
   record RECORD_CONSTRUCTOR "A Modelica record constructor. The function can be generated from the Path and Type alone."
@@ -435,6 +437,13 @@ public uniontype Function
     ElementSource source "the origin of the component/equation/algorithm" ;
   end RECORD_CONSTRUCTOR;
 end Function;
+
+type SideEffects = enumeration(
+  UNKNOWN  "Not analysed yet.",
+  PENDING  "Being analysed.",
+  ABSENT   "A call can only return the outputs.",
+  POSSIBLE "A call can do more than return the outputs."
+);
 
 public uniontype InlineType
   record NORM_INLINE "Normal inline, inline as soon as possible"
