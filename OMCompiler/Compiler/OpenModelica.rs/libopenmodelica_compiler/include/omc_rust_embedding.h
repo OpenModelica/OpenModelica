@@ -35,17 +35,14 @@
 
 /*
  * Self-contained MetaModelica-ABI replacement for embedding the Rust omc port
- * (libOpenModelicaCompiler.so) in OMEdit, used when OMEdit is built with
- * -DOMC_RUST_ABI. It deliberately does NOT include any OpenModelica MMC runtime
- * header: the Rust port has its own runtime and garbage collector, so the real
+ * (libOpenModelicaCompiler.so) in the GUI clients. It does NOT include any
+ * OpenModelica MMC runtime header: the Rust port has its own runtime and
+ * garbage collector, so the real
  * mmc value constructors and MMC_STRINGDATA (which allocate through the OMC
  * Boehm GC) and the setjmp-based MMC_TRY/MMC_INIT machinery must not run.
  * Instead this header provides the small slice of that ABI OMEdit's command path
  * uses, backed by a trivial malloc-boxed value and no-op control-flow macros,
  * plus the C declarations of the Rust embedding entry points.
- *
- * OMEdit's mainstream init/sendCommand bodies therefore compile unchanged; only
- * the includes and the in-memory JSON-walk fast path are gated on OMC_RUST_ABI.
  */
 #ifndef OMC_RUST_EMBEDDING_H
 #define OMC_RUST_EMBEDDING_H

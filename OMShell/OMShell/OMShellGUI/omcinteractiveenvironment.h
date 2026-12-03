@@ -49,10 +49,8 @@ typedef struct threadData_s threadData_t;
 #define MMC_INIT(...)       ((void) 0)
 #define MMC_TRY_TOP()       { threadData_t threadDataOnStack = {}; threadData_t *threadData = &threadDataOnStack; (void) threadData; {
 #define MMC_CATCH_TOP(...)  } if (0) { __VA_ARGS__; } }
-#elif defined(OMC_RUST_ABI)
-#include "omc_rust_embedding.h"
 #else
-#include "meta/meta_modelica.h"
+#include "omc_rust_embedding.h"
 #endif
 
 namespace IAEX

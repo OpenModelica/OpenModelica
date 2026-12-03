@@ -4326,10 +4326,8 @@ void MainWindow::toggleAutoSave()
 extern "C" {
 #if defined(__EMSCRIPTEN__)
 void omedit_cancel_sim();                        // omc Web Worker: SharedArrayBuffer store (OMCProxy.cpp)
-#elif defined(OMC_RUST_ABI)
-void omc_compiler_request_cancel();              // Rust omc in-process (libOpenModelicaCompiler)
 #else
-void System_requestCancel();                     // classic C omc runtime
+void omc_compiler_request_cancel();              // Rust omc in-process (libOpenModelicaCompiler)
 #endif
 }
 
@@ -4390,10 +4388,8 @@ void MainWindow::cancelOmcOperation()
 {
 #if defined(__EMSCRIPTEN__)
   omedit_cancel_sim();
-#elif defined(OMC_RUST_ABI)
-  omc_compiler_request_cancel();
 #else
-  System_requestCancel();
+  omc_compiler_request_cancel();
 #endif
 }
 

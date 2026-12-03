@@ -178,9 +178,6 @@ set_source_files_properties(
 
 add_library(OMEditLib STATIC ${OMEDITLIB_SOURCES} ${OMEDITLIB_HEADERS}
   ${LIB}/resource_omedit.qrc)
-# OMC_RUST_ABI: the MMC-free embedding ABI (omc_rust_embedding.h). PUBLIC so
-# main.cpp inherits it.
-target_compile_definitions(OMEditLib PUBLIC OMC_RUST_ABI)
 set(RUST_OMC ${OM_ROOT}/OMCompiler/Compiler/OpenModelica.rs)
 # Headers of libraries that are not linked on wasm (antlr4 runtime, open62541);
 # the code that calls them is guarded out under __EMSCRIPTEN__ or not compiled.

@@ -3565,10 +3565,6 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
         <source>%1 with the target language %2</source>
         <translation type="unfinished"></translation>
     </message>
-    <message>
-        <source>this build of %1</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>FMUSettingsDialog</name>

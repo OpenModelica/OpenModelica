@@ -3584,10 +3584,6 @@ Om ingen plattform är vald exporteras FMU:n som FMI 3.0 (fmi-ls-wasm).</transla
         <source>%1 with the target language %2</source>
         <translation type="unfinished"></translation>
     </message>
-    <message>
-        <source>this build of %1</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>FMUSettingsDialog</name>

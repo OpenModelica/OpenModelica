@@ -42,11 +42,7 @@
 #include "Editors/CEditor.h"
 #include "Editors/TextEditor.h"
 #include "omcruntime_rust.h"
-#ifdef OMC_RUST_ABI
-#include "omc_rust_embedding.h" // Rust omc port: box-based mmc_mk_scon + stringHashDjb2 (no MMC runtime)
-#else
-#include "meta/meta_modelica_builtin.h"
-#endif
+#include "omc_rust_embedding.h"
 #include <QApplication>
 #include <QObject>
 #include <QHeaderView>
