@@ -51,7 +51,7 @@ macro(omc_add_template_target)
         # .mo (Tpl.sourceInfo("...", line, column)). Pass it relative to the
         # working directory set above so that stays "CodegenC.tpl" instead of the
         # absolute path of whoever ran the build.
-        COMMAND ${OMC_EXE} -d=failtrace --tplOutputDir=${output_dir} ${file_name} > ${output_log_file} || (cat ${output_log_file} && false)
+        COMMAND ${OMC_EXE} -d=failtrace --tplOutputDir=${output_dir} ${file_name} > ${output_log_file} || (${CMAKE_COMMAND} -E cat ${output_log_file} && ${CMAKE_COMMAND} -E false)
 
         OUTPUT ${output_mo_file}
         COMMENT "Generating ${output_mo_file} from ${template_file}"

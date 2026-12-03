@@ -178,7 +178,7 @@ if(TARGET OpenModelicaRuntimeC)
       # Absorbing the archive is not enough on Windows: a cdylib exports only
       # what Rust marks dllexport, so --simCodeTarget=C+Rust found none of the C
       # runtime. An ELF .so exports it anyway.
-      find_program(OMC_NM_EXECUTABLE NAMES llvm-nm nm)
+      find_program(OMC_NM_EXECUTABLE NAMES llvm-nm nm dumpbin)
       if(OMC_NM_EXECUTABLE)
         set(_simrt_def "${CMAKE_CURRENT_BINARY_DIR}/OpenModelicaRuntimeC-reexport.rsp")
         set(_simrt_def_command COMMAND ${CMAKE_COMMAND}
@@ -187,7 +187,7 @@ if(TARGET OpenModelicaRuntimeC)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/reexport_def.cmake")
         list(APPEND _simrt_env "OMC_RUNTIME_C_DEF=${_simrt_def}")
       else()
-        message(WARNING "No llvm-nm/nm found: libSimulationRuntimeRust will not "
+        message(WARNING "No llvm-nm/nm/dumpbin found: libSimulationRuntimeRust will not "
                         "re-export the C runtime, so --simCodeTarget=C+Rust cannot link.")
       endif()
     endif()

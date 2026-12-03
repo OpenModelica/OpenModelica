@@ -97,10 +97,11 @@ int vasprintf(char **strp, const char *fmt, va_list ap);
 unsigned int alarm (unsigned int seconds);
 
 #include <float.h>
-#if !defined(isinf) && !defined(__clang__)
+/* VS 2013 has isinf and isnan; in C++ they are functions that a macro breaks. */
+#if !defined(isinf) && _MSC_VER < 1800
 #define isinf(d) (!_finite(d) && !_isnan(d))
 #endif
-#if !defined(isnan) && !defined(__clang__)
+#if !defined(isnan) && _MSC_VER < 1800
 #define isnan _isnan
 #endif
 #define fpu_error(x) (isinf(x) || isnan(x))

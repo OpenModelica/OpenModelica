@@ -1,17 +1,23 @@
 # Windows Instructions
 
-OpenModelica for Windows is cross-compiled on Linux. On a Windows computer, use WSL 2
-(Windows Subsystem for Linux). The result is a Windows installation of OpenModelica:
-`omc.exe`, the simulation runtimes and, if you want, the GUI clients. It is built for the
-MSVC ABI (`x86_64-pc-windows-msvc`) with clang-cl and
-[cargo-xwin](https://github.com/rust-cross/cargo-xwin). The nightly builds and the
-`cross-build-omc-msvc` stage of the CI build it in the same way.
+OpenModelica for Windows is built for the MSVC ABI (`x86_64-pc-windows-msvc`). There are
+two ways to build it:
+
+- Cross-compile it on Linux. On a Windows computer, use WSL 2 (Windows Subsystem for
+  Linux), sections 1 to 6. The C/C++ code is compiled with clang-cl and
+  [cargo-xwin](https://github.com/rust-cross/cargo-xwin). The nightly builds and the
+  `cross-build-omc-msvc` stage of the CI build it in this way. The result is a Windows
+  installation of OpenModelica: `omc.exe`, the simulation runtimes and, if you want, the
+  GUI clients.
+- Compile it natively with Visual Studio, see
+  [7](#7-native-build-with-visual-studio). This needs no Linux, but it is not tested as
+  much.
 
 > [!NOTE]
 > OMDev and MSYS2 cannot compile omc any more, because omc is now built from Rust (see
 > [Compiler/OpenModelica.rs](Compiler/OpenModelica.rs/README.md)). They can only build
 > the simulation runtimes (`-DOM_OMC_ENABLE_COMPILER=OFF`), as the Jenkins job OM_Win
-> does. A native build on Windows with MSVC is not documented yet.
+> does.
 
 ## Table of content
 
@@ -31,6 +37,10 @@ MSVC ABI (`x86_64-pc-windows-msvc`) with clang-cl and
 - [4 Installer](#4-installer)
 - [5 OpenModelica for Linux in WSL](#5-openmodelica-for-linux-in-wsl)
 - [6 Test Suite](#6-test-suite)
+- [7 Native build with Visual Studio](#7-native-build-with-visual-studio)
+  - [7.1 Requirements](#71-requirements)
+  - [7.2 Clone OpenModelica](#72-clone-openmodelica)
+  - [7.3 Compile](#73-compile)
 
 ## 1 Set up WSL
 
@@ -244,3 +254,94 @@ For the Windows build, the CI runs the smoke set of the test suite (the tests wi
 `// suite: smoke`) against `omc.exe` under wine, with
 [testsuite/runWindowsTests.sh](../testsuite/runWindowsTests.sh) `--wine`. For the
 steps, see `testWindowsSmokeWine()` in [.CI/common.groovy](../.CI/common.groovy).
+
+## 7 Native build with Visual Studio
+
+This builds `omc.exe` and the C simulation runtime on Windows with Visual Studio (MSVC),
+without WSL. Compared with the cross build:
+
+- OMSimulator does not compile with MSVC yet. The GUI clients and the C++ runtime are not
+  tested.
+- The test suite runs only on Linux, see [6](#6-test-suite).
+
+### 7.1 Requirements
+
+- Visual Studio 2022 or the Build Tools for Visual Studio 2022, with the workload
+  "Desktop development with C++". The workload includes CMake and Ninja.
+- Git, for example [Git for Windows](https://gitforwindows.org/) or the git of MSYS2.
+  The build of wasi-libc also needs `sed`. CMake finds the `sed` of Git for Windows and
+  MSYS2 in their default directories; else set `-DSED_EXECUTABLE=<path to sed.exe>`.
+- rustup from <https://rust-lang.org/tools/install/>. Keep the default host,
+  `x86_64-pc-windows-msvc`. The build installs the toolchain of
+  [rust-toolchain.toml](Compiler/OpenModelica.rs/rust-toolchain.toml) when it runs cargo
+  for the first time.
+- LLVM, for the WebAssembly parts of omc: `winget install LLVM.LLVM`. It installs into
+  `C:\Program Files\LLVM`, but does not add it to `PATH`. LLVM for Windows has no
+  compiler-rt builtins for wasm32; the build downloads those of wasi-sdk
+  (`-DRUST_OMC_DOWNLOAD_WASI_BUILTINS=ON` below).
+- binaryen 120 or newer, for `wasm-opt`. Download
+  `binaryen-version_<N>-x86_64-windows.tar.gz` from
+  <https://github.com/WebAssembly/binaryen/releases> and unpack it, for example:
+  `tar -xzf binaryen-version_133-x86_64-windows.tar.gz -C $env:LOCALAPPDATA\Programs`.
+  The commands below use version 133.
+
+As for the cross build, the configure step downloads OpenBLAS, and downloads and builds
+PThreads4W (see [2.3](#23-cross-compilers-for-windows)).
+
+### 7.2 Clone OpenModelica
+
+The build makes paths longer than 260 characters. Enable long paths in Windows, as
+administrator:
+
+```powershell
+New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+```
+
+Clone into a short path, for example `C:\OpenModelica`:
+
+```powershell
+git clone --recurse-submodules https://github.com/OpenModelica/OpenModelica.git C:\OpenModelica
+```
+
+The build was tested with LF line endings, which the git of MSYS2 keeps. Git for Windows
+changes them to CRLF by default; to prevent this, run
+`git config --global core.autocrlf false` before you clone.
+
+### 7.3 Compile
+
+In PowerShell, start the 64-bit developer environment of Visual Studio. The "Developer
+PowerShell for VS 2022" of the Start menu is for 32-bit x86; do not use it.
+
+```powershell
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+& "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
+$env:PATH += ";$env:ProgramFiles\LLVM\bin;$env:LOCALAPPDATA\Programs\binaryen-version_133\bin"
+cd C:\OpenModelica
+cmake -S . -B build_cmake -G Ninja `
+  -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DRUST_OMC_PROFILE=release `
+  -DOM_USE_CCACHE=OFF `
+  -DOM_OMC_ENABLE_FORTRAN=OFF -DOM_OMC_ENABLE_MOO=OFF -DOM_OMC_ENABLE_OPTIMIZATION=OFF `
+  -DOM_OMC_ENABLE_CPP_RUNTIME=OFF -DOM_ENABLE_OMSIMULATOR=OFF `
+  -DENABLE_CPACK=OFF -DZMQ_BUILD_TESTS=OFF `
+  -DOM_ENABLE_GUI_CLIENTS=OFF `
+  -DRUST_OMC_DOWNLOAD_WASI_BUILTINS=ON
+# Replace <Nr. of cores> with the number of your cores
+cmake --build build_cmake --target install --parallel <Nr. of cores>
+build_cmake\install_cmake\bin\omc.exe --version
+```
+
+- `-G Ninja` uses the Ninja of the developer environment. The Visual Studio generator is
+  not tested.
+- The C/C++ code is compiled with `cl.exe`. LLVM compiles only the WebAssembly parts.
+  Without `CMAKE_C_COMPILER=cl`, CMake can take another compiler on `PATH`, for example
+  the `clang` of LLVM.
+- Without `RUST_OMC_TARGET`, omc is built for the host, `x86_64-pc-windows-msvc`.
+- The version of omc comes from `git describe`. CMake finds Git for Windows on `PATH`. For
+  the git of MSYS2, add `-DGIT_EXECUTABLE=C:/msys64/usr/bin/git.exe`, but do not put
+  `C:\msys64\usr\bin` on `PATH`: its `link.exe` is not the MSVC linker.
+- The installation goes into `build_cmake\install_cmake`. Set `CMAKE_INSTALL_PREFIX` to
+  install somewhere else.
+
+To simulate a model, see [3.3](#33-run-openmodelica-on-windows).
