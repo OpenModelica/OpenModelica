@@ -625,12 +625,7 @@ end partialParser;
 function parseFile
   input String fileName;
   output JSON value;
-protected
-  list<Token> tokens,errTokens;
-algorithm
-  (tokens,errTokens) := LexerJSON.scan(fileName);
-  reportErrors(errTokens);
-  value := parse_value_check_empty(tokens);
+external "C" value = JSON_parseFile(fileName);
 end parseFile;
 
 function hasKey
@@ -761,12 +756,7 @@ function parse
   input String content;
   input String fileName="<String>";
   output JSON value;
-protected
-  list<Token> tokens,errTokens;
-algorithm
-  (tokens,errTokens) := LexerJSON.scanString(content,fileName=fileName);
-  reportErrors(errTokens);
-  value := parse_value_check_empty(tokens);
+external "C" value = JSON_parse(content, fileName);
 end parse;
 
 function parse_value_check_empty

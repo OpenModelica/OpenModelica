@@ -2404,7 +2404,7 @@ fn generate_lib_file(hier: &InstanceHierarchy<'_>, this_dir: &str, default_dir: 
     if std::path::Path::new(&format!("{this_dir}/NBASSCExt.rs")).exists() {
         writeln!(out, "pub mod NBASSCExt;").unwrap();
     }
-    // Hand-written `JSON.parse`/`parseFile` (Parsers/JSON.rust.mo).
+    // Hand-written `JSON.parse`/`parseFile` (Parsers/JSON.mo).
     if std::path::Path::new(&format!("{this_dir}/JSONExt.rs")).exists() {
         writeln!(out, "pub mod JSONExt;").unwrap();
     }

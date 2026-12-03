@@ -1974,7 +1974,7 @@ protected
   Expression bexp;
 algorithm
   () := match exp
-    // ComponentRef.node, the Rust port stores a handle in the record field
+    // ComponentRef.node: the record field holds a handle, not the node.
     case Expression.CREF(cref = ComponentRef.CREF())
       guard InstNode.isComponent(ComponentRef.node(exp.cref)) and ComponentRef.variability(exp.cref) <= Variability.NON_STRUCTURAL_PARAMETER
       algorithm

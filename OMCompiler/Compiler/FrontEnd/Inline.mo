@@ -72,9 +72,6 @@ import Error;
 import Expression;
 import ExpressionSimplify;
 import Flags;
-import Global;
-import HashTable2;
-import HashTable3;
 import List;
 import SCodeUtil;
 import Types;
@@ -1857,29 +1854,10 @@ algorithm
 end getReplacementCheckComplex;
 
 protected function getInlineHashTableVarTransform
-  output HashTableCG.HashTable ht;
-  output VarTransform.VariableReplacements repl;
-protected
-  Option<tuple<HashTableCG.HashTable,VarTransform.VariableReplacements>> opt;
-  HashTable2.HashTable regRepl;
-  HashTable3.HashTable invRepl;
-algorithm
-  opt := getGlobalRoot(Global.inlineHashTable);
-  (ht,repl) := match opt
-    case SOME((ht,repl as VarTransform.REPLACEMENTS(regRepl,invRepl)))
-      algorithm
-        // Always stored with n=0, etc with the first global root
-        BaseHashTable.clearAssumeNoDelete(ht);
-        BaseHashTable.clearAssumeNoDelete(regRepl);
-        BaseHashTable.clearAssumeNoDelete(invRepl);
-      then (ht,repl);
-    else
-      algorithm
-        ht := HashTableCG.emptyHashTable();
-        repl := VarTransform.emptyReplacements();
-        setGlobalRoot(Global.inlineHashTable, SOME((ht,repl)));
-      then (ht,repl);
-  end match;
+  "Fresh tables: that is cheaper than clearing cached ones. They hold one
+   function's variables, so the smallest size will do."
+  output HashTableCG.HashTable ht = HashTableCG.emptyHashTableSized(BaseHashTable.lowBucketSize);
+  output VarTransform.VariableReplacements repl = VarTransform.emptyReplacementsSized(BaseHashTable.lowBucketSize);
 end getInlineHashTableVarTransform;
 
 annotation(__OpenModelica_Interface="frontend_base");
