@@ -174,9 +174,7 @@ pub extern "C" fn omc_Main_handleCommand(thread_data: *mut c_void, imsg: *mut c_
 pub extern "C" fn omc_Main_setWindowsPaths(_thread_data: *mut c_void, _in_om_home: *mut c_void) {}
 
 // OMEdit calls this Settings runtime symbol once at startup (OMEditApplication,
-// via settingsimpl.h) to discover OPENMODELICAHOME. Providing it here lets OMEdit
-// drop `-lomcruntime` entirely (the MMC value runtime) — the only other symbols
-// it pulled from there (ModelInstanceReference_get/release) are exported above.
+// via settingsimpl.h) to discover OPENMODELICAHOME.
 thread_local! {
     static INSTALL_DIR: RefCell<Option<CString>> = const { RefCell::new(None) };
 }

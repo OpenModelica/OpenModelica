@@ -2841,14 +2841,6 @@ algorithm
     case Absyn.STRING(str) guard str=="Lapack" or str=="lapack"
       then ({"lapack_win32_MT.lib", "f2c.lib"}, {});
 
-    // omcruntime on windows needs linking with wsock and then some :)
-    case Absyn.STRING("omcruntime")
-      algorithm
-        true := "Windows_NT" == Autoconf.os;
-        strs := {"f2c.lib", "initialization.lib", "libexpat.lib", "math-support.lib", "meta.lib", "ModelicaExternalC.lib", "results.lib", "simulation.lib", "solver.lib", "sundials_kinsol.lib", "sundials_nvecserial.lib", "sundials_sunlinsolklu", "util.lib", "lapack_win32_MT.lib"};
-      then
-        (strs, {});
-
     case Absyn.STRING("fmilib")
       then ({"fmilib.lib","shlwapi.lib"},{});
 
@@ -2930,17 +2922,6 @@ algorithm
     // HDF5 is named too, so that ld finds the library it needs.
     case Absyn.STRING("ModelicaMatIO") guard Autoconf.hdf5Libs <> ""
       then ({"-lModelicaMatIO", Autoconf.hdf5Libs},{});
-
-    case Absyn.STRING(str as "omcruntime")
-      algorithm
-        if Config.targetIsWindows() then
-          // omcruntime on windows needs linking with wsock and then some :)
-          str := "-l" + str;
-          strs := str :: "-lintl" :: "-liconv" :: "-lexpat" :: "-lsqlite3" :: "-ltre" :: "-lws2_32" :: "-lRpcrt4" :: "-lregex" :: {};
-        else
-          strs := Autoconf.systemLibs;
-        end if;
-      then  (strs,{});
 
     // One element per library, which the wasm-jit loads one by one.
     case Absyn.STRING("fmilib")

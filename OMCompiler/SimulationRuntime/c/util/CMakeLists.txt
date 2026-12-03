@@ -106,6 +106,8 @@ if(MINGW)
   target_link_libraries(OpenModelicaRuntimeCUtil PUBLIC regex)
 elseif(MSVC)
   target_link_libraries(OpenModelicaRuntimeCUtil PUBLIC omc::3rd::regex)
+elseif(UNIX)
+  target_link_libraries(OpenModelicaRuntimeCUtil PUBLIC m)
 endif()
 
 # Install headers

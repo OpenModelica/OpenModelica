@@ -34,8 +34,8 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/.cmake/omc_config_unix.cmake)
 # Util/Autoconf.mo, which mmtorust transpiles: without it the hand-written
 # OMSimulatorExt.rs (`use crate::Autoconf;`) does not build. Only the package has
 # to parse, Autoconf.rs is hand-maintained, so the values do not matter. The only
-# @vars@ outside strings are OMC_TARGET_ARCH_IS_64 and WITH_HWLOC (set by
-# omc_config_unix.cmake) and BSTATIC (set here). Written to the build tree
+# @vars@ outside strings are OMC_TARGET_ARCH_IS_64 (set by omc_config_unix.cmake)
+# and BSTATIC (set here). Written to the build tree
 # (RUST_AUTOCONF_MO, from rust_omc.cmake); the two mmtorust source lists redirect
 # their Util/Autoconf.mo entry to it. Only mmtorust reads it.
 if(NOT RUST_OMC_PREBUILT_CDYLIB)
