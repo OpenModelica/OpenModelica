@@ -87,8 +87,7 @@ thread_local! {
     // Index 32 — backendCevalInterface
     //
     // Function table populated by backend registration before any ceval-from-
-    // backend operation (cevalCallFunction, cevalInteractiveFunctions,
-    // elabCallInteractive).
+    // backend operation (cevalCallFunction).
     //
     // A `todo!()` initializer is unsound here: a thread-local's lazy
     // initializer runs on the *first* `.with()` access, and registration

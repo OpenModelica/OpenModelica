@@ -387,13 +387,6 @@ algorithm
         (cache,value) := ceval(cache, env, e, impl, msg, numIter+1);
       then (cache,value);
 
-    // Try Interactive functions last
-    case (cache, env, (e as DAE.CALL()), (true), msg)
-      algorithm
-        (cache,value) := BackendCevalInterface.cevalInteractiveFunctions(cache, env, e, msg,numIter+1);
-      then
-        (cache,value);
-
     case (_, _, e as DAE.CALL(), _, _)
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);

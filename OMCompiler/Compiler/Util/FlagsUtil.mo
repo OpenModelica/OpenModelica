@@ -139,7 +139,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_INITIAL_SYSTEM,
   Flags.TIME_INVARIANT_BLOCKS,
   Flags.HOMOTOPY_IN_RESIDUALS,
-  Flags.NF_SCRIPTING,
+  Flags.DUMP_CHECK_MODEL,
   Flags.DUMP_CONST_REPL,
   Flags.SHOW_EQUATION_SOURCE,
   Flags.LS_ANALYTIC_JACOBIAN,
@@ -258,8 +258,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_SOLVE,
   Flags.FORCE_SCALARIZE,
   Flags.DEBUG_ADJOINT,
-  Flags.FLOW_ALIAS_ELIMINATION,
-  Flags.DUMP_CHECK_MODEL
+  Flags.FLOW_ALIAS_ELIMINATION
 };
 
 protected

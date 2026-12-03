@@ -1,6 +1,5 @@
-// name: LookupScriptingNF
+// name: LookupScripting
 // status: correct
-// suite: nfScripting
 //
 // In a script, a qualified name whose first part is not found is looked up
 // in OpenModelica.Scripting.
@@ -25,6 +24,6 @@ getErrorString();
 //     fileName = ""
 // end OpenModelica.Scripting.Curve;
 //
-// "[flattening/modelica/mosfiles/LookupScriptingNF.mos:11:1-11:16:writable] Error: Variable NoSuchPackage.x not found in scope <top>.
+// "[flattening/modelica/mosfiles/LookupScripting.mos:10:1-10:16:writable] Error: Variable NoSuchPackage.x not found in scope <top>.
 // "
 // endResult

@@ -54,8 +54,6 @@ import DAE;
 import Error;
 import FGraph;
 import Global;
-import Inst;
-import Lookup;
 import List;
 import AbsynToSCode;
 import BackendInterface;
@@ -64,7 +62,6 @@ import System;
 import SCodeUtil;
 import UnorderedMap;
 import Util;
-protected import ComponentReferenceBasics;
 
 public
 
@@ -489,38 +486,17 @@ algorithm
   update(table);
 end setVars;
 
-function addVars
-  "Adds a list of variables to the interactive symboltable."
-  input list<DAE.ComponentRef> inCref;
-  input list<Values.Value> inValues;
-  input FCore.Graph inEnv;
-protected
-  list<DAE.ComponentRef> crefs;
-  list<Values.Value> vals;
-  Values.Value v;
-  DAE.ComponentRef cr;
-algorithm
-  crefs := inCref;
-  vals := inValues;
-  while not listEmpty(crefs) loop
-    cr::crefs := crefs;
-    v::vals := vals;
-    addVar(cr, v, inEnv);
-  end while;
-end addVars;
-
 public function addVar
   "Adds a variable to the interactive symboltable."
   input DAE.ComponentRef inCref;
   input Values.Value inValue;
-  input FCore.Graph inEnv;
 protected
   list<InteractiveTypes.Variable> vars;
   SymbolTable table;
 algorithm
   table := get();
-  vars := addVarToVarList(inCref, inValue, inEnv, table.vars);
-  table.vars := addVarToVarList(inCref, inValue, inEnv, vars);
+  vars := addVarToVarList(inCref, inValue, table.vars);
+  table.vars := addVarToVarList(inCref, inValue, vars);
   update(table);
 end addVar;
 
@@ -606,14 +582,13 @@ function addVarToVarList
   "Assigns a value to a variable with a specific identifier."
   input DAE.ComponentRef inCref;
   input Values.Value inValue;
-  input FCore.Graph inEnv;
   input list<InteractiveTypes.Variable> inVariables;
   output list<InteractiveTypes.Variable> outVariables;
 protected
   Boolean found;
 algorithm
   (outVariables, found) :=
-    List.findMap(inVariables, function addVarToVarList2(inCref = inCref, inValue = inValue, inEnv = inEnv));
+    List.findMap(inVariables, function addVarToVarList2(inCref = inCref, inValue = inValue));
   outVariables := addVarToVarList4(found, inCref, inValue, outVariables);
 end addVarToVarList;
 
@@ -621,7 +596,6 @@ protected function addVarToVarList2
   input InteractiveTypes.Variable inOldVariable;
   input DAE.ComponentRef inCref;
   input Values.Value inValue;
-  input FCore.Graph inEnv;
   output InteractiveTypes.Variable outVariable;
   output Boolean outFound;
 protected
@@ -630,7 +604,7 @@ algorithm
   InteractiveTypes.IVAR(varIdent = id1) := inOldVariable;
   DAE.CREF_IDENT(ident = id2) := inCref;
   outFound := stringEq(id1, id2);
-  outVariable := addVarToVarList3(outFound, inOldVariable, inCref, inValue, inEnv);
+  outVariable := addVarToVarList3(outFound, inOldVariable, inCref, inValue);
 end addVarToVarList2;
 
 protected function addVarToVarList3
@@ -638,7 +612,6 @@ protected function addVarToVarList3
   input InteractiveTypes.Variable inOldVariable;
   input DAE.ComponentRef inCref;
   input Values.Value inValue;
-  input FCore.Graph inEnv;
   output InteractiveTypes.Variable outVariable;
 algorithm
   outVariable := match(inFound, inOldVariable, inCref)
@@ -657,7 +630,7 @@ algorithm
     // Assigning array slice => update the old variable's value.
     case (true, InteractiveTypes.IVAR(id, val, ty), DAE.CREF_IDENT(subscriptLst = subs))
       algorithm
-        (_, val) := CevalFunction.assignVector(inValue, val, subs, FCore.emptyCache(), inEnv);
+        (_, val) := CevalFunction.assignVector(inValue, val, subs, FCore.emptyCache(), FGraph.empty());
       then
         InteractiveTypes.IVAR(id, val, ty);
 
@@ -693,82 +666,6 @@ algorithm
 
   end match;
 end addVarToVarList4;
-
-public function buildEnv
-"Builds an environment from a symboltable by adding all interactive
- variables and their bindings to the environment."
-  output FCore.Graph env;
-protected
-  SymbolTable table;
-algorithm
-  table := get();
-  (_,env) := Inst.makeEnvFromProgram(getSCode());
-  // Reverse the variable list to make sure iterators overwrite other
-  // variables (iterators are appended to the front of the list).
-  env := addVarsToEnv(listReverse(table.vars), env);
-end buildEnv;
-
-protected function addVarsToEnv
-"Helper function to buildEnvFromSymboltable."
-  input list<InteractiveTypes.Variable> inVariableLst;
-  input FCore.Graph inEnv;
-  output FCore.Graph outEnv;
-algorithm
-  outEnv := List.fold(inVariableLst, addVarToEnv, inEnv);
-end addVarsToEnv;
-
-protected function addVarToEnv
-  input InteractiveTypes.Variable inVariable;
-  input FCore.Graph inEnv;
-  output FCore.Graph outEnv;
-algorithm
-  outEnv := matchcontinue(inVariable, inEnv)
-    local
-      FCore.Graph env, empty_env;
-      String id;
-      Values.Value v;
-      DAE.Type tp;
-      DAE.ComponentRef cref;
-
-    case (InteractiveTypes.IVAR(varIdent = id, value = v, type_ = tp), env)
-      algorithm
-        cref := ComponentReferenceBasics.makeCrefIdent(id, DAE.T_UNKNOWN_DEFAULT, {});
-        empty_env := FGraph.empty();
-        Lookup.lookupVar(FCore.emptyCache(), env, cref);
-        env := FGraph.updateComp(
-                  env,
-                  DAE.TYPES_VAR(
-                    id,
-                    DAE.dummyAttrVar,
-                    tp,
-                    DAE.VALBOUND(v, DAE.BINDING_FROM_DEFAULT_VALUE()),
-                    false,
-                    NONE()),
-                  FCore.VAR_TYPED(),
-                  empty_env);
-      then
-        env;
-
-    case (InteractiveTypes.IVAR(varIdent = id, value = v, type_ = tp), env)
-      algorithm
-        empty_env := FGraph.empty();
-        env := FGraph.mkComponentNode(
-                 env,
-                 DAE.TYPES_VAR(id,DAE.dummyAttrVar,tp,DAE.VALBOUND(v,DAE.BINDING_FROM_DEFAULT_VALUE()),false,NONE()),
-                  SCode.COMPONENT(
-                    id,
-                    SCode.defaultPrefixes,
-                    SCode.ATTR({}, SCode.POTENTIAL(), SCode.NON_PARALLEL(), SCode.VAR(), Absyn.BIDIR(), Absyn.NONFIELD()),
-                    Absyn.TPATH(Absyn.IDENT(""), NONE()), SCode.NOMOD(),
-                    SCode.noComment, NONE(), Absyn.dummyInfo),
-                  DAE.NOMOD(),
-                 FCore.VAR_UNTYPED(),
-                 empty_env);
-      then
-        env;
-
-  end matchcontinue;
-end addVarToEnv;
 
 protected function updateUriMapping
   input list<Absyn.Class> classes;

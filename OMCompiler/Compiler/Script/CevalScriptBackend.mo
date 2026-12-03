@@ -67,7 +67,6 @@ import BlockCallRewrite;
 import CevalScript;
 import CodegenWasmJit;
 import CodegenWasmJitFunctions;
-import ClassInf;
 import ClockIndexes;
 import CodegenFMU;
 import Config;
@@ -145,26 +144,7 @@ import ValuesMake;
 import ValuesUtil;
 import XMLDump;
 
-protected constant DAE.Type simulationResultType_rtest = DAE.T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("SimulationResult")),{
-  DAE.TYPES_VAR("resultFile",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("simulationOptions",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("messages",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE())
-  },NONE());
-
-protected constant DAE.Type simulationResultType_full = DAE.T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("SimulationResult")),{
-  DAE.TYPES_VAR("resultFile",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("simulationOptions",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("messages",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeFrontend",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeBackend",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeSimCode",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeTemplates",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeCompile",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeSimulation",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeTotal",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE())
-  },NONE());
-
-//these are in reversed order than above
+// Zero values of the SimulationResult fields after messages, in reverse order.
 protected constant list<tuple<String,Values.Value>> zeroAdditionalSimulationResultValues =
   { ("timeTotal",      Values.REAL(0.0)),
     ("timeSimulation", Values.REAL(0.0)),
@@ -233,17 +213,11 @@ constant list<String> simulationOptionsNames =
     "simflags"
   } "names of simulation options";
 
-public function getSimulationResultType
-  output DAE.Type t;
-algorithm
-  t := if Testsuite.isRunning() then simulationResultType_rtest else simulationResultType_full;
-end getSimulationResultType;
-
 public function createSimulationResult
   input String resultFile;
   input String options;
   input String message;
-  input list<tuple<String,Values.Value>> inAddResultValues "additional values in reversed order; expected values see in CevalScript.simulationResultType_full";
+  input list<tuple<String,Values.Value>> inAddResultValues "additional values in reversed order, see zeroAdditionalSimulationResultValues";
   output Values.Value res;
 protected
   list<tuple<String,Values.Value>> resultValues;
@@ -252,7 +226,6 @@ protected
   Boolean notest;
 algorithm
   resultValues := listReverse(inAddResultValues);
-  //TODO: maybe we should test if the fields are the ones in simulationResultType_full
   notest := not Testsuite.isRunning();
   fields := if notest then List.map(resultValues, Util.tuple21) else {};
   vals := if notest then List.map(resultValues, Util.tuple22) else {};
@@ -1594,7 +1567,7 @@ algorithm
               resultValues);
             SymbolTable.addVar(
               DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-              Values.STRING(result_file), FGraph.empty());
+              Values.STRING(result_file));
           else
             res := "Succeeding building the linearized executable, but failed to run the linearize command: " + sim_call + "\n" + System.readFile(logFile);
             simValue := createSimulationResultFailure(res, simOptionsAsString(vals));
@@ -6674,7 +6647,7 @@ algorithm
           resultValues);
         SymbolTable.addVar(
           DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-          Values.STRING(result_file), FGraph.empty());
+          Values.STRING(result_file));
       then
         (inCache,simValue);
     else

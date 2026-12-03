@@ -57,9 +57,6 @@ encapsulated package Static
   The module also contain a function for deoverloading of operators, in the \'deoverload\' function.
   It transforms operators like + to its specific form, ADD, ADD_ARR, etc.
 
-  Interactive function calls are also given their types by elabExp, which calls
-  elabCallInteractive.
-
   Elaboration for functions involve checking the types of the arguments by filling slots of the
   argument list with first positional and then named arguments to find a matching function. The
   details of this mechanism can be found in the Modelica specification.
@@ -105,7 +102,6 @@ constant Option<tuple<DAE.Exp, DAE.Properties, DAE.Attributes>> BUILTIN_TIME =
 
 import Array;
 import BackendInterface;
-import BackendCevalInterface;
 import Ceval;
 import ClassInf;
 import ComponentReference;
@@ -6593,7 +6589,6 @@ protected function elabCall
   output DAE.Properties prop;
 protected
   Integer numErrorMessages = Error.getNumErrorMessages();
-  list<Integer> handles;
   String name, s, s1, s2;
   Absyn.Path fn_1;
   String fnstr,argstr,prestr;
@@ -6614,16 +6609,10 @@ algorithm
       fail();
     end try;
   end if;
-  handles := {};
   try
-    // Interactive mode
-    ErrorExt.setCheckpoint("elabCall_InteractiveFunction");
     fn_1 := AbsynUtil.crefToPath(fn);
     (cache,e,prop) := elabCallArgs(cache,env, fn_1, args, nargs, typeVars, impl,pre,info);
-    // If elabCallArgs fails, BackendCevalInterface.elabCallInteractive handles the checkpoint
-    ErrorExt.delCheckpoint("elabCall_InteractiveFunction");
   else
-    // Best-effort failure trace before trying the scripting interface.
     if Flags.isSet(Flags.FAILTRACE) then
       Debug.traceln("- Static.elabCall failed\n");
       Debug.trace(" function: ");
@@ -6637,8 +6626,7 @@ algorithm
       prestr := PrefixUtil.printPrefixStr(pre);
       Debug.traceln(prestr);
     end if;
-    // Handle the scripting interface: simulate(), plot() etc.
-    (cache,e,prop) := BackendCevalInterface.elabCallInteractive(cache, env, fn, args, nargs, impl, pre, info);
+    fail();
   end try;
 end elabCall;
 
