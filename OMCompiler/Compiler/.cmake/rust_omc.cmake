@@ -300,12 +300,47 @@ if(NOT LLVM_AR_EXECUTABLE OR NOT LLVM_RANLIB_EXECUTABLE)
 endif()
 
 find_program(_omc_wasi_clang clang)
-if(_omc_wasi_clang)
-  execute_process(
-    COMMAND ${_omc_wasi_clang} -print-resource-dir
-    OUTPUT_VARIABLE _clang_res_dir OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(_clang_res_dir)
-    set(_wasi_builtins ${_clang_res_dir}/lib/wasi/libclang_rt.builtins-wasm32.a)
+
+# libc.so and omc's wasm side modules link the compiler-rt builtins (128-bit
+# integer and long double helpers).
+option(RUST_OMC_DOWNLOAD_WASI_BUILTINS
+       "Link wasm32 code with the compiler-rt builtins of wasi-sdk instead of those of clang." OFF)
+if(NOT RUST_OMC_PREBUILT_WASM_DIR)
+  if(RUST_OMC_DOWNLOAD_WASI_BUILTINS)
+    set(_wasi_rt_dir ${CMAKE_BINARY_DIR}/rust-wasi-builtins)
+    set(_wasi_builtins ${_wasi_rt_dir}/libclang_rt-32.0/wasm32-unknown-wasip1/libclang_rt.builtins.a)
+    if(NOT EXISTS ${_wasi_builtins})
+      set(_wasi_rt_tgz ${OM_DOWNLOADS_DIR}/libclang_rt-32.0.tar.gz)
+      omc_download(https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-32/libclang_rt-32.0.tar.gz
+                   ${_wasi_rt_tgz} e42ba168766a4a1161d44b740d22c336b39424190ca7a672acbd8b71b8d4372a _wasi_rt_dl)
+      if(_wasi_rt_dl)
+        message(FATAL_ERROR "Failed to download the wasi-sdk compiler-rt builtins (${_wasi_rt_dl})")
+      endif()
+      file(MAKE_DIRECTORY ${_wasi_rt_dir})
+      execute_process(COMMAND ${CMAKE_COMMAND} -E tar xzf ${_wasi_rt_tgz}
+                      WORKING_DIRECTORY ${_wasi_rt_dir}
+                      RESULT_VARIABLE _wasi_rt_untar)
+      if(NOT _wasi_rt_untar EQUAL 0)
+        message(FATAL_ERROR "Failed to unpack ${_wasi_rt_tgz}")
+      endif()
+    endif()
+  elseif(_omc_wasi_clang)
+    # wasm32-wasip1 finds LLVM's per-target layout (lib/wasm32-unknown-wasip1/,
+    # e.g. Arch), wasm32-wasi the older lib/wasi/ of Debian and Ubuntu.
+    foreach(_triple wasm32-wasip1 wasm32-wasi)
+      execute_process(
+        COMMAND ${_omc_wasi_clang} --target=${_triple} -print-libgcc-file-name
+        OUTPUT_VARIABLE _wasi_builtins OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+      if(EXISTS "${_wasi_builtins}")
+        break()
+      endif()
+    endforeach()
+  endif()
+  if(NOT EXISTS "${_wasi_builtins}")
+    message(FATAL_ERROR
+      "clang has no compiler-rt builtins for wasm32-wasip1. Install them "
+      "(Debian/Ubuntu: libclang-rt-<version>-dev-wasm32, Arch: wasi-compiler-rt) "
+      "or configure with -DRUST_OMC_DOWNLOAD_WASI_BUILTINS=ON to use those of wasi-sdk.")
   endif()
 endif()
 
@@ -319,9 +354,6 @@ endif()
 if(NOT RUST_OMC_PREBUILT_WASM_DIR)
   if(NOT LLVM_AR_EXECUTABLE OR NOT LLVM_RANLIB_EXECUTABLE)
     message(FATAL_ERROR "llvm-ar/llvm-ranlib not found; required to build the wasi-libc PIC sysroot.")
-  endif()
-  if(NOT _wasi_builtins OR NOT EXISTS ${_wasi_builtins})
-    message(FATAL_ERROR "libclang_rt.builtins-wasm32.a not found (install libclang-rt-*-dev-wasm32).")
   endif()
 endif()
 
@@ -386,6 +418,9 @@ ExternalProject_Add(rust_wasi_pic_sysroot
   # codegen_wasm_jit, backend_main, the cdylib and omc on every no-op build.
   INSTALL_COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
     ${_wasi_libc_ep_build}/sysroot ${RUST_WASI_PIC_SYSROOT}
+  # The builtins libc.so links, for the CI stages that get only the sysroot.
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_wasi_builtins}
+    ${RUST_WASI_PIC_SYSROOT}/lib/wasm32-wasip1/libclang_rt.builtins-wasm32.a
   EXCLUDE_FROM_ALL ON)
 endif()
 
@@ -715,6 +750,7 @@ list(APPEND CARGO_ENV
      "OMC_REVISION_FILE=${RUST_OMC_REVISION_FILE}"
      # Prebuilt PIC wasi-libc sysroot (with -fPIC libc.so) built by rust_wasi_pic_sysroot.
      "OMC_WASI_PIC_SYSROOT=${RUST_WASI_PIC_SYSROOT}"
+     "OMC_WASM_BUILTINS=${_wasi_builtins}"
      # Preview1 adapter for FMI wasm FMU export.
      "OMC_WASI_P1_ADAPTER=${_wasi_p1_adapter}")
 
@@ -1208,12 +1244,6 @@ function(omc_rust_setup_codegen)
         list(APPEND _wasm_collect_deps ${_native_collect})
       endif()
     endforeach()
-    if(_wasi_builtins)
-      # In the sysroot copy, so the hand-over carries the builtins the libc.so
-      # was linked against rather than relying on the consumer's clang.
-      list(APPEND _wasm_collect COMMAND ${CMAKE_COMMAND} -E copy
-           ${_wasi_builtins} ${_wasm_out}/wasi-pic-sysroot/lib/wasm32-wasip1/)
-    endif()
     if(RUST_OMC_ENABLE_SUNDIALS)
       list(APPEND _wasm_collect COMMAND ${CMAKE_COMMAND} -E copy_directory
            ${RUST_SUNDIALS_WASM_DIR} ${_wasm_out}/sundials-wasm)
