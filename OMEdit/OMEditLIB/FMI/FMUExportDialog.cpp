@@ -339,10 +339,8 @@ void FMUExportDialog::recommendSettings()
   // Named by what limits the offer, for "Not available in ...".
 #if defined(__EMSCRIPTEN__)
   const QString name = tr("%1 in the web browser").arg(Helper::applicationName);
-#elif defined(OMC_RUST_ABI)
-  const QString name = tr("%1 with the target language %2").arg(Helper::applicationName, mTargetLanguage);
 #else
-  const QString name = tr("this build of %1").arg(Helper::applicationName);
+  const QString name = tr("%1 with the target language %2").arg(Helper::applicationName, mTargetLanguage);
 #endif
   const QJsonObject host{{"name", name}, {"offers", offers},
                          {"applies", QJsonArray{"fmiVersion", "fmiType", "daeMode", "csSolver", "fmiFilter", "fmiSources", "platforms"}}};

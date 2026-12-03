@@ -1577,16 +1577,15 @@ function(omc_rust_setup_omedit)
 
   # The OpenModelicaCompiler target the Qt GUI clients link: the cargo cdylib,
   # IMPORTED GLOBAL. IMPORTED_NO_SONAME (the cdylib has none) records the basename
-  # in DT_NEEDED, resolved via the client's $ORIGIN/../lib rpath. OMC_RUST_ABI
-  # selects the in-process Rust path; the include dirs provide omc_rust_embedding.h
-  # and the util/ header it pulls in (SimulationRuntime/c).
+  # in DT_NEEDED, resolved via the client's $ORIGIN/../lib rpath. The include
+  # dirs provide omc_rust_embedding.h and the util/ header it pulls in
+  # (SimulationRuntime/c).
   get_filename_component(_simrt_c_inc ${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c ABSOLUTE)
   add_library(OpenModelicaCompiler SHARED IMPORTED GLOBAL)
   set_target_properties(OpenModelicaCompiler PROPERTIES
     IMPORTED_LOCATION ${_cdylib}
     IMPORTED_NO_SONAME TRUE
-    INTERFACE_INCLUDE_DIRECTORIES "${RUST_OMC_DIR}/libopenmodelica_compiler/include;${_simrt_c_inc}"
-    INTERFACE_COMPILE_DEFINITIONS OMC_RUST_ABI)
+    INTERFACE_INCLUDE_DIRECTORIES "${RUST_OMC_DIR}/libopenmodelica_compiler/include;${_simrt_c_inc}")
   # Windows links a DLL through its import library (cargo emits <dll>.lib).
   if(RUST_OMC_TARGET MATCHES "windows")
     set_target_properties(OpenModelicaCompiler PROPERTIES IMPORTED_IMPLIB "${_cdylib}.lib")

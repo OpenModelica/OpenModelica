@@ -3584,10 +3584,6 @@ Se non è selezionata alcuna piattaforma, la FMU viene esportata come FMI 3.0 (f
         <source>%1 with the target language %2</source>
         <translation type="unfinished"></translation>
     </message>
-    <message>
-        <source>this build of %1</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>FMUSettingsDialog</name>

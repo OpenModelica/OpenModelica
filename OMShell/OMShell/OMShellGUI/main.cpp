@@ -47,16 +47,6 @@
 #include "omcinteractiveenvironment.h"
 #include <stdio.h>
 
-#ifndef GC_THREADS
-#define GC_THREADS
-#endif
-
-#if !defined(OMC_RUST_ABI) && !defined(__EMSCRIPTEN__)
-extern "C" {
-#include "meta/meta_modelica.h"
-}
-#endif
-
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #endif

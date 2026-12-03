@@ -1,4 +1,4 @@
-//! MetaModelica-ABI compatibility shims for OMEdit (built with `-DOMC_RUST_ABI`).
+//! MetaModelica-ABI compatibility shims for OMEdit.
 //!
 //! OMEdit's in-process command path calls the MMC entry points `omc_Main_init` /
 //! `omc_Main_handleCommand` (and the GC/Windows no-ops), exchanging values built
