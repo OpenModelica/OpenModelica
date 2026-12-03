@@ -63,13 +63,27 @@ encapsulated package NFCardinalityTable
       table := emptyCardinalityTable(max(1, Util.nextPrime(listLength(conns.connections))));
 
       for conn in conns.connections loop
-        addConnector(conn.lhs, table);
-        addConnector(conn.rhs, table);
+        addConnectors(conn.lhs, table);
+        addConnectors(conn.rhs, table);
       end for;
     else
       table := emptyCardinalityTable(1);
     end if;
   end fromConnections;
+
+  function addConnectors
+    "connections of arrays are not split without scalarization, cardinality counts the elements"
+    input Connector conn;
+    input Table table;
+  algorithm
+    if Connector.isArray(conn) then
+      for c in Connector.scalarize(conn) loop
+        addConnector(c, table);
+      end for;
+    else
+      addConnector(conn, table);
+    end if;
+  end addConnectors;
 
   function addConnector
     input Connector conn;

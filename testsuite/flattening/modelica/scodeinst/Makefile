@@ -110,6 +110,7 @@ Cardinality1.mo \
 Cardinality2.mo \
 Cardinality3.mo \
 Cardinality4.mo \
+Cardinality5.mo \
 CardinalityInvalidArg1.mo \
 CardinalityInvalidArg2.mo \
 CardinalityInvalidContext1.mo \
