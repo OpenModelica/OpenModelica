@@ -133,47 +133,6 @@ omc_result_tube *omc_result_diff_variable(omc_result *actual, omc_result *refere
                                           const omc_result_tolerances *tol, char **error);
 void omc_result_tube_free(omc_result_tube *t);
 
-/* ---- The scripting API's result-file functions, for omc. ---- */
-
-/* Receives the messages: format has a %s per token, filled in order;
- * severity is 0 error, 1 warning, 2 notification. */
-typedef struct omc_result_messages {
-  void (*add)(void *data, int severity, const char *format, const char *const *tokens, size_t n);
-  void *data;
-} omc_result_messages;
-
-void omc_result_script_close(void);
-double omc_result_script_val(const omc_result_messages *m, const char *filename, const char *var, double time);
-char **omc_result_script_variables(const omc_result_messages *m, const char *filename, int parameters,
-                                   int omc_style, int derivatives, size_t *n_out);
-int omc_result_script_size(const omc_result_messages *m, const char *filename);
-/* n rows of *n_rows values, for omc_result_free_doubles; NULL on failure. */
-double *omc_result_script_dataset(const omc_result_messages *m, const char *filename, const char *const *vars,
-                                  size_t n, int dimsize, size_t *n_rows);
-/* NULL when the files cannot be compared. */
-char **omc_result_script_compare(const omc_result_messages *m, int running_testsuite, const char *filename,
-                                 const char *reffilename, const char *logfile, double reltol, double abstol,
-                                 const char *const *vars, size_t n, size_t *n_out);
-double omc_result_script_delta(const omc_result_messages *m, const char *filename, const char *reffilename,
-                               const char *method, const char *const *vars, size_t n);
-char **omc_result_script_diff(const omc_result_messages *m, int running_testsuite, const char *filename,
-                              const char *reffilename, const char *prefix, double reltol,
-                              double reltol_diff_max_min, double range_delta, int algorithm,
-                              const char *const *vars, size_t n, int keep_equal_results, int *success,
-                              size_t *n_out);
-/* NULL when the files cannot be compared. */
-char *omc_result_script_diff_html(const omc_result_messages *m, int running_testsuite, const char *var,
-                                  const char *filename, const char *reffilename, double reltol,
-                                  double reltol_diff_max_min, double range_delta);
-int omc_result_script_filter(const omc_result_messages *m, const char *in_file, const char *out_file,
-                             const char *const *vars, size_t n, int intervals, int remove_description);
-/* plotFigure: figure_json, an OpenModelica.Scripting.Figure as JSON, drawn
- * from result_file into out_file (.svg or .png); each plot width x height
- * pixels. legend_position is top, bottom, left, right or none. */
-int omc_result_script_plot(const omc_result_messages *m, const char *figure_json, const char *result_file,
-                           const char *out_file, int width, int height, const char *legend_position);
-void omc_result_free_doubles(double *p);
-
 /* ---- Writers, for the C simulation runtime (simulation_result_rust.cpp). ---- */
 
 enum { OMC_RESULT_TYPE_REAL = 0, OMC_RESULT_TYPE_INTEGER = 1, OMC_RESULT_TYPE_BOOLEAN = 2, OMC_RESULT_TYPE_STRING = 3 };
