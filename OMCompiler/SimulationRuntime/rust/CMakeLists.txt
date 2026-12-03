@@ -256,16 +256,35 @@ endif()
 if(WIN32)
   # The DLL belongs next to the executables that load it, and the import library
   # where the generated code's -lSimulationRuntimeRust finds it.
-  install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
-  install(FILES ${_simrt_implib} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
-          RENAME ${_simrt_implib_name})
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc
+            BUILD_DEPENDS SimulationRuntimeRust)
+    install(FILES ${_simrt_implib} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
+            RENAME ${_simrt_implib_name}
+            BUILD_DEPENDS SimulationRuntimeRust)
+  else()
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    install(FILES ${_simrt_implib} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
+            RENAME ${_simrt_implib_name})
+  endif()
 else()
-  install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
+            BUILD_DEPENDS SimulationRuntimeRust)
+  else()
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc)
+  endif()
 endif()
 # Component fmu: it travels with the rest of what a source-code FMU is built from.
 # MSVC names it SimulationRuntimeRust.lib, which is the import library above.
-install(FILES ${_simrt_a} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT fmu
-        RENAME libSimulationRuntimeRust.a)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+  install(FILES ${_simrt_a} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT fmu
+          RENAME libSimulationRuntimeRust.a
+          BUILD_DEPENDS SimulationRuntimeRustFmu)
+else()
+  install(FILES ${_simrt_a} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT fmu
+          RENAME libSimulationRuntimeRust.a)
+endif()
 
 # The crates themselves, for `--fmiSources=slim` / `=full` to put in the FMU.
 # The layout is the checkout's, because the manifests reach openmodelica_lapack by
