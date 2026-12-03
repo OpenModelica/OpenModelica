@@ -66,6 +66,8 @@ private:
   QAction *mpSetupAction;
 protected:
   virtual QWidget *createWidget(const QwtLegendData &data) const override;
+  virtual void updateWidget(QWidget *pWidget, const QwtLegendData &data) override;
+  virtual bool event(QEvent *event) override;
   virtual void mousePressEvent(QMouseEvent *event) override;
   virtual void mouseDoubleClickEvent(QMouseEvent *event) override;
 };
