@@ -41,7 +41,7 @@
 /OMCompiler/Compiler/NSimCode/ @kabdelhak
 /OMCompiler/Compiler/SimCode/ @adrpo
 /OMCompiler/Compiler/Template/ @sjoelund
-/OMCompiler/Compiler/Template/CodegenC.tpl @sjoelund @phannebohm
+/OMCompiler/Compiler/Template/CodegenC.tpl @sjoelund
 /OMCompiler/Compiler/Template/CodegenFMU*.tpl @sjoelund @adrpo
 /OMCompiler/Compiler/Template/CodegenESP32.tpl @sjoelund @adrpo
 
