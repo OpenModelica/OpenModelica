@@ -1,8 +1,7 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/ModelicaDiff.mo`, whose functions are
-// `external "C"` shims into `runtime/ModelicaDiff_omc.c`. Both omcs implement
-// them with `openmodelica_modelica_diff`.
+// The `external "C"` functions of `OMCompiler/Compiler/Util/ModelicaDiff.mo`,
+// over `openmodelica_modelica_diff`.
 
 #![allow(non_snake_case)]
 

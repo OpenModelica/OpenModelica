@@ -1,8 +1,7 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/SemanticVersion.mo`, whose functions
-// are `external "C"` shims into `runtime/SemanticVersion_omc.c`. Both omcs
-// implement them with `openmodelica_version`.
+// The `external "C"` functions of `OMCompiler/Compiler/Util/SemanticVersion.mo`,
+// over `openmodelica_version`.
 
 #![allow(non_snake_case)]
 

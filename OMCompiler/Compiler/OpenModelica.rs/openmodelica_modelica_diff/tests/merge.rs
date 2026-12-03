@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::Path;
 
-use openmodelica_modelica_diff::{Format, code_equal, merge, merge_bytes, merge_with_stats, render};
+use openmodelica_modelica_diff::{Format, code_equal, merge, merge_with_stats, render};
 
 #[test]
 fn cases() {
@@ -339,17 +339,6 @@ fn many_moved_annotations_stay_in_unchanged_classes() {
     assert_eq!(merged.matches("x = 2").count(), 1);
     let changed = merged.lines().zip(before.lines()).filter(|(m, b)| m != b).count();
     assert!(changed <= 4, "{changed} lines changed");
-}
-
-#[test]
-fn bytes_that_are_not_utf8_are_kept() {
-    let before = b"model M\n  Real x; // F\xf6rster\nend M;\n";
-    let merged = merge_bytes(
-        before,
-        b"model M\n  Real x;\nend M;",
-        b"model M\n  Real x;\n  Real y;\nend M;",
-    );
-    assert_eq!(merged, b"model M\n  Real x; // F\xf6rster\n  Real y;\nend M;\n");
 }
 
 #[test]

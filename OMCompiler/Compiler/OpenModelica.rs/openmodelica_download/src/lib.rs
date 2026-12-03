@@ -1,4 +1,4 @@
-//! Downloads files, each from a list of mirror URLs, for both omcs.
+//! Downloads files, each from a list of mirror URLs.
 //!
 //! Natively over libcurl: each file is fetched into `<file>.tmp<N>` and renamed
 //! over the target on success; on failure the next mirror is tried. At most

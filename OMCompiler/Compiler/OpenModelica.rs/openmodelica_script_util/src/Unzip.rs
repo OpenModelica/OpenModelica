@@ -1,8 +1,7 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/Unzip.mo`, whose functions are
-// `external "C"` shims into `OMCompiler/Compiler/runtime/om_zip.c`. Both omcs
-// implement them with `openmodelica_zip`; errors go to the error buffer.
+// The `external "C"` functions of `OMCompiler/Compiler/Util/Unzip.mo`, over
+// `openmodelica_zip`; errors go to the error buffer.
 
 #![allow(non_snake_case)]
 
@@ -10,8 +9,7 @@ use arcstr::ArcStr;
 use openmodelica_error::ErrorTypes;
 use openmodelica_util::Error;
 
-/// `c_add_message(NULL, -1, ErrorType_runtime, ErrorLevel_error, "%s", ...)`
-/// as om_zip.c reports a failure.
+/// Reports a failure as a runtime error.
 fn report(r: openmodelica_zip::Result<()>) -> bool {
     let Err(msg) = r else { return true };
     let _ = Error::addMessage(

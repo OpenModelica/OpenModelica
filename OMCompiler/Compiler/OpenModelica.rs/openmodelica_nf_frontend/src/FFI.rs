@@ -1,19 +1,17 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/runtime/ffi_omc.cpp`: the dynamic
-// foreign-function call behind `FFI.callFunction` (Compiler/Util/FFI.mo),
+// The dynamic foreign-function call behind `FFI.callFunction` (Compiler/Util/FFI.mo),
 // used by `NFEvalFunction.callExternalFunction` to evaluate `external "C"`
 // functions from shared libraries at compile time.
 //
-// The C implementation marshals `NFExpression` values to C values, performs
-// the call through libffi, and converts the results back. We use the
-// `libffi` crate (bundled libffi built via cc, no system dependency) and
-// mirror the C marshalling:
+// It marshals `NFExpression` values to C values, performs the call through
+// the `libffi` crate (bundled libffi built via cc, no system dependency), and
+// converts the results back:
 //
 //   * Scalars map to C `int` (Integer/Boolean/enumeration index), `double`
 //     (Real) and `char*` (String).
 //   * Arrays are written as one contiguous buffer of scalars (row-major,
-//     same as the C `write_exp_value` recursion) and passed by pointer.
+//     see `write_exp_value`) and passed by pointer.
 //   * Records are written as a C struct (offsets computed with the standard
 //     C layout algorithm, like `ffi_get_struct_offsets`) and passed by
 //     pointer.
@@ -25,17 +23,15 @@
 // types are sint/double/pointer/void — libffi's struct-by-value support is
 // never needed; struct layout only drives our own buffer (de)serialisation.
 //
-// Known C-side quirks preserved here (documented, not "fixed", so the port
-// stays comparable to the reference):
+// Known limitations:
 //   * Arrays nested inside records are laid out as a pointer-sized field
-//     (`exp_alignment_and_type`'s ARRAY case), not inline storage.
+//     (`exp_alignment`'s ARRAY case), not inline storage.
 //   * An array *element* alignment is only computed from the first element
 //     (`align->fields[0]`), and `write_exp_value` passes the array's own
 //     alignment record down to its elements, so arrays of records do not
-//     round-trip — same as the C code.
-// Where the C code would read through invalid pointers (e.g. a NULL string
-// returned by the external function), we fail with an error instead of
-// crashing; that is the only intentional behavioural difference.
+//     round-trip.
+// Invalid pointers (e.g. a NULL string returned by the external function)
+// give an error instead of a crash.
 
 #![allow(warnings)]
 #![allow(non_snake_case, non_camel_case_types)]
@@ -51,8 +47,7 @@ unsafe extern "C" {
     /// C++ shim (src/ffi_catch.cpp): performs the libffi call inside a
     /// `try { } catch (...) { }` so that an exception thrown by the external
     /// function becomes a plain failure instead of unwinding through Rust
-    /// frames (which aborts), mirroring ffi_omc.cpp's `try { ffi_call(...) }
-    /// catch (...) { MMC_THROW(); }`. `err_slot`/`verr_slot` are the runtime's
+    /// frames (which aborts). `err_slot`/`verr_slot` are the runtime's
     /// ModelicaError slots, redirected for the call. Returns 0 on success, 1 if
     /// an exception was caught and 2 after a ModelicaError.
     fn omrs_ffi_call_catch(
@@ -124,9 +119,7 @@ impl CType {
     }
 }
 
-/// Mirror of `struct Alignment` in ffi_omc.cpp, with the alignment made
-/// explicit (the C version gets it implicitly from the ffi_type it builds
-/// for `ffi_get_struct_offsets`).
+/// Size and alignment of an argument, and of its fields for a record.
 #[derive(Clone, Debug, Default)]
 struct Alignment {
     /// Size in bytes of the value when stored as a struct field.
@@ -240,10 +233,9 @@ fn is_exp_pointer_type(exp: &Expression::NFExpression) -> bool {
     )
 }
 
-/// `exp_alignment_and_type`: the ffi-level C type of an argument expression
-/// plus the layout information needed to (de)serialise it. The returned
-/// [`Alignment`] carries the *field-level* size/alignment (the C version's
-/// `field = 1` view), while the returned [`CType`] is the *argument-level*
+/// The ffi-level C type of an argument expression plus the layout
+/// information needed to (de)serialise it. The returned [`Alignment`] carries
+/// the *field-level* size/alignment, while the returned [`CType`] is the *argument-level*
 /// type (`field = 0`), where records collapse to a pointer.
 fn exp_alignment(exp: &Expression::NFExpression) -> Result<(CType, Alignment)> {
     Ok(match exp {
@@ -680,8 +672,8 @@ pub fn callFunction(
             )
         }
     };
-    // Same as the C version: the call failed, make the surrounding
-    // evaluation fail (NFEvalFunction reports it).
+    // The call failed: make the surrounding evaluation fail (NFEvalFunction
+    // reports it).
     match status {
         0 => {}
         1 => return Err("FFI.callFunction: external function threw an exception"),

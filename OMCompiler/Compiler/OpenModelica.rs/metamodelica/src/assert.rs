@@ -29,11 +29,10 @@ pub fn reportAssert(msg: &str) {
 
 /// Runtime assertion mirroring the C `omc_assert(threadData, info, fmt, ...)`.
 /// It reports the formatted message to the host error subsystem (see
-/// [`setAssertHook`]) and then fails the current computation with that message
-/// — the analogue of `omc_assert`'s `MMC_THROW`, which a surrounding
-/// matchcontinue catches. Use it wherever a ported runtime function would call
-/// `omc_assert`, instead of a bare `bail!`, so the message reaches
-/// `getErrorString`.
+/// [`setAssertHook`]) and then fails the current computation with that
+/// message, which a surrounding matchcontinue catches. Use it wherever a ported
+/// runtime function would call `omc_assert`, instead of a bare `bail!`, so the
+/// message reaches `getErrorString`.
 #[macro_export]
 macro_rules! omc_assert {
     ($($arg:tt)*) => {{

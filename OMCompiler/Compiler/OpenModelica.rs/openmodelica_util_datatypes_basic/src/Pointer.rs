@@ -112,7 +112,7 @@ impl<T: MMTrace> MMTrace for Pointer<T> {
 /// Codegen synthesizes `Default::default()` for record fields whose type
 /// transitively involves a `Pointer<...>` (e.g. NFFunction's `status:
 /// Pointer<FunctionStatus>`, `callCounter: Pointer<Integer>`). The
-/// MetaModelica/C runtime never allocates an "empty" pointer slot — every
+/// MetaModelica never allocates an "empty" pointer slot — every
 /// `Pointer` is materialised by `Mutable.create(value)` or
 /// `Pointer.create(value)`. We mirror that by initialising the slot with
 /// `T::default()` boxed in a fresh `Mutable` cell, so downstream
@@ -133,10 +133,9 @@ pub fn createImmutable<T: Clone + PartialEq>(data: T) -> Pointer<T> {
     Pointer::Immutable(Rc::new(data))
 }
 
-// The MetaModelica/C runtime treats `update` as infallible: it writes through
-// the box pointer without inspecting the ctor tag. Passing an immutable
-// pointer is undefined behaviour at the C level; we surface that as a Rust
-// panic rather than a `Result` because every caller would `unwrap`.
+// `update` is infallible in MetaModelica. Passing an immutable pointer is a
+// misuse; we surface that as a Rust panic rather than a `Result` because
+// every caller would `unwrap`.
 pub fn update<T: Clone + PartialEq>(mutable: Pointer<T>, data: T) {
     match mutable {
         Pointer::Mutable(cell) => cell_set(&cell, data),
@@ -162,7 +161,7 @@ pub fn clone<T: Clone + PartialEq>(mutable: Pointer<T>) -> Pointer<T> {
 // callback. We can't, because we now return `T`. Resolve this by `unwrap()`ing
 // the callback result: the MM analysis classified `Pointer.apply` infallible
 // based on its callees, which is only sound when the callback itself never
-// fails. Surface a misuse as a panic, consistent with the C runtime.
+// fails. Surface a misuse as a panic.
 pub fn apply<T: Clone + PartialEq + 'static>(
     mutable: Pointer<T>,
     func: std::sync::Arc<dyn ::std::ops::Fn(T) -> metamodelica::Result<T> + 'static>,
@@ -179,7 +178,7 @@ pub fn apply<T: Clone + PartialEq + 'static>(
 
 /// MetaModelica `referenceEq` on pointer cells: true iff both handles
 /// designate the same allocation. A `Mutable` and an `Immutable` cell are
-/// never the same allocation (they are distinct boxes in the C runtime too).
+/// never the same allocation.
 /// Contents are irrelevant. Called from generated code (the builtin
 /// `referenceEq` lowering dispatches here because the `Rc` payload is not
 /// reachable through a `Deref`). Takes references: the call site only needs

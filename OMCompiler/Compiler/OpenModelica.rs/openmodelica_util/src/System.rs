@@ -1,7 +1,6 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/System.mo`'s `external "C"`
-// declarations into `OMCompiler/Compiler/runtime/systemimpl.c`.
+// The `external "C"` functions of `OMCompiler/Compiler/Util/System.mo`.
 //
 // `System` is the umbrella interface for non-MetaModelica runtime
 // services: string utilities, file/directory ops, process spawning,
@@ -13,9 +12,9 @@
 // well-documented `todo!("...")` stubs for the few that genuinely need
 // LAPACK/dlopen/regex/etc. wiring.
 //
-// State that the C runtime keeps in `threadData` (compiler-config
-// strings, "uses cardinality" booleans, tmpTick counters, realtime
-// stopwatches, …) lives in this file as `thread_local!` `RefCell`s.
+// Per-thread state (compiler-config strings, "uses cardinality" booleans,
+// tmpTick counters, realtime stopwatches, …) lives in this file as
+// `thread_local!` `RefCell`s.
 
 #![allow(non_snake_case)]
 
@@ -40,10 +39,8 @@ use crate::Autoconf;
 
 #[derive(Default)]
 struct SysState {
-    // Compiler / linker config strings. The C runtime initialises these from
-    // build-time defines (CC, CFLAGS, …); we accept "" as the unset sentinel
-    // until a caller sets them, mirroring `init` in `systemimpl.c` which
-    // strdup's the autoconf defaults at startup.
+    // Compiler / linker config strings; "" is the unset sentinel until a
+    // caller sets them.
     cc: String,
     cflags: String,
     cxx: String,
@@ -60,8 +57,8 @@ struct SysState {
     has_partial_instances: bool,
 
     // tmpTick / tmpTickIndex counters. Index 0 is the unindexed `tmpTick`.
-    // The C runtime keeps an array `tmp_tick_no[NUM_TICKS]`; we lazily grow
-    // a Vec so callers don't have to declare the maximum index up-front.
+    // Grown lazily so callers don't have to declare the maximum index
+    // up-front.
     ticks: Vec<i32>,
     tick_max: Vec<i32>,
 
@@ -74,7 +71,7 @@ struct SysState {
     rt: HashMap<i32, RtSlot>,
 
     // Free-running timer with a stack (start/stop/reset). Mirrors the
-    // `rt_timer_t` global the C runtime uses for `getTimerElapsedTime`.
+    // The timer behind `getTimerElapsedTime`.
     timer_running: Option<u64>,
     timer_accum: f64,
     timer_last_interval: f64,
@@ -83,8 +80,8 @@ struct SysState {
     // Misc settings.
     classnames_for_simulation: String,
 
-    // Internal RNG state for realRand/intRand. Linear-congruential, matches
-    // the C runtime's `rand()` semantics (process-thread-local).
+    // Internal RNG state for realRand/intRand. Linear-congruential,
+    // per thread.
     rng: u64,
 }
 
@@ -332,8 +329,7 @@ pub fn strtokIncludingDelimiters(string: ArcStr, token: ArcStr) -> List<ArcStr> 
 }
 
 pub fn splitOnNewline(r#str: ArcStr, includeDelimiter: bool) -> Result<List<ArcStr>> {
-    // Split on '\n' and '\r\n', mirroring `System_splitOnNewline` in
-    // `runtime/System_omc.c`. When `includeDelimiter` is true the newline
+    // Split on '\n' and '\r\n'. When `includeDelimiter` is true the newline
     // delimiters are emitted as their OWN tokens, not re-attached to the
     // preceding line:
     //     splitOnNewline("a\nb\r\nc")        = {a, b, c}
@@ -574,8 +570,7 @@ pub fn systemCall(command: ArcStr, outFile: ArcStr) -> i32 {
         cmd
     };
     if !outFile.is_empty() {
-        // C appends on both; unix here has always truncated, so only the new
-        // path follows the C runtime.
+        // Windows appends, unix truncates.
         #[cfg(windows)]
         let opened = fs::OpenOptions::new().append(true).create(true).open(outFile.as_str());
         #[cfg(not(windows))]
@@ -621,7 +616,7 @@ fn c_stream_stdio(fd: u32) -> Option<std::process::Stdio> {
 }
 
 pub fn popen(command: ArcStr) -> (ArcStr, i32) {
-    // Windows has no popen; the C runtime returns this verbatim with status 1.
+    // Windows has no popen.
     #[cfg(windows)]
     {
         let _ = command;
@@ -693,9 +688,8 @@ pub fn spawnCall(_path: ArcStr, _str: ArcStr) -> i32 {
 
 // In the in-process embedding (libOpenModelicaCompiler.so, used by OMEdit) the
 // host registers C callbacks omc invokes when an evaluated script runs
-// `plot(...)` / `loadModel(...)`. The C runtime stored them on `threadData`
-// (`SystemImpl__plotCallBack` in runtime/systemimpl.c reads `threadData->plotCB`);
-// here a process-global registry holds them, set through the `omc_set_*_callback`
+// `plot(...)` / `loadModel(...)`. A process-global registry holds them, set
+// through the `omc_set_*_callback`
 // C entry points the OMEdit C++ shim calls before evaluating a command.
 
 /// Matches the C `PlotCallback` (`gc/omc_gc.h`): the host class pointer, an
@@ -951,12 +945,11 @@ pub fn subDirectories(inString: ArcStr) -> List<ArcStr> {
 }
 
 fn files_with_ext(dir: &str, ext: &str) -> Vec<ArcStr> {
-    // Mirrors `file_select_mo`/`file_select_moc` in runtime/systemimpl.c:
-    // list `*.<ext>` files but exclude the directory's own `package.<ext>`
+    // List `*.<ext>` files but exclude the directory's own `package.<ext>`
     // — that file names the package itself, not a sub-class, and callers
     // (ClassLoader.getPackageContentNames) treat every returned name as a
-    // class to load. The C version returns directory order (scandir with a
-    // NULL comparator); callers that care sort the combined list themselves.
+    // class to load. Directory order; callers that care sort the combined
+    // list themselves.
     let package_file = format!("package.{ext}");
     let dot_ext = format!(".{ext}");
     openmodelica_wasi::fs::read_dir(dir)
@@ -1094,7 +1087,7 @@ fn remove_directory_wild(path: &str) -> bool {
             continue;
         }
         let full = format!("{basepath}/{name}");
-        // stat (following symlinks) like the C code; ignore per-item errors.
+        // stat (following symlinks); ignore per-item errors.
         let Ok(meta) = fs::metadata(&full) else { continue };
         if meta.is_dir() {
             match sub {
@@ -1158,11 +1151,11 @@ pub fn getCurrentTime() -> metamodelica::Real {
 }
 
 pub fn getCurrentDateTime() -> (i32, i32, i32, i32, i32, i32) {
-    // Returns (sec, min, hour, mday, mon, year) — the C runtime mirrors
-    // POSIX `struct tm` *without* the `tm_year - 1900` adjustment, so
-    // `year` is the full year (e.g. 2026). chrono isn't a dependency, so
-    // compute by hand from a unix timestamp: this is good enough for the
-    // `getCurrentTimeStr` formatter, which is the only consumer.
+    // Returns (sec, min, hour, mday, mon, year) — POSIX `struct tm`
+    // *without* the `tm_year - 1900` adjustment, so `year` is the full year
+    // (e.g. 2026). chrono isn't a dependency, so compute by hand from a unix
+    // timestamp: this is good enough for the `getCurrentTimeStr` formatter,
+    // which is the only consumer.
     let secs = (openmodelica_wasi::realtime_nanos() / 1_000_000_000) as i64;
     let (year, mon, mday, hour, min, sec) = epoch_to_civil(secs);
     (sec, min, hour, mday, mon, year)
@@ -1438,8 +1431,7 @@ pub fn getTimerStackIndex() -> i32 {
 // ───────────────────────────────── UUID / path helpers ────────────────────────
 
 pub fn getUUIDStr() -> ArcStr {
-    // The C runtime uses uuid_generate(3); we synthesise a v4-shaped UUID
-    // from the per-thread RNG. This is not cryptographic — but neither is
+    // A v4-shaped UUID from the per-thread RNG. This is not cryptographic — but neither is
     // the use case (temp directory naming, error report IDs).
     let (a, b) = with(|s| {
         let mut step = || {
@@ -1469,7 +1461,7 @@ pub fn basename(filename: ArcStr) -> ArcStr {
 }
 
 /// POSIX `dirname(3)`: "." for a name without a separator. On Windows either
-/// separator, after an optional drive (`msvc_dirname` in System_omc.c).
+/// separator, after an optional drive.
 pub fn dirname(filename: ArcStr) -> ArcStr {
     let is_sep = |c: u8| c == b'/' || (cfg!(windows) && c == b'\\');
     let path = filename.as_bytes();
@@ -1608,13 +1600,13 @@ pub fn unquoteIdentifier(r#str: ArcStr) -> ArcStr {
 
 pub fn intMaxLit() -> i32 {
     // MetaModelica `Integer` lowers to Rust `i32`, so the maximum literal
-    // is `i32::MAX`. (The original C runtime returns LONG_MAX cast to int.)
+    // is `i32::MAX`.
     i32::MAX
 }
 
 pub fn realMaxLit() -> metamodelica::Real {
-    // Mirrors the C runtime (`meta_modelica_builtin.c`): `DBL_MAX / 2048`, kept
-    // below DBL_MAX so a solver adding a small eps to this value can't overflow.
+    // `DBL_MAX / 2048`, kept below DBL_MAX so a solver adding a small eps to
+    // this value can't overflow.
     metamodelica::OrderedFloat(f64::MAX / 2048.0)
 }
 
@@ -1629,9 +1621,8 @@ pub fn realIsNaN(r: metamodelica::Real) -> bool {
 
 // ───────────────────────────────── URI / platform info ───────────────────────
 
-/// Percent-decode a URI component, mirroring `decodeUri2` in
-/// systemimpl.c: `%XX` becomes a hex-decoded byte and a malformed escape is
-/// kept literally. A `+` is a `+` (RFC 3986).
+/// Percent-decode a URI component: `%XX` becomes a hex-decoded byte and a
+/// malformed escape is kept literally. A `+` is a `+` (RFC 3986).
 fn decode_uri_component(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -1683,9 +1674,8 @@ fn io_error_text(e: &std::io::Error) -> String {
 }
 
 /// Split `modelica:/Pkg.Sub/dir/file` / `file:///some/path` URIs into
-/// `(scheme, classname, pathname)`. Port of
-/// `SystemImpl__uriToClassAndPath`; sets the error buffer and fails on
-/// malformed or unknown URIs like the C version (which MMC_THROWs).
+/// `(scheme, classname, pathname)`. Sets the error buffer and fails on
+/// malformed or unknown URIs.
 pub fn uriToClassAndPath(uri: ArcStr) -> Result<(ArcStr, ArcStr, ArcStr)> {
     fn split_name_path(rest: &str) -> (String, String) {
         match rest.find('/') {
@@ -1823,7 +1813,7 @@ pub fn dgesv(
     A: List<List<metamodelica::Real>>,
     B: List<metamodelica::Real>,
 ) -> Result<(List<metamodelica::Real>, i32)> {
-    // Port of SystemImpl__dgesv (systemimpl.c). A non-square A gives info -1.
+    // A non-square A gives info -1.
     let mut b: Vec<f64> = B.as_ref().into_iter().map(|v| v.into_inner()).collect();
     let n = b.len();
     let mut a = vec![0.0f64; n * n];
@@ -1858,12 +1848,10 @@ pub fn reopenStandardStream(_stream: i32, _filename: ArcStr) -> bool {
 }
 
 pub fn iconv(string: ArcStr, from: ArcStr, to: ArcStr) -> ArcStr {
-    // Port of `SystemImpl__iconv` (systemimpl.c): reinterpret the bytes of
-    // `string` as being encoded in `from` and convert them to `to`.
+    // Reinterpret the bytes of `string` as being encoded in `from` and
+    // convert them to `to`.
     //
-    // In the C runtime MetaModelica strings are raw byte arrays, so iconv can
-    // both consume and produce arbitrary (non-UTF-8) byte sequences. In this
-    // port strings are `ArcStr`, i.e. always valid UTF-8, which has two
+    // Strings are `ArcStr`, i.e. always valid UTF-8, which has two
     // consequences:
     //   * the input bytes we hand to the decoder are exactly this string's
     //     UTF-8 bytes, and
@@ -1887,8 +1875,7 @@ pub fn iconv(string: ArcStr, from: ArcStr, to: ArcStr) -> ArcStr {
         return iconv_failed(&string, &from, &to, "unknown target character set");
     };
 
-    // UTF-8 → UTF-8: the C code validates the input and returns it unchanged.
-    // An `ArcStr` is already valid UTF-8, so this is unconditionally a no-op.
+    // UTF-8 → UTF-8: an `ArcStr` is already valid UTF-8, so this is a no-op.
     if from_enc == UTF_8 && to_enc == UTF_8 {
         return string;
     }
@@ -1945,7 +1932,7 @@ fn iconv_failed(string: &str, from: &str, to: &str, reason: &str) -> ArcStr {
     ];
     // `addMessage` only returns `Err` if the error machinery itself fails;
     // there is nothing useful to do with that here (and `iconv` is infallible),
-    // so it is dropped — the C runtime likewise cannot surface such a failure.
+    // so it is dropped.
     let _ = crate::Error::addMessage(msg, tokens);
     literal!("")
 }
@@ -1966,8 +1953,8 @@ pub fn snprintff(format: ArcStr, maxlen: i32, val: metamodelica::Real) -> Result
     // floating-point values — used by the dumper to emit Modelica-formatted
     // doubles. Rust's std doesn't expose printf-style format-string parsing,
     // so for now we honour the `%.{prec}{spec}` shape most callers use,
-    // and fall back to `{:?}` for anything else. The C runtime truncates
-    // to maxlen-1 bytes; we mirror that.
+    // and fall back to `{:?}` for anything else. Truncated to maxlen-1
+    // bytes.
     let formatted = c_format_double(format.as_str(), val.into_inner()).ok_or("System.snprintff: unsupported format")?;
     let cap = (maxlen.max(0) as usize).saturating_sub(1);
     let truncated: String = formatted.chars().take(cap).collect();
@@ -2139,7 +2126,7 @@ pub fn intRandom(n: i32) -> i32 {
 }
 
 pub fn anyStringCode<Any: Clone + 'static>(_any: Any) -> ArcStr {
-    // Pretty-prints any MetaModelica runtime value (`mmc_anyString`).
+    // Pretty-prints any MetaModelica runtime value.
     // Useful for debug dumps; defer until a caller needs it.
     todo!("System.anyStringCode: generic runtime-value printer not yet ported")
 }
@@ -2311,8 +2298,8 @@ pub fn getSimulationHelpText(detailed: bool, sphinx: bool) -> ArcStr {
 }
 
 pub fn getTerminalWidth() -> i32 {
-    // The C runtime probes `TIOCGWINSZ`; without an `ioctl` binding we
-    // fall back to the COLUMNS env var, then 80.
+    // Without an `ioctl` binding for `TIOCGWINSZ`: the COLUMNS env var,
+    // then 80.
     std::env::var("COLUMNS")
         .ok()
         .and_then(|s| s.parse::<i32>().ok())
@@ -2357,21 +2344,13 @@ pub fn launchParallelTasks<AnyInput: Clone + 'static, AnyOutput: Clone + 'static
     inData: List<AnyInput>,
     func: Arc<dyn Fn(AnyInput) -> Result<AnyOutput> + 'static>,
 ) -> Result<List<AnyOutput>> {
-    // The C runtime (System_omc.c) spawns `numThreads` worker pthreads pulling
-    // tasks off a shared queue, but collects the results back in INPUT ORDER
-    // (`commands[i] = fn(task[i])`) and itself falls back to a plain serial map
-    // (`System_launchParallelTasksSerial`) whenever `numThreads == 1` or there
-    // is a single task. Parallelism is therefore a throughput optimisation, not
-    // a semantic requirement.
-    //
-    // We run the serial map unconditionally: the MetaModelica payloads carried
-    // here (e.g. a `SymbolTable` with `Rc<RefCell<…>>` fields and `Arc<dyn Fn>`
-    // callbacks) are deliberately NOT `Send`, so spawning OS threads is not
-    // possible without a representational change. The `Send` bounds the C-port
-    // stub previously carried were premature and only blocked call sites; drop
-    // them. A failing task aborts the whole run, mirroring the C version's
-    // `MMC_THROW` on a worker failure (here: the first `Err` short-circuits the
-    // `collect`).
+    // The results come back in input order, so parallelism would only be a
+    // throughput optimisation, not a semantic requirement. The map is serial:
+    // the MetaModelica payloads carried here (e.g. a `SymbolTable` with
+    // `Rc<RefCell<…>>` fields and `Arc<dyn Fn>` callbacks) are deliberately
+    // NOT `Send`, so spawning OS threads is not possible without a
+    // representational change. A failing task aborts the whole run (the
+    // first `Err` short-circuits the `collect`).
     let results: Result<Vec<AnyOutput>> = (&*inData).into_iter().map(|x| func(x.clone())).collect();
     Ok(results?.into_iter().collect::<List<AnyOutput>>())
 }
@@ -2475,8 +2454,8 @@ pub fn exit(status: i32) -> Result<()> {
 }
 
 pub fn threadWorkFailed() {
-    // The C version calls `pthread_exit(EXIT_FAILURE)`. With no thread
-    // pool to bail out of, the closest equivalent is a panic — but the
+    // With no thread pool to bail out of, the closest equivalent of
+    // `pthread_exit(EXIT_FAILURE)` is a panic — but the
     // .mo callers always wrap this in a guarded try, so the panic will
     // be observed as a failed task by the orchestrator once
     // `launchParallelTasks` is implemented.
@@ -2513,8 +2492,7 @@ pub fn reportProgressMessage(message: ArcStr) {
 }
 
 pub fn getMemorySize() -> metamodelica::Real {
-    // Total system memory in bytes. The C runtime reads `_SC_PHYS_PAGES *
-    // _SC_PAGE_SIZE` on POSIX; we don't have a portable shortcut in std.
+    // Total system memory in bytes; std has no portable way to read it.
     todo!("System.getMemorySize: physical memory probe not yet ported")
 }
 
@@ -2662,8 +2640,8 @@ pub fn alarm(seconds: i32) -> i32 {
 
 #[cfg(not(unix))]
 pub fn alarm(seconds: i32) -> i32 {
-    // The C runtime is just `return alarm(seconds)`. The MSVC CRT has no POSIX
-    // `alarm`/SIGALRM, so reproduce its effect (default SIGALRM disposition
+    // POSIX `alarm(seconds)`. The MSVC CRT has no `alarm`/SIGALRM, so
+    // reproduce its effect (default SIGALRM disposition
     // terminates the process after the timeout — `--alarm=N` bounds omc's
     // runtime) with a one-shot watchdog thread. Unlike the C `alarm`, it cannot
     // be rescheduled or cancelled; `--alarm` is set once at startup, so that is
@@ -2765,10 +2743,8 @@ pub fn dladdr<T: ?Sized>(_symbol: &T) -> (ArcStr, ArcStr, ArcStr) {
 /// `StringUtil.repeat`, `AbsynUtil.pathStringWork`,
 /// `Initialization.warnAboutVars2Work`).
 ///
-/// The C runtime backs it with an unboxed `mmc_alloc_scon(sz)` string that is
-/// mutated in place; we use a shared zero-initialised byte buffer, which is
-/// deterministic where the C version would expose uninitialised bytes if a
-/// caller left gaps. The handle is `Clone` and shared, matching external-
+/// A shared zero-initialised byte buffer, so a gap a caller leaves reads as
+/// zero bytes. The handle is `Clone` and shared, matching external-
 /// object reference semantics, and the `Mutex` keeps it thread-safe — these
 /// are cold-path string builders, never a hot loop.
 #[derive(Clone, Debug)]
@@ -2778,7 +2754,7 @@ pub struct StringAllocator {
 
 impl StringAllocator {
     pub fn new(sz: i32) -> Result<StringAllocator> {
-        // `StringAllocator_constructor` throws (MMC_THROW) on a negative size.
+        // A negative size fails.
         if sz < 0 {
             return Err("StringAllocator: negative size {sz}");
         }
@@ -2861,9 +2837,7 @@ pub fn fflush() {
 }
 
 pub fn updateUriMapping(namesAndDirs: metamodelica::Array<ArcStr>) {
-    // Port of `OpenModelica_updateUriMapping` (util/utility.c). The table
-    // lives in the `metamodelica` crate (the analogue of the C runtime,
-    // which owns `threadData->localRoots[LOCAL_ROOT_URI_LOOKUP]`) so that
+    // The table lives in the `metamodelica` crate so that
     // `metamodelica::uriToFilename` — the `OpenModelica.Scripting.uriToFilename`
     // builtin — can resolve `modelica://` URIs against it.
     metamodelica::updateUriMapping(namesAndDirs);

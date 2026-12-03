@@ -144,8 +144,7 @@ pub fn listAppendDestroy<T: Clone>(mut first: List<T>, second: List<T>) -> List<
 ///
 /// SAFETY: Mutates the cell behind the `Arc` through a raw pointer, so all
 /// other holders of clones of this `Arc` observe the change. Caller must
-/// ensure no other thread is reading the cell concurrently. Mirrors the
-/// MetaModelica runtime's RML cons-cell mutation.
+/// ensure no other thread is reading the cell concurrently.
 pub fn listSetRest<T: Clone>(list: List<T>, new_tail: List<T>) -> Result<()> {
     let Some(cell) = &list.0 else {
         return Err("listSetRest: called on Nil");

@@ -40,15 +40,14 @@ fn is_arc(ty: &syn::Type) -> bool {
 /// fast path on every `Arc<…>` field: two `Arc`s that are the *same allocation*
 /// compare equal without dereferencing.
 ///
-/// This is a faithful port of the MMC runtime `valueCompare`
-/// (`SimulationRuntime/c/meta/meta_modelica.c`), which begins every (recursive)
-/// comparison with `if (lhs == rhs) return 0;`. That short-circuit is what lets
-/// OMC compare the *cyclic* NF data structures (`InstNode` caches a `Function`
-/// whose `node` points back to the `InstNode`): a shared sub-object is caught by
-/// pointer identity before the comparison can recurse into the cycle. Rust's
-/// `#[derive(Ord)]`/`Arc<T>: Ord` have no such short-circuit and recurse forever
-/// (stack overflow). The fast path never changes a result — identical `Arc`s
-/// always hold equal values — it only terminates the cyclic descent.
+/// Every (recursive) comparison begins with this pointer-identity
+/// short-circuit. That is what lets OMC compare the *cyclic* NF data structures
+/// (`InstNode` caches a `Function` whose `node` points back to the `InstNode`):
+/// a shared sub-object is caught by pointer identity before the comparison can
+/// recurse into the cycle. Rust's `#[derive(Ord)]`/`Arc<T>: Ord` have no such
+/// short-circuit and recurse forever (stack overflow). The fast path never
+/// changes a result — identical `Arc`s always hold equal values — it only
+/// terminates the cyclic descent.
 #[proc_macro_derive(MetaCmp)]
 pub fn derive_meta_cmp(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

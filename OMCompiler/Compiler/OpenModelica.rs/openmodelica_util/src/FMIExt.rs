@@ -1,34 +1,28 @@
 // Manually written file.
 //
-// Rust counterpart of `OMCompiler/Compiler/runtime/FMIImpl.c` for the two
-// `external "C"` bodies of `OMCompiler/Compiler/Util/FMIExt.mo`.
+// The two `external "C"` bodies of `OMCompiler/Compiler/Util/FMIExt.mo`.
 //
-// The C implementation drives fmilib: `fmi_import_get_fmi_version` extracts
-// the FMU zip into the working directory and reads the `fmiVersion`
-// attribute of `modelDescription.xml`; `fmi*_import_parse_xml` then parses
-// the same file and `FMIImpl__initializeFMI{2,3}Import` walk the parsed
-// model to build the `FMI.Info` / `FMI.TypeDefinitions` /
-// `FMI.ExperimentAnnotation` / `FMI.ModelVariables` records. We do the same
-// in pure Rust (the `zip` crate + `roxmltree`), so there is nothing to keep
-// alive across the import — `releaseFMIImport` is a no-op (the C version
-// frees the fmilib context/instances).
+// `initializeFMIImport` extracts the FMU zip into the working directory,
+// reads the `fmiVersion` attribute of `modelDescription.xml` and builds the
+// `FMI.Info` / `FMI.TypeDefinitions` / `FMI.ExperimentAnnotation` /
+// `FMI.ModelVariables` records, in pure Rust (the `zip` crate + `roxmltree`).
+// Nothing stays alive across the import, so `releaseFMIImport` is a no-op.
 //
-// Behavioral notes (all mirroring FMIImpl.c / fmilib, see the inline
+// Behavioral notes (the records follow what fmilib reports; see the inline
 // comments at the matching places):
 //
 //   * The result lists are built by *prepending* in iteration order — i.e.
-//     they come back reversed, exactly like the C `mmc_mk_cons` loops — and
-//     the caller (`CevalScriptBackend.importFMU`) `listReverse`s the type
-//     definitions and model variables. The `fmiNumberOfContinuousStates` /
-//     `fmiNumberOfEventIndicators` lists stay in descending order ([n..1]),
-//     as in C.
+//     they come back reversed — and the caller (`CevalScriptBackend.importFMU`)
+//     `listReverse`s the type definitions and model variables. The
+//     `fmiNumberOfContinuousStates` / `fmiNumberOfEventIndicators` lists stay
+//     in descending order ([n..1]).
 //   * fmilib sorts type definitions by name and enumeration items by value;
-//     model variables keep XML document order (sortOrder = 0 in C).
-//   * The opaque pointers the C code smuggles through `Option<Integer>`
-//     (fmilib context / import instance / variable-list instance) and the
-//     per-variable `instance` field carry no meaning in this port (nothing
-//     to free, and no template reads them); they are `Some(0)` / `0`.
-//   * On failure the C code reports a scripting error and returns
+//     model variables keep XML document order.
+//   * The `Option<Integer>` handles (fmilib context / import instance /
+//     variable-list instance) and the per-variable `instance` field carry no
+//     meaning (nothing to free, and no template reads them); they are
+//     `Some(0)` / `0`.
+//   * On failure it reports a scripting error and returns
 //     `result = false` with NULL/empty outputs; the caller checks
 //     `true := b`. fmilib additionally logs its own diagnostic lines
 //     ("module = FMIXML, log level = ERROR: ...") through the import
@@ -47,7 +41,7 @@ use crate::FMI;
 use crate::System;
 use openmodelica_error::ErrorTypes;
 
-// Error templates from FMIImpl.c (gettext'd there; untranslated here).
+// Error templates (untranslated).
 const VERSION_ERR: &str = "The FMU version is %s. Unknown/Unsupported FMU version.";
 const FMI1_ERR: &str = "The FMU uses FMI 1.0, which is not supported. Import an FMI 2.0 or 3.0 FMU instead.";
 const PARSE_ERR: &str = "Error parsing the modelDescription.xml file.";
@@ -72,8 +66,8 @@ fn add_scripting_error(template: &str, tokens: &[&str]) {
     );
 }
 
-/// FMIImpl.c fills its static jm_callbacks on the first import only, so that
-/// call's loglevel sticks for the rest of the process.
+/// Set on the first import only, so that call's loglevel sticks for the rest
+/// of the process.
 static JM_LOG_LEVEL: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
 
 /// jm_log_level_warning.
@@ -81,8 +75,8 @@ const JM_LOG_LEVEL_WARNING: i32 = 3;
 /// jm_log_level_error.
 const JM_LOG_LEVEL_ERROR: i32 = 2;
 
-/// FMIImpl.c's `importlogger`. The tokens read message/level/module because
-/// c_add_message reverses them.
+/// The import logger. The tokens read message/level/module because the
+/// template takes them in reverse order.
 fn jm_log(level: i32, level_name: ArcStr, severity: ErrorTypes::Severity, module: &str, message: &str) {
     if level > *JM_LOG_LEVEL.get().unwrap_or(&JM_LOG_LEVEL_WARNING) {
         return;
@@ -130,8 +124,7 @@ type InitializeFMIImportResult = (
 );
 
 /// The all-defaults failure tuple: `result = false`, everything else empty.
-/// (The C code returns NULL records the MM caller never touches because it
-/// checks `true := b` first; defaults are this port's NULL-equivalent.)
+/// (The MM caller checks `true := b` first and never touches the records.)
 fn failure() -> InitializeFMIImportResult {
     (
         false,
@@ -157,8 +150,8 @@ pub fn initializeFMIImport(
     // `fmi_import_get_fmi_version`: extract the FMU into the working
     // directory, then read the fmiVersion attribute. Every failure mode up
     // to and including "fmiVersion attribute is not 1.0/2.0/3.0" maps to the
-    // same error the C code raises: fmi_version_to_string yields "unknown"
-    // for both the unknown and the unsupported enum value.
+    // same error: the version reads "unknown" for both the unknown and the
+    // unsupported value.
     if extract_fmu(&inFileName, &inWorkingDirectory).is_err() {
         add_scripting_error(VERSION_ERR, &["unknown"]);
         return Ok(failure());
@@ -181,7 +174,7 @@ pub fn initializeFMIImport(
     let doc = match roxmltree::Document::parse(&xml_text) {
         Ok(d) => d,
         Err(_) => {
-            // Malformed XML already fails the SAX scan for fmiVersion in C.
+            // Malformed XML fails the scan for fmiVersion.
             add_scripting_error(VERSION_ERR, &["unknown"]);
             return Ok(failure());
         }
@@ -234,9 +227,8 @@ pub fn initializeFMIImport(
     }
 }
 
-/// The C version frees the fmilib variable list / import instance / context
-/// behind the three `Option<Integer>` handles. This port owns all imported
-/// data as plain Rust values, so there is nothing to release.
+/// All imported data are plain Rust values, so there is nothing to release
+/// behind the three `Option<Integer>` handles.
 pub fn releaseFMIImport(
     _inFMIModelVariablesInstance: Option<i32>,
     _inFMIInstance: Option<i32>,
@@ -265,8 +257,7 @@ fn make_string_fmi_safe(s: &str) -> String {
         .collect()
 }
 
-/// Optional description attribute → escaped MM string (the C code runs
-/// descriptions through `omc__escapedString(str, 0)`; missing → "").
+/// Optional description attribute → escaped MM string; missing → "".
 fn escaped_description(attr: Option<&str>) -> ArcStr {
     match attr {
         None => arcstr::literal!(""),
@@ -278,8 +269,7 @@ fn attr_or_empty(node: &roxmltree::Node, name: &str) -> ArcStr {
     ArcStr::from(node.attribute(name).unwrap_or(""))
 }
 
-/// `[n, n-1, .., 1]` — the C builds these by consing 1..n and never
-/// reverses them.
+/// `[n, n-1, .., 1]`.
 fn descending_int_list(n: u32) -> List<i32> {
     let mut list: List<i32> = metamodelica::nil();
     for i in 1..=n as i64 {
@@ -342,7 +332,7 @@ fn variable_type<'a>(sv: &roxmltree::Node<'a, 'a>) -> Option<VariableType<'a>> {
 /// on anything fmilib's validating parser would reject (missing required
 /// attribute, malformed number). `placements` is the running
 /// (yInput, yOutput) connector-placement state shared across the variable
-/// loop, mirroring the counters in FMIImpl.c.
+/// loop.
 #[allow(clippy::too_many_arguments)]
 fn build_variable(
     sv: &roxmltree::Node<'_, '_>,
@@ -375,7 +365,7 @@ fn build_variable(
     macro_rules! variable {
         ($variant:ident, $base_type:expr, $start_value:expr) => {
             FMI::ModelVariables::$variant {
-                // fmilib variable pointer in C; carries no meaning here.
+                // Carries no meaning.
                 instance: 0,
                 name,
                 description,
@@ -421,7 +411,7 @@ fn build_variable(
         }
         "Enumeration" => {
             // The base type of an enumeration variable is the *name* of its
-            // declared type (run through makeStringFMISafe like in C).
+            // declared type (run through makeStringFMISafe).
             let declared = ArcStr::from(make_string_fmi_safe(vt.node.attribute("declaredType")?));
             let start = match vt.start {
                 Some(s) => s.trim().parse::<i32>().ok()?,
@@ -439,8 +429,7 @@ fn build_variable(
 /// (fmilib parse error).
 fn parse_default_experiment(root: &roxmltree::Node<'_, '_>) -> Option<FMI::ExperimentAnnotation> {
     let de = child_element(root, "DefaultExperiment");
-    // Each fmilib getter warns when its attribute was absent; FMIImpl.c reads
-    // them in this order.
+    // Each fmilib getter warns when its attribute was absent, in this order.
     let mut values = [0.0, 1.0, 1e-4];
     for (value, (getter, attribute)) in
         values
@@ -466,7 +455,7 @@ fn parse_default_experiment(root: &roxmltree::Node<'_, '_>) -> Option<FMI::Exper
 }
 
 /// Prepend `items` (already in fmilib order) onto a list, so the result is
-/// reversed exactly like the C `mmc_mk_cons` loops produce.
+/// reversed.
 fn prepended_list<T: Clone>(items: impl IntoIterator<Item = T>) -> List<T> {
     let mut list: List<T> = metamodelica::nil();
     for item in items {
@@ -512,8 +501,8 @@ fn parse_fmi2(
     let guid = ArcStr::from(root.attribute("guid")?);
 
     // FMU kind from the presence of <ModelExchange>/<CoSimulation>;
-    // me = 1, cs = 2, me_and_cs = 3 (fmi2_fmu_kind_enu_t). FMIImpl folds
-    // me_and_cs back to me and takes the matching modelIdentifier. A file
+    // me = 1, cs = 2, me_and_cs = 3 (fmi2_fmu_kind_enu_t). me_and_cs folds
+    // back to me and takes the matching modelIdentifier. A file
     // with neither element fails fmilib's validation.
     let me = child_element(root, "ModelExchange");
     let cs = child_element(root, "CoSimulation");
@@ -552,7 +541,7 @@ fn parse_fmi2(
     let typedefs = parse_type_definitions(root)?;
     let experiment = parse_default_experiment(root)?;
 
-    // Model variables in document order (C uses sortOrder = 0).
+    // Model variables in document order.
     let mut variables: Vec<FMI::ModelVariables> = Vec::new();
     let mut placements = (60, 60);
     if let Some(mv) = child_element(root, "ModelVariables") {
@@ -599,15 +588,15 @@ fn parse_fmi2(
 /// Walk the FMI 2.0 `<TypeDefinitions>` and collect the enumeration types.
 ///
 /// fmilib sorts the typedef table by name (jm_compare_named/strcmp), and
-/// FMIImpl iterates it in that order consing each enum type — so the
-/// returned (reversed) list has the names in *descending* byte order; the
-/// MM caller's listReverse restores ascending.
+/// each enum type is consed in that order — so the returned (reversed) list has
+/// the names in *descending* byte order; the MM caller's listReverse restores
+/// ascending.
 fn parse_type_definitions(root: &roxmltree::Node<'_, '_>) -> Option<List<FMI::TypeDefinitions>> {
     let mut enums: Vec<FMI::TypeDefinitions> = Vec::new();
     if let Some(td) = child_element(root, "TypeDefinitions") {
         for ty in element_children(&td, "SimpleType") {
             let name = ty.attribute("name")?;
-            // Only enumeration types are imported (C `continue`s otherwise).
+            // Only enumeration types are imported.
             let Some(enum_node) = child_element(&ty, "Enumeration") else {
                 continue;
             };
@@ -623,8 +612,8 @@ fn parse_type_definitions(root: &roxmltree::Node<'_, '_>) -> Option<List<FMI::Ty
                 quantity: attr_or_empty(&enum_node, "quantity"),
                 min,
                 max,
-                // Items ascending by value: the C loop conses from the last
-                // item down to the first, ending head-first at item 1.
+                // Items ascending by value: consed from the last item down
+                // to the first, ending head-first at item 1.
                 items: prepended_list(items.into_iter().rev().map(|(_, item)| item)),
             });
         }
@@ -864,10 +853,9 @@ fn terminals_and_icons_diagnostics(working_directory: &str) {
     fmi3_scheme_diagnostics(&doc.root_element(), TERM_ICON_ELEMENTS, TERM_ICON_ATTRIBUTES);
 }
 
-/// `FMIImpl__initializeFMI3Import`, over the model description `openmodelica_fmi`
-/// read. The `fmi3_import_get_*` calls C makes are a *view* of that document, so only
-/// the view is written out: fmilib's spellings, and the reversed lists the
-/// MetaModelica caller expects.
+/// The FMI 3.0 import, over the model description `openmodelica_fmi` read. The
+/// records are a *view* of that document: fmilib's spellings, and the reversed
+/// lists the MetaModelica caller expects.
 ///
 /// FMI 2.0 keeps its own reader above — it must reproduce fmilib's quirks,
 /// which the shared reader deliberately does not have.
@@ -876,8 +864,8 @@ fn parse_fmi3(xml: &str, input_connectors: bool, output_connectors: bool) -> Opt
 
     let md = openmodelica_fmi::model_description(xml).ok()?;
 
-    // FMIImpl takes the model identifier of the interface it imports, Model Exchange
-    // first (fmi3_fmu_kind_enu_t: me = 2, cs = 4, se = 8).
+    // The model identifier of the imported interface, Model Exchange first
+    // (fmi3_fmu_kind_enu_t: me = 2, cs = 4, se = 8).
     let (fmi_type, interface) = [
         (2, &md.model_exchange),
         (4, &md.co_simulation),
@@ -971,8 +959,8 @@ fn parse_fmi3(xml: &str, input_connectors: bool, output_connectors: bool) -> Opt
             Dimension::Fixed(k) => *k as i32,
             Dimension::ValueReference(_) => 0,
         }));
-        // The records take a list because a variable can be an array; C reads only the
-        // scalar start.
+        // The records take a list because a variable can be an array; only the
+        // scalar start is read.
         let start = if v.dimensions.is_empty() {
             v.start.as_ref()
         } else {
@@ -991,7 +979,7 @@ fn parse_fmi3(xml: &str, input_connectors: bool, output_connectors: bool) -> Opt
         macro_rules! variable {
             ($variant:ident, $start_value:expr $(, $extra:ident : $value:expr)*) => {
                 FMI::ModelVariables::$variant {
-                    // fmilib variable pointer in C; carries no meaning here.
+                    // Carries no meaning.
                     instance: 0,
                     name: ArcStr::from(make_string_fmi_safe(&v.name)),
                     description: escaped_description(v.description.as_deref()),
@@ -1092,8 +1080,8 @@ fn interval_variability_string(v: openmodelica_fmi::IntervalVariability) -> &'st
     }
 }
 
-/// `<DefaultExperiment>`: each fmilib getter warns when its attribute was absent,
-/// and FMIImpl.c reads them in this order.
+/// `<DefaultExperiment>`: each fmilib getter warns when its attribute was
+/// absent, in this order.
 fn fmi3_default_experiment(md: &openmodelica_fmi::ModelDescription) -> FMI::ExperimentAnnotation {
     let de = md.default_experiment;
     let mut values = [0.0, 1.0, 1e-4];

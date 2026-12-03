@@ -769,9 +769,8 @@ trait Sink {
     fn write(&mut self, s: &str);
     fn space(&mut self, n: i32);
     fn pos(&self) -> i64;
-    /// Position after a string written at the start of a line: the C runtime
-    /// measures the print buffer but computes it for files, which differs for
-    /// a negative indent.
+    /// Position after a string written at the start of a line: measured for the
+    /// print buffer but computed for files, which differs for a negative indent.
     fn start_pos(&self, nchars: i32, len: i32, written: i32) -> i32;
 }
 
@@ -1073,7 +1072,7 @@ pub fn redirectToFile(text: Text, fileName: ArcStr) -> Result<Text> {
         System::appendFile(Testsuite::getTempFilesFile()?, arcstr::format!("{fileName}\n"))?;
     }
     File::open(file.clone(), fileName, File::Mode::Write)?;
-    // The registry reference keeps the file flushed at exit like the C runtime's refcount.
+    // The registry reference keeps the file flushed at exit.
     File::getReference(file.clone());
     let out = Text::File(Rc::new(FileText {
         file,

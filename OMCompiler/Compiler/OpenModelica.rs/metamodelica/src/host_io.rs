@@ -2,7 +2,7 @@
 
 use arcstr::ArcStr;
 
-/// MetaModelica `print` builtin: `fputs(s, stdout)`, like the C runtime.
+/// MetaModelica `print` builtin: `fputs(s, stdout)`.
 pub fn print(s: ArcStr) {
     let _ = host_print(s.as_str());
 }

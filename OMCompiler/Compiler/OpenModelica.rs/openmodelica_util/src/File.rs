@@ -175,20 +175,17 @@ thread_local! {
     /// constructor path — see the module-level comment. Maps the punned
     /// `Option<Integer>` handle to a clone of the `File`. Entries are
     /// created by [`getReference`] and removed by [`releaseReference`];
-    /// a Text dropped without `Tpl.closeFile` leaks its entry, exactly as
-    /// the C version leaks the un-decremented refcount (and never closes
-    /// the file).
+    /// a Text dropped without `Tpl.closeFile` leaks its entry (and never
+    /// closes the file).
     static FILE_REGISTRY: RefCell<HashMap<i32, File>> = RefCell::new(HashMap::new());
-    /// Next registry handle. Starts at 1 — the C side's NULL/None means
-    /// "no reference", so 0 is never a valid handle.
+    /// Next registry handle. Starts at 1: 0 is never a valid handle.
     static NEXT_FILE_REF: Cell<i32> = const { Cell::new(1) };
 }
 
 impl File {
     /// Constructor. `fromID` mirrors the MM signature: `None` creates a new
     /// (unopened) file object; `Some(id)` reconstructs the `File` registered
-    /// under `id` by [`getReference`] (the C runtime bumps the refcount on a
-    /// raw pointer here; cloning the `Arc` handle is the Rust equivalent).
+    /// under `id` by [`getReference`] (a clone of the `Arc` handle).
     pub fn new(fromID: Option<i32>) -> Result<File> {
         match fromID {
             None => Ok(File {
@@ -226,8 +223,7 @@ pub fn open(file: File, filename: ArcStr, mode: Mode) -> Result<()> {
     let mut guard = file.inner.lock().unwrap();
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // If a file is already open, close it (drop it) before opening a new one,
-        // matching the C runtime's behavior.
+        // If a file is already open, close it (drop it) before opening a new one.
         guard.file = None;
         let handle = match mode {
             Mode::Read => OpenOptions::new().read(true).open(filename.as_str()),

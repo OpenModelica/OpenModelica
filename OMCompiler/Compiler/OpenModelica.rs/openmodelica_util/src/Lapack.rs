@@ -1,23 +1,18 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/Lapack.mo`'s `external "C"`
-// declarations, which are thin FFI shims into `runtime/lapackimpl.c`. Like the
-// C runtime, we call LAPACK through its Fortran ABI (the `d*_` symbols) and
-// reproduce the matrix/vector marshalling that `lapackimpl.c` performs:
+// The `external "C"` functions of `OMCompiler/Compiler/Util/Lapack.mo`. They
+// call LAPACK through its Fortran ABI (the `d*_` symbols) and marshal the
+// matrices and vectors:
 //
 //   * MetaModelica matrices are `list<list<Real>>` (a list of rows). LAPACK
 //     expects column-major storage with leading dimension equal to the row
-//     count, so element (row i, col j) lives at `buf[j*rows + i]`. This mirrors
-//     `alloc_real_matrix`/`mk_rml_real_matrix`.
+//     count, so element (row i, col j) lives at `buf[j*rows + i]`.
 //   * Vectors are `list<Real>` / `list<Integer>` stored contiguously.
 //
-// The dimensions handed to each allocation/result-builder are copied verbatim
-// from `lapackimpl.c` so the observable behaviour matches the C runtime.
-//
 // `CHARACTER*1` arguments (`trans`, `jobvl`, …) are passed without the hidden
-// Fortran string-length argument, exactly as `lapackimpl.c` does — LAPACK only
-// inspects the first character via `LSAME` and never reads the length. The
-// LAPACK `integer` type is 32-bit, matching the port's `Integer`.
+// Fortran string-length argument — LAPACK only inspects the first character
+// via `LSAME` and never reads the length. The LAPACK `integer` type is 32-bit,
+// matching the port's `Integer`.
 //
 // The `d*_` symbols come from `openmodelica_lapack` on every target, not from a
 // system `liblapack.so` (wasm has none, Windows has no MSVC-ABI build).
@@ -459,7 +454,7 @@ pub fn dgelsx(
     let mut a = mat_in(inLDA, inN, &inA);
     let mut b = mat_in(inLDB, inNRHS, &inB);
     let mut jpvt = ivec_in(inN, &inJPVT);
-    // Workspace size as computed by lapackimpl.c.
+    // Workspace size.
     let mn = inM.min(inN);
     let lwork = (mn + 3 * inN).max(2 * mn + inNRHS);
     let mut work = vec_in(lwork, &inWORK);
