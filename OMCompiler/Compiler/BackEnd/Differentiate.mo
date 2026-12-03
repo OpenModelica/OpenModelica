@@ -2108,15 +2108,16 @@ algorithm
       then
         (res2, funcs);
 
-    // der(arctan2(x,y)) = der(x/y)/(1+(x/y)^2)
+    // der(atan2(y,x)) = (x*der(y) - y*der(x))/(x^2+y^2), 0 at (0,0)
     case ("atan2",{e,e1}, DAE.CALL_ATTR(ty=tp))
       algorithm
-        e2 := Expression.makeDiv(e,e1);
-        (res1, funcs) := differentiateExp(e2, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
-        res2 := Expression.addNoEventToRelations(DAE.IFEXP(DAE.RELATION(e1,DAE.EQUAL(tp),DAE.RCONST(0.0),-1,NONE()),
-                e1,
-                DAE.BINARY(res1, DAE.DIV(tp), DAE.BINARY(DAE.RCONST(1.0), DAE.ADD(tp), DAE.BINARY(e2, DAE.MUL(tp),e2)))
-               ));
+        (res, funcs) := differentiateExp(e, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+        (res1, funcs) := differentiateExp(e1, inDiffwrtCref, inInputData, inDiffType, funcs, maxIter);
+        res1 := Expression.expSub(Expression.expMul(e1, res), Expression.expMul(e, res1));
+        e2 := Expression.expAdd(Expression.expMul(e, e), Expression.expMul(e1, e1));
+        res2 := Expression.addNoEventToRelations(DAE.IFEXP(DAE.RELATION(e2,DAE.EQUAL(tp),DAE.RCONST(0.0),-1,NONE()),
+                DAE.RCONST(0.0),
+                Expression.makeDiv(res1, e2)));
       then
         (res2,  funcs);
 
