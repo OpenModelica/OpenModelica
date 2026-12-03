@@ -3781,14 +3781,19 @@ protected
   String quote, dquote, defaultFmiIncludeDirectoy;
   String CC;
   SimCodeFunction.MakefileParams makefileParams;
-  String msvcEnv, rmrf, simrtLib, cflags, wslCmd;
+  String toolchainEnv, rmrf, simrtLib, cflags, wslCmd;
 algorithm
   makefileParams := SimCodeFunctionUtil.createMakefileParams({}, {}, {}, false, true);
   fmuSourceDir := fmutmp+"/sources/";
   quote := "'";
   dquote := if isWindows then "\"" else "'";
-  msvcEnv := SimCodeUtil.msvcEnvironment();
-  if msvcEnv <> "" then
+  toolchainEnv := SimCodeUtil.toolchainEnvironment(System.basename(makefileParams.ccompiler));
+  if Config.targetIsMinGWForMSVC() then
+    // cmake takes the compiler from CC, which mingw_env.bat sets.
+    CC := "";
+    CMAKE_GENERATOR := "-G \"MinGW Makefiles\" ";
+    rmrf := "rmdir /S /Q ";
+  elseif toolchainEnv <> "" then
     // cmake picks cl from the Visual Studio environment.
     CC := "";
     CMAKE_GENERATOR := "-G \"NMake Makefiles\" ";
@@ -3803,11 +3808,13 @@ algorithm
   defaultFmiIncludeDirectoy := dquote + Settings.getInstallationDirectoryPath() + "/include/omc/c/fmi" + dquote;
   // Only this omc, building the FMU it just generated, knows that its archives
   // fit the sources. A docker build or a later rebuild compiles them instead.
-  simrtLib := "-DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc/libSimulationRuntimeFMI.a" + dquote
+  // The MSVC archives do not go into a MinGW FMU, which compiles the solvers it carries.
+  simrtLib := if Config.targetIsMinGWForMSVC() then "" else
+              "-DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc/libSimulationRuntimeFMI.a" + dquote
             + " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc" + dquote;
   // As in a simulation executable; its Makefile expands MODELICAUSERCFLAGS itself.
   // The FMU's CMakeLists.txt defines OM_HAVE_PTHREADS if it finds pthreads.
-  cflags := System.stringReplace(if Config.targetIsWSL() then makefileParams.cflags else System.getCFlags(), "${MODELICAUSERCFLAGS}",
+  cflags := System.stringReplace(if Config.targetUsesToolchainFile() then makefileParams.cflags else System.getCFlags(), "${MODELICAUSERCFLAGS}",
                                  Util.makeValueOrDefault(System.readEnv, "MODELICAUSERCFLAGS", ""));
   cflags := System.stringReplace(cflags, "-DOM_HAVE_PTHREADS", "");
   cflags := if isWindows then System.stringReplace(cflags, "\"", "\\\"") else System.stringReplace(cflags, "'", "'\\''");
@@ -3859,7 +3866,7 @@ algorithm
         cmakeCall := Autoconf.cmake + " " + CMAKE_GENERATOR +
                      CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags +
                      " ..";
-        cmd := msvcEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
+        cmd := toolchainEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
                "mkdir " + buildDir + " && cd " + buildDir + " && " +
                cmakeCall + " && " +
                Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
@@ -3875,7 +3882,7 @@ algorithm
         cmakeCall := Autoconf.cmake + " " + CMAKE_GENERATOR +
                      CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags +
                      " ..";
-        cmd := msvcEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
+        cmd := toolchainEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
                "mkdir " + buildDir + " && cd " + buildDir + " && " +
                cmakeCall + " && " +
                Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
@@ -4581,10 +4588,6 @@ algorithm
     outValue := Values.STRING("");
   else
     flags := loadCommandLineOptionsFromModel(className);
-    // An FMU is built with the toolchain of omc's own runtime, or in WSL.
-    if Config.targetUsesToolchainFile() and not Config.targetIsWSL() then
-      FlagsUtil.setConfigString(Flags.TARGET, Config.hostTarget());
-    end if;
     fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));
     fmuAnnotationSimulationFlags(className, isWasmFMUExport(platforms));
 

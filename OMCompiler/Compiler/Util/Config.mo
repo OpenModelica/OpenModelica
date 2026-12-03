@@ -444,15 +444,8 @@ protected
   String target = Flags.getConfigString(Flags.TARGET);
 algorithm
   b := Autoconf.os == "Windows_NT" and
-       (target == "wsl" or (target == "gcc" and hostTarget() == "msvc"));
+       (target == "wsl" or (target == "gcc" and StringUtil.startsWith(System.openModelicaPlatform(), "msvc")));
 end targetUsesToolchainFile;
-
-public function hostTarget
-  "The --target that builds code for the platform omc runs on, e.g. an FMU under --target=wsl."
-  output String target;
-algorithm
-  target := if StringUtil.startsWith(System.openModelicaPlatform(), "msvc") then "msvc" else "gcc";
-end hostTarget;
 
 public function targetIsWindows
   "Whether the code --target builds runs on Windows."
@@ -463,6 +456,11 @@ public function targetIsWSL
   "Whether --target builds and runs the code in the Windows Subsystem for Linux."
   output Boolean b = Autoconf.os == "Windows_NT" and Flags.getConfigString(Flags.TARGET) == "wsl";
 end targetIsWSL;
+
+public function targetIsMinGWForMSVC
+  "Whether --target=gcc builds with a MinGW compiler against the runtime of an MSVC omc."
+  output Boolean b = targetUsesToolchainFile() and not targetIsWSL();
+end targetIsMinGWForMSVC;
 
 public function targetModelicaPlatform
   "The Resources/Library/<platform> of --target, as System.modelicaPlatform() is omc's own."
