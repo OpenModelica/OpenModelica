@@ -653,16 +653,41 @@ public
   function makeAdd
     input Type ty;
     output Operator op = OPERATOR(ty, Op.ADD, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      case Type.STRING() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeAdd;
 
   function makeSub
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeSub;
 
   function makeMul
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeMul;
 
   function makeScalarProduct
@@ -684,16 +709,41 @@ public
   function makeAddEW
     input Type ty;
     output Operator op = OPERATOR(ty, Op.ADD_EW, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      case Type.STRING() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeAddEW;
 
   function makeSubEW
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB_EW, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeSubEW;
 
   function makeMulEW
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL_EW, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeMulEW;
 
   function makeDivEW
@@ -709,16 +759,37 @@ public
   function makeAnd
     input Type ty;
     output Operator op = OPERATOR(ty, Op.AND, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.BOOLEAN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeAnd;
 
   function makeOr
     input Type ty;
     output Operator op = OPERATOR(ty, Op.OR, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.BOOLEAN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeOr;
 
   function makeNot
     input Type ty;
     output Operator op = OPERATOR(ty, Op.NOT, false);
+  algorithm
+    () := match Type.arrayElementType(resultType)
+      case Type.BOOLEAN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
   end makeNot;
 
   function makeLess
