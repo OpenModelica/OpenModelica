@@ -69,7 +69,7 @@ include(CPack)
 
 # omc and simrt need each other, and both directions are real: simulating a model means
 # generating C, and that C includes simrt's headers and links its libSimulationRuntimeC,
-# while libSimulationRuntimeC in turn links the libOpenModelicaRuntimeC, libomcgc and
+# while libSimulationRuntimeC in turn links the libOpenModelicaRuntimeC and
 # libomc_result that are installed here. Saying so in only one direction is what let
 # `apt-get install openmodelica-omc` produce an omc that could not compile anything:
 # "fatal error: 'omc_simulation_settings.h' file not found".

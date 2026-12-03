@@ -66,7 +66,6 @@ import ExpressionBasics;
 import ExpressionSimplify;
 import ExpressionSolve;
 import Flags;
-import GCExt;
 import Global;
 import List;
 import Matching;
@@ -4683,7 +4682,6 @@ algorithm
       end if;
     end for;
   end for;
-  GCExt.free(eqn_size_arr);
 end getVarsOfEqnsWithMostVars;
 
 

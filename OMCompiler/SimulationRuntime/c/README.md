@@ -31,9 +31,8 @@ Also, it provides some utility functions:
     integrate FMUs into a Modelica model.
 
   - [gc/](./gc/)<br/>
-    Boehm GC mark-and-sweep garbage collector for the C runtime. Is used for C
-    variables the runtime doesn't know the lifetime of. E.g. for some strings or
-    arrays.
+    Allocation interface of the C runtime. Strings and arrays whose lifetime
+    the runtime does not know are reference counted.
 
   - [linearization/](./linearization/)<br/>
     Single function `linearize` to linearize an ODE system. Written in C++ to

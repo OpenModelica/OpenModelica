@@ -74,7 +74,6 @@ import Expression;
 import ExpressionBasics;
 import ExpressionSimplify;
 import Flags;
-import GCExt;
 import IndexReduction;
 import List;
 import Matching;
@@ -951,7 +950,6 @@ algorithm
       end match;
     end for;
 
-    GCExt.free(secondary);
     outAllPrimaryParameters := listReverse(outAllPrimaryParameters);
     dae := BackendDAEUtil.setDAEGlobalKnownVars(dae, otherVariables);
 
@@ -2479,7 +2477,6 @@ algorithm
           if Flags.getConfigBool(Flags.INITIAL_STATE_SELECTION) then
             (vars, eqns) := collectInitialStateSets(eq.stateSets, stateSetFixCounts, vars, eqns);
           end if;
-          GCExt.free(stateSetFixCounts);
         then
           ();
     end match;

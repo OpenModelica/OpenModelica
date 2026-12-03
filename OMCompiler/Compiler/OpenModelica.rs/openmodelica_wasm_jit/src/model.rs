@@ -561,8 +561,7 @@ fn external_symbol_or_wrapper_impl(handles: &[usize], name: &str, shippable: boo
     Some(w()).filter(|a| *a != 0)
 }
 
-/// omc's own C headers, plus the bundled `gc.h` that `openmodelica.h` reaches —
-/// the `-I` set the C target's makefile compiles the same source with.
+/// The `-I` set the C target's makefile compiles the same source with.
 pub fn omc_c_include_dirs() -> [String; 2] {
     let home = openmodelica_util::Settings::getInstallationDirectoryPath()
         .map(|p| p.to_string())

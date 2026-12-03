@@ -219,10 +219,6 @@ static inline void* mmc_check_out_of_memory(void *ptr)
 #define GC_free                           omc_rc_release
 #define nofree                            OMC_STATIC_ALLOC_IFACE.free_string_persist
 #define GC_malloc_atomic_ignore_off_page  OMC_STATIC_ALLOC_IFACE.malloc_atomic
-#define GC_register_displacement(X)       /* nothing */
-#define GC_set_force_unmap_on_gcollect(X) /* nothing */
-#define omc_GC_set_max_heap_size(X)       /* nothing */
-#define omc_GC_get_max_heap_size()        0
 #endif
 
 /* Generated HPCOM code starts its ODE threads with these. */
@@ -251,8 +247,6 @@ DLLDataDirection extern mmc_GC_state_type* mmc_GC_state;
 static inline void mmc_GC_init(void)
 {
   GC_init();
-  GC_register_displacement(0);
-  GC_set_force_unmap_on_gcollect(1);
 }
 
 static inline void mmc_GC_init_default(void)

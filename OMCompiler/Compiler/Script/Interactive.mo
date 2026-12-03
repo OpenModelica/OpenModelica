@@ -80,7 +80,7 @@ import ErrorExt;
 import ExpressionBasics;
 import FGraph;
 import Flags;
-import GCExt;
+import Memory;
 import GlobalScriptDump;
 import InstHashTable;
 import InteractiveUtil;
@@ -296,7 +296,7 @@ algorithm
   else
     str := "";
     str_1 := "";
-    GCExt.gcollect();
+    Memory.collect();
     str := StackOverflow.getReadableMessage();
     if Testsuite.isRunning() then
       /* It's useful to print the name of the component we failed on.

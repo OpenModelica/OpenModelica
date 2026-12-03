@@ -53,7 +53,6 @@
 extern "C" {
 int omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
 void* omc_Main_init(void *threadData, void *args);
-void omc_System_initGarbageCollector(void *threadData);
 #if defined(_WIN32)
 void omc_Main_setWindowsPaths(threadData_t *threadData, void* _inOMHome);
 #endif
@@ -1160,8 +1159,6 @@ bool OMCProxy::initializeOMC(threadData_t *threadData)
   void *args = mmc_mk_nil();
   QString locale = "+locale=" + settingsLocale.name();
   args = mmc_mk_cons(mmc_mk_scon(locale.toUtf8().constData()), args);
-  // initialize garbage collector
-  omc_System_initGarbageCollector(NULL);
   MMC_TRY_TOP_INTERNAL()
   omc_Main_init(threadData, args);
   threadData->plotClassPointer = MainWindow::instance();

@@ -76,7 +76,7 @@ pub fn initialize() -> () {
     // `loadFlags`'s `try … else (re)initialize` never re-creates the defaults,
     // and every `getConfigValue` afterwards fails its `FLAGS(..)` pattern match.
     crate::Globals::gcProfilingIndex
-        .with(|__root| *__root.borrow_mut() = openmodelica_util_datatypes_basic::GCExt::getProfStats());
+        .with(|__root| *__root.borrow_mut() = openmodelica_util_datatypes_basic::Memory::getProfStats());
     // ── Cross-crate roots — reset by the owning crate, not here ───────────
     // openmodelica_frontend::Globals::{rewriteRulesIndex, inlineHashTable,
     //   instNFInstCacheIndex, instNFNodeCacheIndex, instNFLookupCacheIndex}

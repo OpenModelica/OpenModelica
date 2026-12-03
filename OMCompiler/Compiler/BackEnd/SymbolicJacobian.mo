@@ -74,7 +74,6 @@ import ExpressionSimplify;
 import Error;
 import Flags;
 import FlagsUtil;
-import GCExt;
 import Global;
 import Graph;
 import HashSet;
@@ -657,11 +656,6 @@ algorithm
 
   (bVarsOut,bEqsOut) := createBVecVars(sysIdxIn,compIdxIn,n,DAE.T_REAL_DEFAULT,beqs);
   sysEqsOut := createSysEquations(A,b,n,order,var_lst,bVarsOut);
-  for a in A loop
-    GCExt.free(a);
-  end for;
-  GCExt.free(A);
-  GCExt.free(b);
   sysIdxOut := sysIdxIn+1;
   orderOut := order;
 end solveConstJacLinearSystem;

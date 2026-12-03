@@ -5618,52 +5618,13 @@ annotation(
   preferredView="text");
 end getMemorySize;
 
-impure function GC_gcollect_and_unmap
-  "Forces the GC to collect and unmap memory."
-external "builtin";
-annotation(
-  Documentation(info="<html>
-<p>Forces GC to collect and unmap memory (we use it before we start and wait for memory-intensive tasks in child processes).</p>
-</html>"),
-  preferredView="text");
-end GC_gcollect_and_unmap;
-
-impure function GC_expand_hp
-  "Forces the GC to expand the heap to accomodate more data."
-  input Integer size;
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end GC_expand_hp;
-
 impure function GC_set_max_heap_size
-  "Forces the GC to limit the maximum heap size."
+  "Limits the resident memory of omc. 0 removes the limit."
   input Real size "In bytes; a Real so that sizes past 2^31 fit";
   output Boolean success;
 external "builtin";
 annotation(preferredView="text");
 end GC_set_max_heap_size;
-
-record GC_PROFSTATS
-  "Return type for GC_get_prof_stats."
-  Integer heapsize_full;
-  Integer free_bytes_full;
-  Integer unmapped_bytes;
-  Integer bytes_allocd_since_gc;
-  Integer allocd_bytes_before_gc;
-  Integer non_gc_bytes;
-  Integer gc_no;
-  Integer markers_m1;
-  Integer bytes_reclaimed_since_gc;
-  Integer reclaimed_bytes_before_gc;
-end GC_PROFSTATS;
-
-impure function GC_get_prof_stats
-  "Returns a record with the GC statistics."
-  output GC_PROFSTATS gcStats;
-external "builtin";
-annotation(preferredView="text");
-end GC_get_prof_stats;
 
 function sortStrings
   "Sorts a string array in ascending order."

@@ -19,9 +19,6 @@ use metamodelica::Result;
 use metamodelica::*; // Built-in types and functions
 use std::sync::Arc;
 
-/// The Rust port has real weak semantics, so a cell needs an explicit owner.
-pub const cellsNeedOwners: bool = true;
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ProfStats {
     pub heapsize_full: i32,
@@ -37,16 +34,6 @@ pub struct ProfStats {
 }
 
 pub type PROFSTATS = ProfStats;
-
-pub fn disable() {}
-
-pub fn enable() {}
-
-pub fn expandHeap(sz: metamodelica::Real) -> bool {
-    true
-}
-
-pub fn free<T>(data: T) {}
 
 /// `OPENMODELICA_GC_CYCLE_LOG=1`: report which types were actually on a
 /// reclaimed cycle. A static analysis cannot answer this — it sees a cycle
@@ -104,7 +91,7 @@ fn report_cell_sample() {
 /// The refcounted heap frees as ownership ends, so a collection only reclaims
 /// cycles closed through mutable cells, and costs a shadow graph the size of
 /// the live heap to look for them.
-pub fn gcollect() {
+pub fn collect() {
     #[cfg(feature = "cycle-collect")]
     {
         // `Interactive.evaluate2` calls this from its out-of-memory recovery.
@@ -115,15 +102,6 @@ pub fn gcollect() {
     }
     report_cell_stats();
     report_cell_sample();
-}
-
-pub fn gcollectAndUnmap() {
-    // No unmapping concept on the refcounted heap; same as `gcollect`.
-    gcollect();
-}
-
-pub fn getForceUnmapOnGcollect() -> bool {
-    true
 }
 
 pub fn getProfStats() -> ProfStats {
@@ -189,11 +167,7 @@ pub fn profStatsStr(stats: ProfStats, head: ArcStr, delimiter: ArcStr) -> ArcStr
     s
 }
 
-pub fn setForceUnmapOnGcollect(forceUnmap: bool) {}
-
-pub fn setFreeSpaceDivisor(divisor: i32) {}
-
-// 0 lifts the ceiling, as in Boehm.
+// 0 lifts the ceiling.
 pub fn setMaxHeapSize(sz: metamodelica::Real) {
     let sz = sz.into_inner();
     metamodelica::heap_limit::set_max_heap_size(if sz > 0.0 { sz as usize } else { 0 });

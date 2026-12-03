@@ -108,7 +108,6 @@ import ExpressionSolve;
 import Flags;
 import FlagsUtil;
 import FMI;
-import GCExt;
 import Global;
 import Graph;
 import HashSet;
@@ -900,9 +899,6 @@ algorithm
                                  sccOffset, oeqSccMapping, oeqBackendSimCodeMapping, oBackendMapping, true, eqOffset);
     sccOffset := listLength(comps) + sccOffset;
     //otempvars := listAppend(clockedVars, otempvars);
-    GCExt.free(stateeqnsmark);
-    GCExt.free(zceqnsmarks);
-    GCExt.free(varyingeqnsmarks);
 
     (ouniqueEqIndex, removedEquations) := BackendEquation.traverseEquationArray(syst.removedEqs, traversedlowEqToSimEqSystem, (ouniqueEqIndex, {}));
 
@@ -929,7 +925,6 @@ algorithm
         ouniqueEqIndex := ouniqueEqIndex + 1;
       end if;
     end for;
-    GCExt.free(isPrevVar);
 
     //otempvars := listAppend(clockedVars, otempvars);
     simSubPartition := SimCode.SUBPARTITION(prevClockedVars,  equations, removedEquations, subPartition.clock, subPartition.holdEvents);
@@ -939,7 +934,6 @@ algorithm
 
   end for;
   outPartitions := createClockedSimPartitions(inShared.partitionsInfo.basePartitions, simSubPartitions);
-  GCExt.free(simSubPartitions);
 end translateClockedEquations;
 
 protected function createClockedSimPartitions
@@ -2051,9 +2045,6 @@ algorithm
             createEquationsForSystem(
                 stateeqnsmark, zceqnsmarks, varyingeqnsmarks, syst, shared, comps, uniqueEqIndex, tempvars,
                 sccOffset, eqSccMapping, eqBackendSimCodeMapping, backendMapping, createAlgebraicEquations, eqOffset);
-        GCExt.free(stateeqnsmark);
-        GCExt.free(zceqnsmarks);
-        GCExt.free(varyingeqnsmarks);
 
         odeEquations := List.consOnTrue(not listEmpty(odeEquations1), odeEquations1, odeEquations);
         algebraicEquations := List.consOnTrue(not listEmpty(algebraicEquations1), algebraicEquations1, algebraicEquations);
@@ -8598,7 +8589,6 @@ algorithm
     Dangerous.arrayGetNoBoundsChecking(simVars, Integer(SimVarsIndex.datareconinputvars)),
     Dangerous.arrayGetNoBoundsChecking(simVars, Integer(SimVarsIndex.setBVars))
   );
-  GCExt.free(simVars);
 end createVars;
 
 protected function extractVarsFromList
@@ -14234,8 +14224,6 @@ algorithm
     getHighestDerivationVisit(i, ders, depth);
   end for;
   highestDerivation := max(i for i in depth);
-  GCExt.free(ders);
-  GCExt.free(depth);
 end getHighestDerivation;
 
 protected function getHighestDerivationVisit "Uses stack depth of at most max depth"

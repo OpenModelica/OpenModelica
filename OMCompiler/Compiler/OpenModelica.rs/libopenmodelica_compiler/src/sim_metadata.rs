@@ -2,7 +2,7 @@
 //
 // Simulation/flag/log-stream metadata tables OMEdit reads, mirrored from the
 // OpenModelica C runtime (SimulationRuntime) so OMEdit can link the Rust
-// libOpenModelicaCompiler.so without the C runtime / Boehm GC. Regenerate with
+// libOpenModelicaCompiler.so without the C runtime. Regenerate with
 // that script when the upstream tables change.
 #![allow(non_upper_case_globals)]
 use core::ffi::c_char;

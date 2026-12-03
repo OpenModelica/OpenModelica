@@ -62,7 +62,6 @@ protected
   import Error;
   import Expression;
   import Flags;
-  import GCExt;
   import List;
   import MetaModelica.Dangerous;
   import Sorting;
@@ -106,7 +105,6 @@ algorithm
 
       markarray := arrayCreate(BackendEquation.getNumberOfEquations(inSystem.orderedEqs), -1);
       comps := analyseStrongComponentsScalar(comps_m, inSystem, inShared, ass1, ass2, mapEqnIncRow, mapIncRowEqn, 1, markarray);
-      GCExt.free(markarray);
       ass1 := varAssignmentNonScalar(ass1, mapIncRowEqn);
 
       // Frenkel TUD: Do not hand over the scalar adjacency Matrix because following modules does not check if scalar or not
@@ -257,12 +255,6 @@ algorithm
     end for;
     outComps := Dangerous.listReverseInPlace(outComps);
   end if;
-
-  GCExt.free(compOfEqn);
-  GCExt.free(compOfVar);
-  GCExt.free(newAss1);
-  GCExt.free(newAss2);
-  GCExt.free(visited);
 end splitStartValueCycles;
 
 protected function isStartValueOf

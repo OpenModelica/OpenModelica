@@ -5,7 +5,7 @@
 //! (`metamodelica::gc::collect`) works over the `Arc` representation and
 //! needs no per-type opt-in, so this analysis no longer gates code
 //! generation. It remains useful for auditing where cycles can arise (e.g.
-//! when judging whether a `GCExt.gcollect` call site is worthwhile) and for
+//! when judging whether a `Memory.collect` call site is worthwhile) and for
 //! sizing a future "skip registering never-cyclic cells" optimization.
 //!
 //! Background: immutable `Arc` values are constructed bottom-up and can never

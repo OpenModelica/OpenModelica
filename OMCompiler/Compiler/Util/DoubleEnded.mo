@@ -46,7 +46,6 @@ uniontype MutableList<T>
 end MutableList;
 
 protected
-import GCExt;
 import MetaModelica.Dangerous;
 
 public impure function new<T>
@@ -245,16 +244,10 @@ end toListNoCopyNoClear;
 
 public impure function clear<T>
   input MutableList<T> delst;
-protected
-  list<T> lst;
 algorithm
-  lst := Mutable.access(delst.front);
   Mutable.update(delst.back, {});
   Mutable.update(delst.front, {});
   Mutable.update(delst.length, 0);
-  for l in lst loop
-    GCExt.free(l);
-  end for;
 end clear;
 
 public impure function mapNoCopy_1<T, ArgT1>

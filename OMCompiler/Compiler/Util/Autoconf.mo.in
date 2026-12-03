@@ -39,7 +39,7 @@ encapsulated package Autoconf
   constant String parModelicaAutoLibs = "@PARMODELICAAUTO_LDFLAGS@";
 
   constant String hwloc = if @WITH_HWLOC@ == 1 then "-lhwloc" else "";
-  constant list<String> systemLibs = {"-lomcruntime", "-lexpat", "-lsqlite3", "-lomcgc", hwloc};
+  constant list<String> systemLibs = {"-lomcruntime", "-lexpat", "-lsqlite3", hwloc};
 
   constant String triple = "@host_short@";
 

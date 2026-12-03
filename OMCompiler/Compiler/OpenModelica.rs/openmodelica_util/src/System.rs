@@ -2518,11 +2518,6 @@ pub fn getMemorySize() -> metamodelica::Real {
     todo!("System.getMemorySize: physical memory probe not yet ported")
 }
 
-pub fn initGarbageCollector() {
-    // Boehm GC initialisation — irrelevant in the Rust port; ownership
-    // covers everything the GC used to.
-}
-
 pub fn ctime(t: metamodelica::Real) -> ArcStr {
     // POSIX ctime(3) returns "Day Mon DD HH:MM:SS YYYY\n"; we approximate
     // with the same layout sans the trailing newline so callers that
@@ -2875,8 +2870,7 @@ pub fn updateUriMapping(namesAndDirs: metamodelica::Array<ArcStr>) {
 }
 
 pub fn getSizeOfData<T: Clone + 'static>(_data: T) -> (metamodelica::Real, metamodelica::Real, metamodelica::Real) {
-    // Walks the in-memory object graph counting bytes. The C version
-    // leans on Boehm GC's heap layout; Rust has nothing equivalent.
+    // Walks the in-memory object graph counting bytes.
     todo!("System.getSizeOfData: heap-walking memory profiler not yet ported")
 }
 

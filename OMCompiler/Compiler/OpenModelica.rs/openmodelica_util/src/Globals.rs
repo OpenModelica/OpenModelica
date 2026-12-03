@@ -169,8 +169,8 @@ thread_local! {
     ///
     /// Stores the GC stats snapshot at the last call to `execStatReset`.
     /// Set and read by `ExecStat.mo`.
-    pub static gcProfilingIndex: RefCell<openmodelica_util_datatypes_basic::GCExt::ProfStats> =
-        RefCell::new(openmodelica_util_datatypes_basic::GCExt::getProfStats());
+    pub static gcProfilingIndex: RefCell<openmodelica_util_datatypes_basic::Memory::ProfStats> =
+        RefCell::new(openmodelica_util_datatypes_basic::Memory::getProfStats());
 
     // Index 22 — inlineHashTable
     // Declared in openmodelica_frontend::Globals.

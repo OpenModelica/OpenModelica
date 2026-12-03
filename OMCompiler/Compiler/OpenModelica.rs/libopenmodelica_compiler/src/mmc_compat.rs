@@ -1,10 +1,10 @@
 //! MetaModelica-ABI compatibility shims for OMEdit.
 //!
 //! OMEdit's in-process command path calls the MMC entry points `omc_Main_init` /
-//! `omc_Main_handleCommand` (and the GC/Windows no-ops), exchanging values built
+//! `omc_Main_handleCommand` (and the Windows no-op), exchanging values built
 //! with the `mmc_mk_*` constructors from `include/omc_rust_embedding.h`. That
-//! header replaces the real MMC value/runtime with a trivial malloc-boxed value
-//! (no OMC Boehm GC); these shims implement the entry points over the safe Rust
+//! header replaces the real MMC value/runtime with a trivial malloc-boxed value;
+//! these shims implement the entry points over the safe Rust
 //! embedding ABI ([`crate::omc_compiler_eval_keep`] etc.), reading and freeing
 //! those boxes at the boundary.
 //!
@@ -94,11 +94,6 @@ unsafe fn make_scon_box(s: *const c_char) -> *mut OmcRtBox {
 /// safe to free at the next call. (Single-threaded; the atomic just satisfies
 /// `Sync` for the static.)
 static PREV_REPLY: AtomicPtr<OmcRtBox> = AtomicPtr::new(ptr::null_mut());
-
-/// GC no-op: the Rust runtime owns and lazily initialises its own collector.
-/// Kept so OMEdit's `omc_System_initGarbageCollector(NULL)` call links.
-#[unsafe(no_mangle)]
-pub extern "C" fn omc_System_initGarbageCollector(_thread_data: *mut c_void) {}
 
 /// OMEdit (Utilities.cpp) calls this omc `System.*` function directly to learn the
 /// MSYS2 platform ("ucrt64"/"mingw64"). Interned so the returned pointer stays valid.

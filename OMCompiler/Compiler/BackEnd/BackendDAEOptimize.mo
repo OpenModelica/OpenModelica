@@ -80,7 +80,6 @@ import ExpressionSolve;
 import ExpressionSimplify;
 import Error;
 import Flags;
-import GCExt;
 import HashSet;
 import HashTableExpToIndex;
 import HpcOmTaskGraph;
@@ -1724,9 +1723,6 @@ algorithm
         systs := if b then SynchronousFeatures.partitionIndependentBlocksSplitBlocks(i, syst, eqPartMap, rixs, mT, rmT, throwNoError, funcs, isInitial) else {syst};
         // print("Number of partitioned systems: " + intString(listLength(systs)) + "\n");
         // List.map1_0(systs, BackendDump.dumpEqSystem, "System");
-        GCExt.free(eqPartMap);
-        GCExt.free(varPartMap);
-        GCExt.free(rixs);
       then (systs,shared);
     else
       algorithm
@@ -4275,9 +4271,6 @@ algorithm
             BackendDump.dumpAdjacencyMatrix(m);
             BackendDump.dumpAdjacencyMatrixT(mT);
           end if;
-
-          GCExt.free(w_vars);
-          GCExt.free(w_eqns);
         then BackendDAEUtil.clearEqSyst(syst1);
     end match;
     new_systlst := syst :: new_systlst;

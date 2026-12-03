@@ -146,9 +146,6 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/worker_vfs_engine.cpp
 # The simulation metadata tables OMCProxy reads (SOLVER_METHOD_NAME, FLAG_NAME,
 # OMC_LOG_STREAM_NAME, ...); native OMEdit gets them from libOpenModelicaCompiler.
 list(APPEND OMEDITLIB_SOURCES ${SIMRT}/util/simulation_options.c ${SIMRT}/util/omc_error.c)
-# omc_error.c reaches <gc.h> for threadData_t; declarations only, no collector call.
-set_source_files_properties(${SIMRT}/util/omc_error.c PROPERTIES
-  INCLUDE_DIRECTORIES ${OM_ROOT}/OMCompiler/3rdParty/gc/include)
 # The transformational debugger parses <model>_info.json with simdjson (its
 # portable fallback kernel on wasm32).
 list(APPEND OMEDITLIB_SOURCES ${OM_ROOT}/OMCompiler/3rdParty/simdjson/singleheader/simdjson.cpp)

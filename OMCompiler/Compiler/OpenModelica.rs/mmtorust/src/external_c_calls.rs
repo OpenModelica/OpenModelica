@@ -154,19 +154,10 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("FMIImpl__initializeFMIImport", Fallible); // wrapper throws on stub builds
         m.insert("FMIImpl__releaseFMIImport", Fallible);
 
-        // ── boehm-gc library (omcgc) ───────────────────────────────────────
-        // These are direct calls into libgc; the GC primitives have well-
-        // defined return-value semantics and never propagate failure back.
-        m.insert("GC_disable", Infallible);
-        m.insert("GC_enable", Infallible);
-        m.insert("GC_expand_hp_dbl", Infallible);
-        m.insert("GC_gcollect", Infallible);
-        m.insert("GC_gcollect_and_unmap", Infallible);
-        m.insert("GC_get_force_unmap_on_gcollect", Infallible);
-        m.insert("GC_set_force_unmap_on_gcollect", Infallible);
-        m.insert("GC_set_free_space_divisor", Infallible);
-        m.insert("GC_set_max_heap_size_dbl", Infallible);
-        m.insert("GC_get_prof_stats_modelica", Infallible);
+        // ── Memory.mo ──────────────────────────────────────────────────────
+        m.insert("Memory_collect", Infallible);
+        m.insert("Memory_setMaxHeapSize", Infallible);
+        m.insert("Memory_getProfStats", Infallible);
 
         // ── HpcOmBenchmarkExt_omc.cpp / HpcOmSchedulerExt_omc.cpp ──────────
         // The Visual-Studio stub throws unconditionally; the real impl may
@@ -483,7 +474,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_alarmExpired", Infallible); // pure read of the alarm flag
         m.insert("System_reportProgress", Infallible); // one-way progress store
         m.insert("System_reportProgressMessage", Infallible); // one-way progress store
-        m.insert("System_initGarbageCollector", Infallible);
         m.insert("System_launchParallelTasks", Fallible); // MMC_THROW_INTERNAL on pthread error
         m.insert("System_loadLibrary", Fallible); // throws on dlopen failure
         m.insert("System_loadLibraryLazy", Fallible); // throws on dlopen failure
@@ -591,9 +581,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("mutableWeakDowngrade", Infallible);
         m.insert("mutableWeakOfValue", Infallible);
         m.insert("mutableWeakValue", Infallible);
-        // Root bookkeeping: a no-op in C, a Vec push/clear in the Rust port.
-        // Fails when the referent is already gone. Identity in the C runtime,
-        // where Boehm keeps the cell alive and it can never fail.
+        // Fails when the referent is already gone.
         m.insert("mutableWeakUpgrade", Fallible);
         m.insert("pointerWeakUpgrade", Fallible);
         m.insert("mutableUpdate", Infallible);
@@ -615,7 +603,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("om_modelica_render", Infallible);
         m.insert("om_modelica_code_equal", Infallible);
 
-        // ── omc_file_ext.h inline file API ─────────────────────────────────
+        // ── File.mo ────────────────────────────────────────────────────────
         // open/write* fail through ModelicaFormatError.
         m.insert("om_file_new", Infallible);
         m.insert("om_file_free", Infallible);
@@ -636,9 +624,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── System.mo inline StringAllocator helpers ───────────────────────
         m.insert("om_stringAllocatorResult", Infallible);
         m.insert("om_stringAllocatorStringCopy", Infallible);
-
-        // ── GCExt.mo inline GC_free wrapper ────────────────────────────────
-        m.insert("omc_GC_free_ext", Infallible);
 
         // ── JSONExt.mo inline cast/inspector helpers ───────────────────────
         m.insert("omc_cast_int", Infallible);
