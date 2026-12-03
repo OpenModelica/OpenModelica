@@ -86,7 +86,7 @@ Dependencies and platform specific configuration are documented per operating sy
 
 - [Linux/WSL](OMCompiler/README.Linux.md)
 - [macOS](OMCompiler/README-macOS.md)
-- [Windows (MSYS2/UCRT64 and experimental MSVC)](OMCompiler/README.Windows.md)
+- [Windows (cross-compiled in WSL)](OMCompiler/README.Windows.md)
 
 ## 4. Configuration Options
 
