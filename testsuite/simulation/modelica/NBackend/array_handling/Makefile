@@ -53,6 +53,7 @@ entwinedOrder.mos \
 entwinedScalarAnchors.mos \
 entwinedOrderResizable.mos \
 entwinedIndependentElements.mos \
+entwinedSliceVariables.mos \
 resizableOverride.mos \
 resizableSizeDimension.mos \
 resizableDiffIteratorArray.mos \
