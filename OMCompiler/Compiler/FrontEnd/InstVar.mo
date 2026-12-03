@@ -1065,8 +1065,6 @@ algorithm
 
     local
       Absyn.InnerOuter io;
-      Boolean implicitInstantiation = false;
-      Boolean inStateAndClassNameIsEqual = false;
       ClassInf.State ci_state;
       Connect.Sets csets;
       ConnectionGraph.ConnectionGraph graph;
@@ -1085,13 +1083,11 @@ algorithm
       Option<DAE.VariableAttributes> dae_var_attr;
       Option<SCode.Attributes> opt_attr;
       SCode.Attributes attr;
-      SCode.Element classWithElementsRemoved;
       SCode.Final fin;
       SCode.Restriction res;
       SCode.Variability vt;
       SCode.Visibility vis;
       String cls_name;
-      String stateName;
       UnitAbsyn.InstStore store;
       list<DAE.Dimension> predims;
       list<DAE.Subscript> idxs;
@@ -1102,34 +1098,9 @@ algorithm
         ci_state := ClassInfUtil.start(res, Absyn.IDENT(cls_name));
         predims := List.lastListOrEmpty(inInstDims);
         pre := PrefixUtil.prefixAdd(inName, predims, idxs, inPrefix, vt, ci_state, inInfo);
-        if Config.acceptMetaModelicaGrammar() then
-          stateName := AbsynUtil.pathString(ClassInfUtil.getStateName(inState), delimiter = "");
-          inStateAndClassNameIsEqual := stringEqual(stateName, cls_name);
-          implicitInstantiation := SCodeUtil.isUniontype(inClass)
-                                and SCodeUtil.isConstant(inAttributes.variability)
-                                and inStateAndClassNameIsEqual;
-          /*
-            In the case we have a cycle.
-            Remove all cruft before instantiating and continue.
-            In this case we DO NOT cache the result.
-            Basically create an interface for the type so that it does not cycle.
-            TODO: Keep records?
-          */
-          if implicitInstantiation then
-            classWithElementsRemoved := SCodeUtil.setClassDef(SCode.PARTS({}, {}, {}, {}, {}, {}, {}, NONE()), inClass);
-            (_, env_1, ih, store, dae1, csets, ty,_, opt_attr, graph) :=
-            Inst.instClass(cache, env, ih, store, inMod, pre, classWithElementsRemoved, inInstDims,
-                           inImpl, InstTypes.INNER_CALL(), inGraph, inSets);
-          else /* Continue as usual */
-            (cache, env_1, ih, store, dae1, csets, ty,_, opt_attr, graph) :=
-              Inst.instClass(cache, env, ih, store, inMod, pre, inClass, inInstDims,
-                         inImpl, InstTypes.INNER_CALL(), inGraph, inSets);
-          end if;
-       else
-       (cache, env_1, ih, store, dae1, csets, ty,_, opt_attr, graph) :=
+        (cache, env_1, ih, store, dae1, csets, ty,_, opt_attr, graph) :=
           Inst.instClass(cache, env, ih, store, inMod, pre, inClass, inInstDims,
                          inImpl, InstTypes.INNER_CALL(), inGraph, inSets);
-       end if;
         // Propagate and instantiate attributes.
         (cache, dae_var_attr) := InstBinding.instDaeVariableAttributes(cache, env_1, inMod, ty, {});
         attr := InstUtil.propagateAbSCDirection(vt, inAttributes, opt_attr, inInfo);

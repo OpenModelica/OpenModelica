@@ -220,75 +220,17 @@ algorithm
       then
         res;
 
-    // MetaModelica tuple
-    case DAE.T_METATUPLE(types = tys)
-      algorithm
-        tystrs := List.map(tys, unparseType);
-        tystr := stringDelimitList(tystrs, ", ");
-        res := stringAppendList({"tuple<",tystr,">"});
-      then
-        res;
-
-     // MetaModelica list
-    case DAE.T_METALIST(ty = ty)
-      algorithm
-        tystr := unparseType(ty);
-        res := stringAppendList({"list<",tystr,">"});
-      then
-        res;
-
-    case DAE.T_METAARRAY(ty = ty)
-      algorithm
-        tystr := unparseType(ty);
-        res := stringAppendList({"array<",tystr,">"});
-      then
-        res;
-
-    // MetaModelica list
     case DAE.T_METAPOLYMORPHIC(name = tystr)
       algorithm
         res := stringAppendList({"polymorphic<",tystr,">"});
       then
         res;
 
-     // MetaModelica uniontype
-    case DAE.T_METAUNIONTYPE()
-      algorithm
-        res := AbsynUtil.pathStringNoQual(inType.path);
-      then if listEmpty(inType.typeVars) then res else (res+"<"+stringDelimitList(list(unparseType(tv) for tv in inType.typeVars), ",")+">");
-
-    // MetaModelica uniontype (but we know which record in the UT it is)
-/*
-    case (DAE.T_METARECORD(utPath=_, fields = vs, source = {p}))
-      algorithm
-        str = AbsynUtil.pathStringNoQual(p);
-        vars = List.map(vs, unparseVar);
-        vstr = stringAppendList(vars);
-        res = stringAppendList({"metarecord ",str,"\n",vstr,"end ", str, ";"});
-      then res;
-*/
-    case DAE.T_METARECORD()
-      algorithm
-        res := AbsynUtil.pathStringNoQual(inType.path);
-      then if listEmpty(inType.typeVars) then res else (res+"<"+stringDelimitList(list(unparseType(tv) for tv in inType.typeVars), ",")+">");
-
-    // MetaModelica boxed type
     case DAE.T_METABOXED(ty = ty)
       algorithm
         res := unparseType(ty);
         res := "#" /* this is a box */ + res;
       then res;
-
-    // MetaModelica Option type
-    case DAE.T_METAOPTION(ty = DAE.T_UNKNOWN()) then "Option<Any>";
-    case DAE.T_METAOPTION(ty = ty)
-      algorithm
-        tystr := unparseType(ty);
-        res := stringAppendList({"Option<",tystr,">"});
-      then
-        res;
-
-    case DAE.T_METATYPE(ty = ty) then unparseType(ty);
 
     case DAE.T_NORETCALL()              then "#NORETCALL#";
     case DAE.T_UNKNOWN()                then "#T_UNKNOWN#";
@@ -452,38 +394,6 @@ algorithm
       then
         str;
 
-    // MetaModelica tuple
-    case DAE.T_METATUPLE(types = tys)
-      algorithm
-        str := printTypeStr(DAE.T_TUPLE(tys,NONE()));
-      then
-        str;
-
-    // MetaModelica list
-    case DAE.T_METALIST(ty = ty)
-      algorithm
-        s1 := printTypeStr(ty);
-        str := stringAppendList({"list<",s1,">"});
-      then
-        str;
-
-    // MetaModelica Option
-    case DAE.T_METAOPTION(ty = ty)
-      algorithm
-        s1 := printTypeStr(ty);
-        str := stringAppendList({"Option<",s1,">"});
-      then
-        str;
-
-    // MetaModelica Array
-    case DAE.T_METAARRAY(ty = ty)
-      algorithm
-        s1 := printTypeStr(ty);
-        str := stringAppendList({"array<",s1,">"});
-      then
-        str;
-
-    // MetaModelica Boxed
     case DAE.T_METABOXED(ty = ty)
       algorithm
         s1 := printTypeStr(ty);
@@ -491,7 +401,6 @@ algorithm
       then
         str;
 
-    // MetaModelica polymorphic
     case DAE.T_METAPOLYMORPHIC(name = s1)
       algorithm
         str := stringAppendList({"polymorphic<",s1,">"});
@@ -521,28 +430,6 @@ algorithm
 
     case DAE.T_NORETCALL()
       then "()";
-
-    // MetaType
-    case DAE.T_METATYPE(ty = t)
-      algorithm
-        s1 := printTypeStr(t);
-        str := stringAppendList({"METATYPE(", s1, ")"});
-      then
-        str;
-
-    // Uniontype, Metarecord
-    case t as DAE.T_METARECORD()
-      algorithm
-        s1 := AbsynUtil.pathStringNoQual(t.path);
-        str := "#" + s1 + "#";
-      then
-        str;
-    case t as DAE.T_METAUNIONTYPE()
-      algorithm
-        s1 := AbsynUtil.pathStringNoQual(t.path);
-        str := "#" + s1 + "#";
-      then
-        str;
 
     // Code
     case DAE.T_CODE(DAE.C_EXPRESSION()) then "$Code(Expression)";
@@ -864,13 +751,6 @@ algorithm
       then
         str;
 
-    // MetaModelica type
-    case DAE.T_METALIST(ty = ty)
-      algorithm
-        n := getTypeName(ty);
-      then
-        n;
-
     else "Not nameable type or no type";
   end matchcontinue;
 end getTypeName;
@@ -1019,9 +899,7 @@ public function getDimensions
 algorithm
   outDimensions := match inType
     case DAE.T_ARRAY() then listAppend(inType.dims, getDimensions(inType.ty));
-    case DAE.T_METAARRAY() then DAE.DIM_UNKNOWN() :: getDimensions(inType.ty);
     case DAE.T_SUBTYPE_BASIC() then getDimensions(inType.complexType);
-    case DAE.T_METATYPE() then getDimensions(inType.ty);
     else {};
   end match;
 end getDimensions;

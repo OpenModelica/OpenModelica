@@ -822,11 +822,6 @@ algorithm
   outEqual := (0 <> System.strncmp(inString1, inString2, inLength));
 end notStrncmp;
 
-public function tickStr "author: PA
-  Returns tick as a string, i.e. an unique number."
-  output String s = intString(tick());
-end tickStr;
-
 public function replaceWindowsBackSlashWithPathDelimiter
 "@author: adrpo
  replace \\ with path delimiter only in Windows!"

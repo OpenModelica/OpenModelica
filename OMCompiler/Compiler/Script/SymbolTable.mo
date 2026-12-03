@@ -57,7 +57,6 @@ import Global;
 import List;
 import AbsynToSCode;
 import BackendInterface;
-import MetaUtil;
 import System;
 import SCodeUtil;
 import UnorderedMap;
@@ -274,7 +273,6 @@ protected
   list<SCode.Element> sp, newElems = {};
   SCode.Element se;
   Boolean found, topLevel;
-  Absyn.Program metaLoaded;
 
   function update_element
     input SCode.Element oldElement;
@@ -295,12 +293,7 @@ algorithm
   if topLevel and isSome(table.explodedAst) then
     SOME(sp) := table.explodedAst;
     applyConnectorFlags(table.connectorFlags);
-    // translateClass does not run MetaUtil.createMetaClassesInProgram, which lifts
-    // uniontype records into top-level metarecords (a no-op outside MetaModelica).
-    // Apply it to the loaded classes so the incremental SCode matches what a full
-    // translateAbsyn2SCode would produce.
-    metaLoaded := MetaUtil.createMetaClassesInProgram(loaded);
-    for cls in metaLoaded.classes loop
+    for cls in loaded.classes loop
       se := AbsynToSCode.translateClass(cls);
       (sp, found) := SCodeUtil.transformPathedElementInProgram(Absyn.IDENT(cls.name),
         function update_element(newElement = se), sp);
@@ -311,10 +304,9 @@ algorithm
     newElems := listReverse(newElems);
     table.connectorFlags := currentConnectorFlags();
     // Only trust the incremental SCode if it accounts for exactly the program's
-    // top-level classes after meta expansion; otherwise the merge did more than
-    // we tracked (e.g. a `uses` clause pulled in extra libraries).
-    metaLoaded := MetaUtil.createMetaClassesInProgram(table.ast);
-    table.explodedAst := if listLength(sp) + listLength(newElems) == listLength(metaLoaded.classes)
+    // top-level classes; otherwise the merge did more than we tracked (e.g. a
+    // `uses` clause pulled in extra libraries).
+    table.explodedAst := if listLength(sp) + listLength(newElems) == listLength(table.ast.classes)
                          then SOME(listAppend(sp, newElems)) else NONE();
   elseif isSome(table.explodedAst) then
     table.explodedAst := NONE();

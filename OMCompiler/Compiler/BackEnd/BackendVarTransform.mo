@@ -2013,13 +2013,6 @@ algorithm
         then
           (DAE.STMT_NORETCALL(e1_2,source) :: outStatementLst, true);
 
-      // MetaModelica extension. KS
-      case DAE.STMT_FAILURE(body=statementLst,source=source)
-        algorithm
-          (statementLst_1,true) := replaceStatementLst(statementLst, repl,inFuncTypeExpExpToBooleanOption,{},false);
-        then
-          (DAE.STMT_FAILURE(statementLst_1,source) :: outStatementLst, true);
-
       else (stmt :: outStatementLst, replacementPerformed);
     end matchcontinue;
   end for;

@@ -1446,15 +1446,6 @@ algorithm
       then
         ();
 
-    case (DAE.STMT_FAILURE(body = stmts),i)
-      algorithm
-        indent(i);
-        Print.printBuf("begin failure\n");
-        ppStmtList(stmts, i+2);
-        Print.printBuf("end try;\n");
-      then
-        ();
-
     case (DAE.STMT_ARRAY_INIT(name = name, ty = ty),i)
       algorithm
         indent(i);
@@ -1675,13 +1666,6 @@ algorithm
         e1_str := ExpressionBasics.printExpStr(e1);
         e2_str := ExpressionBasics.printExpStr(e2);
         str := stringAppendList({s1,"reinit(",e1_str,", ",e2_str,");\n"});
-      then str;
-
-    case (DAE.STMT_FAILURE(body=stmts),i)
-      algorithm
-        s1 := indentStr(i);
-        s2 := ppStmtListStr(stmts, i+2);
-        str := stringAppendList({s1,"failure(\n",s2,s1,");\n"});
       then str;
 
     case (DAE.STMT_ARRAY_INIT(name=s2),i)

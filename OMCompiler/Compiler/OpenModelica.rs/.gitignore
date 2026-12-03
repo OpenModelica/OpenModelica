@@ -166,7 +166,6 @@ openmodelica_frontend/src/InstDAE.rs
 openmodelica_frontend/src/InstExtends.rs
 openmodelica_frontend/src/InstFunction.rs
 openmodelica_frontend/src/InstHashTable.rs
-openmodelica_frontend/src/InstMeta.rs
 openmodelica_frontend/src/InstSection.rs
 openmodelica_frontend/src/InstStateMachineUtil.rs
 openmodelica_frontend/src/InstUtil.rs
@@ -187,7 +186,6 @@ openmodelica_frontend/src/NFSCodeFlattenRedeclare.rs
 openmodelica_frontend/src/NFSCodeLookup.rs
 openmodelica_frontend/src/OperatorOverloading.rs
 openmodelica_frontend/src/Parser.rs
-openmodelica_frontend/src/Patternm.rs
 openmodelica_frontend/src/PrefixUtil.rs
 openmodelica_frontend/src/StateMachineFlatten.rs
 openmodelica_frontend/src/Static.rs
@@ -228,7 +226,6 @@ openmodelica_frontend_dump/src/HashTableCG.rs
 openmodelica_frontend_dump/src/HashTableCrIListArray.rs
 openmodelica_frontend_dump/src/HashTableCrILst.rs
 openmodelica_frontend_dump/src/InstBasics.rs
-openmodelica_frontend_dump/src/MetaUtil.rs
 openmodelica_frontend_dump/src/SCodeDump.rs
 openmodelica_frontend_dump/src/SCodeDumpTpl.rs
 openmodelica_frontend_dump/src/SCodeUtil.rs

@@ -101,38 +101,6 @@ algorithm
   end match;
 end isNotAssertStatement;
 
-public function makeAssignmentNoTypeCheck
-"Used to optimize assignments to NORETCALL if applicable"
-  input DAE.Type ty;
-  input DAE.Exp lhs;
-  input DAE.Exp rhs;
-  input DAE.ElementSource source;
-  output DAE.Statement outStatement;
-algorithm
-  outStatement := match lhs
-    case DAE.CREF(componentRef=DAE.WILD())
-      then DAE.STMT_NORETCALL(rhs, source);
-    case DAE.PATTERN(pattern=DAE.PAT_WILD())
-      then DAE.STMT_NORETCALL(rhs, source);
-    else DAE.STMT_ASSIGN(ty, lhs, rhs, source);
-  end match;
-end makeAssignmentNoTypeCheck;
-
-public function makeArrayAssignmentNoTypeCheck
-"Used to optimize assignments to NORETCALL if applicable"
-  input DAE.Type ty;
-  input DAE.Exp lhs;
-  input DAE.Exp rhs;
-  input DAE.ElementSource source;
-  output DAE.Statement outStatement;
-algorithm
-  outStatement := match lhs
-    case DAE.CREF(DAE.WILD())
-      then DAE.STMT_NORETCALL(rhs, source);
-    else DAE.STMT_ASSIGN_ARR(ty, lhs, rhs, source);
-  end match;
-end makeArrayAssignmentNoTypeCheck;
-
 public function makeTupleAssignmentNoTypeCheck
 "Used to optimize assignments to NORETCALL if applicable"
   input DAE.Type ty;
@@ -671,7 +639,7 @@ public function makeFor "This function creates a DAE.STMT_FOR construct, checkin
   input DAE.ElementSource source;
   output DAE.Statement outStatement;
 algorithm
-  outStatement := matchcontinue (inIdent, inExp, inProperties, inStatementLst)
+  outStatement := match (inIdent, inExp, inProperties, inStatementLst)
     local
       Boolean isArray;
       String i, e_str, t_str;
@@ -685,16 +653,6 @@ algorithm
         isArray := Types.isNonscalarArray(t, dims);
       then DAE.STMT_FOR(t, isArray, i, e, stmts, source, {});
 
-    case (i, e, DAE.PROP(type_ = DAE.T_METALIST(ty = t)), stmts)
-      algorithm
-        t := Types.simplifyType(t);
-      then DAE.STMT_FOR(t, false, i, e, stmts, source, {});
-
-    case (i, e, DAE.PROP(type_ = DAE.T_METAARRAY(ty = t)), stmts)
-      algorithm
-        t := Types.simplifyType(t);
-      then DAE.STMT_FOR(t, false, i, e, stmts, source, {});
-
     case (_, e, DAE.PROP(type_ = t), _)
       algorithm
         e_str := ExpressionBasics.printExpStr(e);
@@ -702,7 +660,7 @@ algorithm
         Error.addSourceMessage(Error.FOR_EXPRESSION_TYPE_ERROR, {e_str, t_str}, ElementSource.getElementSourceFileInfo(source));
       then
         fail();
-  end matchcontinue;
+  end match;
 end makeFor;
 
 public function makeParFor "This function creates a DAE.STMT_PARFOR construct, checking
@@ -934,28 +892,12 @@ algorithm
     case DAE.STMT_RETURN(source=source) then source;
     case DAE.STMT_BREAK(source=source) then source;
     case DAE.STMT_CONTINUE(source=source) then source;
-    case DAE.STMT_FAILURE(source=source) then source;
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {"Algorithm.getStatementSource"});
       then fail();
   end match;
 end getStatementSource;
-
-public function isNotDummyStatement
-  input DAE.Statement stmt;
-  output Boolean b;
-algorithm
-  b := match stmt
-    local
-      DAE.Exp exp;
-    case DAE.STMT_NORETCALL(exp=exp)
-      algorithm
-        (_,b) := Expression.traverseExpBottomUp(exp,Expression.hasNoSideEffects,true);
-      then not b; // has side effects => this is an expression that could do something
-    else true;
-  end match;
-end isNotDummyStatement;
 
 annotation(__OpenModelica_Interface="frontend_base");
 end Algorithm;

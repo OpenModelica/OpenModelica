@@ -82,7 +82,6 @@ import GlobalScriptDump;
 import InteractiveUtil;
 import JSON;
 import List;
-import MetaUtil;
 import NFApi;
 import NFInteractive;
 import Parser;
@@ -7754,7 +7753,6 @@ algorithm
     end if;
   end if;
   parsed := Parser.parse(fileName,encoding,dir,lveInstance);
-  parsed := MetaUtil.createMetaClassesInProgram(parsed);
   topClassNamesQualified := getTopQualifiedClassnames(parsed);
   if (lveStarted) then
     Parser.stopLibraryVendorExecutable(lveInstance);

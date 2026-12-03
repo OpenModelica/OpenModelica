@@ -683,7 +683,6 @@ template expTypeShort(DAE.Type type)
   case T_ARRAY(__)       then expTypeShort(ty)
   case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__)) then "void*"
   case T_COMPLEX(__)     then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>Type'
-  case T_METATYPE(__)
   case T_METABOXED(__)   then "metatype"
   case T_FUNCTION(__)
   case T_FUNCTION_REFERENCE_FUNC(__)
@@ -925,7 +924,6 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as ENUM_LITERAL(__)    then index
   case e as CREF(__)            then daeExpCrefRhs(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as CAST(__)            then daeExpCast(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case e as CONS(__)            then error(sourceInfo(), 'Unsupported CONS exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
   case e as UNARY(__)           then daeExpUnary(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as LBINARY(__)         then daeExpLbinary(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as LUNARY(__)          then daeExpLunary(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
@@ -949,9 +947,6 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as RSUB(__)            then daeExpRSub(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as LET(__)             then daeExp(expandLets(e), context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as METARECORDCALL(__)  then daeExpRecordCall(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case e as META_TUPLE(__)      then error(sourceInfo(), 'Unsupported META_TUPLE exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
-  case e as META_OPTION(__)     then error(sourceInfo(), 'Unsupported META_OPTION exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
-  case e as MATCHEXPRESSION(__) then error(sourceInfo(), 'Unsupported MATCHEXPRESSION exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
   else error(sourceInfo(), 'Unknown exp:<%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
 end daeExp;
 
@@ -2218,14 +2213,9 @@ template expTypeFromExpFlag(Exp exp, Integer flag)
   case c as CODE(__)     then expTypeFlag(c.ty, flag)
   case c as ASUB(__)     then expTypeFlag(typeof(c), flag)
   case REDUCTION(__)     then expTypeFlag(typeof(exp), flag)
-  case e as CONS(__)
-  case e as LIST(__)
   case e as SIZE(__)     then expTypeFlag(typeof(e), flag)
   case c as RSUB(ix=-1)  then expTypeFlag(c.ty, flag)
 
-  case META_TUPLE(__)
-  case META_OPTION(__)
-  case MATCHEXPRESSION(__)
   case METARECORDCALL(__)
   case RSUB(__)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"
@@ -2651,17 +2641,10 @@ template expTypeFromExp(Exp it) ::=
   case SIZE(__) then "expTypeFromExp:ERROR SIZE unsupported"
 
   /* Part of MetaModelica extension. KS */
-  case LIST(__) then "expTypeFromExp:ERROR LIST unsupported"
-  case CONS(__) then "expTypeFromExp:ERROR CONS unsupported"
-  case META_TUPLE(__) then "expTypeFromExp:ERROR META_TUPLE unsupported"
-  case META_OPTION(__) then "expTypeFromExp:ERROR META_OPTION unsupported"
   case METARECORDCALL(__) then "expTypeFromExp:ERROR METARECORDCALL unsupported"
-  case MATCHEXPRESSION(__) then "expTypeFromExp:ERROR MATCHEXPRESSION unsupported"
   case BOX(__) then "expTypeFromExp:ERROR BOX unsupported"
   case UNBOX(__) then "expTypeFromExp:ERROR UNBOX unsupported"
   case SHARED_LITERAL(__) then expTypeFromExp(exp)
-  case PATTERN(__) then "expTypeFromExp:ERROR PATTERN unsupported"
-
   case _          then "expTypeFromExp:ERROR"
 end expTypeFromExp;
 

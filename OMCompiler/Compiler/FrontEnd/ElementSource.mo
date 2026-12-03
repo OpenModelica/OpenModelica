@@ -450,7 +450,6 @@ algorithm
     case DAE.STMT_RETURN() then stmt.source;
     case DAE.STMT_BREAK() then stmt.source;
     case DAE.STMT_ARRAY_INIT() then stmt.source;
-    case DAE.STMT_FAILURE() then stmt.source;
   end match;
 end getStatementSource;
 

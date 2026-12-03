@@ -336,16 +336,10 @@ fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
         E::CODE { .. } => "CODE",
         E::EMPTY { .. } => "EMPTY",
         E::REDUCTION { .. } => "REDUCTION",
-        E::LIST { .. } => "LIST",
-        E::CONS { .. } => "CONS",
-        E::META_TUPLE { .. } => "META_TUPLE",
-        E::META_OPTION { .. } => "META_OPTION",
         E::METARECORDCALL { .. } => "METARECORDCALL",
-        E::MATCHEXPRESSION { .. } => "MATCHEXPRESSION",
         E::BOX { .. } => "BOX",
         E::UNBOX { .. } => "UNBOX",
         E::SHARED_LITERAL { .. } => "SHARED_LITERAL",
-        E::PATTERN { .. } => "PATTERN",
     }
 }
 

@@ -415,7 +415,7 @@ public function experimentOptions
   input Absyn.Path className;
   input list<tuple<String, Values.Value>> namedArgs "The given arguments";
   input String fileNamePrefix;
-  input Option<InteractiveTypes.SimulationOptions> defaultOptions;
+  input Option<InteractiveTypes.SimulationOptions> givenOptions;
   input Boolean optimization = false;
   output InteractiveTypes.SimulationOptions opts;
 protected
@@ -423,7 +423,7 @@ protected
   Boolean span_given = false;
   Real span, step;
 algorithm
-  opts := buildSimulationOptionsFromModelExperimentAnnotation(className, fileNamePrefix, defaultOptions, optimization);
+  opts := buildSimulationOptionsFromModelExperimentAnnotation(className, fileNamePrefix, givenOptions, optimization);
 
   for arg in namedArgs loop
     () := match arg
@@ -473,13 +473,13 @@ public function simulationArguments
   input Absyn.Path className;
   input list<tuple<String, Values.Value>> namedArgs;
   input String callName;
-  input Option<InteractiveTypes.SimulationOptions> defaultOptions = NONE();
+  input Option<InteractiveTypes.SimulationOptions> givenOptions = NONE();
   output list<Values.Value> args;
 protected
   InteractiveTypes.SimulationOptions opts;
 algorithm
   opts := experimentOptions(className, namedArgs,
-    AbsynUtil.pathString(AbsynUtil.unqotePathIdents(className)), defaultOptions,
+    AbsynUtil.pathString(AbsynUtil.unqotePathIdents(className)), givenOptions,
     optimization = callName == "optimize");
 
   args := ValuesMake.makeCodeTypeName(className) :: listAppend(

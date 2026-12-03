@@ -2759,33 +2759,12 @@ package DAE
       Exp expr;
       ReductionIterators iterators;
     end REDUCTION;
-    record LIST
-      list<Exp> valList;
-    end LIST;
-    record CONS
-      Exp car;
-      Exp cdr;
-    end CONS;
-    record META_TUPLE
-      list<Exp> listExp;
-    end META_TUPLE;
-    record META_OPTION
-      Option<Exp> exp;
-    end META_OPTION;
     record METARECORDCALL
       Absyn.Path path;
       list<Exp> args;
       list<String> fieldNames;
       Integer index;
     end METARECORDCALL;
-    record MATCHEXPRESSION
-      DAE.MatchType matchType;
-      list<Exp> inputs;
-      list<list<String>> aliases;
-      list<Element> localDecls;
-      list<MatchCase> cases;
-      Type et;
-    end MATCHEXPRESSION;
     record BOX
       Exp exp;
     end BOX;
@@ -2797,9 +2776,6 @@ package DAE
       Integer index;
       Exp exp;
     end SHARED_LITERAL;
-    record PATTERN
-      Pattern pattern;
-    end PATTERN;
     record LET
       Ident name;
       Exp binding;
@@ -2840,59 +2816,6 @@ package DAE
       Option<Exp> foldExp "For example, max(ident,$res) or ident+$res; array() does not use this feature; DO NOT TRAVERSE THIS EXPRESSION!";
     end REDUCTIONINFO;
   end ReductionInfo;
-
-  uniontype MatchCase
-    record CASE
-      list<Pattern> patterns "ELSE is handled by not doing pattern-matching";
-      Option<Exp> patternGuard;
-      list<Element> localDecls;
-      list<Statement> body;
-      Option<Exp> result;
-      builtin.SourceInfo resultInfo;
-      Integer jump;
-    end CASE;
-  end MatchCase;
-
-  uniontype Pattern "Patterns deconstruct expressions"
-    record PAT_WILD "_"
-    end PAT_WILD;
-    record PAT_CONSTANT "compare to this constant value using equality"
-      Option<Type> ty "so we can unbox if needed";
-      Exp exp;
-    end PAT_CONSTANT;
-    record PAT_AS "id as pat"
-      String id;
-      Option<Type> ty;
-      Pattern pat;
-    end PAT_AS;
-    record PAT_AS_FUNC_PTR "id as pat"
-      String id;
-      Pattern pat;
-    end PAT_AS_FUNC_PTR;
-    record PAT_META_TUPLE "(pat1,...,patn)"
-      list<Pattern> patterns;
-    end PAT_META_TUPLE;
-    record PAT_CALL_TUPLE "(pat1,...,patn)"
-      list<Pattern> patterns;
-    end PAT_CALL_TUPLE;
-    record PAT_CONS "head::tail"
-      Pattern head;
-      Pattern tail;
-    end PAT_CONS;
-    record PAT_CALL "RECORD(pat1,...,patn); all patterns are positional"
-      Absyn.Path name;
-      Integer index;
-      list<Pattern> patterns;
-      Boolean knownSingleton;
-    end PAT_CALL;
-    record PAT_CALL_NAMED "RECORD(pat1,...,patn); all patterns are named"
-      Absyn.Path name;
-      list<tuple<Pattern,String,Type>> patterns;
-    end PAT_CALL_NAMED;
-    record PAT_SOME "SOME(pat)"
-      Pattern pat;
-    end PAT_SOME;
-  end Pattern;
 
   uniontype ComponentRef
     record CREF_QUAL
@@ -3098,10 +3021,6 @@ package DAE
     record STMT_CONTINUE
       ElementSource source;
     end STMT_CONTINUE;
-    record STMT_FAILURE
-      list<Statement> body;
-      ElementSource source;
-    end STMT_FAILURE;
     record STMT_NORETCALL
       Exp exp;
       ElementSource source;
@@ -3241,36 +3160,6 @@ package DAE
     end T_ANYTYPE;
 
     // MetaModelica extensions
-    record T_METALIST "MetaModelica list type"
-      Type ty "listType";
-    end T_METALIST;
-
-    record T_METATUPLE "MetaModelica tuple type"
-      list<Type> types;
-    end T_METATUPLE;
-
-    record T_METAOPTION "MetaModelica option type"
-      Type ty;
-    end T_METAOPTION;
-
-    record T_METAUNIONTYPE "MetaModelica Uniontype, added by simbj"
-      list<Absyn.Path> paths;
-      Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-    end T_METAUNIONTYPE;
-
-    record T_METARECORD "MetaModelica Record, used by Uniontypes. added by simbj"
-      Absyn.Path path;
-      Absyn.Path utPath "the path to its uniontype; this is what we match the type against";
-      // If the metarecord constructor was added to the FunctionTree, this would
-      // not be needed. They are used to create the datatype in the runtime...
-      Integer index; //The index in the uniontype
-      list<Var> fields;
-      Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-    end T_METARECORD;
-
-    record T_METAARRAY
-      Type ty;
-    end T_METAARRAY;
 
     record T_METABOXED "Used for MetaModelica generic types"
       Type ty;
@@ -3279,10 +3168,6 @@ package DAE
     record T_METAPOLYMORPHIC
       String name;
     end T_METAPOLYMORPHIC;
-
-    record T_METATYPE "this type contains all the meta types"
-      Type ty;
-    end T_METATYPE;
 
   end Type;
 
@@ -3350,14 +3235,6 @@ package DAE
       Exp exp;
     end INDEX;
   end Subscript;
-
-  uniontype MatchType
-  record MATCHCONTINUE end MATCHCONTINUE;
-  record TRY_STACKOVERFLOW end TRY_STACKOVERFLOW;
-    record MATCH
-      Option<tuple<Integer,Type,Integer>> switch;
-    end MATCH;
-  end MatchType;
 
   uniontype ElementSource
     record SOURCE
@@ -4540,20 +4417,10 @@ package Expression
     output list<Integer> outValues;
   end expDimensionsList;
 
-  function isMetaArray
-    input DAE.Exp inExp;
-    output Boolean outB;
-  end isMetaArray;
-
   function getClockInterval
     input DAE.ClockKind inClk;
     output DAE.Exp outIntvl;
   end getClockInterval;
-
-  function consToListIgnoreSharedLiteral
-    input DAE.Exp e1;
-    output DAE.Exp ee;
-  end consToListIgnoreSharedLiteral;
 
   function dimensionSizeExpHandleUnkown
   "Converts (extracts) a dimension to an expression.
@@ -4780,17 +4647,6 @@ package Settings
     output String outString;
   end getVersionNr;
 end Settings;
-
-package Patternm
-  function getValueCtor
-    input Integer ix;
-    output Integer ctor;
-  end getValueCtor;
-  function sortPatternsByComplexity
-    input list<DAE.Pattern> inPatterns;
-    output list<tuple<DAE.Pattern,Integer>> outPatterns;
-  end sortPatternsByComplexity;
-end Patternm;
 
 package Error
   function infoStr

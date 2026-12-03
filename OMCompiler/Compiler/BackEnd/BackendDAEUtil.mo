@@ -4781,10 +4781,6 @@ algorithm
       case DAE.STMT_BREAK() then extraArg;
       case DAE.STMT_CONTINUE() then extraArg;
 
-      // MetaModelica extension. KS
-      case DAE.STMT_FAILURE(body=stmts)
-        then traverseStmts(stmts,func,extraArg);
-
       else
         algorithm
           str := DAEDump.ppStatementStr(stmt);
@@ -10991,12 +10987,6 @@ algorithm
           (s, arg) := traverseStmtWithIterators(Util.getOption(stmt.elseWhen), iters, func, arg);
           stmt.elseWhen := SOME(s);
         end if;
-      then ();
-
-    case DAE.STMT_FAILURE()
-      algorithm
-        (stmts, arg) := traverseStmtsWithIterators(stmt.body, iters, func, arg);
-        stmt.body := stmts;
       then ();
 
     else

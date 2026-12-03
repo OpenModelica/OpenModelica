@@ -3788,15 +3788,6 @@ algorithm
   end match;
 end onlyLiteralsInExpExit;
 
-public function makeCons
-  input Absyn.Exp e1;
-  input Absyn.Exp e2;
-  output Absyn.Exp e;
-algorithm
-  e := Absyn.CONS(e1,e2);
-annotation(__OpenModelica_EarlyInline = true);
-end makeCons;
-
 public function crefIdent
   input Absyn.ComponentRef cr;
   output String str;
@@ -3977,16 +3968,6 @@ algorithm
     else false;
   end match;
 end isCref;
-
-public function isTuple
-  input Absyn.Exp exp;
-  output Boolean b;
-algorithm
-  b := match exp
-    case Absyn.TUPLE(__) then true;
-    else false;
-  end match;
-end isTuple;
 
 public function allFieldsAreCrefs
   "@author: johti
@@ -5778,16 +5759,6 @@ algorithm
     else false;
   end match;
 end isElementItemExtends;
-
-public function isElementItem
-  input Absyn.ElementItem inElement;
-  output Boolean outIsClass;
-algorithm
-  outIsClass := match inElement
-    case Absyn.ELEMENTITEM() then true;
-    else false;
-  end match;
-end isElementItem;
 
 public function isAlgorithmItem
   input Absyn.AlgorithmItem inAlg;

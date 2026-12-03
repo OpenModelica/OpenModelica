@@ -64,7 +64,6 @@ type InstanceHierarchy = InnerOuter.InstHierarchy "an instance hierarchy";
 
 import ComponentReference;
 protected import ComponentReferenceBasics;
-import Config;
 import Error;
 import Expression;
 protected import ExpressionBasics;
@@ -907,31 +906,6 @@ algorithm
         (cache,DAE.REDUCTION(reductionInfo,exp_1,riters));
 
     // MetaModelica extension. KS
-    case (DAE.LIST(es),_)
-      algorithm
-        (cache,es_1) := prefixExpList(cache, env, ih, es, pre);
-      then (cache,DAE.LIST(es_1));
-
-    case (DAE.CONS(e1,e2),_)
-      algorithm
-        (cache,e1) := prefixExpWork(cache, env, ih, e1, pre);
-        (cache,e2) := prefixExpWork(cache, env, ih, e2, pre);
-      then (cache,DAE.CONS(e1,e2));
-
-    case (DAE.META_TUPLE(es),_)
-      algorithm
-        (cache,es_1) := prefixExpList(cache, env, ih, es, pre);
-      then (cache,DAE.META_TUPLE(es_1));
-
-    case (DAE.META_OPTION(SOME(e1)),_)
-      algorithm
-        (cache,e1) := prefixExpWork(cache, env, ih, e1, pre);
-      then (cache,DAE.META_OPTION(SOME(e1)));
-
-    case (DAE.META_OPTION(NONE()),_)
-      algorithm
-      then (cache,DAE.META_OPTION(NONE()));
-
     case (DAE.METARECORDCALL(), _)
       algorithm
         (cache, expl) := prefixExpList(cache, env, ih, inExp.args, pre);
@@ -1163,13 +1137,6 @@ algorithm
           outStmts := elem::outStmts;
         then ();
 
-      case DAE.STMT_FAILURE(b,source)
-        algorithm
-          (outCache,b) := prefixStatements(outCache,env,inIH,b,p);
-          elem := DAE.STMT_FAILURE(b,source);
-          outStmts := elem::outStmts;
-        then ();
-
       case DAE.STMT_RETURN(source)
         algorithm
           elem := DAE.STMT_RETURN(source);
@@ -1247,20 +1214,7 @@ public function prefixExpressionsInType
   output FCore.Cache outCache;
   output DAE.Type outTy;
 algorithm
-  (outCache, outTy) := matchcontinue inTy
-    // don't do this for MetaModelica!
-    case _
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-      then
-       (inCache, inTy);
-
-    else
-      algorithm
-        (outTy, (outCache, _, _, _)) := Types.traverseType(inTy, (inCache, inEnv, inIH, inPre), prefixArrayDimensions);
-      then
-        (outCache, outTy);
-  end matchcontinue;
+  (outTy, (outCache, _, _, _)) := Types.traverseType(inTy, (inCache, inEnv, inIH, inPre), prefixArrayDimensions);
 end prefixExpressionsInType;
 
 protected function prefixArrayDimensions

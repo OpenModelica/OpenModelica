@@ -11554,14 +11554,6 @@ algorithm
       then
         files;
 
-    case (DAE.STMT_FAILURE(source = source, body = stmts)::rest, files)
-      algorithm
-        files := getFilesFromDAEElementSource(source, files);
-        files := getFilesFromStatements(stmts, files);
-        files := getFilesFromStatements(rest, files);
-      then
-        files;
-
   end match;
 end getFilesFromStatements;
 
@@ -13564,7 +13556,7 @@ algorithm
   newFuncs := Inline.inlineCallsInFunctions(newFuncs, (NONE(), {DAE.NORM_INLINE(), DAE.AFTER_INDEX_RED_INLINE()}));
   (newFuncs, literals) := DAEUtil.traverseDAEFunctions(newFuncs, SimCodeFunctionUtil.findLiteralsHelper, literals);
   (_, _, lits) := literals;
-  (simFuncs, newRecordDecls) := SimCodeFunctionUtil.elaborateFunctions(program, newFuncs, {}, lits, {});
+  (simFuncs, newRecordDecls) := SimCodeFunctionUtil.elaborateFunctions(program, newFuncs, lits, {});
 
   modelInfo.functions := listAppend(modelInfo.functions, simFuncs);
 

@@ -175,7 +175,6 @@ fn stmt_kind(stmt: &DAE::Statement) -> &'static str {
         S::STMT_BREAK { .. } => "STMT_BREAK",
         S::STMT_CONTINUE { .. } => "STMT_CONTINUE",
         S::STMT_ARRAY_INIT { .. } => "STMT_ARRAY_INIT",
-        S::STMT_FAILURE { .. } => "STMT_FAILURE",
     }
 }
 

@@ -96,13 +96,7 @@ algorithm
     case ClassInf.HAS_RESTRICTIONS(hasEquations = b1, hasAlgorithms = b2)
       then "has" + (if b1 then " equations" else "") + (if b2 then " algorithms" else "") + (if b1 then " constraints" else "");
     case ClassInf.EXTERNAL_OBJ() then "ExternalObject";
-    case ClassInf.META_TUPLE() then "tuple";
-    case ClassInf.META_LIST() then "list";
-    case ClassInf.META_OPTION() then "Option";
-    case ClassInf.META_RECORD() then "meta_record";
     case ClassInf.META_POLYMORPHIC() then "polymorphic";
-    case ClassInf.META_ARRAY() then "meta_array";
-    case ClassInf.META_UNIONTYPE() then "uniontype";
     else "#printStateStr failed#";
   end match;
 end printStateStr;
@@ -242,12 +236,6 @@ algorithm
 
     case ClassInf.EXTERNAL_OBJ(p) then p;
 
-    case ClassInf.META_TUPLE(p) then p;
-    case ClassInf.META_LIST(p) then p;
-    case ClassInf.META_OPTION(p) then p;
-    case ClassInf.META_RECORD(p) then p;
-    case ClassInf.META_UNIONTYPE(p) then p;
-    case ClassInf.META_ARRAY(p) then p;
     case ClassInf.META_POLYMORPHIC(p) then p;
 
     else Absyn.IDENT("#getStateName failed#");
@@ -311,8 +299,6 @@ algorithm
       then ClassInf.TYPE_CLOCK(p);
     case (SCode.R_PREDEFINED_ENUMERATION(),p) then ClassInf.TYPE_ENUM(p);
      /* Meta Modelica extensions */
-    case (SCode.R_UNIONTYPE(),p) then ClassInf.META_UNIONTYPE(p, inRestriction.typeVars);
-    case (SCode.R_METARECORD(),p) then ClassInf.META_RECORD(p);
   end match;
 end start_dispatch;
 
@@ -348,9 +334,6 @@ algorithm
     // BTH
     case (ClassInf.TYPE_CLOCK(),ClassInf.NEWDEF()) then inState;
     case (ClassInf.TYPE_ENUM(),ClassInf.NEWDEF()) then inState;
-    case (ClassInf.META_UNIONTYPE(),ClassInf.NEWDEF()) then inState;  // Added 2009-05-11. sjoelund
-    case (ClassInf.META_RECORD(),ClassInf.NEWDEF()) then inState;  // Added 2009-08-18. sjoelund
-
    /* Event 'FOUND_COMPONENT' */
     case (ClassInf.UNKNOWN(path = p),ClassInf.FOUND_COMPONENT()) then ClassInf.HAS_RESTRICTIONS(p,false,false,false);  /* Event `NEWDEF\' */
     case (ClassInf.OPTIMIZATION(),ClassInf.FOUND_COMPONENT()) then inState;
@@ -377,9 +360,6 @@ algorithm
     case (ClassInf.TYPE_BOOL(),ClassInf.FOUND_COMPONENT()) then inState;
     case (ClassInf.TYPE_CLOCK(),ClassInf.FOUND_COMPONENT()) then inState;
     case (ClassInf.TYPE_ENUM(),ClassInf.FOUND_COMPONENT()) then inState;
-    case (ClassInf.META_RECORD(),ClassInf.FOUND_COMPONENT()) then inState;  // Added 2009-08-19. sjoelund
-    case (ClassInf.META_UNIONTYPE(), ClassInf.FOUND_COMPONENT()) then inState;
-
    /* Event `FOUND_EQUATION\' */
     case (ClassInf.UNKNOWN(path = p),ClassInf.FOUND_EQUATION()) then ClassInf.HAS_RESTRICTIONS(p,true,false,false);
     case (ClassInf.OPTIMIZATION(),ClassInf.FOUND_EQUATION()) then inState;
@@ -469,13 +449,6 @@ algorithm
 
     case (ClassInf.FUNCTION(),SCode.R_FUNCTION(_)) then ();
     case (ClassInf.HAS_RESTRICTIONS(hasEquations=false,hasConstraints=false),SCode.R_FUNCTION(_)) then ();
-    case (ClassInf.META_TUPLE(),SCode.R_TYPE()) then ();
-    case (ClassInf.META_LIST(),SCode.R_TYPE()) then ();
-    case (ClassInf.META_OPTION(),SCode.R_TYPE()) then ();
-    case (ClassInf.META_RECORD(),SCode.R_TYPE()) then ();
-    case (ClassInf.META_ARRAY(),SCode.R_TYPE()) then ();
-    case (ClassInf.META_UNIONTYPE(),SCode.R_TYPE()) then ();
-
   end match;
 end valid;
 
@@ -643,16 +616,6 @@ algorithm
     else false;
   end match;
 end isRecord;
-
-public function isMetaRecord
-  input ClassInf.State inState;
-  output Boolean outIsRecord;
-algorithm
-  outIsRecord := match inState
-    case ClassInf.META_RECORD() then true;
-    else false;
-  end match;
-end isMetaRecord;
 
 annotation(__OpenModelica_Interface="frontend_dump");
 end ClassInfUtil;

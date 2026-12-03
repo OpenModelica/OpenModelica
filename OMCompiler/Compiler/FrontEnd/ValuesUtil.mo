@@ -688,40 +688,6 @@ algorithm
       then DAE.TUPLE(explist);
 
     /* MetaModelica types */
-    case Values.OPTION(SOME(v))
-      algorithm
-        e := valueExp(v);
-        (e,_) := Types.matchType(e, Types.typeOfValue(v), DAE.T_METABOXED_DEFAULT, true);
-      then DAE.META_OPTION(SOME(e));
-
-    case Values.OPTION(NONE()) then DAE.META_OPTION(NONE());
-
-    case Values.META_TUPLE(vallist)
-      algorithm
-        explist := List.map(vallist, function valueExp(originalExp=NONE()));
-        typelist := List.map(vallist, Types.typeOfValue);
-        (explist,_) := Types.matchTypeTuple(explist, typelist, List.map(typelist, Types.boxIfUnboxedType), true);
-      then DAE.META_TUPLE(explist);
-
-    case Values.LIST({}) then DAE.LIST({});
-
-    case Values.LIST(vallist)
-      algorithm
-        explist := List.map(vallist, function valueExp(originalExp=NONE()));
-        typelist := List.map(vallist, Types.typeOfValue);
-        vt := Types.boxIfUnboxedType(List.reduce(typelist,Types.superType));
-        (explist,_) := Types.matchTypes(explist, typelist, vt, true);
-      then DAE.LIST(explist);
-
-    case Values.META_ARRAY(vallist)
-      algorithm
-        explist := List.map(vallist, function valueExp(originalExp=NONE()));
-        typelist := List.map(vallist, Types.typeOfValue);
-        vt := Types.boxIfUnboxedType(List.reduce(typelist,Types.superType));
-        (explist,_) := Types.matchTypes(explist, typelist, vt, true);
-      then Expression.makeBuiltinCall("listArrayLiteral", {DAE.LIST(explist)}, DAE.T_METAARRAY(vt), false);
-
-      /* MetaRecord */
     case Values.RECORD(path,vallist,namelst,ix)
       algorithm
         true := ix >= 0;
@@ -732,11 +698,6 @@ algorithm
 
     case Values.META_FAIL()
       then DAE.CALL(Absyn.IDENT("fail"),{},DAE.callAttrBuiltinOther);
-
-    case Values.META_BOX(v)
-      algorithm
-        e := valueExp(v);
-      then DAE.BOX(e);
 
     case Values.CODE(A=code)
       then DAE.CODE(code,DAE.T_UNKNOWN_DEFAULT);
@@ -1649,28 +1610,6 @@ algorithm
   end match;
 end printCodeVariableName;
 
-public function boxIfUnboxedVal
-  input Values.Value v;
-  output Values.Value ov;
-algorithm
-  ov := match v
-    case Values.INTEGER(_) then Values.META_BOX(v);
-    case Values.REAL(_) then Values.META_BOX(v);
-    case Values.BOOL(_) then Values.META_BOX(v);
-    else v;
-  end match;
-end boxIfUnboxedVal;
-
-public function unboxIfBoxedVal
-  input Values.Value iv;
-  output Values.Value ov;
-algorithm
-  ov := match iv local Values.Value v;
-    case Values.META_BOX(v) then v;
-    else iv;
-  end match;
-end unboxIfBoxedVal;
-
 public function arrayOrListVals
   input Values.Value v;
   input Boolean boxIfUnboxed;
@@ -1678,8 +1617,6 @@ public function arrayOrListVals
 algorithm
   vals := match (v,boxIfUnboxed)
     case (Values.ARRAY(valueLst = vals),_) then vals;
-    case (Values.LIST(vals),true) then List.map(vals,boxIfUnboxedVal);
-    case (Values.LIST(vals),_) then vals;
   end match;
 end arrayOrListVals;
 
@@ -1779,7 +1716,6 @@ public function arraySize
 algorithm
   size := match value
     case Values.Value.ARRAY() then listHead(value.dimLst);
-    case Values.Value.META_ARRAY() then listLength(value.valueLst);
     else 0;
   end match;
 end arraySize;

@@ -120,7 +120,6 @@ import Builtin;
 import Ceval;
 import ConnectUtil;
 import ComponentReference;
-protected import ComponentReferenceBasics;
 import Config;
 import DAEUtil;
 import Debug;
@@ -139,7 +138,6 @@ import Global;
 import HashTable;
 import HashTable5;
 import InstHashTable;
-import InstMeta;
 import InstSection;
 import InstBinding;
 import InstVar;
@@ -2290,14 +2288,7 @@ algorithm
         // Search for equalityConstraint
         eqConstraint := InstUtil.equalityConstraint(env5, els, info);
         ci_state6 := if isSome(ed) then ClassInfUtil.assertTrans(ci_state6,ClassInf.FOUND_EXT_DECL(),info) else ci_state6;
-        (cache,oty) := InstMeta.fixUniontype(cache, env5, ci_state6, inClassDef6);
-        () := match oty
-          case SOME(ty as DAE.T_METAUNIONTYPE(typeVars=_::_))
-            algorithm
-              Error.addSourceMessage(Error.UNIONTYPE_MISSING_TYPEVARS, {TypesDump.unparseType(ty)}, info);
-            then fail();
-          else ();
-        end match;
+        oty := NONE();
       then
         (cache,env5,ih,store,dae,csets5,ci_state6,vars,oty,NONE(),eqConstraint,graph);
 
@@ -2467,64 +2458,9 @@ algorithm
       then
         (cache,env_2,ih,store,dae,csets_1,ci_state_1,vars,bc,oDA,eqConstraint,graph);
 
-    // MetaModelica extension
-    case (_, _, _, _, mods, _, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(),modifications = mod), _, _, _, _, _, _, _, _, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
-        Error.addSourceMessage(Error.META_COMPLEX_TYPE_MOD, {}, info);
-      then fail();
-
-    case (cache, env, ih, store, mods, pre, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(Absyn.IDENT("list"),{tSpec},NONE()),modifications = mod, attributes=DA), _, _, _, _, inst_dims, impl, _, graph, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mutable.access(stopInst);
-        true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
-        (cache,_,ih,tys,csets,oDA) :=
-        instClassDefHelper(cache,env,ih,{tSpec},pre,inst_dims,impl,{}, inSets,info);
-        ty := listHead(tys);
-        ty := Types.boxIfUnboxedType(ty);
-        bc := SOME(DAE.T_METALIST(ty));
-        oDA := SCodeUtil.mergeAttributes(DA,oDA);
-      then (cache,env,ih,store,DAE.emptyDae,csets,ClassInf.META_LIST(Absyn.IDENT("")),{},bc,oDA,NONE(),graph);
-
-    case (cache, env, ih, store, mods, pre, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(Absyn.IDENT("Option"),{tSpec},NONE()),modifications = mod, attributes=DA), _, _, _, _, inst_dims, impl, _, graph, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mutable.access(stopInst);
-        true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
-        (cache,_,ih,{ty},csets,oDA) :=
-        instClassDefHelper(cache,env,ih,{tSpec},pre,inst_dims,impl,{}, inSets,info);
-        ty := Types.boxIfUnboxedType(ty);
-        bc := SOME(DAE.T_METAOPTION(ty));
-        oDA := SCodeUtil.mergeAttributes(DA,oDA);
-      then (cache,env,ih,store,DAE.emptyDae,csets,ClassInf.META_OPTION(Absyn.IDENT("")),{},bc,oDA,NONE(),graph);
-
-    case (cache, env, ih, store, mods, pre, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(Absyn.IDENT("tuple"),tSpecs,NONE()),modifications = mod, attributes=DA), _, _, _, _, inst_dims, impl, _, graph, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mutable.access(stopInst);
-        true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
-        (cache,_,ih,tys,csets,oDA) := instClassDefHelper(cache,env,ih,tSpecs,pre,inst_dims,impl,{}, inSets,info);
-        tys := List.map(tys, Types.boxIfUnboxedType);
-        bc := SOME(DAE.T_METATUPLE(tys));
-        oDA := SCodeUtil.mergeAttributes(DA,oDA);
-      then (cache,env,ih,store,DAE.emptyDae,csets,ClassInf.META_TUPLE(Absyn.IDENT("")),{},bc,oDA,NONE(),graph);
-
-    case (cache, env, ih, store, mods, pre, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(Absyn.IDENT("array"),{tSpec},NONE()),modifications = mod, attributes=DA), _, _, _, _, inst_dims, impl, _, graph, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mutable.access(stopInst);
-        true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
-        (cache,_,ih,{ty},csets,oDA) := instClassDefHelper(cache,env,ih,{tSpec},pre,inst_dims,impl,{}, inSets,info);
-        ty := Types.boxIfUnboxedType(ty);
-        bc := SOME(DAE.T_METAARRAY(ty));
-        oDA := SCodeUtil.mergeAttributes(DA,oDA);
-      then (cache,env,ih,store,DAE.emptyDae,csets,ClassInf.META_ARRAY(Absyn.IDENT(className)),{},bc,oDA,NONE(),graph);
-
+    // type variable of a polymorphic builtin function
     case (cache, env, ih, store, mods, pre, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(Absyn.IDENT("polymorphic"),{Absyn.TPATH(Absyn.IDENT("Any"),NONE())},NONE()),modifications = mod, attributes=DA), _, _, _, _, inst_dims, impl, _, graph, _)
       algorithm
-        // true = Config.acceptMetaModelicaGrammar(); // We use this for builtins also
         false := Mutable.access(stopInst);
         true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
         (cache,_,ih,_,csets,oDA) := instClassDefHelper(cache,env,ih,{},pre,inst_dims,impl,{}, inSets,info);
@@ -2534,7 +2470,6 @@ algorithm
 
     case (_, _, _, _, mods, _, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(path=Absyn.IDENT("polymorphic")),modifications=mod), _, _, _, _, _, _, _, _, _)
       algorithm
-        // true = Config.acceptMetaModelicaGrammar(); // We use this for builtins also
         true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
         Error.addSourceMessage(Error.META_POLYMORPHIC, {className}, info);
       then fail();
@@ -2545,42 +2480,6 @@ algorithm
         (outCache,outEnv,outIH,outStore,outDae,outSets,outState,outTypesVarLst,oty,optDerAttr,outEqualityConstraint,outGraph)
         := instClassdef2(cache,env,ih,store,mods,pre,ci_state,className,SCode.DERIVED(Absyn.TCOMPLEX(Absyn.IDENT(str),tSpecs,NONE()),mod,DA),re,vis,partialPrefix,encapsulatedPrefix,inst_dims,impl,inCallingScope,graph,inSets,instSingleCref,comment,info,stopInst);
       then (outCache,outEnv,outIH,outStore,outDae,outSets,outState,outTypesVarLst,oty,optDerAttr,outEqualityConstraint,outGraph);
-
-    case (cache, env, ih, store, mods, pre, _, SCode.DERIVED(typeSpec=Absyn.TCOMPLEX(cn,tSpecs,NONE()),modifications = mod, attributes=DA), _, _, _, _, inst_dims, impl, _, graph, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mutable.access(stopInst);
-        true := Mod.emptyModOrEquality(mods) and SCodeUtil.emptyModOrEquality(mod);
-        false := listMember(AbsynUtil.pathString(cn), {"tuple","Tuple","array","Array","Option","list","List"});
-        (cache,(SCode.CLASS(name=cn2,restriction=SCode.R_UNIONTYPE(typeVars=typeVars),classDef=classDef)),cenv) := Lookup.lookupClass(cache, env, cn, SOME(info));
-        (cache,fq_class) := makeFullyQualifiedIdent(cache,cenv,cn2);
-        new_ci_state := ClassInf.META_UNIONTYPE(fq_class, typeVars);
-        (cache,SOME(ty as DAE.T_METAUNIONTYPE())) := InstMeta.fixUniontype(cache, env, new_ci_state, classDef);
-        (cache,_,ih,tys,csets,oDA) := instClassDefHelper(cache,env,ih,tSpecs,pre,inst_dims,impl,{}, inSets,info);
-        tys := list(Types.boxIfUnboxedType(t) for t in tys);
-        if not (listLength(tys)==listLength(typeVars)) then
-          Error.addSourceMessage(Error.UNIONTYPE_WRONG_NUM_TYPEVARS,{AbsynUtil.pathString(fq_class),String(listLength(typeVars)),String(listLength(tys))},info);
-          fail();
-        end if;
-        ty := Types.setTypeVariables(ty, tys);
-        oDA := SCodeUtil.mergeAttributes(DA,oDA);
-        bc := SOME(ty);
-      then (cache,env,ih,store,DAE.emptyDae,csets,new_ci_state,{},bc,oDA,NONE(),graph);
-
-    case (_, _, _, _, _, _, _, SCode.DERIVED(typeSpec=tSpec as Absyn.TCOMPLEX(arrayDim=SOME(_))), _, _, _, _, _, _, _, _, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        cns := Dump.unparseTypeSpec(tSpec);
-        Error.addSourceMessage(Error.META_INVALID_COMPLEX_TYPE, {cns}, info);
-      then fail();
-
-    case (_, _, _, _, _, _, _, SCode.DERIVED(typeSpec=tSpec as Absyn.TCOMPLEX(path=cn,typeSpecs=tSpecs)), _, _, _, _, _, _, _, _, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        false := listMember((AbsynUtil.pathString(cn),listLength(tSpecs)==1), {("tuple",false),("array",true),("Option",true),("list",true)});
-        cns := Dump.unparseTypeSpec(tSpec);
-        Error.addSourceMessage(Error.META_INVALID_COMPLEX_TYPE, {cns}, info);
-      then fail();
 
     /* ----------------------- */
 
@@ -3076,7 +2975,7 @@ protected
 algorithm
   cache := InstUtil.pushStructuralParameters(inCache);
 
-  // Sort elements based on their dependencies. This is not done for MetaModelica
+  // Sort elements based on their dependencies.
   el := InstUtil.sortElementList(inElements, inEnv, FGraph.inFunctionScope(inEnv));
   // adrpo: MAKE SURE inner objects ARE FIRST in the list for instantiation!
   el := InstUtil.sortInnerFirstTplLstElementMod(el);
@@ -3601,78 +3500,6 @@ algorithm
       then
         (cache, env, ih, store, dae, csets, ci_state, vars, graph);
 
-    //------------------------------------------------------------------------
-    // MetaModelica Complex Types. Part of MetaModelica extension.
-    //------------------------------------------------------------------------
-    case (cache, env, ih, store, mods, pre, ci_state, (comp as SCode.COMPONENT(
-          name,
-          prefixes as SCode.PREFIXES(
-            finalPrefix = final_prefix,
-            innerOuter = io
-            ),
-          attr as SCode.ATTR(arrayDims = ad, connectorType = ct),
-          ts as Absyn.TCOMPLEX(path = type_name), m, comment, cond, info), cmod), inst_dims, impl, graph, csets)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-
-        // see if we have a modification on the inner component
-        if SCodeUtil.finalBool(final_prefix) then
-          m := InstUtil.traverseModAddFinal(m);
-          comp := SCode.COMPONENT(name, prefixes, attr, ts, m, comment, cond, info);
-        end if;
-
-        // Fails if multiple decls not identical
-        already_declared := InstUtil.checkMultiplyDeclared(cache, env, mods, pre,
-          ci_state, (comp, cmod), inst_dims, impl);
-        cref := ComponentReferenceBasics.makeCrefIdent(name, DAE.T_UNKNOWN_DEFAULT, {});
-        (cache,_) := PrefixUtil.prefixCref(cache, env, ih, pre, cref);
-
-
-        // The types in the environment does not have correct Binding.
-        // We must update those variables that is found in m into a new environment.
-        own_cref := Absyn.CREF_IDENT(name, {}) ;
-        // In case we want to EQBOUND a complex type, e.g. when declaring constants. /sjoelund 2009-10-30
-        (cache, m_1) := Mod.elabMod(cache, env, ih, pre, m, impl, Mod.COMPONENT(name), info);
-
-        //---------
-        // We build up a class structure for the complex type
-        id := AbsynUtil.pathString(type_name);
-
-        cls := SCode.CLASS(id, SCode.defaultPrefixes, SCode.NOT_ENCAPSULATED(),
-          SCode.NOT_PARTIAL(), SCode.R_TYPE(), SCode.DERIVED(ts, SCode.NOMOD(),
-          SCode.ATTR(ad, ct, SCode.NON_PARALLEL(), SCode.VAR(), Absyn.BIDIR(), Absyn.NONFIELD())), SCode.noComment, info);
-
-        // The variable declaration and the (optional) equation modification are inspected for array dimensions.
-        // Gather all the dimensions
-        // (Absyn.IDENT("Integer") is used as a dummy)
-        (cache, dims) := InstUtil.elabArraydim(cache, env, own_cref, Absyn.IDENT("Integer"),
-          ad, NONE(), impl, true, false, pre, info, inst_dims);
-
-        // Instantiate the component
-        (cache, comp_env, ih, store, dae, csets, ty, graph_new) :=
-          InstVar.instVar(cache, env, ih, store,ci_state, m_1, pre, name, cls, attr,
-            prefixes, dims, {}, inst_dims, impl, comment, info, graph, csets, env);
-
-        // print("instElement -> component: " + n + " ty: " + TypesDump.printTypeStr(ty) + "\n");
-
-        // The environment is extended (updated) with the new variable binding.
-        (cache, binding) := InstBinding.makeBinding(cache, env, attr, m_1, ty, pre, name, info);
-
-        // true in update_frame means the variable is now instantiated.
-        dae_attr := DAEUtil.translateSCodeAttrToDAEAttr(attr, prefixes);
-        ty := Types.traverseType(ty, 1, Types.setIsFunctionPointer);
-        new_var := DAE.TYPES_VAR(name, dae_attr, ty, binding, false, NONE()) ;
-
-        // type info present Now we can also put the binding into the dae.
-        // If the type is one of the simple, predifined types a simple variable
-        // declaration is added to the DAE.
-        env := FGraph.updateComp(env, new_var, FCore.VAR_DAE(), comp_env);
-        vars := if already_declared then {} else {new_var};
-        dae := if already_declared then DAE.emptyDae else dae;
-        (_, ih, graph) := InnerOuter.handleInnerOuterEquations(io, DAE.emptyDae, ih, graph_new, graph);
-      then
-        (cache, env, ih, store, dae, csets, ci_state, vars, graph);
-
     //------------------------------
     // If the class lookup in the previous rule fails, this rule catches the error
     // and prints an error message about the unknown class.
@@ -3743,13 +3570,6 @@ protected function updateCompeltsMods
 algorithm
   (outCache,outEnv,outIH,outComponents) :=
   matchcontinue inImplicit
-
-    /*
-    case (_,_,_,_,_,_,_)
-      algorithm
-        true = Config.acceptMetaModelicaGrammar();
-      then
-        (inCache,inEnv,inIH,inComponents);*/
 
     case _
       algorithm
@@ -4614,12 +4434,6 @@ algorithm
     // Other functions that can not be represented in env due to e.g. applicable to any record
     case "smooth" then Absyn.IDENT("smooth");
 
-    // MetaModelica extensions
-    case "list" algorithm isKnownBuiltin:=Config.acceptMetaModelicaGrammar(); then Absyn.IDENT("list");
-    case "Option" algorithm isKnownBuiltin:=Config.acceptMetaModelicaGrammar(); then Absyn.IDENT("Option");
-    case "tuple" algorithm isKnownBuiltin:=Config.acceptMetaModelicaGrammar(); then Absyn.IDENT("tuple");
-    case "polymorphic" algorithm isKnownBuiltin:=Config.acceptMetaModelicaGrammar(); then Absyn.IDENT("polymorphic");
-    case "array" algorithm isKnownBuiltin:=Config.acceptMetaModelicaGrammar(); then Absyn.IDENT("array");
     else algorithm isKnownBuiltin:=false; then Absyn.IDENT("");
   end match;
 end makeFullyQualifiedIdentCheckBuiltin;

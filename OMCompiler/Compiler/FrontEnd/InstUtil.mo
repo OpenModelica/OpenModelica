@@ -67,7 +67,6 @@ import Error;
 import Util;
 import ComponentReference;
 protected import ComponentReferenceBasics;
-import Patternm;
 import DAEUtil;
 import DAEDump;
 import Types;
@@ -322,8 +321,7 @@ algorithm
 end lookupTopLevelClass;
 
 public function fixInstClassType
-"Fixes the type of a class if it is uniontype or function reference.
-  These are MetaModelica extensions."
+"Fixes the type of a class if it is a $Code type or a function reference."
   input DAE.Type ty;
   input Boolean isPartialFn;
   output DAE.Type outType;
@@ -541,10 +539,6 @@ algorithm
       list<SCode.AlgorithmSection> normalAlgorithmLst1,normalAlgorithmLst2;
       list<SCode.AlgorithmSection> initialAlgorithmLst1,initialAlgorithmLst2;
       SCode.ClassDef cd1, cd2;
-
-    // when -g=MetaModelica, check class equality!
-    case (_,_) guard Config.acceptMetaModelicaGrammar() and not valueEq(c1, c2)
-      then false;
 
     // check the types for equality!
     case (SCode.CLASS(restriction = SCode.R_TYPE()),_) guard not valueEq(c1, c2)
@@ -1298,8 +1292,7 @@ end addNomod;
 
 public function sortElementList
   "Sorts constants and parameters by dependencies, so that they are instantiated
-  before they are used.
-  For MetaModelica we just check for cycles. We do not do reordering"
+  before they are used."
   input output list<Element> inElements;
   input FCore.Graph inEnv;
   input Boolean isFunctionScope;
@@ -1312,10 +1305,8 @@ algorithm
   // sort the elements according to the dependencies
   g := Graph.buildGraph(inElements, getElementDependencies, (inElements,isFunctionScope));
   (outE, cycles) := Graph.topologicalSort(g, isElementEqual);
-  if not Config.acceptMetaModelicaGrammar() then
-    // append the elements in the cycles as they might not actually be cycles, but they depend on elements not in the list (i.e. package constants, etc)!
-    inElements := listAppend(outE, List.map(cycles, Util.tuple21));
-  end if;
+  // append the elements in the cycles as they might not actually be cycles, but they depend on elements not in the list (i.e. package constants, etc)!
+  inElements := listAppend(outE, List.map(cycles, Util.tuple21));
   checkCyclicalComponents(cycles, inEnv);
 end sortElementList;
 
@@ -2417,7 +2408,6 @@ algorithm
       algorithm
         print("Depreciated record constructor used: Inst.addRecordConstructorsToTheCache");
 
-        // false = Config.acceptMetaModelicaGrammar();
         true := AbsynUtil.isInputOrOutput(inDirection);
         // TODO, add the env path to the check!
         false := stringEq(AbsynUtil.pathLastIdent(path), name);
@@ -3162,20 +3152,6 @@ algorithm
     case (cache, _, _, _, cl as SCode.CLASS(restriction = SCode.R_RECORD(_),
                                         classDef = SCode.PARTS()), _, _) then (cache,{},cl,DAE.NOMOD());
 
-    //------------------------
-    // MetaModelica extension
-    case (cache, env, _, pre, cl as SCode.CLASS(name = id, info=info,
-                                       classDef = SCode.DERIVED(typeSpec = Absyn.TCOMPLEX(path = Absyn.IDENT(), arrayDim = ad))),
-          dims,impl)
-      algorithm
-        true:=Config.acceptMetaModelicaGrammar();
-        owncref := Absyn.CREF_IDENT(id,{});
-        ad_1 := getOptionArraydim(ad);
-        // Absyn.IDENT("Integer") used as a dummie
-        (cache,dim1) := elabArraydim(cache,env, owncref, Absyn.IDENT("Integer"), ad_1,NONE(),impl,true,false,pre,info,dims);
-      then
-        (cache,dim1,cl,DAE.NOMOD());
-
     // Partial function definitions with no output - stefan
     case (cache, _, _, _,
       cl as SCode.CLASS(restriction = SCode.R_FUNCTION(SCode.FR_NORMAL_FUNCTION(_)),
@@ -3189,12 +3165,6 @@ algorithm
       algorithm
         Error.addSourceMessage(Error.META_FUNCTION_TYPE_NO_PARTIAL_PREFIX, {id}, info);
       then fail();
-
-    // MetaModelica Uniontype. Added 2009-05-11 sjoelund
-    case (cache, _, _, _,
-      cl as SCode.CLASS(restriction = SCode.R_UNIONTYPE()), _, _)
-      then (cache,{},cl,DAE.NOMOD());
-      /*----------------------*/
 
     // Derived classes with restriction type, e.g. type Point = Real[3];
     case (cache, env, ih, pre,
@@ -4131,7 +4101,6 @@ algorithm
     /*/ if not meta-modelica and we have a partial function, DO NOT ADD IT TO THE DAE!
     case (cache, funcs, pPrefix as SCode.PARTIAL())
       algorithm
-        false = Config.acceptMetaModelicaGrammar();
         true = System.getPartialInstantiation();
         // if all the functions are complete, add them, otherwise, NO
         fLst = List.select(funcs, DAEUtil.isNotCompleteFunction);
@@ -4585,12 +4554,6 @@ algorithm
       Absyn.Path path;
     case (exp as DAE.CREF(componentRef=cr),els)
       algorithm
-        els := List.select1(els,checkExpInputUsed3,cr);
-      then (exp,els);
-    case (exp as DAE.CALL(path=path),els)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        cr := ComponentReference.pathToCref(path);
         els := List.select1(els,checkExpInputUsed3,cr);
       then (exp,els);
     else (inExp,inEls);
@@ -5220,31 +5183,14 @@ algorithm
       then
         resType;
 
-    /* MetaModelica extension */
-    case (_,ClassInf.META_TUPLE(_),_,SOME(bc2),_,_) then bc2;
-    case (_,ClassInf.META_OPTION(_),_,SOME(bc2),_,_) then bc2;
-    case (_,ClassInf.META_LIST(_),_,SOME(bc2),_,_) then bc2;
     case (_,ClassInf.META_POLYMORPHIC(_),_,SOME(bc2),_,_) then bc2;
-    case (_,ClassInf.META_ARRAY(_),_,SOME(bc2),_,_) then bc2;
-    case (_,ClassInf.META_UNIONTYPE(_),_,SOME(bc2),_,_) then bc2;
-    case (p,ClassInf.META_UNIONTYPE(_),_,_,_,_)
-      algorithm
-        pstr := AbsynUtil.pathString(p);
-        info := SCodeUtil.elementInfo(inClass);
-        Error.addSourceMessage(Error.META_UNIONTYPE_ALIAS_MODS, {pstr}, info);
-      then fail();
-    /*------------------------*/
 
     // not extending
     case (_,st,l,NONE(),equalityConstraint,_)
-      algorithm
-        failure(ClassInf.META_UNIONTYPE(_) := st);
       then DAE.T_COMPLEX(st,l,equalityConstraint);
 
     // extending
     case (_,st,l,SOME(bc),equalityConstraint,_)
-      algorithm
-        failure(ClassInf.META_UNIONTYPE(_) := st);
       then DAE.T_SUBTYPE_BASIC(st,l,bc,equalityConstraint);
   end matchcontinue;
 end mktype;
@@ -7106,9 +7052,7 @@ algorithm
     case ((elt1 as DAE.ALGORITHM(source=source))::elts, SOME(elt2))
       algorithm
         str := AbsynUtil.pathString(path);
-        if not Config.acceptMetaModelicaGrammar() then
-          Error.addSourceMessage(Error.FUNCTION_MULTIPLE_ALGORITHM,{str},ElementSource.getElementSourceFileInfo(source));
-        end if;
+        Error.addSourceMessage(Error.FUNCTION_MULTIPLE_ALGORITHM,{str},ElementSource.getElementSourceFileInfo(source));
       then optimizeFunctionCheckForLocals(path,elts,SOME(elt1),elt2::acc,invars,outvars);
     case ((elt as DAE.ALGORITHM())::elts, NONE())
       then optimizeFunctionCheckForLocals(path,elts,SOME(elt),acc,invars,outvars);
@@ -7244,8 +7188,6 @@ algorithm
       list<DAE.Exp> inputs;
       DAE.Exp e1,e2,e3;
       list<DAE.Element> localDecls;
-      DAE.MatchType matchType;
-      list<DAE.MatchCase> cases;
       list<list<String>> aliases;
       DAE.CallAttributes attr;
       DAE.Exp call;
@@ -7266,53 +7208,9 @@ algorithm
         (e3,b2) := optimizeStatementTail3(path,e3,vars,lhsVars,source);
         true := b1 or b2;
       then (DAE.IFEXP(e1,e2,e3),true);
-    case (_, DAE.MATCHEXPRESSION(matchType as DAE.MATCH(_) /*TODO:matchcontinue*/,inputs,aliases,localDecls,cases,et))
-      algorithm
-        cases := optimizeStatementTailMatchCases(path,cases,false,{},vars,lhsVars,source);
-      then (DAE.MATCHEXPRESSION(matchType,inputs,aliases,localDecls,cases,et),true);
     else (rhs,false);
   end matchcontinue;
 end optimizeStatementTail3;
-
-protected function optimizeStatementTailMatchCases
-  input Absyn.Path path;
-  input list<DAE.MatchCase> inCases;
-  input Boolean changed;
-  input list<DAE.MatchCase> inAcc;
-  input list<String> vars, lhsVars;
-  input DAE.ElementSource source;
-  output list<DAE.MatchCase> ocases;
-algorithm
-  ocases := matchcontinue (inCases, changed, inAcc)
-    local
-      list<DAE.Pattern> patterns;
-      list<DAE.Element> localDecls;
-      list<DAE.Statement> body;
-      Option<DAE.Exp> patternGuard;
-      SourceInfo resultInfo,info;
-      Integer jump;
-      DAE.MatchCase case_;
-      DAE.Exp exp;
-      list<DAE.MatchCase> cases,acc;
-      DAE.ElementSource sourceStmt;
-
-    case ({}, true, acc) then listReverse(acc);
-    case (DAE.CASE(patterns,patternGuard,localDecls,body,SOME(exp),resultInfo,jump,info)::cases, _, acc)
-      algorithm
-        (exp,true) := optimizeStatementTail3(path,exp,vars,lhsVars,source);
-        case_ := DAE.CASE(patterns,patternGuard,localDecls,body,SOME(exp),resultInfo,jump,info);
-      then optimizeStatementTailMatchCases(path,cases,true,case_::acc,vars,lhsVars,source);
-    case (DAE.CASE(patterns,patternGuard,localDecls,body,SOME(DAE.TUPLE({})),resultInfo,jump,info)::cases, _, acc)
-      algorithm
-        DAE.STMT_NORETCALL(exp,sourceStmt) := List.last(body);
-        (exp,true) := optimizeStatementTail3(path,exp,vars,lhsVars,source);
-        body := List.set(body,listLength(body),DAE.STMT_NORETCALL(exp,sourceStmt));
-        case_ := DAE.CASE(patterns,patternGuard,localDecls,body,SOME(DAE.TUPLE({})),resultInfo,jump,info);
-      then optimizeStatementTailMatchCases(path,cases,true,case_::acc,vars,lhsVars,source);
-    case (case_::cases, _, acc)
-      then optimizeStatementTailMatchCases(path,cases,changed,case_::acc,vars,lhsVars,source);
-  end matchcontinue;
-end optimizeStatementTailMatchCases;
 
 public function pushStructuralParameters
   "Cannot be part of Env due to RML issues"
@@ -7720,16 +7618,6 @@ algorithm
     case (DAE.STMT_RETURN(), (_,_,unbound,maybe)) then ((true,true,unbound,maybe));
     case (DAE.STMT_CONTINUE(), (_,_,unbound,maybe)) then ((false,false,unbound,maybe));
     case (DAE.STMT_ARRAY_INIT(), _) then inUnbound;
-    case (DAE.STMT_FAILURE(body=stmts), (_,_,unbound,maybe))
-      algorithm
-        unboundBefore := unbound;
-        (_,b,unbound,maybeBody) := List.fold1(stmts, checkFunctionDefUseStmt, inLoop, (false,false,unbound,maybe));
-        // the failure body is expected to fail partway through, so anything
-        // assigned in it cannot be proven to be assigned afterwards
-        maybe := List.unionOnTrue(maybe, maybeBody, stringEq);
-        maybe := List.unionOnTrue(maybe, List.setDifferenceOnTrue(unboundBefore, unbound, stringEq), stringEq);
-      then ((b,b,unbound,maybe));
-
     // STMT_WHEN not in functions
     // STMT_REINIT not in functions
     else
@@ -7944,7 +7832,6 @@ algorithm
       list<String> unbound;
       DAE.ComponentRef cr;
       DAE.Exp exp;
-      DAE.Pattern pattern;
       String id1,id2;
     case (DAE.CREF(componentRef=DAE.WILD()),_) then inUnbound;
       // Assignment to part of a record
@@ -7963,28 +7850,9 @@ algorithm
         unbound := List.filter1OnTrue(unbound,Util.stringNotEqual,ComponentReferenceBasics.crefFirstIdent(cr));
       then unbound;
     case (DAE.ASUB(exp=exp),unbound) then crefFiltering(exp,unbound);
-    case (DAE.PATTERN(pattern=pattern),unbound)
-      algorithm
-        (_,unbound) := Patternm.traversePattern(pattern,patternFiltering,unbound);
-      then unbound;
     else inUnbound;
   end match;
 end crefFiltering;
-
-protected function patternFiltering
-  input DAE.Pattern inPat;
-  input list<String> inLst;
-  output DAE.Pattern outPat=inPat;
-  output list<String> unbound=inLst;
-algorithm
-  unbound := match inPat
-    case DAE.PAT_AS()
-      then List.filter1OnTrue(unbound,Util.stringNotEqual,inPat.id);
-    case DAE.PAT_AS_FUNC_PTR()
-      then List.filter1OnTrue(unbound,Util.stringNotEqual,inPat.id);
-    else unbound;
-  end match;
-end patternFiltering;
 
 protected function traverseCrefSubs
   input DAE.Exp exp;
@@ -8024,7 +7892,6 @@ algorithm
       tuple<list<String>,list<String>,SourceInfo> arg;
       list<DAE.Exp> inputs;
       list<DAE.Element> localDecls;
-      list<DAE.MatchCase> cases;
       list<tuple<list<String>,list<String>,Boolean>> caseResults;
       DAE.Exp redExpr,iterExp;
       DAE.ReductionIterators iterators;
@@ -8065,35 +7932,6 @@ algorithm
           maybe := List.filter1OnTrue(maybe,Util.stringNotEqual,name);
         end if;
       then (exp,true,(unbound,maybe,info));
-    case (exp as DAE.MATCHEXPRESSION(inputs=inputs,localDecls=localDecls,cases=cases),(unbound,maybe,info))
-      algorithm
-        (_,(unbound,maybe,_)) := Expression.traverseExpTopDown(DAE.LIST(inputs),findUnboundVariableUse,(unbound,maybe,info));
-        unboundLocal := checkFunctionDefUse2(localDecls,NONE(),unbound,{},info);
-        caseResults := list(findUnboundVariableUseInCase(c,unboundLocal,maybe) for c in cases);
-        // Find variables assigned in a case, like: _ = match () case () equation o = 1.5; then ();
-        unbound := List.fold1r(list(Util.tuple31(t) for t in caseResults), List.intersectionOnTrue, stringEq, unbound);
-        // Pessimistic bookkeeping: only variables that are assigned in every
-        // case that can reach the code after the match-expression are proven
-        // to be assigned; the rest cannot be proven to be initialized.
-        provenInit := true;
-        proven := {};
-        assignedUnion := {};
-        maybeMerged := {};
-        for t in caseResults loop
-          (caseUnbound,caseMaybe,caseReturns) := t;
-          if not caseReturns then
-            assigned := List.setDifferenceOnTrue(unboundLocal, caseUnbound, stringEq);
-            proven := if provenInit then assigned else List.intersectionOnTrue(proven, assigned, stringEq);
-            provenInit := false;
-            assignedUnion := List.unionOnTrue(assignedUnion, assigned, stringEq);
-            maybeMerged := List.unionOnTrue(maybeMerged, caseMaybe, stringEq);
-          end if;
-        end for;
-        if not provenInit then
-          maybe := List.unionOnTrue(maybeMerged,
-            List.setDifferenceOnTrue(assignedUnion, proven, stringEq), stringEq);
-        end if;
-      then (exp,false,(unbound,maybe,info));
     case (exp as DAE.REDUCTION(expr=redExpr,iterators=iterators),(unbound,maybe,info))
       algorithm
         // The iterator ranges are evaluated in the enclosing scope.
@@ -8120,7 +7958,9 @@ algorithm
         end for;
         for it in iterators loop
           DAE.REDUCTIONITER(guardExp=guardExp) := it;
-          (_,(unbound,maybe,_)) := Expression.traverseExpTopDown(DAE.META_OPTION(guardExp),findUnboundVariableUse,(unbound,maybe,info));
+          if isSome(guardExp) then
+            (_,(unbound,maybe,_)) := Expression.traverseExpTopDown(Util.getOption(guardExp),findUnboundVariableUse,(unbound,maybe,info));
+          end if;
         end for;
         (_,(unbound,maybe,_)) := Expression.traverseExpTopDown(redExpr,findUnboundVariableUse,(unbound,maybe,info));
         // Restore the enclosing scope's status for the iterator names.
@@ -8130,35 +7970,6 @@ algorithm
     case (exp,arg) then (exp,true,arg);
   end match;
 end findUnboundVariableUse;
-
-protected function findUnboundVariableUseInCase "Check if the expression is used before it is defined"
-  input DAE.MatchCase case_;
-  input list<String> inUnbound;
-  input list<String> inMaybeUnbound;
-  output tuple<list<String>,list<String>,Boolean> outResult "Unbound ; Possibly unbound ; Surely returns or fails";
-algorithm
-  outResult := match (case_,inUnbound)
-    local
-      SourceInfo info,resultInfo;
-      Option<DAE.Exp> patternGuard,result;
-      list<DAE.Pattern> patterns;
-      list<DAE.Statement> body;
-      list<String> unbound,maybe;
-      Boolean returned;
-    case (DAE.CASE(patterns=patterns,patternGuard=patternGuard,body=body,result=result,info=info,resultInfo=resultInfo),unbound)
-      algorithm
-        maybe := inMaybeUnbound;
-        (_,unbound) := Patternm.traversePatternList(patterns,patternFiltering,unbound);
-        (_,maybe) := Patternm.traversePatternList(patterns,patternFiltering,maybe);
-        (_,(unbound,maybe,_)) := Expression.traverseExpTopDown(DAE.META_OPTION(patternGuard),findUnboundVariableUse,(unbound,maybe,info));
-        (_,returned,unbound,maybe) := List.fold1(body, checkFunctionDefUseStmt, true, (false,false,unbound,maybe));
-        (_,(unbound,maybe,_)) := Expression.traverseExpTopDown(DAE.META_OPTION(result),findUnboundVariableUse,(unbound,maybe,resultInfo));
-        // a case without a result expression is 'then fail()': it never
-        // continues past the match-expression
-        returned := returned or not isSome(result);
-      then ((unbound,maybe,returned));
-  end match;
-end findUnboundVariableUseInCase;
 
 public function checkParallelismWRTEnv
   input FCore.Graph inEnv;

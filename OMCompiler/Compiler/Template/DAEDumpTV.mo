@@ -135,29 +135,6 @@ package ClassInf
     end EXTERNAL_OBJ;
 
     /* MetaModelica extension */
-    record META_TUPLE
-      Absyn.Path path;
-    end META_TUPLE;
-
-    record META_LIST
-      Absyn.Path path;
-    end META_LIST;
-
-    record META_OPTION
-      Absyn.Path path;
-    end META_OPTION;
-
-    record META_RECORD
-      Absyn.Path path;
-    end META_RECORD;
-
-    record META_UNIONTYPE
-      Absyn.Path path;
-    end META_UNIONTYPE;
-
-    record META_ARRAY
-      Absyn.Path path;
-    end META_ARRAY;
 
     record META_POLYMORPHIC
       Absyn.Path path;
@@ -624,10 +601,6 @@ package DAE
       ElementSource source;
     end STMT_BREAK;
 
-    record STMT_FAILURE
-      list<Statement> body;
-      ElementSource source;
-    end STMT_FAILURE;
   end Statement;
 
   uniontype Else "An if statements can one or more `elseif\' branches and an
@@ -1156,37 +1129,6 @@ package DAE
     end T_ANYTYPE;
 
     // MetaModelica extensions
-    record T_METALIST "MetaModelica list type"
-      Type ty "listType";
-    end T_METALIST;
-
-    record T_METATUPLE "MetaModelica tuple type"
-      list<Type> types;
-    end T_METATUPLE;
-
-    record T_METAOPTION "MetaModelica option type"
-      Type ty;
-    end T_METAOPTION;
-
-    record T_METAUNIONTYPE "MetaModelica Uniontype"
-      list<Absyn.Path> paths;
-      Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-      Absyn.Path path;
-    end T_METAUNIONTYPE;
-
-    record T_METARECORD "MetaModelica Record, used by Uniontypes. added by simbj"
-      Absyn.Path path;
-      Absyn.Path utPath "the path to its uniontype; this is what we match the type against";
-      // If the metarecord constructor was added to the FunctionTree, this would
-      // not be needed. They are used to create the datatype in the runtime...
-      Integer index; //The index in the uniontype
-      list<Var> fields;
-      Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-    end T_METARECORD;
-
-    record T_METAARRAY
-      Type ty;
-    end T_METAARRAY;
 
     record T_METABOXED "Used for MetaModelica generic types"
       Type ty;
@@ -1195,10 +1137,6 @@ package DAE
     record T_METAPOLYMORPHIC
       String name;
     end T_METAPOLYMORPHIC;
-
-    record T_METATYPE "this type contains all the meta types"
-      Type ty;
-    end T_METATYPE;
 
   end Type;
 
@@ -1437,22 +1375,6 @@ package DAE
     end REDUCTION;
 
     /* Part of MetaModelica extension. KS */
-    record LIST "MetaModelica list"
-      list<Exp> valList;
-    end LIST;
-
-    record CONS "MetaModelica list cons"
-      Exp car;
-      Exp cdr;
-    end CONS;
-
-    record META_TUPLE
-      list<Exp> listExp;
-    end META_TUPLE;
-
-    record META_OPTION
-      Option<Exp> exp;
-    end META_OPTION;
 
     /*
       Holds a metarecord call
@@ -1464,14 +1386,6 @@ package DAE
       list<String> fieldNames;
       Integer index; //Index in the uniontype
     end METARECORDCALL;
-
-    record MATCHEXPRESSION
-      MatchType matchType;
-      list<Exp> inputs;
-      list<Element> localDecls;
-      list<MatchCase> cases;
-      Type et;
-    end MATCHEXPRESSION;
 
     record BOX "MetaModelica boxed value"
       Exp exp;
@@ -1490,10 +1404,6 @@ package DAE
       Integer index;
       Type ty "The type is required for code generation to work properly";
     end SHARED_LITERAL;
-
-    record PATTERN "(x,1,ROOT(a as _,false,_)) := rhs; MetaModelica extension"
-      Pattern pattern;
-    end PATTERN;
 
   record SUM //i.e. accumulated sum over a range of array vars
     Type ty;

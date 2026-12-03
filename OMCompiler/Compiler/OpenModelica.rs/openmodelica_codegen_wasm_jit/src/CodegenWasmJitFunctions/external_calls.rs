@@ -535,8 +535,8 @@ pub(super) fn emit_known_external_call(
     if matches!(ext_name, "abs" | "div" | "mod") {
         let args = args.iter().cloned().collect::<List<metamodelica::Ref<DAE::Exp>>>();
         let attr = match out {
-            SigTy::Int => DAE::callAttrBuiltinInteger(),
-            _ => DAE::callAttrBuiltinReal(),
+            SigTy::Int => DAE::callAttrBuiltinInteger.clone(),
+            _ => DAE::callAttrBuiltinReal.clone(),
         };
         return compile_math_builtin(ctx, ext_name, &args, &attr);
     }

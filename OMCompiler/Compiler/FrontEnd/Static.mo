@@ -74,8 +74,6 @@ import AbsynToSCode;
 import AbsynUtil;
 import FGraph;
 import FNode;
-import InstMeta;
-import MetaUtil;
 import Util;
 import ValuesDump;
 
@@ -127,7 +125,6 @@ import List;
 import Lookup;
 import Mutable;
 import OperatorOverloading;
-import Patternm;
 import PrefixUtil;
 import Print;
 import SCodeDump;
@@ -313,9 +310,6 @@ algorithm
       case Absyn.ARRAY() then elabExp_Array;
       case Absyn.MATRIX() then elabExp_Matrix;
       case Absyn.CODE() then elabExp_Code;
-      case Absyn.CONS() then elabExp_Cons;
-      case Absyn.LIST() then elabExp_List;
-      case Absyn.MATCHEXP() then Patternm.elabMatchExpression;
       case Absyn.DOT() then elabExp_Dot;
       case Absyn.EXPRESSIONCOMMENT() then elabExp_Comment;
       case Absyn.UNITFUL_LITERAL() then elabExp_UnitfulLiteral;
@@ -655,7 +649,8 @@ algorithm
   (outCache, expl, props) := elabTuple(outCache, inEnv, el, inImplicit,
     inDoVect, inPrefix, inInfo, isLhs);
   (types, consts) := splitProps(props);
-  (outExp, outProperties) := fixTupleMetaModelica(expl, types, consts);
+  outExp := DAE.TUPLE(expl);
+  outProperties := DAE.PROP_TUPLE(DAE.T_TUPLE(types, NONE()), DAE.TUPLE_CONST(consts));
 end elabExp_Tuple_LHS_RHS;
 
 public function elabExpLHS "Special check for tuples, which only occur on the LHS"
@@ -726,38 +721,20 @@ protected
   list<Absyn.Exp> es;
   list<DAE.Exp> expl;
   list<DAE.Properties> props;
-  DAE.Type ty, arr_ty;
+  DAE.Type ty, arr_ty, el_ty;
   DAE.Const c;
   DAE.Exp exp;
 algorithm
-  (outExp, outProperties) := matchcontinue inExp
-    // Part of the MetaModelica extension. This eliminates elabArray failed
-    // failtraces when using the empty list. sjoelund
-    case Absyn.ARRAY({}) guard(Config.acceptMetaModelicaGrammar())
-      then (DAE.LIST({}), DAE.PROP(DAE.T_METALIST_DEFAULT, DAE.C_CONST()));
-
-    // array expressions, e.g. {1,2,3}
-    case Absyn.ARRAY(arrayExp = es)
-      algorithm
-        (outCache, expl, props) := elabExpList(inCache, inEnv, es, inImplicit,
-          inDoVect, inPrefix, inInfo);
-        (expl, DAE.PROP(ty, c)) := elabArray(expl, props, inPrefix, inInfo); // type-checking the array
-        arr_ty := DAE.T_ARRAY(ty, {DAE.DIM_INTEGER(listLength(expl))});
-        exp := DAE.ARRAY(Types.simplifyType(arr_ty), not Types.isArray(ty), expl);
-        InstMeta.checkArrayType(ty);
-        exp := elabMatrixToMatrixExp(exp);
-      then
-        (exp, DAE.PROP(arr_ty, c));
-
-    // Part of the MetaModelica extension. KS
-    case Absyn.ARRAY(arrayExp = es) guard(Config.acceptMetaModelicaGrammar())
-      algorithm
-        (outCache, outExp, outProperties) := elabExpInExpression(inCache,
-          inEnv, Absyn.LIST(es), inImplicit, inDoVect, inPrefix, inInfo);
-      then
-        (outExp, outProperties);
-
-  end matchcontinue;
+  Absyn.ARRAY(arrayExp = es) := inExp;
+  (outCache, expl, props) := elabExpList(inCache, inEnv, es, inImplicit,
+    inDoVect, inPrefix, inInfo);
+  (expl, DAE.PROP(ty, c)) := elabArray(expl, props, inPrefix, inInfo); // type-checking the array
+  arr_ty := DAE.T_ARRAY(ty, {DAE.DIM_INTEGER(listLength(expl))});
+  exp := DAE.ARRAY(Types.simplifyType(arr_ty), not Types.isArray(ty), expl);
+  el_ty := Types.arrayElementType(ty);
+  false := not Types.isString(el_ty) and Types.isBoxedType(el_ty);
+  outExp := elabMatrixToMatrixExp(exp);
+  outProperties := DAE.PROP(arr_ty, c);
 end elabExp_Array;
 
 protected function elabExp_Matrix
@@ -832,81 +809,6 @@ algorithm
   outExp := DAE.CODE(cn, ty2);
   outProperties := DAE.PROP(ty, DAE.C_CONST());
 end elabExp_Code;
-
-protected function elabExp_Cons
-  extends PartialElabExpFunc;
-protected
-  Absyn.Exp e1, e2;
-  DAE.Exp exp1, exp2;
-  DAE.Properties prop1;
-  DAE.Type ty, ty1, ty2;
-  DAE.Const c1, c2;
-  String exp_str, ty1_str, ty2_str;
-algorithm
-  Absyn.CONS(e1, e2) := inExp;
-  {e1, e2} := MetaUtil.transformArrayNodesToListNodes({e1, e2});
-
-  // Elaborate both sides of the cons expression.
-  (outCache, exp1, prop1) := elabExpInExpression(outCache, inEnv, e1,
-    inImplicit, inDoVect, inPrefix, inInfo);
-  (outCache, exp2, DAE.PROP(DAE.T_METALIST(ty = ty2), c2)) := elabExpInExpression(
-    outCache, inEnv, e2, inImplicit, inDoVect, inPrefix, inInfo);
-
-  try
-    // Replace all metarecords with uniontypes with.
-    ty1 := Types.getUniontypeIfMetarecordReplaceAllSubtypes(Types.getPropType(prop1));
-    ty2 := Types.getUniontypeIfMetarecordReplaceAllSubtypes(ty2);
-    c1 := Types.propAllConst(prop1);
-    ty := Types.getUniontypeIfMetarecordReplaceAllSubtypes(
-      Types.superType(Types.boxIfUnboxedType(ty1), Types.boxIfUnboxedType(ty2)));
-
-    // Make sure the operands have correct types.
-    exp1 := Types.matchType(exp1, ty1, ty, true);
-    ty := DAE.T_METALIST(ty);
-    exp2 := Types.matchType(exp2, ty, DAE.T_METALIST(ty2), true);
-
-    outExp := DAE.CONS(exp1, exp2);
-    outProperties := DAE.PROP(ty, Types.constAnd(c1, c2));
-  else
-    exp_str := Dump.printExpStr(inExp);
-    ty1_str := TypesDump.unparseType(Types.getPropType(prop1));
-    ty2_str := TypesDump.unparseType(ty2);
-    Error.addSourceMessage(Error.META_CONS_TYPE_MATCH, {exp_str, ty1_str, ty2_str}, inInfo);
-    fail();
-  end try;
-end elabExp_Cons;
-
-protected function elabExp_List
-  extends PartialElabExpFunc;
-protected
-  list<Absyn.Exp> es;
-  list<DAE.Exp> expl;
-  list<DAE.Properties> props;
-  list<DAE.Type> types;
-  list<DAE.Const> consts;
-  DAE.Const c;
-  DAE.Type ty;
-algorithm
-  Absyn.LIST(exps = es) := inExp;
-
-  // The Absyn.LIST() node is used for list expressions that are transformed
-  // from Absyn.ARRAY()
-  if listEmpty(es) then
-    outExp := DAE.LIST({});
-    outProperties := DAE.PROP(DAE.T_METALIST_DEFAULT, DAE.C_CONST());
-  else
-    (outCache, expl, props) := elabExpList(inCache, inEnv, es, inImplicit,
-      inDoVect, inPrefix, inInfo);
-    types := list(Types.getPropType(p) for p in props);
-    consts := Types.getConstList(props);
-    c := List.fold(consts, Types.constAnd, DAE.C_CONST());
-    ty := Types.boxIfUnboxedType(List.reduce(types, Types.superType));
-    expl := Types.matchTypes(expl, types, ty, true);
-
-    outExp := DAE.LIST(expl);
-    outProperties := DAE.PROP(DAE.T_METALIST(ty), c);
-  end if;
-end elabExp_List;
 
 public function elabExpInExpression "Like elabExp but casts PROP_TUPLE to a PROP"
   input FCore.Cache inCache;
@@ -1042,83 +944,7 @@ algorithm
   outAttributes := listReverse(outAttributes);
 end elabExpCrefNoEvalList;
 
-// Part of MetaModelica extension
-public function elabListExp "Function that elaborates the MetaModelica list type,
-for instance list<Integer>.
-This is used by Inst.mo when handling a var := {...} statement"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Exp> inExpList;
-  input DAE.Properties inProp;
-  input Boolean inImplicit;
-  input Boolean inDoVect;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-algorithm
-  (outCache, outExp, outProperties) := matchcontinue inExpList
-    local
-      list<DAE.Exp> expl;
-      list<DAE.Properties> props;
-      list<DAE.Type> types;
-      DAE.Const c;
-      DAE.Type ty;
-
-    case {} then (inCache, DAE.LIST({}), inProp);
-
-    case _
-      algorithm
-        DAE.PROP(DAE.T_METALIST(), c) := inProp;
-        (outCache, expl, props) := elabExpList(inCache, inEnv,
-          inExpList, inImplicit, inDoVect, inPrefix, inInfo);
-        types := list(Types.getPropType(p) for p in props);
-        (expl, ty) := Types.listMatchSuperType(expl, types, true);
-        outProperties := DAE.PROP(DAE.T_METALIST(ty), c);
-      then
-        (outCache, DAE.LIST(expl), outProperties);
-
-    else
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.traceln("- Static.elabListExp failed, non-matching args in list constructor?");
-      then
-        fail();
-  end matchcontinue;
-end elabListExp;
-
 /* ------------------------------- */
-
-public function fromEquationsToAlgAssignments " Converts equations to algorithm assignments.
- Matchcontinue expressions may contain statements that you won't find
- in a normal equation section. For instance:
-
- case(...)
- local
- algorithm
-     (var1,_,MYREC(...)) = func(...);
-    fail();
- then 1;"
-  input Absyn.ClassPart cp;
-  output list<Absyn.AlgorithmItem> algsOut;
-algorithm
-  algsOut := match cp
-    local
-      list<Absyn.EquationItem> rest;
-      list<Absyn.AlgorithmItem> alg;
-      String str;
-
-    case Absyn.ALGORITHMS(alg) then alg;
-    case Absyn.EQUATIONS(rest) then fromEquationsToAlgAssignmentsWork(rest);
-    else
-      algorithm
-        str := Dump.unparseClassPart(cp);
-        Error.addInternalError("Static.fromEquationsToAlgAssignments: Unknown classPart in match expression:\n" + str, sourceInfo());
-      then
-        fail();
-  end match;
-end fromEquationsToAlgAssignments;
 
 protected function fromEquationsToAlgAssignmentsWork
   "Converts equations to algorithm assignments.
@@ -1814,20 +1640,6 @@ algorithm
       then
         (inExp, ty, ty, SOME(Values.ARRAY({},{0})), fn);
 
-    case (Absyn.IDENT(name = "list"), _)
-      algorithm
-        (exp, ty) := Types.matchType(inExp, inType, DAE.T_METABOXED_DEFAULT, true);
-        ty := List.foldr(dims, Types.liftList, ty);
-      then
-        (exp, ty, ty, SOME(Values.LIST({})), fn);
-
-    case (Absyn.IDENT(name = "listReverse"), _)
-      algorithm
-        (exp, ty) := Types.matchType(inExp, inType, DAE.T_METABOXED_DEFAULT, true);
-        ty := List.foldr(dims, Types.liftList, ty);
-      then
-        (exp, ty, ty, SOME(Values.LIST({})), fn);
-
     case (Absyn.IDENT("min"), DAE.T_REAL())
       algorithm
         r := System.realMaxLit();
@@ -1976,7 +1788,7 @@ algorithm
         resType := Types.fixPolymorphicRestype(resType, bindings, info);
         (exp,ty) := checkReductionType2(exp, inType,typeA,typeB,resType,Types.equivtypes(typeA,typeB) or isSome(defaultBinding),Types.equivtypes(typeB,resType),info);
         (outCache, Util.SUCCESS()) := instantiateDaeFunction(outCache, inEnv, path, false, NONE(), true);
-        Error.assertionOrAddSourceMessage(Config.acceptMetaModelicaGrammar() or Flags.isSet(Flags.EXPERIMENTAL_REDUCTIONS), Error.COMPILER_NOTIFICATION, {"Custom reduction functions are an OpenModelica extension to the Modelica Specification. Do not use them if you need your model to compile using other tools or if you are concerned about using experimental features. Use -d=experimentalReductions to disable this message."}, info);
+        Error.assertionOrAddSourceMessage(Flags.isSet(Flags.EXPERIMENTAL_REDUCTIONS), Error.COMPILER_NOTIFICATION, {"Custom reduction functions are an OpenModelica extension to the Modelica Specification. Do not use them if you need your model to compile using other tools or if you are concerned about using experimental features. Use -d=experimentalReductions to disable this message."}, info);
       then
         (exp, ty, typeB, defaultBinding, path);
   end match;
@@ -2557,7 +2369,7 @@ protected
   DAE.Properties prop;
 algorithm
 
-  if if not isLhs then not Config.acceptMetaModelicaGrammar() else false then
+  if not isLhs then
     Error.addSourceMessage(Error.RHS_TUPLE_EXPRESSION, {Dump.printExpStr(Absyn.TUPLE(inExpl))}, inInfo);
     fail();
   end if;
@@ -2565,11 +2377,6 @@ algorithm
   for e in inExpl loop
     (outCache, exp, prop) :=
       elabExp(outCache, inEnv, e, inImplicit, inDoVect, inPrefix, inInfo);
-
-    if AbsynUtil.isTuple(e) then
-      (exp, prop) := Types.matchProp(exp, prop,
-        DAE.PROP(DAE.T_METABOXED_DEFAULT, DAE.C_CONST()), true);
-    end if;
 
     outExpl := exp :: outExpl;
     outProperties := prop :: outProperties;
@@ -2755,11 +2562,9 @@ algorithm
   outType :: rest_tys := inTypes;
 
   outExpl := {exp1};
-  outType := Types.getUniontypeIfMetarecordReplaceAllSubtypes(outType);
 
   for exp2 in rest_expl loop
     ty2 :: rest_tys := rest_tys;
-    ty2 := Types.getUniontypeIfMetarecordReplaceAllSubtypes(ty2);
 
     // If the types are not equivalent, try type conversion.
     if not Types.equivtypes(outType, ty2) then
@@ -3611,101 +3416,6 @@ algorithm
         (inCache,DAE.SCONST(str),DAE.PROP(DAE.T_STRING_DEFAULT,DAE.C_CONST()));
   end match;
 end elabBuiltinClassDirectory;
-
-protected function elabBuiltinSourceInfo
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Exp> inAbsynExpLst;
-  input list<Absyn.NamedArg> inNamedArg;
-  input Boolean inBoolean;
-  input DAE.Prefix inPrefix;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-algorithm
-  {} := inAbsynExpLst;
-  (outCache,outExp,outProperties) := match info
-    local
-      list<DAE.Exp> args;
-
-    case SOURCEINFO()
-      algorithm
-        args := {
-           DAE.SCONST(info.fileName),
-           DAE.BCONST(info.isReadOnly),
-           DAE.ICONST(info.lineNumberStart),
-           DAE.ICONST(info.columnNumberStart),
-           DAE.ICONST(info.lineNumberEnd),
-           DAE.ICONST(info.columnNumberEnd),
-           // Deliberately not info.lastModification. This record is constant folded
-           // into the generated C, so the mtime of the source file would be baked in
-           // as a literal and the output would depend on when the file happened to be
-           // checked out. Nothing ever reads the field back off a sourceInfo() value
-           // (the mtime of a *class* is read from its Absyn.CLASS instead, see
-           // reloadClass and getTimeStamp in CevalScript), so pin it to 0.0.
-           // See OpenModelica#14399.
-           DAE.RCONST(0.0)
-        };
-        outExp := DAE.METARECORDCALL(Absyn.QUALIFIED("SourceInfo",Absyn.IDENT("SOURCEINFO")),args,{"fileName","isReadOnly","lineNumberStart","columnNumberStart","lineNumberEnd","columnNumberEnd","lastEditTime"},0,{});
-      then (inCache,outExp,DAE.PROP(DAE.T_SOURCEINFO_DEFAULT,DAE.C_CONST()));
-  end match;
-end elabBuiltinSourceInfo;
-
-protected function elabBuiltinSome
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Exp> inPosArgs;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplicit;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-protected
-  DAE.Exp arg;
-  DAE.Properties prop;
-  DAE.Type ty;
-  DAE.Const c;
-algorithm
-  // SOME should have exactly one positional argument.
-  if listLength(inPosArgs) <> 1 or not listEmpty(inNamedArgs) then
-    Error.addSourceMessageAndFail(Error.WRONG_TYPE_OR_NO_OF_ARGS,
-      {"SOME"}, inInfo);
-  else
-    (outCache, arg, prop) := elabExpInExpression(inCache, inEnv,
-      listHead(inPosArgs), inImplicit, true, inPrefix, inInfo);
-    ty := Types.getPropType(prop);
-    (arg, ty) := Types.matchType(arg, ty, DAE.T_METABOXED_DEFAULT, true);
-    c := Types.propAllConst(prop);
-    outExp := DAE.META_OPTION(SOME(arg));
-    outProperties := DAE.PROP(DAE.T_METAOPTION(ty), c);
-  end if;
-end elabBuiltinSome;
-
-protected function elabBuiltinNone
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Exp> inPosArgs;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplicit;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache = inCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-protected
-algorithm
-  // NONE shouldn't have any arguments.
-  if not listEmpty(inPosArgs) or not listEmpty(inNamedArgs) then
-    Error.addSourceMessageAndFail(Error.WRONG_TYPE_OR_NO_OF_ARGS,
-      {"NONE"}, inInfo);
-  else
-    outExp := DAE.META_OPTION(NONE());
-    outProperties := DAE.PROP(DAE.T_METAOPTION(DAE.T_UNKNOWN_DEFAULT), DAE.C_CONST());
-  end if;
-end elabBuiltinNone;
 
 protected function elabBuiltinHomotopy
   input FCore.Cache inCache;
@@ -6038,47 +5748,6 @@ algorithm
   outProperties := DAE.PROP(DAE.T_STRING_DEFAULT, DAE.C_CONST());
 end elabBuiltinGetInstanceName;
 
-protected function elabBuiltinIsPresent
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Exp> inPosArgs;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplicit;
-  input DAE.Prefix inPrefix;
-  input SourceInfo info;
-  output FCore.Cache outCache = inCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-protected
-  String str;
-  Absyn.Direction direction;
-  Absyn.Exp exp;
-algorithm
-  checkBuiltinCallArgs(inPosArgs, inNamedArgs, 1, "isPresent", info);
-  if not FGraph.inFunctionScope(inEnv) then
-    Error.addSourceMessage(Error.IS_PRESENT_WRONG_SCOPE, {SCodeDump.restrString(FGraph.getScopeRestriction(FGraph.currentScope(inEnv)))}, info);
-  end if;
-  outExp := match listGet(inPosArgs, 1)
-    case Absyn.CREF(Absyn.CREF_IDENT(name=str))
-      algorithm
-        (outCache, DAE.TYPES_VAR(attributes=DAE.ATTR(direction=direction)), _, _, _, _) := Lookup.lookupIdentLocal(outCache, inEnv, str);
-        () := match direction
-          case Absyn.BIDIR()
-            algorithm
-              Error.addSourceMessage(Error.IS_PRESENT_WRONG_DIRECTION, {}, info);
-            then fail();
-          else ();
-        end match;
-      then Expression.makeImpureBuiltinCall("isPresent", DAE.CREF(DAE.CREF_IDENT(str, DAE.T_BOOL_DEFAULT, {}), DAE.T_BOOL_DEFAULT)::{}, DAE.T_BOOL_DEFAULT);
-    case exp
-      algorithm
-        Error.addSourceMessage(Error.IS_PRESENT_INVALID_EXP, {Dump.printExpStr(exp)}, info);
-      then fail();
-  end match;
-
-  outProperties := DAE.PROP(DAE.T_BOOL_DEFAULT, DAE.C_VAR());
-end elabBuiltinIsPresent;
-
 protected function elabBuiltinVector
   "This function handles the built in vector operator."
   input FCore.Cache inCache;
@@ -6456,22 +6125,6 @@ algorithm
       algorithm
         true := Config.synchronousFeaturesAllowed();
       then elabBuiltinTimeInState;
-    case "sourceInfo"
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-      then elabBuiltinSourceInfo;
-    case "SOME"
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-      then elabBuiltinSome;
-    case "NONE"
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-      then elabBuiltinNone;
-    case "isPresent"
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-      then elabBuiltinIsPresent;
   end match;
 end elabBuiltinHandler;
 
@@ -7059,20 +6712,6 @@ algorithm
         (cache,expProps);
 
     /* ------ */
-    case (cache,env,fn,args,nargs,impl,pre) /* Metamodelica extension, added by simbj */
-      algorithm
-
-        ErrorExt.delCheckpoint("RecordConstructor");
-
-        true := Config.acceptMetaModelicaGrammar();
-        false := Mutable.access(stopElab);
-        (cache,t as DAE.T_METARECORD(),_) := Lookup.lookupType(cache, env, fn, NONE());
-        Mutable.update(stopElab,true);
-        (cache,expProps) := elabCallArgsMetarecord(cache,env,t,args,nargs,impl,stopElab,pre,info);
-      then
-        (cache,expProps);
-
-      /* ..Other functions */
     case (cache,env,fn,args,nargs,impl,pre)
       algorithm
 
@@ -7277,7 +6916,6 @@ algorithm
   functionTree := FCore.getFunctionTree(cache);
   (call_exp,_,didInline,_) := Inline.inlineExp(call_exp,(SOME(functionTree),{DAE.BUILTIN_EARLY_INLINE(),DAE.EARLY_INLINE()}),DAE.emptyElementSource);
   (call_exp,_) := ExpressionSimplify.condsimplify(didInline,call_exp);
-  didInline := didInline and (not Config.acceptMetaModelicaGrammar() /* Some weird errors when inlining. Becomes boxed even if it shouldn't... */);
   prop_1 := if didInline then Types.setPropType(prop_1, restype) else prop_1;
   if not isImpure then
     (cache, call_exp, prop_1) := Ceval.cevalIfConstant(cache, inEnv, call_exp, prop_1, impl, info);
@@ -7511,102 +7149,6 @@ algorithm
 
  end matchcontinue;
 end isValidWRTParallelScope_dispatch;
-
-protected function elabCallArgsMetarecord
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Type inType;
-  input list<Absyn.Exp> inPosArgs;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplicit;
-  input Mutable<Boolean> stopElab;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output Option<tuple<DAE.Exp,DAE.Properties>> expProps;
-algorithm
-  (outCache, expProps) := matchcontinue ty as inType
-    local
-      Absyn.Path fq_path;
-      String str, fn_str;
-      list<String> field_names;
-      list<DAE.Type> tys, typeVars;
-      list<DAE.FuncArg> fargs;
-      list<Slot> slots;
-      list<DAE.Const> const_lst;
-      DAE.Const const;
-      DAE.TupleConst ty_const;
-      DAE.Properties prop;
-      list<DAE.Exp> args;
-      InstTypes.PolymorphicBindings bindings;
-
-    case DAE.T_METARECORD(path=fq_path)
-      algorithm
-        DAE.TYPES_VAR(name = str) := List.find(inType.fields, Types.varHasMetaRecordType);
-        fn_str := AbsynUtil.pathString(fq_path);
-        Error.addSourceMessage(Error.METARECORD_CONTAINS_METARECORD_MEMBER,
-          {fn_str, str}, inInfo);
-      then
-        (inCache, NONE());
-
-    case DAE.T_METARECORD()
-      algorithm
-        false := listLength(inType.fields) == listLength(inPosArgs) + listLength(inNamedArgs);
-        fn_str := TypesDump.unparseType(inType);
-        Error.addSourceMessage(Error.WRONG_NO_OF_ARGS, {fn_str}, inInfo);
-      then
-        (inCache, NONE());
-
-    case DAE.T_METARECORD(path = fq_path)
-      algorithm
-        field_names := list(TypesDump.getVarName(var) for var in inType.fields);
-        tys := list(Types.getVarType(var) for var in inType.fields);
-        fargs := list(Types.makeDefaultFuncArg(n, t) threaded for n in field_names, t in tys);
-        slots := makeEmptySlots(fargs);
-        (outCache, _, slots, const_lst, bindings) := elabInputArgs(inCache, inEnv, inPosArgs,
-          inNamedArgs, slots, true, true, inImplicit,
-          inPrefix, inInfo, inType, inType.utPath);
-        const := List.fold(const_lst, Types.constAnd, DAE.C_CONST());
-        ty_const := elabConsts(inType, const);
-        true := List.fold(slots, slotAnd, true);
-        args := slotListArgs(slots);
-        if not listEmpty(bindings) then
-          bindings := Types.solvePolymorphicBindings(bindings, inInfo, inType.path);
-          typeVars := list(Types.fixPolymorphicRestype(tv, bindings, inInfo) for tv in inType.typeVars);
-          ty.typeVars := typeVars;
-          prop := getProperties(ty, ty_const);
-        else
-          prop := getProperties(ty, ty_const);
-        end if;
-      then
-        (outCache, SOME((DAE.METARECORDCALL(fq_path, args, field_names, inType.index, inType.typeVars), prop)));
-
-    // MetaRecord failure.
-    case DAE.T_METARECORD(path = fq_path)
-      algorithm
-        (outCache, _, prop) := elabExpInExpression(inCache, inEnv,
-          Absyn.TUPLE(inPosArgs), false, false, inPrefix, inInfo);
-        tys := list(Types.getVarType(var) for var in inType.fields);
-        str := "Failed to match types:\n    actual:   " +
-          TypesDump.unparseType(Types.getPropType(prop)) +
-          "\n    expected: " +
-          TypesDump.unparseType(DAE.T_TUPLE(tys, NONE()));
-        fn_str := AbsynUtil.pathString(fq_path);
-        Error.addSourceMessage(Error.META_RECORD_FOUND_FAILURE, {fn_str, str}, inInfo);
-      then
-        (outCache, NONE());
-
-    // MetaRecord failure (args).
-    case DAE.T_METARECORD(path = fq_path)
-      algorithm
-        str := "Failed to elaborate arguments " + Dump.printExpStr(Absyn.TUPLE(inPosArgs));
-        fn_str := AbsynUtil.pathString(fq_path);
-        Error.addSourceMessage(Error.META_RECORD_FOUND_FAILURE, {fn_str, str}, inInfo);
-      then
-        (inCache, NONE());
-
-  end matchcontinue;
-end elabCallArgsMetarecord;
 
 protected uniontype ForceFunctionInst
   record FORCE_FUNCTION_INST "Used when blocking function instantiation to instantiate the function anyway" end FORCE_FUNCTION_INST;
@@ -9750,13 +9292,11 @@ protected function findNamedArg
   output DAE.FuncArg outArg;
 protected
   String id;
-  Boolean haveMM = Config.acceptMetaModelicaGrammar();
-  String inIdent2 = if haveMM then "$in_"+inIdent else "";
 algorithm
   for arg in inArgs loop
     DAE.FUNCARG(name = id) := arg;
 
-    if id == inIdent or (haveMM and id == inIdent2) then
+    if id == inIdent then
       outArg := arg;
       return;
     end if;
@@ -9948,52 +9488,6 @@ algorithm
       then
         (inCache, res);
 
-    // qualified subscripted array
-    case (cache, env, Absyn.CREF_QUAL(), impl, pre)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        true := AbsynUtil.crefHasSubscripts(inComponentRef);
-
-        // get the last subscripts and then strip them
-        subscripts := AbsynUtil.crefGetLastSubs(inComponentRef);
-        stripped_cref := AbsynUtil.crefStripLastSubs(inComponentRef);
-
-        // fail if there are still subscripts left or more than one have been extracted
-        true := not AbsynUtil.crefHasSubscripts(stripped_cref) and listLength(subscripts) == 1;
-
-        // elaborate the subscript
-        {Absyn.SUBSCRIPT(e)} := subscripts;
-        (cache, res) := elabCrefArraySubscripts(
-          cref      = stripped_cref,
-          e         = e,
-          cache     = cache,
-          env       = env,
-          pre       = pre,
-          evalCref  = evalCref,
-          impl      = impl,
-          info      = info
-        );
-      then
-        (cache, res);
-
-    // ident subscripted array
-    case (cache, env, Absyn.CREF_IDENT(name = id, subscripts = {Absyn.SUBSCRIPT(e)}), impl, pre)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        // elaborate the subscript
-        (cache, res) := elabCrefArraySubscripts(
-          cref      = Absyn.CREF_IDENT(id, {}),
-          e         = e,
-          cache     = cache,
-          env       = env,
-          pre       = pre,
-          evalCref  = evalCref,
-          impl      = impl,
-          info      = info
-        );
-      then
-        (cache, res);
-
     // a normal cref
     case (cache, env, c, impl, pre)
       algorithm
@@ -10025,7 +9519,6 @@ algorithm
     // MetaModelica Partial Function
     case (cache, env, c, _, _)
       algorithm
-        // true = Flags.isSet(Flags.FNPTR) or Config.acceptMetaModelicaGrammar();
         path := AbsynUtil.crefToPath(c);
         // call the lookup function that removes errors when it fails!
         (cache, {t}) := lookupFunctionsInEnvNoError(cache, env, path, info);
@@ -10046,13 +9539,6 @@ algorithm
         (cache,SOME((exp,DAE.PROP(t,DAE.C_VAR()),DAE.dummyAttrConst /* RO */)));
 
     // MetaModelica extension
-    case (cache, _, Absyn.CREF_IDENT("NONE",{}), _, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        Error.addSourceMessage(Error.META_NONE_CREF, {}, info);
-      then
-        (cache,NONE());
-
     case (_, env, c, _, _)
       algorithm
         // enabled with -d=failtrace
@@ -10090,48 +9576,6 @@ algorithm
         (cache,NONE());
   end matchcontinue;
 end elabCref1;
-
-protected function elabCrefArraySubscripts
-"function: elabCrefArraySubscripts
-  Parse the subscripts of an array and unbox if necessary."
-  input Absyn.ComponentRef cref                                   "originally subscripted (now stripped) cref";
-  input Absyn.Exp e                                               "the subscript";
-  input output FCore.Cache cache                                  "cache";
-  input FCore.Graph env                                           "environment";
-  input DAE.Prefix pre                                            "cref prefixes";
-  input Boolean evalCref                                          "true if cref should be evaluated";
-  input Boolean impl                                              "implicit instantiation";
-  input SourceInfo info                                           "source information";
-  output Option<tuple<DAE.Exp,DAE.Properties,DAE.Attributes>> res "elaborated expression with props and attr";
-protected
-  DAE.Exp exp, exp1, exp2;
-  DAE.Const const, const1, const2;
-  DAE.Type t, sub_ty;
-  DAE.Attributes attr;
-algorithm
-  // Elaborate the cref without the subscript.
-  (cache, SOME((exp1, DAE.PROP(t, const1), attr))) :=
-    elabCref1(cache, env, cref, false, false, pre, evalCref, info);
-
-  // Check that the type is a MetaModelica array, and get the element type.
-  t := Types.metaArrayElementType(t);
-
-  // Elaborate the subscript.
-  (cache,exp2,DAE.PROP(sub_ty, const2)) :=
-    elabExpInExpression(cache,env,e,impl,false,pre,info);
-
-  // Unbox the subscript if it's boxed, since it will be converted to an
-  // arrayGet/arrayUpdate in code generation.
-  if Types.isMetaBoxedType(sub_ty) then
-    sub_ty := Types.unboxedType(sub_ty);
-    exp2 := DAE.UNBOX(exp2, sub_ty);
-  end if;
-
-  true := Types.isScalarInteger(sub_ty);
-  const := Types.constAnd(const1,const2);
-  exp := Expression.makeASUB(exp1,{exp2});
-  res := SOME((exp, DAE.PROP(t, const), attr));
-end elabCrefArraySubscripts;
 
 protected function isValidTimeScope
   "Checks if time is allowed to be used in the current scope."
@@ -11894,13 +11338,6 @@ algorithm
       FCore.Cache cache;
       DAE.Type ty2;
 
-    // handle wild _
-    case (cache,_,DAE.WILD(),_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-      then
-        (cache,DAE.WILD());
-
     // an unqualified component reference
     case (cache,env,DAE.CREF_IDENT(ident = n,subscriptLst = ss),impl) /* impl */
       algorithm
@@ -12465,29 +11902,6 @@ algorithm
 
   end match;
 end replaceEndTraverser;
-
-protected function fixTupleMetaModelica
-  input list<DAE.Exp> exps;
-  input list<DAE.Type> types;
-  input list<DAE.TupleConst> consts;
-  output DAE.Exp exp;
-  output DAE.Properties prop;
-protected
-  DAE.Const c;
-  list<DAE.Type> tys2;
-  list<DAE.Exp> exps2;
-algorithm
-  if Config.acceptMetaModelicaGrammar() then
-    c := Types.tupleConstListToConst(consts);
-    tys2 := list(Types.boxIfUnboxedType(ty) for ty in types);
-    (exps2, tys2) := Types.matchTypeTuple(exps, types, tys2, false);
-    exp := DAE.META_TUPLE(exps2);
-    prop := DAE.PROP(DAE.T_METATUPLE(tys2), c);
-  else
-    exp := DAE.TUPLE(exps);
-    prop := DAE.PROP_TUPLE(DAE.T_TUPLE(types, NONE()), DAE.TUPLE_CONST(consts));
-  end if;
-end fixTupleMetaModelica;
 
 protected function checkBuiltinCallArgs
   input list<Absyn.Exp> inPosArgs;

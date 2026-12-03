@@ -40,20 +40,17 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBinding.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstFunction.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstHashTable.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstMeta.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstExtends.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstSection.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Lookup.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MetaUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MMath.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Mod.mo
   # Remember: Only files needed for compiling MetaModelica
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/OperatorOverloading.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Parser.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ParserExt.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Patternm.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/PrefixUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeDump.mo

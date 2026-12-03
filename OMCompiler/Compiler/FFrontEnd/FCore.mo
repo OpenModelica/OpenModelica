@@ -54,7 +54,6 @@ import MutableWeak;
 import SCode;
 
 protected
-import Config;
 
 // ************************ FNode structures ***************************
 // ************************ FNode structures ***************************
@@ -716,11 +715,11 @@ end setCachedInitialGraph;
 public function getRecordConstructorName
 "@author: adrpo
  adds suffix FCore.recordConstructorSuffix ($recordconstructor)
- to the given name. does not do it for MetaModelica"
+ to the given name."
   input Name inName;
   output Name outName;
 algorithm
-  outName := if Config.acceptMetaModelicaGrammar() then inName else inName + recordConstructorSuffix;
+  outName := inName + recordConstructorSuffix;
 end getRecordConstructorName;
 
 public function getRecordConstructorPath
@@ -729,13 +728,9 @@ public function getRecordConstructorPath
 protected
   Name lastId;
 algorithm
-  if Config.acceptMetaModelicaGrammar() then
-    outPath := inPath;
-  else
-    lastId := AbsynUtil.pathLastIdent(inPath);
-    lastId := getRecordConstructorName(lastId);
-    outPath := AbsynUtil.pathSetLastIdent(inPath, lastId);
-  end if;
+  lastId := AbsynUtil.pathLastIdent(inPath);
+  lastId := getRecordConstructorName(lastId);
+  outPath := AbsynUtil.pathSetLastIdent(inPath, lastId);
 end getRecordConstructorPath;
 
 annotation(__OpenModelica_Interface="frontend_dump");

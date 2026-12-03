@@ -987,9 +987,6 @@ algorithm
     case Statement.BREAK()
       then DAE.Statement.STMT_BREAK(stmt.source);
 
-    case Statement.FAILURE()
-      then DAE.Statement.STMT_FAILURE(convertStatements(stmt.body), stmt.source);
-
     else
       algorithm
         Error.terminate(getInstanceName() + " got unknown statement " + Statement.toString(stmt), sourceInfo());

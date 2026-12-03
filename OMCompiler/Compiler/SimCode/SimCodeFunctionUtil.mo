@@ -66,7 +66,6 @@ import Flags;
 import Graph;
 import List;
 import Mod;
-import Patternm;
 import SCode;
 import SCodeUtil;
 import StringUtil;
@@ -520,7 +519,6 @@ end orderRecordDecls;
 public function elaborateFunctions
   input Absyn.Program program;
   input list<DAE.Function> daeElements;
-  input list<DAE.Type> metarecordTypes;
   input list<DAE.Exp> literals;
   input list<String> includes;
   output list<SimCodeFunction.Function> functions;
@@ -540,7 +538,6 @@ algorithm
   (functions, outIncludes, includeDirs, libs, libpaths) := elaborateFunctions2(program, daeElements, {}, includes, {}, {}, {}, recDeclsMap, extStructs);
 
   collectRecDeclsFromMetaRecCallExps(literals, recDeclsMap);
-  collectRecDeclsFromTypes(metarecordTypes, recDeclsMap);
   addRecordDeclsForExtraConstructors(recDeclsMap);
 
   recordDecls := UnorderedMap.valueList(recDeclsMap);
@@ -1044,7 +1041,6 @@ algorithm
 
         DAE.FUNCTION_ATTRIBUTES(functionParallelism=DAE.FP_NON_PARALLEL()) := funAttrs;
 
-        daeElts := optMRFAElems(daeElts);
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         funArgs := List.map1(args, typesSimFunctionArg, NONE());
         collectRecDeclsFromElems(daeElts, recDeclsMap);
@@ -1064,7 +1060,6 @@ algorithm
 
         DAE.FUNCTION_ATTRIBUTES(functionParallelism=DAE.FP_KERNEL_FUNCTION()) := funAttrs;
 
-        daeElts := optMRFAElems(daeElts);
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         funArgs := List.map1(args, typesSimFunctionArg, NONE());
         collectRecDeclsFromElems(daeElts, recDeclsMap);
@@ -1084,7 +1079,6 @@ algorithm
 
         DAE.FUNCTION_ATTRIBUTES(functionParallelism=DAE.FP_PARALLEL_FUNCTION()) := funAttrs;
 
-        daeElts := optMRFAElems(daeElts);
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         funArgs := List.map1(args, typesSimFunctionArg, NONE());
         collectRecDeclsFromElems(daeElts, recDeclsMap);
@@ -1398,45 +1392,6 @@ algorithm
   DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS(statementLst = stmts)) := inElement;
 end elaborateStatement;
 
-protected function optMRFAElems
-  "Applies DAEUtil.optimizeMetaRecordFieldAssigns to every algorithm body in
-   the DAE element list and lifts the temp DAE.VAR declarations the pass
-   created into the function's local-var section. Runs before
-   collectRecDeclsFromElems so that any METARECORDCALL expressions
-   introduced by the pass are picked up when the record-declaration map
-   is populated. See issue #11909."
-  input output list<DAE.Element> elems;
-protected
-  list<DAE.Element> processed = {};
-  list<DAE.Element> tempVars = {};
-  DAE.Element e2;
-algorithm
-  for e in elems loop
-    (e2, tempVars) := optMRFAElem(e, tempVars);
-    processed := e2 :: processed;
-  end for;
-  // Prepend new temp DAE.VAR declarations. Inputs/outputs are filtered
-  // by direction downstream, not by position, so the extra BIDIR locals
-  // do not perturb the function signature.
-  elems := listAppend(listReverse(tempVars), listReverse(processed));
-end optMRFAElems;
-
-protected function optMRFAElem
-  input output DAE.Element elem;
-  input output list<DAE.Element> tempVars;
-algorithm
-  (elem, tempVars) := match elem
-    local
-      list<DAE.Statement> stmts;
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS(statementLst = stmts))
-      algorithm
-        (stmts, tempVars) := DAEUtil.optimizeMetaRecordFieldAssigns(stmts, tempVars);
-        elem.algorithm_ := DAE.ALGORITHM_STMTS(stmts);
-      then (elem, tempVars);
-    else (elem, tempVars);
-  end match;
-end optMRFAElem;
-
 public function isBoxedFunction
 "Verifies that an in-function can be generated.
 This is not the case if the input involves function-pointers."
@@ -1467,7 +1422,6 @@ algorithm
   () := match var
     case SimCodeFunction.FUNCTION_PTR() then ();
     case SimCodeFunction.VARIABLE(ty = DAE.T_METABOXED()) then ();
-    case SimCodeFunction.VARIABLE(ty = DAE.T_METATYPE()) then ();
     case SimCodeFunction.VARIABLE(ty = DAE.T_STRING()) then ();
   end match;
 end isBoxedArg;
@@ -1537,9 +1491,7 @@ function findLiteralsHelper
 algorithm
   exp := inExp;
   tpl := inTpl;
-  (exp, tpl) := Expression.traverseExpBottomUp(exp,
-    function Patternm.traverseConstantPatternsHelper(func=replaceLiteralExp),
-    tpl);
+  (exp, tpl) := Expression.traverseExpBottomUp(exp, replaceLiteralExp, tpl);
   (exp, tpl) := Expression.traverseExpTopDown(exp, replaceLiteralArrayExp, tpl);
 end findLiteralsHelper;
 
@@ -1553,8 +1505,7 @@ function findLiteralsHelperKeepSingle
   output tuple<Integer, UnorderedMap<DAE.Exp, Integer>, list<DAE.Exp>> tpl;
 algorithm
   (exp, tpl) := Expression.traverseExpBottomUp(inExp,
-    function Patternm.traverseConstantPatternsHelper(func=function replaceLiteralExpKeepSingle(uses=uses)),
-    inTpl);
+    function replaceLiteralExpKeepSingle(uses=uses), inTpl);
   (exp, tpl) := Expression.traverseExpTopDown(exp, replaceLiteralArrayExp, tpl);
 end findLiteralsHelperKeepSingle;
 
@@ -1611,10 +1562,6 @@ algorithm
     case DAE.ARRAY() then e.array;
     case DAE.MATRIX() then List.flatten(e.matrix);
     case DAE.BOX(e1) then {e1};
-    case DAE.META_OPTION(SOME(e1)) then {e1};
-    case DAE.CONS(e1, e2) then {e1, e2};
-    case DAE.LIST() then e.valList;
-    case DAE.META_TUPLE() then e.listExp;
     case DAE.METARECORDCALL() then e.args;
     case DAE.CALL(path = Absyn.IDENT("listArrayLiteral")) then e.expLst;
     else {};
@@ -1709,19 +1656,8 @@ algorithm
       algorithm
         isTrivialLiteralExp(exp);
       then (exp, t);
-    case (DAE.LIST(valList=es), t)
-      algorithm
-        true := listLength(es) > 25;
-        (exp,t) := replaceLiteralExp2(inExp, t);
-      then (exp, t); // Too large list; causes performance issues to find all sublists...
-    case (exp, t)
-      algorithm
-        exp := listToCons(exp);
-        (exp, t) := Expression.traverseExpBottomUp(exp, replaceLiteralExp, t);
-      then (exp, t); // All sublists should also be added as literals...
     case (exp, _)
       algorithm
-        failure(listToCons(exp));
         (exp,t) := replaceLiteralExp2(exp, inTpl);
       then (exp, t);
     case (exp, _)
@@ -1763,35 +1699,6 @@ algorithm
   end matchcontinue;
 end replaceLiteralExp2;
 
-function listToCons
-"Converts a DAE.LIST to a chain of DAE.CONS"
-  input DAE.Exp e;
-  output DAE.Exp o;
-algorithm
-  o := match e
-    local
-      list<DAE.Exp> es;
-    case DAE.LIST(es as _::_) then listToCons2(es);
-  end match;
-end listToCons;
-
-function listToCons2
-"Converts a DAE.LIST to a chain of DAE.CONS"
-  input list<DAE.Exp> ies;
-  output DAE.Exp o;
-algorithm
-  o := match ies
-    local
-      DAE.Exp car, cdr;
-      list<DAE.Exp> es;
-    case {} then DAE.LIST({});
-    case car::es
-      algorithm
-        cdr := listToCons2(es);
-      then DAE.CONS(car, cdr);
-  end match;
-end listToCons2;
-
 function isTrivialLiteralExp
 "Succeeds if the expression should not be translated to a constant literal because it is too simple"
   input DAE.Exp exp;
@@ -1804,8 +1711,6 @@ algorithm
     case DAE.BCONST(_) then ();
     case DAE.RCONST(_) then ();
     case DAE.ENUM_LITERAL() then ();
-    case DAE.LIST(valList={}) then ();
-    case DAE.META_OPTION(NONE()) then ();
     case DAE.SHARED_LITERAL() then ();
     else fail();
   end match;
@@ -1827,12 +1732,7 @@ algorithm
     case DAE.ARRAY(array=expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
     case DAE.MATRIX(matrix=expll) algorithm List.map_0(List.flatten(expll), isLiteralArrayExp); then ();
     case DAE.ENUM_LITERAL() then ();
-    case DAE.META_OPTION(NONE()) then ();
-    case DAE.META_OPTION(SOME(exp)) algorithm isLiteralArrayExp(exp); then ();
     case DAE.BOX(exp) algorithm isLiteralArrayExp(exp); then ();
-    case DAE.CONS(car = e1, cdr = e2) algorithm isLiteralArrayExp(e1); isLiteralArrayExp(e2); then ();
-    case DAE.LIST(valList = expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
-    case DAE.META_TUPLE(expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
     case DAE.METARECORDCALL(args=expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
     case DAE.SHARED_LITERAL() then ();
     else fail();
@@ -1852,27 +1752,13 @@ algorithm
     case DAE.RCONST(_) then ();
     case DAE.BCONST(_) then ();
     case DAE.ENUM_LITERAL() then ();
-    case DAE.META_OPTION(NONE()) then ();
-    case DAE.META_OPTION(SOME(exp)) algorithm isLiteralExp(exp); then ();
     case DAE.BOX(exp) algorithm isLiteralExp(exp); then ();
-    case DAE.CONS(car = e1, cdr = e2) algorithm isLiteralExp(e1); isLiteralExp(e2); then ();
-    case DAE.LIST(valList = expl) algorithm List.map_0(expl, isLiteralExp); then ();
-    case DAE.META_TUPLE(expl) algorithm List.map_0(expl, isLiteralExp); then ();
     case DAE.METARECORDCALL(args=expl) algorithm List.map_0(expl, isLiteralExp); then ();
     case DAE.SHARED_LITERAL() then ();
     case DAE.CALL(path=Absyn.IDENT("listArrayLiteral"), expLst=expl) algorithm List.map_0(expl, isLiteralExp); then ();
     else fail();
   end match;
 end isLiteralExp;
-
-protected function collectRecDeclsFromTypes
-  input list<DAE.Type> inTypes;
-  input UnorderedMap<String, SimCodeFunction.RecordDeclaration> recDeclsMap;
-algorithm
-  for ty in inTypes loop
-     collectRecDeclsFromType(ty, recDeclsMap);
-  end for;
-end collectRecDeclsFromTypes;
 
 protected function collectRecDeclsFromElems
 "Translate all records used by varlist to structs."
@@ -2125,16 +2011,6 @@ algorithm
 
     case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(_)) then ();
 
-    case DAE.T_METARECORD(path = Absyn.QUALIFIED(name="SourceInfo")) then ();
-
-    case DAE.T_METARECORD(fields = varlst, path=path)
-      algorithm
-        sname := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
-        fieldNames := List.map(varlst, generateVarName);
-        UnorderedMap.tryAdd(sname, SimCodeFunction.RECORD_DECL_DEF(path, fieldNames), recDeclsMap);
-        collectRecDeclsFromTypesVars(varlst, recDeclsMap);
-      then ();
-
     case _ then ();
 
   end match;
@@ -2295,19 +2171,6 @@ protected function compareVariable
 algorithm
   b := stringCompare(variableName(v1),variableName(v2)) > 0;
 end compareVariable;
-
-protected function generateVarName
-  input DAE.Var inVar;
-  output String outName;
-algorithm
-  outName :=
-  match inVar
-    local
-      DAE.Ident name;
-    case DAE.TYPES_VAR(name = name) then name;
-    else "NULL";
-  end match;
-end generateVarName;
 
 protected function collectRecDeclsFromTypesVars
 "Helper function to collectRecDeclsFromElems."

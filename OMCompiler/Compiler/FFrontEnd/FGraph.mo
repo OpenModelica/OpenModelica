@@ -55,12 +55,10 @@ import FCore.RefTree;
 
 protected
 import List;
-import Util;
 import System;
 import Debug;
 import FGraphBuildEnv;
 import Global;
-import Config;
 import PrefixUtil;
 import Flags;
 import SCodeDump;
@@ -553,41 +551,6 @@ algorithm
 
   end matchcontinue;
 end printGraphPathStr;
-
-public function openNewScope
-"Opening a new scope in the graph means adding a new node in the current scope."
-  input Graph inGraph;
-  input SCode.Encapsulated encapsulatedPrefix;
-  input Option<Name> inName;
-  input Option<FCore.ScopeType> inScopeType;
-  output Graph outGraph;
-algorithm
-  outGraph := matchcontinue(inGraph, inName)
-    local
-      Graph g;
-      Name n;
-      Node no;
-      Ref r, p;
-
-    // else open a new scope!
-    case (g, SOME(n))
-      algorithm
-        p := lastScopeRef(g);
-        (g, no) := node(g, n, {p}, FCore.ND(inScopeType));
-        r := FNode.toRef(no);
-        // FNode.addChildRef(p, n, r);
-        g := pushScopeRef(g, r);
-      then
-        g;
-
-    else
-      algorithm
-        Error.addCompilerError("FGraph.openNewScope: failed to open new scope in scope: " + getGraphNameStr(inGraph) + " name: " + Util.getOptionOrDefault(inName, "") + "\n");
-      then
-        fail();
-
-  end matchcontinue;
-end openNewScope;
 
 public function openScope
 "Opening a new scope in the graph means adding a new node in the current scope."
@@ -1614,11 +1577,10 @@ algorithm
     case DAE.NOMOD() then (inTargetClassEnv, inTargetClass, inIH);
     case DAE.MOD(subModLst={}) then (inTargetClassEnv, inTargetClass, inIH);
 
-    // don't do this for MetaModelica, target class is builtin or builtin type, functions
+    // don't do this if the target class is builtin or builtin type, functions
     case _
       algorithm
-        true := Config.acceptMetaModelicaGrammar() or
-               isTargetClassBuiltin(inTargetClassEnv, inTargetClass) or
+        true := isTargetClassBuiltin(inTargetClassEnv, inTargetClass) or
                inFunctionScope(inSourceEnv) or
                SCodeUtil.isOperatorRecord(inTargetClass);
       then

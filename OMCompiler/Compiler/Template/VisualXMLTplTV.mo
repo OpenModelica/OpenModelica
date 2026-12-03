@@ -369,37 +369,12 @@ interface package VisualXMLTplTV
         ReductionIterators iterators;
       end REDUCTION;
 
-      record LIST "MetaModelica list"
-        list<Exp> valList;
-      end LIST;
-
-      record CONS "MetaModelica list cons"
-        Exp car;
-        Exp cdr;
-      end CONS;
-
-      record META_TUPLE
-        list<Exp> listExp;
-      end META_TUPLE;
-
-      record META_OPTION
-        Option<Exp> exp;
-      end META_OPTION;
-
       record METARECORDCALL //Metamodelica extension, simbj
         Absyn.Path path;
         list<Exp> args;
         list<String> fieldNames;
         Integer index; //Index in the uniontype
       end METARECORDCALL;
-
-      record MATCHEXPRESSION
-        MatchType matchType;
-        list<Exp> inputs;
-        list<Element> localDecls;
-        list<MatchCase> cases;
-        Type et;
-      end MATCHEXPRESSION;
 
       record BOX "MetaModelica boxed value"
         Exp exp;
@@ -419,9 +394,6 @@ interface package VisualXMLTplTV
         Type ty "The type is required for code generation to work properly";
       end SHARED_LITERAL;
 
-      record PATTERN "(x,1,ROOT(a as _,false,_)) := rhs; MetaModelica extension"
-        Pattern pattern;
-      end PATTERN;
     end Exp;
 
     uniontype Operator
