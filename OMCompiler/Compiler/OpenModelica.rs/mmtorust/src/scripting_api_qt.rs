@@ -1,12 +1,8 @@
 //! Generator for the typed `OMCInterface` (OpenModelicaScriptingAPIQt) that
 //! OMEdit links against, retargeted from the MMC ABI to the Rust port.
 //!
-//! The C compiler builds this interface with the Susan template
-//! `GenerateAPIFunctionsTpl.tpl`, emitting a Qt C++ class whose methods marshal
-//! Qt ↔ MMC boxed values and call `omc_OpenModelicaScriptingAPI_*`. Those MMC
-//! symbols do not exist in the Rust port, so we instead generate three files
-//! from the *resolved* signatures mmtorust already has for the
-//! `OpenModelicaScriptingAPI` package:
+//! We generate three files from the *resolved* signatures mmtorust already has
+//! for the `OpenModelicaScriptingAPI` package:
 //!
 //!   * `scripting_api_qt.rs` — one `#[no_mangle] extern "C"` wrapper per
 //!     scripting function, plus a tiny runtime (an opaque `OmcSeq` container for

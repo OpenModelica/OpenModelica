@@ -108,13 +108,11 @@ Compiler/Template/AbsynJLDumpTpl.mo
 Compiler/Template/Codegen*.mo
 Compiler/Template/DAEDumpTpl.mo
 Compiler/Template/ExpressionDumpTpl.mo
-Compiler/Template/GenerateAPIFunctionsTpl.mo
 Compiler/Template/GraphMLDumpTpl.mo
 Compiler/Template/GraphvizDump.mo
 Compiler/Template/NFInstDumpTpl.mo
 Compiler/Template/SCodeDumpTpl.mo
 Compiler/Template/SimCodeDump.mo
-Compiler/Template/Unparsing.mo
 Compiler/Template/VisualXMLTpl.mo
 Compiler/Template/*.err.mo
 Compiler/runtime/omc_communication.cc

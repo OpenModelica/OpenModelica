@@ -59,14 +59,12 @@ OMCompiler/Compiler/Template/AbsynJLDumpTpl.mo
 OMCompiler/Compiler/Template/Codegen*.mo
 OMCompiler/Compiler/Template/DAEDumpTpl.mo
 OMCompiler/Compiler/Template/ExpressionDumpTpl.mo
-OMCompiler/Compiler/Template/GenerateAPIFunctionsTpl.mo
 OMCompiler/Compiler/Template/GraphMLDumpTpl.mo
 OMCompiler/Compiler/Template/GraphvizDump.mo
 OMCompiler/Compiler/Template/NFInstDumpTpl.mo
 OMCompiler/Compiler/Template/SCodeDumpTpl.mo
 OMCompiler/Compiler/Template/SimCodeDump.mo
 OMCompiler/Compiler/Template/TplCodegen.mo
-OMCompiler/Compiler/Template/Unparsing.mo
 OMCompiler/Compiler/Template/VisualXMLTpl.mo
 
 OMCompiler/Compiler/Util/MessagePack.mo

@@ -97,7 +97,6 @@ openmodelica_backend_tools/src/Binding.rs
 openmodelica_backend_tools/src/CevalScriptOMSimulator.rs
 openmodelica_backend_tools/src/Conversion.rs
 openmodelica_backend_tools/src/DAEToMid.rs
-openmodelica_backend_tools/src/GenerateAPIFunctionsTpl.rs
 openmodelica_backend_tools/src/HashTableMidVar.rs
 openmodelica_backend_tools/src/MathematicaDump.rs
 openmodelica_backend_tools/src/MidToMid.rs
@@ -108,7 +107,6 @@ openmodelica_backend_tools/src/SerializeModelInfo.rs
 openmodelica_backend_tools/src/SerializeTaskSystemInfo.rs
 openmodelica_backend_tools/src/TotalModelDebug.rs
 openmodelica_backend_tools/src/Uncertainties.rs
-openmodelica_backend_tools/src/Unparsing.rs
 openmodelica_backend_types/src/BackendDAE.rs
 openmodelica_backend_types/src/ZeroCrossings.rs
 openmodelica_backend_util/src/Coloring.rs

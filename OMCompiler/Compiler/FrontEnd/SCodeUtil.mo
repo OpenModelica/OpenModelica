@@ -199,17 +199,6 @@ algorithm
   end match;
 end isElementExtends;
 
-function isElementExtendsOrClassExtends
-  "Check if an element extends another class."
-  input SCode.Element ele;
-  output Boolean isExtend;
-algorithm
-  isExtend := match ele
-    case SCode.EXTENDS() then true;
-    else false;
-  end match;
-end isElementExtendsOrClassExtends;
-
 function isNotElementClassExtends "
 check if an element is not of type CLASS_EXTENDS."
   input SCode.Element ele;
@@ -2282,26 +2271,6 @@ algorithm
     else false;
   end match;
 end elementIsImport;
-
-public function elementIsPublicImport
-  input SCode.Element el;
-  output Boolean b;
-algorithm
-  b := match el
-    case SCode.IMPORT(visibility=SCode.PUBLIC()) then true;
-    else false;
-  end match;
-end elementIsPublicImport;
-
-public function elementIsProtectedImport
-  input SCode.Element el;
-  output Boolean b;
-algorithm
-  b := match el
-    case SCode.IMPORT(visibility=SCode.PROTECTED()) then true;
-    else false;
-  end match;
-end elementIsProtectedImport;
 
 public function getElementClass
   input SCode.Element el;

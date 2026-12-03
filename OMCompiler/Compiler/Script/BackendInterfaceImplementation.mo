@@ -120,8 +120,6 @@ function evalScriptingFunction
   input list<Values.Value> args;
   input SourceInfo info;
   output Values.Value result;
-protected
-  FCore.Graph env;
 algorithm
   // The script loop releases the nodes of the scope it evaluates in once the
   // statement is done, see NFInteractive.evaluate.
@@ -137,11 +135,7 @@ algorithm
     return;
   end if;
 
-  // Only these look classes up in the old frontend's environment.
-  env := if listMember(name, {"generateHeader",
-                              "generateSeparateCode", "generateSeparateCodeDependencies"})
-    then SymbolTable.buildEnv() else FGraph.empty();
-  (_, result) := CevalScript.cevalInteractiveFunctions2(FCore.emptyCache(), env,
+  (_, result) := CevalScript.cevalInteractiveFunctions2(FCore.emptyCache(), FGraph.empty(),
     name, args, Absyn.MSG(info));
 end evalScriptingFunction;
 

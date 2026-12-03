@@ -7669,22 +7669,6 @@ algorithm
   end match;
 end instantiateDaeFunctionFromTypes;
 
-public function instantiateDaeFunctionForceInst
-  "Help function to elabCallArgs. Instantiates the function as a DAE and adds it
-   to the functiontree of a newly created DAE."
-  input FCore.Cache inCache;
-  input FCore.Graph env;
-  input Absyn.Path name;
-  input Boolean builtin "builtin functions create empty dae";
-  input Option<SCode.Element> clOpt "if not present, looked up by name in environment";
-  input Boolean printErrorMsg "if true, prints an error message if the function could not be instantiated";
-  output FCore.Cache outCache;
-  output Util.Status status;
-algorithm
-  (outCache,status) := instantiateDaeFunction2(inCache, env, name, builtin,
-    clOpt, printErrorMsg, FORCE_FUNCTION_INST());
-end instantiateDaeFunctionForceInst;
-
 protected function instantiateDaeFunction2
   "Help function to elabCallArgs. Instantiates the function as a DAE and adds it
    to the functiontree of a newly created DAE."
