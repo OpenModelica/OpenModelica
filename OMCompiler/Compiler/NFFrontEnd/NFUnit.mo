@@ -238,7 +238,6 @@ public function hash
 end hash;
 
 function realAlmostEqRel
-  // TODO move to MetaModelicaBuiltin.mo?
   input Real a;
   input Real b;
   input Real relTol = 1e-3;

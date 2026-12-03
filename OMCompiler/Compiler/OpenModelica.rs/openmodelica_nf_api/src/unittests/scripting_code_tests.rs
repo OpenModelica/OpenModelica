@@ -25,10 +25,6 @@ fn write_builtins() -> String {
             include_str!("../../../../FrontEnd/ModelicaBuiltin.mo"),
         ),
         (
-            "MetaModelicaBuiltin.mo",
-            include_str!("../../../../FrontEnd/MetaModelicaBuiltin.mo"),
-        ),
-        (
             "NFModelicaBuiltin.mo",
             include_str!("../../../../NFFrontEnd/NFModelicaBuiltin.mo"),
         ),

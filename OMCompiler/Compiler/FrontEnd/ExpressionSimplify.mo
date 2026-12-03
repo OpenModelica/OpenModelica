@@ -562,12 +562,6 @@ algorithm
       algorithm
        e := Expression.makePureBuiltinCall("abs", {e1}, tp);
       then e;
-
-    // MetaModelica builtin operators are calls
-    case _
-      guard
-        Config.acceptMetaModelicaGrammar()
-      then simplifyMetaModelicaCalls(inExp);
     else inExp;
   end matchcontinue;
 end simplifyCall;
@@ -833,80 +827,6 @@ algorithm
       if ExpressionBasics.expEqual(tb,fb) then tb else origExp;
   end match;
 end simplifyIfExp;
-
-protected function simplifyMetaModelicaCalls "simplifies MetaModelica operators"
-  input DAE.Exp exp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match exp
-    local
-      DAE.Exp e,e1,e2,e1_1;
-      Boolean b;
-      Absyn.Path path;
-      list<DAE.Exp> el;
-      Integer i;
-      Real r;
-      String s;
-      Option<DAE.Exp> foldExp;
-      Option<Values.Value> v;
-      DAE.Type ty;
-      DAE.ReductionIterators riters;
-      String foldName,resultName;
-      Absyn.ReductionIterType rit;
-
-    case DAE.CALL(path=Absyn.IDENT("listAppend"),expLst={DAE.LIST(el),e2})
-      algorithm
-        e := List.fold(listReverse(el), Expression.makeCons, e2);
-      then e;
-
-    case DAE.CALL(path=Absyn.IDENT("listAppend"),expLst={e1,DAE.LIST(valList={})})
-      then e1;
-
-    case DAE.CALL(path=Absyn.IDENT("intString"),expLst={DAE.ICONST(i)})
-      algorithm
-        s := intString(i);
-      then DAE.SCONST(s);
-
-    case DAE.CALL(path=Absyn.IDENT("realString"),expLst={DAE.RCONST(r)})
-      algorithm
-        s := realString(r);
-      then DAE.SCONST(s);
-
-    case DAE.CALL(path=Absyn.IDENT("boolString"),expLst={DAE.BCONST(b)})
-      algorithm
-        s := boolString(b);
-      then DAE.SCONST(s);
-
-    case DAE.CALL(path=Absyn.IDENT("listReverse"),expLst={DAE.LIST(el)})
-      algorithm
-        el := listReverse(el);
-        e1_1 := DAE.LIST(el);
-      then e1_1;
-
-    case DAE.CALL(path=Absyn.IDENT("listReverse"),expLst={DAE.REDUCTION(DAE.REDUCTIONINFO(Absyn.IDENT("list"),rit,ty,v,foldName,resultName,foldExp),e1,riters)})
-      algorithm
-        e1 := DAE.REDUCTION(DAE.REDUCTIONINFO(Absyn.IDENT("listReverse"),rit,ty,v,foldName,resultName,foldExp),e1,riters);
-      then e1;
-
-    case DAE.CALL(path=Absyn.IDENT("listReverse"),expLst={DAE.REDUCTION(DAE.REDUCTIONINFO(Absyn.IDENT("listReverse"),rit,ty,v,foldName,resultName,foldExp),e1,riters)})
-      algorithm
-        e1 := DAE.REDUCTION(DAE.REDUCTIONINFO(Absyn.IDENT("list"),rit,ty,v,foldName,resultName,foldExp),e1,riters);
-      then e1;
-
-    case DAE.CALL(path=Absyn.IDENT("listLength"),expLst={DAE.LIST(el)})
-      algorithm
-        i := listLength(el);
-      then DAE.ICONST(i);
-
-    case DAE.CALL(path=Absyn.IDENT("mmc_mk_some"),expLst={e})
-      then DAE.META_OPTION(SOME(e));
-
-    case DAE.CALL(path=Absyn.IDENT("sourceInfo"))
-      algorithm
-        print("sourceInfo() - simplify?\n");
-      then fail();
-  end match;
-end simplifyMetaModelicaCalls;
 
 protected function simplifyCons
   input DAE.Exp inExp;

@@ -3392,7 +3392,7 @@ template expTypeShortXml(DAE.Type type)
   match type
   case T_INTEGER(__)     then "Integer"
   case T_REAL(__)        then "Real"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "MetaType" else "String"
+  case T_STRING(__)      then "String"
   case T_BOOL(__)        then "Boolean"
   case T_ENUMERATION(__) then "Integer"
   case T_ARRAY(__)       then expTypeShortXml(ty)
@@ -3486,10 +3486,7 @@ template expTypeFromExpFlagXml(Exp exp, Integer flag)
   match exp
   case ICONST(__)        then match flag case 8 then "int" case 1 then "integer" else "modelica_integer"
   case RCONST(__)        then match flag case 1 then "real" else "modelica_real"
-  case SCONST(__)        then if acceptMetaModelicaGrammar() then
-                                (match flag case 1 then "metatype" else "modelica_metatype")
-                              else
-                                (match flag case 1 then "string" else "modelica_string")
+  case SCONST(__)        then match flag case 1 then "string" else "modelica_string"
   case BCONST(__)        then match flag case 1 then "boolean" else "modelica_boolean"
   case ENUM_LITERAL(__)  then match flag case 8 then "int" case 1 then "integer" else "modelica_integer"
   case e as BINARY(__)

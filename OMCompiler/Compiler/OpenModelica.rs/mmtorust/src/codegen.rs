@@ -560,11 +560,10 @@ struct GenCtx {
     /// wrap output tuples in `Ok(...)`.
     current_fn_fallible: bool,
     /// Fully-qualified MetaModelica name (dot-separated) of the function
-    /// currently being emitted. Used by the `getInstanceName()` builtin —
-    /// MetaModelicaBuiltin.mo specifies this returns the enclosing function's
-    /// qualified name, and the C bootstrap rewrites it to a literal at compile
-    /// time. We do the same in codegen rather than at runtime so the constant
-    /// is folded directly into the call site.
+    /// currently being emitted. Used by the `getInstanceName()` builtin,
+    /// which returns the enclosing function's qualified name. Codegen
+    /// rewrites it to a literal rather than looking it up at runtime, so the
+    /// constant is folded directly into the call site.
     current_fn_qname: String,
     /// The `.mo` file the current output file was generated from, as the
     /// reference compiler reports it in diagnostics: relative to
@@ -14871,7 +14870,7 @@ fn emit_builtin_call<'a>(
             }
         },
         // setGlobalRoot(index, value)
-        //   MetaModelicaBuiltin.mo: writes `value` into the process-wide
+        //   Writes `value` into the process-wide
         //   global-root table at the integer slot `index`. The MMC C runtime
         //   (`nobox_setGlobalRoot` in meta_modelica_builtin.c) splits the
         //   table at index 8: slots 0..8 live in `threadData->localRoots`,
@@ -15020,9 +15019,8 @@ fn emit_builtin_call<'a>(
             Ok(format!("metamodelica::valueConstructor({ref_expr}){q}"))
         }
         "getInstanceName" if args.is_empty() => {
-            // MetaModelicaBuiltin.mo: returns a String literal with the
-            // fully-qualified name of the enclosing function. The MMC bootstrap
-            // resolves this at compile time, and so do we — emit the captured
+            // Returns a String literal with the fully-qualified name of the
+            // enclosing function, resolved at compile time — emit the captured
             // `current_fn_qname` as a string literal!. This is preferable to a
             // runtime lookup because it avoids any thread-local plumbing and
             // makes the result a true compile-time constant.
@@ -15130,7 +15128,7 @@ fn emit_builtin_call<'a>(
             };
             Ok(format!("({arg1}) {op} ({arg2})"))
         },
-        // `realInt(r)` is defined in MetaModelicaBuiltin.mo as `i := integer(r)`
+        // The MetaModelica builtin `realInt(r)` is `i := integer(r)`
         // (with `__OpenModelica_EarlyInline`), so it shares `integer`'s
         // floor-toward-minus-infinity semantics — the bootstrap C inlines it to
         // `((modelica_integer)floor(_r))`, NOT a truncating `(int)` cast. It is
@@ -22696,14 +22694,14 @@ fn is_static_const_emittable(exp: &TypedExp, ctx: &GenCtx, top_level: &BTreeMap<
         // A `Call` whose function is actually a record/uniontype constructor
         // gets rendered as a struct literal in `emit_exp`. The `typedexp` pass
         // can fail to classify these as `Constructor` when its scope-limited
-        // resolver doesn't find the record (e.g., SOURCEINFO from MetaModelicaBuiltin
+        // resolver doesn't find the record (e.g., the builtin SOURCEINFO
         // referenced from Util.mo) — codegen's `is_constructor` has wider lookups.
         TypedExp::Call {
             func, args, named_args, ..
         } => {
             // `is_constructor` covers records resolvable through the hierarchy;
-            // `is_sourceinfo_ctor` covers the SOURCEINFO builtin whose definition
-            // lives in MetaModelicaBuiltin.mo (not in the user-visible scope).
+            // `is_sourceinfo_ctor` covers the builtin SOURCEINFO, which no
+            // compiler source defines.
             let recognized_ctor = is_constructor(func, ctx, top_level) || is_sourceinfo_ctor(func);
             if !recognized_ctor {
                 return false;

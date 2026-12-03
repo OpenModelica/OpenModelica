@@ -1,9 +1,8 @@
 //! In-memory virtual filesystem for the wasm build.
 //!
 //! `wasm32-unknown-unknown` has no OS filesystem, but the compiler still needs
-//! to read the builtin Modelica/MetaModelica sources at startup (FBuiltin parses
-//! `ModelicaBuiltin.mo`, `NFModelicaBuiltin.mo` and `MetaModelicaBuiltin.mo` from
-//! `<installdir>/lib/omc/`) and to read/write scratch files while it runs. This
+//! to read the builtin Modelica sources at startup (FBuiltin parses
+//! `ModelicaBuiltin.mo` and `NFModelicaBuiltin.mo` from `<installdir>/lib/omc/`) and to read/write scratch files while it runs. This
 //! crate provides a process-global in-memory store plus the embedded builtin
 //! sources, and the file-I/O entry points in `openmodelica_util::System` and
 //! `openmodelica_ast::ParserExt` route through it on wasm.
@@ -44,8 +43,6 @@ pub mod wasi;
 pub static MODELICA_BUILTIN: &str = include_str!("../../../FrontEnd/ModelicaBuiltin.mo");
 /// `NFModelicaBuiltin.mo` — the new-frontend variant of the Modelica builtins.
 pub static NF_MODELICA_BUILTIN: &str = include_str!("../../../NFFrontEnd/NFModelicaBuiltin.mo");
-/// `MetaModelicaBuiltin.mo` — the MetaModelica builtin operators/types.
-pub static META_MODELICA_BUILTIN: &str = include_str!("../../../FrontEnd/MetaModelicaBuiltin.mo");
 
 /// The Modelica annotation programs, selected by the `--annotationVersion` flag
 /// (default `3.x`); `modelicaAnnotationProgram` parses one of these during
@@ -59,7 +56,6 @@ pub fn builtin_by_basename(name: &str) -> Option<&'static str> {
     match name {
         "ModelicaBuiltin.mo" => Some(MODELICA_BUILTIN),
         "NFModelicaBuiltin.mo" => Some(NF_MODELICA_BUILTIN),
-        "MetaModelicaBuiltin.mo" => Some(META_MODELICA_BUILTIN),
         "AnnotationsBuiltin_1_x.mo" => Some(ANNOTATIONS_BUILTIN_1_X),
         "AnnotationsBuiltin_2_x.mo" => Some(ANNOTATIONS_BUILTIN_2_X),
         "AnnotationsBuiltin_3_x.mo" => Some(ANNOTATIONS_BUILTIN_3_X),

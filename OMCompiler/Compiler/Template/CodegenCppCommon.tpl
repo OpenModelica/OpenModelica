@@ -674,7 +674,7 @@ template expTypeShort(DAE.Type type)
   match type
   case T_INTEGER(__)     then "int"
   case T_REAL(__)        then "double"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "metatype" else "string"
+  case T_STRING(__)      then "string"
   case T_BOOL(__)        then "bool"
   case T_ENUMERATION(__) then "int"
   case T_UNKNOWN(__)     then "double /*W1*/" // assumming real for unknown type
@@ -1760,7 +1760,7 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
 
   case CALL(path=IDENT(name="print"), expLst={e1}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    if acceptMetaModelicaGrammar() then 'print(<%var1%>)' else 'puts(<%var1%>)'
+    'puts(<%var1%>)'
 
 
   case CALL(path=IDENT(name="integer"), expLst={inExp,index}) then

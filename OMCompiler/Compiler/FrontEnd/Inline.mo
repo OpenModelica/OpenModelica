@@ -64,7 +64,6 @@ protected
 import ClassInf;
 import ComponentReference;
 protected import ComponentReferenceBasics;
-import Config;
 import DAEDump;
 import DAEUtil;
 import Debug;
@@ -795,15 +794,10 @@ algorithm
       Boolean b;
     case _
       algorithm
-        if Config.acceptMetaModelicaGrammar() then
-          // adrpo: DO NOT COMPARE TYPES for equivalence for MetaModelica!
-          b := true;
-        else // compare
-          ty1 := Expression.typeof(inExp1);
-          ty2 := Expression.typeof(inExp2);
-          ty2 := Types.traverseType(ty2, -1, Types.makeExpDimensionsUnknown);
-          b := Types.equivtypesOrRecordSubtypeOf(ty1,ty2);
-        end if;
+        ty1 := Expression.typeof(inExp1);
+        ty2 := Expression.typeof(inExp2);
+        ty2 := Types.traverseType(ty2, -1, Types.makeExpDimensionsUnknown);
+        b := Types.equivtypesOrRecordSubtypeOf(ty1,ty2);
       then b;
   end match;
 end checkExpsTypeEquiv;
@@ -871,65 +865,48 @@ algorithm
         true := checkInlineType(inlineType,fns);
         (fn,comment) := getFunctionBody(p,fns);
         (checkcr,repl) := getInlineHashTableVarTransform();
-        if (Config.acceptMetaModelicaGrammar()) then // MetaModelica
-          crefs := List.map(fn,getInputCrefs);
-          crefs := List.select(crefs,removeWilds);
-          argmap := List.zip(crefs,args);
-          false := List.any(fn,DAEUtil.isProtectedVar);
-          newExp := getRhsExp(fn);
+        // get inputs, body and output
+        (crefs,lst_cr,stmts,repl) := getFunctionInputsOutputBody(fn, repl);
+        // merge statements to one line
+        (repl,assrtStmts) := mergeFunctionBody(stmts,repl,{});
+        // depend on detection of assert or not
+        if (listEmpty(assrtStmts)) then // no assert detected
+
+          // output
+          newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
           // compare types
           true := checkExpsTypeEquiv(e1, newExp);
+          // input map cref again function args
+          argmap := List.zip(crefs,args);
+          (checkcr,_) := getInlineHashTableVarTransform();
           (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
           // add noEvent to avoid events as usually for functions
           // MSL 3.2.1 need GenerateEvents to disable this
-          newExp := Expression.addNoEventToRelationsAndConds(newExp);
+          generateEvents := hasGenerateEventsAnnotation(comment);
+          newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
           newExp := replaceArgsInExp(newExp,argmap,checkcr);
+          newExp := setTsubTypesFromCall(newExp, ty);
           // for inlinecalls in functions
           (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrtLst);
-        else // normal Modelica
-          // get inputs, body and output
-          (crefs,lst_cr,stmts,repl) := getFunctionInputsOutputBody(fn, repl);
-          // merge statements to one line
-          (repl,assrtStmts) := mergeFunctionBody(stmts,repl,{});
-          // depend on detection of assert or not
-          if (listEmpty(assrtStmts)) then // no assert detected
-
-            // output
-            newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
-            // compare types
-            true := checkExpsTypeEquiv(e1, newExp);
-            // input map cref again function args
-            argmap := List.zip(crefs,args);
-            (checkcr,_) := getInlineHashTableVarTransform();
-            (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
-            // add noEvent to avoid events as usually for functions
-            // MSL 3.2.1 need GenerateEvents to disable this
-            generateEvents := hasGenerateEventsAnnotation(comment);
-            newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
-            newExp := replaceArgsInExp(newExp,argmap,checkcr);
-            newExp := setTsubTypesFromCall(newExp, ty);
-            // for inlinecalls in functions
-            (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrtLst);
-          else // assert detected
-            true := listLength(assrtStmts) == 1;
-            assrt := listHead(assrtStmts);
-            DAE.STMT_ASSERT() := assrt;
-            //newExp = getReplacementCheckComplex(repl,cr,ty); // the function that replaces the output variable
-            newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
-            // compare types
-            true := checkExpsTypeEquiv(e1, newExp);
-            argmap := List.zip(crefs,args);
-            (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
-            // add noEvent to avoid events as usually for functions
-            // MSL 3.2.1 need GenerateEvents to disable this
-            generateEvents := hasGenerateEventsAnnotation(comment);
-            newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
-            newExp := replaceArgsInExp(newExp,argmap,checkcr);
-            newExp := setTsubTypesFromCall(newExp, ty);
-            assrt := inlineAssert(assrt,fns,argmap,checkcr);
-            // for inlinecalls in functions
-            (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrt::assrtLst);
-          end if;
+        else // assert detected
+          true := listLength(assrtStmts) == 1;
+          assrt := listHead(assrtStmts);
+          DAE.STMT_ASSERT() := assrt;
+          //newExp = getReplacementCheckComplex(repl,cr,ty); // the function that replaces the output variable
+          newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
+          // compare types
+          true := checkExpsTypeEquiv(e1, newExp);
+          argmap := List.zip(crefs,args);
+          (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
+          // add noEvent to avoid events as usually for functions
+          // MSL 3.2.1 need GenerateEvents to disable this
+          generateEvents := hasGenerateEventsAnnotation(comment);
+          newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
+          newExp := replaceArgsInExp(newExp,argmap,checkcr);
+          newExp := setTsubTypesFromCall(newExp, ty);
+          assrt := inlineAssert(assrt,fns,argmap,checkcr);
+          // for inlinecalls in functions
+          (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrt::assrtLst);
         end if;
       then
         (newExp1,assrtLst);
@@ -1080,7 +1057,6 @@ algorithm
 
     case e1 as DAE.CALL(p,args,DAE.CALL_ATTR(inlineType=inlineType)) guard not AvlSetPath.hasKey(visitedPaths, p)
       algorithm
-        false := Config.acceptMetaModelicaGrammar();
         true := checkInlineType(inlineType,fns);
         (fn,comment) := getFunctionBody(p,fns);
         (checkcr,repl) := getInlineHashTableVarTransform();
@@ -1567,32 +1543,6 @@ algorithm
   end matchcontinue;
 end getFunction;
 
-protected function getRhsExp
-"returns the right hand side of an assignment from a function"
-  input list<DAE.Element> inElementList;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match inElementList
-    local
-      list<DAE.Element> cdr;
-      DAE.Exp res;
-    case {}
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("Inline.getRhsExp failed - cannot inline such a function\n");
-      then
-        fail();
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS({DAE.STMT_ASSIGN(exp=res)})) :: _ then res;
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS({DAE.STMT_TUPLE_ASSIGN(exp=res)})):: _ then res;
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS({DAE.STMT_ASSIGN_ARR(exp=res)})) :: _ then res;
-    case _ :: cdr
-      algorithm
-        res := getRhsExp(cdr);
-      then
-        res;
-  end match;
-end getRhsExp;
-
 protected function replaceArgsInExp
   "Replaces the function inputs in exp by the call's arguments, failing if
    that is not possible."
@@ -1850,30 +1800,6 @@ algorithm
   fail();
 
 end getExpFromArgMap;
-
-protected function getInputCrefs
-"returns the crefs of vars that are inputs, wild if not input"
-  input DAE.Element inElement;
-  output DAE.ComponentRef outComponentRef;
-algorithm
-  outComponentRef := match inElement
-    local
-      DAE.ComponentRef cref;
-    case DAE.VAR(componentRef=cref,direction=DAE.INPUT()) then cref;
-    else DAE.WILD();
-  end match;
-end getInputCrefs;
-
-protected function removeWilds
-"returns false if the given cref is a wild"
-  input DAE.ComponentRef inComponentRef;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inComponentRef
-    case DAE.WILD() then false;
-    else true;
-  end match;
-end removeWilds;
 
 public function printInlineTypeStr
 "Print what kind of inline we have"

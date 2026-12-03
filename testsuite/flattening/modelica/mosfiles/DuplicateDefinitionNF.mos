@@ -1,16 +1,6 @@
 // status: correct
 // suite: nfScripting
-// cflags: -g=MetaModelica
 
-loadString("
-function f1
-  input Real x1,x2;
-  output Real x;
-algorithm
-  x := match (x1,x2)
-    case (x,x) then x;
-  end match;
-end f1;","<f1>");
 loadString("
 function f
   input Real x1,x2;
@@ -30,19 +20,12 @@ equation
   (x,x) = f(time,2*time);
 end M;
 ","<M>");
-f1(1.0,2.0);getErrorString();
-setCommandLineOptions("-g=Modelica");
 f2(1.0,2.0);getErrorString();
 instantiateModel(M);getErrorString();
 
 // Result:
 // true
-// true
 // ""
-// true
-//
-// "[<f1>:7:10-7:16:writable] Error: The same variable is being defined twice: x.
-// "
 // true
 // 2.0
 // ""

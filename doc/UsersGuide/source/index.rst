@@ -43,7 +43,6 @@ Generated on |date| at |time|
   parametersensitivity
   pdemodelica
   mdt
-  mdtdebugger
   profiler
   interop_c_python
   ompython

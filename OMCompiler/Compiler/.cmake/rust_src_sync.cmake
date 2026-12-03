@@ -47,7 +47,7 @@ endif()
 get_filename_component(_src_parent ${SRC} DIRECTORY)
 get_filename_component(_dst_parent ${DST} DIRECTORY)
 foreach(_rel
-    FrontEnd/ModelicaBuiltin.mo FrontEnd/MetaModelicaBuiltin.mo
+    FrontEnd/ModelicaBuiltin.mo
     FrontEnd/AnnotationsBuiltin_1_x.mo FrontEnd/AnnotationsBuiltin_2_x.mo
     FrontEnd/AnnotationsBuiltin_3_x.mo NFFrontEnd/NFModelicaBuiltin.mo)
   get_filename_component(_dir ${_rel} DIRECTORY)

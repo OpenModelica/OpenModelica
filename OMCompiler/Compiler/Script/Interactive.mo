@@ -276,7 +276,7 @@ protected
 algorithm
   try /* Stack overflow */
     outString := match inStatement
-      case _ guard Flags.isSet(Flags.NF_SCRIPTING) and not Config.acceptMetaModelicaGrammar()
+      case _ guard Flags.isSet(Flags.NF_SCRIPTING)
         then NFInteractive.evaluate(inStatement);
 
       // Evaluate algorithm statements in evaluateAlgStmt()

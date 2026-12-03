@@ -11694,20 +11694,18 @@ protected
   SimCode.ModelInfo modelInfo;
   SimCode.Files files = {} "all the files from SourceInfo and DAE.ELementSource";
 algorithm
-  if not Config.acceptMetaModelicaGrammar() then
-    modelInfo := outSimCode.modelInfo;
-    files := getFilesFromSimVars(modelInfo.vars, files);
-    files := getFilesFromFunctions(modelInfo.functions, files);
-    files := getFilesFromSimEqSystems( outSimCode.allEquations :: outSimCode.startValueEquations :: outSimCode.nominalValueEquations
-                                       :: outSimCode.minValueEquations :: outSimCode.maxValueEquations :: outSimCode.parameterEquations
-                                       :: outSimCode.removedEquations :: outSimCode.algorithmAndEquationAsserts
-                                       :: outSimCode.odeEquations, files );
-    files := getFilesFromSimEqSystems(outSimCode.algebraicEquations, files);
-    files := getFilesFromExtObjInfo(outSimCode.extObjInfo, files);
-    files := getFilesFromJacobianMatrices(outSimCode.jacobianMatrices, files);
-    files := List.sort(files, greaterFileInfo);
-    outSimCode.modelInfo := modelInfo;
-  end if;
+  modelInfo := outSimCode.modelInfo;
+  files := getFilesFromSimVars(modelInfo.vars, files);
+  files := getFilesFromFunctions(modelInfo.functions, files);
+  files := getFilesFromSimEqSystems( outSimCode.allEquations :: outSimCode.startValueEquations :: outSimCode.nominalValueEquations
+                                     :: outSimCode.minValueEquations :: outSimCode.maxValueEquations :: outSimCode.parameterEquations
+                                     :: outSimCode.removedEquations :: outSimCode.algorithmAndEquationAsserts
+                                     :: outSimCode.odeEquations, files );
+  files := getFilesFromSimEqSystems(outSimCode.algebraicEquations, files);
+  files := getFilesFromExtObjInfo(outSimCode.extObjInfo, files);
+  files := getFilesFromJacobianMatrices(outSimCode.jacobianMatrices, files);
+  files := List.sort(files, greaterFileInfo);
+  outSimCode.modelInfo := modelInfo;
 end collectAllFiles;
 
 protected function getFilesFromDAEElementSource

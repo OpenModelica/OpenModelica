@@ -570,7 +570,7 @@ algorithm
 
     case Absyn.ALLWILD() then "__";
 
-    case Absyn.WILD() then if Config.acceptMetaModelicaGrammar() then "_" else "";
+    case Absyn.WILD() then "";
 
   end match;
 end printComponentRefStr;

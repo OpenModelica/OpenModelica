@@ -55,7 +55,6 @@ protected import ClassInf;
 protected import Config;
 protected import Flags;
 protected import Global;
-protected import MetaUtil;
 protected import Parser;
 protected import AbsynToSCode;
 import SCodeUtil;
@@ -361,10 +360,7 @@ algorithm
     case ()
       algorithm
         p := parseBuiltinFile("NFModelicaBuiltin.mo");
-        if grammar == Flags.METAMODELICA then
-          p := mergePrograms(p, parseBuiltinFile("MetaModelicaBuiltin.mo"));
-          p := MetaUtil.createMetaClassesInProgram(p);
-        elseif grammar == Flags.PARMODELICA then
+        if grammar == Flags.PARMODELICA then
           p := mergePrograms(p, parseBuiltinFile("ParModelicaBuiltin.mo"));
         elseif grammar == Flags.PDEMODELICA then
           p := mergePrograms(p, parseBuiltinFile("PDEModelicaBuiltin.mo"));

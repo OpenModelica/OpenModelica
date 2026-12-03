@@ -401,8 +401,7 @@ algorithm
         algorithm
           // If the class comes from the interactive env or builtin files, ignore it.
           skip := stringEq(cl.info.fileName,"<interactive>")
-                  or stringEq(System.basename(cl.info.fileName), "ModelicaBuiltin.mo")
-                  or stringEq(System.basename(cl.info.fileName), "MetaModelicaBuiltin.mo");
+                  or stringEq(System.basename(cl.info.fileName), "ModelicaBuiltin.mo");
 
           if not skip then
             optClassInfo := UnorderedMap.get(cl.name, classInfoMap);

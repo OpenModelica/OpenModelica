@@ -890,7 +890,7 @@ match cref
   case CREF_QUAL(__) then 'CREF_QUAL("<%Util.escapeModelicaStringToJLString(name)%>", <%dumpSubscripts(&preText, subscripts)%>, <%dumpCref(&preText, componentRef)%>)'
   case CREF_IDENT(__) then 'CREF_IDENT("<%Util.escapeModelicaStringToJLString(name)%>", <%dumpSubscripts(&preText, subscripts)%>)'
   case CREF_FULLYQUALIFIED(__) then 'CREF_FULLYQUALIFIED(<%dumpCref(&preText, componentRef)%>)'
-  case WILD(__) then if Config.acceptMetaModelicaGrammar() then "WILD()" else "WILD()"
+  case WILD(__) then 'WILD()'
   case ALLWILD(__) then 'ALLWILD()'
 end dumpCref;
 

@@ -953,12 +953,6 @@ end escapeModelicaStringToJLString;
 
 end Util;
 
-package Config
-  function acceptMetaModelicaGrammar
-    output Boolean outBoolean;
-  end acceptMetaModelicaGrammar;
-end Config;
-
 package Dump
   function shouldParenthesize
     input Absyn.Exp inOperand;

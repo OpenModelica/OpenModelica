@@ -3105,17 +3105,12 @@ end isSameArrayVar;
 
 public function unboxFunctionReferenceCall
   "Drops the boxing around a call through a function value: C calls it with the
-   unboxed signature of the function it refers to. MetaModelica keeps it, since
-   a polymorphic function needs it and a closure there can outlive its frame."
+   unboxed signature of the function it refers to."
   input output DAE.Exp exp;
 protected
   DAE.Exp e;
   DAE.CallAttributes attr;
 algorithm
-  if Config.acceptMetaModelicaGrammar() then
-    return;
-  end if;
-
   exp := match exp
     case DAE.UNBOX(exp = e as DAE.CALL(attr = DAE.CALL_ATTR(isFunctionPointerCall = true)))
       then unboxFunctionReferenceCall(e);

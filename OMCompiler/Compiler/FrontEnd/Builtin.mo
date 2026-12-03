@@ -145,7 +145,7 @@ algorithm
         graph := FBuiltin.initialGraphModelica(graph, FGraphBuildEnv.mkTypeNode, FGraphBuildEnv.mkCompNode);
 
         (_, initialProgram) := FBuiltin.getInitialFunctions();
-        // add the ModelicaBuiltin/MetaModelicaBuiltin classes in the initial graph
+        // add the ModelicaBuiltin classes in the initial graph
         graph := FGraphBuildEnv.mkProgramGraph(initialProgram, FCore.BUILTIN(), graph);
 
         graph := FBuiltin.initialGraphOptimica(graph, FGraphBuildEnv.mkCompNode);
