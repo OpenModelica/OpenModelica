@@ -44,7 +44,7 @@ pub(crate) mod dl {
 
     // C-runtime shared objects external-function libraries link against
     // (DT_NEEDED), preloaded RTLD_GLOBAL so the loader resolves them.
-    pub const RUNTIME_LIBS: &[&str] = &["libOpenModelicaRuntimeC.so", "libopenblas.so.0", "libomcruntime.so"];
+    pub const RUNTIME_LIBS: &[&str] = &["libOpenModelicaRuntimeC.so", "libopenblas.so.0"];
 
     pub fn last_error() -> String {
         let e = unsafe { libc::dlerror() };
@@ -146,7 +146,7 @@ pub(crate) mod dl {
     // The Windows DLLs an external-function library depends on are resolved by
     // the loader through the executable's directory and PATH; preloading them by
     // name pins the same copy in the process. Names mirror RUNTIME_LIBS above.
-    pub const RUNTIME_LIBS: &[&str] = &["OpenModelicaRuntimeC.dll", "libopenblas.dll", "omcruntime.dll"];
+    pub const RUNTIME_LIBS: &[&str] = &["OpenModelicaRuntimeC.dll", "libopenblas.dll"];
 
     pub fn last_error() -> String {
         format!("error {}", unsafe { GetLastError() })
@@ -285,16 +285,6 @@ fn ensure_runtime_solibs() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        // libomcruntime holds process-global state — the System PRNG seed
-        // (`system_random_seed`), the Print buffers, the errorext message
-        // stack. In the C omc that state lives in the executable and never
-        // resets; pin the library here so the close of a function library can
-        // never drop its refcount to zero and reset those statics. Its
-        // `RTLD_NOW` load needs two symbol sources that the C omc's executable
-        // provides by linking them outright: openblas (libomcruntime underlinks
-        // LAPACK — `dgesv_` and friends are not in its DT_NEEDED closure),
-        // pinned global just before it, and [`omc_Error_getCurrentComponent`]
-        // from the executable's dynamic symbol table.
         for lib in dl::RUNTIME_LIBS {
             // First by basename: this resolves through the binary's RUNPATH
             // (`$ORIGIN/../lib/<triple>/omc`, see openmodelica/build.rs) and
@@ -411,69 +401,6 @@ pub fn function_addr(func: i32) -> Result<usize> {
         .get(&func)
         .copied()
         .ok_or_else(|| "dynload: invalid function handle")
-}
-
-/// Resolve a symbol from one of the loaded libraries, which link the C runtime.
-/// Returns `None` if no library is loaded yet or the symbol is absent.
-fn runtime_symbol(name: &str) -> Option<usize> {
-    let reg = REGISTRY.lock().unwrap();
-    let handle = *reg.libs.values().next()?;
-    dlsym_addr(handle, name)
-}
-
-/// A boxed MMC string, for [`omc_Error_getCurrentComponent`] alone: its caller
-/// is still MetaModelica. The header is 8 bytes before the data, the tag adds 3.
-fn make_mmc_string(s: &str) -> Result<usize> {
-    let mk = runtime_symbol("mmc_mk_scon_len_ret_ptr")
-        .ok_or_else(|| "runtime symbol `mmc_mk_scon_len_ret_ptr` not found")?;
-    let mk: extern "C" fn(usize) -> *mut u8 = unsafe { std::mem::transmute(mk) };
-    let bytes = s.as_bytes();
-    let data = mk(bytes.len());
-    if data.is_null() {
-        return Err("dynload: string allocation failed");
-    }
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
-        *data.add(bytes.len()) = 0;
-    }
-    Ok(data as usize - 5)
-}
-
-/// `omc_Error_getCurrentComponent`, for a dlopened libomcruntime: its
-/// `c_add_message` calls back for the instantiation-context prefix, so the
-/// port has to export it or the dlopen fails unresolved.
-#[unsafe(no_mangle)]
-pub extern "C" fn omc_Error_getCurrentComponent(
-    _thread_data: *mut c_void,
-    sline: *mut i64,
-    scol: *mut i64,
-    eline: *mut i64,
-    ecol: *mut i64,
-    read_only: *mut i64,
-    filename: *mut *mut c_void,
-) -> *mut c_void {
-    let (s, sl, sc, el, ec, ro, file) = crate::Error::getCurrentComponent()
-        .unwrap_or_else(|_| (arcstr::ArcStr::default(), 0, 0, 0, 0, false, arcstr::ArcStr::default()));
-    // Allocation failure leaves us with nothing valid to hand the C side;
-    // that only happens if the runtime is torn down mid-call. Abort rather
-    // than unwind across the FFI boundary.
-    let str_box = make_mmc_string(s.as_str()).unwrap_or_else(|e| {
-        eprintln!("omc_Error_getCurrentComponent: {e}");
-        std::process::abort()
-    });
-    let file_box = make_mmc_string(file.as_str()).unwrap_or_else(|e| {
-        eprintln!("omc_Error_getCurrentComponent: {e}");
-        std::process::abort()
-    });
-    unsafe {
-        *sline = sl as i64;
-        *scol = sc as i64;
-        *eline = el as i64;
-        *ecol = ec as i64;
-        *read_only = ro as i64;
-        *filename = file_box as *mut c_void;
-    }
-    str_box as *mut c_void
 }
 
 /// The runtime's `OpenModelica_ModelicaError` and

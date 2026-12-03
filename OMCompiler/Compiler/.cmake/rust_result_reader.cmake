@@ -60,9 +60,8 @@ function(omc_result_reader_library)
   else()
     set_target_properties(omc::result PROPERTIES IMPORTED_NO_SONAME TRUE)
   endif()
-  # Component omc: omcruntime links this PUBLIC, so omc itself does not run without it. That
-  # also puts it below OMPlot, OMEdit and the simulation runtime, which link it too -- they all
-  # depend on the omc component already. This function is called from the top-level
+  # Component omc: OMPlot, OMEdit and the simulation runtime link it, and they all depend on
+  # the omc component already. This function is called from the top-level
   # CMakeLists.txt, where the default component is the catch-all, so it has to be spelled out.
   if(_implib)
     set_target_properties(omc::result PROPERTIES IMPORTED_IMPLIB ${_implib})

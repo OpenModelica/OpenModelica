@@ -221,11 +221,7 @@ endif()
 # cross-build's .wasm is never touched).
 #
 #   * mold (RUST_OMC_MOLD, default ON): link with mold when it is found on PATH.
-#     Set OFF if only an old mold is available: mold < 1.7 lacks
-#     --export-dynamic-symbol, which the omc launcher needs to re-export
-#     omc_Error_getCurrentComponent. The Jenkins image installs a current mold;
-#     when OFF the fallback is the toolchain default (rust's bundled lld, itself
-#     a fast linker that supports the flag).
+#     When OFF the fallback is the toolchain default (rust's bundled lld).
 #   * RUST_OMC_THREADS (>0): pass nightly rustc's -Zthreads=N to parallelise the
 #     compiler front-end, which dominates the build of the huge generated crates
 #     (their dependency chain is near-linear, so the front-ends sit on the serial
@@ -1591,12 +1587,10 @@ function(omc_rust_setup_omedit)
     set_target_properties(OpenModelicaCompiler PROPERTIES IMPORTED_IMPLIB "${_cdylib}.lib")
     set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS IMPORT_INTO=1)
   endif()
-  # Deps the clients inherited transitively from the C OpenModelicaCompiler but
-  # which the cdylib does not carry, so propagate the targets here:
-  #   * fmilib (via backendruntime), libzmq (via runtime) — 3rd-party libs.
-  #   * omc::config — the omc_config.h / omc_config.unix.h include dirs (the C
-  #     omcruntime/omcbackendruntime link it PUBLIC); the GUI clients angle-/
-  #     quote-include omc_config.h, so without it they fail with
+  # Deps the clients need that the cdylib does not carry:
+  #   * fmilib, libzmq — 3rd-party libs.
+  #   * omc::config — the omc_config.h / omc_config.unix.h include dirs; the GUI
+  #     clients angle-/quote-include omc_config.h, so without it they fail with
   #     "'omc_config.h' file not found".
   foreach(_dep fmilib omc::3rd::libzmq omc::config)
     if(TARGET ${_dep})

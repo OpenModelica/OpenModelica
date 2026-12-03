@@ -168,7 +168,7 @@ extern "C" {
  * Non-MMC declarations OMEdit's getLogStreamNames() needs; normally from
  * omc_error.h (which also pulls in the MMC runtime, hence not included here).
  * The enum must match the runtime's exactly: the OMC_LOG_STREAM_NAME/DESC arrays
- * (defined in libomcruntime, still linked) are indexed by these values. */
+ * (in sim_metadata.rs, generated from the C runtime) are indexed by these values. */
 enum OMC_LOG_STREAM
 {
   OMC_LOG_UNKNOWN = 0,

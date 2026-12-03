@@ -643,13 +643,13 @@ public function storeModelInstanceReference
   "Stores a boxed JSON value and returns a 1-based handle (0 on failure)."
   input JSON json;
   output Integer handle;
-  external "C" handle = ModelInstanceReference_store(json) annotation(Library = "omcruntime");
+  external "C" handle = ModelInstanceReference_store(json);
 end storeModelInstanceReference;
 
 public function releaseModelInstanceReferenceImpl
   input Integer handle;
   output Boolean success;
-  external "C" success = ModelInstanceReference_release(handle) annotation(Library = "omcruntime");
+  external "C" success = ModelInstanceReference_release(handle);
 end releaseModelInstanceReferenceImpl;
 
 function parseModifier

@@ -48,32 +48,32 @@ public function waitforconnect
   input Integer inInteger;
   output Integer outInteger;
 
-  external "C" outInteger=Socket_waitforconnect(inInteger) annotation(Library = "omcruntime");
+  external "C" outInteger=Socket_waitforconnect(inInteger);
 end waitforconnect;
 
 public function handlerequest
   input Integer inInteger;
   output String outString;
 
-  external "C" outString=Socket_handlerequest(inInteger) annotation(Library = "omcruntime");
+  external "C" outString=Socket_handlerequest(inInteger);
 end handlerequest;
 
 public function sendreply
   input Integer inInteger;
   input String inString;
 
-  external "C" Socket_sendreply(inInteger,inString) annotation(Library = "omcruntime");
+  external "C" Socket_sendreply(inInteger,inString);
 end sendreply;
 
 public function close
   input Integer inInteger;
 
-  external "C" Socket_close(inInteger) annotation(Library = "omcruntime");
+  external "C" Socket_close(inInteger);
 end close;
 
 public function cleanup
 
-  external "C" Socket_cleanup() annotation(Library = "omcruntime");
+  external "C" Socket_cleanup();
 end cleanup;
 
 annotation(__OpenModelica_Interface="util");

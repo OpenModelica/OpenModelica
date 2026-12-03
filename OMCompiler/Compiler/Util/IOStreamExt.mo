@@ -48,99 +48,99 @@ function createFile
   input String fileName;
   output Integer fileID;
 
-  external "C" fileID=IOStreamExt_createFile(fileName) annotation(Library = "omcruntime");
+  external "C" fileID=IOStreamExt_createFile(fileName);
 end createFile;
 
 function closeFile
   input Integer fileID;
 
-  external "C" IOStreamExt_closeFile(fileID) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_closeFile(fileID);
 end closeFile;
 
 function deleteFile
   input Integer fileID;
 
-  external "C" IOStreamExt_deleteFile(fileID) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_deleteFile(fileID);
 end deleteFile;
 
 function clearFile
   input Integer fileID;
 
-  external "C" IOStreamExt_clearFile(fileID) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_clearFile(fileID);
 end clearFile;
 
 function appendFile
   input Integer fileID;
   input String inString;
 
-  external "C" IOStreamExt_appendFile(fileID,inString) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_appendFile(fileID,inString);
 end appendFile;
 
 function readFile
   input Integer fileID;
   output String outString;
 
-  external "C" outString=IOStreamExt_readFile(fileID) annotation(Library = "omcruntime");
+  external "C" outString=IOStreamExt_readFile(fileID);
 end readFile;
 
 function printFile
   input Integer fileID;
   input Integer whereToPrint "stdout:1, stderr:2";
 
-  external "C" IOStreamExt_printFile(fileID,whereToPrint) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_printFile(fileID,whereToPrint);
 end printFile;
 
 function createBuffer
   output Integer bufferID;
 
-  external "C" bufferID = IOStreamExt_createBuffer() annotation(Library = "omcruntime");
+  external "C" bufferID = IOStreamExt_createBuffer();
 end createBuffer;
 
 function appendBuffer
   input Integer bufferID;
   input String inString;
 
-  external "C" IOStreamExt_appendBuffer(bufferID,inString) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_appendBuffer(bufferID,inString);
 end appendBuffer;
 
 function deleteBuffer
   input Integer bufferID;
 
-  external "C" IOStreamExt_deleteBuffer(bufferID) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_deleteBuffer(bufferID);
 end deleteBuffer;
 
 function clearBuffer
   input Integer bufferID;
 
-  external "C" IOStreamExt_clearBuffer(bufferID) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_clearBuffer(bufferID);
 end clearBuffer;
 
 function readBuffer
   input Integer bufferID;
   output String outString;
 
-  external "C" outString=IOStreamExt_readBuffer(bufferID) annotation(Library = "omcruntime");
+  external "C" outString=IOStreamExt_readBuffer(bufferID);
 end readBuffer;
 
 function printBuffer
   input Integer bufferID;
   input Integer whereToPrint "stdout:1, stderr:2";
 
-  external "C" IOStreamExt_printBuffer(bufferID,whereToPrint) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_printBuffer(bufferID,whereToPrint);
 end printBuffer;
 
 function appendReversedList
   input list<String> inStringLst;
   output String outString;
 
-  external "C" outString = IOStreamExt_appendReversedList(inStringLst) annotation(Library = "omcruntime");
+  external "C" outString = IOStreamExt_appendReversedList(inStringLst);
 end appendReversedList;
 
 function printReversedList
   input list<String> inStringLst;
   input Integer whereToPrint "stdout:1, stderr:2";
 
-  external "C" IOStreamExt_printReversedList(inStringLst, whereToPrint) annotation(Library = "omcruntime");
+  external "C" IOStreamExt_printReversedList(inStringLst, whereToPrint);
 end printReversedList;
 
 annotation(__OpenModelica_Interface="util");

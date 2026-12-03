@@ -44,9 +44,6 @@
  */
 #![allow(non_upper_case_globals, non_snake_case, dead_code)]
 
-use arcstr::{ArcStr, literal};
-use metamodelica::list;
-
 pub const configureCommandLine: &str =
     "Hand-maintained Autoconf.rs (Rust port); platform detected at compile time, no configure run";
 
@@ -247,24 +244,6 @@ pub const fmilibLibs: &str = match option_env!("OMC_FMILIB_LDFLAGS") {
 /// the pair below: the ParModelica auto runtime (`libParModelicaAuto`) ships
 /// with the OpenModelica build on every supported platform.
 pub const parModelicaAutoLibs: &str = " -lParModelicaAuto -ltbb ";
-
-/// `@WITH_HWLOC@` defaults to 0 on every platform unless explicitly
-/// requested at configure time; mirror the default.
-pub const hwloc: &str = "";
-
-pub static systemLibs: std::sync::LazyLock<metamodelica::List<ArcStr>> = std::sync::LazyLock::new(|| {
-    if isWindows {
-        // Autoconf.mo.omdev.mingw: constant list<String> systemLibs = {};
-        metamodelica::nil()
-    } else {
-        list![
-            literal!("-lomcruntime"),
-            literal!("-lexpat"),
-            literal!("-lsqlite3"),
-            arcstr::literal!(hwloc)
-        ]
-    }
-});
 
 /// `$host_cpu` for the compilation target. Extend the chain when porting to
 /// a new architecture — an explicit "unknown" keeps path construction

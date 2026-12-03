@@ -40,7 +40,7 @@ function call
   "The JSON response to a JSON request; see PackageManagement.call."
   input String request;
   output String response;
-  external "C" response = om_package_manager(request) annotation(Library = "omcruntime");
+  external "C" response = om_package_manager(request);
 end call;
 
 annotation(__OpenModelica_Interface="script_util");

@@ -58,7 +58,7 @@ public function parse "Parse a mo-file"
   input Option<Integer> lveInstance;
   output Absyn.Program outProgram;
 
-  external "C" outProgram=ParserExt_parse(filename, infoFilename, acceptedGram, languageStandardInt, strict, encoding, runningTestsuite, libraryPath, lveInstance) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" outProgram=ParserExt_parse(filename, infoFilename, acceptedGram, languageStandardInt, strict, encoding, runningTestsuite, libraryPath, lveInstance);
 end parse;
 
 public function parseexp "Parse a mos-file"
@@ -69,7 +69,7 @@ public function parseexp "Parse a mos-file"
   input Boolean runningTestsuite;
   output GlobalScript.Statements outStatements;
 
-  external "C" outStatements=ParserExt_parseexp(filename, infoFilename, acceptedGram, languageStandardInt, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" outStatements=ParserExt_parseexp(filename, infoFilename, acceptedGram, languageStandardInt, runningTestsuite);
 end parseexp;
 
 public function parsestring "Parse a string as if it were a stored definition"
@@ -80,7 +80,7 @@ public function parsestring "Parse a string as if it were a stored definition"
   input Boolean strict;
   input Boolean runningTestsuite;
   output Absyn.Program outProgram;
-  external "C" outProgram=ParserExt_parsestring(str,infoFilename, acceptedGram, languageStandardInt, strict, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" outProgram=ParserExt_parsestring(str,infoFilename, acceptedGram, languageStandardInt, strict, runningTestsuite);
 end parsestring;
 
 public function parsestringexp "Parse a string as if it was a sequence of statements"
@@ -90,7 +90,7 @@ public function parsestringexp "Parse a string as if it was a sequence of statem
   input Integer languageStandardInt;
   input Boolean runningTestsuite;
   output GlobalScript.Statements outStatements;
-  external "C" outStatements=ParserExt_parsestringexp(str,infoFilename, acceptedGram, languageStandardInt, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" outStatements=ParserExt_parsestringexp(str,infoFilename, acceptedGram, languageStandardInt, runningTestsuite);
 end parsestringexp;
 
 public function stringPath
@@ -100,7 +100,7 @@ public function stringPath
   input Integer languageStandardInt;
   input Boolean runningTestsuite;
   output Absyn.Path path;
-  external "C" path=ParserExt_stringPath(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" path=ParserExt_stringPath(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite);
 end stringPath;
 
 public function stringCref
@@ -110,7 +110,7 @@ public function stringCref
   input Integer languageStandardInt;
   input Boolean runningTestsuite;
   output Absyn.ComponentRef cref;
-  external "C" cref=ParserExt_stringCref(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" cref=ParserExt_stringCref(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite);
 end stringCref;
 
 public function stringMod
@@ -120,7 +120,7 @@ public function stringMod
   input Integer languageStandardInt;
   input Boolean runningTestsuite;
   output Absyn.ElementArg cref;
-  external "C" cref=ParserExt_stringMod(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" cref=ParserExt_stringMod(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite);
 end stringMod;
 
 public function stringEq
@@ -130,7 +130,7 @@ public function stringEq
   input Integer languageStandardInt;
   input Boolean runningTestsuite;
   output Absyn.EquationItem eq;
-  external "C" eq=ParserExt_stringEq(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" eq=ParserExt_stringEq(str, infoFilename, acceptedGram, languageStandardInt, runningTestsuite);
 end stringEq;
 
 public function startLibraryVendorExecutable "Starts the library vendor executable"
@@ -138,7 +138,7 @@ public function startLibraryVendorExecutable "Starts the library vendor executab
   output Boolean success;
   output Option<Integer> lveInstance "Stores a pointer. If it is declared as Integer, it is truncated to 32-bit.";
 
-  external "C" success=ParserExt_startLibraryVendorExecutable(lvePath, lveInstance) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" success=ParserExt_startLibraryVendorExecutable(lvePath, lveInstance);
 end startLibraryVendorExecutable;
 
 public function checkLVEToolLicense
@@ -146,7 +146,7 @@ public function checkLVEToolLicense
   input String packageName;
   output Boolean status;
 
-  external "C" status=ParserExt_checkLVEToolLicense(lveInstance, packageName) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" status=ParserExt_checkLVEToolLicense(lveInstance, packageName);
 end checkLVEToolLicense;
 
 public function checkLVEToolFeature
@@ -154,13 +154,13 @@ public function checkLVEToolFeature
   input String feature;
   output Boolean status;
 
-  external "C" status=ParserExt_checkLVEToolFeature(lveInstance, feature) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" status=ParserExt_checkLVEToolFeature(lveInstance, feature);
 end checkLVEToolFeature;
 
 public function stopLibraryVendorExecutable
   input Option<Integer> lveInstance "Stores a pointer. If it is declared as Integer, it is truncated to 32-bit.";
 
-  external "C" ParserExt_stopLibraryVendorExecutable(lveInstance) annotation(Library = {"omparse","omantlr3","omcruntime"});
+  external "C" ParserExt_stopLibraryVendorExecutable(lveInstance);
 end stopLibraryVendorExecutable;
 
 annotation(__OpenModelica_Interface="parser");

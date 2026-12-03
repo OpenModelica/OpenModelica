@@ -50,14 +50,14 @@ public function outputFile<T> "
 Prints the structure of the object."
   input T object;
   input String filename;
-  external "C" Serializer_outputFile(object,filename) annotation(Library = {"omcruntime"});
+  external "C" Serializer_outputFile(object,filename);
 end outputFile;
 
 public function bypass<T> "
 Serializes the object and reads it back. This function is used for testing purposes."
   input T object;
   output T out_object;
-  external "C" out_object = Serializer_bypass(object) annotation(Library = {"omcruntime"});
+  external "C" out_object = Serializer_bypass(object);
 end bypass;
 
 

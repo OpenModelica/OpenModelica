@@ -46,21 +46,21 @@ function compare
   input Boolean comparePrerelease = true;
   input Boolean compareBuildInformation = false;
   output Integer c;
-  external "C" c = om_semver_compare(v1, v2, comparePrerelease, compareBuildInformation) annotation(Library = "omcruntime");
+  external "C" c = om_semver_compare(v1, v2, comparePrerelease, compareBuildInformation);
 end compare;
 
 function normalize
   "The version with up to three numbers padded to three: 3.2 as 3.2.0."
   input String v;
   output String out;
-  external "C" out = om_semver_normalize(v) annotation(Library = "omcruntime");
+  external "C" out = om_semver_normalize(v);
 end normalize;
 
 function isSemVer
   "Whether v is a version number, not a name such as master."
   input String v;
   output Boolean b;
-  external "C" b = om_semver_is_semver(v) annotation(Library = "omcruntime");
+  external "C" b = om_semver_is_semver(v);
 end isSemVer;
 
 annotation(__OpenModelica_Interface="util");

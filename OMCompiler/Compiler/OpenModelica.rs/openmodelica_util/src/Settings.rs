@@ -383,11 +383,6 @@ pub fn setEcho(echo: i32) {
     STATE.lock().unwrap().echo = echo;
 }
 
-/* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
-public function dumpSettings
-  external "C" Settings_dumpSettings() annotation(Library = "omcruntime");
-end dumpSettings;*/
-
 #[cfg(test)]
 mod tests {
     use super::{bundle_home, strip_bin_path_opt};
