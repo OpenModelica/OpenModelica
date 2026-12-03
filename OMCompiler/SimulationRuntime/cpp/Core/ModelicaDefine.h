@@ -43,7 +43,7 @@
   #define OMC_CPP_MIN_MSC_VER 1944
   #endif
   #if _MSC_VER < OMC_CPP_MIN_MSC_VER
-    #error "The OpenModelica C++ simulation runtime needs Visual Studio 2022 17.14 (MSVC 19.44) or newer. Update the Build Tools in the Visual Studio Installer, or use --simCodeTarget=C, or the MinGW target (Tools->Options->Simulation->Target Build)."
+    #error "The OpenModelica C++ simulation runtime needs Visual Studio 2022 17.14 (MSVC 19.44) or newer. Update the Build Tools in the Visual Studio Installer, or use --simCodeTarget=C."
   #endif
 #endif
 

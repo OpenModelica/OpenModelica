@@ -180,6 +180,12 @@ if(NOT OM_OMC_WASM)
   endforeach()
 endif()
 
+# The User's Guide that the messages of Compile.bat, msvc_env.bat and wsl-build.sh link to.
+if(WIN32)
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/usersguide-url.txt "${OM_USERSGUIDE_URL}\r\n")
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/usersguide-url.txt DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/omc/scripts)
+endif()
+
 # How omc builds against this runtime with another toolchain (SimCodeFunctionUtil.targetToolchain):
 # --target=wsl reads it from the Linux runtime, --target=gcc of an MSVC omc from its own. The
 # flags are the defaults of the Rust omc for Linux and Windows (System.rs).

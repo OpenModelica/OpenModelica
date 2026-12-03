@@ -1204,15 +1204,21 @@ void uploadRustNightlyWeb(List stashes) {
   sshPublisher(publishers: [sshPublisherDesc(configName: 'playground', transfers: [sshTransfer(sourceFiles: sources)])])
 }
 
-// Stage 5, Windows. Two distributions off the same install tree: the CLI one is
-// the omc stages' tree alone, the full one is that tree with the GUI stages'
-// files unstashed on top, so the CLI zip has to be made before they are.
+// Stage 6, the Windows zips. Two distributions off the same install tree: the CLI
+// one is the omc stages' tree alone, the full one is that tree with the GUI
+// stages' files unstashed on top, so the CLI zip has to be made before they are.
+// Both have the Linux runtime for --target=wsl, when the linux64 tarball stage
+// made it.
 void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   standardSetup()
   for (s in omcStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'omc-win64')
+  String linux = restoreNightlyWslRuntime()
+  if (linux) {
+    sh "python3 .CI/installer/add-wsl-runtime.py ${nightlyInstallDir('win64')} ${linux}"
+  }
   zipRustNightlyWindows("OpenModelica-CLI-${nightlyTag()}-x86_64-windows.zip")
   if (!guiStashes) {
     return
@@ -1242,13 +1248,7 @@ void buildRustNightlyWindowsInstaller(List omcStashes, List guiStashes) {
     applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   }
   addNightlyUsersGuide(nightlyInstallDir('win64'))
-  String linux = ''
-  try {
-    unstash 'nightly-wsl-runtime'
-    linux = nightlyWslRuntimeDir()
-  } catch (e) {
-    echo "No Linux runtime for the WSL component: ${e}"
-  }
+  String linux = restoreNightlyWslRuntime()
   List installers = nightlyWindowsInstallers()
   withEnv(params.SIGN_WINDOWS ? ["UNINSTALLER=${nightlySignDir()}/Uninstall.exe"] : []) {
     for (f in installers) {
@@ -1281,6 +1281,18 @@ void signRustNightlyWindowsInstallers() {
 }
 
 String nightlyWslRuntimeDir() { return 'install/wsl-runtime' }
+
+// The Linux runtime for --target=wsl of the Windows distributions, or '' if the
+// linux64 tarball stage did not make it.
+String restoreNightlyWslRuntime() {
+  try {
+    unstash 'nightly-wsl-runtime'
+    return nightlyWslRuntimeDir()
+  } catch (e) {
+    echo "No Linux runtime for --target=wsl: ${e}"
+    return ''
+  }
+}
 
 void zipRustNightlyWindows(String zip) {
   sh "rm -f ${zip} && (cd ${nightlyInstallDir('win64')} && zip -q -r -9 -y ${env.WORKSPACE}/${zip} .)"

@@ -16,7 +16,8 @@ REM makefile for mingw32-make, "msvc" an nmake one, "wsl" a GNU makefile for
 REM Linux that is built in WSL. Set OMC_TOOLCHAIN=clang-cl to build the msvc
 REM target with clang-cl rather than cl. The gcc target of an MSVC omc
 REM (platform msvc64) uses MinGW compilers for the UCRT: MSYS2 CLANG64 or
-REM UCRT64, or llvm-mingw on the PATH.
+REM UCRT64, or llvm-mingw on the PATH. When a toolchain is missing, it lists
+REM the ways to build that the installation has.
 if not "%5"=="" (set LINK_TYPE=%5) else (set LINK_TYPE=dynamic)
 if not "%6"=="" (set NUM_PROCS=%6) else (set NUM_PROCS=%NUMBER_OF_PROCESSORS%)
 if not "%7"=="" (set LOGGING=%7) else (set LOGGING=1)
@@ -34,6 +35,8 @@ for %%I in ("%CD%") do set CURRENT_DIR=%%~sI
 REM The MinGW branch cd's away, so name the log absolutely.
 set LOGFILE=%CURRENT_DIR%\%1.log
 set MAKEFILE=%1.makefile
+set USERSGUIDE=https://openmodelica.org/doc/OpenModelicaUsersGuide/latest
+if exist "%~dp0usersguide-url.txt" set /p USERSGUIDE=<"%~dp0usersguide-url.txt"
 
 if /I "%2"=="wsl"    goto :WSL
 if /I "%2"=="msvc"   goto :MSVC
@@ -71,9 +74,8 @@ call :RUN "%MINGW_MAKE%" -w -f %MAKEFILE% OMC_LDFLAGS_LINK_TYPE=%LINK_TYPE% %CC_
 goto :Final
 
 :NO_MINGW
-call :FAIL No MinGW toolchain found. Searched %MINGW%\bin\mingw32-make.exe and the PATH.
-call :FAIL Install OMDev, or MSYS2 from https://www.msys2.org with the packages
-call :FAIL mingw-w64-ucrt-x86_64-clang and mingw-w64-ucrt-x86_64-make.
+call :FAIL No MinGW toolchain found: searched %MINGW%\bin\mingw32-make.exe and the PATH.
+call :ALTERNATIVES
 goto :Final
 
 REM An MSVC omc links its own runtime, which uses the UCRT, as toolchain.txt
@@ -100,21 +102,19 @@ goto :MINGW_BUILD
 :NO_MINGW_UCRT
 call :FAIL No MinGW compiler for the UCRT found: searched %MAKE_CC%.exe in MSYS2 CLANG64
 call :FAIL and UCRT64 under %SystemDrive%\msys64 and OMDEV, and on the PATH.
-call :FAIL Install MSYS2 from https://www.msys2.org and run in its UCRT64 shell
-call :FAIL   pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make
-call :FAIL or put the bin directory of llvm-mingw for the UCRT on the PATH,
-call :FAIL or build with Visual Studio instead: omc --target=msvc
+call :ALTERNATIVES
 goto :Final
 
 :NO_MINGW_UCRT_MAKE
 call :FAIL Found %MINGW_BIN%\%MAKE_CC%.exe, but no mingw32-make.exe there or on the PATH.
 call :FAIL In MSYS2, install the make package of the environment, e.g.
-call :FAIL   pacman -S mingw-w64-ucrt-x86_64-make
+call :FAIL pacman -S mingw-w64-ucrt-x86_64-make
+call :ALTERNATIVES
 goto :Final
 
 REM ----------------------------------------------------------------- MSVC ---
 :MSVC
-call "%~dp0msvc_env.bat" %OM_PLATFORM%
+call "%~dp0msvc_env.bat" %OM_PLATFORM% > NUL
 if errorlevel 1 goto :NO_MSVC
 set MAKE=
 set MAKEFLAGS=
@@ -124,9 +124,8 @@ call :RUN nmake /nologo /f %MAKEFILE% CC=%OMC_CC% CXX=%OMC_CC%
 goto :Final
 
 :NO_MSVC
-call :FAIL No MSVC toolchain found.
-call :FAIL Install the Visual Studio Build Tools with the Desktop development
-call :FAIL with C++ workload, or run this from a Developer Command Prompt.
+call :FAIL No Visual Studio with the C++ toolset found.
+call :ALTERNATIVES
 goto :Final
 
 REM ------------------------------------------------------------------ WSL ---
@@ -135,13 +134,12 @@ where wsl.exe >nul 2>&1
 if errorlevel 1 goto :NO_WSL
 set ADDITIONAL_ARGS=1
 if "%4"=="parallel" set ADDITIONAL_ARGS=%NUM_PROCS%
-call :RUN wsl.exe --cd "%~dp0." --exec sh wsl-build.sh "%CD%" %MAKEFILE% %ADDITIONAL_ARGS%
+call :RUN wsl.exe --cd "%~dp0." --exec sh wsl-build.sh make "%CD%" %MAKEFILE% %ADDITIONAL_ARGS%
 goto :Final
 
 :NO_WSL
-call :FAIL wsl.exe not found. Install the Windows Subsystem for Linux with a
-call :FAIL distribution that has make and clang, e.g. wsl --install Ubuntu and
-call :FAIL then sudo apt install make clang in it.
+call :FAIL wsl.exe not found.
+call :ALTERNATIVES
 goto :Final
 
 REM ------------------------------------------------------------------------
@@ -177,6 +175,24 @@ if not defined MINGW_BIN EXIT /B 0
 set "MINGW_BIN=%MINGW_BIN:~0,-1%"
 REM A clang for MSVC, e.g. that of Visual Studio, does not take MinGW flags.
 "%MINGW_BIN%\%1.exe" -dumpmachine 2>NUL | findstr /C:"-mingw32" /C:"-windows-gnu" >NUL || set MINGW_BIN=
+EXIT /B 0
+
+REM The ways to build that this installation has, and what each needs.
+:ALTERNATIVES
+set ALT_MSVC=
+if /I "%OM_PLATFORM:~0,4%"=="msvc" set ALT_MSVC=1
+set ALT_WSL=
+if defined ALT_MSVC set ALT_WSL=missing
+for %%A in (x86_64 aarch64) do if exist "%OPENMODELICAHOME%\lib\%%A-linux-gnu\omc\toolchain.txt" set ALT_WSL=installed
+call :FAIL This OpenModelica can build the model in these ways. Select one with the omc flag,
+call :FAIL or in OMEdit with Tools, Options, Simulation, Target Build:
+if defined ALT_MSVC call :FAIL - --target=msvc: Visual Studio or the Build Tools for Visual Studio, with the workload Desktop development with C++.
+if defined ALT_MSVC call :FAIL - --target=gcc: MSYS2 from https://www.msys2.org. In the MSYS2 UCRT64 shell: pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make
+if not defined ALT_MSVC call :FAIL - --target=gcc: the MinGW toolchain in tools\msys of the OpenModelica installation, or that of OMDEV.
+if "%ALT_WSL%"=="installed" call :FAIL - --target=wsl: WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
+if "%ALT_WSL%"=="missing" call :FAIL - --target=wsl: the component Linux runtime for WSL of the OpenModelica installer, and WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
+if exist "%OPENMODELICAHOME%\lib\wasm32-wasip1" call :FAIL - --simCodeTarget=wasm-jit: no C compiler. In OMEdit: Target Language wasm-jit.
+call :FAIL See %USERSGUIDE%/introduction.html#c-compilers-on-windows
 EXIT /B 0
 
 REM Report a setup problem where omc will find it: the model's .log file.

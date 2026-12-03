@@ -15529,6 +15529,17 @@ algorithm
   end if;
 end msvcEnvironment;
 
+public function wslBuildScript
+  "The command that runs share/omc/scripts/wsl-build.sh in WSL, for --target=wsl."
+  output String cmd = "wsl.exe --cd \"" + System.stringReplace(Settings.getInstallationDirectoryPath() + "/share/omc/scripts", "/", "\\") + "\" --exec sh wsl-build.sh";
+end wslBuildScript;
+
+public function cmakeCommand
+  "How to run cmake for --target: in the Visual Studio environment for msvc, in WSL for wsl."
+  input String cmake = Autoconf.cmake;
+  output String cmd = if Config.targetIsWSL() then wslBuildScript() + " cmake" else msvcEnvironment() + cmake;
+end cmakeCommand;
+
 public function getCMakeVersion
   "Get CMake version, writing intermediate output to logDirectory (defaults to the current directory)."
   input String pathToCMake = Autoconf.cmake;
@@ -15540,9 +15551,9 @@ protected
   list<String> regexOut;
   Integer numMatches;
 algorithm
-  retVal := System.systemCallRestrictedEnv(msvcEnvironment() + pathToCMake + " --version", cmakeVersionLogFile);
+  retVal := System.systemCallRestrictedEnv(cmakeCommand(pathToCMake) + " --version", cmakeVersionLogFile);
   if 0 <> retVal then
-    Error.addInternalError("Failed to get version from " + pathToCMake + ": " + System.readFile(cmakeVersionLogFile), sourceInfo());
+    Error.addCompilerError("Failed to get version from " + pathToCMake + ": " + System.readFile(cmakeVersionLogFile));
     System.removeFile(cmakeVersionLogFile);
     fail();
   end if;
