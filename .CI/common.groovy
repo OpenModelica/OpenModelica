@@ -1629,6 +1629,7 @@ void ctestRust() {
   // build.rs (wasm cross-compile artifacts from CMake build).
   def wasmEnv = [
     "OMC_WASI_PIC_SYSROOT=${env.WORKSPACE}/build_cmake/rust-wasi-pic-sysroot",
+    "OMC_WASM_BUILTINS=${env.WORKSPACE}/build_cmake/rust-wasi-pic-sysroot/lib/wasm32-wasip1/libclang_rt.builtins-wasm32.a",
     "OMC_SUNDIALS_WASM_DIR=${env.WORKSPACE}/build_cmake/rust-sundials-wasm",
     "OMC_WASI_P1_ADAPTER=${env.WORKSPACE}/build_cmake/downloads/wasi_snapshot_preview1.reactor.wasm",
     "OMC_EXTERNAL_C_SOURCES=${env.WORKSPACE}/OMCompiler/SimulationRuntime/ModelicaExternalC/C-Sources",

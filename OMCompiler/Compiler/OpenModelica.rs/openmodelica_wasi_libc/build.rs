@@ -123,7 +123,7 @@ fn build_utilities_dylink(crate_dir: &Path, out_dir: &Path, sysroot: &Path, trip
     let src = crate_dir.join("external_c_callbacks.c");
     println!("cargo:rerun-if-changed={}", src.display());
     let raw = out_dir.join("ModelicaUtilities_raw.wasm");
-    let builtins = find_wasm_builtins().ok_or("no libclang_rt.builtins-wasm32.a found")?;
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let status = Command::new(&clang)
         .arg(format!("--target={triple}"))
@@ -165,7 +165,7 @@ fn build_usertab_dylink(out_dir: &Path, sysroot: &Path, triple: &str) -> Result<
     println!("cargo:rerun-if-changed={}", src.display());
 
     let raw = out_dir.join("usertab_dylink_raw.wasm");
-    let builtins = find_wasm_builtins().ok_or("no libclang_rt.builtins-wasm32.a found")?;
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let status = Command::new(&clang)
         .arg(format!("--target={triple}"))
@@ -275,20 +275,12 @@ fn strip_wasm_export(module: &[u8], name: &str) -> Vec<u8> {
     out
 }
 
+/// The wasm32 compiler-rt builtins archive: `OMC_WASM_BUILTINS` from CMake.
 fn find_wasm_builtins() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("OMC_WASM_BUILTINS") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let out = Command::new(std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned()))
-        .arg("-print-resource-dir")
-        .output()
-        .ok()?;
-    let dir = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-    let cand = dir.join("lib/wasi/libclang_rt.builtins-wasm32.a");
-    cand.exists().then_some(cand)
+    println!("cargo:rerun-if-env-changed=OMC_WASM_BUILTINS");
+    std::env::var_os("OMC_WASM_BUILTINS")
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
 }
 
 fn copy(from: &Path, to: &Path) {

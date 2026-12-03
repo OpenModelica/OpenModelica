@@ -82,6 +82,10 @@ rustup target add wasm32-unknown-unknown
 # Install BOTH clang-rt packages: the versioned one ships the archive, the unversioned
 # one adds the path the clang driver looks in.
 apt install clang lld wasi-libc libclang-rt-21-dev-wasm32 libclang-rt-dev-wasm32
+# Arch Linux:
+pacman -S clang lld wasi-libc wasi-compiler-rt
+# Without these builtins, configure with -DRUST_OMC_DOWNLOAD_WASI_BUILTINS=ON to
+# link those of wasi-sdk.
 # Overridable: OMC_WASI_CLANG (default `clang`), OMC_WASI_SYSROOT (default `/usr`).
 # For the pre-commit hook that formats Rust and TOML files (see below).
 cargo install taplo-cli --locked

@@ -1048,7 +1048,7 @@ fn link_solver_dylinks(
     };
 
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
-    let builtins = find_wasm_builtins().ok_or("no libclang_rt.builtins-wasm32.a found")?;
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let libc = libc_exports()?;
     let stamp = out_dir.join("solver_dylinks.hash");
     let key = {
@@ -1600,20 +1600,12 @@ fn build_dylink_adapter(
     Ok(produced)
 }
 
-/// Locate the clang wasm builtins archive (`libclang_rt.builtins-wasm32.a`).
-/// Checked in env override first, then auto-detected via `clang -print-resource-dir`.
+/// The wasm32 compiler-rt builtins archive: `OMC_WASM_BUILTINS` from CMake.
 fn find_wasm_builtins() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("OMC_WASM_BUILTINS") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
-    let out = Command::new(&clang).arg("-print-resource-dir").output().ok()?;
-    let dir = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-    let cand = dir.join("lib/wasi/libclang_rt.builtins-wasm32.a");
-    cand.exists().then_some(cand)
+    println!("cargo:rerun-if-env-changed=OMC_WASM_BUILTINS");
+    std::env::var_os("OMC_WASM_BUILTINS")
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
 }
 
 /// Return the SUNDIALS/KLU wasm archives dir prebuilt by CMake.
