@@ -191,7 +191,7 @@ enum SourceEncoding {
     /// while `iconv` decodes it as byte == code point.
     Latin1,
     Charset(&'static encoding_rs::Encoding),
-    /// No charset matches the label; `iconv_open` fails in C.
+    /// No charset matches the label.
     Unknown,
 }
 
@@ -929,7 +929,7 @@ struct ComponentClause {
 /// compensates), so an end position falling on line 1 comes out one column
 /// lower than the true 1-based column the lexer here reports. Mirror that so
 /// SOURCEINFO for single-line input (e.g. `loadString("model M …")`,
-/// `getClassInformation`) matches the reference omc.
+/// `getClassInformation`) keeps the ANTLR3 columns.
 fn end_col_for_line(line: u32, col: u32) -> i32 {
     if line == 1 { col as i32 - 1 } else { col as i32 }
 }
@@ -4182,8 +4182,8 @@ fn expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
             // Wrap in `Absyn.EXPRESSIONCOMMENT` only for stored definitions
             // (`loadFile`/`loadString`, where `list`/save round-trips must
             // preserve source comments). Interactive `.mos` statements drop the
-            // drained comments: the reference omc echoes `getVersion()`, not
-            // `// comment getVersion()`, under `-d=showStatement`. The ANTLR3
+            // drained comments: `-d=showStatement` echoes `getVersion()`, not
+            // `// comment getVersion()`. The ANTLR3
             // grammar achieves this via `omc_first_comment` already pointing
             // past the leading comment when an interactive statement's
             // expression runs; we model it directly with the interactive flag.
@@ -5722,8 +5722,8 @@ end A;\n\
         // In a stored definition (`interactive == false`), a comment placed
         // immediately before/after an expression round-trips as an
         // `EXPRESSIONCOMMENT` wrapper, mirroring the ANTLR3 `expression` rule at
-        // `grammars/Modelica.g:1554`. The reference omc preserves such comments
-        // when a class is re-dumped via `list`.
+        // `grammars/Modelica.g:1554`. `list` preserves such comments when it
+        // re-dumps a class.
         let code = "\
 package P\n\
 algorithm\n\
@@ -5817,9 +5817,8 @@ end f;\n\
     #[test]
     fn interactive_expression_comment_is_dropped() {
         // An interactive `.mos` statement does NOT wrap its expression in
-        // `EXPRESSIONCOMMENT`: the reference omc echoes `f()`, not
-        // `// c f()`, under `-d=showStatement`. The leading comment is drained
-        // and discarded.
+        // `EXPRESSIONCOMMENT`: `-d=showStatement` echoes `f()`, not
+        // `// c f()`. The leading comment is drained and discarded.
         let stmts = parse_statements(
             "// a comment\nf();",
             "t.mos",

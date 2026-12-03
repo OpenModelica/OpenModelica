@@ -1,10 +1,9 @@
 // Manually written file.
 //
 // Rust port of `OMCompiler/Compiler/Util/ErrorExt.mo`'s `external "C"`
-// declarations. The MetaModelica source defines this module purely as
-// FFI shims into `OMCompiler/Compiler/runtime/errorext.cpp`, so the
-// auto-generator emits `todo!()` stubs; we replace those with a real
-// implementation here.
+// declarations. The MetaModelica source declares this module purely as
+// `external "C"` functions, so the auto-generator emits `todo!()` stubs; we
+// replace those with a real implementation here.
 //
 // The C++ side keeps one `errorext_members` per thread containing:
 //
@@ -57,9 +56,8 @@ struct QueuedMessage {
 }
 
 impl QueuedMessage {
-    /// Mirrors `get_message_alloc` in `errorext.cpp`: the message handed
-    /// back to MetaModelica carries the token-substituted text (the C++
-    /// `veryshort_msg`), not the raw `%s`/`%1` template.
+    /// The message handed back to MetaModelica carries the token-substituted
+    /// text, not the raw `%s`/`%1` template.
     fn as_total(&self) -> TotalMessage {
         let mut msg = self.msg.clone();
         msg.message = ArcStr::from(self.substituted_body());
@@ -187,9 +185,7 @@ fn severity_label(s: &Severity) -> &'static str {
     }
 }
 
-/// Mirrors `ErrorType_toStr` in `errorext.cpp`. Note that the
-/// MetaModelica constructor `SIMULATION` corresponds to the C enum value
-/// `ErrorType_runtime`, which prints as `RUNTIME`.
+/// Note that the MetaModelica constructor `SIMULATION` prints as `RUNTIME`.
 fn message_type_label(t: &MessageType) -> &'static str {
     match t {
         MessageType::SYNTAX => "SYNTAX",
@@ -253,7 +249,7 @@ fn bump_counters(state: &mut State, severity: &Severity, delta: i32) {
     }
 }
 
-/// Mirrors `pop_message` in `errorext.cpp`: remove the newest queued
+/// Remove the newest queued
 /// message *and any consecutive duplicates of it* (same
 /// [`QueuedMessage::full_message`]), updating the severity counters.
 /// During a rollback the duplicate scan stops at the topmost checkpoint
@@ -444,8 +440,7 @@ pub fn getNumWarningMessages() -> i32 {
 /// on this redirection (it always reads errors back through the queue
 /// directly), so we leave it as a no-op.
 pub fn initAssertionFunctions() {
-    // Mirror `Error_initAssertionFunctions` (`runtime/Error_omc.cpp`): bind the
-    // runtime's `omc_assert` reporter to `omc_assert_compiler`'s behaviour, so
+    // Bind the runtime's `omc_assert` reporter to `omc_assert_compiler`'s behaviour, so
     // that assertions raised by metamodelica runtime functions (e.g.
     // `uriToFilename`) append a `RUNTIME`/`Error` message to the buffer before
     // the assertion fails. The message carries no source position, so it
@@ -754,10 +749,8 @@ pub fn pushMessages(handles: List<i32>) {
     });
 }
 
-/// `Error_registerModelicaFormatError` (`runtime/Error_omc.cpp`) rebinds the
-/// `OpenModelica_Modelica{,V}FormatError` function pointers of the runtime the
-/// C compiler links statically. The Rust port links no runtime: `FFI` catches a
-/// `ModelicaError` itself, and the simulation host installs its own shims.
+/// A no-op: `FFI` catches a `ModelicaError` itself, and the simulation host
+/// installs its own `OpenModelica_Modelica{,V}FormatError` shims.
 pub fn registerModelicaFormatError() {}
 
 /// Roll back messages added since the most recent checkpoint and discard
@@ -822,10 +815,7 @@ struct DetachedTable {
 fn store_detached(m: QueuedMessage) -> i32 {
     DETACHED.with(|d| {
         let mut d = d.borrow_mut();
-        // Skip 0 so the value never collides with the C runtime's NULL
-        // sentinel — callers that round-trip through C-style code paths
-        // (none in the bootstrap, but cheap to preserve) can treat 0 as
-        // "no handle".
+        // Skip 0, so that callers can treat 0 as "no handle".
         d.next_id = d.next_id.wrapping_add(1);
         if d.next_id == 0 {
             d.next_id = 1;

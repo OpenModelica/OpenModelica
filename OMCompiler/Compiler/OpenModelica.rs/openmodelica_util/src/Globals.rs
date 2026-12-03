@@ -9,11 +9,7 @@
 //!
 //! MetaModelica uses `setGlobalRoot(Global.INDEX, value)` /
 //! `getGlobalRoot(Global.INDEX)` to store and retrieve global state.
-//! The original C MMC runtime backs this with two arrays:
-//!   * thread-local (indices 0–8):  `threadData->localRoots`
-//!   * process-global (indices 9+): `mmc_GC_state->global_roots`
-//!
-//! In Rust, every named slot is exposed as a typed `thread_local!` variable.
+//! Every named slot is exposed as a typed `thread_local!` variable.
 //!
 //! # Why `thread_local!` for everything (including "global" slots)?
 //!

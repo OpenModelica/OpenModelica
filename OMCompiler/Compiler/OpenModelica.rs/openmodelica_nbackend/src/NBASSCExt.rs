@@ -1,15 +1,14 @@
 // Manually written file.
 //
-// Rust port of the `external "C"` bodies declared in
-// `OMCompiler/Compiler/NBackEnd/Util/NBASSC.mo`, whose C side lives in
-// `OMCompiler/Compiler/runtime/ASSCEXT_omc.cpp`. These are wired in via
+// The `external "C"` bodies declared in
+// `OMCompiler/Compiler/NBackEnd/Util/NBASSC.mo`. They are wired in via
 // `external_c_calls::external_c_impl_path` (`ASSC_setMatrix` →
 // `crate::NBASSCExt::ASSC_setMatrix`, etc.), so the generated `NBASSC.rs`
 // calls into this hand-written module rather than emitting `todo!()`.
 
 use metamodelica::{Array, List, Result};
 
-/// Operation recorded during Bareiss elimination, matching `ASSC_OPERATION` in ASSCEXT.h.
+/// Operation recorded during Bareiss elimination.
 enum AsscOp {
     // mode 0: pivot-update (normal Bareiss step)
     PivotUpdate {
@@ -31,7 +30,7 @@ enum AsscOp {
 }
 
 /// Sparse matrix store: CSR triplets plus sorted per-row `(index, value)` pairs,
-/// row permutation, and Bareiss operation log. Mirrors the C globals in ASSCEXT.cpp.
+/// row permutation, and Bareiss operation log.
 #[derive(Default)]
 struct AsscMatrix {
     nv: i32,
@@ -158,8 +157,8 @@ pub fn ASSC_getNumberOfOperations(nop: Array<i32>) -> i32 {
 }
 
 /// `ASSC_getOperations(op_modes, op_val1..4)`: fill five pre-allocated arrays with
-/// the operation log from the last `ASSC_bareiss()` call. Mirrors the MMC_THROW
-/// paths in `ASSCEXT_omc.cpp`.
+/// the operation log from the last `ASSC_bareiss()` call. Fails without an
+/// operation log or when the array sizes do not match.
 pub fn ASSC_getOperations(
     op_modes: Array<i32>,
     op_val1: Array<i32>,
@@ -229,8 +228,8 @@ pub fn ASSC_getOperations(
     })
 }
 
-/// GCD of two integers (Euclidean algorithm). Signed like `gcd()` in ASSCEXT.cpp: the result
-/// keeps the sign the truncating remainders leave, so a row can be divided by a negative GCD.
+/// GCD of two integers (Euclidean algorithm). Signed: the result keeps the sign
+/// the truncating remainders leave, so a row can be divided by a negative GCD.
 fn gcd(mut a: i32, mut b: i32) -> i32 {
     while b != 0 {
         let t = b;
@@ -240,7 +239,7 @@ fn gcd(mut a: i32, mut b: i32) -> i32 {
     a
 }
 
-/// Faithful Rust port of `bareiss()` from `ASSCEXT.cpp`.
+/// Fraction-free Bareiss elimination.
 ///
 /// Operates on `m.rows` (sorted sparse rows), updating `m.mapping` to track row
 /// swaps and appending to `m.operations`. The algorithm is an integer-preserving
@@ -339,7 +338,7 @@ fn bareiss_impl(m: &mut AsscMatrix) {
 /// - j only pivot:   new = -(m_ik * pivot[j])  (insert)
 /// Zero results are dropped (integer sparsification).
 ///
-/// Direct translation of the three-case sorted-merge loop in `ASSCEXT.cpp`.
+/// The three-case sorted merge of two sparse rows.
 fn bareiss_merge(
     rows: &mut Vec<Vec<(i32, i32)>>,
     pivot_phys: usize,

@@ -28,7 +28,6 @@ pub(crate) mod dl {
     use metamodelica::Result;
     use std::ffi::{CStr, CString};
 
-    // dlopen flags mirror `SystemImpl__loadLibrary` in the C runtime.
     #[cfg(target_os = "linux")]
     const DEEP: c_int = libc::RTLD_DEEPBIND;
     #[cfg(not(target_os = "linux"))]
@@ -316,8 +315,7 @@ fn ensure_runtime_solibs() {
 /// runtime (`./name`); an empty name opens the running process.
 /// Why the last [`load_library`] failed, for a caller searching a list of
 /// candidate paths: the error it reports is about the whole list, so each
-/// path's reason has to survive until it gives up. Mirrors
-/// `last_load_library_error` in the C runtime.
+/// path's reason has to survive until it gives up.
 static LAST_LOAD_ERROR: Mutex<String> = Mutex::new(String::new());
 
 pub(crate) fn record_load_error(msg: String) {

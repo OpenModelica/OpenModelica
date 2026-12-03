@@ -33,7 +33,7 @@ pub extern "C" fn rt_uri_to_filename(uri: u32, fmu: i32) -> u32 {
     match resolve(uri, fmu != 0) {
         Ok(path) => crate::new_str_from(&path),
         Err(msg) => {
-            // C's `omc_assert` + `MMC_THROW`: report and abort the run.
+            // C's `omc_assert` and its longjmp: report and abort the run.
             crate::note_runtime_error(&msg);
             crate::trap()
         }

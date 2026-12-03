@@ -1,7 +1,7 @@
-//! Qt-free renderer for Modelica graphical (Icon) annotations: the Rust port of
-//! `runtime/OMGraphics.cpp` + `OMGraphics_omc.cpp`, the `external "C"` bodies of
-//! `Compiler/Util/OMGraphics.mo`. Modelica has y up, SVG has y down, so the
-//! drawing sits in a root group that flips y and text/images undo the flip.
+//! Qt-free renderer for Modelica graphical (Icon) annotations: the
+//! `external "C"` bodies of `Compiler/Util/OMGraphics.mo`. Modelica has y up,
+//! SVG has y down, so the drawing sits in a root group that flips y and
+//! text/images undo the flip.
 
 // The entry points keep their MetaModelica names, which mmtorust calls.
 #![allow(non_snake_case)]

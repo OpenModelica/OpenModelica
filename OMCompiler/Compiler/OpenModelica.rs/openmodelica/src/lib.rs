@@ -4,12 +4,10 @@ use std::os::raw::{c_char, c_int};
 
 /// Default worker-thread stack size: 64 MiB - use env. var to change it.
 ///
-/// MMC's generated C code eliminates tail calls and uses small stack frames,
-/// so the C omc fits deep traversals into the default 8 MiB main stack. The
-/// Rust port only lowers *self* tail calls (mmtorust's `#[tailcall]` pass)
-/// and its frames are larger, so workloads like `DumpGraphviz.dump` over the
-/// whole compiler sources overflow 8 MiB and Rust aborts (no recovery, unlike
-/// MMC's SEGV-handler unwind). The frontend's own recursion guards assume the
+/// mmtorust lowers only *self* tail calls (its `#[tailcall]` pass) and the
+/// frames are large, so workloads like `DumpGraphviz.dump` over the whole
+/// compiler sources overflow the default 8 MiB main stack and Rust aborts (no
+/// recovery). The frontend's own recursion guards assume the
 /// same headroom: `Inst` gives up at a depth of 256, which needs ~16 MiB here.
 /// The reservation is virtual address space only — Linux commits stack pages
 /// lazily — so the cost of the headroom is nil.
@@ -47,9 +45,8 @@ pub fn launch(entry: Entry) -> std::process::ExitCode {
             let code = run(entry);
             // Exit from inside the worker, skipping thread-local destructors:
             // those of C runtime libraries dlopened on this thread can run
-            // against state the runtime has already torn down. The C omc
-            // never destroys its main thread before exit either, so this
-            // matches its lifecycle. Flush explicitly: `process::exit` skips
+            // against state the runtime has already torn down. Flush
+            // explicitly: `process::exit` skips
             // Rust's stdout flush-on-main-return.
             let _ = std::io::stdout().flush();
             let _ = std::io::stderr().flush();

@@ -1,8 +1,7 @@
-//! CSV and PLT (Ptolemy) result-file readers, porting
-//! `SimulationRuntime/c/util/read_csv.c` (+ libcsv parsing rules) and
-//! `Compiler/runtime/ptolemyio.cpp`. The MATLAB v4 reader is
-//! `openmodelica_mat_reader`; [`crate::ResultReader`] dispatches between the
-//! three by file suffix exactly like `SimulationResultsImpl__openFile`.
+//! CSV and PLT (Ptolemy) result-file readers. The CSV reader follows
+//! `SimulationRuntime/c/util/read_csv.c` (+ libcsv parsing rules). The MATLAB
+//! v4 reader is `openmodelica_mat_reader`; [`crate::ResultReader`] dispatches
+//! between the three by file suffix.
 
 use openmodelica_mat_reader::{find_closest_points, find_sorted_by, iws_cmp};
 
@@ -244,10 +243,8 @@ impl PltReader {
         if n <= 0 { None } else { Some(n as usize) }
     }
 
-    /// `read_ptolemy_variables`, in document order. NB the C version conses
-    /// while scanning and never reverses, so `readVariables` on a .plt file
-    /// returns the names in *reverse* document order — the caller applies
-    /// that reversal.
+    /// In document order. `readVariables` on a .plt file returns the names in
+    /// *reverse* document order — the caller applies that reversal.
     pub fn variables(&self) -> Vec<&str> {
         self.lines
             .iter()

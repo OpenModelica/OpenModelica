@@ -1,8 +1,7 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/PackageManagerExt.mo`, whose function
-// is an `external "C"` shim into `runtime/PackageManagerExt_omc.c`. Both omcs
-// implement it with `openmodelica_package_manager`.
+// The `external "C"` function of `OMCompiler/Compiler/Util/PackageManagerExt.mo`,
+// over `openmodelica_package_manager`.
 
 #![allow(non_snake_case)]
 

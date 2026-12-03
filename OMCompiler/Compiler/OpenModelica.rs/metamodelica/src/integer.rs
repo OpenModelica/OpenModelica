@@ -24,7 +24,7 @@ pub fn intMul(i1: i32, i2: i32) -> i32 {
 
 /// Divides two Integer values (truncated division).
 /// Matches Modelica's div() semantics: truncates toward zero.
-/// A zero divisor fails, like the C runtime's `if (denom == 0) goto fail;`.
+/// A zero divisor fails.
 pub fn intDiv(i1: i32, i2: i32) -> crate::Result<i32> {
     if i2 == 0 {
         return Err("Integer division by zero");
@@ -35,7 +35,6 @@ pub fn intDiv(i1: i32, i2: i32) -> crate::Result<i32> {
 /// Calculates `mod(i1, i2)` with Modelica semantics: the result has the
 /// same sign as the divisor (Euclidean-style), not the dividend.
 ///
-/// This mirrors `modelica_mod_integer` in the C runtime:
 /// `let tmp = i1 % i2; if (i2>0 && tmp<0) || (i2<0 && tmp>0) { tmp + i2 } else { tmp }`.
 /// Rust's `%` (like C's) returns the sign of the dividend, so a plain
 /// `i1 % i2` is wrong for negative dividends — callers like the hash-set

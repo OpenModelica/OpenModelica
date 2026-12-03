@@ -173,8 +173,8 @@ pub extern "C" fn omc_Main_handleCommand(thread_data: *mut c_void, imsg: *mut c_
 #[unsafe(no_mangle)]
 pub extern "C" fn omc_Main_setWindowsPaths(_thread_data: *mut c_void, _in_om_home: *mut c_void) {}
 
-// OMEdit calls this Settings runtime symbol once at startup (OMEditApplication,
-// via settingsimpl.h) to discover OPENMODELICAHOME.
+// OMEdit and OMNotebook call this once at startup to discover
+// OPENMODELICAHOME.
 thread_local! {
     static INSTALL_DIR: RefCell<Option<CString>> = const { RefCell::new(None) };
 }

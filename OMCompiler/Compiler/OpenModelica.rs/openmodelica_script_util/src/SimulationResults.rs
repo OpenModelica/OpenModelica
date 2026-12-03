@@ -3,8 +3,7 @@
 // `OMCompiler/Compiler/Util/SimulationResults.mo` is all `external "C"`
 // functions, which mmtorust cannot translate; `SimulationResults` is listed in
 // `HANDWRITTEN_TOP_PACKAGES` (mmtorust/src/codegen.rs). The functions are
-// `openmodelica_result_files::scripting`, which the C omc calls through
-// libomc_result.
+// `openmodelica_result_files::scripting`.
 
 /*
  * This file is part of OpenModelica.

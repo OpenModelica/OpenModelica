@@ -923,7 +923,7 @@ impl StepRetry {
     /// `None` ⇒ the throw ends the run.
     fn undo(&mut self, e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, settle: bool) -> Result<Option<f64>> {
         // Only a model error the region absorbed reaches C's catch; a rethrown
-        // `assert()` is `MMC_THROW_INTERNAL`, which jumps past it.
+        // `assert()` longjmps past it.
         let history = e.spatial_history(SpatialHistory::Needed);
         let caught = self.end(e) || self.threw || RUNTIME_ERROR.load(Ordering::Relaxed);
         if !caught || THROW_PAST_STEP.load(Ordering::Relaxed) || !self.stored {

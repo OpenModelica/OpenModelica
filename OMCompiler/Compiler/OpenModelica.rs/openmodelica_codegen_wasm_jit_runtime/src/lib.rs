@@ -446,7 +446,7 @@ mod ext_report {
         fn om_throw_model_error();
     }
 
-    /// C's `throwStreamPrint(NULL, …)`, then `MMC_THROW` — which a nonlinear
+    /// C's `throwStreamPrint(NULL, …)` and its longjmp — which a nonlinear
     /// solver catches, so a trial it will reject leaves no message behind.
     #[unsafe(no_mangle)]
     pub extern "C" fn rt_ext_error(msg: u32) {
@@ -503,7 +503,7 @@ mod ext_report_hosted {
         THROW_SLOT.store(slot, Ordering::Relaxed);
     }
 
-    /// C's `throwStreamPrint(NULL, …)` then `MMC_THROW`; see `ext_report`'s.
+    /// C's `throwStreamPrint(NULL, …)` and its longjmp; see `ext_report`'s.
     #[unsafe(no_mangle)]
     pub extern "C" fn rt_ext_error(msg: u32) {
         if crate::nls::rt_nls_recovering() == 0 {

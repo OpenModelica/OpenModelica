@@ -1,12 +1,10 @@
-// Mirror the reference omc binary's RUNPATH (`$ORIGIN/../lib/<triple>/omc:$ORIGIN`).
+// The omc binary's RUNPATH (`$ORIGIN/../lib/<triple>/omc:$ORIGIN`).
 //
 // External-function shared objects (e.g. ffi/libModelicaExternalC.so) have a
-// DT_NEEDED on `libOpenModelicaRuntimeC.so`, which the reference resolves
-// because omc links that library and ld.so finds it through this RUNPATH at
-// process start, registering it under its basename. The Rust port doesn't
-// link the C runtime; instead `openmodelica_util::dynload` dlopen()s it by
-// basename before loading user libraries — and that basename lookup resolves
-// through this same RUNPATH when the binary is installed as `<prefix>/bin/omc`.
+// DT_NEEDED on `libOpenModelicaRuntimeC.so`. omc doesn't link the C runtime;
+// `openmodelica_util::dynload` dlopen()s it by basename before loading user
+// libraries — and that basename lookup resolves through this RUNPATH when the
+// binary is installed as `<prefix>/bin/omc`.
 //
 // Windows note: DLL dependencies resolve via the executable's directory and
 // PATH, so no equivalent is needed (and rpath args would not be accepted).
