@@ -1,7 +1,6 @@
 //! The result-file functions of the scripting API (`val`,
 //! `readSimulationResult`, `diffSimulationResults`, `filterSimulationResults`,
-//! ...), shared by the C omc through libomc_result and by the Rust omc. They
-//! report the way the C omc always has, through [`Messages`].
+//! ...), for the Rust omc. They report through [`Messages`].
 
 use std::sync::Mutex;
 use std::time::SystemTime;

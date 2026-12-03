@@ -4907,7 +4907,6 @@ dependencies = [
  "openmodelica_mat_writer",
  "openmodelica_plt_writer",
  "openmodelica_result_files",
- "openmodelica_result_plot",
 ]
 
 [[package]]
