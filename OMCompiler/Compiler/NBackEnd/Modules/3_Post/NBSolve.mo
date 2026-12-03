@@ -1160,12 +1160,12 @@ public
     (eqn, status, invertRelation) := solveSimple(eqn, fixed_cref);
     // if the equation does not have a simple structure try to solve with other strategies
     if status == Status.UNPROCESSED then
-      residual := Equation.getResidualExp(eqn);
       // call general solving routine, can solve an equation, if a cref is contained once in the equation
-      (eqn, status) := solveUnique(eqn, residual, fixed_cref);
+      (eqn, status) := solveUnique(eqn, fixed_cref);
       if status == Status.EXPLICIT then
         invertRelation := RelationInversion.UNKNOWN; // TODO: make me depend on the derivative
       else
+        residual := Equation.getResidualExp(eqn);
         diffArgs := Differentiate.DifferentiationArguments.simpleCref(fixed_cref, funcMap);
         try
           (derivative, diffArgs) := Differentiate.differentiateExpressionDump(residual, diffArgs, getInstanceName());
@@ -1456,17 +1456,44 @@ protected
     solves a generic equation in terms of a cref that is contained only once
     returns Status.IMPLICIT if the equation can't be solved or the cref is contained multiple times"
     input output Equation eqn;
-    input Expression residual;
     input ComponentRef cref;
-    output Status status;
+    output Status status = Status.UNPROCESSED;
   protected
-    Expression crefExp = Expression.fromCref(cref), solvedRHS;
-    Boolean crefFound;
+    Expression exp_with, exp_without, solvedRHS;
+    Boolean is_in_lhs, is_in_rhs, crefFound;
     list<Expression> inverseInstructions = {};
     Type ty = ComponentRef.getSubscriptedType(cref, true);
   algorithm
+    (exp_with, exp_without) := match (Equation.getLHS(eqn), Equation.getRHS(eqn))
+      local
+        Expression lhs, rhs;
+
+      case (SOME(lhs), SOME(rhs)) algorithm
+        is_in_lhs := Expression.containsCref(lhs, cref);
+        is_in_rhs := Expression.containsCref(rhs, cref);
+
+        if is_in_lhs and is_in_rhs then
+          status := Status.IMPLICIT;
+        elseif is_in_lhs and not is_in_rhs then
+          exp_with := lhs;
+          exp_without := rhs;
+        elseif not is_in_lhs and is_in_rhs then
+          exp_with := rhs;
+          exp_without := lhs;
+        elseif not is_in_lhs and not is_in_rhs then
+          status := Status.UNSOLVABLE;
+        end if;
+      then (exp_with, exp_without);
+
+      else (Equation.getResidualExp(eqn), Expression.makeZero(ty));
+    end match;
+
+    if status <> Status.UNPROCESSED then
+      return;
+    end if;
+
     // find a list of inverse operations or detect that a cref is contained more than once
-    (crefFound, inverseInstructions, status) := solveUniqueFindInstructions(residual, cref, false, inverseInstructions);
+    (crefFound, inverseInstructions, status) := solveUniqueFindInstructions(exp_with, cref, false, inverseInstructions);
 
     if Flags.isSet(Flags.DUMP_SOLVE) then
       solveUniquePrintInstructions(inverseInstructions, status);
@@ -1478,15 +1505,16 @@ protected
         then eqn;
       else algorithm
         if not crefFound then
-          // cref was not found in the residual expression; cannot solve explicitly
+          // cref was not found in the exp_with expression; cannot solve explicitly
+          // FIXME this should not be reachable...
           status := Status.IMPLICIT;
         else
           status := Status.EXPLICIT;
-          solvedRHS := Expression.makeZero(ty);
+          solvedRHS := exp_without;
           for instruction in inverseInstructions loop
             solvedRHS := applyInstruction(solvedRHS, instruction);
           end for;
-          eqn := Equation.setLHS(eqn, crefExp);
+          eqn := Equation.setLHS(eqn, Expression.fromCref(cref));
           eqn := Equation.setRHS(eqn, solvedRHS);
         end if;
         then eqn;
