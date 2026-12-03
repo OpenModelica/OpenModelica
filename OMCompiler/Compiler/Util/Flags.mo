@@ -334,8 +334,8 @@ constant DebugFlag TIME_INVARIANT_BLOCKS = DEBUG_FLAG(76, "timeInvariantBlocks",
   "Solves the blocks whose values cannot change during the simulation in the initialization and at events, not at every step.");
 constant DebugFlag HOMOTOPY_IN_RESIDUALS = DEBUG_FLAG(77, "homotopyInResiduals", EXTERNAL(), false,
   "Keeps homotopy() in the DAE residuals, the generated code evaluates the branches that lambda selects.");
-constant DebugFlag NF_SCRIPTING = DEBUG_FLAG(78, "nfScripting", EXTERNAL(), true,
-  "Evaluates scripts with the new frontend.");
+constant DebugFlag DUMP_CHECK_MODEL = DEBUG_FLAG(78, "dumpCheckModel", EXTERNAL(), false,
+  "Dumps the variables and equations found by checkModel.");
 constant DebugFlag DUMP_CONST_REPL = DEBUG_FLAG(79, "dumpConstrepl", EXTERNAL(), false,
   "Dump the found replacements for constants.");
 constant DebugFlag SHOW_EQUATION_SOURCE = DEBUG_FLAG(80, "showEquationSource", EXTERNAL(), false,
@@ -574,8 +574,6 @@ constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(196, "debugAdjoint", EXTERNAL(), f
   "Dumps debug output for the adjoint differentiation process in the new backend.");
 constant DebugFlag FLOW_ALIAS_ELIMINATION = DEBUG_FLAG(197, "flowAliasElimination", EXTERNAL(), false,
   "Enables simple alias elimination of flow variables in stream connectors.");
-constant DebugFlag DUMP_CHECK_MODEL = DEBUG_FLAG(198, "dumpCheckModel", EXTERNAL(), false,
-  "Dumps the variables and equations found by checkModel.");
 
 public
 // CONFIGURATION FLAGS

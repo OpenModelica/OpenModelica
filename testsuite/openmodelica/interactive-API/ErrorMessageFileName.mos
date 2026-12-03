@@ -3,7 +3,7 @@
 // status: correct
 //
 // The file name of a message from getMessagesStringInternal is read with
-// .info.fileName, with and without -d=nfScripting.
+// .info.fileName.
 
 loadString("model M Real x = y; end M;"); getErrorString();
 checkModel(M);
@@ -11,11 +11,6 @@ echo(false); errors := getMessagesStringInternal();
 e := errors[1]; echo(true);
 e.info.fileName; getErrorString();
 e.info.lineStart; getErrorString();
-setCommandLineOptions("-d=-nfScripting");
-checkModel(M);
-echo(false); errors2 := getMessagesStringInternal();
-e2 := errors2[1]; echo(true);
-e2.info.fileName; getErrorString();
 
 // Result:
 // true
@@ -25,10 +20,5 @@ e2.info.fileName; getErrorString();
 // "<interactive>"
 // ""
 // 1
-// ""
-// true
-// "Check of M failed with 1 error(s)."
-// true
-// "<interactive>"
 // ""
 // endResult

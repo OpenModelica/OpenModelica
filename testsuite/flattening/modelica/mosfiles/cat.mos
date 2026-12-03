@@ -1,6 +1,5 @@
 // name: cat
 // status: correct
-// suite: ofScripting
 
 cat(1,{1,2,3},{4,5,6},{7,8});getErrorString();
 cat(1,{1,2,3},{4,5.0,6},{7,8});getErrorString();
@@ -15,6 +14,9 @@ cat(1,{1,2,3},{4,5.0,6},{"",""});getErrorString();
 // {{1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0}}
 // ""
 //
-// "[flattening/modelica/mosfiles/cat.mos:8:1-8:33:writable] Error: Array types mismatch: String[:] and Real[:].
+// "[flattening/modelica/mosfiles/cat.mos:7:1-7:33:writable] Error: Type mismatch for positional argument 2 in cat(arg={\"\", \"\"}). The argument has type:
+// String[2]
+// expected type:
+// Real[2]
 // "
 // endResult

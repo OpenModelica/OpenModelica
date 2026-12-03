@@ -1,7 +1,6 @@
 // name:     Matrices
 // keywords: Matrix operations, cat, transpose, multiplication, etc
 // status:   correct
-// suite: nfScripting
 // 
 //  Tests all matrix and vector operations in table in section 3.4.3 and 3.4.4.4
 // 

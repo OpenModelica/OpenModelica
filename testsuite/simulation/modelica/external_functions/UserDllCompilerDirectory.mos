@@ -7,7 +7,6 @@
 // depends: UserDllCompilerDirectory-lib.c
 // suite: smoke
 // suite: nativeSharedLib
-// suite: nfScripting
 //
 // MLS 12.9.4: a compiler directory such as win64/vs2022 is used instead of
 // win64. With MSVC, the library in win64/vs2022 returns 1 and the one in

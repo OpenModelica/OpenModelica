@@ -66,8 +66,6 @@ import Values;
 // protected imports
 protected
 
-import Ceval;
-import CevalScript;
 import CevalScriptBackend;
 import ClockIndexes;
 import Config;
@@ -77,12 +75,10 @@ import DAEUtil;
 import Dump;
 import Error;
 import ErrorExt;
-import ExpressionBasics;
 import FGraph;
 import Flags;
 import Memory;
 import GlobalScriptDump;
-import InstHashTable;
 import InteractiveUtil;
 import JSON;
 import List;
@@ -94,13 +90,10 @@ import Print;
 import Refactor;
 import SCodeUtil;
 import StackOverflow;
-import Static;
-import StaticScript;
 import StringUtil;
 import SymbolTable;
 import System;
 import Testsuite;
-import Types;
 import Util;
 import ValuesDump;
 import ValuesUtil;
@@ -270,29 +263,9 @@ protected function evaluate2
   output String outString;
 protected
   String str, str_1;
-  Absyn.AlgorithmItem algitem;
-  Absyn.Exp exp;
-  SourceInfo info;
 algorithm
   try /* Stack overflow */
-    outString := match inStatement
-      case _ guard Flags.isSet(Flags.NF_SCRIPTING)
-        then NFInteractive.evaluate(inStatement);
-
-      // Evaluate algorithm statements in evaluateAlgStmt()
-      case GlobalScript.IALG(algItem = algitem as Absyn.ALGORITHMITEM())
-        algorithm
-          InstHashTable.init();
-        then
-          evaluateAlgItem(algitem);
-
-      // Evaluate expressions in evaluate_exprToStr()
-      case GlobalScript.IEXP(exp = exp, info = info)
-        algorithm
-          InstHashTable.init();
-        then
-          evaluateExprToStr(exp, info);
-    end match;
+    outString := NFInteractive.evaluate(inStatement);
   else
     str := "";
     str_1 := "";
@@ -314,390 +287,6 @@ algorithm
     outString := "";
   end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
 end evaluate2;
-
-protected function evaluateAlgItem
-"This function takes an AlgorithmItem, i.e. a statement located in an
-  algorithm section, and a symboltable as input arguments. The statements
-  are recursivly evalutated and a new interactive symbol table is returned."
-  input Absyn.AlgorithmItem alg;
-  output String result;
-algorithm
-  result := match alg
-    case Absyn.AlgorithmItem.ALGORITHMITEM() then evaluateAlgStmt(alg.algorithm_, alg.info);
-    else "";
-  end match;
-end evaluateAlgItem;
-
-protected function evaluateAlgStmt
-  input Absyn.Algorithm alg;
-  input SourceInfo info;
-  output String result;
-protected
-  FCore.Graph env;
-  FCore.Cache cache;
-  Absyn.Exp cond, msg, exp;
-  DAE.Exp dcond, dmsg, dexp;
-  String str, ident;
-  Absyn.ComponentRef cr;
-  Values.Value value;
-  list<Values.Value> values;
-  DAE.Type ty;
-  list<Absyn.Subscript> subs;
-  list<DAE.Subscript> dsubs;
-  list<Absyn.Exp> expl;
-  DAE.Properties prop;
-  list<DAE.Type> types;
-  list<DAE.ComponentRef> crefs;
-  list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> branches;
-  Values.Value startv, stepv, stopv;
-  Absyn.Exp starte, stepe, stope;
-algorithm
-  result := matchcontinue alg
-    case Absyn.ALG_NORETCALL(functionCall = Absyn.CREF_IDENT(name = "assert"),
-                             functionArgs = Absyn.FUNCTIONARGS(args = {cond,_}))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dcond, _) := StaticScript.elabExp(FCore.emptyCache(), env, cond, true, true, DAE.NOPRE(), info);
-        (_,Values.BOOL(true)) := CevalScript.ceval(cache,env, dcond, true, Absyn.MSG(info), 0);
-      then
-        "";
-
-    case Absyn.ALG_NORETCALL(functionCall = Absyn.CREF_IDENT(name = "assert"),
-                             functionArgs = Absyn.FUNCTIONARGS(args = {_, msg}))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dmsg,_) := StaticScript.elabExp(FCore.emptyCache(), env, msg, true, true, DAE.NOPRE(), info);
-        (_,Values.STRING(str)) := CevalScript.ceval(cache,env, dmsg, true, Absyn.MSG(info), 0);
-      then
-        str;
-
-    case Absyn.ALG_NORETCALL()
-      algorithm
-        env := SymbolTable.buildEnv();
-        exp := Absyn.CALL(alg.functionCall, alg.functionArgs, {});
-        (cache, dexp) := StaticScript.elabExp(FCore.emptyCache(), env, exp, true, true, DAE.NOPRE(), info);
-        CevalScript.ceval(cache, env, dexp, true, Absyn.MSG(info), 0);
-      then
-        "";
-
-    // Special case to lookup fields of records.
-    // SimulationResult, etc are not in the environment,
-    // but it's nice to be able to script them anyway
-    case Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(Absyn.CREF_IDENT(name = ident, subscripts = {})),
-                          value = Absyn.CREF(cr))
-      algorithm
-        value := getVariableValueLst(AbsynUtil.pathToStringList(AbsynUtil.crefToPath(cr)), SymbolTable.getVars());
-        str := ValuesDump.valStringInteractive(value);
-        ty := Types.typeOfValue(value);
-        SymbolTable.addVar(DAE.CREF_IDENT(ident, ty, {}), value, FGraph.empty());
-      then
-        str;
-
-    case Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(Absyn.CREF_IDENT(name = ident, subscripts = subs)))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dexp, DAE.PROP(_,_)) := StaticScript.elabExp(FCore.emptyCache(), env, alg.value, true, true, DAE.NOPRE(), info);
-        (_, value) := CevalScript.ceval(cache, env, dexp, true, Absyn.MSG(info), 0);
-        (_, dsubs, _) := Static.elabSubscripts(cache, env, subs, true, DAE.NOPRE(), info);
-
-        ty := Types.typeOfValue(value) "This type can be more specific than the elaborated type; if the dimensions are unknown...";
-        str := ValuesDump.valStringInteractive(value);
-        SymbolTable.addVar(DAE.CREF_IDENT(ident, ty, dsubs), value, env);
-      then
-        str;
-
-    // Since expressions cannot be tuples an empty string is returned
-    case Absyn.ALG_ASSIGN(assignComponent = Absyn.TUPLE(expressions = expl))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dexp, prop) := StaticScript.elabExp(FCore.emptyCache(), env, alg.value, true, true, DAE.NOPRE(), info);
-        DAE.T_TUPLE(types = types) := Types.getPropType(prop);
-        crefs := makeTupleCrefs(expl, types, env, cache, info);
-        (_, Values.TUPLE(values)) := CevalScript.ceval(cache, env, dexp, true, Absyn.MSG(info), 0);
-        SymbolTable.addVars(crefs, values, env);
-      then "";
-
-    // if statement
-    case Absyn.ALG_IF()
-      algorithm
-        branches := (alg.ifExp, alg.trueBranch) :: alg.elseIfAlgorithmBranch;
-        branches := List.appendElt((Absyn.BOOL(true), alg.elseBranch), branches);
-        evaluateIfStatementLst(branches, info);
-      then
-        "";
-
-    // while-statement
-    case Absyn.ALG_WHILE()
-      algorithm
-        value := evaluateExpr(alg.boolExpr, info);
-        evaluateWhileStmt(value, alg.boolExpr, alg.whileBody, info);
-      then
-        "";
-
-    // for-statement, optimized case, e.g.: for i in 1:1000 loop
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(ident, NONE(), SOME(Absyn.RANGE(start=starte, step=NONE(), stop=stope)))})
-      algorithm
-        startv := evaluateExpr(starte, info);
-        stopv := evaluateExpr(stope, info);
-        evaluateForStmtRangeOpt(ident, startv, Values.INTEGER(1), stopv, alg.forBody);
-     then
-       "";
-
-    // for-statement, optimized case, e.g.: for i in 7.3:0.4:1000.3 loop
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(ident, NONE(), SOME(Absyn.RANGE(start=starte, step=SOME(stepe), stop=stope)))})
-      algorithm
-        startv := evaluateExpr(starte, info);
-        stepv := evaluateExpr(stepe, info);
-        stopv := evaluateExpr(stope, info);
-        evaluateForStmtRangeOpt(ident, startv, stepv, stopv, alg.forBody);
-      then
-        "";
-
-    // for-statement, general case
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(ident, NONE(), SOME(exp))})
-      algorithm
-        Values.ARRAY(valueLst = values) := evaluateExpr(exp, info);
-        evaluateForStmt(ident, values, alg.forBody);
-      then
-        "";
-
-    // for-statement - not an array type
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(range = SOME(exp))})
-      algorithm
-        str := stringRepresOfExpr(exp);
-        Error.addSourceMessage(Error.NOT_ARRAY_TYPE_IN_FOR_STATEMENT, {str}, info);
-      then
-        fail();
-  end matchcontinue;
-end evaluateAlgStmt;
-
-protected function evaluateForStmt
-"evaluates a for-statement in an algorithm section"
-  input String iter "The iterator variable which will be assigned different values";
-  input list<Values.Value> valList "List of values that the iterator later will be assigned to";
-  input list<Absyn.AlgorithmItem> algItemList;
-algorithm
-  for val in valList loop
-    SymbolTable.appendVar(iter, val, Types.typeOfValue(val));
-    evaluateAlgStmtLst(algItemList);
-    SymbolTable.deleteVarFirstEntry(iter);
-  end for;
-end evaluateForStmt;
-
-protected function evaluateForStmtRangeOpt
-  "Optimized version of for statement. In this case, we do not create a large array if
-  a range expression is given. E.g. for i in 1:10000 loop"
-  input String iter "The iterator variable which will be assigned different values";
-  input Values.Value startVal;
-  input Values.Value stepVal;
-  input Values.Value stopVal;
-  input list<Absyn.AlgorithmItem> algItems;
-protected
-  Values.Value val;
-algorithm
-  val := startVal;
-  try
-    while ValuesUtil.safeLessEq(val, stopVal) loop
-      SymbolTable.appendVar(iter, val, Types.typeOfValue(val));
-      evaluateAlgStmtLst(algItems);
-      SymbolTable.deleteVarFirstEntry(iter);
-      val := ValuesUtil.safeIntRealOp(val, stepVal, Values.ADDOP());
-    end while;
-  else
-    // Just... ignore errors and stop the loop. Really bad, I know...
-  end try;
-end evaluateForStmtRangeOpt;
-
-protected function evaluateWhileStmt
-"Recursively evaluates the while statement.
-  Note that it is tail-recursive, so we should result
-  in a iterative implementation."
-  input Values.Value inValue;
-  input Absyn.Exp inExp;
-  input list<Absyn.AlgorithmItem> inAbsynAlgorithmItemLst;
-  input SourceInfo info;
-algorithm
-  () :=
-  matchcontinue (inValue, inExp, inAbsynAlgorithmItemLst)
-    local
-      Values.Value value;
-      Absyn.Exp exp;
-      list<Absyn.AlgorithmItem> algitemlst;
-      String estr,tstr;
-      DAE.Type vtype;
-
-    case (Values.BOOL(boolean = false), _, _) then ();
-
-    case (Values.BOOL(boolean = true), exp, algitemlst)
-      algorithm
-        evaluateAlgStmtLst(algitemlst);
-        value := evaluateExpr(exp, info);
-        evaluateWhileStmt(value, exp, algitemlst, info); /* Tail recursive */
-      then ();
-
-    // An error occured when evaluating the algorithm items
-    case (Values.BOOL(_), _, _)
-      then ();
-
-    // The condition value was not a boolean
-    case (value, exp, _)
-      algorithm
-        estr := stringRepresOfExpr(exp);
-        vtype := Types.typeOfValue(value);
-        tstr := TypesDump.unparseTypeNoAttr(vtype);
-        Error.addSourceMessage(Error.WHILE_CONDITION_TYPE_ERROR, {estr,tstr}, info);
-      then fail();
-
-  end matchcontinue;
-end evaluateWhileStmt;
-
-protected function evaluatePartOfIfStatement
-"Evaluates one part of a if statement, i.e. one \"case\". If the condition is true, the algorithm items
-  associated with this condition are evaluated. The first argument returned is set to true if the
-  condition was evaluated to true. Fails if the value is not a boolean.
-  Note that we are sending the expression as an value, so that it does not need to be evaluated twice."
-  input Values.Value inValue;
-  input Absyn.Exp inExp;
-  input list<Absyn.AlgorithmItem> inAbsynAlgorithmItemLst;
-  input list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> inTplAbsynExpAbsynAlgorithmItemLstLst;
-  input SourceInfo info;
-algorithm
-  () :=
-  matchcontinue (inValue, inExp, inAbsynAlgorithmItemLst, inTplAbsynExpAbsynAlgorithmItemLstLst)
-    local
-      list<Absyn.AlgorithmItem> algitemlst;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> algrest;
-      String estr,tstr;
-      DAE.Type vtype;
-      Values.Value value;
-      Absyn.Exp exp;
-
-    case (Values.BOOL(boolean = true), _, algitemlst, _)
-      algorithm
-        evaluateAlgStmtLst(algitemlst);
-      then ();
-
-    case (Values.BOOL(boolean = false), _, _, algrest)
-      algorithm
-        evaluateIfStatementLst(algrest, info);
-      then ();
-
-    // Report type error
-    case (value, exp, _, _)
-      algorithm
-        estr := stringRepresOfExpr(exp);
-        vtype := Types.typeOfValue(value);
-        tstr := TypesDump.unparseTypeNoAttr(vtype);
-        Error.addSourceMessage(Error.IF_CONDITION_TYPE_ERROR, {estr,tstr}, info);
-      then fail();
-
-  end matchcontinue;
-end evaluatePartOfIfStatement;
-
-protected function evaluateIfStatementLst
-"Evaluates all parts of a if statement
-  (i.e. a list of exp  statements)"
-  input list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> inTplAbsynExpAbsynAlgorithmItemLstLst;
-  input SourceInfo info;
-algorithm
-  () :=
-  match inTplAbsynExpAbsynAlgorithmItemLstLst
-    local
-      Values.Value value;
-      Absyn.Exp exp;
-      list<Absyn.AlgorithmItem> algitemlst;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> algrest;
-
-    case {} then ();
-
-    case (exp,algitemlst) :: algrest
-      algorithm
-        value := evaluateExpr(exp, info);
-        evaluatePartOfIfStatement(value, exp, algitemlst, algrest, info);
-      then ();
-
-  end match;
-end evaluateIfStatementLst;
-
-protected function evaluateAlgStmtLst
-" Evaluates a list of algorithm statements"
-  input list<Absyn.AlgorithmItem> inAbsynAlgorithmItemLst;
-algorithm
-  for algitem in inAbsynAlgorithmItemLst loop
-    evaluateAlgItem(algitem);
-  end for;
-end evaluateAlgStmtLst;
-
-protected function evaluateExpr
-" Evaluates an expression and returns its value.
-   We need to return the symbol table, since the command loadFile()
-   reads in data to the interactive environment.
-   Note that this function may fail.
-
-   Input:  Absyn.Exp - Expression to be evaluated
-   Output: Values.Value - Resulting value of the expression"
-  input Absyn.Exp inExp;
-  input SourceInfo info;
-  output Values.Value outValue;
-algorithm
-  outValue:=
-  matchcontinue inExp
-    local
-      FCore.Graph env;
-      DAE.Exp sexp;
-      Values.Value value;
-      Absyn.Exp exp;
-      FCore.Cache cache;
-      Absyn.ComponentRef cr;
-
-    // Special case to lookup fields of records.
-    // SimulationResult, etc are not in the environment, but it's nice to be able to script them anyway */
-    case Absyn.CREF(cr)
-      then getVariableValueLst(AbsynUtil.pathToStringList(AbsynUtil.crefToPath(cr)), SymbolTable.getVars());
-
-    case exp
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache,sexp,_) := StaticScript.elabExp(FCore.emptyCache(), env, exp, true, true, DAE.NOPRE(), info);
-        (_,value) := CevalScript.ceval(cache, env, sexp, true, Absyn.MSG(info),0);
-      then value;
-
-  end matchcontinue;
-end evaluateExpr;
-
-protected function stringRepresOfExpr
-" This function returns a string representation of an expression. For example expression
-   33+22 will result in \"55\" and expression: \"my\" + \"string\" will result in  \"\"my\"+\"string\"\". "
-  input Absyn.Exp exp;
-  output String estr;
-protected
-  FCore.Graph env;
-  DAE.Exp sexp;
-  DAE.Properties prop;
-algorithm
-  env := SymbolTable.buildEnv();
-  (_, sexp, prop) := StaticScript.elabExp(FCore.emptyCache(), env, exp, true, true, DAE.NOPRE(), Absyn.dummyInfo);
-  (_, sexp, prop) := Ceval.cevalIfConstant(FCore.emptyCache(), env, sexp, prop, true, Absyn.dummyInfo);
-  estr := ExpressionBasics.printExpStr(sexp);
-end stringRepresOfExpr;
-
-protected function evaluateExprToStr
-" This function is similar to evaluateExpr, with the difference that it returns a string
-   and that it never fails. If the expression contain errors, an empty string will be returned
-   and the errors will be stated using Error.mo
-
-   Input:  Absyn.Exp - Expression to be evaluated
-   Output: string - The resulting value represented as a string"
-  input Absyn.Exp inExp;
-  input SourceInfo info;
-  output String outString;
-algorithm
-  try
-    outString := ValuesDump.valStringInteractive(evaluateExpr(inExp, info));
-  else
-    outString := "";
-  end try;
-end evaluateExprToStr;
 
 public function simulateModel
   "simulate() with the given arguments; empty or non-positive arguments are left out."
@@ -727,48 +316,6 @@ algorithm
   end try;
 end simulateModel;
 
-protected function makeTupleCrefs
-  input list<Absyn.Exp> inCrefs;
-  input list<DAE.Type> inTypes;
-  input FCore.Graph inEnv;
-  input FCore.Cache inCache;
-  input SourceInfo inInfo;
-  output list<DAE.ComponentRef> outCrefs;
-algorithm
-  outCrefs := list(makeTupleCref(c, t, inEnv, inCache, inInfo) threaded for c in inCrefs, t in inTypes);
-end makeTupleCrefs;
-
-protected function makeTupleCref
-  "Translates an Absyn.CREF to a DAE.CREF_IDENT."
-  input Absyn.Exp inCref;
-  input DAE.Type inType;
-  input FCore.Graph inEnv;
-  input FCore.Cache inCache;
-  input SourceInfo inInfo;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := match inCref
-    local
-      Absyn.Ident id;
-      list<Absyn.Subscript> asubs;
-      list<DAE.Subscript> dsubs;
-      String str;
-
-    case Absyn.CREF(componentRef = Absyn.CREF_IDENT(id, asubs))
-      algorithm
-        (_, dsubs, _) := Static.elabSubscripts(inCache, inEnv, asubs, true, DAE.NOPRE(), inInfo);
-      then
-        DAE.CREF_IDENT(id, inType, dsubs);
-
-    else
-      algorithm
-        str := Dump.printExpStr(inCref);
-        Error.addMessage(Error.INVALID_TUPLE_CONTENT, {str});
-      then
-        fail();
-
-  end match;
-end makeTupleCref;
 
 public function getTypeOfVariable
 "Return the type of an interactive variable,
@@ -3865,46 +3412,6 @@ algorithm
   end matchcontinue;
 end getVariableValue;
 
-protected function getVariableValueLst
-"Return the value of an interactive variable
-  from a list of InteractiveTypes.Variable."
-  input list<String> ids;
-  input list<InteractiveTypes.Variable> vars;
-  output Values.Value val;
-algorithm
-  val := matchcontinue (ids,vars)
-    local
-      Integer ix;
-      String id1,id2,id3;
-      Values.Value v;
-      list<InteractiveTypes.Variable> rest;
-      list<String> comp,srest;
-      list<Values.Value> vals;
-
-    case (id1::_, (InteractiveTypes.IVAR(varIdent = id2) :: rest))
-      algorithm
-        false := stringEq(id1, id2);
-        v := getVariableValueLst(ids, rest);
-      then
-        v;
-
-    case (id1::id2::srest, (InteractiveTypes.IVAR(varIdent = id3,value = Values.RECORD(orderd = vals, comp = comp)) :: _))
-      algorithm
-        true := stringEq(id1, id3);
-        ix := List.position1OnTrue(comp, stringEq, id2);
-        v := listGet(vals, ix);
-        v := getVariableValueLst(id2::srest, {InteractiveTypes.IVAR(id2,v,DAE.T_UNKNOWN_DEFAULT)});
-      then
-        v;
-
-    case ({id1}, (InteractiveTypes.IVAR(varIdent = id2,value = v) :: _))
-      algorithm
-        true := stringEq(id1, id2);
-      then
-        v;
-
-  end matchcontinue;
-end getVariableValueLst;
 
 protected function lookupClassdef
 " This function takes a Path of a class to lookup and a Path

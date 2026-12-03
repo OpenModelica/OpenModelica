@@ -51,9 +51,7 @@ public
 
 uniontype BackendInterfaceFunctions
   record BACKEND_INTERFACE_FUNCTIONS
-    partialCevalInteractiveFunctions cevalInteractiveFunctions;
     partialCevalCallFunction cevalCallFunction;
-    partialElabCallInteractive elabCallInteractive;
   end BACKEND_INTERFACE_FUNCTIONS;
 end BackendInterfaceFunctions;
 
@@ -62,23 +60,6 @@ public function initializeBackendInterface
 algorithm
   setGlobalRoot(Global.backendCevalInterface, inFunctions);
 end initializeBackendInterface;
-
-function cevalInteractiveFunctions
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Exp inExp;
-  input Absyn.Msg inMsg;
-  input Integer inNumIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-protected
-  BackendInterfaceFunctions functions;
-  partialCevalInteractiveFunctions func;
-algorithm
-  functions := getGlobalRoot(Global.backendCevalInterface);
-  func := functions.cevalInteractiveFunctions;
-  (outCache,outValue) := func(inCache, inEnv, inExp, inMsg, inNumIter);
-end cevalInteractiveFunctions;
 
 function cevalCallFunction
   input FCore.Cache inCache;
@@ -99,37 +80,6 @@ algorithm
   (outCache,outValue) := func(inCache, inEnv, inExp, inValues, inImplInst, inMsg, inNumIter);
 end cevalCallFunction;
 
-function elabCallInteractive "Note: elabCall_InteractiveFunction is set in the error buffer; the called function should pop it"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.ComponentRef inCref;
-  input list<Absyn.Exp> inExps;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplInst;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-protected
-  BackendInterfaceFunctions functions;
-  partialElabCallInteractive func;
-algorithm
-  functions := getGlobalRoot(Global.backendCevalInterface);
-  func := functions.elabCallInteractive;
-  (outCache, outExp, outProperties) := func(inCache, inEnv, inCref, inExps, inNamedArgs, inImplInst, inPrefix, inInfo);
-end elabCallInteractive;
-
-partial function partialCevalInteractiveFunctions
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Exp inExp;
-  input Absyn.Msg inMsg;
-  input Integer inNumIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-end partialCevalInteractiveFunctions;
-
 partial function partialCevalCallFunction
   input FCore.Cache inCache;
   input FCore.Graph inEnv;
@@ -141,20 +91,6 @@ partial function partialCevalCallFunction
   output FCore.Cache outCache;
   output Values.Value outValue;
 end partialCevalCallFunction;
-
-partial function partialElabCallInteractive "Note: elabCall_InteractiveFunction is set in the error buffer; the called function should pop it"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.ComponentRef inCref;
-  input list<Absyn.Exp> inExps;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplInst;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-end partialElabCallInteractive;
 
 annotation(__OpenModelica_Interface="frontend");
 end BackendCevalInterface;

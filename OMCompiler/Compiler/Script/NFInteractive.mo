@@ -36,7 +36,7 @@
 encapsulated package NFInteractive
 " file:        NFInteractive.mo
   package:     NFInteractive
-  description: Evaluates script statements with the new frontend (-d=nfScripting).
+  description: Evaluates script statements with the new frontend.
 
   Script variables stay in SymbolTable, where the scripting API reads them. A
   name the new frontend does not find otherwise is looked up there through
@@ -53,7 +53,6 @@ import DAE;
 import Error;
 import ErrorTypes;
 import Expression;
-import FGraph;
 import Global;
 import InteractiveTypes;
 import List;
@@ -484,7 +483,7 @@ algorithm
   Absyn.CREF_IDENT(name = name, subscripts = subs) := cref;
   ty := if listEmpty(subs) and not Types.isUnknownType(emptyArrayType) then emptyArrayType else Types.typeOfValue(value);
   SymbolTable.addVar(DAE.CREF_IDENT(name, ty,
-    list(evaluateSubscript(s, info) for s in subs)), value, FGraph.empty());
+    list(evaluateSubscript(s, info) for s in subs)), value);
 end assignVariable;
 
 function evaluateSubscript

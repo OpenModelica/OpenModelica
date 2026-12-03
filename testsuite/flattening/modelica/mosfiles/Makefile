@@ -4,14 +4,10 @@ TESTFILES = \
 Array1.mos \
 BaseClass1.mos \
 cat.mos \
-catNF.mos \
 ComplexConnect.mos \
-DuplicateDefinition.mos \
-DuplicateDefinitionNF.mos \
 DuplicateFunctions.mos \
 EnzMM.mos \
 ErrorFunctionCallNumArgs.mos \
-ErrorFunctionCallNumArgsNF.mos \
 ErrorSimPackage.mos \
 ExtendsOrder.mos \
 ExternalFunctionResultOrder.mos\
@@ -19,15 +15,13 @@ ExternalLibraryFunction.mos\
 FinalTests.mos \
 FuncNamespace.mos \
 FunctionDefaultArg.mos \
-FunctionDefaultArgNF.mos \
 GroupImport.mos \
 IntMulOverflow.mos IntPowOverflow.mos IntDivOverflow.mos IntAddSubOverflow.mos \
 ISO-8859-1.mos \
 LeastSquares.mos \
 LoadResource1.mos \
 LookupBuiltin.mos \
-LookupBuiltinNF.mos \
-LookupScriptingNF.mos \
+LookupScripting.mos \
 LookupPackageFail.mos \
 Model1.mos \
 Model2.mos \
@@ -51,8 +45,7 @@ UnusedVariable.mos \
 WhileStatement.mos WhileStatementIllegal.mos \
 ModifierProblem.mos \
 ZeroDims.mos \
-ZeroRange.mos \
-ZeroRangeNF.mos
+ZeroRange.mos
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing
