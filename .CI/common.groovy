@@ -243,103 +243,10 @@ void extractReferenceFiles() {
      script: "${makeCommand()} -j${numLogicalCPU()} --output-sync=recurse -C testsuite/ReferenceFiles"
 }
 
-/*
- * Perform sanity check.
- *
- * Run script testsuite/sanity-check/runSanity.sh for C and C++ runtime.
- * On Windows an install directory with spaces is checked as well. Only bin/
- * goes on the PATH; the generated <model>.bat adds the runtime's
- * lib/<triple>/omc, which only omc knows the triple of. The Windows
- * testsuite smoke set runs separately, see runWindowsTestsuite() and the
- * 'testsuite-windows' stage: it is its own stage rather than part of the
- * build/sanity-check step so a test failure is reported distinctly from a
- * build failure, and so the stage can grow (more tests, more Windows
- * compute) without touching the build step at all.
- *
- * @param installDir  Path to omc installation directory.
- * @param buildCpp    True if omc was build with Cpp runtime.
- */
-void sanityCheck(String installDir, Boolean buildCpp) {
-  if (isWindows()) {
-    bat (label: 'Sanity check - C', script: """
-      set MSYSTEM=UCRT64
-      set MSYS2_PATH_TYPE=inherit
-      set PATH=%PATH%;${WORKSPACE}\\${installDir}\\bin
-      %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -c "cd `cygpath '${WORKSPACE}'` && bash testsuite/sanity-check/runSanity.sh --omc=${installDir}/bin/omc"
-    """)
-    bat (label: 'Sanity check - C+Rust', script: """
-      set MSYSTEM=UCRT64
-      set MSYS2_PATH_TYPE=inherit
-      set PATH=%PATH%;${WORKSPACE}\\${installDir}\\bin
-      %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -c "cd `cygpath '${WORKSPACE}'` && bash testsuite/sanity-check/runSanity.sh --omc=${installDir}/bin/omc --simCodeTarget=C+Rust"
-    """)
-    bat (label: 'Sanity check - Cpp', script: """
-      set MSYSTEM=UCRT64
-      set MSYS2_PATH_TYPE=inherit
-      set PATH=%PATH%;${WORKSPACE}\\${installDir}\\bin
-      %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -c "cd `cygpath '${WORKSPACE}'` && bash testsuite/sanity-check/runSanity.sh --omc=${installDir}/bin/omc --simCodeTarget=Cpp"
-    """)
-    bat (label: 'Sanity check - Install dir with spaces', script: """
-      set MSYSTEM=UCRT64
-      set MSYS2_PATH_TYPE=inherit
-      set PATH=%PATH%;${WORKSPACE}\\${installDir} but with spaces\\bin
-      move "${installDir}" "${installDir} but with spaces"
-      %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -c "cd `cygpath '${WORKSPACE}'` && bash testsuite/sanity-check/runSanity.sh --omc='${installDir} but with spaces/bin/omc'" || (move "${installDir} but with spaces" "${installDir}" && exit 1)
-      move "${installDir} but with spaces" "${installDir}"
-    """)
-  } else {
-    sh label: 'Sanity check - C', script: "bash testsuite/sanity-check/runSanity.sh --omc=${installDir}/bin/omc"
-    sh label: 'Sanity check - C+Rust', script: "bash testsuite/sanity-check/runSanity.sh --omc=${installDir}/bin/omc --simCodeTarget=C+Rust"
-    if (buildCpp) {
-      sh label: 'Sanity check - Cpp', script: "bash testsuite/sanity-check/runSanity.sh --omc=${installDir}/bin/omc --simCodeTarget=Cpp"
-    }
-  }
-}
-
-/*
- * Run the testsuite smoke set (testsuite/runWindowsTests.sh) against an
- * installed omc. Split out of sanityCheck() so it can run as its own
- * 'tests + extras' stage: see testWindowsSmoke().
- *
- * A test opts into this set with '// suite: smoke' in its own header; there is
- * no separate list of Windows tests to maintain here or on disk.
- *
- * @param installDir  Path to omc installation directory.
- */
-void runWindowsTestsuite(String installDir) {
-  bat (label: "Windows testsuite", script: """
-    If Defined LOCALAPPDATA (echo LOCALAPPDATA: %LOCALAPPDATA%) Else (Set "LOCALAPPDATA=C:\\Users\\OpenModelica\\AppData\\Local")
-    set MSYSTEM=UCRT64
-    set MSYS2_PATH_TYPE=inherit
-    set PATH=%PATH%;${WORKSPACE}\\${installDir}\\bin
-    %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -c "cd `cygpath '${WORKSPACE}'` && bash testsuite/runWindowsTests.sh"
-  """)
-}
-
-/*
- * Install the one Modelica Standard Library version the Windows smoke set
- * needs (libraries/install-windows-smoke.mos), via the omc that
- * runWindowsTestsuite() below is about to run against. Only issue10523.mos
- * (an FMI 2.0 CoSimulation export test in the smoke suite) needs this;
- * every other test in the set runs against nothing but omc itself, same as
- * before. There is no shared package cache wired up for Windows agents
- * (installTestLibraries()'s env.LIBRARIES is a Unix path), so this reaches
- * the default remote package index directly.
- *
- * @param installDir  Path to omc installation directory.
- */
-void installWindowsSmokeLibrary(String installDir) {
-  bat (label: "Install Modelica for the Windows smoke set", script: """
-    If Defined LOCALAPPDATA (echo LOCALAPPDATA: %LOCALAPPDATA%) Else (Set "LOCALAPPDATA=C:\\Users\\OpenModelica\\AppData\\Local")
-    set MSYSTEM=UCRT64
-    set MSYS2_PATH_TYPE=inherit
-    set PATH=%PATH%;${WORKSPACE}\\${installDir}\\bin
-    %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -c "cd `cygpath '${WORKSPACE}/libraries'` && omc install-windows-smoke.mos"
-  """)
-}
-
 /**
- * Configure and build OMC via CMake, and run the sanity check.
+ * Configure and build the C/C++ simulation runtimes via CMake, without omc, to
+ * check that they build with the compilers and libraries of a platform. omc
+ * itself comes from the Rust nightly.
  *
  * Detects the current platform and applies the platform-specific setup
  * itself, so callers never need to wrap this in their own withEnv/OMDev
@@ -352,17 +259,14 @@ void installWindowsSmokeLibrary(String installDir) {
  *                   (not a pre-joined string); they are joined with spaces
  *                   before being passed to the cmake CLI.
  * @param cmake_exe  the cmake executable to invoke.
- * @param testDeps   also build the 'testsuite-depends' target. Pass false on every
- *                   path that goes on to partest(): those all call
- *                   makeLibsAndCache() first, and that one links the shared
- *                   omlibrary cache before building the same dependencies, so
- *                   doing it here just downloads them a second time uncached.
  */
-void buildOMC(List cmake_args, cmake_exe='cmake', Boolean testDeps=true) {
+void buildRuntime(List cmake_args, cmake_exe='cmake') {
   echo "Running on: ${env.NODE_NAME}"
   standardSetup()
 
-  def cmake_args_str = cmake_args.join(' ')
+  def cmake_args_str = (cmake_args + ['-DOM_OMC_ENABLE_COMPILER=OFF',
+                                      '-DOM_ENABLE_GUI_CLIENTS=OFF',
+                                      '-DOM_ENABLE_OMSIMULATOR=OFF']).join(' ')
 
   if (isWindows()) {
     withEnv (["OMDEV=C:\\OMDevUCRT",
@@ -389,11 +293,6 @@ void buildOMC(List cmake_args, cmake_exe='cmake', Boolean testDeps=true) {
         set MSYS2_PATH_TYPE=inherit
         %OMDEV%\\tools\\msys\\usr\\bin\\sh --login -i -c "cd `cygpath '${WORKSPACE}'` && chmod +x buildOMCWindows.sh && ./buildOMCWindows.sh && rm -f ./buildOMCWindows.sh"
       """)
-      sanityCheck('build', true)
-      // For the 'testsuite-windows' stage (testWindowsSmoke()): same 'build/**'
-      // shape the other CMake stashes use, so the tests it runs need nothing
-      // beyond the install tree.
-      stash name: 'omc-windows', includes: 'build/**'
     }
   }
   else if (isMac()) {
@@ -403,11 +302,6 @@ void buildOMC(List cmake_args, cmake_exe='cmake', Boolean testDeps=true) {
       sh "${cmake_exe} --version"
       sh "${cmake_exe} -S ./ -B ./build_cmake ${cmake_args_str}"
       sh "${cmake_exe} --build ./build_cmake --parallel ${numPhysicalCPU()} --target install"
-      if (testDeps) {
-        sh "${cmake_exe} --build ./build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
-      }
-      sh "build/bin/omc --version"
-      sanityCheck('build', true)
     }
   }
   else {
@@ -415,11 +309,6 @@ void buildOMC(List cmake_args, cmake_exe='cmake', Boolean testDeps=true) {
     sh "${cmake_exe} --version"
     sh "${cmake_exe} -S ./ -B ./build_cmake ${cmake_args_str}"
     sh "${cmake_exe} --build ./build_cmake --parallel ${numPhysicalCPU()} --target install"
-    if (testDeps) {
-      sh "${cmake_exe} --build ./build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
-    }
-    sh "build/bin/omc --version"
-    sanityCheck('build', true)
   }
 }
 
@@ -511,40 +400,48 @@ List cheapReleaseProfile() {
           'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16']
 }
 
-void buildRustOMC() {
-  standardSetup()
-  // RUST_OMC_THREADS=4 parallelises the rustc front-end on the (near-serial)
-  // generated-crate chain. Linking uses mold (RUST_OMC_MOLD defaults ON); the
-  // image ships a current mold.
+// The configure of a Rust omc that installs into build/ for the tests.
+// RUST_OMC_THREADS=4 parallelises the rustc front-end on the (near-serial)
+// generated-crate chain. Linking uses mold (RUST_OMC_MOLD defaults ON); the
+// image ships a current mold.
+void configureRustOMC(List extraFlags = []) {
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
       -DOM_OMC_ENABLE_RUST=ON \
       -DRUST_OMC_CI=ON \
       -DOM_ENABLE_GUI_CLIENTS=OFF \
-      -DRUST_OMC_SCRIPTING_API=ON \
-      -DRUST_OMC_OMGENDOC=ON \
       -DOM_USE_CCACHE=OFF \
       -DCMAKE_C_COMPILER_LAUNCHER=sccache \
       -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ \
       -DCMAKE_INSTALL_PREFIX=build \
-      -DRUST_OMC_TIMINGS=ON \
       -DRUST_OMC_THREADS=4 \
       -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
-      -DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()} \
-      -DRUST_OMC_MACOS_SDK=${fmuMacosSdk()} \
       -DOM_DOWNLOADS_DIR=/cache/thirdparty \
-      -DRUST_OMC_WASM_RUNTIME_OUT=${env.WORKSPACE}/runtime.wasm
+      ${extraFlags.join(' ')}
   """
+}
+
+void buildRustOMC() {
+  standardSetup()
+  String d = "${env.WORKSPACE}/${nightlySharedDir()}"
+  sh "rm -rf ${d} && mkdir -p ${d}"
+  configureRustOMC(['-DRUST_OMC_SCRIPTING_API=ON',
+                    '-DRUST_OMC_OMGENDOC=ON',
+                    '-DRUST_OMC_TIMINGS=ON',
+                    "-DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()}",
+                    "-DRUST_OMC_MACOS_SDK=${fmuMacosSdk()}",
+                    "-DRUST_OMC_WASM_RUNTIME_OUT=${env.WORKSPACE}/runtime.wasm",
+                    "-DRUST_OMC_WASM_ARTIFACTS_OUT=${d}/wasm"])
   withSccache(cheapReleaseProfile()) {
     // install builds the whole tree (incl. rust_omc + the cdylib) and installs in
     // one pass. Don't also pass rust_omc as a goal: recursive sub-makes would re-run
     // the always-run cdylib custom target a second time (a redundant cargo pass).
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
     sh "build/bin/omc --version"
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_runtime"
+    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_runtime rust_wasm_artifacts"
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
   }
   // libOMCDLL in the install tree, with the MSL of the test libraries.
@@ -553,10 +450,6 @@ void buildRustOMC() {
   archiveArtifacts artifacts: 'build_cmake/OMCompiler/Compiler/rust-target/cargo-timings/cargo-timing-*.html', allowEmptyArchive: true, fingerprint: true
   archiveArtifacts artifacts: 'runtime.wasm', fingerprint: true
   stash name: 'wasm-jit-runtime', includes: 'runtime.wasm'
-  // The scripting API chapter for buildUsersGuide, which runs on an image with
-  // an older glibc than omgendoc was built against.
-  sh "rm -rf scripting-api && build/bin/omgendoc --scripting-api scripting-api"
-  stash name: 'scripting-api', includes: 'scripting-api/**'
   // Generated by the SimulationRuntime cmake (skipped in the wasm build); the web
   // codegen reads it from the source tree, so hand it over.
   stash name: 'runtime-sources-mo', includes: 'OMCompiler/SimulationRuntime/c/RuntimeSources.mo'
@@ -589,6 +482,44 @@ void buildRustOMC() {
   // the web build's own staging directory, which it empties before reading them.
   sh 'rm -rf fmu-loaders && cp -a build_cmake/OMCompiler/Compiler/fmu-loaders .'
   stash name: 'fmu-loaders', includes: 'fmu-loaders/**'
+  // What buildRustNightlyShared() hands over, for crossBuildOMCWindows().
+  sh """
+    cp -a rust-generated-src ${d}/rust-generated-src
+    cp -a build_cmake/OMCompiler/Compiler/fmu-loaders ${d}/fmu-loaders
+    cp -a build_cmake/OMCompiler/Compiler/scripting-api-qt ${d}/scripting-api-qt
+    cp OMCompiler/SimulationRuntime/c/RuntimeSources.mo ${d}/
+  """
+  stash name: 'nightly-shared', includes: "${nightlySharedDir()}/**"
+}
+
+// A Rust omc in build/ that a testsuite run can use directly.
+void buildRustOMCForTests(List extraFlags = []) {
+  standardSetup()
+  configureRustOMC(extraFlags)
+  withSccache(cheapReleaseProfile()) {
+    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+  }
+  sh "build/bin/omc --version"
+}
+
+// The Rust omc with the C/C++ simulation runtimes instrumented for coverage,
+// for ctestStashed(). The *.gcno files and the path they were compiled at go
+// to coverageReportStage(). See section 9 of README.cmake.md.
+void buildRustCoverageOMC() {
+  buildRustOMCForTests(['-DOM_ENABLE_COVERAGE=ON'])
+  stash name: 'omc-rust-coverage', includes: 'build/**'
+
+  // Coverage counters (*.gcda), written by the instrumented libraries as the
+  // testsuite runs, land next to the *.gcno files below, at whatever absolute
+  // path this build happened to compile at (baked in by the compiler). The
+  // testsuite shards run on other agents/workspaces that don't have that path,
+  // so they redirect their counters elsewhere with GCOV_PREFIX (see
+  // ctestStashed) instead of writing there directly; this string is what lets
+  // coverageReportStage() find them again afterwards to merge in the *.gcno
+  // tree.
+  writeFile file: 'coverage-build-root.txt', text: env.WORKSPACE
+  stash name: 'omc-rust-coverage-root', includes: 'coverage-build-root.txt'
+  stash name: 'omc-rust-gcno', includes: 'build_cmake/OMCompiler/SimulationRuntime/**/*.gcno'
 }
 
 // Platforms an exported wasm FMU can also serve natively (the host's own
@@ -1085,27 +1016,33 @@ void buildRustNightlyOMC(String name) {
 // merges by unstashing both.
 void buildRustNightlyGUI(String name) {
   Map t = nightlyTarget(name)
-  if (!t.qt) {
-    error("no Qt kit for ${name} on this image, so the GUI stage cannot run (see nightlyTarget in common.groovy)")
-  }
   standardSetup()
   restoreNightlyShared()
   unstash "nightly-cdylib-${name}"
+  buildRustTargetGUI(t, "${env.WORKSPACE}/nightly-cdylib/${t.cdylib}", 'build_cmake')
+  stash name: "nightly-gui-${name}", includes: "${nightlyInstallDir(name)}/**"
+  if (t.triple.contains('windows')) {
+    stashNightlyUnsigned("gui-${name}", nightlyInstallDir(name))
+  }
+}
+
+// The Qt GUI clients for target t in buildDir, linked against the cdylib, into
+// the omc's install prefix.
+void buildRustTargetGUI(Map t, String cdylib, String buildDir) {
+  if (!t.qt) {
+    error("no Qt kit for ${t.name} on this image, so the GUI cannot be built (see nightlyTarget in common.groovy)")
+  }
   String d = "${env.WORKSPACE}/${nightlySharedDir()}"
   // The hand-over flags again: rust_omc.cmake is included in this mode too, and
   // would otherwise fetch the wasi-libc sources and the preview1 adapter for a
   // stage that builds no wasm at all.
   List flags = nightlyCommonFlags(t) + nightlyHandoverFlags() + t.qt +
                ['-DOM_ENABLE_GUI_CLIENTS=ON',
-                "-DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/nightly-cdylib/${t.cdylib}",
+                "-DRUST_OMC_PREBUILT_CDYLIB=${cdylib}",
                 "-DRUST_OMC_PREBUILT_SCRIPTING_API_QT_DIR=${d}/scripting-api-qt"]
-  sh "cmake -S . -B build_cmake ${flags.join(' ')}"
+  sh "cmake -S . -B ${buildDir} ${flags.join(' ')}"
   withSccache {
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
-  }
-  stash name: "nightly-gui-${name}", includes: "${nightlyInstallDir(name)}/**"
-  if (t.triple.contains('windows')) {
-    stashNightlyUnsigned("gui-${name}", nightlyInstallDir(name))
+    sh "cmake --build ${buildDir} --parallel ${numPhysicalCPU()} --target install"
   }
 }
 
@@ -1605,22 +1542,18 @@ void uploadToBuildServer(String dir, List files, boolean keep = false) {
 void partestRust(String simCodeTarget, partition, partitionmodulo) {
   standardSetup()
   unstash 'omc-rust'
-  // OMSimulator isn't produced by the Rust omc build; pull the prebuilt binaries
-  // from the clang job (file sets are disjoint from build/**'s rust omc, so this
-  // adds to the tree without overwriting it). Needed by the OMSimulator tests.
-  unstash 'omsimulator'
   installTestLibraries()
   extractReferenceFiles()
   sh 'build/bin/omc-diff -v1.4'
   boolean isWasmTarget = ['wasm-jit', 'wasm'].contains(simCodeTarget)
   String simCodeTargetArg = simCodeTarget ? " -simCodeTarget=${simCodeTarget}" : ''
-  // cpp/hpcom: tests of the C++ runtime and of the parallel C code; the gcc and
+  // cpp/hpcom: tests of the C++ runtime and of the parallel C code; the C and
   // C+Rust shards run them.
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
-  // rustOmc: expects the output of the Rust omc, which the gcc shards do not run.
-  // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
-  // works. gbode: disabled in the Rust simulation runtime.
+  // rustOmc: expects the output of the Rust omc. hdf5: the CMake build this
+  // stage uses links the system HDF5, so MAT v7.3 works. gbode: disabled in the
+  // Rust simulation runtime.
   String suites = '-cpp,-hpcom,+wasm,+rustOmc,+hdf5,-gbode'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
@@ -1922,87 +1855,6 @@ Map evaluateBuildFlags() {
 // under Groovy's 64kB method-size limit.
 // ----------------------------------------------------------------------------
 
-// The noble CMake build of omc. Its install tree is what the testsuite-gcc
-// stages run against (ctestStashed), so keep the flags in sync with what
-// those tests need. Built with -DOM_ENABLE_COVERAGE=ON so those stages'
-// coverage numbers (see coverageReportStage()) come from the same run that
-// tests the PR, rather than a separate instrumented build.
-void buildGccOMC() {
-  // The instrumented objects carry the absolute path gcov writes their .gcda to, so
-  // caching them is only safe because a hit needs the identical workspace path (see
-  // withSccache); coverageReportStage would not find counters written anywhere else.
-  withSccache {
-    buildOMC([
-      "-DCMAKE_BUILD_TYPE=Release",
-      "-DOM_COMPILER_CACHE=sccache",
-      "-DCMAKE_INSTALL_PREFIX=build",
-      "-DOM_DOWNLOADS_DIR=/cache/thirdparty",
-      "-DOM_ENABLE_COVERAGE=ON"])
-  }
-
-  // The compiler translated to C for MSVC, for crossBuildOMCWindows().
-  sh label: 'Translate the compiler for MSVC',
-     script: "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target generate-msvc-c-sources"
-  stash name: 'omc-msvc-c-sources',
-        includes: 'build_cmake/OMCompiler/Compiler/msvc-c-sources/*.c,' +
-                  'build_cmake/OMCompiler/Compiler/msvc-c-sources/*.h,' +
-                  'build_cmake/OMCompiler/Compiler/msvc-c-sources/*.cpp'
-
-  stash name: 'omc-gcc', includes: 'build/**'
-
-  // Coverage counters (*.gcda), written by the instrumented binaries as the
-  // testsuite runs, land next to the *.gcno files below, at whatever absolute
-  // path this build happened to compile at (baked in by the compiler). The
-  // testsuite-gcc stages run on other agents/workspaces that don't have
-  // that path, so they redirect their counters elsewhere with GCOV_PREFIX
-  // (see ctestStashed) instead of writing there directly; this string is
-  // what lets coverageReportStage() find them again afterwards to merge in
-  // the *.gcno tree. See section 9 of README.cmake.md for what is instrumented.
-  writeFile file: 'coverage-build-root.txt', text: env.WORKSPACE
-  stash name: 'omc-gcc-coverage-root', includes: 'coverage-build-root.txt'
-  stash name: 'omc-gcc-gcno', includes: 'build_cmake/**/*.gcno'
-  // Sources that only exist because this stage built them: Susan's generated
-  // *.mo and the two *.mo generated into the source tree. The report stage
-  // starts from a clean checkout and only configures, so nothing regenerates
-  // them there - and gcovr needs to read every source it covers to annotate
-  // it, failing the whole report otherwise. They are also what lets the
-  // template mapping (OpenModelicaCoverageTemplates.py) find the generated
-  // functions to attribute back to *.tpl.
-  stash name: 'omc-gcc-coverage-sources',
-        includes: 'build_cmake/OMCompiler/Compiler/generated-mo/**/*.mo,' +
-                  'OMCompiler/Compiler/Script/OpenModelicaScriptingAPI.mo,' +
-                  'OMCompiler/Compiler/Util/Autoconf.mo'
-}
-
-void buildClangOMC() {
-  withSccache {
-    buildOMC([
-      "-DCMAKE_BUILD_TYPE=Release",
-      "-DOM_COMPILER_CACHE=sccache",
-      "-DCMAKE_INSTALL_PREFIX=build",
-      "-DOM_DOWNLOADS_DIR=/cache/thirdparty",
-      "-DCMAKE_C_COMPILER=clang",
-      "-DCMAKE_CXX_COMPILER=clang++"], 'cmake', false)
-  }
-  sh 'find build/lib/*/omc/ -name "*.so" -exec strip {} ";"'
-  // Find unused imports
-  sh label: 'Find unused imports', script: 'cd OMCompiler/Compiler/boot && ./find-unused-import.sh ../*/*.mo'
-  getVersion()
-  // Resolve symbolic links to make Jenkins happy
-  sh 'cp -Lr build build.new && rm -rf build && mv build.new build'
-  stash name: 'omc-clang', includes: 'build/**'
-  // The Rust omc build (GUI off, no full C++ runtime) lacks OMSimulator, which
-  // the rust testsuite shard needs. Hand the prebuilt binaries over so
-  // partestRust doesn't have to rebuild them. Kept narrow so unstashing on top
-  // of the rust build/** doesn't clobber the rust omc.
-  stash name: 'omsimulator',
-        includes: 'build/bin/OMSimulator*,' +
-                  'build/lib/**/libOMSimulator*,' +
-                  'build/lib/**/OMSimulator/**,' +
-                  'build/include/omc/OMSimulator/**,' +
-                  'build/share/OMSimulator/**'
-}
-
 void checks() {
   standardSetup()
   // It's really bad if we mess up the repo and can no longer build properly
@@ -2014,22 +1866,22 @@ void checks() {
   sh 'bash cmake/source_checks.sh utf8-error .'
   sh 'bash cmake/source_checks.sh thumbsdb-error .'
   sh 'bash cmake/spellcheck.sh . aspell'
+  sh label: 'Find unused imports', script: 'cd OMCompiler/Compiler/boot && ./find-unused-import.sh ../*/*.mo'
 }
 
-// The suites the gcc testsuite shards run. The CMake build links the system
-// HDF5 (MAT v7.3). Partitioning is computed over these; see -partition-suites
+// The suites the --simCodeTarget=C testsuite shards run. The CMake build links
+// the system HDF5 (MAT v7.3). rustOmc expects the output of the Rust omc, which
+// every shard runs. Partitioning is computed over these; see -partition-suites
 // in testsuite/partest/runtests.pl.
 String sharedTestSuites() {
-  return '+hdf5'
+  return '+hdf5,+rustOmc'
 }
 
-// The C+Rust shards run the Rust omc with --simCodeTarget=C+Rust, which does
-// not change the C++ runtime, so its tests run in the gcc shards only.
-// rustOmc expects the output of the Rust omc, which the gcc shards do not run.
-// fmuCSources expects the sources of a C FMU. The Rust runtime has gbode
-// disabled.
+// The C+Rust shards run --simCodeTarget=C+Rust, which does not change the C++
+// runtime, so its tests run in the C shards only. fmuCSources expects the
+// sources of a C FMU. The Rust runtime has gbode disabled.
 String rustRuntimeTestSuites() {
-  return "${sharedTestSuites()},-cpp,+rustOmc,-fmuCSources,-gbode"
+  return "${sharedTestSuites()},-cpp,-fmuCSources,-gbode"
 }
 
 // A partest shard against a stashed CMake install tree (see buildRustOMC).
@@ -2043,15 +1895,15 @@ void partestStashed(stashName, partition, partitionmodulo, String simCodeTarget 
 }
 
 // A CTest-driven testsuite shard against a stashed CMake install tree (see
-// buildGccOMC). Test dependencies are built the same
+// buildRustCoverageOMC). Test dependencies are built the same
 // way as before; only how the tests themselves are discovered and run
 // changes: CTestTestfile.cmake is (re-)generated fresh here rather than
 // configuring the whole project (this stage only unstashes an installed omc,
 // not a configured build tree), and the generated file holds just this shard,
 // which runtests.pl selects. See testsuite/CTest/Readme.md.
 //
-// The install tree carries the coverage-instrumented runtime/omc from
-// buildGccOMC(), so this shard's share of the testsuite also produces
+// The install tree carries the coverage-instrumented runtimes from
+// buildRustCoverageOMC(), so this shard's share of the testsuite also produces
 // coverage counters (*.gcda). They can't be written to the build tree they
 // were compiled in - this stage never has one, only the install tree - so
 // GCOV_PREFIX redirects them under the workspace instead, and
@@ -2092,17 +1944,18 @@ void ctestStashed(stashName, partition, partitionmodulo) {
   // GCOV_PREFIX is prepended verbatim to the original build's absolute
   // compile path, so the counters land at gcda-out/<coverage-build-root>/...
   // (coverageReportStage() re-derives that same coverage-build-root string
-  // from the stash buildGccOMC() left, to find them again). Stash only
+  // from the stash buildRustCoverageOMC() left, to find them again). Stash only
   // the counters themselves (not the rest of gcda-out) to keep it small.
   sh "find gcda-out -name '*.gcda' | wc -l"
   stash name: "gcda-${partition}", includes: 'gcda-out/**/*.gcda', allowEmpty: true
 }
 
-// Merges the coverage counters (*.gcda) the shardCount testsuite-gcc
-// shards produced (ctestStashed) back onto the *.gcno tree from the
-// original instrumented build (buildGccOMC), then writes the combined
-// report. gcov-tool only merges two directories at a time, so shards are
-// folded in pairwise. This never rebuilds anything - the coverage-report
+// Writes one report of the coverage counters (*.gcda) the shardCount testsuite
+// C shards produced (ctestStashed), on the *.gcno tree of the instrumented
+// build (buildRustCoverageOMC). Each shard directory gets a copy of the *.gcno
+// tree and goes into OM_COVERAGE_SEARCH_PATHS, and gcovr adds up the counters.
+// gcov-tool cannot merge them: it reads only the .gcda version of its own GCC,
+// and clang writes another one. This never rebuilds anything - the coverage-report
 // CMake target only invokes gcovr - so a fresh, otherwise-empty configure
 // (matching -DOM_ENABLE_COVERAGE=ON) is enough to get that target back
 // without a configured build tree having to be stashed/unstashed. See
@@ -2116,17 +1969,16 @@ void ctestStashed(stashName, partition, partitionmodulo) {
 // are unaffected; they come from the *.gcno structure and the counters alone.
 void coverageReportStage(int shardCount) {
   standardSetup()
-  unstash 'omc-gcc-coverage-root'
+  unstash 'omc-rust-coverage-root'
   def coverageBuildRoot = readFile('coverage-build-root.txt').trim()
-  unstash 'omc-gcc-gcno'
-  unstash 'omc-gcc-coverage-sources'
+  unstash 'omc-rust-gcno'
 
-  def mergeDirs = []
+  def shardDirs = []
   for (int i = 1; i <= shardCount; i++) {
     dir("shard-${i}") {
       unstash "gcda-${i}"
     }
-    mergeDirs << "shard-${i}/gcda-out${coverageBuildRoot}/build_cmake"
+    shardDirs << "${coverageBuildRoot}/shard-${i}/gcda-out${coverageBuildRoot}/build_cmake"
   }
 
   // The compiler bakes the absolute path of the build into the *.gcno files,
@@ -2142,35 +1994,31 @@ void coverageReportStage(int shardCount) {
   def extraMounts = coverageBuildRoot == env.WORKSPACE ? ''
                                                        : "-v ${env.WORKSPACE}:${coverageBuildRoot}"
 
-  // gcov and gcov-tool have to be the ones that match the compiler the data
-  // was produced with, which is this image's; the testsuite caches are of no
-  // use here because this stage runs no tests.
-  insideTestImage(buildDepsImage('ubuntu-24.04'), extraMounts) {
+  // llvm-cov has to be the one of the clang the data was produced with, which
+  // is this image's; the testsuite caches are of no use here because this
+  // stage runs no tests.
+  insideTestImage(buildDepsImage('ubuntu-26.04-rust'), extraMounts) {
     sh """#!/bin/bash -xe
     # Fails the stage right here if the mount above did not take effect,
     # rather than further down with an empty report.
     test -e "${coverageBuildRoot}/OMCompiler/Compiler/CMakeLists.txt"
     cd "${coverageBuildRoot}"
-
-    merged=${mergeDirs[0]}
-    for src in ${mergeDirs.drop(1).join(' ')}; do
-      gcov-tool merge "\$merged" "\$src" -o merged-next
-      rm -rf merged-tmp
-      mv merged-next merged-tmp
-      merged=merged-tmp
+    for d in ${shardDirs.join(' ')}; do
+      mkdir -p "\$d"
+      (cd build_cmake && find . -name '*.gcno' -print0 | tar --null -T - -cf -) | tar -C "\$d" -xf -
     done
-    # Overlay the merged counters onto the *.gcno tree unstashed above.
-    cp -a "\$merged/." build_cmake/
     """
 
     // Configure only: nothing needs (re)building for the coverage-report
     // target, and the flags otherwise just have to be enough to reach it
-    // (matching buildGccOMC() keeps this from silently drifting out of
-    // sync with what was actually instrumented).
+    // with the compiler buildRustCoverageOMC() instrumented with.
     sh """#!/bin/bash -xe
     cd "${coverageBuildRoot}"
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \\
-          -DCMAKE_INSTALL_PREFIX=build -DOM_ENABLE_COVERAGE=ON
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \\
+          -DOM_OMC_ENABLE_COMPILER=OFF -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_ENABLE_OMSIMULATOR=OFF \\
+          -DCMAKE_INSTALL_PREFIX=build -DOM_ENABLE_COVERAGE=ON \\
+          '-DOM_COVERAGE_SEARCH_PATHS=${shardDirs.join(';')}'
     cmake --build build_cmake --target coverage-report
     """
   }
@@ -2196,50 +2044,26 @@ void coverageReportStage(int shardCount) {
   recordCoverage(tools: [[parser: 'COBERTURA',
                           pattern: 'build_cmake/coverage/coverage.xml']],
                  id: 'omc-coverage',
-                 name: 'C/C++ runtime and compiler',
+                 name: 'C/C++ runtime',
                  sourceCodeRetention: 'LAST_BUILD')
 }
 
-// The 'testsuite-windows' stage (see buildOMC()'s Windows branch for
-// where 'omc-windows' is stashed). Split out of sanityCheck() so a
-// failure here is reported as a distinct testsuite failure rather than a
-// build failure, and so this stage can grow -- more tests, more Windows
-// compute -- without ever touching the build step.
-void testWindowsSmoke() {
-  standardSetup()
-  unstash 'omc-windows'
-  withEnv (["OMDEV=C:\\OMDevUCRT",
-            "PATH=${env.OMDEV}\\tools\\msys\\usr\\bin;${env.OMDEV}\\tools\\msys\\ucrt64;C:\\Program Files\\TortoiseSVN\\bin;c:\\bin\\jdk\\bin;c:\\bin\\nsis\\;${env.PATH};c:\\bin\\git\\bin;"]) {
-    cloneOMDev()
-    installWindowsSmokeLibrary('build')
-    runWindowsTestsuite('build')
-  }
-}
-
-// The C omc cross-compiled to Windows (MSVC) with the Rust nightly's win64
-// toolchain. A cross build cannot run bomc, so it compiles the C that
-// 'noble-gcc' translated for MSVC.
+// The Rust omc and the GUI clients cross-compiled to Windows (MSVC) as the
+// nightly builds them, from what buildRustOMC() hands over.
 void crossBuildOMCWindows() {
   Map t = nightlyTarget('win64')
   standardSetup()
-  unstash 'omc-msvc-c-sources'
-  sh 'mv build_cmake/OMCompiler/Compiler/msvc-c-sources omc-c-sources && rm -rf build_cmake'
-  List flags = ['-DCMAKE_BUILD_TYPE=Release',
-                "-DCMAKE_TOOLCHAIN_FILE=${t.toolchain}",
-                "-DRUST_OMC_TARGET=${t.triple}",
-                "-DOM_OMC_PREBUILT_C_SOURCES=${env.WORKSPACE}/omc-c-sources",
-                '-DOM_ENABLE_GUI_CLIENTS=ON',
-                '-DOM_OMC_ENABLE_CPP_RUNTIME=ON',
-                '-DOM_USE_CCACHE=OFF',
-                '-DCMAKE_C_COMPILER_LAUNCHER=sccache',
-                '-DCMAKE_CXX_COMPILER_LAUNCHER=sccache',
-                '-DOM_DOWNLOADS_DIR=/cache/thirdparty',
-                "-DCMAKE_INSTALL_PREFIX=${env.WORKSPACE}/${nightlyInstallDir(t.name)}"] + t.configure + t.qt
+  restoreNightlyShared()
+  List flags = nightlyCommonFlags(t) + nightlyHandoverFlags() +
+               ['-DOM_ENABLE_GUI_CLIENTS=OFF', '-DRUST_OMC_SCRIPTING_API=ON',
+                '-DOM_OMC_ENABLE_CPP_RUNTIME=ON']
   sh "cmake -S . -B build_cmake ${flags.join(' ')}"
   withSccache {
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
   }
   nightlyCheckArtifacts(t)
+  buildRustTargetGUI(t, "${env.WORKSPACE}/build_cmake/OMCompiler/Compiler/rust-target/${t.triple}/release/${t.cdylib}",
+                     'build_gui')
   testWindowsSmokeWine(nightlyInstallDir(t.name))
 }
 
@@ -2258,14 +2082,14 @@ void testWindowsSmokeWine(String installDir) {
 }
 
 void crossBuildFMU() {
-  def deps = docker.image(buildDepsImage('ubuntu-24.04'))
+  def deps = docker.image(buildDepsImage('ubuntu-26.04-rust'))
   deps.pull()
   def dockergid = sh (script: 'stat -c %g /var/run/docker.sock', returnStdout: true).trim()
   deps.inside("-v /var/run/docker.sock:/var/run/docker.sock --group-add '${dockergid}' " +
               "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
               "--mount type=volume,source=runtest-gcc-cache,target=/cache/runtest") {
     standardSetup()
-    unstash 'omc-gcc'
+    unstash 'omc-rust'
     makeLibsAndCache()
     writeFile file: 'testsuite/special/FmuExportCrossCompile/VERSION', text: getVersion()
     sh 'make -C testsuite/special/FmuExportCrossCompile/ dockerpull'
@@ -2279,8 +2103,8 @@ void crossBuildFMU() {
 
 void buildUsersGuide() {
   standardSetup()
-  unstash 'omc-gcc'
-  unstash 'scripting-api'
+  unstash 'omc-rust'
+  sh "rm -rf scripting-api && build/bin/omgendoc --scripting-api scripting-api"
   makeLibsAndCache()
   generateUsersGuide()
   sh "tar --transform 's/^html/OpenModelicaUsersGuide/' -cJf OpenModelicaUsersGuide-${tagName()}.html.tar.xz -C build_usersguide/build html"
@@ -2323,7 +2147,8 @@ void generateUsersGuide() {
 void testUnitC() {
   withSccache {
     sh label: 'cmake version', script: "cmake --version"
-    sh label: 'Configure the C unit tests', script: "cmake -S ./ -B ./build_cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOM_COMPILER_CACHE=sccache"
+    sh label: 'Configure the C unit tests', script: "cmake -S ./ -B ./build_cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOM_COMPILER_CACHE=sccache " +
+                                                    "-DOM_OMC_ENABLE_COMPILER=OFF -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_ENABLE_OMSIMULATOR=OFF"
     sh label: 'Build the C unit tests', script: "cmake --build ./build_cmake --parallel ${numPhysicalCPU()} --target ctestsuite-depends"
     sh label: 'Run the C unit tests', script: "cmake --build ./build_cmake --parallel ${numPhysicalCPU()} --target test"
   }
@@ -2336,7 +2161,7 @@ void testMisc() {
   echo "Running on: ${env.NODE_NAME}"
   standardSetup()
   testUnitC()
-  unstash 'omc-clang'
+  unstash 'omc-rust'
   partest(1, 1, false, '-j1 -parmodexp')
   makeLibsAndCache()
   sh label: 'Icon generator', script: 'make -C testsuite/openmodelica/icon-generator test'

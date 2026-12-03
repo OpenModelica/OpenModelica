@@ -2888,7 +2888,7 @@ fn equation_item(input: &mut TokenInput) -> ModalResult<EquationItem> {
     let start = *input;
     let eq = match peek_kind(input) {
         Some(TK::If) => if_equation_e(input)?,
-        Some(TK::For) => for_equation_e(input)?,
+        Some(TK::For) | Some(TK::Parfor) => for_equation_e(input)?,
         Some(TK::When) => when_equation_e(input)?,
         Some(TK::Failure) => failure_equation(input)?,
         Some(TK::Connect) => connect_equation(input)?,
@@ -3063,8 +3063,9 @@ fn if_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
     })
 }
 
+/// `for_clause_e` and `parfor_clause_e`, which is also an `EQ_FOR`.
 fn for_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
-    skip_tok(input)?; // For
+    skip_tok(input)?; // For or Parfor
     let iterators = cut_err(for_indices).parse_next(input)?;
     match cut_err(next_tok)
         .context(StrContext::Label("'loop' in for-equation"))
@@ -3081,7 +3082,7 @@ fn for_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
         TK::End => {}
         _ => return Err(ErrMode::Cut(ContextError::default())),
     }
-    skip_tok(input)?; // "for"
+    skip_tok(input)?; // "for" or "parfor"
     Ok(Equation::EQ_FOR {
         iterators,
         forEquations: to_rc_list(body),
@@ -3251,7 +3252,7 @@ fn algorithm_item(input: &mut TokenInput) -> ModalResult<AlgorithmItem> {
     let start = *input;
     let alg = match peek_kind(input) {
         Some(TK::If) => if_algorithm(input)?,
-        Some(TK::For) => for_algorithm(input)?,
+        Some(TK::For) | Some(TK::Parfor) => for_algorithm(input)?,
         Some(TK::While) => while_algorithm(input)?,
         Some(TK::When) => when_algorithm(input)?,
         Some(TK::Try) => try_algorithm(input)?,
@@ -3497,8 +3498,9 @@ fn if_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
     })
 }
 
+/// `for_clause_a` and `parfor_clause_a`.
 fn for_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
-    skip_tok(input)?; // For
+    let parfor = matches!(next_tok.parse_next(input)?, TK::Parfor);
     let iterators = cut_err(for_indices).parse_next(input)?;
     match cut_err(next_tok)
         .context(StrContext::Label("'loop' in for-algorithm"))
@@ -3515,10 +3517,17 @@ fn for_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
         TK::End => {}
         _ => return Err(ErrMode::Cut(ContextError::default())),
     }
-    skip_tok(input)?; // "for"
-    Ok(Algorithm::ALG_FOR {
-        iterators,
-        forBody: to_rc_list(body),
+    skip_tok(input)?; // "for" or "parfor"
+    Ok(if parfor {
+        Algorithm::ALG_PARFOR {
+            iterators,
+            parforBody: to_rc_list(body),
+        }
+    } else {
+        Algorithm::ALG_FOR {
+            iterators,
+            forBody: to_rc_list(body),
+        }
     })
 }
 
@@ -3696,12 +3705,10 @@ fn top_algorithm(input: &mut TokenInput) -> ModalResult<crate::GlobalScript::Sta
     }
 
     let alg = match peek_kind(input) {
-        Some(TK::If) => if_algorithm(input)?,       // conditional_equation_a
-        Some(TK::For) => for_algorithm(input)?,     // for_clause_a
-        Some(TK::While) => while_algorithm(input)?, // while_clause
-        Some(TK::Try) => try_algorithm(input)?,     // try_clause
-        // NOTE: `parfor_clause_a` (ParModelica) is not implemented — the
-        // algorithm-section parser does not support parfor loops either.
+        Some(TK::If) => if_algorithm(input)?,                      // conditional_equation_a
+        Some(TK::For) | Some(TK::Parfor) => for_algorithm(input)?, // (par)for_clause_a
+        Some(TK::While) => while_algorithm(input)?,                // while_clause
+        Some(TK::Try) => try_algorithm(input)?,                    // try_clause
         _ => top_assign_clause_a(input)?,
     };
     let cmt = comment(input)?;
@@ -5465,6 +5472,37 @@ mod tests {
         let mut ts = tokens.as_slice();
         let exp = expression(&mut ts).unwrap();
         assert!(matches!(exp, Exp::ARRAY { arrayExp } if arrayExp.is_empty()));
+    }
+
+    #[test]
+    fn parfor_loops() {
+        CURRENT_GRAMMAR.with(|g| g.set(Grammar::MetaModelica));
+        let tokens = lexer::lex("parfor i in 1:2 loop x := i; end parfor;", Grammar::MetaModelica).unwrap();
+        let mut ts = tokens.as_slice();
+        let algs = algorithm_list(&mut ts).unwrap();
+        let metamodelica::ListNode::Cons { head, .. } = &*algs else {
+            panic!("no statement")
+        };
+        let AlgorithmItem::ALGORITHMITEM { algorithm_, .. } = head else {
+            panic!("expected ALGORITHMITEM, got {head:?}")
+        };
+        assert!(
+            matches!(&**algorithm_, Algorithm::ALG_PARFOR { parforBody, .. } if parforBody.len() == 1),
+            "got {algorithm_:?}"
+        );
+        let tokens = lexer::lex("parfor i in 1:2 loop y[i] = i; end parfor;", Grammar::MetaModelica).unwrap();
+        let mut ts = tokens.as_slice();
+        let eqs = equation_list(&mut ts).unwrap();
+        let metamodelica::ListNode::Cons { head, .. } = &*eqs else {
+            panic!("no equation")
+        };
+        let EquationItem::EQUATIONITEM { equation_, .. } = head else {
+            panic!("expected EQUATIONITEM, got {head:?}")
+        };
+        assert!(
+            matches!(&**equation_, Equation::EQ_FOR { forEquations, .. } if forEquations.len() == 1),
+            "got {equation_:?}"
+        );
     }
 
     #[test]

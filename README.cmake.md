@@ -567,10 +567,12 @@ where opening the file directly would not. Otherwise just open
   `ModelicaConfig_gcc.inc`). Simulations that link the runtime _dynamically_ would not need
   it - libgcov is inside the shared library - but source FMUs link the static runtime, and
   without it they fail with undefined references to `__gcov_*` / `llvm_gcda_*`.
-- Jenkins does all of this on every PR, from the two `testsuite-gcc` shards, which run the
-  whole testsuite on `--simCodeTarget=C`; see `coverageReportStage()` in
-  [.CI/common.groovy](.CI/common.groovy). The clang shards run it again on
-  `--simCodeTarget=C+Rust` and are not instrumented.
+- Jenkins does this on every PR for the C and C++ runtimes, with a coverage build of the Rust
+  omc and the two `testsuite-rust C` shards, which run the whole testsuite on
+  `--simCodeTarget=C` on other machines. `OM_COVERAGE_SEARCH_PATHS` lists the directories
+  with their counters, each next to a copy of the `.gcno` tree, and gcovr adds them up; see
+  `coverageReportStage()` in [.CI/common.groovy](.CI/common.groovy). The C+Rust shards are
+  not instrumented.
 
 [gcov]: https://gcc.gnu.org/onlinedocs/gcc/Gcov.html
 [gcovr]: https://gcovr.com/
