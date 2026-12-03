@@ -43,18 +43,14 @@ macro(omc_add_template_target)
         # in the current directory only.
         WORKING_DIRECTORY ${source_dir}
 
-        # ${TPL_EXTRA_DEPENDS} is empty for the C build; in the Rust build
-        # (rust_omc.cmake) it is the rust_susan stamp, so each *.mo is
-        # regenerated after the Susan binary is (re)built.
+        # ${TPL_EXTRA_DEPENDS} is the rust_susan stamp (rust_omc.cmake), so each
+        # *.mo is regenerated after the Susan binary is (re)built.
         DEPENDS ${template_file} ${depends_on} ${TPL_EXTRA_DEPENDS}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir}
         # Susan copies the template path it is given verbatim into the generated
-        # .mo (Tpl.sourceInfo("...", line, column)), and from there it ends up in
-        # the C generated for the compiler. Pass it relative to the working
-        # directory set above so that stays "CodegenC.tpl" instead of the absolute
-        # path of whoever ran the build; the bootstrapping snapshot produced by
-        # .cmake/bootstrap_sources.cmake has to be the same no matter where it was
-        # generated.
+        # .mo (Tpl.sourceInfo("...", line, column)). Pass it relative to the
+        # working directory set above so that stays "CodegenC.tpl" instead of the
+        # absolute path of whoever ran the build.
         COMMAND ${OMC_EXE} -d=failtrace --tplOutputDir=${output_dir} ${file_name} > ${output_log_file} || (cat ${output_log_file} && false)
 
         OUTPUT ${output_mo_file}

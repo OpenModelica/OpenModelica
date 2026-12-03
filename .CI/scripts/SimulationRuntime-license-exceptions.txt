@@ -43,9 +43,7 @@ OMCompiler/tools/
 !OMCompiler/tools/debugging
 
 # [build] generated files / build artifacts
-OMCompiler/Compiler/boot/bomc
 OMCompiler/Compiler/Lexers/LexerJSON.mo
-OMCompiler/Compiler/OpenModelicaBootstrappingHeader.h
 
 OMCompiler/Compiler/Script/OpenModelicaScriptingAPI.mo
 OMCompiler/Compiler/Script/OpenModelicaScriptingAPIQt.cpp
@@ -75,21 +73,6 @@ OMCompiler/Compiler/Util/MessagePack.mo
 OMCompiler/Compiler/Util/Autoconf.mo
 
 OMCompiler/Compiler/*.mos
-OMCompiler/Parser/*.mos
-
-# Dave Gamble - cJSON
-OMCompiler/Compiler/runtime/cJSON.*
-
-# David Robert Nadeau - getMemorySize
-OMCompiler/Compiler/runtime/getMemorySize.c
-
-# Kamer Kaya, Johannes Langguth and Bora Ucar - cheap matching - CeCILL-B license
-OMCompiler/Compiler/runtime/matching_cheap.c
-OMCompiler/Compiler/runtime/matching.c
-OMCompiler/Compiler/runtime/matchmaker.h
-
-# Palard Julien - is_utf8
-OMCompiler/Compiler/runtime/is_utf8.*
 
 OMCompiler/scripts/parallel-wine-msvc.py
 

@@ -1,7 +1,6 @@
 // name:     Integer Multiplication Overflow
 // keywords:
 // status:   correct
-// suite: rustOmc
 //
 //  Making sure that multiplication is correct when multiplying large integers
 //

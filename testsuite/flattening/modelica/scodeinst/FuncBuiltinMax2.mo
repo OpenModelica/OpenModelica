@@ -1,7 +1,6 @@
 // name: FuncBuiltinMax2
 // keywords: max
 // status: correct
-// suite: rustOmc
 //
 // Tests the builtin max operator.
 //

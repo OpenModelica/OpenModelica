@@ -51,43 +51,10 @@ omc_option(OM_OMC_ENABLE_C_RUNTIME "Build libSimulationRuntimeC, the C simulatio
 omc_option(OM_OMC_ENABLE_PARMODELICA "Enable, build, and install the ParModelica (--parmodauto) runtime." ON)
 
 # OFF builds only the simulation runtime: what cross-compiling the target side
-# wants, since the compiler runs on -- and is built for -- the build host. Also
-# skips its host-only prerequisites (a JDK and ANTLR for the parser, libintl).
+# wants, since the compiler runs on -- and is built for -- the build host.
 omc_option(OM_OMC_ENABLE_COMPILER "Build the omc compiler itself, not just the simulation runtime." ON)
 
 omc_option(OM_OMC_USE_LAPACK "Should we use lapack." ON)
-
-# Build the Rust (mmtorust) omc port instead of the bootstrapped C omc. When ON,
-# the compiler is produced by transpiling the MetaModelica sources to Rust and
-# `cargo build`ing them (see Compiler/.cmake/rust_omc.cmake); bomc/omc are never
-# compiled from C. The simulation/function runtime C libraries are still built.
-omc_option(OM_OMC_ENABLE_RUST "Build the Rust (mmtorust) omc port instead of the bootstrapped C omc." OFF)
-
-# A native omc (C or Rust) that runs Susan and translates the MetaModelica sources
-# in place of bomc, which a cross build of the C omc cannot run.
-set(OM_OMC_HOST_EXECUTABLE "" CACHE FILEPATH "omc for the build host to translate the compiler sources with instead of bomc.")
-omc_add_to_report(OM_OMC_HOST_EXECUTABLE)
-# The compiler sources as translated to C for this target by a native build of
-# the same revision (for MSVC: its generate-msvc-c-sources target). Nothing is
-# then translated here.
-set(OM_OMC_PREBUILT_C_SOURCES "" CACHE PATH "Directory holding the translated compiler sources (*.c, *.h) to build instead.")
-omc_add_to_report(OM_OMC_PREBUILT_C_SOURCES)
-if(CMAKE_CROSSCOMPILING AND OM_OMC_ENABLE_COMPILER AND NOT OM_OMC_ENABLE_RUST AND NOT OM_OMC_HOST_EXECUTABLE AND NOT OM_OMC_PREBUILT_C_SOURCES)
-  message(FATAL_ERROR "Cross-compiling the C omc needs -DOM_OMC_PREBUILT_C_SOURCES=<dir> or -DOM_OMC_HOST_EXECUTABLE=<native omc>.")
-endif()
-
-# libOMCDLL: the omc C-API wrapper library (Compiler/omcCAPI). Lets external
-# programs drive omc in-process (InitOMC/SendCommand/...). Windows releases used
-# to ship it; keep that the default there, opt-in elsewhere. The Rust omc always
-# builds it (the omc_capi crate). MSVC has never built the C wrapper -> default
-# OFF there too.
-if(WIN32 AND NOT MSVC)
-  set(OM_OMC_BUILD_OMCDLL_DEFAULT ON)
-else()
-  set(OM_OMC_BUILD_OMCDLL_DEFAULT OFF)
-endif()
-omc_option(OM_OMC_BUILD_OMCDLL "Build libOMCDLL, the omc C-API wrapper library (InitOMC/SendCommand/...)." ${OM_OMC_BUILD_OMCDLL_DEFAULT})
-
 
 # Remove -DNDEBUG from release build command lines. The reason is that -DNDEBUG completely
 # removes assert(...) statements. We have some assert statements with side effects. Of course,
@@ -118,11 +85,9 @@ endif()
 target_include_directories(omc_config INTERFACE ${OMCompiler_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
 
 # omc_config.h quote-includes revision.h on the MinGW/MSVC branch, so everything
-# linking omc::config needs it — including the simulation runtime, which is built
-# in Rust mode too. Generated here rather than in Compiler/runtime/CMakeLists.txt,
-# which Compiler/CMakeLists.txt's Rust early return() skips. SOURCE_REVISION comes
-# from cmake/omc_git_revision.cmake. Written in-source next to omc_config.h, where
-# the quoted include finds it ahead of any -I.
+# linking omc::config needs it, the simulation runtime included. SOURCE_REVISION
+# comes from cmake/omc_git_revision.cmake. Written in-source next to omc_config.h,
+# where the quoted include finds it ahead of any -I.
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/revision.h.in ${CMAKE_CURRENT_SOURCE_DIR}/revision.h)
 
 
@@ -190,7 +155,7 @@ endif()
 # --target=wsl reads it from the Linux runtime, --target=gcc of an MSVC omc from its own. The
 # flags are the defaults of the Rust omc for Linux and Windows (System.rs).
 if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
-  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/runtime/rt_ldflags_generated_code.cmake)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/.cmake/rt_ldflags_generated_code.cmake)
   set(_om_x86_cflags "")
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set(_om_x86_cflags " -mfpmath=sse")
@@ -206,7 +171,7 @@ if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
 elseif(MSVC AND OM_OMC_ENABLE_C_RUNTIME)
   # A MinGW compiler for the UCRT links the import libraries of this build. They are named in
   # full: -lSimulationRuntimeRust would find the static libSimulationRuntimeRust.a first.
-  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/runtime/rt_ldflags_generated_code.cmake)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/.cmake/rt_ldflags_generated_code.cmake)
   set(_om_x86_cflags "")
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set(_om_x86_cflags " -mstackrealign -msse2 -mfpmath=sse")
@@ -285,13 +250,6 @@ if(MSVC)
     endif()
   endforeach()
 endif()
-# The ANTLR Modelica parser (omparse) is part of the C omc toolchain only — the
-# Rust omc port has its own parser and does not link it. It also pulls in the C
-# compiler runtime (omc::compiler::runtime), which the Rust build deliberately
-# does not build. Skip it in Rust mode.
-if(NOT OM_OMC_ENABLE_RUST AND OM_OMC_ENABLE_COMPILER)
-  omc_add_subdirectory(Parser)
-endif()
 # Before Compiler: rust_omc.cmake puts these archives in the omc cdylib's cargo
 # environment, and SimulationRuntime/rust in libSimulationRuntimeRust's.
 if(NOT OM_OMC_WASM AND NOT RUST_OMC_PREBUILT_CDYLIB)
@@ -301,11 +259,11 @@ if(OM_OMC_ENABLE_COMPILER)
   omc_add_subdirectory(Compiler)
 else()
   # The runtime angle-includes omc_config.unix.h, generated under Compiler/.
-  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/runtime/omc_config_unix.cmake)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/.cmake/omc_config_unix.cmake)
 endif()
 # libSimulationRuntimeRust, what `--simCodeTarget=C+Rust` links. After Compiler,
 # which is where the Rust working copy and cargo target directory are set up
-# (rust_omc.cmake) when omc is the Rust port.
+# (rust_omc.cmake).
 # Skipped where the rest of the simulation runtime is: the wasm bundle does not
 # use it, and the GUI-only stage builds against a prebuilt cdylib.
 if(NOT OM_OMC_WASM AND NOT RUST_OMC_PREBUILT_CDYLIB)

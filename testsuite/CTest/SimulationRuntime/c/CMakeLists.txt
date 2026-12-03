@@ -8,12 +8,6 @@ add_subdirectory(util/real_array)
 add_subdirectory(util/integer_array)
 add_subdirectory(util/boolean_array)
 add_subdirectory(util/string_array)
-# Tests of the C omc's Compiler/runtime/ASSCEXT.cpp.
-set(_ctestsuite_assc)
-if(OM_OMC_ENABLE_COMPILER AND NOT OM_OMC_ENABLE_RUST)
-  add_subdirectory(runtime/assc)
-  set(_ctestsuite_assc ctestsuite-runtime-assc)
-endif()
 
 # Used to build all testsuite dependencies before running ctest
 add_custom_target(ctestsuite-depends DEPENDS
@@ -28,5 +22,4 @@ add_custom_target(ctestsuite-depends DEPENDS
   ctestsuite-util-integer_array
   ctestsuite-util-boolean_array
   ctestsuite-util-string_array
-  ${_ctestsuite_assc}
 )

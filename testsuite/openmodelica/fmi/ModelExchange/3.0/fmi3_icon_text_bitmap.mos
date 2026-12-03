@@ -1,7 +1,6 @@
 // name: fmi3_icon_text_bitmap.mos
 // keywords: FMI 3.0 export icon PNG SVG Text Bitmap
 // status: correct
-// suite: rustOmc
 // teardown_command: rm -rf IconPkg/ IconText1* IconText2* IconBitmap* icon-*.png
 //
 // The icon PNG is rendered from the icon SVG, so it shows the Text and Bitmap

@@ -27,7 +27,7 @@ function(omc_result_reader_library)
     set(_lib ${_out}/libomc_result.dylib)
     # The install name build.rs gives it. CMake cannot read it from a dylib that
     # does not exist yet at configure time, and without it the build tree rpath of
-    # bomc and omc misses the directory of the dylib.
+    # its users misses the directory of the dylib.
     set(_soname @rpath/libomc_result.dylib)
   else()
     set(_lib ${_out}/libomc_result.so)

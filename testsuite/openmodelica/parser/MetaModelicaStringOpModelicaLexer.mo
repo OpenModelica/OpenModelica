@@ -1,7 +1,6 @@
 // name: MetaModelicaStringOpModelicaLexer
 // keywords: string, lexing
 // status: incorrect
-// suite: rustOmc
 //
 // tests that the lexer/parser handles proper Modelica syntax for string operations
 
@@ -13,7 +12,7 @@ end MetaModelicaStringOpModelicaLexer;
 // Error processing file: MetaModelicaStringOpModelicaLexer.mo
 // Failed to parse file: MetaModelicaStringOpModelicaLexer.mo!
 //
-// [openmodelica/parser/MetaModelicaStringOpModelicaLexer.mo:9:26-9:26:writable] Error: unexpected character: '&'
+// [openmodelica/parser/MetaModelicaStringOpModelicaLexer.mo:8:26-8:26:writable] Error: unexpected character: '&'
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

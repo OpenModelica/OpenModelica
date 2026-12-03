@@ -2,12 +2,12 @@
 # generated C against.
 #
 # The crate is a member of the compiler workspace, so an omc build compiles it
-# and its dependencies exactly once. When omc is the Rust port
-# (OM_OMC_ENABLE_RUST), build from the same per-build working copy
-# rust_omc.cmake mirrors into, sharing its cargo target dir. Otherwise there is
-# no compiler workspace to load -- a clean checkout has no generated lib.rs --
-# so build through the workspace rooted in this directory, which reaches the same
-# crates as plain path dependencies (see Cargo.toml).
+# and its dependencies exactly once. When omc is built, build from the same
+# per-build working copy rust_omc.cmake mirrors into, sharing its cargo target
+# dir. Otherwise (OM_OMC_ENABLE_COMPILER=OFF) there is no compiler workspace to
+# load -- a clean checkout has no generated lib.rs -- so build through the
+# workspace rooted in this directory, which reaches the same crates as plain
+# path dependencies (see Cargo.toml).
 
 find_program(CARGO_EXECUTABLE cargo)
 if(NOT CARGO_EXECUTABLE)

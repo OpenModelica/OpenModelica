@@ -4,8 +4,7 @@ version = "0.1.0"
 edition = "2024"
 workspace = ".."
 
-# Downloads for both omcs; the C omc links it through runtime/rust. Plain
-# versions, no workspace inheritance: that crate builds it from its own root.
+# Downloads for omc.
 [dependencies]
 openmodelica_wasi = { path = "../openmodelica_wasi" }
 

@@ -1,6 +1,6 @@
 //! Chooses the versions of Modelica libraries to load or install for a set
-//! of `uses` requirements, with a SAT solver (resolvo). Shared by the C omc
-//! (through runtime/rust), the Rust omc and the web build.
+//! of `uses` requirements, with a SAT solver (resolvo). Shared by omc and the
+//! web build.
 
 mod library_metadata;
 mod manager;

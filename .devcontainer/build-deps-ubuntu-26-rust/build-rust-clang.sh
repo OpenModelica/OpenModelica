@@ -40,7 +40,6 @@ export CARGO_PROFILE_RELEASE_OPT_LEVEL=2
 echo "==> configure (build_cmake)"
 cmake -S . -B build_cmake \
   -DCMAKE_BUILD_TYPE=Release \
-  -DOM_OMC_ENABLE_RUST=ON \
   -DRUST_OMC_CI=ON \
   -DOM_ENABLE_GUI_CLIENTS=OFF \
   -DRUST_OMC_SCRIPTING_API=ON \

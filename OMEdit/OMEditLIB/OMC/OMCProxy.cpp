@@ -4523,9 +4523,8 @@ QList<QString> OMCProxy::getAvailablePackageConversionsFrom(const QString &pkg, 
 }
 
 /*
- * Accessors exported by the compiler runtime (Compiler/runtime/ModelInstanceReference_omc.c)
- * for the getModelInstanceReference (issue #15219) handle registry. They are linked in via
- * OpenModelicaCompiler. _get returns the boxed (list-form) JSON value for a handle and
+ * Accessors exported by OpenModelicaCompiler for the getModelInstanceReference (issue #15219)
+ * handle registry. _get returns the boxed (list-form) JSON value for a handle and
  * _release frees the registry slot.
  */
 #if !defined(__EMSCRIPTEN__)

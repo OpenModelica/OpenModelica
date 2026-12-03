@@ -105,8 +105,8 @@ rustup override set stable-x86_64-pc-windows-gnu
 cargo -vV   # the host: line must end in -gnu here, -msvc for MSVC
 ```
 
-`-DOM_OMC_ENABLE_RUST=ON` (the compiler as the Rust port, off by default) needs
-the pinned nightly in [Compiler/OpenModelica.rs/README.md](Compiler/OpenModelica.rs/README.md).
+The compiler itself needs the pinned nightly in
+[Compiler/OpenModelica.rs/README.md](Compiler/OpenModelica.rs/README.md).
 
 ### 1.5 Environment Variables
 

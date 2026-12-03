@@ -71,7 +71,7 @@ extern "C" {
 #define EXIT(code) exit(code)
 #elif defined(OMC_GCOV_COVERAGE)
 /* Same _exit() as below, but gcov writes its counters from an atexit handler,
- * which _exit() skips - omc and every simulation would record nothing at all.
+ * which _exit() skips - every simulation would record nothing at all.
  * Dump them explicitly first rather than switching to exit(), so a coverage
  * build keeps the exit-code behaviour the comment below describes.
  * Defined by -DOM_ENABLE_COVERAGE=ON; see cmake/modules/OpenModelicaCoverage.cmake. */

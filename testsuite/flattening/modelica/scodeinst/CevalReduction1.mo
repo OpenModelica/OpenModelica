@@ -1,7 +1,6 @@
 // name: CevalReduction1
 // keywords:
 // status: correct
-// suite: rustOmc
 //
 //
 

@@ -73,7 +73,7 @@ function findLibrary(omhome::AbstractString)::String
     local path = joinpath(libdir, triple, "omc", name)
     isfile(path) && return path
   end
-  error("OMCompiler: no $name in $libdir/*/omc; build OpenModelica with -DOM_OMC_ENABLE_RUST=ON")
+  error("OMCompiler: no $name in $libdir/*/omc; build OpenModelica")
 end
 
 """

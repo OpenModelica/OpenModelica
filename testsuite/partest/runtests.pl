@@ -83,7 +83,7 @@ my $osname = $^O;
 # it belongs to are enabled. 'disabled' is such a tag: a test carrying it is not
 # part of the testsuite at all, see %suite_enabled.
 my @category_suites = qw(default cpp cppmsl tearing hpcom);
-my @tag_suites = qw(cSources fmuCSources wasm rustOmc hdf5 arrow nativeSharedLib realTime smoke gbode ofScripting nfScripting disabled);
+my @tag_suites = qw(cSources fmuCSources wasm hdf5 arrow nativeSharedLib realTime smoke gbode ofScripting nfScripting disabled);
 my %suite_enabled = (
   default      => 1,  # Everything not claimed by another category.
   cpp          => 1,  # */cppruntime/*
@@ -94,13 +94,8 @@ my %suite_enabled = (
                       # which only the C target writes, or exports an FMI 1.0 FMU,
                       # which is a C FMU for every target.
   fmuCSources  => 1,  # Inspects sources/ inside an FMU, which only the C export has.
-  wasm         => 0,  # Selects the wasm-jit/wasm target itself, so it only runs
-                      # where that target exists: the Rust omc, which JIT-compiles
-                      # the model in-process. The C omc's CodegenWasmJit is a stub
-                      # that fails, so the suite is opt-in rather than off-by-build.
-  rustOmc      => 0,  # Expects the output of the Rust omc: a feature only it has
-                      # (the text and images of the FMU icon PNG), its 32-bit
-                      # Integer or its parser's syntax errors.
+  wasm         => 0,  # Selects the wasm-jit/wasm target itself, so it runs in the
+                      # wasm-jit lane only.
   hdf5         => 0,  # Needs ModelicaMatIO built with HAVE_HDF5, i.e. MAT v7.3.
                       # Only the CMake build provides HDF5 (OM_ENABLE_HDF5, Linux
                       # for now); the autotools one never defines it, so this is

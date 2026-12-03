@@ -4,8 +4,7 @@ version = "0.1.0"
 edition = "2024"
 workspace = ".."
 
-# The package manager for both omcs; the C omc links it through runtime/rust.
-# Plain versions, no workspace inheritance: that crate builds it from its own root.
+# The package manager of omc.
 [dependencies]
 openmodelica_download = { path = "../openmodelica_download", default-features = false }
 openmodelica_version = { path = "../openmodelica_version" }

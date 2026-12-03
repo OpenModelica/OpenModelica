@@ -1,6 +1,5 @@
 // name: ParseString
 // status: correct
-// suite: rustOmc
 
 parseString("class A end A;");getErrorString();
 parseString("within D.C; class A end A;");getErrorString();

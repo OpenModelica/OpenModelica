@@ -133,8 +133,6 @@ some directories feed several crates:
 | `SimulationRuntime/c/meta/` | the MetaModelica runtime (lists, strings, arrays, builtin functions such as `listReverse`) is the hand-written `metamodelica` crate          |
 | `SimulationRuntime/c/`      | the Rust simulation runtime in `OMCompiler/SimulationRuntime/rust/` (solvers, result writers, ...)                                           |
 
-`Stubs/` is only used to bootstrap the C build and is not transpiled.
-
 ### Templates (Susan)
 
 In the C build, `susan` turned `CodegenC.tpl` into `CodegenC.mo`, which omc
@@ -358,7 +356,7 @@ Also visible here:
 | Need                                                    | Mechanism                                                                                                                         |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Implement a few items of a package in Rust              | `<Package>.handwritten.rs` next to the generated file, with `// mmtorust-replaces: a b` and `// mmtorust-drops: c` header lines (examples: `openmodelica_util/src/Flags.handwritten.rs`, `openmodelica_tpl/src/Tpl.handwritten.rs`) |
-| A different declaration for Rust only                   | `X.rust.mo` next to `X.mo` replaces single records/functions before analysis; the C build never reads it ([`mmtorust/src/overrides.rs`](mmtorust/src/overrides.rs)) |
+| A different declaration for Rust only                   | `X.rust.mo` next to `X.mo` replaces single records/functions before analysis ([`mmtorust/src/overrides.rs`](mmtorust/src/overrides.rs)) |
 | A construct the Rust port does not need                 | `annotation(__OpenModelica_Retired = true)` on the class                                                                          |
 | A new `external "C"` function                           | implement it in the hand-written module and register it in `external_c_calls.rs`                                                  |
 | A translation bug                                       | fix `mmtorust/src/codegen.rs` / `typedexp.rs`. Run `cmake --build <build> --target rust_codegen` to regenerate, and compare with `MMTORUST_RUSTFMT=off` if you want the raw output |

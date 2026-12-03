@@ -109,19 +109,15 @@ set(host_short ${OM_LIBRARY_ARCH})
 
 ## OPTIONS #################################################################################################
 
-# Web (wasm) target: build the browser/Node WebAssembly bundle of omc. It is a
-# Rust-omc build (OM_OMC_ENABLE_RUST) compiled for wasm32-unknown-unknown, so the
-# C libraries and the *Qt* GUI clients are unused. We force Rust mode on and skip
-# the native runtime / 3rdParty / libraries / testsuite subdirectories. The Qt
-# clients (the OM_ENABLE_GUI_CLIENTS subdirs below) are guarded with NOT
-# OM_OMC_WASM rather than forcing the flag off, so OM_ENABLE_GUI_CLIENTS still
-# carries the user's intent into the wasm build — where it selects the OMShell
-# *web* page (omshell_egui; see omc_rust_setup_wasm). Mode/
-# profile is chosen with RUST_OMC_WASM_MODE.
+# Web (wasm) target: build the browser/Node WebAssembly bundle of omc, compiled
+# for wasm32-unknown-unknown, so the C libraries and the *Qt* GUI clients are
+# unused. We skip the native runtime / 3rdParty / libraries / testsuite
+# subdirectories. The Qt clients (the OM_ENABLE_GUI_CLIENTS subdirs below) are
+# guarded with NOT OM_OMC_WASM rather than forcing the flag off, so
+# OM_ENABLE_GUI_CLIENTS still carries the user's intent into the wasm build —
+# where it selects the OMShell *web* page (omshell_egui; see
+# omc_rust_setup_wasm). Mode/profile is chosen with RUST_OMC_WASM_MODE.
 omc_option(OM_OMC_WASM "Build only the WebAssembly (browser/Node) omc bundle." OFF)
-if(OM_OMC_WASM)
-  set(OM_OMC_ENABLE_RUST ON CACHE BOOL "Build the Rust (mmtorust) omc port instead of the bootstrapped C omc." FORCE)
-endif()
 
 ## On Conda-forge this should be disabled
 omc_option(OM_MACOS_APP_BUNDLE "Build GUI clients as application bundles on macOS" ON)
@@ -382,7 +378,7 @@ set(CMAKE_CTEST_ARGUMENTS "--output-on-failure" "--output-junit" "junit.xml")
 include(CTest)
 enable_testing()
 
-# Code coverage for the compiler and the C/C++ simulation runtimes
+# Code coverage for the C/C++ simulation runtimes
 # (-DOM_ENABLE_COVERAGE=ON). Included ahead of the subdirectories it
 # instruments, which read OM_ENABLE_COVERAGE and OM_COVERAGE_COMPILE_OPTIONS.
 include(cmake/modules/OpenModelicaCoverage.cmake)

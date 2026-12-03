@@ -2,7 +2,6 @@
 // keywords:
 // status: incorrect
 // cflags: --std=3.2 --strict
-// suite: rustOmc
 //
 // Checks that pure/impure are not allowed in Modelica 3.2 when using --strict.
 //
@@ -20,7 +19,7 @@ end PureImpure3;
 // Error processing file: PureImpure3.mo
 // Failed to parse file: PureImpure3.mo!
 //
-// [openmodelica/parser/PureImpure3.mo:10:1-10:5:writable] Error: No viable alternative near token: pure
+// [openmodelica/parser/PureImpure3.mo:9:1-9:5:writable] Error: No viable alternative near token: pure
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

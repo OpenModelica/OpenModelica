@@ -26,7 +26,6 @@
 /OMCompiler/Compiler/NFFrontEnd/NFInstNode.mo @perost
 /OMCompiler/Compiler/NFFrontEnd/NFLookup.mo @perost
 /OMCompiler/Compiler/NFFrontEnd/NFTyping.mo @perost
-/OMCompiler/Compiler/FrontEndCpp/ @perost
 /OMCompiler/Compiler/NFFrontEnd/NFClassDiagram.mo @adrpo
 /OMCompiler/Compiler/NFFrontEnd/NFDefUseChains.mo @adrpo
 /OMCompiler/Compiler/NFFrontEnd/NFUsedElements.mo @adrpo
@@ -47,13 +46,11 @@
 /OMCompiler/Compiler/Template/CodegenESP32.tpl @sjoelund @adrpo
 
 # Compiler: omc runtime (C/C++ support code of the compiler)
-/OMCompiler/Compiler/runtime/ @adrpo
 
 # Compiler: Rust
 /OMCompiler/Compiler/OpenModelica.rs/ @sjoelund
 
 # Compiler: bootstrapping
-/OMCompiler/Compiler/boot/ @sjoelund
 
 # Compiler: scripting API
 /OMCompiler/Compiler/Script/NFApi.mo @perost

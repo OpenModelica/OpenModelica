@@ -60,8 +60,6 @@
 
 #include <cstdlib>
 
-#include "../../../OMCompiler/Compiler/runtime/settingsimpl.h"
-
 // Qt headers required for the new screen‑geometry code
 #include <QGuiApplication>   // QGuiApplication::primaryScreen()
 #include <QScreen>
