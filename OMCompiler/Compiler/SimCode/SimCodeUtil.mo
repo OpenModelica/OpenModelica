@@ -15518,16 +15518,23 @@ algorithm
   end for;
 end make2CMakeInclude;
 
-public function msvcEnvironment
-  "The cmd prefix that enters the Visual Studio environment for the msvc
-  target, where the build tools and its cmake are not on the PATH. Empty for
-  other targets."
+public function toolchainEnvironment
+  "The cmd prefix that puts the toolchain of --target and a cmake on the PATH:
+  Visual Studio for msvc, MinGW for gcc with an MSVC omc (mingw_env.bat sets
+  CC to cc, or to gcc if there is no clang). Empty for other targets."
+  input String cc = "clang";
   output String prefix = "";
+protected
+  String scripts = System.stringReplace(Settings.getInstallationDirectoryPath() + "/share/omc/scripts/", "/", "\\");
 algorithm
-  if Autoconf.os == "Windows_NT" and StringUtil.startsWith(Config.simulationCodeTarget(), "msvc") then
-    prefix := "call \"" + System.stringReplace(Settings.getInstallationDirectoryPath() + "/share/omc/scripts/msvc_env.bat", "/", "\\") + "\" && ";
+  if Autoconf.os <> "Windows_NT" then
+    return;
+  elseif StringUtil.startsWith(Config.simulationCodeTarget(), "msvc") then
+    prefix := "call \"" + scripts + "msvc_env.bat\" && ";
+  elseif Config.targetIsMinGWForMSVC() then
+    prefix := "call \"" + scripts + "mingw_env.bat\" " + cc + " cmake && ";
   end if;
-end msvcEnvironment;
+end toolchainEnvironment;
 
 public function wslBuildScript
   "The command that runs share/omc/scripts/wsl-build.sh in WSL, for --target=wsl."
@@ -15535,9 +15542,9 @@ public function wslBuildScript
 end wslBuildScript;
 
 public function cmakeCommand
-  "How to run cmake for --target: in the Visual Studio environment for msvc, in WSL for wsl."
+  "How to run cmake for --target: in the environment of its toolchain, in WSL for wsl."
   input String cmake = Autoconf.cmake;
-  output String cmd = if Config.targetIsWSL() then wslBuildScript() + " cmake" else msvcEnvironment() + cmake;
+  output String cmd = if Config.targetIsWSL() then wslBuildScript() + " cmake" else toolchainEnvironment() + cmake;
 end cmakeCommand;
 
 public function getCMakeVersion

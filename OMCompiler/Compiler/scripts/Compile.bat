@@ -15,9 +15,9 @@ REM The target says which makefile dialect omc generated: "gcc" is a GNU
 REM makefile for mingw32-make, "msvc" an nmake one, "wsl" a GNU makefile for
 REM Linux that is built in WSL. Set OMC_TOOLCHAIN=clang-cl to build the msvc
 REM target with clang-cl rather than cl. The gcc target of an MSVC omc
-REM (platform msvc64) uses MinGW compilers for the UCRT: MSYS2 CLANG64 or
-REM UCRT64, or llvm-mingw on the PATH. When a toolchain is missing, it lists
-REM the ways to build that the installation has.
+REM (platform msvc64) uses the MinGW compiler for the UCRT that mingw_env.bat
+REM finds. When a toolchain is missing, it lists the ways to build that the
+REM installation has.
 if not "%5"=="" (set LINK_TYPE=%5) else (set LINK_TYPE=dynamic)
 if not "%6"=="" (set NUM_PROCS=%6) else (set NUM_PROCS=%NUMBER_OF_PROCESSORS%)
 if not "%7"=="" (set LOGGING=%7) else (set LOGGING=1)
@@ -79,24 +79,16 @@ call :ALTERNATIVES
 goto :Final
 
 REM An MSVC omc links its own runtime, which uses the UCRT, as toolchain.txt
-REM says. The compiler is the CC of the makefile, clang unless set otherwise;
-REM gcc stands in for clang when there is none.
+REM says. The compiler is the CC of the makefile, clang unless set otherwise.
 :MINGW_UCRT
 set MAKE_CC=
 for /f "tokens=2 delims== " %%A in ('findstr /B /C:"CC=" "%MAKEFILE%"') do if not defined MAKE_CC set MAKE_CC=%%~nA
 if not defined MAKE_CC set MAKE_CC=clang
+call "%~dp0mingw_env.bat" %MAKE_CC% > NUL
+if errorlevel 2 goto :NO_MINGW_UCRT_MAKE
+if errorlevel 1 goto :NO_MINGW_UCRT
 set CC_OVERRIDE=
-call :FIND_MINGW_UCRT %MAKE_CC%
-if not defined MINGW_BIN if /I "%MAKE_CC%"=="clang" (
-  call :FIND_MINGW_UCRT gcc
-  set CC_OVERRIDE=CC=gcc CXX=g++
-)
-if not defined MINGW_BIN goto :NO_MINGW_UCRT
-set MINGW_MAKE=
-if exist "%MINGW_BIN%\mingw32-make.exe" set "MINGW_MAKE=%MINGW_BIN%\mingw32-make.exe"
-for %%I in (mingw32-make.exe make.exe) do if not defined MINGW_MAKE set "MINGW_MAKE=%%~$PATH:I"
-if not defined MINGW_MAKE goto :NO_MINGW_UCRT_MAKE
-set "PATH=%MINGW_BIN%;%PATH%"
+if /I not "%CC%"=="%MAKE_CC%" set CC_OVERRIDE=CC=gcc CXX=g++
 goto :MINGW_BUILD
 
 :NO_MINGW_UCRT
@@ -106,9 +98,8 @@ call :ALTERNATIVES
 goto :Final
 
 :NO_MINGW_UCRT_MAKE
-call :FAIL Found %MINGW_BIN%\%MAKE_CC%.exe, but no mingw32-make.exe there or on the PATH.
-call :FAIL In MSYS2, install the make package of the environment, e.g.
-call :FAIL pacman -S mingw-w64-ucrt-x86_64-make
+call :FAIL Found %MINGW_BIN%\%CC%.exe, but no mingw32-make.exe there or on the PATH.
+call :FAIL In MSYS2: pacman -S %PKG%-make
 call :ALTERNATIVES
 goto :Final
 
@@ -160,23 +151,6 @@ set RESULT=%ERRORLEVEL%
 if "%LOGGING%"=="1" echo RESULT: %RESULT% >> "%LOGFILE%"
 EXIT /B 0
 
-REM Set MINGW_BIN to the directory of the MinGW compiler %1 for the UCRT, or
-REM clear it. The environments of MSYS2 that use the UCRT come first.
-:FIND_MINGW_UCRT
-set MINGW_BIN=
-for %%R in ("%OMDEV%\tools\msys" "%SystemDrive%\msys64") do (
-  for %%E in (clang64 ucrt64) do (
-    if not defined MINGW_BIN if exist "%%~R\%%E\bin\%1.exe" set "MINGW_BIN=%%~R\%%E\bin"
-  )
-)
-if defined MINGW_BIN EXIT /B 0
-for %%I in (%1.exe) do set "MINGW_BIN=%%~dp$PATH:I"
-if not defined MINGW_BIN EXIT /B 0
-set "MINGW_BIN=%MINGW_BIN:~0,-1%"
-REM A clang for MSVC, e.g. that of Visual Studio, does not take MinGW flags.
-"%MINGW_BIN%\%1.exe" -dumpmachine 2>NUL | findstr /C:"-mingw32" /C:"-windows-gnu" >NUL || set MINGW_BIN=
-EXIT /B 0
-
 REM The ways to build that this installation has, and what each needs.
 :ALTERNATIVES
 set ALT_MSVC=
@@ -187,7 +161,7 @@ for %%A in (x86_64 aarch64) do if exist "%OPENMODELICAHOME%\lib\%%A-linux-gnu\om
 call :FAIL This OpenModelica can build the model in these ways. Select one with the omc flag,
 call :FAIL or in OMEdit with Tools, Options, Simulation, Target Build:
 if defined ALT_MSVC call :FAIL - --target=msvc: Visual Studio or the Build Tools for Visual Studio, with the workload Desktop development with C++.
-if defined ALT_MSVC call :FAIL - --target=gcc: MSYS2 from https://www.msys2.org. In the MSYS2 UCRT64 shell: pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make
+if defined ALT_MSVC call :FAIL - --target=gcc: MSYS2 from https://www.msys2.org. In the MSYS2 UCRT64 shell: pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make, and mingw-w64-ucrt-x86_64-cmake for FMUs
 if not defined ALT_MSVC call :FAIL - --target=gcc: the MinGW toolchain in tools\msys of the OpenModelica installation, or that of OMDEV.
 if "%ALT_WSL%"=="installed" call :FAIL - --target=wsl: WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
 if "%ALT_WSL%"=="missing" call :FAIL - --target=wsl: the component Linux runtime for WSL of the OpenModelica installer, and WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake

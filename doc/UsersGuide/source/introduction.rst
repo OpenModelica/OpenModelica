@@ -1004,10 +1004,9 @@ OpenModelica can build the model.
 The ways that are available depend on the compiler that OpenModelica itself was built with. An
 OpenModelica built with Microsoft Visual C++ (MSVC) has the directory :code:`lib\x86_64-windows-msvc`
 in its installation directory. An OpenModelica built with MinGW has the directory :code:`tools\msys`.
-An FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit) is built with CMake. With
-:code:`--target=wsl` it is built in WSL and has binaries for Linux. With the other targets it is
-built with the compiler of the default target: Visual Studio for an OpenModelica built with MSVC,
-MinGW for an OpenModelica built with MinGW.
+An FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit) is built with CMake and the
+compiler of the selected target. With :code:`--target=wsl`, it is built in WSL and has binaries for
+Linux.
 
 .. list-table::
    :header-rows: 1
@@ -1022,7 +1021,7 @@ MinGW for an OpenModelica built with MinGW.
      - MSVC (the default)
    * - :code:`--target=gcc`
      - Target Build *MinGW (MSYS2, llvm-mingw)*
-     - MSYS2 or llvm-mingw
+     - MSYS2 or llvm-mingw (and cmake for FMUs)
      - MSVC
    * - :code:`--target=gcc`
      - Target Build *MinGW*
@@ -1066,17 +1065,17 @@ The simulation runtime of an OpenModelica built with MSVC uses the Universal C R
 MinGW toolchains that use the UCRT can link it too. Install one of them:
 
 - MSYS2 from https://www.msys2.org, in the default directory :code:`C:\msys64`. In the *MSYS2
-  UCRT64* shell, install clang and make:
+  UCRT64* shell, install clang, make and, for FMU export, cmake:
 
   .. code-block:: bash
 
-    pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make
+    pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-cmake
 
   Or in the *MSYS2 CLANG64* shell:
 
   .. code-block:: bash
 
-    pacman -S mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-make
+    pacman -S mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-make mingw-w64-clang-x86_64-cmake
 
 - llvm-mingw from https://github.com/mstorsjo/llvm-mingw/releases. Unzip the archive for the UCRT,
   :code:`llvm-mingw-<version>-ucrt-x86_64.zip`, and add its :code:`bin` directory to the
@@ -1089,9 +1088,10 @@ OMEdit or with :code:`setCompiler`. OpenModelica looks for it in this order:
 2. the :code:`PATH`. A clang on the :code:`PATH` that compiles for MSVC, such as that of Visual Studio
    or of the LLVM installer, is skipped.
 
-When there is no clang, gcc is used. :code:`mingw32-make` comes from the same directory or from the
-:code:`PATH`. Toolchains that use :code:`msvcrt.dll` instead of the UCRT, such as MSYS2 MINGW64,
-cannot link the simulation runtime. With them, the compilation stops with an error.
+When there is no clang, gcc is used. :code:`mingw32-make` and, for FMU export, :code:`cmake` come
+from the same directory or from the :code:`PATH`. Toolchains that use :code:`msvcrt.dll` instead of
+the UCRT, such as MSYS2 MINGW64, cannot link the simulation runtime. With them, the compilation stops
+with an error.
 
 WSL (wsl)
 ~~~~~~~~~

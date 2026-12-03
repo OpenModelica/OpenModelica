@@ -4639,6 +4639,10 @@ package Config
     output String outCodeTarget;
   end simulationCodeTarget;
 
+  function targetIsMinGWForMSVC
+    output Boolean b;
+  end targetIsMinGWForMSVC;
+
   function profileHtml
     output Boolean outBoolean;
   end profileHtml;

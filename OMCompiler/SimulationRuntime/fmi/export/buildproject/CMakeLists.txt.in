@@ -375,10 +375,10 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
       target_link_options(${FMU_NAME_HASH} PRIVATE "LINKER:-S")
     endif()
   endif()
-  # A cross compiled Windows FMU cannot collect the MinGW runtime DLLs (libgcc,
-  # libwinpthread) the way install(TARGETS ... RUNTIME_DEPENDENCIES) would, so link
-  # them statically. Otherwise the FMU only loads on machines that have MinGW installed.
-  if(MINGW AND CMAKE_CROSSCOMPILING)
+  # The MinGW runtime (libgcc, libwinpthread) is linked statically: CMake does not
+  # resolve its DLLs for install(TARGETS ... RUNTIME_DEPENDENCIES), and without them
+  # the FMU only loads on machines that have MinGW installed.
+  if(MINGW)
     target_link_options(${FMU_NAME_HASH} PRIVATE "-static-libgcc" "-static")
   endif()
 endif()
