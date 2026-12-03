@@ -5577,12 +5577,6 @@ algorithm
   (,b) := traverseDAEStmts(stmts, statementsContainReturn2, false);
 end statementsContainReturn;
 
-function statementsContainTryBlock
-  input list<DAE.Statement> stmts;
-  output Boolean b;
-algorithm
-  (,b) := traverseDAEStmts(stmts, statementsContainTryBlock2, false);
-end statementsContainTryBlock;
 
 protected
 
@@ -5615,20 +5609,6 @@ algorithm
   end if;
 end statementsContainReturn2;
 
-function statementsContainTryBlock2
-  input DAE.Exp inExp;
-  input DAE.Statement inStmt;
-  input Boolean b;
-  output DAE.Exp outExp = inExp;
-  output Boolean ob = b;
-algorithm
-  if not b then
-    ob := match inExp
-      case DAE.MATCHEXPRESSION(matchType=DAE.MATCHCONTINUE()) then true;
-      else false;
-    end match;
-  end if;
-end statementsContainTryBlock2;
 
 public function getVarBinding "
   Retrive the binding from a list of Elements

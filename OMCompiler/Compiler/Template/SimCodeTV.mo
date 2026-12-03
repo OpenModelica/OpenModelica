@@ -2153,24 +2153,10 @@ package SimCodeFunctionUtil
     output list<DAE.Subscript> outSubs;
   end padAsubSubscripts;
 
-  function codegenResetTryThrowIndex
-  end codegenResetTryThrowIndex;
-
   function isTrivialRecord
     input String name;
     output Boolean b;
   end isTrivialRecord;
-
-  function codegenPushTryThrowIndex
-    input Integer i;
-  end codegenPushTryThrowIndex;
-
-  function codegenPopTryThrowIndex
-  end codegenPopTryThrowIndex;
-
-  function codegenPeekTryThrowIndex
-    output Integer i;
-  end codegenPeekTryThrowIndex;
 
   function twodigit
     input Integer i;
@@ -4854,11 +4840,6 @@ package DAEUtil
     input list<DAE.Statement> stmts;
     output Boolean b;
   end statementsContainReturn;
-
-  function statementsContainTryBlock
-    input list<DAE.Statement> stmts;
-    output Boolean b;
-  end statementsContainTryBlock;
 
   function typeExp
     input DAE.Type tp;

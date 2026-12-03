@@ -33,7 +33,7 @@
  *
  */
 
-// This file defines templates for transforming Modelica/MetaModelica code to C
+// This file defines templates for transforming Modelica code to C
 // code. They are used in the code generator phase of the compiler to write
 // target code.
 //
@@ -1538,7 +1538,7 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
   match modelInfo
   case MODELINFO(varInfo=VARINFO(__),vars=SIMVARS(__)) then
     <<
-    OpenModelica_updateUriMapping(threadData, <%litRefBox()%>(_OMC_LIT_RESOURCES));
+    OpenModelica_updateUriMapping(threadData, OMC_REFBOXLIT(_OMC_LIT_RESOURCES));
     data->modelData->modelName = "<%dotPath(name)%>";
     data->modelData->modelFilePrefix = "<%fileNamePrefix%>";
     data->modelData->modelFileName = "<%fileName%>";
@@ -1661,14 +1661,14 @@ template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix,
   <<
   #define _OMC_LIT_RESOURCE_<%index0%>_name_data "<%escName%>"
   #define _OMC_LIT_RESOURCE_<%index0%>_dir_data "<%escDir%>"
-  static const <%litDefString()%>(_OMC_LIT_RESOURCE_<%index0%>_name,<%unescapedStringLength(escName)%>,_OMC_LIT_RESOURCE_<%index0%>_name_data);
-  static const <%litDefString()%>(_OMC_LIT_RESOURCE_<%index0%>_dir,<%unescapedStringLength(escDir)%>,_OMC_LIT_RESOURCE_<%index0%>_dir_data);
+  static const OMC_DEFSTRINGLIT(_OMC_LIT_RESOURCE_<%index0%>_name,<%unescapedStringLength(escName)%>,_OMC_LIT_RESOURCE_<%index0%>_name_data);
+  static const OMC_DEFSTRINGLIT(_OMC_LIT_RESOURCE_<%index0%>_dir,<%unescapedStringLength(escDir)%>,_OMC_LIT_RESOURCE_<%index0%>_dir_data);
   <%\n%>
   >>
   %>
-  static const <%litDefBox()%>(_OMC_LIT_RESOURCES,<%intMul(2,listLength(sortedClasses))%>,<%litArrayTag(intMul(2,listLength(sortedClasses)))%>) {<%
+  static const OMC_DEFBOXLIT(_OMC_LIT_RESOURCES,<%intMul(2,listLength(sortedClasses))%>,OMC_BOX_ARRAY_TAG(<%intMul(2,listLength(sortedClasses))%>)) {<%
     sortedClasses |> c as CLASS(info=SOURCEINFO(fileName=fileName)) hasindex index0 =>
-    '<%litRefString()%>(_OMC_LIT_RESOURCE_<%index0%>_name), <%litRefString()%>(_OMC_LIT_RESOURCE_<%index0%>_dir)' ; separator=", "
+    'OMC_REFSTRINGLIT(_OMC_LIT_RESOURCE_<%index0%>_name), OMC_REFSTRINGLIT(_OMC_LIT_RESOURCE_<%index0%>_dir)' ; separator=", "
   %>}};
   >>
   %>

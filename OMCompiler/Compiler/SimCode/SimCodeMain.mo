@@ -490,7 +490,6 @@ algorithm
   res := (false,{});
   try
     SimCodeCodegenUtil.resetFunctionIndex();
-    SimCodeFunctionUtil.codegenResetTryThrowIndex();
     if /*Config.acceptMetaModelicaGrammar() or*/ Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then
       Tpl.textFileConvertLines(Tpl.tplCallWithFailErrorNoArg(func), file);
     else
@@ -510,7 +509,6 @@ algorithm
   res := (false,{});
   try
     SimCodeCodegenUtil.resetFunctionIndex();
-    SimCodeFunctionUtil.codegenResetTryThrowIndex();
     Tpl.tplCallWithFailErrorNoArg(func);
     res := (true,SimCodeUtil.getFunctionIndex());
   else
@@ -552,7 +550,6 @@ protected
     res := (false,{});
     try
       SimCodeCodegenUtil.resetFunctionIndex();
-      SimCodeFunctionUtil.codegenResetTryThrowIndex();
       func();
       res := (true,SimCodeUtil.getFunctionIndex());
     else

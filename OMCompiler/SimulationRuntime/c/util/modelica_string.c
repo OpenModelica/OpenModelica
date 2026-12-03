@@ -27,11 +27,6 @@
 
 
 #include "modelica_string.h"
-#if defined(OMC_METAMODELICA_RUNTIME)
-/* The string vocabulary of this runtime; util/omc_string.h stands down here.
-   The String(x) formatters below are built for both. */
-#include "../meta/meta_modelica_string.h"
-#endif
 #include "../gc/omc_gc.h"
 #include <stdio.h>
 #include <assert.h>
@@ -247,7 +242,6 @@ modelica_string enum_to_modelica_string(modelica_integer nr, const char *e[],mod
   return res;
 }
 
-#if !defined(OMC_METAMODELICA_RUNTIME)
 modelica_string alloc_modelica_string(int length)
 {
     /* Reserve place for null terminator too.*/
@@ -288,4 +282,3 @@ modelica_integer stringCompare(modelica_string str1, modelica_string str2)
     return 1;
   return 0;
 }
-#endif /* !OMC_METAMODELICA_RUNTIME */

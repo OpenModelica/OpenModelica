@@ -36,9 +36,7 @@
 #include "modelica_string_lit.h"
 #include "omc_str_utils.h"
 
-/* The simulation's string builtins; meta/meta_modelica_string.h defines the
-   same names for MetaModelica. */
-#if !defined(OMC_METAMODELICA_RUNTIME)
+/* The simulation's string builtins. */
 
 extern modelica_string stringAppend(modelica_string s1, modelica_string s2);
 extern modelica_integer stringCompare(modelica_string str1, modelica_string str2);
@@ -66,5 +64,4 @@ extern modelica_string modelica_boolean_to_modelica_string(modelica_boolean b,
 extern modelica_string enum_to_modelica_string(modelica_integer nr, const char *e[],
                                    modelica_integer minLen, modelica_boolean leftJustified);
 
-#endif /* !OMC_METAMODELICA_RUNTIME */
 #endif

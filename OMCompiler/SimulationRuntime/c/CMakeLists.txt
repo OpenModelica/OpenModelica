@@ -77,7 +77,6 @@ install(
 # Library: OpenModelicaRuntimeC
 
 add_subdirectory(gc)
-add_subdirectory(meta)
 add_subdirectory(util)
 
 # Static with MSVC: as its own DLL every global it shares with

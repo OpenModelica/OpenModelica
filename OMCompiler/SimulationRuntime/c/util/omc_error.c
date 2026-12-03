@@ -728,7 +728,6 @@ void throwStreamPrint(threadData_t *threadData, const char *format, ...)
 #endif
 }
 
-#if !defined(OMC_METAMODELICA_RUNTIME)
 /* A raise lands at the nearest checker, which retries the step. During event
    handling there is nothing left to retry from, so jump to the stage's landing. */
 void omc_external_error(threadData_t *threadData)
@@ -738,7 +737,6 @@ void omc_external_error(threadData_t *threadData)
   }
   OMC_ERROR_RAISE();
 }
-#endif
 
 void omc_error_raise(threadData_t *threadData)
 {

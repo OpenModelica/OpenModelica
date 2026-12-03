@@ -1402,16 +1402,6 @@ algorithm
     case ("generateScriptingAPI",_)
       then Values.TUPLE({Values.BOOL(false),Values.STRING(""),Values.STRING("")});
 
-    case ("generateEntryPoint",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(path)),Values.STRING(str)})
-      algorithm
-        str := Tpl.tplString2(CodegenCFunctions.generateEntryPoint, path, str);
-        System.writeFile(filename,str);
-      then
-        Values.BOOL(true);
-
-    case ("generateEntryPoint", _)
-      then Values.BOOL(false);
-
     case ("checkInterfaceOfPackages",{Values.CODE(Absyn.C_TYPENAME(path)),Values.ARRAY(valueLst=vals)})
       algorithm
         sp := SymbolTable.getSCode();

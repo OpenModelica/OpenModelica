@@ -705,7 +705,7 @@ list(APPEND CARGO_ENV
      "OMC_FMILIB_LDFLAGS=${OMC_FMILIB_LDFLAGS}"
      # The runtime headers openmodelica_simulation_runtime's ABI test compiles;
      # `|`-separated, since a `;` would split the assignment into arguments.
-     "OMC_SIMRT_INCLUDE_DIRS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c|${CMAKE_CURRENT_SOURCE_DIR}/../3rdParty/gc/include"
+     "OMC_SIMRT_INCLUDE_DIRS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c"
      # ModelicaExternalC C-Sources dir (the crate builds from a synced copy whose
      # relative path can't reach the real location).
      "OMC_EXTERNAL_C_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/ModelicaExternalC/C-Sources"

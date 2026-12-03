@@ -27,10 +27,6 @@
 
 
 #include "base_array.h"
-#if defined(OMC_METAMODELICA_RUNTIME)
-/* The string vocabulary of this runtime; util/omc_string.h stands down here. */
-#include "../meta/meta_modelica_string.h"
-#endif
 #include "index_spec.h"
 #include "../gc/omc_gc.h"
 #include "omc_string.h"

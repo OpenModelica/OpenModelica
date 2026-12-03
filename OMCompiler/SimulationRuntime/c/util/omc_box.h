@@ -31,8 +31,6 @@
 
 #include "../openmodelica_types.h"
 #include "../gc/omc_rc.h"
-/* meta/meta_modelica.h defines the same box vocabulary for MetaModelica. */
-#if !defined(OMC_METAMODELICA_RUNTIME)
 
 #if defined(__cplusplus)
 extern "C" {
@@ -128,5 +126,4 @@ void* omc_box_array(void *arr);
 } /* end extern "C" */
 #endif
 
-#endif /* !OMC_METAMODELICA_RUNTIME */
 #endif /* OMC_BOX_H_ */
