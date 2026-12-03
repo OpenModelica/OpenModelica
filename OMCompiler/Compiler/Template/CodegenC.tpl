@@ -152,7 +152,6 @@ end translateModel;
     extern "C" {
     #endif
 
-    <%if boolOr(stringEq(hpcomType,"pthreads"), stringEq(hpcomType,"pthreads_spin")) then "#define GC_THREADS"%>
     #include "openmodelica.h"
     #include "openmodelica_func.h"
     #include "simulation_data.h"

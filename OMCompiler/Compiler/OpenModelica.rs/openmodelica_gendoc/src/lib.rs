@@ -166,7 +166,6 @@ fn parse_args(args: Vec<String>) -> Result<Options, String> {
 /// instance cache through a `BackendInterface` table whose default entries
 /// panic when called. Each thread therefore does this for itself.
 fn init_compiler() -> Result<(), &'static str> {
-    openmodelica_util::System::initGarbageCollector();
     openmodelica_util::Global::initialize();
     openmodelica_error::ErrorExt::registerModelicaFormatError();
     openmodelica_error::ErrorExt::initAssertionFunctions();

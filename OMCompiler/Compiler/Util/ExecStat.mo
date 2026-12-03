@@ -39,7 +39,7 @@ protected
 
 import ClockIndexes;
 import Error;
-import GCExt;
+import Memory;
 import Global;
 import Flags;
 import System;
@@ -54,7 +54,7 @@ public
 
 function execStatReset
 algorithm
-  setGlobalRoot(Global.gcProfilingIndex, GCExt.getProfStats());
+  setGlobalRoot(Global.gcProfilingIndex, Memory.getProfStats());
   System.realtimeClear(ClockIndexes.RT_CLOCK_EXECSTAT);
   System.realtimeTick(ClockIndexes.RT_CLOCK_EXECSTAT);
 end execStatReset;
@@ -71,7 +71,7 @@ protected
   Real t, total;
   String timeStr, totalTimeStr, gcStr;
   Integer memory, oldMemory, heapsize_full, free_bytes_full, since, before;
-  GCExt.ProfStats stats, oldStats;
+  Memory.ProfStats stats, oldStats;
   function snprintff
     input Real val;
     output String str = System.snprintff(timeFormat, timeMaxLength, val);
@@ -84,19 +84,19 @@ algorithm
   if Flags.isSet(Flags.EXEC_STAT) then
     for i in if Flags.isSet(Flags.EXEC_STAT_EXTRA_GC) then {1,2} else {1} loop
       if i==2 then
-        GCExt.gcollect();
+        Memory.collect();
       end if;
       t := System.realtimeAccumulate(ClockIndexes.RT_CLOCK_EXECSTAT);
       total := System.realtimeAccumulated(ClockIndexes.RT_CLOCK_EXECSTAT);
-      stats as GCExt.PROFSTATS(bytes_allocd_since_gc=since, allocd_bytes_before_gc=before, heapsize_full=heapsize_full, free_bytes_full=free_bytes_full) := GCExt.getProfStats();
+      stats as Memory.PROFSTATS(bytes_allocd_since_gc=since, allocd_bytes_before_gc=before, heapsize_full=heapsize_full, free_bytes_full=free_bytes_full) := Memory.getProfStats();
       memory := since+before;
       oldStats := getGlobalRoot(Global.gcProfilingIndex);
-      GCExt.PROFSTATS(bytes_allocd_since_gc=since, allocd_bytes_before_gc=before) := oldStats;
+      Memory.PROFSTATS(bytes_allocd_since_gc=since, allocd_bytes_before_gc=before) := oldStats;
       oldMemory := since+before;
       timeStr := snprintff(t);
       totalTimeStr := snprintff(total);
       if Flags.isSet(Flags.GC_PROF) then
-        gcStr := GCExt.profStatsStr(stats, head="", delimiter=" / ");
+        gcStr := Memory.profStatsStr(stats, head="", delimiter=" / ");
         Error.addMessage(Error.EXEC_STAT_GC, {name + (if i==2 then " GC" else ""), timeStr, totalTimeStr, gcStr});
       else
         Error.addMessage(Error.EXEC_STAT, {name + (if i==2 then " GC" else ""), timeStr, totalTimeStr,

@@ -37,9 +37,8 @@
  * Self-contained MetaModelica-ABI replacement for embedding the Rust omc port
  * (libOpenModelicaCompiler.so) in the GUI clients. It does NOT include any
  * OpenModelica MMC runtime header: the Rust port has its own runtime and
- * garbage collector, so the real
- * mmc value constructors and MMC_STRINGDATA (which allocate through the OMC
- * Boehm GC) and the setjmp-based MMC_TRY/MMC_INIT machinery must not run.
+ * garbage collector, so the real mmc value constructors, MMC_STRINGDATA and
+ * the setjmp-based MMC_TRY/MMC_INIT machinery must not run.
  * Instead this header provides the small slice of that ABI OMEdit's command path
  * uses, backed by a trivial malloc-boxed value and no-op control-flow macros,
  * plus the C declarations of the Rust embedding entry points.
@@ -245,7 +244,6 @@ DLLDataDirection extern const char *OMC_LOG_STREAM_DETAILED_DESC[OMC_SIM_LOG_MAX
  * init/sendCommand bodies are unchanged. */
 void *omc_Main_init(void *threadData, void *args);
 int   omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
-void  omc_System_initGarbageCollector(void *threadData);
 void  omc_Main_setWindowsPaths(threadData_t *threadData, void *inOMHome);
 const char *SettingsImpl__getInstallationDirectoryPath(void);
 

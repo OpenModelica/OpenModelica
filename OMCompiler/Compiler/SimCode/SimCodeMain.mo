@@ -97,7 +97,6 @@ import NFFunction;
 import NFFlatten.{FunctionTree, FunctionTreeImpl};
 import NFApi;
 import FMI;
-import GCExt;
 import HashTable;
 import HashTableCrefSimVar;
 import HashTableCrIListArray;
@@ -1990,8 +1989,6 @@ algorithm
         serializeNotify((dae,inDae), "FrontEnd DAE before+after transformations");
         ExecStat.execStat("Serialize DAE (2)");
       end if;
-      GCExt.free(inDae);
-      // inDae := DAE.emptyDae;
 
       // We should not need to lookup constants and classes in the backend,
       // so let's free up the old graph and just make it the initial environment.
@@ -2001,8 +1998,6 @@ algorithm
 
       description := DAEUtil.daeDescription(dae);
       dlow := BackendDAECreate.lower(dae, cache, graph, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
-
-      GCExt.free(dae);
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "BackendDAECreate.lower");
@@ -2127,7 +2122,6 @@ algorithm
         serializeNotify(dae, "dae2");
         ExecStat.execStat("Serialize DAE (2)");
       end if;
-      GCExt.free(inDae);
 
       // We should not need to lookup constants and classes in the backend,
       // so let's free up the old graph and just make it the initial environment.
@@ -2137,8 +2131,6 @@ algorithm
 
       description := DAEUtil.daeDescription(dae);
       dlow := BackendDAECreate.lower(dae, cache, graph, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
-
-      GCExt.free(dae);
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "dlow");

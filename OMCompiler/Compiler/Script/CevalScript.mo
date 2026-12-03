@@ -91,7 +91,7 @@ import FBuiltin;
 import FGraph;
 import Flags;
 import FlagsUtil;
-import GCExt;
+import Memory;
 import Global;
 import Graph;
 import HashSetString;
@@ -854,15 +854,13 @@ algorithm
       String str,str1,str2,str3,token,cmd,encoding,filename,pathstr,name,res,workdir,from,to;
       list<Values.Value> vals, cvars;
       Absyn.Path path,classpath,className,parentClass;
-      SCode.Program sp;
       Absyn.Program p,newp,parsed;
       list<Absyn.Program> newps;
       DAE.Type ty;
-      list<DAE.Type> tys;
       Values.Value v;
       Integer i;
       Access access;
-      list<String> strs, strs1, strs2, interfaceType;
+      list<String> strs, strs1, strs2;
       Real r,r1,r2;
       Boolean bval, b, b1, mergeAST, includePartial, sort, requireExactVersion, allowWithin;
       Absyn.CodeNode codeNode;
@@ -870,11 +868,7 @@ algorithm
       list<Absyn.Class> classes;
       Absyn.Within within_;
       Config.LanguageStandard oldLanguageStd;
-      SCode.Element cl;
-      list<SCode.Element> elts;
       list<ErrorTypes.TotalMessage> messages;
-      list<tuple<String,list<String>>> interfaceTypeAssoc;
-      GCExt.ProfStats gcStats;
 
     case ("parseString",{Values.STRING(str1),Values.STRING(str2)})
       algorithm
@@ -947,59 +941,17 @@ algorithm
       then
         Values.STRING(TypesDump.unparseType(ty));
 
-    case ("GC_gcollect_and_unmap",{})
-      algorithm
-        GCExt.gcollectAndUnmap();
-      then
-        Values.BOOL(true);
-
-    case ("GC_expand_hp",{Values.INTEGER(i)})
-      then Values.BOOL(GCExt.expandHeap(i));
-
     case ("GC_set_max_heap_size",{Values.REAL(r)})
       algorithm
-        GCExt.setMaxHeapSize(r);
+        Memory.setMaxHeapSize(r);
       then
         Values.BOOL(true);
 
     case ("GC_set_max_heap_size",{Values.INTEGER(i)})
       algorithm
-        GCExt.setMaxHeapSize(i);
+        Memory.setMaxHeapSize(i);
       then
         Values.BOOL(true);
-
-    case ("GC_get_prof_stats",{})
-      algorithm
-        gcStats := GCExt.getProfStats();
-      then
-        Values.RECORD(Absyn.IDENT("GC_PROFSTATS"),
-         {
-           Values.INTEGER(gcStats.heapsize_full),
-           Values.INTEGER(gcStats.free_bytes_full),
-           Values.INTEGER(gcStats.unmapped_bytes),
-           Values.INTEGER(gcStats.bytes_allocd_since_gc),
-           Values.INTEGER(gcStats.allocd_bytes_before_gc),
-           Values.INTEGER(gcStats.bytes_allocd_since_gc+gcStats.allocd_bytes_before_gc),
-           Values.INTEGER(gcStats.non_gc_bytes),
-           Values.INTEGER(gcStats.gc_no),
-           Values.INTEGER(gcStats.markers_m1),
-           Values.INTEGER(gcStats.bytes_reclaimed_since_gc),
-           Values.INTEGER(gcStats.reclaimed_bytes_before_gc)
-         },
-         {
-           "heapsize_full",
-           "free_bytes_full",
-           "unmapped_bytes",
-           "bytes_allocd_since_gc",
-           "allocd_bytes_before_gc",
-           "total_allocd_bytes",
-           "non_gc_bytes",
-           "gc_no",
-           "markers_m1",
-           "bytes_reclaimed_since_gc",
-           "reclaimed_bytes_before_gc"
-         },
-         -1);
 
     case ("clear",{})
       algorithm

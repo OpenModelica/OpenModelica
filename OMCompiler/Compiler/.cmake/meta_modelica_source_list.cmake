@@ -155,7 +155,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ExecStat.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Flags.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/FlagsUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/GCExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Graph.mo
   # Remember: Only files needed for compiling MetaModelica
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSet.mo
@@ -177,6 +176,7 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/IOStream.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Lapack.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/List.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Util/Memory.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Mutable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/MutableWeak.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/PointerWeak.mo

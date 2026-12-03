@@ -19,7 +19,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 cc "$GEN/gen-sim-tables.c" -I"$INC" -I"$INC/util" \
-   -L"$LIB" -lOpenModelicaRuntimeC -lomcgc \
+   -L"$LIB" -lOpenModelicaRuntimeC \
    -Wl,-rpath,"$LIB" -o "$tmp/gen-sim-tables"
 "$tmp/gen-sim-tables" > "$OUT"
 

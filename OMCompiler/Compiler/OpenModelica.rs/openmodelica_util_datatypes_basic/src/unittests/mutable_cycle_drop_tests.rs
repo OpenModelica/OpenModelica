@@ -7,7 +7,7 @@
 //! port both the cell and uniontype values (`Arc<enum>`) are strong
 //! references, so such cycles are never freed by refcounting alone; the
 //! trial-deletion collector in `metamodelica::gc` reclaims them at explicit
-//! `collect()` points (the generated compiler's `GCExt.gcollect`).
+//! `collect()` points (the generated compiler's `Memory.collect`).
 //!
 //! These tests make collection *observable*: a payload with a `Drop` impl
 //! that increments a shared counter, plus a `Weak` handle to the payload.

@@ -46,13 +46,13 @@
 ../Util/File.mo
 ../Util/Flags.mo
 ../Util/FlagsUtil.mo
-../Util/GCExt.mo
 ../Util/Graph.mo
 ../Util/HashSetString.mo
 ../Util/IOStream.mo
 ../Util/IOStreamExt.mo
 ../Util/Lapack.mo
 ../Util/List.mo
+../Util/Memory.mo
 ../Util/Mutable.mo
 ../Util/OMSimulatorExt.mo
 ../Util/Pointer.mo

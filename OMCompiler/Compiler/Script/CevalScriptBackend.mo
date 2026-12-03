@@ -92,7 +92,7 @@ import FlatModel = NFFlatModel;
 import FMI;
 import FMIExt;
 import FunctionTree = NFFlatten.FunctionTree;
-import GCExt;
+import Memory;
 import GlobalScript;
 import Graph;
 import List;
@@ -3555,12 +3555,12 @@ algorithm
     b := loadProgram(className);
     true := b;
     if Flags.isSet(Flags.GC_PROF) then
-      print(GCExt.profStatsStr(GCExt.getProfStats(), head="GC stats before front-end:") + "\n");
+      print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats before front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - loaded program");
     (cache,env,dae,flatString) := runFrontEndWork(cache,env,className,relaxedFrontEnd,dumpFlat);
     if Flags.isSet(Flags.GC_PROF) then
-      print(GCExt.profStatsStr(GCExt.getProfStats(), head="GC stats after front-end:") + "\n");
+      print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - DAE generated");
 

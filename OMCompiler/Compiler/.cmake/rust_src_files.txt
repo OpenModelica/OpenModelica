@@ -717,7 +717,7 @@ openmodelica_util/src/unittests/unordered_map_tests.rs
 openmodelica_util/src/unittests/unordered_set_tests.rs
 openmodelica_util/src/unittests/util_tests.rs
 openmodelica_util_datatypes_basic/Cargo.toml
-openmodelica_util_datatypes_basic/src/GCExt.rs
+openmodelica_util_datatypes_basic/src/Memory.rs
 openmodelica_util_datatypes_basic/src/Mutable.rs
 openmodelica_util_datatypes_basic/src/MutableWeak.rs
 openmodelica_util_datatypes_basic/src/PointerWeak.rs

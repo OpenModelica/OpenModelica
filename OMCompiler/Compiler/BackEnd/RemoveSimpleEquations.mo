@@ -73,7 +73,6 @@ protected import ExpressionBasics;
 import ExpressionSimplify;
 import ExpressionSolve;
 import Flags;
-import GCExt;
 import HashTableCrToCrEqLst;
 import HashTableCrToExp;
 import HashTableExpToIndex;
@@ -635,7 +634,6 @@ algorithm
 
     outSystem := updateSystem(globalFoundSimple, eqnslst, vars, repl, outSystem);
     outTpl := ((repl, globalFoundSimple, unReplaceable, maxTraversals, warnAliasConflicts));
-    GCExt.free(mT);
   else
     //Error.addCompilerWarning("The module removeSimpleEquations failed for a subsystem. The relevant subsystem get skipped and the transformation is proceeded.");
     outSystem := inSystem;

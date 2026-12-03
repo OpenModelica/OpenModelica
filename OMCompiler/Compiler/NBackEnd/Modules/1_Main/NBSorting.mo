@@ -279,7 +279,6 @@ public
               phase2_indices := tarjanScalar(phase2_adj.m, phase2_matching);
               var_loc := arrayCreate(arrayLength(matching.var_to_eqn), 0);
               comps := list(SuperNode.collapse(comp, super_nodes, adj.m, adj.mapping, matching, vars, eqns, var_loc) for comp in phase2_indices);
-              GCExt.free(var_loc);
             then ();
 
             else algorithm
@@ -341,13 +340,6 @@ public
         (stack, index, comps) := strongConnect(m, data, matching.var_to_eqn, eqn, stack, index, number, lowlink, onStack, call_eqn, call_pos, comps);
       end if;
     end for;
-
-    // free auxiliary arrays
-    GCExt.free(number);
-    GCExt.free(lowlink);
-    GCExt.free(onStack);
-    GCExt.free(call_eqn);
-    GCExt.free(call_pos);
 
     // reverse for correct ordering
     comps := listReverse(comps);

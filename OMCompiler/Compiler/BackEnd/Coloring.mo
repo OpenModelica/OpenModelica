@@ -48,7 +48,6 @@ import Array;
 import ExecStat.execStat;
 import Error;
 import Flags;
-import GCExt;
 import Graph;
 import List;
 
@@ -93,7 +92,6 @@ algorithm
     // map index of that array into colors
     coloredArray := arrayCreate(maxColor, {});
     mapIndexColors(colored, sizeVars, coloredArray);
-    GCExt.free(colored);
 
     if Flags.isSet(Flags.DUMP_SPARSE_VERBOSE) then
       print("Print Coloring Cols: \n");

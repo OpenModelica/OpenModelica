@@ -40,7 +40,6 @@ encapsulated uniontype NBMatching
 "
   // self import
   import Matching = NBMatching;
-  import GCExt;
 
 protected
   // OF imports
@@ -66,7 +65,6 @@ protected
   // Util import
   import BackendUtil = NBBackendUtil;
   import Slice = NBSlice;
-  import Vector;
   import NBSlice.IntLst;
   import StringUtil;
 public
@@ -471,12 +469,6 @@ protected
         eqn_to_var[var_to_eqn[var]] := var;
       end if;
     end for;
-
-    // free auxiliary arrays
-    if nEqns > 0 then
-      GCExt.free(var_marks);
-      GCExt.free(eqn_marks);
-    end if;
 
     // create the matching structure
     matching := if transposed then MATCHING(eqn_to_var, var_to_eqn) else MATCHING(var_to_eqn, eqn_to_var);

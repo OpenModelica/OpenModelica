@@ -4,9 +4,6 @@
 # env vars, which Autoconf.rs reads via option_env!. Only platform booleans are
 # used, so this can be included before omc_config_unix.cmake.
 
-# Only the MetaModelica runtime (_MMC) uses Boehm. A Modelica function library
-# links the counted runtime; a MetaModelica one links omc's, as omc reads back
-# what it built.
 if(MSVC)
   # link.exe takes file names, not -l, and has no -lm/-lgfortran/-lstdc++.
   # OpenModelicaRuntimeC is static and already inside SimulationRuntimeC.dll.

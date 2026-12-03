@@ -106,7 +106,6 @@ public
 protected
   import Array;
   import DoubleEnded;
-  import GCExt;
   import MetaModelica.Dangerous.{listReverseInPlace, arrayGetNoBoundsChecking, arrayUpdateNoBoundsChecking, arrayCreateNoInit};
   import MetaModelica.Dangerous;
 
@@ -1025,7 +1024,6 @@ algorithm
       outSorted := v :: outSorted;
     end for;
   end for;
-  GCExt.free(a1);
 end countingSort;
 
 public function unique<T>
@@ -1060,7 +1058,6 @@ algorithm
 
     arrayUpdate(arr, i, false);
   end for;
-  GCExt.free(arr);
 end uniqueIntN;
 
 public function uniqueOnTrue<T>
@@ -1575,7 +1572,6 @@ algorithm
         outDifference := i :: outDifference;
       end if;
     end for;
-    GCExt.free(a);
   end if;
 end setDifferenceIntN;
 
@@ -1643,7 +1639,6 @@ algorithm
         outUnion := i :: outUnion;
       end if;
     end for;
-    GCExt.free(a);
   end if;
 end unionIntN;
 

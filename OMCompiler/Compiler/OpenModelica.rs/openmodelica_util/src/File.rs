@@ -1,7 +1,6 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/File.mo` and its companion C runtime
-// `OMCompiler/Compiler/Util/omc_file_ext.h`.
+// Rust port of `OMCompiler/Compiler/Util/File.mo`.
 //
 // The MetaModelica source declares `File` as an ExternalObject whose runtime
 // representation in C is `__OMC_FILE { FILE* file; mmc_sint_t cnt; const char*

@@ -51,7 +51,7 @@ const char *SettingsImpl__getInstallationDirectoryPath()
 }
 
 // Animation/TimeManager.cpp is compiled for wasm (drives the result-replay time
-// slider) but rtclock.c is not (it pulls in the Boehm GC headers). These two are
+// slider) but rtclock.c is not. These two are
 // the only rtclock entry points TimeManager uses; the rest of rtclock is unneeded.
 void rt_ext_tp_tick_realtime(rtclock_t *tick_tp)
 {

@@ -239,9 +239,7 @@ algorithm
   if Testsuite.isRunning() or Config.noProc()==1 or numThreads == 1 or listLength(filenames)<2 or isSome(lveInstance) then
     partialResults := list(loadFileThread(t) for t in workList);
   else
-    // GCExt.disable(); // Seems to sometimes break building nightly omc
-    partialResults := System.launchParallelTasksThreaded(min(8, numThreads) /* Boehm GC does not scale to infinity */, workList, loadFileThread);
-    // GCExt.enable();
+    partialResults := System.launchParallelTasksThreaded(min(8, numThreads), workList, loadFileThread);
   end if;
 end parallelParseFilesWork;
 

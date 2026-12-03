@@ -128,7 +128,7 @@ pub(crate) fn is_cell_ctor(name: &str) -> bool {
 pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     "Mutable",
     "MutableWeak",
-    "GCExt",
+    "Memory",
     "Pointer",
     "PointerWeak",
     "File",

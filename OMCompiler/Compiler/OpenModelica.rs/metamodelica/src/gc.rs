@@ -507,7 +507,7 @@ pub fn take_cycle_log() -> Vec<(&'static str, usize)> {
 ///
 /// Call this only from quiescent points — no MetaModelica value borrows on
 /// the current thread's stack below the caller (the generated compiler's
-/// `GCExt.gcollect` sites satisfy this). Collections are never triggered
+/// `Memory.collect` sites satisfy this). Collections are never triggered
 /// implicitly; without explicit calls, cycles simply leak as before.
 pub fn collect() -> CollectStats {
     collect_impl(false, false)

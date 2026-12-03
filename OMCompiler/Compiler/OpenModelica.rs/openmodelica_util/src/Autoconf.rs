@@ -261,7 +261,6 @@ pub static systemLibs: std::sync::LazyLock<metamodelica::List<ArcStr>> = std::sy
             literal!("-lomcruntime"),
             literal!("-lexpat"),
             literal!("-lsqlite3"),
-            literal!("-lomcgc"),
             arcstr::literal!(hwloc)
         ]
     }
