@@ -707,7 +707,6 @@ openmodelica_util/src/runtime_error_shim.c
 openmodelica_util/src/unittests/avl_set_string_tests.rs
 openmodelica_util/src/unittests/avl_tree_string_tests.rs
 openmodelica_util/src/unittests/flags_util_tests.rs
-openmodelica_util/src/unittests/hash_set_string_tests.rs
 openmodelica_util/src/unittests/json_ext_tests.rs
 openmodelica_util/src/unittests/mod.rs
 openmodelica_util/src/unittests/sb_tests.rs

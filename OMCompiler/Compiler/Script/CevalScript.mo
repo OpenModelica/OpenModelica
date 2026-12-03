@@ -70,7 +70,6 @@ import Values;
 // protected imports
 protected
 import Autoconf;
-import BaseHashSet;
 import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
@@ -94,7 +93,6 @@ import FlagsUtil;
 import GCExt;
 import Global;
 import Graph;
-import HashSetString;
 import Inst;
 import InstFunction;
 import InteractiveUtil;
@@ -2504,19 +2502,6 @@ algorithm
   (str,strs) := deps;
   str := str + " (" + intString(listLength(strs)) + "): " + stringDelimitList(strs, ",");
 end dependencyString;
-
-protected function isChanged
-  input tuple<String,list<String>> node;
-  input HashSetString.HashSet hs;
-  output Boolean b;
-protected
-  String str;
-  list<String> strs;
-algorithm
-  (str,strs) := node;
-  b := List.exist1(str::strs,BaseHashSet.has,hs);
-  // print(str + ": " +  boolString(b) + "\n");
-end isChanged;
 
 protected function reloadClass
   input String filename;

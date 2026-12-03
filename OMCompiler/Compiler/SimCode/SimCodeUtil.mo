@@ -67,7 +67,6 @@ import Tpl;
 import Types;
 import Unit = NFUnit;
 import Values;
-import HashSetString;
 
 // protected imports
 protected
@@ -112,7 +111,6 @@ import GCExt;
 import Global;
 import Graph;
 import HashSet;
-import HashSetExp;
 import HashTableCrefSimVar;
 import HashTableSimCodeEqCache;
 import HpcOmSimCode;
@@ -7224,8 +7222,11 @@ public function createParameterEquations
 protected
   list<SimCode.SimEqSystem> simvarasserts;
   list<DAE.Algorithm> varasserts;
+  UnorderedSet<DAE.Exp> exp_ht;
 algorithm
-  (outUniqueEqIndex, outParameterEquations, varasserts, nFixedParameters, _) := BackendVariable.traverseBackendDAEVars(globalKnownVars, function createSimEqsForGlobalKnownVars(globalKnownVars = globalKnownVars), (outUniqueEqIndex, outParameterEquations, {}, 0, HashSetExp.emptyHashSetSized(Util.nextPrime(globalKnownVars.numberOfVars))));
+  exp_ht := UnorderedSet.new(ExpressionBasics.hashExp, ExpressionBasics.expEqual,
+    Util.nextPrime(globalKnownVars.numberOfVars));
+  (outUniqueEqIndex, outParameterEquations, varasserts, nFixedParameters, _) := BackendVariable.traverseBackendDAEVars(globalKnownVars, function createSimEqsForGlobalKnownVars(globalKnownVars = globalKnownVars), (outUniqueEqIndex, outParameterEquations, {}, 0, exp_ht));
 
   if Flags.isSet(Flags.PARAM_DLOW_DUMP) then
     print("\nparameters in order (" + intString(listLength(outParameterEquations)) + ")\n" + UNDERLINE + "\n");
@@ -7537,15 +7538,15 @@ protected function createSimEqsForGlobalKnownVars
 "Decides if a simEq is generated from the globalKnownVar and creates it.
  author: ptaeuber"
   input output BackendDAE.Var globalKnownVar;
-  input tuple<Integer, list<SimCode.SimEqSystem>, list<DAE.Algorithm>, Integer, HashSetExp.HashSet> inTuple;
+  input tuple<Integer, list<SimCode.SimEqSystem>, list<DAE.Algorithm>, Integer, UnorderedSet<DAE.Exp>> inTuple;
   input BackendDAE.Variables globalKnownVars;
-  output tuple<Integer, list<SimCode.SimEqSystem>, list<DAE.Algorithm>, Integer, HashSetExp.HashSet> outTuple;
+  output tuple<Integer, list<SimCode.SimEqSystem>, list<DAE.Algorithm>, Integer, UnorderedSet<DAE.Exp>> outTuple;
 protected
   Integer uniqueEqIndex, nFixedParameters;
   SimCode.SimEqSystem simEq;
   list<SimCode.SimEqSystem> parameterEquations;
   list<DAE.Algorithm> varasserts, varasserts2;
-  HashSetExp.HashSet tplExpHT;
+  UnorderedSet<DAE.Exp> tplExpHT;
 algorithm
   (uniqueEqIndex, parameterEquations, varasserts, nFixedParameters, tplExpHT) := inTuple;
 
@@ -7575,7 +7576,7 @@ algorithm
       // tuple_cse = call
       case BackendDAE.VAR(tplExp = SOME(tplExp as DAE.TUPLE(expl)))
         algorithm
-          if BaseHashSet.has(tplExp, tplExpHT) then
+          if UnorderedSet.contains(tplExp, tplExpHT) then
             outTuple := (uniqueEqIndex, parameterEquations, varasserts, nFixedParameters, tplExpHT);
             return;
           else
@@ -7584,14 +7585,14 @@ algorithm
             source := BackendVariable.getVarSource(globalKnownVar);
             simEq := SimCode.SES_ALGORITHM(uniqueEqIndex, {DAE.STMT_TUPLE_ASSIGN(tp, expl, call, source)}, BackendDAE.EQ_ATTR_DEFAULT_UNKNOWN);
             uniqueEqIndex := uniqueEqIndex+1;
-            tplExpHT := BaseHashSet.add(tplExp, tplExpHT);
+            UnorderedSet.add(tplExp, tplExpHT);
           end if;
        then ();
 
       // record_cse = call or array_cse = call
       case BackendDAE.VAR(tplExp = SOME(rec))
         algorithm
-          if BaseHashSet.has(rec, tplExpHT) then
+          if UnorderedSet.contains(rec, tplExpHT) then
             outTuple := (uniqueEqIndex, parameterEquations, varasserts, nFixedParameters, tplExpHT);
             return;
           else
@@ -7600,7 +7601,7 @@ algorithm
             source := BackendVariable.getVarSource(globalKnownVar);
             simEq := SimCode.SES_ALGORITHM(uniqueEqIndex, {if Types.isArray(tp) then DAE.STMT_ASSIGN_ARR(tp, rec, call, source) else DAE.STMT_ASSIGN(tp, rec, call, source)}, BackendDAE.EQ_ATTR_DEFAULT_UNKNOWN);
             uniqueEqIndex := uniqueEqIndex+1;
-            tplExpHT := BaseHashSet.add(rec, tplExpHT);
+            UnorderedSet.add(rec, tplExpHT);
           end if;
        then ();
 
@@ -9928,13 +9929,13 @@ protected function getFmiUnitDefinitions
   input array<list<SimCodeVar.SimVar>> simVars;
   output list<SimCode.UnitDefinition> unitDefinitions = {};
 protected
-  HashSetString.HashSet unitNameKeys;
+  UnorderedSet<String> unitNameKeys;
   list<tuple<String, SimCode.DisplayUnit>> nested = {};
 algorithm
   //special order for fmi: real => intger => boolean => string => external
-  unitNameKeys := HashSetString.emptyHashSet();
+  unitNameKeys := UnorderedSet.new(stringHashDjb2, stringEq);
   for i in SimVarsIndex.state : SimVarsIndex.stringConst loop
-    (unitDefinitions, unitNameKeys, nested) := getFmiUnitDefinitionsHelper(Dangerous.arrayGetNoBoundsChecking(simVars, Integer(i)), unitDefinitions, unitNameKeys, nested);
+    (unitDefinitions, nested) := getFmiUnitDefinitionsHelper(Dangerous.arrayGetNoBoundsChecking(simVars, Integer(i)), unitDefinitions, unitNameKeys, nested);
   end for;
   unitDefinitions := list(nestDisplayUnits(u, nested) for u in unitDefinitions);
   //print("\n Final Units List :" + anyString(unitDefinitions));
@@ -9944,7 +9945,7 @@ protected function getFmiUnitDefinitionsHelper
   "helper function which creates the list<UnitDefintions> to be exported in modelDescription.xml"
   input list<SimCodeVar.SimVar> inVars;
   input output list<SimCode.UnitDefinition> unitDefinitions;
-  input output HashSetString.HashSet unitNameKeys;
+  input UnorderedSet<String> unitNameKeys;
   input output list<tuple<String, SimCode.DisplayUnit>> nested "display units of one unit only";
 protected
   Unit.Unit unit;
@@ -9954,8 +9955,8 @@ algorithm
   for var in inVars loop
     if isSome(var.exportVar) then
       // check if the var has unit and also check if the unit is already added to hashset
-      if not stringEq(var.unit, "") and not BaseHashSet.has(var.unit, unitNameKeys) then
-        unitNameKeys := BaseHashSet.add(var.unit, unitNameKeys);
+      if not stringEq(var.unit, "") and not UnorderedSet.contains(var.unit, unitNameKeys) then
+        UnorderedSet.add(var.unit, unitNameKeys);
         try
           unit := Unit.parseUnitString(var.unit); // get the SI- units information
           unitDefinitions := SimCode.UNITDEFINITION(var.unit, transformUnitToBaseUnit(unit, SimCodeCodegenUtil.radExponent(var.unit)), {}) :: unitDefinitions;
@@ -9973,9 +9974,9 @@ algorithm
               nested := (var.unit, SimCode.DISPLAYUNIT(var.displayUnit, factor, offset)) :: nested;
             end if;
           end if;
-        elseif not BaseHashSet.has(var.displayUnit, unitNameKeys) then
+        elseif not UnorderedSet.contains(var.displayUnit, unitNameKeys) then
           // A variable may only name a display unit that is itself declared.
-          unitNameKeys := BaseHashSet.add(var.displayUnit, unitNameKeys);
+          UnorderedSet.add(var.displayUnit, unitNameKeys);
           unitDefinitions := displayUnitDefinition(var.unit, var.displayUnit) :: unitDefinitions;
         end if;
       end if;
