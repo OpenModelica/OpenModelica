@@ -2737,26 +2737,6 @@ algorithm
   end matchcontinue;
 end getNamedFunction;
 
-public function getNamedFunctionWithError "Return the FUNCTION with the given name. Fails if not found."
-  input Absyn.Path path;
-  input AvlTreePathFunction.Tree functions;
-  input SourceInfo info;
-  output DAE.Function outElement;
-algorithm
-  outElement := matchcontinue info
-    local
-      String msg;
-
-    case _ then Util.getOption(AvlTreePathFunction.get(functions, path));
-    else
-      algorithm
-        msg := stringDelimitList(List.mapMap(getFunctionList(functions), functionName, AbsynUtil.pathStringDefault), "\n  ");
-        msg := "DAEUtil.getNamedFunction failed: " + AbsynUtil.pathString(path) + "\nThe following functions were part of the cache:\n  " + msg;
-        Error.addSourceMessage(Error.INTERNAL_ERROR,{msg},info);
-      then fail();
-  end matchcontinue;
-end getNamedFunctionWithError;
-
 public function getNamedFunctionFromList "Is slow; PartFn.mo should be rewritten using the FunctionTree"
   input Absyn.Path ipath;
   input list<DAE.Function> ifns;

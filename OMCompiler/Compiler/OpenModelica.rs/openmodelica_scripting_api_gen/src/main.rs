@@ -1,16 +1,10 @@
 //! `scripting_api_gen <ModelicaBuiltin.mo> <out OpenModelicaScriptingAPI.mo>`
 //!
-//! Reproduces `OpenModelica.Scripting.generateScriptingAPI` (CevalScript.mo) +
-//! GenerateAPIFunctionsTpl.tpl, but at the Absyn level with no frontend `Lookup`
-//! and no Tpl runtime — the per-function MetaModelica is emitted directly.
-//!
 //! For every direct `external "builtin"` function of `OpenModelica.Scripting`
 //! whose inputs and outputs are all "simple" (Integer/Real/Boolean/String/
-//! TypeName/arrays of those; see `CevalScript.isSimpleAPIFunctionArg`), we emit a
-//! thin wrapper that forwards to `CevalScript.cevalInteractiveFunctions2`. The
-//! functions are emitted in reverse source order, matching omc (which prepends to
-//! its `tys` list). The two `stringReplace`s from OpenModelicaScriptingAPI.mos are
-//! applied at the end.
+//! TypeName/arrays of those), we emit a thin wrapper that forwards to
+//! `CevalScript.cevalInteractiveFunctions2`. The functions are emitted in reverse
+//! source order.
 
 use std::sync::Arc;
 
@@ -20,7 +14,7 @@ use openmodelica_ast::Absyn::{
 };
 use openmodelica_ast::parser::{Grammar, parse};
 
-/// A "simple API" type, as accepted by `isSimpleAPIFunctionArg`.
+/// A "simple API" type: one a wrapper can take or return.
 #[derive(Clone)]
 enum STy {
     Int,
@@ -138,13 +132,10 @@ fn simple_ty(ts: &TypeSpec, extra_dims: usize) -> Option<STy> {
 }
 
 /// Whether a parameter's default binding is type-compatible with its declared
-/// (scalar) simple type. omc elaborates each function with `Lookup.lookupType`;
-/// a type-mismatched default (e.g. the `Real startTime = "<default>"` idiom on
-/// the simulation functions) makes that lookup FAIL, so the function falls
-/// through `generateScriptingAPI`'s `else` and is silently dropped. We replicate
-/// that here: a simple-literal default whose type does not match the scalar
-/// parameter excludes the function. Non-literal defaults and non-scalar params
-/// are not judged (left in).
+/// (scalar) simple type. A simple-literal default whose type does not match the
+/// scalar parameter (e.g. the `Real startTime = "<default>"` idiom on the
+/// simulation functions) excludes the function. Non-literal defaults and
+/// non-scalar params are not judged (left in).
 fn default_ok(modif: &Option<metamodelica::Ref<Modification>>, ty: &STy) -> bool {
     let Some(m) = modif else { return true };
     let EqMod::EQMOD { exp, .. } = &*m.eqMod else {
@@ -417,7 +408,7 @@ fn main() {
         body.push('\n');
     }
 
-    // The two fixups OpenModelicaScriptingAPI.mos applies to the template output.
+    // The value functions live in ValuesMake and ValuesDump.
     let body = body
         .replace("ValuesUtil.makeArray", "ValuesMake.makeArray")
         .replace("ValuesUtil.valString", "ValuesDump.valString");

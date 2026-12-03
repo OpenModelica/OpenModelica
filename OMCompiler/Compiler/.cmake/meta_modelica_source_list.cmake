@@ -117,14 +117,12 @@ set(OMC_MM_ALWAYS_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
     ${OMC_GENERATED_MO_DIR}/Template/DAEDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/ExpressionDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/GenerateAPIFunctionsTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SCodeDumpTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
     ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplMain.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/Tpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplParser.mo
-    ${OMC_GENERATED_MO_DIR}/Template/Unparsing.mo
 
   # Only files needed for compiling MetaModelica
   # "Global";

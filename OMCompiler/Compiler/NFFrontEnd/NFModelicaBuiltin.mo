@@ -1777,44 +1777,6 @@ external "builtin";
 annotation(preferredView="text");
 end clearVariables;
 
-impure function generateHeader
-  "Generates header file for external MetaModelica functions."
-  input String fileName;
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end generateHeader;
-
-impure function generateSeparateCode
-  "Generates code for a MetaModelica package."
-  input TypeName className;
-  input Boolean cleanCache = false "If true, the cache is reset between each generated package. This conserves memory at the cost of speed.";
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html><p>Under construction.</p>
-</html>"),preferredView="text");
-end generateSeparateCode;
-
-impure function generateSeparateCodeDependencies
-  "Generates dependencies for a MetaModelica package."
-  input String stampSuffix = ".c" "Suffix to add to dependencies (often .c.stamp)";
-  output String [:] dependencies;
-external "builtin";
-annotation(Documentation(info="<html><p>Under construction.</p>
-</html>"),preferredView="text");
-end generateSeparateCodeDependencies;
-
-impure function generateSeparateCodeDependenciesMakefile
-  "Generates dependencies Makefile for a MetaModelica package."
-  input String filename "The file to write the makefile to";
-  input String directory = "" "The relative path of the generated files";
-  input String suffix = ".c" "Often .stamp since we do not update all the files";
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html><p>Under construction.</p>
-</html>"),preferredView="text");
-end generateSeparateCodeDependenciesMakefile;
-
 impure function getLinker
   "Returns the linker (LINK) used for simulation code."
   output String linker;
@@ -4830,15 +4792,6 @@ external "builtin";
 annotation(preferredView="text");
 end getImportCount;
 
-impure function getMMfileTotalDependencies
-  "Returns imports for a MetaModelica package."
-  input String in_package_name;
-  input String public_imports_dir;
-  output String[:] total_pub_imports;
-external "builtin";
-annotation(preferredView="text");
-end getMMfileTotalDependencies;
-
 impure function getImportedNames
   "Returns the definition names of all import-clauses in a class."
   input TypeName class_;
@@ -5712,20 +5665,6 @@ external "builtin";
 annotation(preferredView="text");
 end GC_get_prof_stats;
 
-impure function checkInterfaceOfPackages
-  "Checks the interfaces of MetaModelica packages."
-  input TypeName cl;
-  input String dependencyMatrix[:,:];
-  output Boolean success;
-  external "builtin";
-annotation(
-  Documentation(info="<html>
-<p>Verifies the __OpenModelica_Interface=str annotation of all loaded packages with respect to the given main class.</p>
-<p>For each row in the dependencyMatrix, the first element is the name of a dependency type. The rest of the elements are the other accepted dependency types for this one (frontend can call frontend and util, for example). Empty entries are ignored (necessary in order to have a rectangular matrix).</p>
-</html>"),
-  preferredView="text");
-end checkInterfaceOfPackages;
-
 function sortStrings
   "Sorts a string array in ascending order."
   input String arr[:];
@@ -5924,22 +5863,6 @@ impure function updateInitialState
 external "builtin";
 annotation(preferredView="text");
 end updateInitialState;
-
-impure function generateScriptingAPI
-  "Generates the scripting API."
-  input TypeName cl;
-  input String name;
-  output Boolean success;
-  output String moFile;
-  output String qtFile;
-  output String qtHeader;
-external "builtin";
-annotation(
-  Documentation(info="<html>
-<p>Returns OpenModelica.Scripting API entry points for the classes that we can automatically generate entry points for.</p>
-<p>The entry points are MetaModelica code calling CevalScript directly, and Qt/C++ code that calls the MetaModelica code.</p>
-</html>"), preferredView="text");
-end generateScriptingAPI;
 
 impure function runConversionScript
   "Runs a conversion script on a selected package."
