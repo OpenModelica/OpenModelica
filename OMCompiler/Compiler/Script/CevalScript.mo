@@ -87,20 +87,14 @@ import ErrorExt;
 import ExecStat.{execStat,execStatReset};
 import Expression;
 import FBuiltin;
-import FGraph;
 import Flags;
 import FlagsUtil;
 import Memory;
 import Global;
-import Graph;
-import Inst;
 import InstContext = NFInstContext;
-import InstFunction;
 import InteractiveTypes;
 import InteractiveUtil;
 import List;
-import Lookup;
-import Mod;
 import NFApi;
 import NFConvertDAE;
 import NFFlatten;
@@ -109,6 +103,7 @@ import Parser;
 import Print;
 import SCode;
 import SCodeDump;
+import SCodeUtil;
 import SemanticVersion;
 import Settings;
 import SimCodeFunction;
@@ -126,48 +121,6 @@ import Unzip;
 import Util;
 import ValuesUtil;
 import MetaModelica.Dangerous.listReverseInPlace;
-
-public function isCompleteFunction
-"a function is complete if is:
- - not partial
- - not replaceable (without redeclare)
- - replaceable and called functions are not partial or not replaceable (without redeclare)"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.Path inFuncPath;
-  output Boolean isComplete;
-algorithm
- isComplete := matchcontinue(inCache, inEnv, inFuncPath)
-   local
-     FCore.Cache cache;
-     FCore.Graph env;
-     Absyn.Path fpath;
-
-   // external functions are complete :)
-   case (cache, env, fpath)
-     algorithm
-       (_, SCode.CLASS(classDef = SCode.PARTS(externalDecl = SOME(_))), _) := Lookup.lookupClass(cache, env, fpath);
-     then
-       true;
-
-   // if is partial instantiation no function evaluation/generation
-   case (_, _, _)
-     algorithm
-       true := System.getPartialInstantiation();
-     then
-       false;
-
-   // partial functions are not complete!
-   case (cache, env, fpath)
-     algorithm
-       (_, SCode.CLASS(partialPrefix = SCode.PARTIAL()), _) := Lookup.lookupClass(cache, env, fpath);
-     then
-       false;
-
-   else true;
-
-  end matchcontinue;
-end isCompleteFunction;
 
 public function compileModel "Compiles a model given a file-prefix, helper function to buildModel."
   input String fileprefix;
@@ -2058,7 +2011,6 @@ end isExternalObjectExtends;
 public function cevalCallFunction "This function evaluates CALL expressions, i.e. function calls.
   They are evaluated with the function interpreter."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
@@ -2067,10 +2019,9 @@ public function cevalCallFunction "This function evaluates CALL expressions, i.e
   output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := matchcontinue (inCache, inEnv, inExp, inValuesValueLst, inMsg)
+  (outCache,outValue) := matchcontinue (inCache, inExp, inValuesValueLst, inMsg)
     local
       Values.Value newval;
-      FCore.Graph env;
       Absyn.Path funcpath;
       list<DAE.Exp> expl;
       list<Values.Value> vallst, pubVallst, proVallst;
@@ -2082,22 +2033,14 @@ algorithm
       DAE.Type ty;
 
     // External functions that are "known" should be evaluated without compilation, e.g. all math functions
-    case (cache, env, (DAE.CALL(path = funcpath)), vallst, msg)
+    case (cache, (DAE.CALL(path = funcpath)), vallst, msg)
       algorithm
-        (cache,newval) := Ceval.cevalKnownExternalFuncs(cache,env, funcpath, vallst, msg);
+        (cache,newval) := Ceval.cevalKnownExternalFuncs(cache, funcpath, vallst, msg);
       then
         (cache,newval);
 
-    // This case prevents the constructor call of external objects of being evaluated
-    case (cache, env, (DAE.CALL(path = funcpath)), _, msg)
-      algorithm
-        true := FGraph.isNotEmpty(env);
-        cevalIsExternalObjectConstructor(cache,funcpath,env,msg);
-      then
-        fail();
-
     // Record constructors
-    case(cache, env, (DAE.CALL(path = funcpath,attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(complexName), varLst=varLst)))), pubVallst, msg)
+    case(cache, (DAE.CALL(path = funcpath,attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(complexName), varLst=varLst)))), pubVallst, msg)
       algorithm
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("CALL: record constructor: func: " + AbsynUtil.pathString(funcpath) + " type path: " + AbsynUtil.pathString(complexName));
@@ -2105,7 +2048,7 @@ algorithm
         true := AbsynUtil.pathEqual(funcpath,complexName);
         (pubVarLst,proVarLst) := List.splitOnTrue(varLst,Types.isPublicVar);
         expl := List.map1(proVarLst, Types.getBindingExp, funcpath);
-        (cache,proVallst) := Ceval.cevalList(cache, env, expl, impl, msg, numIter);
+        (cache,proVallst) := Ceval.cevalList(cache, Ceval.noVariables(), expl, impl, msg, numIter);
         pubVarNames := List.map(pubVarLst,Expression.varName);
         proVarNames := List.map(proVarLst,Expression.varName);
         varNames := listAppend(pubVarNames, proVarNames);
@@ -2114,31 +2057,20 @@ algorithm
       then
         (cache,Values.RECORD(funcpath,vallst,varNames,-1));
 
-    // evaluate non-partial and non-replaceable functions
-    case (cache, env, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(ty = ty, builtin = false)), _, msg)
+    // evaluate functions, but not the constructors of external objects
+    case (cache, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(ty = ty, builtin = false)), _, msg)
+      guard not isExternalObjectConstructor(funcpath, ty)
       algorithm
-        failure(cevalIsExternalObjectConstructor(cache, funcpath, env, msg));
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("CALL: try to evaluate function: " + AbsynUtil.pathString(funcpath));
         end if;
 
-        (cache, newval) := cevalCallFunctionEvaluate(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
+        (cache, newval) := cevalCallFunctionEvaluate(inCache,inExp,inValuesValueLst,impl,inMsg);
 
         // Debug.fprintln(Flags.DYN_LOAD, "CALL: constant evaluation success: " + AbsynUtil.pathString(funcpath));
       then
         (cache, newval);
 
-    // partial and replaceable functions should not be evaluated!
-    case (cache, env, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR( builtin = false)), _, msg)
-      algorithm
-        failure(cevalIsExternalObjectConstructor(cache, funcpath, env, msg));
-        false := isCompleteFunction(cache, env, funcpath);
-
-        if Flags.isSet(Flags.DYN_LOAD) then
-          Debug.traceln("CALL: constant evaluation failed (not complete function): " + AbsynUtil.pathString(funcpath));
-        end if;
-      then
-        fail();
     else fail();
 
   end matchcontinue;
@@ -2150,7 +2082,6 @@ function cevalCallFunctionEvaluate
 "This function evaluates CALL expressions, i.e. function calls.
   They are evaluated with the function interpreter."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
@@ -2166,7 +2097,7 @@ algorithm
     numCheckpoints:=ErrorExt.getNumCheckpoints();
     try
       StackOverflow.clearStacktraceMessages();
-      (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
+      (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inExp,inValuesValueLst,impl,inMsg);
     else
       setGlobalRoot(Global.stackoverFlowIndex, NONE());
       ErrorExt.rollbackNumCheckpoints(ErrorExt.getNumCheckpoints()-numCheckpoints);
@@ -2178,7 +2109,7 @@ algorithm
     end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
     setGlobalRoot(Global.stackoverFlowIndex, NONE());
   else
-    (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
+    (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inExp,inValuesValueLst,impl,inMsg);
   end if;
 end cevalCallFunctionEvaluate;
 
@@ -2186,7 +2117,6 @@ function cevalCallFunctionEvaluate2
 "This function evaluates CALL expressions, i.e. function calls.
   They are evaluated with the function interpreter."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
@@ -2194,48 +2124,27 @@ function cevalCallFunctionEvaluate2
   output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := matchcontinue (inCache, inEnv, inExp, inValuesValueLst, inMsg)
+  (outCache,outValue) := matchcontinue (inCache, inExp, inValuesValueLst, inMsg)
     local
       Values.Value newval;
-      FCore.Graph env;
       Absyn.Path funcpath;
       list<Values.Value> vallst;
       Absyn.Msg msg;
       FCore.Cache cache;
-      SCode.Element sc;
       DAE.Function func;
 
     // try function interpretation
-    case (cache, env, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(builtin = false)), vallst, msg)
+    case (cache, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(builtin = false)), vallst, msg)
       algorithm
         true := Flags.isSet(Flags.EVAL_FUNC);
-        failure(cevalIsExternalObjectConstructor(cache, funcpath, env, msg));
-        // bcall1(Flags.isSet(Flags.DYN_LOAD), print,"[dynload]: try constant evaluation: " + AbsynUtil.pathString(funcpath) + "\n");
-
-        try
-          func := FCore.getCachedInstFunc(cache, funcpath);
-        else
-          (cache,
-           sc as SCode.CLASS(partialPrefix = SCode.NOT_PARTIAL()),
-           env) := Lookup.lookupClass(cache, env, funcpath);
-          isCevaluableFunction(sc);
-          (cache, env, _) := InstFunction.implicitFunctionInstantiation(
-            cache,
-            env,
-            InnerOuter.emptyInstHierarchy,
-            DAE.NOMOD(),
-            DAE.NOPRE(),
-            sc,
-            {});
-          func := FCore.getCachedInstFunc(cache, funcpath);
-        end try;
-
-        (cache, newval) := CevalFunction.evaluate(cache, env, func, vallst);
+        func := FCore.getCachedInstFunc(cache, funcpath);
+        isCevaluableFunction(func);
+        (cache, newval) := CevalFunction.evaluate(cache, func, vallst);
         // bcall1(Flags.isSet(Flags.DYN_LOAD), print, "[dynload]: constant evaluation SUCCESS: " + AbsynUtil.pathString(funcpath) + "\n");
       then
         (cache, newval);
 
-    case (_, _, (DAE.CALL(path = funcpath)), _, _)
+    case (_, (DAE.CALL(path = funcpath)), _, _)
       algorithm
         if Flags.isSet(Flags.DYN_LOAD) then
           print("[dynload]: FAILED to constant evaluate function: " + AbsynUtil.pathString(funcpath) + "\n");
@@ -2246,28 +2155,13 @@ algorithm
   end matchcontinue;
 end cevalCallFunctionEvaluate2;
 
-function cevalIsExternalObjectConstructor
-  input FCore.Cache cache;
-  input Absyn.Path funcpath;
-  input FCore.Graph env;
-  input Absyn.Msg msg;
-protected
-  Absyn.Path funcpath2;
-  DAE.Type tp;
-  Option<SourceInfo> info;
+function isExternalObjectConstructor
+  input Absyn.Path path;
+  input DAE.Type ty "The type of the call.";
+  output Boolean res;
 algorithm
-  () := match(env, msg)
-    case (FCore.EG(_), Absyn.NO_MSG()) then fail();
-    case (_, Absyn.NO_MSG())
-      algorithm
-        (funcpath2, Absyn.IDENT("constructor")) := AbsynUtil.splitQualAndIdentPath(funcpath);
-        info := if valueEq(msg, Absyn.NO_MSG()) then NONE() else SOME(Absyn.dummyInfo);
-        (_, tp, _) := Lookup.lookupType(cache, env, funcpath2, info);
-        Types.externalObjectConstructorType(tp);
-      then
-        ();
-  end match;
-end cevalIsExternalObjectConstructor;
+  res := AbsynUtil.pathLastIdent(path) == "constructor" and Types.isExternalObject(ty);
+end isExternalObjectConstructor;
 
 protected function checkLibraryUsage
   input String inLibrary;
@@ -2286,30 +2180,27 @@ algorithm
 end checkLibraryUsage;
 
 function isCevaluableFunction
-  "Checks if an element is a function or external function that can be evaluated
-  by CevalFunction."
-  input SCode.Element inElement;
+  "Fails for an external function with an external annotation, unless the
+   annotation has Library = \"Lapack\" and the function is one of the LAPACK
+   functions that CevalFunction evaluates."
+  input DAE.Function inFunction;
 algorithm
-  () := match inElement
+  () := match inFunction
     local
       String fid;
-      SCode.Mod mod;
+      SCode.Annotation ann;
       Absyn.Exp lib;
 
-    //only some external functions.
-    case SCode.CLASS(restriction = SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION(_)),
-      classDef = SCode.PARTS(externalDecl = SOME(SCode.EXTERNALDECL(
-        funcName = SOME(fid),
-        annotation_ = SOME(SCode.ANNOTATION(mod))))))
+    case DAE.FUNCTION(functions = DAE.FUNCTION_EXT(externalDecl =
+        DAE.EXTERNALDECL(name = fid, ann = SOME(ann))) :: _)
       algorithm
-        SCode.MOD(binding = SOME(lib)) := Mod.getUnelabedSubMod(mod, "Library");
+        SOME(lib) := SCodeUtil.lookupAnnotationBinding(ann, "Library");
         true := checkLibraryUsage("Lapack", lib) or checkLibraryUsage("lapack", lib);
         isCevaluableFunction2(fid);
       then
         ();
 
-    // All other functions can be evaluated.
-    case SCode.CLASS(restriction = SCode.R_FUNCTION(_)) then ();
+    else ();
 
   end match;
 end isCevaluableFunction;

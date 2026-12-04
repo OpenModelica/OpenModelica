@@ -21,7 +21,8 @@ RtlInverter.mos \
 CascodeCircuit.mos \
 Nand.mos \
 MoistAir.mos \
-VectorizeMultipleUnknown.mos
+VectorizeMultipleUnknown.mos \
+BackendFunctionEvaluation.mos
 			
 # Dependency files that are not .mo .mos or Makefile
 # Add them here or they will be cleaned.

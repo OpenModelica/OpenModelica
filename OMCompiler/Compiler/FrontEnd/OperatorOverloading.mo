@@ -2105,7 +2105,7 @@ algorithm
     case {} then (inCache,NONE());
     case {zc}
       algorithm
-        (cache, v) := Ceval.ceval(inCache, env, zc, impl, Absyn.MSG(info), 0);
+        (cache, v) := Ceval.ceval(inCache, Ceval.noVariables(), zc, impl, Absyn.MSG(info), 0);
       then (cache,SOME(v));
     else
       algorithm

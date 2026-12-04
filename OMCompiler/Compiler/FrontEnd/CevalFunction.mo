@@ -58,13 +58,13 @@ encapsulated package CevalFunction
 // public imports
 public import Absyn;
 public import AbsynUtil;
+public import Ceval;
 public import DAE;
 public import FCore;
 public import SCode;
 public import Values;
 
 // protected imports
-protected import Ceval;
 protected import ClassInf;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
@@ -78,12 +78,9 @@ protected import Flags;
 protected import Graph;
 protected import Lapack;
 protected import List;
-protected import Lookup;
 protected import Types;
 protected import Util;
 protected import ValuesUtil;
-protected import FGraph;
-protected import FNode;
 protected import ExpressionBasics;
 
 // [TYPE]  Types
@@ -104,7 +101,6 @@ public function evaluate
   "This is the entry point of CevalFunction. This function constant evaluates a
   function given an instantiated function and a list of function arguments."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Function inFunction;
   input list<Values.Value> inFunctionArguments;
   output FCore.Cache outCache;
@@ -133,7 +129,7 @@ algorithm
         source = src)
       algorithm
         func_name := AbsynUtil.pathString(p);
-        (cache, result) := evaluateFunctionDefinition(inCache, inEnv, func_name,
+        (cache, result) := evaluateFunctionDefinition(inCache, func_name,
           func, ty, inFunctionArguments, src);
       then
         (cache, result);
@@ -153,7 +149,6 @@ end evaluate;
 protected function evaluateFunctionDefinition
   "This function constant evaluates a function definition."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input String inFuncName;
   input DAE.FunctionDefinition inFunc;
   input DAE.Type inFuncType;
@@ -169,7 +164,7 @@ algorithm
       list<DAE.Element> vars, output_vars;
       list<FunctionVar> func_params;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       list<Values.Value> return_values;
       Values.Value return_value;
       String ext_fun_name;
@@ -192,7 +187,7 @@ algorithm
 
         // Create an environment for the function and add all function variables.
         (cache, env) :=
-          setupFunctionEnvironment(inCache, inEnv, inFuncName, func_params);
+          setupFunctionEnvironment(inCache, inFuncName, func_params);
         // Evaluate the body of the function.
         (cache, env, _) := evaluateElements(body, cache, env, NEXT());
         // Fetch the values of the output variables.
@@ -222,7 +217,7 @@ algorithm
 
         // Create an environment for the function and add all function variables.
         (cache, env) :=
-          setupFunctionEnvironment(inCache, inEnv, inFuncName, func_params);
+          setupFunctionEnvironment(inCache, inFuncName, func_params);
 
         // Call the function.
         (cache, env) :=
@@ -359,7 +354,7 @@ protected function evaluateExtInputArg
   "Evaluates an external function argument to a value."
   input DAE.ExtArg inArgument;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Values.Value outValue;
   output FCore.Cache outCache;
 algorithm
@@ -406,7 +401,7 @@ protected function evaluateExtIntArg
   "Evaluates an external function argument to an Integer."
   input DAE.ExtArg inArg;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Integer outValue;
   output FCore.Cache outCache;
 algorithm
@@ -418,7 +413,7 @@ protected function evaluateExtRealArg
   "Evaluates an external function argument to a Real."
   input DAE.ExtArg inArg;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Real outValue;
   output FCore.Cache outCache;
 algorithm
@@ -430,7 +425,7 @@ protected function evaluateExtStringArg
   "Evaluates an external function argument to a String."
   input DAE.ExtArg inArg;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output String outValue;
   output FCore.Cache outCache;
 algorithm
@@ -442,7 +437,7 @@ protected function evaluateExtIntArrayArg
   "Evaluates an external function argument to an Integer array."
   input DAE.ExtArg inArg;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output list<Integer> outValue;
   output FCore.Cache outCache;
 protected
@@ -457,7 +452,7 @@ protected function evaluateExtRealArrayArg
   "Evaluates an external function argument to a Real array."
   input DAE.ExtArg inArg;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output list<Real> outValue;
   output FCore.Cache outCache;
 protected
@@ -472,7 +467,7 @@ protected function evaluateExtRealMatrixArg
   "Evaluates an external function argument to a Real matrix."
   input DAE.ExtArg inArg;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output list<list<Real>> outValue;
   output FCore.Cache outCache;
 protected
@@ -497,9 +492,9 @@ protected function assignExtOutputs
   input list<DAE.ExtArg> inArgs;
   input list<Values.Value> inValues;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) := match(inArgs, inValues, inCache, inEnv)
     local
@@ -508,7 +503,7 @@ algorithm
       list<DAE.ExtArg> rest_args;
       list<Values.Value> rest_vals;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       DAE.ComponentRef cr;
 
     case ({}, {}, _, _) then (inCache, inEnv);
@@ -531,7 +526,7 @@ protected function unliftExtOutputValue
   needed."
   input DAE.ComponentRef inCref;
   input Values.Value inValue;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Values.Value outValue;
 algorithm
   outValue := matchcontinue inValue
@@ -544,7 +539,7 @@ algorithm
     // Matrix value, array type => convert.
     case Values.ARRAY(valueLst = vals as Values.ARRAY() :: _, dimLst = dim :: _)
       algorithm
-        (DAE.T_ARRAY(ty = ty, dims = dims), _) := getVariableTypeAndBinding(inCref, inEnv);
+        (DAE.T_ARRAY(ty = ty, dims = dims), _) := getVariableTypeAndValueOpt(inCref, inEnv);
         false := Types.isNonscalarArray(ty, dims);
         vals := List.map(vals, ValuesUtil.arrayScalar);
       then
@@ -562,9 +557,9 @@ protected function evaluateExternalFunc
   input String inFuncName;
   input list<DAE.ExtArg> inFuncArgs;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) :=
   match(inFuncName, inFuncArgs, inCache, inEnv)
@@ -589,7 +584,7 @@ algorithm
       list<DAE.ExtArg> arg_out;
       list<Values.Value> val_out;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
 
     case("dgeev", {arg_JOBVL, arg_JOBVR, arg_N, arg_A, arg_LDA, arg_WR, arg_WI,
                    arg_VL, arg_LDVL, arg_VR, arg_LDVR, arg_WORK, arg_LWORK, arg_INFO},
@@ -998,10 +993,10 @@ protected function evaluateElements
   "This function evaluates a list of elements."
   input list<DAE.Element> inElements;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input LoopControl inLoopControl;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
@@ -1010,7 +1005,7 @@ algorithm
       DAE.Element elem;
       list<DAE.Element> rest_elems;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       LoopControl loop_ctrl;
 
     case (_, RETURN()) then (inCache, inEnv, inLoopControl);
@@ -1029,15 +1024,15 @@ protected function evaluateElement
   "This function evaluates a single element, which should be an algorithm."
   input DAE.Element inElement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) := match inElement
     local
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       LoopControl loop_ctrl;
       list<DAE.Statement> sl;
 
@@ -1054,16 +1049,16 @@ protected function evaluateStatement
   "This function evaluates a statement."
   input DAE.Statement inStatement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
   match(inStatement, inCache, inEnv)
     local
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       DAE.Exp lhs, rhs, condition;
       DAE.ComponentRef lhs_cref;
       Values.Value rhs_val, v;
@@ -1185,9 +1180,9 @@ protected function evaluateStatements
   evaluateStatements2."
   input list<DAE.Statement> inStatement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
@@ -1199,10 +1194,10 @@ protected function evaluateStatements2
   statements."
   input list<DAE.Statement> inStatement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input LoopControl inLoopControl;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
@@ -1211,7 +1206,7 @@ algorithm
       DAE.Statement stmt;
       list<DAE.Statement> rest_stmts;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       LoopControl loop_ctrl;
     case (_, BREAK()) then (inCache, inEnv, inLoopControl);
     case (_, RETURN()) then (inCache, inEnv, inLoopControl);
@@ -1232,9 +1227,9 @@ protected function evaluateTupleAssignStatement
     (x, y, z) := fun(...)"
   input DAE.Statement inStatement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) := match(inStatement, inEnv)
     local
@@ -1243,7 +1238,7 @@ algorithm
       list<Values.Value> rhs_vals;
       list<DAE.ComponentRef> lhs_crefs;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
 
     case (DAE.STMT_TUPLE_ASSIGN(expExpLst = lhs_expl, exp = rhs), env)
       algorithm
@@ -1260,9 +1255,9 @@ protected function evaluateIfStatement
   "This function evaluates an if statement."
   input DAE.Statement inStatement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
@@ -1272,7 +1267,7 @@ algorithm
       list<DAE.Statement> stmts;
       DAE.Else else_branch;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       Boolean bool_cond;
       LoopControl loop_ctrl;
 
@@ -1293,16 +1288,16 @@ protected function evaluateIfStatement2
   input list<DAE.Statement> inStatements;
   input DAE.Else inElse;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
   match(inCondition, inStatements, inElse, inEnv)
     local
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       list<DAE.Statement> statements;
       DAE.Exp condition;
       Boolean bool_condition;
@@ -1344,9 +1339,9 @@ protected function evaluateForStatement
   "This function evaluates for statements."
   input DAE.Statement inStatement;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
@@ -1359,9 +1354,10 @@ algorithm
       list<DAE.Statement> statements;
       list<Values.Value> range_vals;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       DAE.ComponentRef iter_cr;
       LoopControl loop_ctrl;
+      list<tuple<String, Option<Ceval.Variable>>> saved;
 
     // The case where the range is an array.
     case (DAE.STMT_FOR(type_ = ety, iter = iter_name,
@@ -1369,9 +1365,16 @@ algorithm
       algorithm
         (cache, Values.ARRAY(valueLst = range_vals)) :=
           cevalExp(range, inCache, env);
-        (env, ty, iter_cr) := extendEnvWithForScope(iter_name, ety, env);
-        (cache, env, loop_ctrl) := evaluateForLoopArray(cache, env, iter_cr,
-          ty, range_vals, statements, NEXT());
+        saved := Ceval.saveVariables({iter_name}, env);
+        try
+          (env, ty, iter_cr) := extendEnvWithForScope(iter_name, ety, env);
+          (cache, env, loop_ctrl) := evaluateForLoopArray(cache, env, iter_cr,
+            ty, range_vals, statements, NEXT());
+        else
+          Ceval.restoreVariables(saved, env);
+          fail();
+        end try;
+        Ceval.restoreVariables(saved, env);
       then
       (cache, env, loop_ctrl);
 
@@ -1388,14 +1391,14 @@ end evaluateForStatement;
 protected function evaluateForLoopArray
   "This function evaluates a for loop where the range is an array."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input DAE.ComponentRef inIter;
   input DAE.Type inIterType;
   input list<Values.Value> inValues;
   input list<DAE.Statement> inStatements;
   input LoopControl inLoopControl;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) := match(inEnv, inValues, inLoopControl)
@@ -1403,7 +1406,7 @@ algorithm
       Values.Value value;
       list<Values.Value> rest_vals;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       LoopControl loop_ctrl;
 
     case (_, _, BREAK()) then (inCache, inEnv, NEXT());
@@ -1426,17 +1429,17 @@ protected function evaluateWhileStatement
   input DAE.Exp inCondition;
   input list<DAE.Statement> inStatements;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input LoopControl inLoopControl;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
   output LoopControl outLoopControl;
 algorithm
   (outCache, outEnv, outLoopControl) :=
   match inLoopControl
     local
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       LoopControl loop_ctrl;
       Boolean b;
 
@@ -1481,7 +1484,7 @@ protected function cevalExp
   "A wrapper for Ceval with most of the arguments filled in."
   input DAE.Exp inExp;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
@@ -1493,7 +1496,7 @@ protected function cevalExpList
   "A wrapper for Ceval with most of the arguments filled in."
   input list<DAE.Exp> inExpLst;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output list<Values.Value> outValue;
 algorithm
@@ -1503,34 +1506,32 @@ end cevalExpList;
 // [EENV]  Environment extension functions (add variables).
 
 protected function setupFunctionEnvironment
-  "Opens up a new scope for the functions and adds all function variables to it."
+  "Creates the variables of a function."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input String inFuncName;
   input list<FunctionVar> inFuncParams;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
-  outEnv := FGraph.openScope(inEnv, SCode.NOT_ENCAPSULATED(), inFuncName, SOME(FCore.FUNCTION_SCOPE()));
+  outEnv := Ceval.newVariables(inFuncName);
   (outCache, outEnv) :=
     extendEnvWithFunctionVars(inCache, outEnv, inFuncParams);
 end setupFunctionEnvironment;
-
 protected function extendEnvWithFunctionVars
   "Extends the environment with a list of variables. The list of values is the
   input arguments to the function."
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input list<FunctionVar> inFuncParams;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) := match(inCache, inEnv, inFuncParams)
     local
       FunctionVar param;
       list<FunctionVar> rest_params;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
 
     case (_, _, {}) then (inCache, inEnv);
 
@@ -1546,17 +1547,17 @@ end extendEnvWithFunctionVars;
 
 protected function extendEnvWithFunctionVar
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input FunctionVar inFuncParam;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) := matchcontinue(inEnv, inFuncParam)
     local
       DAE.Element e;
       Option<Values.Value> val;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       Option<DAE.Exp> binding_exp;
 
     // Input parameters are assigned their corresponding input argument given to
@@ -1591,7 +1592,7 @@ protected function evaluateBinding
   returns SOME value or fails. If NONE expression given, returns NONE value."
   input Option<DAE.Exp> inBinding;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Option<Values.Value> outValue;
   output FCore.Cache outCache;
 algorithm
@@ -1617,9 +1618,9 @@ protected function extendEnvWithElement
   input DAE.Element inElement;
   input Option<Values.Value> inBindingValue;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) :=
   match inElement
@@ -1629,7 +1630,7 @@ algorithm
       DAE.Type ty;
       DAE.InstDims dims;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
 
     case DAE.VAR(componentRef = cr, ty = ty, dims = dims)
       algorithm
@@ -1642,211 +1643,36 @@ algorithm
 end extendEnvWithElement;
 
 protected function extendEnvWithVar
-  "This function does the actual work of extending the environment with a
-  variable."
+  "Adds a variable with its dimensions in the type. A record variable has one
+   value, that its component assignments change."
   input String inName;
   input DAE.Type inType;
   input Option<Values.Value> inOptValue;
   input DAE.InstDims inDims;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv = inEnv;
+protected
+  DAE.Type ty;
 algorithm
-  (outCache, outEnv) :=
-  matchcontinue inEnv
-    local
-      DAE.Type ty;
-      DAE.Var var;
-      DAE.Binding binding;
-      FCore.Cache cache;
-      FCore.Graph env, record_env;
-
-    // Records are special, since they have their own environment with their
-    // components in them. A record variable is thus always unbound, and their
-    // values are instead determined by their components values.
-    case _
-      algorithm
-        true := Types.isRecord(inType);
-        binding := makeBinding(inOptValue);
-        (cache, ty) :=
-          appendDimensions(inType, inOptValue, inDims, inCache, inEnv);
-        var := makeFunctionVariable(inName, ty, binding);
-        (cache, record_env) :=
-          makeRecordEnvironment(inType, inOptValue, cache, inEnv);
-        env := FGraph.mkComponentNode(
-                inEnv,
-                var,
-                SCode.COMPONENT(
-                  inName,
-                  SCode.defaultPrefixes,
-                  SCode.ATTR({}, SCode.POTENTIAL(), SCode.NON_PARALLEL(), SCode.VAR(), Absyn.BIDIR(),Absyn.NONFIELD()),
-                  Absyn.TPATH(Absyn.IDENT(""), NONE()), SCode.NOMOD(),
-                  SCode.noComment, NONE(), Absyn.dummyInfo),
-                DAE.NOMOD(),
-                FCore.VAR_TYPED(),
-                record_env);
-      then
-        (cache, env);
-
-    // Normal variables.
-    else
-      algorithm
-        binding := makeBinding(inOptValue);
-        (cache, ty) :=
-          appendDimensions(inType, inOptValue, inDims, inCache, inEnv);
-        var := makeFunctionVariable(inName, ty, binding);
-        env := FGraph.mkComponentNode(
-                inEnv,
-                var,
-                SCode.COMPONENT(
-                  inName,
-                  SCode.defaultPrefixes,
-                  SCode.ATTR({}, SCode.POTENTIAL(), SCode.NON_PARALLEL(), SCode.VAR(), Absyn.BIDIR(),Absyn.NONFIELD()),
-                  Absyn.TPATH(Absyn.IDENT(""), NONE()), SCode.NOMOD(),
-                  SCode.noComment, NONE(), Absyn.dummyInfo),
-                DAE.NOMOD(),
-                FCore.VAR_TYPED(),
-                FGraph.empty());
-      then
-        (cache, env);
-
-  end matchcontinue;
+  (outCache, ty) := appendDimensions(inType, inOptValue, inDims, inCache, inEnv);
+  Ceval.addVariable(inName, ty, inOptValue, inEnv);
 end extendEnvWithVar;
-
-protected function makeFunctionVariable
-  "This function creates a new variable ready to be added to an environment
-  given a name, type and binding."
-  input String inName;
-  input DAE.Type inType;
-  input DAE.Binding inBinding;
-  output DAE.Var outVar;
-  annotation(__OpenModelica_EarlyInline = true);
-algorithm
-  outVar := DAE.TYPES_VAR(inName, DAE.dummyAttrVar, inType, inBinding, false, NONE());
-end makeFunctionVariable;
-
-protected function makeBinding
-  "Creates a binding from an optional value. If some value is given we return a
-  value bound binding, otherwise an unbound binding."
-  input Option<Values.Value> inBindingValue;
-  output DAE.Binding outBinding;
-algorithm
-  outBinding := match inBindingValue
-    local Values.Value val;
-    case SOME(val) then DAE.VALBOUND(val, DAE.BINDING_FROM_DEFAULT_VALUE());
-    case NONE() then DAE.UNBOUND();
-  end match;
-end makeBinding;
-
-protected function makeRecordEnvironment
-  "This function creates an environment for a record variable by creating a new
-  environment and adding the records components to it. If an optional value is
-  supplied it also gives the components a value binding."
-  input DAE.Type inRecordType;
-  input Option<Values.Value> inOptValue;
-  input FCore.Cache inCache;
-  input FCore.Graph inGraph;
-  output FCore.Cache outCache;
-  output FCore.Graph outRecordEnv;
-algorithm
-  (outCache, outRecordEnv) :=
-  match inRecordType
-    local
-      list<DAE.Var> var_lst;
-      list<Option<Values.Value>> vals;
-      FCore.Cache cache;
-      FCore.Graph graph;
-      FCore.Ref parent, child;
-      FCore.Node node;
-
-    case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(),varLst = var_lst)
-      algorithm
-        parent := FGraph.lastScopeRef(inGraph);
-        (graph, node) := FGraph.node(inGraph, FNode.feNodeName, {parent}, FCore.ND(NONE()));
-        child := FNode.toRef(node);
-        FNode.addChildRef(parent, FNode.feNodeName, child);
-        graph := FGraph.pushScopeRef(graph, child);
-
-        vals := getRecordValues(inOptValue, inRecordType);
-        (cache, graph) := List.threadFold(var_lst, vals,
-          extendEnvWithRecordVar, (inCache, graph));
-      then
-        (cache, graph);
-  end match;
-end makeRecordEnvironment;
-
-protected function getRecordValues
-  "This function returns a list of optional values that will be assigned to a
-  records components. If some record value is given it returns the list of
-  values inside it, made into options, otherwise it returns a list of as many
-  NONE as there are components in the record."
-  input Option<Values.Value> inOptValue;
-  input DAE.Type inRecordType;
-  output list<Option<Values.Value>> outValues;
-algorithm
-  outValues := match(inOptValue, inRecordType)
-    local
-      list<Values.Value> vals;
-      list<Option<Values.Value>> opt_vals;
-      list<DAE.Var> vars;
-      Integer n;
-    case (SOME(Values.RECORD(orderd = vals)), _)
-      algorithm
-        opt_vals := List.map(vals, Util.makeOption);
-      then
-        opt_vals;
-
-    case (NONE(), DAE.T_COMPLEX(varLst = vars))
-      algorithm
-        n := listLength(vars);
-        opt_vals := List.fill(NONE(), n);
-      then
-        opt_vals;
-  end match;
-end getRecordValues;
-
-protected function extendEnvWithRecordVar
-  "This function extends an environment with a record component."
-  input DAE.Var inVar;
-  input Option<Values.Value> inOptValue;
-  input tuple<FCore.Cache, FCore.Graph> inEnv;
-  output tuple<FCore.Cache, FCore.Graph> outEnv;
-algorithm
-  outEnv := match(inVar, inEnv)
-    local
-      String name;
-      DAE.Type ty;
-      FCore.Cache cache;
-      FCore.Graph env;
-
-    case (DAE.TYPES_VAR(name = name, ty = ty), (cache, env))
-      algorithm
-        (cache, env) :=
-          extendEnvWithVar(name, ty, inOptValue, {}, cache, env);
-        outEnv := (cache, env);
-      then
-        outEnv;
-  end match;
-end extendEnvWithRecordVar;
-
 protected function extendEnvWithForScope
-  "This function opens a new for loop scope in the environment by opening a new
-  scope and adding the given iterator to it. For convenience it also returns the
-  type and component reference of the iterator."
+  "Adds a for loop iterator. For convenience it also returns the type and
+  component reference of the iterator."
   input String inIterName;
   input DAE.Type inIterType;
-  input FCore.Graph inEnv;
-  output FCore.Graph outEnv;
+  input Ceval.Variables inEnv;
+  output Ceval.Variables outEnv = inEnv;
   output DAE.Type outIterType;
   output DAE.ComponentRef outIterCref;
 algorithm
   outIterType := Types.expTypetoTypesType(inIterType);
-  outEnv := FGraph.addForIterator(inEnv, inIterName, outIterType,
-    DAE.UNBOUND(), SCode.CONST(), SOME(DAE.C_CONST()));
+  Ceval.addVariable(inIterName, outIterType, NONE(), inEnv);
   outIterCref := ComponentReferenceBasics.makeCrefIdent(inIterName, inIterType, {});
 end extendEnvWithForScope;
-
 protected function appendDimensions
   "This function appends dimensions to a type. This is needed because DAE.VAR
   separates the type and dimensions, while DAE.TYPES_VAR keeps the dimension
@@ -1858,7 +1684,7 @@ protected function appendDimensions
   input Option<Values.Value> inOptBinding;
   input DAE.InstDims inDims;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output DAE.Type outType;
 protected
@@ -1878,7 +1704,7 @@ protected function appendDimensions2
   input DAE.InstDims inDims;
   input list<Integer> inBindingDims;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output DAE.Type outType;
 algorithm
@@ -1960,38 +1786,32 @@ protected function assignVariable
   input DAE.ComponentRef inCref;
   input Values.Value inNewValue;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) :=
   matchcontinue inCref
     local
       DAE.ComponentRef cr, cr_rest;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
       list<DAE.Subscript> subs;
       DAE.Type ty;
-      DAE.Type ety;
       Values.Value val;
-      DAE.Var var;
-      FCore.Status inst_status;
-      String id, comp_id;
+      String id;
 
     // Wildcard, no need to assign anything.
     case DAE.WILD() then (inCache, inEnv);
 
     // A record assignment.
-    case DAE.CREF_IDENT(ident = id, subscriptLst = {}, identType = ety as
+    case DAE.CREF_IDENT(ident = id, subscriptLst = {}, identType =
         DAE.T_COMPLEX(complexClassType = ClassInf.RECORD()))
       algorithm
-        (_, var, _, _, inst_status, env) :=
-          Lookup.lookupIdentLocal(inCache, inEnv, id);
-        (cache, env) := assignRecord(ety, inNewValue, inCache, env);
-        var := updateRecordBinding(var, inNewValue);
-        env := FGraph.updateComp(inEnv, var, inst_status, env);
+        Ceval.VARIABLE(ty = ty) := Ceval.lookupVariable(id, inEnv);
+        Ceval.addVariable(id, ty, SOME(inNewValue), inEnv);
       then
-        (cache, env);
+        (inCache, inEnv);
 
     // If we get a scalar we just update the value.
     case cr as DAE.CREF_IDENT(subscriptLst = {})
@@ -2012,31 +1832,61 @@ algorithm
       then
         (cache, env);
 
-    // A qualified component reference is a record component, so first lookup
-    // the records environment, and then assign the variable in that environment.
-    case DAE.CREF_QUAL(ident = id, subscriptLst = {},
-        componentRef = cr_rest)
+    // A qualified component reference is a record component, so update the
+    // component in the value of the record.
+    case DAE.CREF_QUAL(ident = id, subscriptLst = {}, componentRef = cr_rest)
       algorithm
-        (_, var, _, _, inst_status, env) :=
-          Lookup.lookupIdentLocal(inCache, inEnv, id);
-        (cache, env) := assignVariable(cr_rest, inNewValue, inCache, env);
-        comp_id := ComponentReferenceBasics.crefFirstIdent(cr_rest);
-        var := updateRecordComponentBinding(var, comp_id, inNewValue);
-        env := FGraph.updateComp(inEnv, var, inst_status, env);
+        (ty, val) := getVariableTypeAndValue(ComponentReferenceBasics.makeCrefIdent(id, inCref.identType, {}), inEnv);
+        (cache, val) := assignRecordComponent(cr_rest, inNewValue, val, inCache, inEnv);
+        Ceval.addVariable(id, ty, SOME(val), inEnv);
       then
-        (cache, env);
+        (cache, inEnv);
   end matchcontinue;
 end assignVariable;
 
+protected function assignRecordComponent
+  "Assigns a new value to the component of a record value that the component
+   reference names."
+  input DAE.ComponentRef inCref;
+  input Values.Value inNewValue;
+  input Values.Value inRecordValue;
+  input FCore.Cache inCache;
+  input Ceval.Variables inEnv;
+  output FCore.Cache outCache = inCache;
+  output Values.Value outRecordValue;
+protected
+  list<Values.Value> vals;
+  list<String> names;
+  Values.Value val;
+algorithm
+  Values.RECORD(orderd = vals, comp = names) := inRecordValue;
+  val := listGet(vals, List.position(ComponentReferenceBasics.crefFirstIdent(inCref), names));
+
+  val := match inCref
+    case DAE.CREF_IDENT(subscriptLst = {}) then inNewValue;
+    case DAE.CREF_IDENT()
+      algorithm
+        (outCache, val) := assignVector(inNewValue, val, inCref.subscriptLst, inCache, inEnv);
+      then
+        val;
+    case DAE.CREF_QUAL(subscriptLst = {})
+      algorithm
+        (outCache, val) := assignRecordComponent(inCref.componentRef, inNewValue, val, inCache, inEnv);
+      then
+        val;
+  end match;
+
+  outRecordValue := updateRecordComponentValue(ComponentReferenceBasics.crefFirstIdent(inCref), val, inRecordValue);
+end assignRecordComponent;
 protected function assignTuple
   "This function assign a tuple by calling assignVariable for each tuple
   component."
   input list<DAE.ComponentRef> inLhsCrefs;
   input list<Values.Value> inRhsValues;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outCache, outEnv) :=
   match(inLhsCrefs, inRhsValues, inCache, inEnv)
@@ -2046,7 +1896,7 @@ algorithm
       Values.Value value;
       list<Values.Value> rest_vals;
       FCore.Cache cache;
-      FCore.Graph env;
+      Ceval.Variables env;
     case ({}, _, cache, env) then (cache, env);
     case (cr :: rest_crefs, value :: rest_vals, cache, env)
       algorithm
@@ -2057,59 +1907,6 @@ algorithm
   end match;
 end assignTuple;
 
-protected function assignRecord
-  input DAE.Type inType;
-  input Values.Value inValue;
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  output FCore.Cache outCache;
-  output FCore.Graph outEnv;
-algorithm
-  (outCache, outEnv) := match(inType, inValue)
-    local
-      list<Values.Value> values;
-      list<DAE.Var> vars;
-      FCore.Cache cache;
-      FCore.Graph env;
-    case (DAE.T_COMPLEX(varLst = vars), Values.RECORD(orderd = values))
-      algorithm
-        (cache, env) := assignRecordComponents(vars, values, inCache, inEnv);
-      then
-        (cache, env);
-  end match;
-end assignRecord;
-
-protected function assignRecordComponents
-  input list<DAE.Var> inVars;
-  input list<Values.Value> inValues;
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  output FCore.Cache outCache;
-  output FCore.Graph outEnv;
-algorithm
-  (outCache, outEnv) := match(inVars, inValues)
-    local
-      list<DAE.Var> rest_vars;
-      Values.Value val;
-      list<Values.Value> rest_vals;
-      String name;
-      DAE.ComponentRef cr;
-      DAE.Type ty;
-      FCore.Cache cache;
-      FCore.Graph env;
-
-    case ({}, {}) then (inCache, inEnv);
-
-    case (DAE.TYPES_VAR(name = name, ty = ty) :: rest_vars, val :: rest_vals)
-      algorithm
-        cr := ComponentReferenceBasics.makeCrefIdent(name, ty, {});
-        (cache, env) := assignVariable(cr, val, inCache, inEnv);
-        (cache, env) := assignRecordComponents(rest_vars, rest_vals, cache, env);
-      then
-        (cache, env);
-  end match;
-end assignRecordComponents;
-
 public function assignVector
   "This function assigns a part of a vector by replacing the parts indicated by
   the subscripts in the old value with the new value."
@@ -2117,7 +1914,7 @@ public function assignVector
   input Values.Value inOldValue;
   input list<DAE.Subscript> inSubscripts;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output Values.Value outResult;
 algorithm
@@ -2193,7 +1990,7 @@ protected function assignSlice
   input list<DAE.Subscript> inSubscripts;
   input Integer inIndex;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output list<Values.Value> outResult;
 algorithm
@@ -2231,7 +2028,7 @@ protected function assignWholeDim
   input list<Values.Value> inOldValues;
   input list<DAE.Subscript> inSubscripts;
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output FCore.Cache outCache;
   output list<Values.Value> outResult;
 algorithm
@@ -2252,48 +2049,15 @@ algorithm
 end assignWholeDim;
 
 protected function updateVariableBinding
-  "This function updates a variables binding in the environment."
+  "This function updates the value of a variable."
   input DAE.ComponentRef inVariableCref;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   input DAE.Type inType;
   input Values.Value inNewValue;
-  output FCore.Graph outEnv;
-protected
-  String var_name;
-  DAE.Var var;
+  output Ceval.Variables outEnv = inEnv;
 algorithm
-  var_name := ComponentReference.crefStr(inVariableCref);
-  var := makeFunctionVariable(var_name, inType,
-    DAE.VALBOUND(inNewValue, DAE.BINDING_FROM_DEFAULT_VALUE()));
-  outEnv := FGraph.updateComp(inEnv, var, FCore.VAR_TYPED(), FGraph.empty());
+  Ceval.addVariable(ComponentReference.crefStr(inVariableCref), inType, SOME(inNewValue), inEnv);
 end updateVariableBinding;
-
-protected function updateRecordBinding
-  "Updates the binding of a record variable."
-  input DAE.Var inVar;
-  input Values.Value inValue;
-  output DAE.Var outVar;
-protected
-algorithm
-  outVar := inVar;
-  outVar.binding := DAE.VALBOUND(inValue, DAE.BINDING_FROM_DEFAULT_VALUE());
-end updateRecordBinding;
-
-protected function updateRecordComponentBinding
-  "Updates the binding of a record component."
-  input DAE.Var inVar;
-  input String inComponentId;
-  input Values.Value inValue;
-  output DAE.Var outVar;
-protected
-  Values.Value val;
-algorithm
-  outVar := inVar;
-  val := getBindingOrDefault(outVar.binding, outVar.ty);
-  val := updateRecordComponentValue(inComponentId, inValue, val);
-  outVar.binding := DAE.VALBOUND(val, DAE.BINDING_FROM_DEFAULT_VALUE());
-end updateRecordComponentBinding;
-
 protected function updateRecordComponentValue
   input String inComponentId;
   input Values.Value inComponentValue;
@@ -2311,46 +2075,36 @@ algorithm
   outRecordValue := Values.RECORD(name, vals, comps, -1);
 end updateRecordComponentValue;
 
-protected function getVariableTypeAndBinding
-  "This function looks a variable up in the environment, and returns it's type
-  and binding."
+protected function getVariableTypeAndValueOpt
+  "Returns the type and the value of a variable."
   input DAE.ComponentRef inCref;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output DAE.Type outType;
-  output DAE.Binding outBinding;
+  output Option<Values.Value> outValue;
+protected
+  String id;
 algorithm
-  (_, _, outType, outBinding, _, _, _, _, _) :=
-    Lookup.lookupVar(FCore.emptyCache(), inEnv, inCref);
-end getVariableTypeAndBinding;
-
+  DAE.CREF_IDENT(ident = id, subscriptLst = {}) := inCref;
+  Ceval.VARIABLE(outType, outValue) := Ceval.lookupVariable(id, inEnv);
+end getVariableTypeAndValueOpt;
 protected function getVariableTypeAndValue
   "This function looks a variable up in the environment, and returns it's type
   and value. If it doesn't have a value, then a default value will be returned."
   input DAE.ComponentRef inCref;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output DAE.Type outType;
   output Values.Value outValue;
 protected
-  DAE.Binding binding;
+  Option<Values.Value> value;
 algorithm
-  (outType, binding) := getVariableTypeAndBinding(inCref, inEnv);
-  outValue := getBindingOrDefault(binding, outType);
-end getVariableTypeAndValue;
-
-protected function getBindingValueOpt
-  "Returns the value in a binding, or NONE()."
-  input DAE.Binding inBinding;
-  output Option<Values.Value> outValue;
-algorithm
-  outValue := match inBinding
+  (outType, value) := getVariableTypeAndValueOpt(inCref, inEnv);
+  outValue := match value
     local
       Values.Value val;
-    case DAE.VALBOUND(valBound = val) then SOME(val);
-    case DAE.EQBOUND(evaluatedExp = SOME(val)) then SOME(val);
-    else NONE();
+    case SOME(val) then val;
+    else generateDefaultBinding(outType);
   end match;
-end getBindingValueOpt;
-
+end getVariableTypeAndValue;
 protected function getBindingOrDefault
   "Returns the value in a binding, or a default value if binding isn't a value
   binding."
@@ -2449,7 +2203,7 @@ protected function getFunctionReturnValue
   "This function fetches one return value for the function, given an output
   variable and an environment."
   input DAE.Element inOutputVar;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Values.Value outValue;
 algorithm
   outValue := match inOutputVar
@@ -2466,113 +2220,15 @@ algorithm
 end getFunctionReturnValue;
 
 protected function getVariableValue
-  "Helper function to getFunctionReturnValue. Fetches a variables value from the
-  environment."
+  "Helper function to getFunctionReturnValue. Fetches the value of a variable,
+   or a default value if it does not have a value."
   input DAE.ComponentRef inCref;
   input DAE.Type inType;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output Values.Value outValue;
 algorithm
-  outValue := matchcontinue inType
-    local
-      Values.Value val;
-      Absyn.Path p;
-
-    // A record doesn't have a value, but an environment with it's components.
-    // So we need to assemble the records value.
-    case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD())
-      algorithm
-        p := ComponentReference.crefToPath(inCref);
-        val := getRecordValue(p, inType, inEnv);
-      then
-        val;
-
-    // All other variables we can just look up in the environment.
-    else
-      algorithm
-        (_, val) := getVariableTypeAndValue(inCref, inEnv);
-      then
-        val;
-  end matchcontinue;
+  (_, outValue) := getVariableTypeAndValue(inCref, inEnv);
 end getVariableValue;
-
-protected function getRecordValue
-  "Looks up the value of a record by looking up the record components in the
-  records environment and assembling a record value."
-  input Absyn.Path inRecordName;
-  input DAE.Type inType;
-  input FCore.Graph inEnv;
-  output Values.Value outValue;
-algorithm
-  outValue := match(inRecordName, inType)
-    local
-      list<DAE.Var> vars;
-      list<Values.Value> vals;
-      list<String> var_names;
-      String id;
-      Absyn.Path p;
-      FCore.Graph env;
-    case (Absyn.IDENT(name = id), DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = p),
-                        varLst = vars))
-      algorithm
-        (_, _, _, _, _, env) :=
-          Lookup.lookupIdentLocal(FCore.emptyCache(), inEnv, id);
-        vals := List.map1(vars, getRecordComponentValue, env);
-        var_names := List.map(vars, TypesDump.getVarName);
-      then
-        Values.RECORD(p, vals, var_names, -1);
-  end match;
-end getRecordValue;
-
-protected function getRecordComponentValue
-  "Looks up the value for a record component."
-  input DAE.Var inVars;
-  input FCore.Graph inEnv;
-  output Values.Value outValues;
-algorithm
-  outValues := match inVars
-    local
-      Values.Value val;
-      Option<Values.Value> oval;
-      String id;
-      DAE.Type ty;
-      DAE.Binding binding, tvbinding;
-
-    // The component is a record itself.
-    case DAE.TYPES_VAR(
-        name = id,
-        ty = ty as DAE.T_COMPLEX(complexClassType = ClassInf.RECORD()))
-      algorithm
-        val := getRecordValue(Absyn.IDENT(id), ty, inEnv);
-      then
-        val;
-
-    // A non-record variable.
-    case DAE.TYPES_VAR(name = id, ty = ty, binding = tvbinding)
-      algorithm
-        (_, DAE.TYPES_VAR(binding = binding), _, _, _, _) :=
-          Lookup.lookupIdentLocal(FCore.emptyCache(), inEnv, id);
-        oval := getBindingValueOpt(binding);
-
-        // if no binding from env then use the typesvar binding.
-        if isNone(oval) then
-          oval := getBindingValueOpt(tvbinding);
-        end if;
-
-        // if there is still no binding in the typesvar then generated default
-        // binding. IDK if this is a good idea. It is like generating a default
-        // equation for a variable if in a model. But this is how it was done.
-        if isSome(oval) then
-          SOME(val) := oval;
-        else
-          val := generateDefaultBinding(ty);
-        end if;
-
-      then
-        val;
-  end match;
-end getRecordComponentValue;
-
 protected function boxReturnValue
   "This function takes a list of return values, and return either a NORETCALL, a
   single value or a tuple with the values depending on how many return variables
@@ -2855,16 +2511,16 @@ protected function optimizeExpTraverser
   while evaluating the function. But it's possible that more forms of
   optimization can be done too."
   input DAE.Exp inExp;
-  input FCore.Graph inEnv;
+  input Ceval.Variables inEnv;
   output DAE.Exp outExp;
-  output FCore.Graph outEnv;
+  output Ceval.Variables outEnv;
 algorithm
   (outExp,outEnv) := match (inExp,inEnv)
     local
       DAE.ComponentRef cref;
       DAE.Type ety;
       list<DAE.Subscript> subs;
-      FCore.Graph env;
+      Ceval.Variables env;
       DAE.Exp exp;
 
     case (DAE.ASUB(exp = DAE.CREF(componentRef = cref, ty = ety), sub = subs), env)

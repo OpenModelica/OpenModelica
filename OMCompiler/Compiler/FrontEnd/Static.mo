@@ -477,7 +477,7 @@ algorithm
       algorithm
         ErrorExt.setCheckpoint("Static.elabExp:IFEXP:HACK") "Extra rollback point so we get the regular error message only once if the hack fails";
         true := Types.isParameterOrConstant(Types.propAllConst(cond_prop));
-        (outCache, Values.BOOL(b)) := Ceval.ceval(cache, inEnv, cond_exp,
+        (outCache, Values.BOOL(b)) := Ceval.ceval(cache, Ceval.noVariables(), cond_exp,
           inImplicit, Absyn.MSG(inInfo));
         (outCache, outExp, outProperties) := elabExpInExpression(outCache, inEnv,
           if b then true_e else false_e, inImplicit, inDoVect, inPrefix, inInfo);
@@ -1249,7 +1249,7 @@ algorithm
     // We need to evaluate the iterator because the rest of the compiler is stupid.
     c := if FGraph.inFunctionScope(inEnv) then iter_const else DAE.C_CONST();
     (outCache, iter_exp, _) :=
-      Ceval.cevalIfConstant(outCache, inEnv, iter_exp, DAE.PROP(full_iter_ty, c), inImpl, inInfo);
+      Ceval.cevalIfConstant(outCache, Ceval.noVariables(), iter_exp, DAE.PROP(full_iter_ty, c), inImpl, inInfo);
 
     (iter_ty, dim) := Types.unliftArrayOrList(full_iter_ty);
     // The iterator needs to be added to two different environments, to hide the
@@ -2232,8 +2232,8 @@ algorithm
     // No step value.
     case (NONE(), _)
       algorithm
-        (cache, start_val) := Ceval.ceval(inCache, inEnv, inStart, inImpl);
-        (cache, stop_val) := Ceval.ceval(cache, inEnv, inStop, inImpl);
+        (cache, start_val) := Ceval.ceval(inCache, Ceval.noVariables(), inStart, inImpl);
+        (cache, stop_val) := Ceval.ceval(cache, Ceval.noVariables(), inStop, inImpl);
         dim := elabRangeSize(start_val, NONE(), stop_val);
       then
         (cache, DAE.T_ARRAY(inType, {DAE.DIM_INTEGER(dim)}));
@@ -2241,9 +2241,9 @@ algorithm
     // Some step value.
     case (SOME(step_exp), _)
       algorithm
-        (cache, start_val) := Ceval.ceval(inCache, inEnv, inStart, inImpl);
-        (cache, step_val) := Ceval.ceval(cache, inEnv, step_exp, inImpl);
-        (cache, stop_val) := Ceval.ceval(cache, inEnv, inStop, inImpl);
+        (cache, start_val) := Ceval.ceval(inCache, Ceval.noVariables(), inStart, inImpl);
+        (cache, step_val) := Ceval.ceval(cache, Ceval.noVariables(), step_exp, inImpl);
+        (cache, stop_val) := Ceval.ceval(cache, Ceval.noVariables(), inStop, inImpl);
         dim := elabRangeSize(start_val, SOME(step_val), stop_val);
       then
         (cache, DAE.T_ARRAY(inType, {DAE.DIM_INTEGER(dim)}));
@@ -3249,7 +3249,7 @@ algorithm
         failure(DAE.C_VAR() := c1);
         c1 := Types.constAnd(c1,Types.propAllConst(prop));
         sty := Types.getPropType(prop);
-        (cache,dimvals) := Ceval.cevalList(cache, env, dims_1, impl, Absyn.NO_MSG(),0);
+        (cache,dimvals) := Ceval.cevalList(cache, Ceval.noVariables(), dims_1, impl, Absyn.NO_MSG(),0);
         (cache,exp,prop) := ExpressionSimplify.elabBuiltinFill2(cache, s_1, sty, dimvals, c1, dims, info);
       then
         (cache, exp, prop);
@@ -4181,7 +4181,7 @@ algorithm
         (intervalCounter,_) := Types.matchType(intervalCounter,ty1,DAE.T_INTEGER_DEFAULT,true);
         (resolution,_) := Types.matchType(resolution,ty2,DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if resolution >= 1 (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, resolution, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), resolution, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(val) >= 1,
           Error.WRONG_VALUE_OF_ARG, {"Clock", "resolution", ValuesDump.valString(val), ">= 1"}, info);
         resolution := ValuesUtil.valueExp(val, SOME(resolution));
@@ -4231,7 +4231,7 @@ algorithm
         (c,_) := Types.matchType(c,ty1,DAE.T_CLOCK_DEFAULT,true);
         (solverMethod,_) := Types.matchType(solverMethod,ty2,DAE.T_STRING_DEFAULT,true);
         // evaluate structural solverMethod (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, solverMethod, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), solverMethod, false, Absyn.MSG(info), 0);
         solverMethod := ValuesUtil.valueExp(val, SOME(solverMethod));
         call := DAE.CLKCONST(DAE.SOLVER_CLOCK(c, solverMethod));
       then (cache, call, prop);
@@ -4246,7 +4246,7 @@ algorithm
         (c,_) := Types.matchType(c,ty1,DAE.T_CLOCK_DEFAULT,true);
         (solverMethod,_) := Types.matchType(solverMethod,ty2,DAE.T_STRING_DEFAULT,true);
         // evaluate structural solverMethod (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, solverMethod, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), solverMethod, false, Absyn.MSG(info), 0);
         solverMethod := ValuesUtil.valueExp(val, SOME(solverMethod));
         call := DAE.CLKCONST(DAE.SOLVER_CLOCK(c, solverMethod));
       then (cache, call, prop);
@@ -4411,7 +4411,7 @@ algorithm
         (cache, shiftCounter, prop2) := elabExpInExpression(cache,env,ashiftCounter,impl,true,pre,info);
         (shiftCounter,_) := Types.matchType(shiftCounter,Types.getPropType(prop2),DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if shiftCounter >= 0 (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, shiftCounter, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), shiftCounter, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(val) >= 0,
           Error.WRONG_VALUE_OF_ARG, {"shiftSample", "shiftCounter", ValuesDump.valString(val), ">= 0"}, info);
         ashiftCounter := Absyn.INTEGER(ValuesUtil.valueInteger(val));
@@ -4434,14 +4434,14 @@ algorithm
         (cache, shiftCounter, prop2) := elabExpInExpression(cache,env,ashiftCounter,impl,true,pre,info);
         (shiftCounter,_) := Types.matchType(shiftCounter,Types.getPropType(prop2),DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if shiftCounter >= 0 (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, shiftCounter, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), shiftCounter, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(val) >= 0,
           Error.WRONG_VALUE_OF_ARG, {"shiftSample", "shiftCounter", ValuesDump.valString(val), ">= 0"}, info);
         ashiftCounter := Absyn.INTEGER(ValuesUtil.valueInteger(val));
         (cache, resolution, prop3) := elabExpInExpression(cache,env,aresolution,impl,true,pre,info);
         (resolution,_) := Types.matchType(resolution,Types.getPropType(prop3),DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if resolution >= 1 (rfranke)
-        (cache, rval) := Ceval.ceval(cache, env, resolution, false, Absyn.MSG(info), 0);
+        (cache, rval) := Ceval.ceval(cache, Ceval.noVariables(), resolution, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(rval) >= 1,
           Error.WRONG_VALUE_OF_ARG, {"shiftSample", "resolution", ValuesDump.valString(rval), ">= 1"}, info);
         aresolution := Absyn.INTEGER(ValuesUtil.valueInteger(rval));
@@ -4490,7 +4490,7 @@ algorithm
         (cache, backCounter, prop2) := elabExpInExpression(cache,env,abackCounter,impl,true,pre,info);
         (backCounter,_) := Types.matchType(backCounter,Types.getPropType(prop2),DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if backCounter >= 0 (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, backCounter, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), backCounter, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(val) >= 0,
           Error.WRONG_VALUE_OF_ARG, {"backSample", "backCounter", ValuesDump.valString(val), ">= 0"}, info);
         abackCounter := Absyn.INTEGER(ValuesUtil.valueInteger(val));
@@ -4513,14 +4513,14 @@ algorithm
         (cache, backCounter, prop2) := elabExpInExpression(cache,env,abackCounter,impl,true,pre,info);
         (backCounter,_) := Types.matchType(backCounter,Types.getPropType(prop2),DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if backCounter >= 0 (rfranke)
-        (cache, val) := Ceval.ceval(cache, env, backCounter, false, Absyn.MSG(info), 0);
+        (cache, val) := Ceval.ceval(cache, Ceval.noVariables(), backCounter, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(val) >= 0,
           Error.WRONG_VALUE_OF_ARG, {"backSample", "backCounter", ValuesDump.valString(val), ">= 0"}, info);
         abackCounter := Absyn.INTEGER(ValuesUtil.valueInteger(val));
         (cache, resolution, prop3) := elabExpInExpression(cache,env,aresolution,impl,true,pre,info);
         (resolution,_) := Types.matchType(resolution,Types.getPropType(prop3),DAE.T_INTEGER_DEFAULT,true);
         // evaluate and check if resolution >= 1 (rfranke)
-        (cache, rval) := Ceval.ceval(cache, env, resolution, false, Absyn.MSG(info), 0);
+        (cache, rval) := Ceval.ceval(cache, Ceval.noVariables(), resolution, false, Absyn.MSG(info), 0);
         Error.assertionOrAddSourceMessage(ValuesUtil.valueInteger(rval) >= 1,
           Error.WRONG_VALUE_OF_ARG, {"backSample", "resolution", ValuesDump.valString(rval), ">= 1"}, info);
         aresolution := Absyn.INTEGER(ValuesUtil.valueInteger(rval));
@@ -5282,7 +5282,7 @@ algorithm
 
   // Evaluate the first argument.
   (outCache, Values.INTEGER(dim_int)) :=
-    Ceval.ceval(inCache, inEnv, dim_exp, false, Absyn.MSG(inInfo));
+    Ceval.ceval(inCache, Ceval.noVariables(), dim_exp, false, Absyn.MSG(inInfo));
 
   // Elaborate the rest of the arguments, the arrays to concatenate.
   (outCache, arr_expl, arr_props) := elabExpList(outCache, inEnv,
@@ -5361,7 +5361,7 @@ algorithm
 
     try
       (outCache, Values.INTEGER(sz)) :=
-        Ceval.ceval(outCache, inEnv, dim_exp, false, msg);
+        Ceval.ceval(outCache, Ceval.noVariables(), dim_exp, false, msg);
       dim_size := DAE.DIM_INTEGER(sz);
       dim_exp := DAE.ICONST(sz);
     else
@@ -6456,7 +6456,7 @@ algorithm
       FCore.Graph env;
     case (DAE.DIM_EXP(exp),(cache,env))
       algorithm
-        (cache,Values.INTEGER(i)) := Ceval.ceval(cache,env,exp,false,Absyn.NO_MSG(),0);
+        (cache,Values.INTEGER(i)) := Ceval.ceval(cache,Ceval.noVariables(),exp,false,Absyn.NO_MSG(),0);
       then (DAE.DIM_INTEGER(i),(cache,env));
     else (inDim,inTpl);
   end matchcontinue;
@@ -6843,7 +6843,7 @@ algorithm
   (call_exp,_) := ExpressionSimplify.condsimplify(didInline,call_exp);
   prop_1 := if didInline then Types.setPropType(prop_1, restype) else prop_1;
   if not isImpure then
-    (cache, call_exp, prop_1) := Ceval.cevalIfConstant(cache, inEnv, call_exp, prop_1, impl, info);
+    (cache, call_exp, prop_1) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), call_exp, prop_1, impl, info);
   end if;
   expProps := if Util.isSuccess(status) then SOME((call_exp,prop_1)) else NONE();
   outCache := cache;
@@ -8077,7 +8077,7 @@ algorithm
     case SLOT(defaultArg = DAE.FUNCARG(name=name), arg = SOME(exp))
       algorithm
         // Constant evaluate the bound expression.
-        (_, val) := Ceval.ceval(inCache, inEnv, exp, false, Absyn.NO_MSG(), 0);
+        (_, val) := Ceval.ceval(inCache, Ceval.noVariables(), exp, false, Absyn.NO_MSG(), 0);
         exp := ValuesUtil.valueExp(val, SOME(exp));
         ty := Expression.typeof(exp);
         // Create a binding from the evaluated expression.
@@ -8122,7 +8122,7 @@ algorithm
     case SLOT(defaultArg as DAE.FUNCARG(), _, SOME(exp), dims, idx, ses)::rest
       algorithm
         // Constant evaluate the bound expression.
-        (cache, val) := Ceval.ceval(inCache, inEnv, exp, false, Absyn.NO_MSG(), 0);
+        (cache, val) := Ceval.ceval(inCache, Ceval.noVariables(), exp, false, Absyn.NO_MSG(), 0);
         exp := ValuesUtil.valueExp(val, SOME(exp));
         // Create a binding from the evaluated expression.
         slot := SLOT(defaultArg,true,SOME(exp),dims,idx,ses);
@@ -8268,7 +8268,7 @@ algorithm
     // Array type, evaluate the dimension.
     case DAE.T_ARRAY(ty, {dim})
       algorithm
-        (_, Values.INTEGER(n)) := Ceval.cevalDimension(inCache, inEnv, dim, false, Absyn.NO_MSG(), 0);
+        (_, Values.INTEGER(n)) := Ceval.cevalDimension(inCache, Ceval.noVariables(), dim, false, Absyn.NO_MSG(), 0);
         ty := evaluateFuncArgTypeDims(ty, inEnv, inCache);
       then
         DAE.T_ARRAY(ty, {DAE.DIM_INTEGER(n)});
@@ -9809,7 +9809,7 @@ algorithm
       algorithm
         cr := ComponentReferenceBasics.crefStripLastSubs(inCref);
         subsc := ComponentReference.crefLastSubs(inCref);
-        (outCache, v) := Ceval.cevalCref(outCache, inEnv, cr, false, Absyn.MSG(info), 0);
+        (outCache, v) := Ceval.cevalCref(outCache, Ceval.noVariables(), cr, false, Absyn.MSG(info), 0);
         e := ValuesUtil.valueExp(v);
         e := Expression.makeASUB(e, list(Expression.getSubscriptExp(sub) for sub in subsc));
       then
@@ -9821,7 +9821,7 @@ algorithm
         true := Types.equivtypes(inType, idTy);
 
         try
-          (outCache, v) := Ceval.cevalCrefBinding(outCache, inEnv, inCref, binding, false, Absyn.MSG(info), 0);
+          (outCache, v) := Ceval.cevalCrefBinding(outCache, Ceval.noVariables(), inCref, binding, false, Absyn.MSG(info), 0);
           e := ValuesUtil.valueExp(v);
         else
           // Couldn't evaluate binding, replace the cref with the unevaluated binding.
@@ -9853,7 +9853,7 @@ algorithm
         cr := fillCrefSubscripts(inCref, inType);
         e := Expression.makeCrefExp(cr, expTy);
         e := crefVectorize(inVectorize, e, inType, sexp, expIdTy);
-        (outCache, v) := Ceval.ceval(outCache, inEnv, e, false, Absyn.MSG(info), 0);
+        (outCache, v) := Ceval.ceval(outCache, Ceval.noVariables(), e, false, Absyn.MSG(info), 0);
         e := ValuesUtil.valueExp(v, SOME(e));
       then
         (e, DAE.C_CONST(), inAttributes);
@@ -9871,7 +9871,7 @@ algorithm
         expIdTy := Types.simplifyType(idTy);
         cr := fillCrefSubscripts(inCref, inType);
         e := crefVectorize(inVectorize, Expression.makeCrefExp(cr, expTy), inType, sexp, expIdTy);
-        (outCache, v) := Ceval.ceval(outCache, inEnv, e, false, Absyn.MSG(info), 0);
+        (outCache, v) := Ceval.ceval(outCache, Ceval.noVariables(), e, false, Absyn.MSG(info), 0);
         e := ValuesUtil.valueExp(v, SOME(e));
       then
         (e, DAE.C_PARAM(), attr);
@@ -10869,15 +10869,15 @@ algorithm
       algorithm
         int_dim := Expression.dimensionSize(inDimension);
         true := Types.isParameterOrConstant(inConst);
-        (cache, sub) := Ceval.cevalSubscript(inCache, inEnv, inSubscript, int_dim, inImpl, Absyn.MSG(inInfo), 0);
+        (cache, sub) := Ceval.cevalSubscript(inCache, Ceval.noVariables(), inSubscript, int_dim, inImpl, Absyn.MSG(inInfo), 0);
       then
         (cache, sub);
 
     case (DAE.DIM_EXP(exp=e), _)
       algorithm
         true := Types.isParameterOrConstant(inConst);
-        (_, Values.INTEGER(integer=int_dim)) := Ceval.ceval(inCache,inEnv,e,true,Absyn.MSG(inInfo),0);
-        (cache, sub) := Ceval.cevalSubscript(inCache, inEnv, inSubscript, int_dim, inImpl, Absyn.MSG(inInfo), 0);
+        (_, Values.INTEGER(integer=int_dim)) := Ceval.ceval(inCache,Ceval.noVariables(),e,true,Absyn.MSG(inInfo),0);
+        (cache, sub) := Ceval.cevalSubscript(inCache, Ceval.noVariables(), inSubscript, int_dim, inImpl, Absyn.MSG(inInfo), 0);
       then
         (cache, sub);
 
@@ -10954,7 +10954,7 @@ algorithm
         (cache, sub_1, prop as DAE.PROP(constFlag = const)) :=
           elabExpInExpression(cache, env, sub, impl, true, pre, info);
         (cache, sub_1, prop as DAE.PROP(type_ = ty)) :=
-          Ceval.cevalIfConstant(cache, env, sub_1, prop, impl, info);
+          Ceval.cevalIfConstant(cache, Ceval.noVariables(), sub_1, prop, impl, info);
         sub_2 := elabSubscriptType(ty, sub, sub_1, info);
       then
         (cache, sub_2, const, SOME(prop));
@@ -11166,7 +11166,7 @@ algorithm
   if Types.isConstant(cond_c) then
     // If the condition is constant, try to evaluate it and choose a branch.
     try
-      (outCache, Values.BOOL(cond)) := Ceval.ceval(inCache, inEnv, cond_exp,
+      (outCache, Values.BOOL(cond)) := Ceval.ceval(inCache, Ceval.noVariables(), cond_exp,
         inImplicit, Absyn.NO_MSG(), 0);
 
       if cond then
@@ -11218,7 +11218,7 @@ algorithm
         cr := ComponentReference.crefPrependIdent(prefixCr,n,{},ty2);
         (cache,_,t) := Lookup.lookupVar(cache,env, cr);
         sl := Types.getDimensionSizes(t);
-        (cache,ss_1) := Ceval.cevalSubscripts(cache,env, ss, sl, impl, Absyn.NO_MSG(),0);
+        (cache,ss_1) := Ceval.cevalSubscripts(cache,Ceval.noVariables(), ss, sl, impl, Absyn.NO_MSG(),0);
       then
         (cache,ComponentReferenceBasics.makeCrefIdent(n,ty2,ss_1));
   end match;
@@ -11251,7 +11251,7 @@ algorithm
       algorithm
         (cache,_,t,_,_,_,_,_,_) := Lookup.lookupVarIdent(cache, env, n);
         sl := Types.getDimensionSizes(t);
-        (cache,ss_1) := Ceval.cevalSubscripts(cache, env, ss, sl, impl, Absyn.NO_MSG(),0);
+        (cache,ss_1) := Ceval.cevalSubscripts(cache, Ceval.noVariables(), ss, sl, impl, Absyn.NO_MSG(),0);
         ty2 := Types.simplifyType(t);
       then
         (cache,ComponentReferenceBasics.makeCrefIdent(n,ty2,ss_1));
@@ -11262,7 +11262,7 @@ algorithm
         (cache,_,t,_,_,_,_,componentEnv,_) := Lookup.lookupVarIdent(cache, env, n);
         ty2 := Types.simplifyType(t);
         sl := Types.getDimensionSizes(t);
-        (cache,ss_1) := Ceval.cevalSubscripts(cache, env, ss, sl, impl, Absyn.NO_MSG(),0);
+        (cache,ss_1) := Ceval.cevalSubscripts(cache, Ceval.noVariables(), ss, sl, impl, Absyn.NO_MSG(),0);
        //(cache,c_1) = canonCref2(cache, env, c, ComponentReferenceBasics.makeCrefIdent(n,ty2,ss), impl);
        (cache, c_1) := canonCref(cache, componentEnv, c, impl);
       then
@@ -11493,7 +11493,7 @@ algorithm
     case (DAE.PROP(DAE.T_INTEGER(), cnst), _)
       algorithm
         true := Types.isParameterOrConstant(cnst);
-        (cache, Values.INTEGER(i)) := Ceval.ceval(inCache, inEnv, inExp, inImpl);
+        (cache, Values.INTEGER(i)) := Ceval.ceval(inCache, Ceval.noVariables(), inExp, inImpl);
       then
         (cache, SOME(DAE.DIM_INTEGER(i)));
 
@@ -11516,14 +11516,14 @@ algorithm
     case (DAE.PROP(DAE.T_INTEGER(), _), true)
       algorithm
         (cache, e, _) :=
-          Ceval.cevalIfConstant(inCache, inEnv, inExp, inProperties, inImpl, inInfo);
+          Ceval.cevalIfConstant(inCache, Ceval.noVariables(), inExp, inProperties, inImpl, inInfo);
       then
         (cache, SOME(DAE.DIM_EXP(e)));
 
     case (_, _)
       algorithm
         (cache, e as DAE.SIZE(_, _), _) :=
-          Ceval.cevalIfConstant(inCache, inEnv, inExp, inProperties, inImpl, inInfo);
+          Ceval.cevalIfConstant(inCache, Ceval.noVariables(), inExp, inProperties, inImpl, inInfo);
       then
         (cache, SOME(DAE.DIM_EXP(e)));
 
