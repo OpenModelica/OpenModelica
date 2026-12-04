@@ -785,7 +785,7 @@ algorithm
   if not selfReference then
     node := Inst.instPackage(node, context);
 
-    // allow lookup in partial nodes if -d=nfAPI is on
+    // allow lookup in partial nodes in a relaxed context
     if InstNode.isPartial(node) and not (InstContext.inRelaxed(context) or InstContext.inRedeclared(context)) then
       state := LookupState.ERROR(LookupState.PARTIAL_CLASS());
       return;

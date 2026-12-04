@@ -1,6 +1,5 @@
 // name: Issue7706.mos
 // status: correct
-// cflags: -d=nfAPI
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 getComponents(Modelica.Thermal.FluidHeatFlow.Components.OpenTank); getErrorString();

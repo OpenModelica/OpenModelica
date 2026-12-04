@@ -255,4 +255,12 @@ thread_local! {
     /// Source: `ExpressionSolve.checkSolveCoefficient`, read by `NFInst`.
     pub static structuralParameters: RefCell<metamodelica::List<ArcStr>> =
         RefCell::new(metamodelica::nil());
+
+    /// Index 47 — Whether a scripting API function runs.
+    ///
+    /// `Some(true)` while `CevalScript.cevalInteractiveFunctions2` runs;
+    /// `Some(false)` while a script statement or a translation runs inside it.
+    /// Source: `NFInstContext.setApiMode`, read by `NFInstContext.inApiMode`.
+    pub static nfApiMode: RefCell<Option<bool>> =
+        const { RefCell::new(None) };
 }

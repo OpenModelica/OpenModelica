@@ -2,10 +2,9 @@
 // keywords:
 // status: correct
 //
-// Tests if -d=nfAPI shows component PwmPulser
+// Tests if the API shows component PwmPulser
 //
 
-setCommandLineOptions("-d=nfAPI"); getErrorString();
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 loadFile("RedBoxIssue.mo");
@@ -17,8 +16,6 @@ getComponents(RedBoxIssue.MyModel, useQuotes = true); getErrorString();
 getIconAnnotation(RedBoxIssue.Support.PwmPulser); getErrorString();
 
 // Result:
-// true
-// ""
 // true
 // ""
 // true

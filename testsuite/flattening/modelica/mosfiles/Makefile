@@ -34,6 +34,7 @@ QuotedIdentifier.mos \
 QuotedIdentifierCSV.mos \
 Return.mos \
 ScriptAssignFirstOutput.mos \
+ScriptStrictTyping.mos \
 StringArrayReturn.mos \
 StringSignificantDigits.mos \
 TestInstallMissingPackages.mos \

@@ -101,6 +101,7 @@ import HashTableCrILst;
 import HpcOmSimCodeMain;
 import HpcOmTaskGraph;
 import NFConvertDAE;
+import NFInstContext;
 import RuntimeSources;
 import SemanticVersion;
 import ParamDeps;
@@ -2164,10 +2165,10 @@ protected function translateModelCallBackendNB
 protected
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
   NBackendDAE bdae;
-  Boolean nf_api;
+  Option<Boolean> api_mode;
 algorithm
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, true);
-  nf_api := FlagsUtil.set(Flags.NF_API, false);
+  api_mode := NFInstContext.setApiMode(false);
 
   System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
   bdae := NBackendDAE.lower(inFlatModel, funcMap, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt), SymbolTable.getAbsyn());
@@ -2177,7 +2178,7 @@ algorithm
   bdae := NBackendDAE.main(bdae);
   timeBackend := System.realtimeTock(ClockIndexes.RT_CLOCK_BACKEND);
   ExecStat.execStat("backend");
-  FlagsUtil.set(Flags.NF_API, nf_api);
+  NFInstContext.restoreApiMode(api_mode);
 
   (outLibs, outFileDir, timeSimCode, timeTemplates, oldFunctionTree) := generateModelCodeNewBackend(bdae, inClassName, inFileNamePrefix, inSimSettingsOpt, kind);
 

@@ -167,6 +167,8 @@ fn parse_args(args: Vec<String>) -> Result<Options, String> {
 /// panic when called. Each thread therefore does this for itself.
 fn init_compiler() -> Result<(), &'static str> {
     openmodelica_util::Global::initialize();
+    // The graphics are drawn as the scripting API draws them (NFInstContext.inApiMode).
+    openmodelica_util::Globals::nfApiMode.with(|mode| *mode.borrow_mut() = Some(true));
     openmodelica_error::ErrorExt::registerModelicaFormatError();
     openmodelica_error::ErrorExt::initAssertionFunctions();
     openmodelica_util::FlagsUtil::new(metamodelica::nil())?;
