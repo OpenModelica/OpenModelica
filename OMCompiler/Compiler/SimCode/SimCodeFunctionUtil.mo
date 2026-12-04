@@ -65,7 +65,6 @@ import ExpressionSimplify;
 import Flags;
 import Graph;
 import List;
-import Mod;
 import SCode;
 import SCodeUtil;
 import StringUtil;
@@ -2392,7 +2391,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(str))) :=
-          Mod.getUnelabedSubMod(inMod, "IncludeDirectory");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "IncludeDirectory");
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         istr := "\"-I"+str+"\"";
       then if System.directoryExists(str) then {istr} else {};
@@ -2480,7 +2479,7 @@ algorithm
         str := matchcontinue inMod
           case _
             algorithm
-              SCode.MOD(binding = SOME(Absyn.STRING(str))) := Mod.getUnelabedSubMod(inMod, "LibraryDirectory");
+              SCode.MOD(binding = SOME(Absyn.STRING(str))) := SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "LibraryDirectory");
             then str;
           else "modelica://" + AbsynUtil.pathFirstIdent(path) + "/Resources/Library";
         end matchcontinue;
@@ -2621,7 +2620,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(str))) :=
-          Mod.getUnelabedSubMod(inMod, "LibraryDirectory");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "LibraryDirectory");
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         platform1 := System.openModelicaPlatform();
         platform2 := System.openModelicaPlatformAlternative();
@@ -2897,42 +2896,42 @@ algorithm
     case "wasm"
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInWasmFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case "wasm"
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInWasmFormat(exp);
       then
         (libs,names);
     case "msvc"
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInMSVCFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case "msvc"
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInMSVCFormat(exp);
       then
         (libs,names);
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInGccFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case _
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInGccFormat(exp);
       then
         (libs,names);
@@ -2952,7 +2951,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(inc)), info = SOURCEINFO(fileName=fileName,lineNumberStart=lineNumberStart)) :=
-          Mod.getUnelabedSubMod(inMod, "Include");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Include");
         str := "#line "+intString(lineNumberStart)+" \""+fileName+"\"";
         inc_1 := System.unescapedString(inc);
         includes := if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then {str,inc_1} else {inc_1};
@@ -2971,7 +2970,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME((Absyn.BOOL(b)))) :=
-          Mod.getUnelabedSubMod(inMod, "DynamicLoad");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "DynamicLoad");
       then
         b;
     else false;

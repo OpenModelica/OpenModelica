@@ -44,7 +44,6 @@ public import AvlTreePathFunction;
 public import BackendDAE;
 public import DAE;
 public import FCore;
-public import FGraph;
 
 protected
 import Array;
@@ -3400,7 +3399,7 @@ algorithm
 
     // prepare vars and equations for BackendDAE
     cache := FCore.emptyCache();
-    graph := FGraph.empty();
+    graph := FCore.EG("empty");
     shared := BackendDAEUtil.createEmptyShared(BackendDAE.ALGEQSYSTEM(), einfo, cache, graph);
     shared := BackendDAEUtil.setSharedGlobalKnownVars(shared, globalKnownVars);
     shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);

@@ -476,8 +476,8 @@ constant DebugFlag PARALLEL_CODEGEN = DEBUG_FLAG(147, "parallelCodegen", EXTERNA
   "Enables code generation in parallel (disable this if compiling a model causes you to run out of RAM).");
 constant DebugFlag SERIALIZED_SIZE = DEBUG_FLAG(148, "reportSerializedSize", EXTERNAL(), false,
   "Reports serialized sizes of various data structures used in the compiler.");
-constant DebugFlag BACKEND_KEEP_ENV_GRAPH = DEBUG_FLAG(149, "backendKeepEnv", EXTERNAL(), true,
-  "When enabled, the environment is kept when entering the backend, which enables CevalFunction (function interpretation) to work. This module not essential for the backend to function in most cases, but can improve simulation performance by evaluating functions. The drawback to keeping the environment graph in memory is that it is huge (~80% of the total memory in use when returning the frontend DAE).");
+constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(149, "debugAdjoint", EXTERNAL(), false,
+  "Dumps debug output for the adjoint differentiation process in the new backend.");
 constant DebugFlag DUMPBACKENDINLINE = DEBUG_FLAG(150, "dumpBackendInline", EXTERNAL(), false,
   "Dumps debug output while inline function.");
 constant DebugFlag DUMPBACKENDINLINE_VERBOSE = DEBUG_FLAG(151, "dumpBackendInlineVerbose", EXTERNAL(), false,
@@ -570,8 +570,6 @@ constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
   "Dumps information about equation solving.");
 constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(195, "forceScalarize", EXTERNAL(), false,
   "Forces scalarization to be done when it would normally be automatically disabled.");
-constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(196, "debugAdjoint", EXTERNAL(), false,
-  "Dumps debug output for the adjoint differentiation process in the new backend.");
 
 public
 // CONFIGURATION FLAGS

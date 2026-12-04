@@ -51,7 +51,6 @@ import NFApi;
 import NFInteractive;
 import RewriteRules;
 import SymbolTable;
-import InstHashTable;
 
 public function initializeBackendInterface
 algorithm
@@ -59,7 +58,6 @@ algorithm
     noRewriteRulesFrontEnd,
     rewriteFrontEnd,
     appendLibrary,
-    InstHashTable.init,
     evalScriptingFunction,
     NFInteractive.lookupVariable));
   BackendCevalInterface.initializeBackendInterface(BackendCevalInterface.BACKEND_INTERFACE_FUNCTIONS(

@@ -210,7 +210,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.TOTAL_TEARING_DUMPVERBOSE,
   Flags.PARALLEL_CODEGEN,
   Flags.SERIALIZED_SIZE,
-  Flags.BACKEND_KEEP_ENV_GRAPH,
+  Flags.DEBUG_ADJOINT,
   Flags.DUMPBACKENDINLINE,
   Flags.DUMPBACKENDINLINE_VERBOSE,
   Flags.BLT_MATRIX_DUMP,
@@ -256,8 +256,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_EVENTS,
   Flags.DUMP_RESIZABLE,
   Flags.DUMP_SOLVE,
-  Flags.FORCE_SCALARIZE,
-  Flags.DEBUG_ADJOINT
+  Flags.FORCE_SCALARIZE
 };
 
 protected
