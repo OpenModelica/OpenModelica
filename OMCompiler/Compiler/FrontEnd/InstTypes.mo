@@ -80,16 +80,5 @@ type InstDims = list<list<DAE.Dimension>>
  This so when instantiating classes extending from primitive types can collect the dimension of -one- surrounding scope to create type.
  E.g. RealInput p[3]; gives the list {3} for this scope and other lists for outer (in instance hierachy) scopes";
 
-public function callingScopeStr
-  input CallingScope inCallingScope;
-  output String str;
-algorithm
-  str := match inCallingScope
-    case TOP_CALL() then "topCall";
-    case INNER_CALL() then "innerCall";
-    case TYPE_CALL() then "typeCall";
-  end match;
-end callingScopeStr;
-
 annotation(__OpenModelica_Interface="frontend_inst");
 end InstTypes;

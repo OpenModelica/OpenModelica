@@ -966,7 +966,7 @@ fn test_fold22() {
     let lst = list![1i32, 2];
     let (s1, s2) = L::fold22(
         &lst,
-        &|x, __b1: &_, __b2: &_, acc1: i32, acc2: i32| {
+        &|x, __b1: &_, __b2: &_, acc1: &i32, acc2: &i32| {
             let _a: i32 = ::std::clone::Clone::clone(__b1);
             let _b: i32 = ::std::clone::Clone::clone(__b2);
             Ok((acc1 + x, acc2 + x))
@@ -1721,7 +1721,7 @@ fn test_map_array() {
 #[test]
 fn test_map_check_reference_eq() {
     let lst = list![1i32, 2, 3];
-    let result = L::mapCheckReferenceEq(lst.clone(), &|x| Ok(x)).unwrap();
+    let result = L::mapCheckReferenceEq(lst.clone(), &|x| Ok(*x)).unwrap();
     assert_eq!(result, list![1i32, 2, 3]);
 }
 

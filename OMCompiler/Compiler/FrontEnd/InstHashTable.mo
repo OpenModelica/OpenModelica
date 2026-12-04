@@ -85,22 +85,6 @@ algorithm
   end try;
 end init;
 
-function release
-algorithm
-  setGlobalRoot(Global.instHashIndex, emptyInstHashTable());
-  OperatorOverloading.initCache();
-end release;
-
-function get
-  input Key k;
-  output Value v;
-protected
-  HashTable ht;
-algorithm
-  ht := getGlobalRoot(Global.instHashIndex);
-  v := BaseHashTable.get(k, ht);
-end get;
-
 uniontype CachedInstItem
   // *important* inputs/outputs for instClassIn
   record FUNC_instClassIn
@@ -115,82 +99,6 @@ uniontype CachedInstItem
   end FUNC_partialInstClassIn;
 
 end CachedInstItem;
-
-function addToInstCache
-  input Absyn.Path fullEnvPathPlusClass;
-  input Option<CachedInstItem> fullInstOpt;
-  input Option<CachedInstItem> partialInstOpt;
-algorithm
-  () := matchcontinue(fullInstOpt, partialInstOpt)
-    local
-      HashTable instHash;
-      Option<CachedInstItem> opt;
-      list<Option<CachedInstItem>> lst;
-
-    // nothing is we have -d=noCache
-    case (_, _)
-      algorithm
-        false := Flags.isSet(Flags.CACHE);
-       then
-         ();
-
-    // we have them both
-    case (SOME(_), SOME(_))
-      algorithm
-        instHash := getGlobalRoot(Global.instHashIndex);
-        instHash := BaseHashTable.add((fullEnvPathPlusClass,{fullInstOpt,partialInstOpt}),instHash);
-        setGlobalRoot(Global.instHashIndex, instHash);
-      then
-        ();
-
-    // we have a partial inst result and the full in the cache
-    case (NONE(), SOME(_))
-      algorithm
-        instHash := getGlobalRoot(Global.instHashIndex);
-        // see if we have a full inst here
-        {opt,_} := BaseHashTable.get(fullEnvPathPlusClass, instHash);
-        instHash := BaseHashTable.add((fullEnvPathPlusClass,{opt,partialInstOpt}),instHash);
-        setGlobalRoot(Global.instHashIndex, instHash);
-      then
-        ();
-
-    // we have a partial inst result and the full is NOT in the cache
-    case (NONE(), SOME(_))
-      algorithm
-        instHash := getGlobalRoot(Global.instHashIndex);
-        // see if we have a full inst here
-        // failed above {SOME(fullInst),_} = get(fullEnvPathPlusClass, instHash);
-        instHash := BaseHashTable.add((fullEnvPathPlusClass,{NONE(),partialInstOpt}),instHash);
-        setGlobalRoot(Global.instHashIndex, instHash);
-      then
-        ();
-
-    // we have a full inst result and the partial in the cache
-    case (SOME(_), NONE())
-      algorithm
-        instHash := getGlobalRoot(Global.instHashIndex);
-        // see if we have a partial inst here
-        _::(lst as {SOME(_)}) := BaseHashTable.get(fullEnvPathPlusClass, instHash);
-        instHash := BaseHashTable.add((fullEnvPathPlusClass,fullInstOpt::lst),instHash);
-        setGlobalRoot(Global.instHashIndex, instHash);
-      then
-        ();
-
-    // we have a full inst result and the partial is NOT in the cache
-    case (SOME(_), NONE())
-      algorithm
-        instHash := getGlobalRoot(Global.instHashIndex);
-        // see if we have a partial inst here
-        // failed above {_,SOME(partialInst)} = get(fullEnvPathPlusClass, instHash);
-        instHash := BaseHashTable.add((fullEnvPathPlusClass,{fullInstOpt,NONE()}),instHash);
-        setGlobalRoot(Global.instHashIndex, instHash);
-      then
-        ();
-
-    // we failed above??!!
-    else ();
-  end matchcontinue;
-end addToInstCache;
 
 protected type HashTableKeyFunctionsType = tuple<FuncHashKey,FuncKeyEqual,FuncKeyStr,FuncValueStr>;
 protected type HashTable = tuple<

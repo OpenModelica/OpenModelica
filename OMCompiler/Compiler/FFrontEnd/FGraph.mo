@@ -50,7 +50,6 @@ import DAE;
 import ClassInf;
 import FCore;
 import FNode;
-import InnerOuter;
 import FCore.RefTree;
 
 protected
@@ -552,63 +551,6 @@ algorithm
   end matchcontinue;
 end printGraphPathStr;
 
-public function openScope
-"Opening a new scope in the graph means adding a new node in the current scope."
-  input Graph inGraph;
-  input SCode.Encapsulated encapsulatedPrefix;
-  input Name inName;
-  input Option<FCore.ScopeType> inScopeType;
-  output Graph outGraph;
-protected
-  Ref p;
-algorithm
-  p := lastScopeRef(inGraph);
-  outGraph := matchcontinue(inGraph, inName)
-    local
-      Graph g;
-      Name n;
-      Node no;
-      Ref r;
-
-    // see if we have it as a class instance
-    case (g, n)
-      algorithm
-        r := FNode.child(p, n);
-        FCore.CL(status = FCore.CLS_INSTANCE(_)) := FNode.refData(r);
-        FNode.addChildRef(p, n, r);
-        g := pushScopeRef(g, r);
-      then
-        g;
-
-    // see if we have a child with the same name!
-    case (g, n)
-      algorithm
-        r := FNode.child(p, n);
-        r := FNode.copyRefNoUpdate(r);
-        // FNode.addChildRef(p, n, r);
-        g := pushScopeRef(g, r);
-      then
-        g;
-
-    // else open a new scope!
-    case (g, n)
-      algorithm
-        (g, no) := node(g, n, {p}, FCore.ND(inScopeType));
-        r := FNode.toRef(no);
-        // FNode.addChildRef(p, n, r);
-        g := pushScopeRef(g, r);
-      then
-        g;
-
-    else
-      algorithm
-        Error.addCompilerError("FGraph.openScope: failed to open new scope in scope: " + getGraphNameStr(inGraph) + " name: " + inName + "\n");
-      then
-        fail();
-
-  end matchcontinue;
-end openScope;
-
 public function inForLoopScope "returns true if environment has a frame that is a for loop"
   input Graph inGraph;
   output Boolean res;
@@ -998,42 +940,6 @@ algorithm
   end matchcontinue;
 end mkComponentNode;
 
-public function mkClassNode
-"This function adds a class definition to the environment.
- Enumeration are expanded from a list into a class with components"
-  input Graph inGraph;
-  input SCode.Element inClass;
-  input DAE.Prefix inPrefix;
-  input DAE.Mod inMod;
-  input Boolean checkDuplicate = false;
-  output Graph outGraph;
-algorithm
-  outGraph := matchcontinue (inGraph, inClass)
-    local
-      Name n;
-      Graph g;
-      Ref r;
-
-    // already there as class instance, do nothing!
-    case (g, SCode.CLASS(name = n))
-      algorithm
-        r := lastScopeRef(g);
-        r := FNode.child(r, n);
-        FCore.CL(status = FCore.CLS_INSTANCE(_)) := FNode.refData(r);
-      then
-        g;
-
-    case (g, SCode.CLASS())
-      algorithm
-        r := lastScopeRef(g);
-        g := FGraphBuildEnv.mkClassNode(inClass, inPrefix, inMod, r,
-          FCore.USERDEFINED(), g, checkDuplicate);
-      then
-        g;
-
-  end matchcontinue;
-end mkClassNode;
-
 public function mkTypeNode
 "This function adds a class definition to the environment.
  Enumeration are expanded from a list into a class with components"
@@ -1056,50 +962,6 @@ algorithm
 
   end match;
 end mkTypeNode;
-
-public function mkImportNode
-"This function adds a class definition to the environment.
- Enumeration are expanded from a list into a class with components"
-  input Graph inGraph;
-  input SCode.Element inImport;
-  output Graph outGraph;
-algorithm
-  outGraph := match inGraph
-    local
-      Graph g;
-      Ref r;
-
-    case g
-      algorithm
-        r := lastScopeRef(g);
-        g := FGraphBuildEnv.mkElementNode(inImport, r, FCore.USERDEFINED(), g);
-      then
-        g;
-
-  end match;
-end mkImportNode;
-
-public function mkDefunitNode
-"This function adds a class definition to the environment.
- Enumeration are expanded from a list into a class with components"
-  input Graph inGraph;
-  input SCode.Element inDu;
-  output Graph outGraph;
-algorithm
-  outGraph := match inGraph
-    local
-      Graph g;
-      Ref r;
-
-    case g
-      algorithm
-        r := lastScopeRef(g);
-        g := FGraphBuildEnv.mkElementNode(inDu, r, FCore.USERDEFINED(), g);
-      then
-        g;
-
-  end match;
-end mkDefunitNode;
 
 public function classInfToScopeType
   input ClassInf.State inState;
@@ -1149,24 +1011,6 @@ algorithm
   s := "NOT IMPLEMENTED YET";
 end printGraphStr;
 
-public function inFunctionScope
-  input Graph inGraph;
-  output Boolean inFunction;
-algorithm
-  inFunction := match inGraph
-    local
-      Scope s;
-
-    case FCore.G(scope = s) guard checkScopeType(s, SOME(FCore.FUNCTION_SCOPE())) or
-                                  checkScopeType(s, SOME(FCore.PARALLEL_SCOPE()))
-      then
-        true;
-
-    else false;
-
-  end match;
-end inFunctionScope;
-
 public function getScopeName " Returns the name of a scope, if no name exist, the function fails."
   input Graph inGraph;
   output Name name;
@@ -1183,77 +1027,6 @@ algorithm
         name;
   end match;
 end getScopeName;
-
-public function checkScopeType
-  input Scope inScope;
-  input Option<FCore.ScopeType> inScopeType;
-  output Boolean yes;
-algorithm
-  yes := matchcontinue inScope
-    local
-      Ref r;
-      Scope rest;
-      SCode.Restriction restr;
-      Option<FCore.ScopeType> st;
-
-    case {} then false;
-
-    // classes
-    case r::_
-      algorithm
-        true := FNode.isRefClass(r);
-        restr := SCodeUtil.getClassRestriction(FNode.getElement(FNode.fromRef(r)));
-        true := valueEq(restrictionToScopeType(restr), inScopeType);
-      then
-        true;
-
-    // FCore.ND(scopeType)
-    case r::_
-      algorithm
-        FCore.N(data = FCore.ND(st)) := FNode.fromRef(r);
-        true := valueEq(st, inScopeType);
-      then
-        true;
-
-    case _::rest
-      then
-        checkScopeType(rest, inScopeType);
-
-  end matchcontinue;
-end checkScopeType;
-
-public function lastScopeRestriction
-  input Graph inGraph;
-  output SCode.Restriction outRestriction;
-protected
-  Scope s;
-algorithm
-  FCore.G(scope = s) := inGraph;
-  outRestriction := getScopeRestriction(s);
-end lastScopeRestriction;
-
-public function getScopeRestriction
-  input Scope inScope;
-  output SCode.Restriction outRestriction;
-algorithm
-  outRestriction := matchcontinue inScope
-    local
-      Ref r;
-      FCore.ScopeType st;
-
-    case r :: _ guard(FNode.isRefClass(r))
-      then SCodeUtil.getClassRestriction(FNode.getElement(FNode.fromRef(r)));
-
-    case r :: _
-      algorithm
-        FCore.N(data = FCore.ND(SOME(st))) := FNode.fromRef(r);
-      then
-        scopeTypeToRestriction(st);
-
-    else getScopeRestriction(listRest(inScope));
-
-  end matchcontinue;
-end getScopeRestriction;
 
 public function getGraphPathNoImplicitScope
 "This function returns all partially instantiated parents as an Absyn.Path
@@ -1371,51 +1144,6 @@ algorithm
   end match;
 end splitGraphScope_dispatch;
 
-public function getVariablesFromGraphScope
-"@author: adrpo
-  returns the a list with all the variables names in the given graph from the last graph scope"
-  input Graph inGraph;
-  output list<Name> variables;
-algorithm
-  variables := match inGraph
-    local
-      list<Name> lst;
-      Ref r;
-
-    // empty case
-    case FCore.EG(_) then {};
-
-    // some graph, no scope
-    case FCore.G(scope = {}) then {};
-
-    // some graph
-    case FCore.G(scope = r::_)
-      algorithm
-        lst := List.map(FNode.filter(r, FNode.isRefComponent), FNode.refName);
-      then
-        lst;
-
-  end match;
-end getVariablesFromGraphScope;
-
-public function removeComponentsFromScope
-"@author:adrpo
- remove the children of the last ref"
-  input Graph inGraph;
-  output Graph outGraph;
-protected
-  Ref r;
-  Node n;
-algorithm
-  r := lastScopeRef(inGraph);
-  r := FNode.copyRefNoUpdate(r);
-  n := FNode.fromRef(r);
-  n := FNode.setChildren(n, RefTree.new());
-  r := FNode.updateRef(r, n);
-  (outGraph, _) := stripLastScopeRef(inGraph);
-  outGraph := pushScopeRef(outGraph, r);
-end removeComponentsFromScope;
-
 public function cloneLastScopeRef
   input Graph inGraph;
   output Graph outGraph;
@@ -1435,191 +1163,6 @@ algorithm
     case _ then inGraph;
   end match;
 end updateScope;
-
-public function mkVersionNode
-"@author: adrpo
- THE MOST IMPORTANT FUNCTION IN THE COMPILER :)
- This function works like this:
- From source scope:
-   A.B.C.D
- we lookup a target scope
-   X.Y.Z.W
- to be used for a component, derived class, or extends
- We get back X.Y.Z + CLASS(W) via lookup.
- We build X.Y.Z.W_newVersion and return it.
- The newVersion name is generated by mkVersionName based on
- the source scope, the element name, prefix and modifiers.
- The newVersion scope is only created if there are non emtpy
- modifiers given to this functions"
-  input Graph inSourceEnv;
-  input Name inSourceName;
-  input DAE.Prefix inPrefix;
-  input DAE.Mod inMod;
-  input Graph inTargetClassEnv;
-  input SCode.Element inTargetClass;
-  input InnerOuter.InstHierarchy inIH;
-  output Graph outVersionedTargetClassEnv;
-  output SCode.Element outVersionedTargetClass;
-  output InnerOuter.InstHierarchy outIH;
-algorithm
-  (outVersionedTargetClassEnv, outVersionedTargetClass, outIH) := matchcontinue inIH
-    local
-      Graph gclass;
-      Ref classRef, sourceRef, targetClassParentRef;
-      DAE.Prefix crefPrefix;
-      SCode.Element c;
-      Name targetClassName, newTargetClassName;
-      InnerOuter.InstHierarchy ih;
-
-    /*
-    case (_, _, _, _, _, _, _)
-      algorithm
-        c = inTargetClass;
-        gclass = inTargetClassEnv;
-        targetClassName = SCodeUtil.elementName(c);
-
-        (newTargetClassName, crefPrefix) = mkVersionName(inSourceEnv, inSourceName, inPrefix, inMod, inTargetClassEnv, targetClassName);
-
-        // get the last scope from target
-        targetClassParentRef = lastScopeRef(inTargetClassEnv);
-        classRef = FNode.child(targetClassParentRef, newTargetClassName);
-        c = FNode.getElementFromRef(classRef);
-      then
-        (inTargetClassEnv, c, inIH);*/
-
-    case _
-      algorithm
-        c := inTargetClass;
-        gclass := inTargetClassEnv;
-        targetClassName := SCodeUtil.elementName(c);
-
-        (newTargetClassName, crefPrefix) := mkVersionName(inSourceEnv, inSourceName, inPrefix, inMod, inTargetClassEnv, targetClassName);
-
-        // get the last item in the source env
-        sourceRef := FNode.child(lastScopeRef(inSourceEnv), inSourceName);
-
-        // get the last scope from target
-        targetClassParentRef := lastScopeRef(inTargetClassEnv);
-        // get the class from class env
-        classRef := FNode.child(targetClassParentRef, targetClassName);
-        // clone the class
-        classRef := FNode.copyRefNoUpdate(classRef);
-
-        // check if the name of the class already exists!
-        // failure(_ = FNode.child(targetClassParentRef, newTargetClassName));
-
-        // change class name (so unqualified references to the same class reach the original element
-        FCore.CL(e = c) := FNode.refData(classRef);
-        c := SCodeUtil.setClassName(newTargetClassName, c);
-        classRef := updateClassElement(classRef, c, crefPrefix, inMod, FCore.CLS_INSTANCE(targetClassName) /* FCore.CLS_UNTYPED() */, empty());
-        // parent the classRef
-        FNode.addChildRef(targetClassParentRef, newTargetClassName, classRef);
-        // update the source target scope
-        sourceRef := updateSourceTargetScope(sourceRef, classRef :: currentScope(gclass));
-
-        // we never need to add the instance as inner!
-        ih := inIH; // ih = InnerOuter.addClassIfInner(c, crefPrefix, gclass, inIH);
-
-        /*
-        print("Instance1: CL(" + getGraphNameStr(inSourceEnv) + ").CO(" +
-              inSourceName + ").CL(" + getGraphNameStr(inTargetClassEnv) + "." +
-              targetClassName + SCodeDump.printModStr(Mod.unelabMod(inMod), SCodeDump.defaultOptions) + ")\n\t" +
-              newTargetClassName + "\n");*/
-      then
-        (gclass, c, ih);
-
-    else
-      algorithm
-        c := inTargetClass;
-        targetClassName := SCodeUtil.elementName(c);
-        (newTargetClassName,_) := mkVersionName(inSourceEnv, inSourceName, inPrefix, inMod, inTargetClassEnv, targetClassName);
-
-        Error.addCompilerWarning(
-          "FGraph.mkVersionNode: failed to create version node:\n" +
-          "Instance: CL(" + getGraphNameStr(inSourceEnv) + ").CO(" +
-          inSourceName + ").CL(" + getGraphNameStr(inTargetClassEnv) + "." +
-          targetClassName + SCodeDump.printModStr(Mod.unelabMod(inMod), SCodeDump.defaultOptions) + ")\n\t" +
-          newTargetClassName + "\n");
-      then
-        (inTargetClassEnv, inTargetClass, inIH);
-
-  end matchcontinue;
-end mkVersionNode;
-
-public function createVersionScope
-  input Graph inSourceEnv;
-  input Name inSourceName;
-  input DAE.Prefix inPrefix;
-  input DAE.Mod inMod;
-  input Graph inTargetClassEnv;
-  input SCode.Element inTargetClass;
-  input InnerOuter.InstHierarchy inIH;
-  output Graph outVersionedTargetClassEnv;
-  output SCode.Element outVersionedTargetClass;
-  output InnerOuter.InstHierarchy outIH;
-algorithm
-  (outVersionedTargetClassEnv, outVersionedTargetClass, outIH) := matchcontinue inMod
-    local
-      Graph gclass;
-      SCode.Element c;
-
-    /*
-    case (_, _, _, _, _, _, _)
-      algorithm
-        print(AbsynUtil.pathString(PrefixUtil.prefixToPath(inPrefix)) + " S:" + getGraphNameStr(inSourceEnv) + "/" + inSourceName + " ||| " + "T:" + getGraphNameStr(inTargetClassEnv) + "/" + SCodeUtil.elementName(inTargetClass) + "\n");
-      then
-        fail();*/
-
-    // case (_, _, _, _, _, _, _) then (inTargetClassEnv, inTargetClass, inIH);
-
-    // don't do this if there is no modifications on the class
-    // TODO! FIXME! wonder if we can skip this if it has only a binding, not an actual type modifier
-    case DAE.NOMOD() then (inTargetClassEnv, inTargetClass, inIH);
-    case DAE.MOD(subModLst={}) then (inTargetClassEnv, inTargetClass, inIH);
-
-    // don't do this if the target class is builtin or builtin type, functions
-    case _
-      algorithm
-        true := isTargetClassBuiltin(inTargetClassEnv, inTargetClass) or
-               inFunctionScope(inSourceEnv) or
-               SCodeUtil.isOperatorRecord(inTargetClass);
-      then
-        (inTargetClassEnv, inTargetClass, inIH);
-
-    // or OpenModelica scripting stuff
-    case _
-      algorithm
-        true := stringEq(AbsynUtil.pathFirstIdent(getGraphName(inTargetClassEnv)), "OpenModelica");
-      then
-        (inTargetClassEnv, inTargetClass, inIH);
-
-    // need to create a new version of the class
-    case _
-      algorithm
-        (gclass, c, outIH) := mkVersionNode(inSourceEnv, inSourceName, inPrefix, inMod, inTargetClassEnv, inTargetClass, inIH);
-      then
-        (gclass, c, outIH);
-
-  end matchcontinue;
-end createVersionScope;
-
-public function isTargetClassBuiltin
-  input Graph inGraph;
-  input SCode.Element inClass;
-  output Boolean yes;
-algorithm
-  yes := matchcontinue inClass
-    local Ref r;
-    case _
-      algorithm
-        r := FNode.child(lastScopeRef(inGraph), SCodeUtil.elementName(inClass));
-        yes := FNode.isRefBasicType(r) or FNode.isRefBuiltin(r);
-      then
-        yes;
-
-    else false;
-  end matchcontinue;
-end isTargetClassBuiltin;
 
 public function mkVersionName
   input Graph inSourceEnv;
@@ -1654,64 +1197,6 @@ algorithm
   end match;
 end mkVersionName;
 
-public function getClassPrefix
-  input FCore.Graph inEnv;
-  input Name inClassName;
-  output DAE.Prefix outPrefix;
-algorithm
-  outPrefix := matchcontinue inClassName
-    local
-      DAE.Prefix p;
-      Ref r;
-
-    case _
-      algorithm
-        r := FNode.child(lastScopeRef(inEnv), inClassName);
-        FCore.CL(pre = p) := FNode.refData(r);
-      then
-        p;
-
-    else DAE.NOPRE();
-
-  end matchcontinue;
-end getClassPrefix;
-
-public function isInstance
-  input FCore.Graph inEnv;
-  input FCore.Name inName;
-  output Boolean yes;
-algorithm
-  yes := matchcontinue inName
-
-    case _
-      algorithm
-         FCore.CL(status = FCore.CLS_INSTANCE(_)) := FNode.refData(FNode.child(lastScopeRef(inEnv), inName));
-       then
-         true;
-
-    else false;
-
-  end matchcontinue;
-end isInstance;
-
-public function getInstanceOriginalName
-  input FCore.Graph inEnv;
-  input FCore.Name inName;
-  output FCore.Name outName;
-algorithm
-  outName := matchcontinue inName
-
-    case _
-      algorithm
-         FCore.CL(status = FCore.CLS_INSTANCE(outName)) := FNode.refData(FNode.child(lastScopeRef(inEnv), inName));
-       then
-         outName;
-
-    else inName;
-
-  end matchcontinue;
-end getInstanceOriginalName;
-
 public function graphPrefixOf
 "note that A.B.C is not prefix of A.B.C,
  only A.B is a prefix of A.B.C"
@@ -1745,81 +1230,6 @@ algorithm
 
   end match;
 end graphPrefixOf2;
-
-public function setStatus
-  input Graph inEnv;
-  input Name inName;
-  input FCore.Data inStatus;
-  output Graph outEnv;
-algorithm
-  outEnv := matchcontinue inEnv
-    local
-      Graph g;
-      Node n;
-      Ref ref, refParent;
-
-    case g
-      algorithm
-        refParent := lastScopeRef(g);
-        if FNode.refHasChild(refParent, inName) then
-          ref := FNode.child(refParent, inName);
-          if FNode.refHasChild(ref, FNode.statusNodeName) then
-            // child exists and has a status node
-            ref := FNode.child(ref, FNode.statusNodeName);
-            n := FNode.setData(FNode.fromRef(ref), inStatus);
-            ref := FNode.updateRef(ref, n);
-          else
-            // child exists but has no status node
-            (g, n) := node(g, FNode.statusNodeName, {ref}, inStatus);
-            FNode.addChildRef(ref, FNode.statusNodeName, FNode.toRef(n));
-          end if;
-        //else child does not exist, do nothing, is an import or extends
-        end if;
-      then
-        g;
-
-    // did we fail for some weird reson?
-    case g
-      algorithm
-        print("FGraph.setStatus failed on: " + getGraphNameStr(g) + " element: " + inName + "\n");
-      then
-        g;
-
-  end matchcontinue;
-end setStatus;
-
-public function getStatus
-  input Graph inEnv;
-  input Name inName;
-  output FCore.Data outStatus;
-algorithm
-  outStatus := match inEnv
-    local
-      Graph g;
-      Ref ref, refParent;
-      FCore.Data s;
-
-    // child exists and has a status node
-    case g
-      algorithm
-        refParent := lastScopeRef(g);
-        true := FNode.refHasChild(refParent, inName);
-        ref := FNode.child(refParent, inName);
-        true := FNode.refHasChild(ref, FNode.statusNodeName);
-        ref := FNode.child(ref, FNode.statusNodeName);
-        s := FNode.refData(ref);
-      then
-        s;
-
-    // we can fail here with no problem, there is no status node!
-    case _
-      algorithm
-        // print("FGraph.getStatus failed on: " + getGraphNameStr(g) + " element: " + inName + "\n");
-      then
-        fail();
-
-  end match;
-end getStatus;
 
 public function selectScope
 "return the environment pointed by the path if it exists, else fails"

@@ -33,18 +33,9 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Graphviz.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inline.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InnerOuter.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inst.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstVar.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBasics.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstDAE.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBinding.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstFunction.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstHashTable.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstExtends.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstSection.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Lookup.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MMath.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Mod.mo
   # Remember: Only files needed for compiling MetaModelica
@@ -73,9 +64,7 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FBuiltin.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FCore.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraph.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuild.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuildEnv.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FMod.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FNode.mo
 
    # NF files required for bootstrapping are put in the FrontEnd folder
@@ -246,17 +235,9 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DumpGraphviz.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstStateMachineUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFEnvExtends.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstPrefix.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeDependency.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeEnv.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeFlattenImports.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeFlatten.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeFlattenRedeclare.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeLookup.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeCheck.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitAbsynBuilder.mo
 
     # "MidCode";
