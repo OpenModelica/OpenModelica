@@ -291,8 +291,6 @@ algorithm
     then vari;
   case DAE.SIZE()
     then VARIABLE();
-  case DAE.CODE()
-    then VARIABLE();
   case DAE.EMPTY()
     then VARIABLE();
   case DAE.REDUCTION()

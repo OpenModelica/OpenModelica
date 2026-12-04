@@ -640,9 +640,6 @@ algorithm
         DAE.EMPTY(name=cr) := inExp2;
       then ComponentReferenceBasics.crefCompareGeneric(inExp1.name, cr);
 
-    case DAE.CODE()
-      then valueCompare(inExp1, inExp2);
-
     else
       algorithm
         Error.addInternalError("ExpressionBasics.compare failed: ctor:" + String(valueConstructor(inExp1)) + " " + printExpStr(inExp1) + " " + printExpStr(inExp2), sourceInfo());
@@ -938,7 +935,6 @@ algorithm
  case DAE.TSUB(e1,i,_)                             then 17 + hashExp(e1)+stringHashDjb2(intString(i));
  case DAE.SIZE(e1,SOME(e2))                        then 18 + hashExp(e1)+hashExp(e2);
  case DAE.SIZE(e1,NONE())                          then 19 + hashExp(e1);
- // case(DAE.CODE(_,_))                             then 20; // TODO: implement hashing of CODE AST
  // case(DAE.EMPTY(scope=_))                        then 21; // TODO: implement hashing of EMTPY (needed ?)
  case DAE.REDUCTION(info,e1,iters)                 then 22 + hashReductionInfo(info)+hashExp(e1)+List.reduce(List.map(iters,hashReductionIter),intAdd);
  // TODO: hashing of all MetaModelica extensions

@@ -3203,7 +3203,6 @@ public
           DAE.EMPTY("", DAE.CREF_IDENT("$dummy", dty, {}), dty, Type.toString(exp.ty));
 
       case SHARED_LITERAL() then DAE.SHARED_LITERAL(exp.index, toDAE(exp.exp));
-      case CODE() then DAE.CODE(exp.code, DAE.T_UNKNOWN_DEFAULT);
       case FILENAME()
         then if Flags.getConfigBool(Flags.BUILDING_FMU) then
                DAE.CALL(Absyn.Path.IDENT("OpenModelica_fmuLoadResource"),
@@ -3399,10 +3398,10 @@ public
   end fromDAEValueRecord;
 
   function quoteCode
-    "Quotes an argument or binding of a $Code type, as Static.elabCodeExp does:
-     a TypeName is a path, a VariableName a component reference or der of
-     one, VariableNames an array of those, and an Expression or
-     ExpressionOrModification is kept as written."
+    "Quotes an argument or binding of a $Code type: a TypeName is a path, a
+     VariableName a component reference or der of one, VariableNames an array
+     of those, and an Expression or ExpressionOrModification is kept as
+     written."
     input Absyn.Exp exp;
     input Type ty;
     input SourceInfo info;

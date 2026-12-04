@@ -146,7 +146,7 @@ algorithm
   try
     exp := emptyArrayExp(value, ty);
   else
-    exp := Expression.unelabExp(ValuesUtil.valueExp(value));
+    exp := valueAbsynExp(value);
     // Absyn holds strings as written, with escape sequences.
     (exp, _) := AbsynUtil.traverseExp(exp, escapeString, 0);
   end try;
@@ -158,6 +158,34 @@ algorithm
 end lookupVariable;
 
 protected
+function valueAbsynExp
+  "Expression.unelabExp(ValuesUtil.valueExp(value)), extended to code values
+   (type and variable names) and arrays of them."
+  input Values.Value value;
+  output Absyn.Exp exp;
+algorithm
+  exp := match value
+    case Values.CODE() then Absyn.CODE(value.A);
+    case Values.ARRAY() guard isCodeValue(value)
+      then Absyn.ARRAY(list(valueAbsynExp(v) for v in value.valueLst));
+    else Expression.unelabExp(ValuesUtil.valueExp(value));
+  end match;
+end valueAbsynExp;
+
+function isCodeValue
+  "True for a code value and for an array whose first element is one."
+  input Values.Value value;
+  output Boolean res;
+algorithm
+  res := match value
+    local
+      Values.Value v;
+    case Values.CODE() then true;
+    case Values.ARRAY(valueLst = v :: _) then isCodeValue(v);
+    else false;
+  end match;
+end isCodeValue;
+
 function escapeString
   input output Absyn.Exp exp;
   input output Integer dummy;

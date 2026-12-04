@@ -309,7 +309,6 @@ algorithm
       case Absyn.RANGE() then elabExp_Range;
       case Absyn.ARRAY() then elabExp_Array;
       case Absyn.MATRIX() then elabExp_Matrix;
-      case Absyn.CODE() then elabExp_Code;
       case Absyn.DOT() then elabExp_Dot;
       case Absyn.EXPRESSIONCOMMENT() then elabExp_Comment;
       case Absyn.UNITFUL_LITERAL() then elabExp_UnitfulLiteral;
@@ -796,19 +795,6 @@ algorithm
     outProperties := inProperties;
   end if;
 end elabExp_Matrix_realCast;
-
-protected function elabExp_Code
-  extends PartialElabExpFunc;
-protected
-  DAE.Type ty, ty2;
-  Absyn.CodeNode cn;
-algorithm
-  Absyn.CODE(code = cn) := inExp;
-  ty := elabCodeType(cn);
-  ty2 := Types.simplifyType(ty);
-  outExp := DAE.CODE(cn, ty2);
-  outProperties := DAE.PROP(ty, DAE.C_CONST());
-end elabExp_Code;
 
 public function elabExpInExpression "Like elabExp but casts PROP_TUPLE to a PROP"
   input FCore.Cache inCache;
@@ -1932,37 +1918,6 @@ algorithm
         DAE.T_ARRAY(ty, {dim});
   end match;
 end constructArrayType;
-
-protected function elabCodeType
-  "This function will construct the correct type for the given Code expression.
-   The types are built-in classes of different types. E.g. the class TypeName is
-   the type of Code expressions corresponding to a type name Code expression."
-  input Absyn.CodeNode inCode;
-  output DAE.Type outType;
-algorithm
-  outType := match inCode
-    case Absyn.C_TYPENAME()
-      then DAE.T_CODE(DAE.C_TYPENAME());
-
-    case Absyn.C_VARIABLENAME()
-      then DAE.T_CODE(DAE.C_VARIABLENAME());
-
-    case Absyn.C_EQUATIONSECTION()
-      then DAE.T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("EquationSection")),{},NONE());
-
-    case Absyn.C_ALGORITHMSECTION()
-      then DAE.T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("AlgorithmSection")),{},NONE());
-
-    case Absyn.C_ELEMENT()
-      then DAE.T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("Element")),{},NONE());
-
-    case Absyn.C_EXPRESSION()
-      then DAE.T_CODE(DAE.C_EXPRESSION());
-
-    case Absyn.C_MODIFICATION()
-      then DAE.T_CODE(DAE.C_EXPRESSION_OR_MODIFICATION());
-  end match;
-end elabCodeType;
 
 public function elabGraphicsExp
 "investigating Modelica 2.0 graphical annotations.
@@ -6309,37 +6264,6 @@ algorithm
   end matchcontinue;
 end hasBuiltInHandler;
 
-protected function isValidDerVariableName
-  "Used to check if a der() expression is a valid VariableName.
-   Valid forms are der(x), der(der(x)), etc."
-  input Absyn.Exp exp;
-  input Boolean nested = false;
-  output Boolean isValid;
-protected
-  Absyn.Exp arg;
-algorithm
-  isValid := match exp
-    case Absyn.CREF() then nested;
-    case Absyn.CALL(function_ = Absyn.CREF_IDENT(name = "der"), functionArgs = Absyn.FUNCTIONARGS({arg}, {}))
-      then isValidDerVariableName(arg, true);
-    else false;
-  end match;
-end isValidDerVariableName;
-
-public function elabVariablenames "This function elaborates variablenames to DAE.Expression. A variablename can
-  be used in e.g. plot(model,{v1{3},v2.t}) It should only be used in interactive
-  functions that uses variablenames as componentreferences.
-"
-  input list<Absyn.Exp> inExpl;
-  output list<DAE.Exp> outExpl = {};
-protected
-algorithm
-  outExpl := list(match e
-    case Absyn.CREF() then DAE.CODE(Absyn.C_VARIABLENAME(e.componentRef), DAE.T_UNKNOWN_DEFAULT);
-    case Absyn.CALL() guard isValidDerVariableName(e) then DAE.CODE(Absyn.C_EXPRESSION(e), DAE.T_UNKNOWN_DEFAULT);
-  end match for e in inExpl);
-end elabVariablenames;
-
 public function getOptionalNamedArg
   "This function is used to 'elaborate' interactive functions' optional parameters,
    e.g. simulate(A.b, startTime=1), startTime is an optional parameter."
@@ -9064,16 +8988,8 @@ algorithm
       String id;
       DAE.Properties props;
       DAE.Prefix pre;
-      DAE.CodeType ct;
       InstTypes.PolymorphicBindings polymorphicBindings;
       String s1,s2,s3,s4,s5;
-
-    case (cache, env, e, DAE.FUNCARG(name=id,ty = vt as DAE.T_CODE(ct),par=pr), slots, _, true, polymorphicBindings, pre)
-      algorithm
-        e_1 := elabCodeExp(e,cache,env,ct,info);
-        slots_1 := fillSlot(DAE.FUNCARG(id,vt,DAE.C_VAR(),pr,NONE()), e_1, {}, slots,pre,info, path);
-      then
-        (cache,slots_1,DAE.C_VAR(),polymorphicBindings);
 
     // exact match
     case (cache, env, e, DAE.FUNCARG(name=id,ty=vt,par=pr), slots, _, true, polymorphicBindings, pre)
@@ -9218,21 +9134,12 @@ algorithm
       String id;
       Absyn.Exp e;
       list<DAE.FuncArg> farg;
-      DAE.CodeType ct;
       FCore.Cache cache;
       DAE.Dimensions ds;
       DAE.Prefix pre;
       InstTypes.PolymorphicBindings polymorphicBindings;
       DAE.Properties prop;
       String s1,s2,s3,s4;
-
-    case (cache, env, Absyn.NAMEDARG(argName = id,argValue = e), farg, slots, _, true, polymorphicBindings, pre)
-      algorithm
-        vt as DAE.T_CODE(ty=ct) := findNamedArgType(id, farg);
-        pr := findNamedArgParallelism(id,farg);
-        e_1 := elabCodeExp(e,cache,env,ct,info);
-        slots_1 := fillSlot(DAE.FUNCARG(id,vt,DAE.C_VAR(),pr,NONE()), e_1, {}, slots,pre,info, path);
-      then (cache,slots_1,DAE.C_VAR(),polymorphicBindings);
 
     // check types exact match
     case (cache, env, Absyn.NAMEDARG(argName = id,argValue = e), farg, slots, _, true, polymorphicBindings, pre)
@@ -11407,153 +11314,6 @@ algorithm
   SLOT(slotFilled = res) := s;
   res := b and res;
 end slotAnd;
-
-public function elabCodeExp
-  input Absyn.Exp exp;
-  input FCore.Cache cache;
-  input FCore.Graph env;
-  input DAE.CodeType ct;
-  input SourceInfo info;
-  output DAE.Exp outExp;
-algorithm
-  outExp := matchcontinue (exp,ct)
-    local
-      String s1,s2;
-      Absyn.ComponentRef cr;
-      Absyn.Path path;
-      list<DAE.Exp> es_1;
-      list<Absyn.Exp> es;
-      DAE.Type et;
-      Integer i;
-      DAE.Exp dexp;
-
-    // first; try to elaborate the exp (maybe there is a binding in the environment that says v is a VariableName
-    case (_,_)
-      algorithm
-        // adrpo: be very careful with this as it can take quite a long time, for example a call to:
-        //        getDerivedClassModifierValue(Modelica.Fluid.Vessels.BaseClasses.PartialLumpedVessel.Medium.MassFlowRate,unit);
-        //        will instantiate Modelica.Fluid.Vessels.BaseClasses.PartialLumpedVessel.Medium.MassFlowRate
-        //        if we're not careful
-        dexp := elabCodeExp_dispatch(exp,cache,env,ct,info);
-      then
-        dexp;
-
-    case (Absyn.CODE(code=Absyn.C_MODIFICATION()),DAE.C_EXPRESSION_OR_MODIFICATION())
-      then DAE.CODE(exp.code,DAE.T_UNKNOWN_DEFAULT);
-    case (Absyn.CODE(code=Absyn.C_EXPRESSION()),DAE.C_EXPRESSION())
-      then DAE.CODE(exp.code,DAE.T_UNKNOWN_DEFAULT);
-
-    // Expression
-    case (_,DAE.C_EXPRESSION())
-      then DAE.CODE(Absyn.C_EXPRESSION(exp),DAE.T_UNKNOWN_DEFAULT);
-    case (_,DAE.C_EXPRESSION_OR_MODIFICATION())
-      then DAE.CODE(Absyn.C_EXPRESSION(exp),DAE.T_UNKNOWN_DEFAULT);
-
-    // Type Name
-    case (Absyn.CREF(componentRef=cr),DAE.C_TYPENAME())
-      algorithm
-        path := AbsynUtil.crefToPath(cr);
-      then DAE.CODE(Absyn.C_TYPENAME(path),DAE.T_UNKNOWN_DEFAULT);
-
-    // Variable Names
-    case (Absyn.ARRAY(es),DAE.C_VARIABLENAMES())
-      algorithm
-        es_1 := List.map4(es,elabCodeExp,cache,env,DAE.C_VARIABLENAME(),info);
-        i := listLength(es);
-        et := DAE.T_ARRAY(DAE.T_UNKNOWN_DEFAULT, {DAE.DIM_INTEGER(i)});
-      then DAE.ARRAY(et,false,es_1);
-
-    case (_,DAE.C_VARIABLENAMES())
-      algorithm
-        et := DAE.T_ARRAY(DAE.T_UNKNOWN_DEFAULT, {DAE.DIM_INTEGER(1)});
-        dexp := elabCodeExp(exp,cache,env,DAE.C_VARIABLENAME(),info);
-      then DAE.ARRAY(et,false,{dexp});
-
-    // Variable Name
-    case (Absyn.CREF(componentRef=cr),DAE.C_VARIABLENAME())
-      then DAE.CODE(Absyn.C_VARIABLENAME(cr),DAE.T_UNKNOWN_DEFAULT);
-
-    // der() expression
-    case (Absyn.CALL(), DAE.C_VARIABLENAME())
-      guard isValidDerVariableName(exp)
-      then DAE.CODE(Absyn.C_EXPRESSION(exp),DAE.T_UNKNOWN_DEFAULT);
-
-    // failure
-    else
-      algorithm
-        failure(DAE.C_VARIABLENAMES() := ct);
-        s1 := Dump.printExpStr(exp);
-        s2 := TypesDump.printCodeTypeStr(ct);
-        Error.addSourceMessage(Error.ELAB_CODE_EXP_FAILED, {s1,s2}, info);
-      then fail();
-  end matchcontinue;
-end elabCodeExp;
-
-public function elabCodeExp_dispatch
-"@author: adrpo
- evaluate a code expression.
- be careful how much you lookup"
-  input Absyn.Exp exp;
-  input FCore.Cache cache;
-  input FCore.Graph env;
-  input DAE.CodeType ct;
-  input Absyn.Info info;
-  output DAE.Exp outExp;
-algorithm
-  outExp := matchcontinue exp
-    local
-      Absyn.ComponentRef cr;
-      DAE.Exp dexp;
-      DAE.Properties prop;
-      DAE.Type ty;
-      DAE.CodeType ct2;
-      Absyn.Ident id;
-
-    // for a component reference make sure the first ident is either "OpenModelica" or not a class
-    case Absyn.CREF(componentRef=cr)
-      algorithm
-        ErrorExt.setCheckpoint("elabCodeExp_dispatch1");
-        id := AbsynUtil.crefFirstIdent(cr);
-        try
-          // if the first one is OpenModelica, search
-          true := id == "OpenModelica";
-          (_,dexp,prop) := elabExpInExpression(cache,env,exp,false,false,DAE.NOPRE(),info);
-        else
-          // not a class or OpenModelica, continue; a class which is not
-          // OpenModelica makes this fail (and the enclosing case rolls back).
-          failure(Lookup.lookupClassIdent(cache, env, id));
-          (_,dexp,prop) := elabExpInExpression(cache,env,exp,false,false,DAE.NOPRE(),info);
-        end try;
-        DAE.T_CODE(ty=ct2) := Types.getPropType(prop);
-        true := valueEq(ct,ct2);
-        ErrorExt.delCheckpoint("elabCodeExp_dispatch1");
-        // print(ExpressionBasics.printExpStr(dexp) + " " + TypesDump.unparseType(ty) + "\n");
-      then dexp;
-
-    case Absyn.CREF()
-      algorithm
-        ErrorExt.rollBack("elabCodeExp_dispatch1");
-      then fail();
-
-    case _
-      algorithm
-        false := AbsynUtil.isCref(exp);
-        ErrorExt.setCheckpoint("elabCodeExp_dispatch");
-        (_,dexp,prop) := elabExpInExpression(cache,env,exp,false,false,DAE.NOPRE(),info);
-        DAE.T_CODE(ty=ct2) := Types.getPropType(prop);
-        true := valueEq(ct,ct2);
-        ErrorExt.delCheckpoint("elabCodeExp_dispatch");
-        // print(ExpressionBasics.printExpStr(dexp) + " " + TypesDump.unparseType(ty) + "\n");
-      then dexp;
-
-    else
-      algorithm
-        false := AbsynUtil.isCref(exp);
-        ErrorExt.rollBack("elabCodeExp_dispatch");
-      then fail();
-
-  end matchcontinue;
-end elabCodeExp_dispatch;
 
 public function elabArrayDims
   "Elaborates a list of array dimensions."

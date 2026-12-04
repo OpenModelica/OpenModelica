@@ -144,7 +144,6 @@ algorithm
       list<list<Absyn.Exp>> amexpl;
       Absyn.ComponentRef acref;
       Absyn.Path path;
-      Absyn.CodeNode code;
       DAE.ReductionIterators riters;
       Absyn.ForIterators aiters;
       DAE.Type ty;
@@ -283,8 +282,6 @@ algorithm
       ae2 = unelabExp(e2);
     then Absyn.CALL(Absyn.CREF_IDENT("size",{}),Absyn.FUNCTIONARGS({ae1,ae2},{}));
     */
-
-    case DAE.CODE(code,_) then Absyn.CODE(code);
 
     case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(iterType=iterType,path=path),expr=e1,iterators=riters)
       algorithm
@@ -2657,7 +2654,6 @@ algorithm
     case DAE.TSUB(ty = tp) then tp;
     case DAE.RSUB() then inExp.ty;
     case DAE.LET() then typeof(inExp.body);
-    case DAE.CODE(ty = tp) then tp;
       /* array reduction with known size */
     case DAE.REDUCTION(iterators={DAE.REDUCTIONITER(exp=iterExp,guardExp=NONE())},expr = operExp, reductionInfo=DAE.REDUCTIONINFO(exprType=DAE.T_ARRAY(dims=dim::_),path = Absyn.IDENT("array")))
       algorithm
@@ -5568,9 +5564,6 @@ algorithm
       (e, ext_arg) := inFunc(inExp, inExtArg);
     then (e, ext_arg);
 
-    // Why don't we call inFunc() for these expressions?
-    case DAE.CODE() then (inExp, inExtArg);
-
     else algorithm
       str := ExpressionBasics.printExpStr(inExp);
       str := "Expression.traverseExpBottomUp or one of the user-defined functions using it is not implemented correctly: " + str;
@@ -6084,8 +6077,6 @@ algorithm
         (e1_1,ext_arg_1) := traverseExpTopDown(e1, func, ext_arg);
         (e2_1,ext_arg_2) := traverseExpTopDown(e2, func, ext_arg_1);
       then (if referenceEq(e1, e1_1) and referenceEq(e2, e2_1) then inExp else DAE.SIZE(e1_1,SOME(e2_1)),ext_arg_2);
-
-    case (_,DAE.CODE(),ext_arg) then (inExp,ext_arg);
 
     case (_,DAE.REDUCTION(reductionInfo = reductionInfo, expr = e1, iterators = riters),ext_arg)
       algorithm
@@ -7550,9 +7541,6 @@ algorithm
         (oe1_1, arg) := traverseExpOptBidir(oe1, inEnterFunc, inExitFunc, arg);
       then
         (if referenceEq(e1, e1_1) and referenceEq(oe1, oe1_1) then inExp else DAE.SIZE(e1_1, oe1_1), arg);
-
-    case DAE.CODE()
-      then (inExp, inArg);
 
     case DAE.REDUCTION(reductionInfo = reductionInfo, expr = e1, iterators = riters)
       algorithm
@@ -9826,12 +9814,6 @@ algorithm
       then
         b;
 
-    // metamodeling code
-    case (DAE.CODE(),DAE.CODE())
-      algorithm
-        Debug.trace("exp_equal on CODE not impl.\n");
-      then
-        false;
 
     case (DAE.REDUCTION(),DAE.REDUCTION())
       algorithm
@@ -10805,7 +10787,6 @@ algorithm
     case DAE.TSUB(exp=e) then complexity(e)+1;
     case DAE.SIZE(exp=e,sz=NONE()) then complexity(e)+complexityAlloc+10; /* TODO: Cost is based on type (creating the array) */
     case DAE.SIZE(exp=e1,sz=SOME(e2)) then complexity(e1)+complexity(e2)+1;
-    case DAE.CODE() then complexityVeryBig;
     case DAE.EMPTY() then complexityVeryBig;
     case DAE.REDUCTION() then complexityVeryBig; /* TODO: We need a real traversal... */
     case DAE.METARECORDCALL(args=exps)
