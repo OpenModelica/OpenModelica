@@ -710,6 +710,7 @@ private:
   ComboBox *mpCompilerComboBox;
   Label *mpCXXCompilerLabel;
   ComboBox *mpCXXCompilerComboBox;
+  QHash<QString, QPair<QString, QString>> mDefaultCompilers;
 #ifdef Q_OS_WIN
   QCheckBox *mpUseStaticLinkingCheckBox;
 #endif

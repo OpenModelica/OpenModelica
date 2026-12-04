@@ -425,12 +425,17 @@ const DEFAULT_LDFLAGS: &str = if cfg!(windows) {
 pub fn setCCompiler(inString: ArcStr) {
     with(|s| s.cc = inString.to_string());
 }
+fn target_is_msvc() -> bool {
+    crate::Flags::getConfigString(crate::Flags::TARGET.clone()).is_ok_and(|t| t.starts_with("msvc"))
+}
 pub fn getCCompiler() -> ArcStr {
     let v = with(|s| s.cc.clone());
-    if v.is_empty() {
-        ArcStr::from(DEFAULT_CC)
-    } else {
+    if !v.is_empty() {
         ArcStr::from(v)
+    } else if target_is_msvc() {
+        literal!("cl")
+    } else {
+        ArcStr::from(DEFAULT_CC)
     }
 }
 pub fn setCFlags(inString: ArcStr) {
@@ -449,10 +454,12 @@ pub fn setCXXCompiler(inString: ArcStr) {
 }
 pub fn getCXXCompiler() -> ArcStr {
     let v = with(|s| s.cxx.clone());
-    if v.is_empty() {
-        ArcStr::from(DEFAULT_CXX)
-    } else {
+    if !v.is_empty() {
         ArcStr::from(v)
+    } else if target_is_msvc() {
+        literal!("cl")
+    } else {
+        ArcStr::from(DEFAULT_CXX)
     }
 }
 pub fn getOMPCCompiler() -> ArcStr {

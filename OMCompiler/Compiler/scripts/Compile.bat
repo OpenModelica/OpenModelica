@@ -4,17 +4,16 @@ REM Called by CevalScript.compileModel and by OMEdit.
 REM
 REM Arguments
 REM 1 fileprefix
-REM 2 target (gcc|msvc|wsl)
+REM 2 target (clang|msvc|wsl)
 REM 3 platform (ucrt64|mingw64|msvc64|msvc32)
 REM 4 serial/parallel
 REM 5 linkType (dynamic|static)
 REM 6 number of processors
 REM 7 LOGGING 0/1
 REM
-REM The target says which makefile dialect omc generated: "gcc" is a GNU
+REM The target says which makefile dialect omc generated: "clang" is a GNU
 REM makefile for mingw32-make, "msvc" an nmake one, "wsl" a GNU makefile for
-REM Linux that is built in WSL. Set OMC_TOOLCHAIN=clang-cl to build the msvc
-REM target with clang-cl rather than cl. The gcc target of an MSVC omc
+REM Linux that is built in WSL. The clang target of an MSVC omc
 REM (platform msvc64) uses the MinGW compiler for the UCRT that mingw_env.bat
 REM finds. When a toolchain is missing, it lists the ways to build that the
 REM installation has.
@@ -109,9 +108,7 @@ call "%~dp0msvc_env.bat" %OM_PLATFORM% > NUL
 if errorlevel 1 goto :NO_MSVC
 set MAKE=
 set MAKEFLAGS=
-set OMC_CC=cl
-if /I "%OMC_TOOLCHAIN%"=="clang-cl" set OMC_CC=clang-cl
-call :RUN nmake /nologo /f %MAKEFILE% CC=%OMC_CC% CXX=%OMC_CC%
+call :RUN nmake /nologo /f %MAKEFILE%
 goto :Final
 
 :NO_MSVC
@@ -161,8 +158,8 @@ for %%A in (x86_64 aarch64) do if exist "%OPENMODELICAHOME%\lib\%%A-linux-gnu\om
 call :FAIL This OpenModelica can build the model in these ways. Select one with the omc flag,
 call :FAIL or in OMEdit with Tools, Options, Simulation, Target Build:
 if defined ALT_MSVC call :FAIL - --target=msvc: Visual Studio or the Build Tools for Visual Studio, with the workload Desktop development with C++.
-if defined ALT_MSVC call :FAIL - --target=gcc: MSYS2 from https://www.msys2.org. In the MSYS2 UCRT64 shell: pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make, and mingw-w64-ucrt-x86_64-cmake for FMUs
-if not defined ALT_MSVC call :FAIL - --target=gcc: the MinGW toolchain in tools\msys of the OpenModelica installation, or that of OMDEV.
+if defined ALT_MSVC call :FAIL - --target=clang: MSYS2 from https://www.msys2.org. In the MSYS2 UCRT64 shell: pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-cmake
+if not defined ALT_MSVC call :FAIL - --target=clang: the MinGW toolchain in tools\msys of the OpenModelica installation, or that of OMDEV.
 if "%ALT_WSL%"=="installed" call :FAIL - --target=wsl: WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
 if "%ALT_WSL%"=="missing" call :FAIL - --target=wsl: the component Linux runtime for WSL of the OpenModelica installer, and WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
 if exist "%OPENMODELICAHOME%\lib\wasm32-wasip1" call :FAIL - --simCodeTarget=wasm-jit: no C compiler. In OMEdit: Target Language wasm-jit.

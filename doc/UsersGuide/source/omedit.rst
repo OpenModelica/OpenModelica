@@ -1767,9 +1767,11 @@ Simulation Options
   -  *Target Build* - sets the target build that is used to compile the generated code. For the
      choices on Windows, see :ref:`windows-c-compilers`.
 
-  -  *C Compiler* - sets the C compiler for compiling the generated code.
+  -  *C Compiler* - sets the C compiler for compiling the generated code. When it is empty, the
+     default compiler of the target build is used.
 
-  -  *CXX Compiler* - sets the CXX compiler for compiling the generated code.
+  -  *CXX Compiler* - sets the CXX compiler for compiling the generated code. When it is empty, the
+     default compiler of the target build is used.
 
   -  *Use static linking* - if true then static linking is used for simulation executable.
      The default is dynamic linking. This option is only available on Windows.

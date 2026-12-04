@@ -26,7 +26,7 @@
  */
 
 /* What object files of the MSVC build refer to in the MSVC C runtime, for a
- * MinGW linker that links them without it (toolchain.txt, --target=gcc). */
+ * MinGW linker that links them without it (toolchain.txt, --target=clang). */
 
 #include <intrin.h>
 

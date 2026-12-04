@@ -981,14 +981,11 @@ C Compilers on Windows
 To simulate a model, omc generates C code and compiles it with a C compiler. On Windows, there are
 several ways to compile it, and the target :code:`wasm-jit` needs no C compiler at all. Select the
 compiler with the flag :ref:`--target <omcflag-target>` of omc, e.g.
-:code:`setCommandLineOptions("--target=gcc")` in a script, or in OMEdit with *Target Build* in
+:code:`setCommandLineOptions("--target=clang")` in a script, or in OMEdit with *Target Build* in
 *Tools > Options > Simulation* (see :ref:`omedit-options-simulation`). When the selected compiler is
 not installed, the simulation stops with a message that lists the ways this installation of
 OpenModelica can build the model.
 
-The ways that are available depend on the compiler that OpenModelica itself was built with. An
-OpenModelica built with Microsoft Visual C++ (MSVC) has the directory :code:`lib\x86_64-windows-msvc`
-in its installation directory. An OpenModelica built with MinGW has the directory :code:`tools\msys`.
 An FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit) is built with CMake and the
 compiler of the selected target. With :code:`--target=wsl`, it is built in WSL and has binaries for
 Linux.
@@ -999,27 +996,20 @@ Linux.
    * - omc flag
      - OMEdit
      - Needs
-     - OpenModelica built with
-   * - :code:`--target=msvc`
+   * - :code:`--target=msvc` (the default)
      - Target Build *Visual Studio (msvc)*
-     - Visual Studio or the Build Tools for Visual Studio
-     - MSVC (the default)
-   * - :code:`--target=gcc`
+     - :ref:`Visual Studio or the Build Tools for Visual Studio <windows-c-compiler-msvc>`
+   * - :code:`--target=clang`
      - Target Build *MinGW (MSYS2, llvm-mingw)*
-     - MSYS2 or llvm-mingw (and cmake for FMUs)
-     - MSVC
-   * - :code:`--target=gcc`
-     - Target Build *MinGW*
-     - Nothing: the installation includes MinGW
-     - MinGW (the default)
+     - :ref:`MSYS2 or llvm-mingw <windows-c-compiler-clang>`
    * - :code:`--target=wsl`
      - Target Build *WSL (Linux)*
-     - WSL with make and clang (and cmake for FMUs), and the Linux runtime for WSL
-     - MSVC
+     - :ref:`WSL and the Linux runtime for WSL <windows-c-compiler-wsl>`
    * - :code:`--simCodeTarget=wasm-jit`
      - Target Language *wasm-jit*
-     - Nothing
-     - MSVC
+     - :ref:`Nothing <windows-c-compiler-wasm-jit>`
+
+.. _windows-c-compiler-msvc :
 
 Visual Studio (msvc)
 ~~~~~~~~~~~~~~~~~~~~
@@ -1032,25 +1022,26 @@ Visual Studio (msvc)
 
 OpenModelica finds Visual Studio with :code:`vswhere` and sets up its environment. When :code:`cl`
 and :code:`nmake` are on the :code:`PATH` already, e.g. in a *Developer Command Prompt for Visual
-Studio*, it uses them. To compile with :code:`clang-cl` instead of :code:`cl`, add clang to Visual
-Studio in the Visual Studio Installer and set the environment variable
-:code:`OMC_TOOLCHAIN=clang-cl`.
+Studio*, it uses them.
 
-In an OpenModelica built with MSVC, the C++ runtime (:code:`--simCodeTarget=Cpp`) works only with
-this target, and it needs Visual Studio 2022 version 17.14 or newer.
+The C compiler is :code:`cl`, or the one set with *C Compiler* in OMEdit or with :code:`setCompiler`.
+To compile with :code:`clang-cl`, add clang to Visual Studio in the Visual Studio Installer and set
+the C compiler to :code:`clang-cl`. For the C++ runtime, set *CXX Compiler* or
+:code:`setCXXCompiler` as well.
 
-MinGW (gcc)
-~~~~~~~~~~~
+The C++ runtime (:code:`--simCodeTarget=Cpp`) works only with this target, and it needs Visual
+Studio 2022 version 17.14 or newer.
 
-An OpenModelica built with MinGW includes its MinGW toolchain in :code:`tools\msys`, so there is
-nothing to install. When the environment variable :code:`OMDEV` is set, the toolchain of OMDev is
-used instead.
+.. _windows-c-compiler-clang :
 
-The simulation runtime of an OpenModelica built with MSVC uses the Universal C Runtime (UCRT).
-MinGW toolchains that use the UCRT can link it too. Install one of them:
+MinGW (clang)
+~~~~~~~~~~~~~
 
-- MSYS2 from https://www.msys2.org, in the default directory :code:`C:\msys64`. In the *MSYS2
-  UCRT64* shell, install clang, make and, for FMU export, cmake:
+The simulation runtime of OpenModelica uses the Universal C Runtime (UCRT). MinGW toolchains that
+use the UCRT can link it. Install one of them:
+
+- MSYS2 from https://www.msys2.org, in the default directory :code:`C:\\msys64`. In the *MSYS2
+  UCRT64* shell, install clang, make and cmake:
 
   .. code-block:: bash
 
@@ -1066,10 +1057,10 @@ MinGW toolchains that use the UCRT can link it too. Install one of them:
   :code:`llvm-mingw-<version>-ucrt-x86_64.zip`, and add its :code:`bin` directory to the
   :code:`PATH`.
 
-In an OpenModelica built with MSVC, the C compiler is clang, or the one set with *C Compiler* in
-OMEdit or with :code:`setCompiler`. OpenModelica looks for it in this order:
+The C compiler is clang, or the one set with *C Compiler* in OMEdit or with :code:`setCompiler`.
+OpenModelica looks for it in this order:
 
-1. :code:`clang64\bin` and :code:`ucrt64\bin` of :code:`%OMDEV%\tools\msys` and of :code:`C:\msys64`,
+1. :code:`clang64\\bin` and :code:`ucrt64\\bin` of :code:`%OMDEV%\\tools\\msys` and of :code:`C:\\msys64`,
 2. the :code:`PATH`. A clang on the :code:`PATH` that compiles for MSVC, such as that of Visual Studio
    or of the LLVM installer, is skipped.
 
@@ -1077,6 +1068,8 @@ When there is no clang, gcc is used. :code:`mingw32-make` and, for FMU export, :
 from the same directory or from the :code:`PATH`. Toolchains that use :code:`msvcrt.dll` instead of
 the UCRT, such as MSYS2 MINGW64, cannot link the simulation runtime. With them, the compilation stops
 with an error.
+
+.. _windows-c-compiler-wsl :
 
 WSL (wsl)
 ~~~~~~~~~
@@ -1100,6 +1093,8 @@ Linux runtime of OpenModelica. This needs:
 
 The external C libraries of Modelica libraries must have Linux binaries
 (:code:`Resources/Library/linux64`).
+
+.. _windows-c-compiler-wasm-jit :
 
 wasm-jit (no C compiler)
 ~~~~~~~~~~~~~~~~~~~~~~~~

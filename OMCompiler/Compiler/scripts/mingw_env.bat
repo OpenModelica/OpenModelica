@@ -1,6 +1,6 @@
 @echo off
 REM Puts a MinGW compiler for the UCRT and its make first on the PATH, for the
-REM gcc target of an MSVC omc: MSYS2 CLANG64 or UCRT64 under OMDEV or
+REM clang target of an MSVC omc: MSYS2 CLANG64 or UCRT64 under OMDEV or
 REM %SystemDrive%\msys64, else a compiler on the PATH such as llvm-mingw.
 REM Called by Compile.bat, and by omc before running cmake for an FMU.
 REM

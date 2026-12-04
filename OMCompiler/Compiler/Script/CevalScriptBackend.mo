@@ -3751,8 +3751,7 @@ algorithm
     CMAKE_GENERATOR := "-G \"MinGW Makefiles\" ";
     rmrf := "rmdir /S /Q ";
   elseif toolchainEnv <> "" then
-    // cmake picks cl from the Visual Studio environment.
-    CC := "";
+    CC := "-DCMAKE_C_COMPILER=" + dquote + System.basename(makefileParams.ccompiler) + dquote;
     CMAKE_GENERATOR := "-G \"NMake Makefiles\" ";
     rmrf := "rmdir /S /Q ";
   else

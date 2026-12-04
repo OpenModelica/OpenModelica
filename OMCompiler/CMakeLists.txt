@@ -152,7 +152,7 @@ if(WIN32)
 endif()
 
 # How omc builds against this runtime with another toolchain (SimCodeFunctionUtil.targetToolchain):
-# --target=wsl reads it from the Linux runtime, --target=gcc of an MSVC omc from its own. The
+# --target=wsl reads it from the Linux runtime, --target=clang of an MSVC omc from its own. The
 # flags are the defaults of the Rust omc for Linux and Windows (System.rs).
 if(UNIX AND NOT APPLE AND NOT OM_OMC_WASM)
   include(${CMAKE_CURRENT_SOURCE_DIR}/Compiler/.cmake/rt_ldflags_generated_code.cmake)

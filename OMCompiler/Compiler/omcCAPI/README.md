@@ -9,7 +9,7 @@ small set of `extern "C"` functions:
 
 InitMetaOMC();
 OMCData *omc = NULL;
-InitOMC(&omc, "gcc", openModelicaHome);
+InitOMC(&omc, "clang", openModelicaHome);
 char *reply = NULL;
 SendCommand(omc, "loadModel(Modelica)", &reply);
 SendCommand(omc, "getVersion()", &reply);

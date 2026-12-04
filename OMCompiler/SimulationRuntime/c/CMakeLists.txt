@@ -212,7 +212,7 @@ endif()
 
 
 # ######################################################################################################################
-# Library: omcmingwcompat, for --target=gcc of an MSVC build (see toolchain.txt in OMCompiler/CMakeLists.txt).
+# Library: omcmingwcompat, for --target=clang of an MSVC build (see toolchain.txt in OMCompiler/CMakeLists.txt).
 if(MSVC AND OM_OMC_ENABLE_C_RUNTIME)
   add_library(omcmingwcompat STATIC util/omc_mingw_compat.c)
   target_compile_options(omcmingwcompat PRIVATE /GS- /Zl)
