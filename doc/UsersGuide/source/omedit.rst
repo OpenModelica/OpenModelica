@@ -496,8 +496,6 @@ Help Menu
 
 -  *OpenModelica User's Guide (PDF)* - Opens the OpenModelica User's Guide (PDF).
 
--  *OpenModelica System Documentation* - Opens the OpenModelica System Documentation.
-
 -  *OpenModelica Scripting Documentation* - Opens the OpenModelica Scripting Documentation.
 
 -  *Modelica Documentation* - Opens the Modelica Documentation.
