@@ -288,6 +288,7 @@ public:
   void removeConnectionDetails(LineAnnotation *pConnectionLineAnnotation);
   void deleteInheritedConnectionFromList(LineAnnotation *pConnectionLineAnnotation) {mInheritedConnectionsList.removeOne(pConnectionLineAnnotation);}
   int numberOfElementConnections(Element *pElement, LineAnnotation *pExcludeConnectionLineAnnotation = 0);
+  static int numberOfElementConnectionsInConnection(Element *pElement, LineAnnotation *pConnectionLineAnnotation);
   QString getConnectorName(Element *pConnector);
   QList<LineAnnotation*> getTransitionsList() {return mTransitionsList;}
   static ModelInstance::Transition* createModelInstanceTransition(ModelInstance::Model *pModelInstance, LineAnnotation *pTransitionLineAnnotation);
@@ -384,7 +385,7 @@ private:
   Element* elementAtPosition(QPoint position);
   Element* connectorElementAtPosition(QPoint position);
   Element* stateElementAtPosition(QPoint position);
-  static bool updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement);
+  static bool updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement, LineAnnotation *pConnectionLineAnnotation = nullptr);
   Element* getConnectorElement(ModelInstance::Connector *pConnector);
   bool handleDoubleClickOnComponent(QMouseEvent *event);
   void uncheckAllShapeDrawingActions();

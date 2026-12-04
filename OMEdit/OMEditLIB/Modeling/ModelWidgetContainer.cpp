@@ -1530,12 +1530,10 @@ bool GraphicsView::addConnectionToClass(LineAnnotation *pConnectionLineAnnotatio
     }
   } else {
     MainWindow *pMainWindow = MainWindow::instance();
-    // update connectorSizing on start component if exists
-    bool isStartComponentConnectorSizing = GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pConnectionLineAnnotation->getStartElement());
-    // update connectorSizing on end component if exists
-    bool isEndComponentConnectorSizing = GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pConnectionLineAnnotation->getEndElement());
+    Element *pStartElement = pConnectionLineAnnotation->getStartElement();
+    Element *pEndElement = pConnectionLineAnnotation->getEndElement();
     if (deleteUndo) {
-      if (isStartComponentConnectorSizing) {
+      if (pStartElement && pStartElement->isConnectorSizing()) {
         int connectionIndex = numberOfElementConnections(pConnectionLineAnnotation->getStartElement(), pConnectionLineAnnotation) + 1;
         QString newStartComponentName = updateConnectionIndexes(pConnectionLineAnnotation->getStartElementName(), connectionIndex);
         if (!newStartComponentName.isEmpty()) {
@@ -1543,7 +1541,7 @@ bool GraphicsView::addConnectionToClass(LineAnnotation *pConnectionLineAnnotatio
           pConnectionLineAnnotation->updateToolTip();
         }
       }
-      if (isEndComponentConnectorSizing) {
+      if (pEndElement && pEndElement->isConnectorSizing()) {
         int connectionIndex = numberOfElementConnections(pConnectionLineAnnotation->getEndElement(), pConnectionLineAnnotation) + 1;
         QString newEndComponentName = updateConnectionIndexes(pConnectionLineAnnotation->getEndElementName(), connectionIndex);
         if (!newEndComponentName.isEmpty()) {
@@ -1562,6 +1560,9 @@ bool GraphicsView::addConnectionToClass(LineAnnotation *pConnectionLineAnnotatio
                                                             Helper::scriptingKind, Helper::errorLevel));
       return false;
     }
+    // update connectorSizing only after omc accepts the connection
+    GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pStartElement, pConnectionLineAnnotation);
+    GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pEndElement, pConnectionLineAnnotation);
   }
   return true;
 }
@@ -1749,20 +1750,33 @@ int GraphicsView::numberOfElementConnections(Element *pElement, LineAnnotation *
     if (pExcludeConnectionLineAnnotation && pExcludeConnectionLineAnnotation == pConnectionLineAnnotation) {
       continue;
     }
-    if (pConnectionLineAnnotation->getStartElement() == pElement || pConnectionLineAnnotation->getEndElement() == pElement) {
-      // always count one connection if we are in here. Then look for array connections.
-      connections++;
-      QString connectionElementName;
-      if (pConnectionLineAnnotation->getStartElement() == pElement) {
-        connectionElementName = pConnectionLineAnnotation->getStartElementName();
-      } else {
-        connectionElementName = pConnectionLineAnnotation->getEndElementName();
-      }
-      QStringList range = elementIndexesRangeInConnection(connectionElementName);
-      if (range.size() > 1) {
-        connections += (range.at(1).toInt() - range.at(0).toInt());
-      }
-    }
+    connections += numberOfElementConnectionsInConnection(pElement, pConnectionLineAnnotation);
+  }
+  return connections;
+}
+
+/*!
+ * \brief GraphicsView::numberOfElementConnectionsInConnection
+ * Counts the connections of the element in one connection, e.g., 3 for element[2:4].
+ * \param pElement
+ * \param pConnectionLineAnnotation
+ * \return
+ */
+int GraphicsView::numberOfElementConnectionsInConnection(Element *pElement, LineAnnotation *pConnectionLineAnnotation)
+{
+  QString connectionElementName;
+  if (pConnectionLineAnnotation->getStartElement() == pElement) {
+    connectionElementName = pConnectionLineAnnotation->getStartElementName();
+  } else if (pConnectionLineAnnotation->getEndElement() == pElement) {
+    connectionElementName = pConnectionLineAnnotation->getEndElementName();
+  } else {
+    return 0;
+  }
+  // A connection counts as one, e.g., element or element[2]. A range counts each index in it, e.g., element[2:4] counts as three.
+  int connections = 1;
+  QStringList range = elementIndexesRangeInConnection(connectionElementName);
+  if (range.size() > 1) {
+    connections += range.at(1).toInt() - range.at(0).toInt();
   }
   return connections;
 }
@@ -3211,16 +3225,20 @@ Element* GraphicsView::stateElementAtPosition(QPoint position)
  * \param pGraphicsView
  * \param className
  * \param pElement
+ * \param pConnectionLineAnnotation - the connection being added. It is counted also if it is not in the view yet.
  * \return
  */
-bool GraphicsView::updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement)
+bool GraphicsView::updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement, LineAnnotation *pConnectionLineAnnotation)
 {
   // if connectorSizing then set a new value for the connectorSizing parameter.
   if (pElement && pElement->isConnectorSizing()) {
     QStringList parameters = pElement->getAbsynArrayIndexes();
     if (!parameters.isEmpty()) {
       QString parameter = parameters.at(0);
-      int numberOfElementConnections = pGraphicsView->numberOfElementConnections(pElement);
+      int numberOfElementConnections = pGraphicsView->numberOfElementConnections(pElement, pConnectionLineAnnotation);
+      if (pConnectionLineAnnotation) {
+        numberOfElementConnections += numberOfElementConnectionsInConnection(pElement, pConnectionLineAnnotation);
+      }
       // if the connectorSizing parameter is in this class
       if (pGraphicsView->getModelWidget()->getModelInstance()->isParameterConnectorSizing(parameter)) {
         MainWindow::instance()->getOMCProxy()->setParameterValue(className, parameter, QString::number(numberOfElementConnections));
