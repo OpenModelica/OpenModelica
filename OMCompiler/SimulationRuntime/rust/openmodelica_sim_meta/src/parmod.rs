@@ -1451,6 +1451,24 @@ struct Node {
     rhs: BTreeSet<String>,
 }
 
+/// The records and arrays the variable `name` is a part of: `r` and `r.a` for
+/// `r.a[1]`, `der(x)` for `der(x[1])`.
+fn enclosing_variables(name: &str) -> impl Iterator<Item = String> + '_ {
+    let der = name.strip_prefix("der(").and_then(|v| v.strip_suffix(')'));
+    let var = der.unwrap_or(name);
+    var.match_indices(['.', '[']).map(move |(pos, _)| match der {
+        Some(_) => format!("der({})", &var[..pos]),
+        None => var[..pos].to_string(),
+    })
+}
+
+/// `Equation::depends_on`: `n` reads something `p` defines. A record or an array
+/// can be defined as a whole and read by part (`r := f(x)` and `y = r.a`), or the
+/// other way around.
+fn depends_on(n: &Node, n_rhs_wholes: &BTreeSet<String>, p: &Node, p_lhs_wholes: &BTreeSet<String>) -> bool {
+    !n.rhs.is_disjoint(&p.lhs) || !n_rhs_wholes.is_disjoint(&p.lhs) || !n.rhs.is_disjoint(p_lhs_wholes)
+}
+
 fn eq_fatal(index: i32, what: &str) -> &'static str {
     leak_error(format!("{index} : {what}"))
 }
@@ -1586,20 +1604,29 @@ pub fn load_ode_json(path: &str) -> Result<ParmodInfo> {
         load_equation(&mut n, eq)?;
         nodes.push(n);
     }
-    let tasks = nodes
+    Ok(ParmodInfo {
+        tasks: task_dependencies(&nodes),
+    })
+}
+
+/// `TaskSystem_v2::add_node`: an edge from every earlier task defining something
+/// this one reads.
+fn task_dependencies(nodes: &[Node]) -> Vec<ParmodTask> {
+    let wholes =
+        |names: &BTreeSet<String>| -> BTreeSet<String> { names.iter().flat_map(|v| enclosing_variables(v)).collect() };
+    let lhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.lhs)).collect();
+    let rhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.rhs)).collect();
+    nodes
         .iter()
         .enumerate()
         .map(|(j, n)| ParmodTask {
             eq_index: n.index,
-            parents: nodes[..j]
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| n.rhs.iter().any(|u| p.lhs.contains(u)))
-                .map(|(i, _)| i as u32)
+            parents: (0..j)
+                .filter(|&i| depends_on(n, &rhs_wholes[j], &nodes[i], &lhs_wholes[i]))
+                .map(|i| i as u32)
                 .collect(),
         })
-        .collect();
-    Ok(ParmodInfo { tasks })
+        .collect()
 }
 
 // ───────────────────────────── schedulers ─────────────────────────────
@@ -2089,6 +2116,29 @@ mod tests {
                 },
             ],
         }
+    }
+
+    fn node(index: i32, lhs: &[&str], rhs: &[&str]) -> Node {
+        Node {
+            index,
+            lhs: lhs.iter().map(|s| s.to_string()).collect(),
+            rhs: rhs.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_part_depends_on_its_whole() {
+        let nodes = [
+            node(1, &["r"], &["p", "h"]),
+            node(2, &["rho"], &["r.rho"]),
+            node(3, &["a[1]"], &["x"]),
+            node(4, &["a[2]"], &["a[1]"]),
+            node(5, &["y"], &["a"]),
+            node(6, &["der(z)"], &["x"]),
+            node(7, &["w"], &["der(z[2])", "rho2"]),
+        ];
+        let parents: Vec<Vec<u32>> = task_dependencies(&nodes).into_iter().map(|t| t.parents).collect();
+        assert_eq!(parents, [vec![], vec![0], vec![], vec![2], vec![2, 3], vec![], vec![5]]);
     }
 
     #[test]

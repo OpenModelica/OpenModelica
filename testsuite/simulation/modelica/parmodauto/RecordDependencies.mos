@@ -1,0 +1,80 @@
+// name:      RecordDependencies
+// keywords:  parmodauto task graph record function call
+// status:    correct
+// cflags:
+//
+// A call to a function that gives a record is one task that defines the
+// record as a whole. The tasks that read a field of the record did not depend
+// on it, so they could run before the call and read the values of the
+// previous evaluation. The task graph must have three dependencies: the call
+// to both equations that read a field, and y to der(s).
+// Checked with the C and the Rust simulation runtime against the values of
+// the sequential simulation.
+//
+
+loadString("
+model RecordDependencies
+  record R
+    Real a;
+    Real b;
+  end R;
+  function f
+    input Real x;
+    output R r;
+  algorithm
+    r.a := 2*x;
+    r.b := x^2;
+    annotation(Inline = false);
+  end f;
+  Real s(start = 1, fixed = true);
+  Real y;
+  R r;
+equation
+  r = f(s);
+  y = r.a + time;
+  der(s) = -y*r.b;
+end RecordDependencies;
+");
+getErrorString();
+
+echo(false);
+
+threeDependencies := "\"dependencies\": [[]([[:space:]]*[[][^]]*[]],?){3}[[:space:]]*[]]";
+
+resSeq := simulate(RecordDependencies, stopTime=1);
+sSeq := val(s, 1.0);
+errSeq := getErrorString();
+
+setCommandLineOptions("--parmodauto --simCodeTarget=C");
+resC := simulate(RecordDependencies, stopTime=1, simflags="-parmodExportTaskGraph=RecordDependencies_C.json");
+valuesC := abs(val(s, 1.0) - sSeq) < 1e-6;
+dependenciesC := regexBool(readFile("RecordDependencies_C.json"), threeDependencies);
+errC := getErrorString();
+
+setCommandLineOptions("--simCodeTarget=C+Rust");
+resRust := simulate(RecordDependencies, stopTime=1, simflags="-parmodExportTaskGraph=RecordDependencies_Rust.json");
+valuesRust := abs(val(s, 1.0) - sSeq) < 1e-6;
+dependenciesRust := regexBool(readFile("RecordDependencies_Rust.json"), threeDependencies);
+errRust := getErrorString();
+
+echo(true);
+
+errSeq;
+valuesC;
+dependenciesC;
+errC;
+valuesRust;
+dependenciesRust;
+errRust;
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// true
+// ""
+// true
+// true
+// ""
+// endResult
