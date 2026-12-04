@@ -48,7 +48,7 @@ include(cmake/omc_cargo_vendor.cmake)
 ## Source hygiene targets (bom-error, utf8-error, tab-error, spellcheck, ...).
 include(cmake/omc_source_checks.cmake)
 
-# Cross-compiling to Windows (xwin toolchain): fetch PThreads4W and OpenBLAS.
+# Building for MSVC (natively or with the xwin toolchain): fetch PThreads4W and OpenBLAS.
 # Before OMCPThreads.cmake, which find_package(pthreads CONFIG REQUIRED).
 include(${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/.cmake/windows-deps.cmake)
 
@@ -60,6 +60,12 @@ include(cmake/OMCPThreads.cmake)
 if (MINGW)
 SET(IS_MINGW64 ON)
 endif(MINGW)
+
+# Without it, windows.h includes winsock.h, which clashes with the winsock2.h
+# OpenModelica uses. xwin-toolchain.cmake sets it for the cross build.
+if(MSVC AND NOT CMAKE_CROSSCOMPILING)
+  add_compile_definitions(WIN32_LEAN_AND_MEAN)
+endif()
 
 omc_add_to_report(CMAKE_VERSION)
 # Add the compiler ids to the report for convenience.

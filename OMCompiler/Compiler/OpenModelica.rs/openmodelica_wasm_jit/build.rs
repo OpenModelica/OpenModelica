@@ -57,6 +57,24 @@ fn detach_cargo_env(cmd: &mut Command) {
         .env_remove("RUSTC_WORKSPACE_WRAPPER");
 }
 
+/// The target directory of a nested build, one per `OUT_DIR`. CMake gives a
+/// Windows host a shorter base than `OUT_DIR`: cl.exe and link.exe fail on paths
+/// longer than 260 characters, also with long paths enabled.
+fn nested_target_dir(out_dir: &Path, name: &str) -> PathBuf {
+    println!("cargo:rerun-if-env-changed=OMC_NESTED_TARGET_DIR");
+    let Some(base) = std::env::var_os("OMC_NESTED_TARGET_DIR") else {
+        return out_dir.join(name);
+    };
+    // The hash of `<package>-<hash>/out`.
+    let unit = out_dir
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.rsplit('-').next())
+        .expect("OUT_DIR is <package>-<hash>/out");
+    PathBuf::from(base).join(unit).join(name)
+}
+
 /// `items.iter().map(f)`, one thread each, results in input order; a worker panic
 /// resurfaces here. Spawning all at once does not oversubscribe: the nested
 /// cargos share this build's jobserver through `CARGO_MAKEFLAGS`.
@@ -183,7 +201,7 @@ fn build_wasip1_fused_adapter(crate_dir: &Path, out_dir: &Path, hash: &str, sund
                      -Clink-arg=--allow-undefined -Ctarget-feature=+simd128 -Copt-level=3 \
                      -Zunstable-options -Cpanic=immediate-abort";
     let target = "wasm32-wasip1";
-    let target_dir = out_dir.join("adapter-fused-target");
+    let target_dir = nested_target_dir(out_dir, "adapter-fused-target");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&adapter_dir)
@@ -555,7 +573,7 @@ fn build_native_loader(
     xwin_arch: &str,
     macos_sdk: Option<&str>,
 ) -> Result<PathBuf, String> {
-    let target_dir = out_dir.join(format!("fmu-loader-target-{target}"));
+    let target_dir = nested_target_dir(out_dir, &format!("fmu-loader-target-{target}"));
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let command = |sub: &[String], tgt: &str| -> Result<Command, String> {
         let mut cmd = Command::new(&cargo);
@@ -672,7 +690,7 @@ fn build_lapack_dylink(crate_dir: &Path, out_dir: &Path) {
 
 fn build_lapack_wasm(lapack_dir: &Path, out_dir: &Path) -> Result<PathBuf, String> {
     let target = "wasm32-unknown-unknown";
-    let target_dir = out_dir.join("lapack-dylink-target");
+    let target_dir = nested_target_dir(out_dir, "lapack-dylink-target");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let rustflags = "-Zcodegen-backend=llvm -Crelocation-model=pic \
         -Clink-arg=--experimental-pic -Clink-arg=--shared -Clink-arg=--no-entry \
@@ -984,7 +1002,9 @@ fn build_solver_dylinks(out_dir: &Path, sundials_dir: Option<&Path>, adapters: &
 /// No `-lc`: that would record a `NEEDED libc.so` the component has no library under
 /// that name for, so the archives' libc calls stay `env` imports the FMU linker
 /// resolves against the PIC `libc.so` beside them. `--strip-all` drops the archives'
-/// DWARF, more bytes than their code; `dylink.0` survives it.
+/// DWARF, more bytes than their code; `dylink.0` survives it. `target_features` is
+/// kept for wasm-opt: the builtins of wasi-sdk enable extended-const, which wasm-ld
+/// then uses in the constant expressions of a side module.
 const DYLINK_LINK_ARGS: &[&str] = &[
     "--target=wasm32-wasip1",
     "-fPIC",
@@ -995,6 +1015,7 @@ const DYLINK_LINK_ARGS: &[&str] = &[
     "-Wl,--no-entry",
     "-Wl,--allow-undefined",
     "-Wl,--strip-all",
+    "-Wl,--keep-section=target_features",
 ];
 
 fn link_solver_dylinks(
@@ -1560,7 +1581,7 @@ fn build_dylink_adapter(
     let target = "wasm32-unknown-unknown";
     // Separate target dirs: the worlds differ only by feature, and sharing one
     // would rebuild the crate on every alternation.
-    let target_dir = out_dir.join(format!("adapter-dylink-target-{}", v.name));
+    let target_dir = nested_target_dir(out_dir, &format!("adapter-dylink-target-{}", v.name));
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let rustflags = "-Zcodegen-backend=llvm -Crelocation-model=pic \
         -Clink-arg=--experimental-pic -Clink-arg=--shared -Clink-arg=--no-entry \
@@ -1930,7 +1951,7 @@ fn build_runtime_wasm_named(
     extra_args: &[&str],
     sundials_dir: Option<&Path>,
 ) -> Result<PathBuf, String> {
-    let target_dir = out_dir.join(format!("{target_dir_prefix}-{target}"));
+    let target_dir = nested_target_dir(out_dir, &format!("{target_dir_prefix}-{target}"));
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(crate_dir)

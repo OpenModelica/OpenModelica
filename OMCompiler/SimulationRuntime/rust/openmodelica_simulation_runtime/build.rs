@@ -24,10 +24,15 @@ fn link_runtime_c() {
         }
         // Absorbing it leaves its symbols unexported, and --simCodeTarget=C+Rust
         // links this cdylib rather than SimulationRuntimeC.dll. reexport_def.cmake
-        // derives /EXPORT: switches from the archive; they have to be a response
-        // file because rustc writes the cdylib's own .def and ours would replace it.
+        // derives /EXPORT: switches from the archive; not a .def, because rustc
+        // writes the cdylib's own .def and ours would replace it. They are passed
+        // one by one: link.exe does not expand an @file inside rustc's own @file.
         if let Ok(rsp) = std::env::var("OMC_RUNTIME_C_DEF") {
-            println!("cargo:rustc-cdylib-link-arg=@{rsp}");
+            println!("cargo:rerun-if-changed={rsp}");
+            let switches = std::fs::read_to_string(&rsp).unwrap_or_else(|e| panic!("cannot read {rsp}: {e}"));
+            for switch in switches.lines().map(str::trim).filter(|s| !s.is_empty()) {
+                println!("cargo:rustc-cdylib-link-arg={switch}");
+            }
         }
         return;
     }
