@@ -455,18 +455,6 @@ algorithm
   end match;
 end printAlgorithm;
 
-protected function variabilitySymbol "Return Variability as a string."
-  input Absyn.Variability inVariability;
-  output String outString;
-algorithm
-  outString := match inVariability
-    case Absyn.VAR() then "";
-    case Absyn.DISCRETE() then "DISCRETE";
-    case Absyn.PARAM() then "PARAM";
-    case Absyn.CONST() then "CONST";
-  end match;
-end variabilitySymbol;
-
 protected function directionSymbol "Return direction as a string."
   input Absyn.Direction inDirection;
   output String outString;

@@ -44,42 +44,9 @@ encapsulated package Builtin
   There are several builtin attributes defined in the builtin types, such as unit, start, etc."
 
 import Absyn;
-import DAE;
 
 protected
 
-import Config;
-
-public function variableIsBuiltin
- "Returns true if cref is a builtin variable.
-  Currently only 'time' is a builtin variable."
-  input DAE.ComponentRef cref;
-  output Boolean b;
-algorithm
-  b := match cref
-    local
-      String id;
-    case DAE.CREF_IDENT(ident=id) then variableNameIsBuiltin(id);
-    else false;
-  end match;
-end variableIsBuiltin;
-
-public function variableNameIsBuiltin
- "Returns true if cref is a builtin variable.
-  Currently only 'time' is a builtin variable."
-  input String name;
-  output Boolean b;
-algorithm
-  b := match name
-    case "time" then true;
-    //If accepting Optimica then these variabels are also builtin
-    case "startTime" then Config.acceptOptimicaGrammar();
-    case "finalTime" then Config.acceptOptimicaGrammar();
-    case "objective" then Config.acceptOptimicaGrammar();
-    case "objectiveIntegrand" then Config.acceptOptimicaGrammar();
-    else false;
-  end match;
-end variableNameIsBuiltin;
 
 public function isDer
   input Absyn.Path inPath;

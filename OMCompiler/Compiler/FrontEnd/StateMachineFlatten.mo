@@ -983,32 +983,6 @@ algorithm
   outEqn := DAE.EQUATION(exp, scalar1, source);
 end wrapInStateActivationConditionalCT;
 
-protected function traversingSubsPreviousCref "
-Author: BTH
-Given a cref 'x', find if the expression has subexpressions 'previous(x)' and replace them by 'x_previous'
-and return an indication if any substitutions took place.
-"
-  input DAE.Exp inExp;
-  input tuple<DAE.ComponentRef, Boolean> inCrefHit;
-  output DAE.Exp outExp;
-  output Boolean cont = true;
-  output tuple<DAE.ComponentRef, Boolean> outCrefHit;
-algorithm
-  (outExp, outCrefHit) := match (inExp, inCrefHit)
-    local
-      DAE.ComponentRef cr, cref, substituteRef;
-      DAE.Type ty;
-    case (DAE.CALL(Absyn.IDENT("previous"), {DAE.CREF(cr, ty)}, _),
-      (cref, _)) guard ComponentReferenceBasics.crefEqual(cr, cref)
-      algorithm
-        print("StateMachineFlatten.traversingSubsPreviousCref: cr: "+ComponentReference.crefStr(cr)+", cref: "+ComponentReference.crefStr(cref)+"\n");
-        substituteRef := ComponentReference.appendStringLastIdent("_previous", cref);
-      then (DAE.CREF(substituteRef, ty), (cref, true));
-    else (inExp, inCrefHit);
-  end match;
-
-end traversingSubsPreviousCref;
-
 protected function traversingSubsPreviousCrefs "
 Author: BTH
 Given a list of crefs '{x1,x2,...}', find if the expression has subexpressions 'previous(x)' and replace them by 'x_previous'
@@ -1958,27 +1932,6 @@ algorithm
   end match;
 end sMCompEqualsRef;
 
-public function dumpTransitionStr "
-Author: BTH
-Dump transition to string."
-  input Transition transition;
-  output String transitionStr;
-protected
-  Integer from;
-  Integer to;
-  DAE.Exp condition;
-  Boolean immediate;
-  Boolean reset;
-  Boolean synchronize;
-  Integer priority;
-algorithm
-  TRANSITION(from, to, condition, immediate, reset, synchronize, priority) := transition;
-  transitionStr := "TRANSITION(from="+intString(from)+", to="+intString(to)+
-    ", condition="+ExpressionBasics.printExpStr(condition)+
-    ", immediate="+boolString(immediate)+", reset="+boolString(reset)+
-    ", synchronize="+boolString(synchronize)+", priority="+intString(priority)+")";
-end dumpTransitionStr;
-
 protected function wrapHack "
 Author: BTH
 Wrap equations in when-clauses as long as Synchronous Features are not supported"
@@ -2060,27 +2013,6 @@ algorithm
     else (inExp,inHitCount);
   end match;
 end traversingSubsPreForPrevious;
-
-protected function traversingSubsXForSampleX "
-Author: BTH
-Helper function to traverse subexpressions
-Substitutes 'sample(x, _)' by 'x' "
-  input DAE.Exp inExp;
-  input Integer inHitCount;
-  output DAE.Exp outExp;
-  output Integer outHitCount;
-algorithm
-  (outExp,outHitCount) := match inExp
-    local
-      DAE.Exp expX;
-    case DAE.CALL(Absyn.IDENT("sample"),
-    { expX,
-      DAE.CLKCONST(DAE.INFERRED_CLOCK())},
-    _)
-      then (expX, inHitCount + 1);
-    else (inExp,inHitCount);
-  end match;
-end traversingSubsXForSampleX;
 
  annotation(__OpenModelica_Interface="frontend");
  end StateMachineFlatten;

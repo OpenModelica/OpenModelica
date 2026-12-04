@@ -1014,16 +1014,6 @@ algorithm
   end match;
 end hasGenerateEventsAnnotation;
 
-protected function dumpArgmap
-  input tuple<DAE.ComponentRef, DAE.Exp> inTpl;
-protected
-  DAE.ComponentRef cr;
-  DAE.Exp exp;
-algorithm
-  (cr,exp) := inTpl;
-  print(ComponentReferenceBasics.printComponentRefStr(cr) + " -> " + ExpressionBasics.printExpStr(exp) + "\n");
-end dumpArgmap;
-
 public function forceInlineCall
 "replaces an inline call with the expression from the function"
   input output DAE.Exp exp;
@@ -1890,35 +1880,6 @@ algorithm
   fail();
 
 end getExpFromArgMap;
-
-public function printInlineTypeStr
-"Print what kind of inline we have"
-  input DAE.InlineType it;
-  output String str;
-algorithm
-  str := match it
-    case DAE.NO_INLINE() then "No inline";
-    case DAE.AFTER_INDEX_RED_INLINE() then "Inline after index reduction";
-    case DAE.EARLY_INLINE() then "Inline as soon as possible";
-    case DAE.BUILTIN_EARLY_INLINE() then "Inline as soon as possible, even if inlining is globally disabled";
-    case DAE.NORM_INLINE() then "Inline before index reduction";
-    case DAE.DEFAULT_INLINE() then "Inline if necessary";
-  end match;
-end printInlineTypeStr;
-
-public function simplifyAndInlineEquationExp "
-  Takes a residual or equality equation, then
-  simplifies, inlines and simplifies again
-"
-  input DAE.EquationExp inExp;
-  input Functiontuple fns;
-  input DAE.ElementSource inSource;
-  output DAE.EquationExp exp;
-  output DAE.ElementSource source;
-algorithm
-  (exp,source) := ExpressionSimplify.simplifyAddSymbolicOperation(inExp,inSource);
-  (exp,source) := inlineEquationExp(exp,function inlineCall(fns=fns),source);
-end simplifyAndInlineEquationExp;
 
 public function simplifyAndForceInlineEquationExp "
   Takes a residual or equality equation, then
