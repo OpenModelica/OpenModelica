@@ -108,6 +108,7 @@ else
       @test wrong isa OMCompiler.ModelicaError && any(m -> occursin("Variable y not found", m), wrong.messages)
       @test_throws ArgumentError OMCompiler.instantiate(string = "model A end A; model B end B;")
       @test_throws ArgumentError OMCompiler.instantiate(file = "no/such/file.mo")
+      @test_throws ArgumentError OMCompiler.instantiate("Decay"; libraries = ["Modelica); deleteFile(\"x\""])
     end
 
     #= The omc route: omc's flat model -> OMJLIR (LowerFlatModel) -> OMBackend. =#
@@ -131,7 +132,7 @@ else
         equation
           der(x) = -k * x;
         end Tune;""")
-      local sol = OMCompiler.simulate(fm; tunableParameters = ["k"], reltol = 1e-8, abstol = 1e-10)
+      local sol = OMCompiler.simulate(fm; tspan = (0, 1), tunableParameters = ["k"], reltol = 1e-8, abstol = 1e-10)
       @test OMBackend.isTunable(fm.name, ["k"])
       @test isapprox(OMBackend.variableValues(sol, "x")[end], exp(-1.0); rtol = 1e-6)
       local sol2 = OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0), reltol = 1e-8, abstol = 1e-10)

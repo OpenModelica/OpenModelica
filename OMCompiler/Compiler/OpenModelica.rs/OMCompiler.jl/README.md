@@ -23,10 +23,11 @@ Julia 1.13.
 
 ```julia
 import Pkg
-# Temporary: OMBackend is not in the General registry yet; it is in the OpenModelica registry.
-Pkg.Registry.add(Pkg.RegistrySpec(url = "https://github.com/OpenModelica/OpenModelicaRegistry.git"))
 Pkg.develop(path = "OMCompiler/Compiler/OpenModelica.rs/OMCompiler.jl")
 ```
+
+`import OMCompiler` loads OMBackend and its dependencies (ModelingToolkit, OrdinaryDiffEq). The first
+load after installing precompiles about 150 packages (about 3.5 minutes).
 
 ## Use
 
@@ -58,5 +59,13 @@ OMCompiler.apply("ComponentRef.toString", fm.model.variables[1].name)
 
 ## Tests
 
-`Pkg.test("OMCompiler")` with `OPENMODELICAHOME` set to an install tree of the Rust port (and,
-for now, the OpenModelica registry added as above).
+`Pkg.test("OMCompiler")` with `OPENMODELICAHOME` set to an install tree of the Rust port. Without
+it the suite warns and runs nothing: it still reports success.
+
+## Limits
+
+The lowering (`src/Lowering/LowerFlatModel.jl`) is OMBackend's omc lowering of 1.1.0. It has not been
+updated for OMBackend 2.0.1 and 2.0.2 changes to the OMFrontend lowering: a for-equation in a
+when-equation (error), `zeroDerivative` inputs of a function derivative (treated as `noDerivative`),
+parameter equations left in the equation section, and `y[:]` targets. Tested: the 6 models in
+`test/runtests.jl` and 12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).

@@ -38,7 +38,8 @@
 
 The flat model of omc's frontend (an `NFFlatModel` node) lowered into OMBackend's OMJLIR, as OMBackend's
 `OMBackendOMFrontendExt.LowerFlatModel` lowers OMFrontend.jl's. Its order and forms are that module's; the helpers on
-OMJLIR alone are `OMBackend.LowerUtil`'s. Moved from OMBackend 1.1.0 (`ext/OMBackendOMCompilerExt.jl`, b906108).
+OMJLIR alone are `OMBackend.LowerUtil`'s. Moved from OMBackend 1.1.0 (`ext/OMBackendOMCompilerExt.jl`, b906108); the changes of OMBackend 2.0.1 and 2.0.2 to
+the OMFrontend lowering are not mirrored (see the README's Limits).
 """
 module LowerFlatModel
 

@@ -88,6 +88,8 @@ function loadLibrary(library::String)::Nothing
     evaluateOrThrow("loadFile(" * quoted(library) * ")", library)
   else
     local parts::Vector{String} = String.(split(library))
+    (length(parts) in (1, 2) && occursin(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", parts[1])) ||
+      throw(ArgumentError("not a library name, `Name` or `Name version`, a .mo file or a directory: $library"))
     local versions::String = length(parts) == 2 ? ", {" * quoted(parts[2]) * "}" : ""
     evaluateOrThrow("loadModel(" * parts[1] * versions * ")", library)
   end
@@ -139,7 +141,7 @@ function instantiate(model::String = ""; file::String = "", string::String = "",
     throw(ModelicaError(isempty(messages) ? ["could not instantiate $name"] : messages))
   end
   local flat::Node = convertvalue(p)
-  local functions::Vector{Node} = Node[f for f in convertvalue(fns[])]
+  local functions::Vector{Node} = Node[f for f in something(convertvalue(fns[]), Node[])]
   return FlatModel(name, flat, functions)
 end
 
@@ -173,7 +175,8 @@ a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. 
 """
 function translate(fm::FlatModel; tunableParameters::Vector{String} = String[], kwargs...)
   isempty(tunableParameters) && return _translate(fm; kwargs...)
-  #= OMBackend's passes read the tunable set too (parameterElimination keeps them): the whole translation in its scope. =#
+  #= OMBackend's passes read the tunable set too (parameterElimination keeps them): the whole translation in
+     its scope. =#
   return OMBackend.withTunableParameters(tunableParameters) do
     _translate(fm; kwargs...)
   end
@@ -188,11 +191,17 @@ end
 """
     simulate(fm::FlatModel; tspan = (0.0, 1.0), tunableParameters = String[], kwargs...)
 
-Translate `fm` (`translate`, with `tunableParameters`) and simulate it with `OMBackend.simulate`; `kwargs` are that
-function's (`reltol`, `solver`, `parameters`, ...). Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
+Translate `fm` (`translate`, with `tunableParameters`) and simulate it with `OMBackend.simulate`. `kwargs` go to
+the function they belong to: `warnMissingStartValues`, `eliminateNonDynamic`, `observedFilter` and `checkSimCode` to
+`OMBackend.translate`; `mode` to both; the rest (`reltol`, `solver`, `parameters`, ...) to `OMBackend.simulate`.
+Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
 """
-function simulate(fm::FlatModel; tspan::Tuple{Float64, Float64} = (0.0, 1.0),
+function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
                   tunableParameters::Vector{String} = String[], kwargs...)
-  translate(fm; tunableParameters)
-  return OMBackend.simulate(fm.name; tspan, kwargs...)
+  local translateOnly::NTuple{4, Symbol} =
+    (:warnMissingStartValues, :eliminateNonDynamic, :observedFilter, :checkSimCode)
+  local translateKwargs = (; (k => v for (k, v) in kwargs if k === :mode || k in translateOnly)...)
+  local simulateKwargs = (; (k => v for (k, v) in kwargs if !(k in translateOnly))...)
+  translate(fm; tunableParameters, translateKwargs...)
+  return OMBackend.simulate(fm.name; tspan = (Float64(tspan[1]), Float64(tspan[2])), simulateKwargs...)
 end
