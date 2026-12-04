@@ -15508,7 +15508,7 @@ protected
 algorithm
   if Autoconf.os <> "Windows_NT" then
     return;
-  elseif StringUtil.startsWith(Config.simulationCodeTarget(), "msvc") then
+  elseif Config.simulationCodeTarget() == "msvc" then
     prefix := "call \"" + scripts + "msvc_env.bat\" && ";
   elseif Config.targetIsMinGWForMSVC() then
     prefix := "call \"" + scripts + "mingw_env.bat\" " + cc + " cmake && ";

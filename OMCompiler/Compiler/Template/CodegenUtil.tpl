@@ -102,18 +102,6 @@ template replaceDotAndUnderscore(String str)
   System.unquoteIdentifier(str_underscores)
 end replaceDotAndUnderscore;
 
-template getGeneralTarget(String str)
-::=
-  match str
-  case "msvc10"
-  case "msvc12"
-  case "msvc13"
-  case "msvc15"
-  case "msvc19"
-  then "msvc"
-  else str
-end getGeneralTarget;
-
 template underscorePath(Absyn.Path path)
  "Generate paths with components separated by underscores.
   Replaces also the . in identifiers with _.

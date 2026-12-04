@@ -931,7 +931,7 @@ template fmuSourceMakefile(SimCode simCode, String FMUVersion, String fileNamePr
   #COPY_RUNTIMEFILES=$(FMI_ME_OBJS:%= && (OMCFILE=% && cp $(RUNTIMEDIR)/$$OMCFILE.c $$OMCFILE.c))
 
   fmu:
-  <%if boolOr(stringEq(getGeneralTarget(Config.simulationCodeTarget()), "msvc"), Config.targetIsMinGWForMSVC()) then
+  <%if boolOr(stringEq(Config.simulationCodeTarget(), "msvc"), Config.targetIsMinGWForMSVC()) then
   // cmd runs these, without rm and cp; cmake comes with the toolchain environment.
   <<
   <%\t%>cmake -E rm -f <%fileNamePrefixHash%>.fmutmp/sources/<%prefix%>_init.xml

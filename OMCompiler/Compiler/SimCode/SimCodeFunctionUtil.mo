@@ -2256,7 +2256,7 @@ algorithm
           // A wasm run uses either form, so both are looked for and built, unless
           // the module it loads is there already.
           if not (isWasm and max(System.regularFileExists(d + n) for d in "" :: list(d + "/" for d in dirs), n in {name + ".wasm", "lib" + name + ".wasm"})) then
-            if getGerneralTarget(target)=="msvc" or Autoconf.os=="Windows_NT" then
+            if target=="msvc" or Autoconf.os=="Windows_NT" then
               fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib", name + ".lib"};
             else
               fullLibNames := {"lib" + name + ".a", "lib" + name + Autoconf.dllExt};
@@ -2509,15 +2509,8 @@ algorithm
     return;
   end if;
   libs := if isLinux then "-Wl,-rpath=\"" + dir + "\""::inLibs else inLibs;
-  libs := (if getGerneralTarget(target)=="msvc" then "/LIBPATH:\"" + dir + "\"" else "\"-L" + dir + "\"")::libs;
+  libs := (if target=="msvc" then "/LIBPATH:\"" + dir + "\"" else "\"-L" + dir + "\"")::libs;
 end generateExtFunctionLibraryDirectoryFlags2;
-
-protected function getGerneralTarget
-   input String target;
-  output String generalTarget;
-algorithm
-  generalTarget := if (System.stringFind(target, "msvc") == 0) then "msvc" else target;
-end getGerneralTarget;
 
 protected function msvcLibraryDirectoryPaths
   "The existing compiler directories of platformDir for an MSVC target, least
@@ -2525,7 +2518,7 @@ protected function msvcLibraryDirectoryPaths
   input String platformDir;
   output list<String> dirs = {};
 algorithm
-  if getGerneralTarget(Flags.getConfigString(Flags.TARGET)) == "msvc" then
+  if Flags.getConfigString(Flags.TARGET) == "msvc" then
     dirs := list(platformDir + "/" + d for d guard System.directoryExists(platformDir + "/" + d) in listReverse(Util.msvcLibraryDirectories()));
   end if;
 end msvcLibraryDirectoryPaths;
@@ -2895,7 +2888,7 @@ protected function generateExtFunctionIncludesLibstr
   output list<String> outStringLst;
   output list<String> names;
 algorithm
-  (outStringLst, names) := matchcontinue (if isWasmSimCodeTarget() then "wasm" else getGerneralTarget(target))
+  (outStringLst, names) := matchcontinue (if isWasmSimCodeTarget() then "wasm" else target)
     local
       list<Absyn.Exp> arr;
       list<String> libs;

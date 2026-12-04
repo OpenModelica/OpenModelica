@@ -39,11 +39,6 @@ if exist "%~dp0usersguide-url.txt" set /p USERSGUIDE=<"%~dp0usersguide-url.txt"
 
 if /I "%2"=="wsl"    goto :WSL
 if /I "%2"=="msvc"   goto :MSVC
-if /I "%2"=="msvc10" goto :MSVC
-if /I "%2"=="msvc12" goto :MSVC
-if /I "%2"=="msvc13" goto :MSVC
-if /I "%2"=="msvc15" goto :MSVC
-if /I "%2"=="msvc19" goto :MSVC
 goto :MINGW
 
 REM ---------------------------------------------------------------- MinGW ---

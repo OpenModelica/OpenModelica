@@ -8702,7 +8702,7 @@ end simulationFunctionsHeaderFile;
 template simulationMakefile(String target, SimCode simCode, list<String> extraFiles)
  "Generates the contents of the makefile for the simulation case."
 ::=
-match getGeneralTarget(target)
+match target
 case "msvc" then
 match simCode
 case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DELAYED_EXPRESSIONS(maxDelayedIndex=maxDelayedIndex), makefileParams=MAKEFILE_PARAMS(__), simulationSettingsOpt = sopt) then
