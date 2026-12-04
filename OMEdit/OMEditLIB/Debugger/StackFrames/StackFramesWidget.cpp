@@ -459,7 +459,6 @@ void StackFramesWidget::interruptButtonClicked()
   */
 void StackFramesWidget::exitButtonClicked()
 {
-  GDBAdapter::instance()->deleteCatchOMCBreakpoint();
   GDBAdapter::instance()->postCommand(CommandFactory::GDBExit());
   GDBAdapter::instance()->setGDBKilled(true);
 }
@@ -476,7 +475,6 @@ void StackFramesWidget::stepOverButtonClicked()
   mpStepIntoToolButton->setEnabled(false);
   mpStepReturnToolButton->setEnabled(false);
   mpThreadsComboBox->setEnabled(false);
-  GDBAdapter::instance()->enableCatchOMCBreakpoint();
   GDBAdapter::instance()->postCommand(CommandFactory::execNext());
 }
 
@@ -492,7 +490,6 @@ void StackFramesWidget::stepIntoButtonClicked()
   mpStepIntoToolButton->setEnabled(false);
   mpStepReturnToolButton->setEnabled(false);
   mpThreadsComboBox->setEnabled(false);
-  GDBAdapter::instance()->enableCatchOMCBreakpoint();
   GDBAdapter::instance()->postCommand(CommandFactory::execStep());
 }
 
