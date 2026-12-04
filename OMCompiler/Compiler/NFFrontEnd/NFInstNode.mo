@@ -143,6 +143,7 @@ uniontype NodeHandle
 
   record CELL
     MutableWeak<InstNode> cell;
+    String name "The node's name, fixed for the cell's lifetime.";
   end CELL;
 
   record VALUE
@@ -150,13 +151,12 @@ uniontype NodeHandle
   end VALUE;
 end NodeHandle;
 
-type ScopeRef = InstNode
-  "How a reference to an enclosing scope is stored. The Rust port stores a weak
-   handle instead -- see NFInstNode.rust.mo -- because a scope owns the nodes in
-   it, so a strong reference back would close the cycle. Read one with
-   `fromCell` or `borrow`, make one with `identityCell`.";
+type ScopeRef = Option<MutableWeak<InstNode>>
+  "How a reference to an enclosing scope is stored: weakly, because a scope
+   owns the nodes in it. Read one with `fromCell` or `borrow`, make one with
+   `identityCell`.";
 
-constant ScopeRef NO_SCOPE = InstNode.EMPTY_NODE();
+constant ScopeRef NO_SCOPE = NONE();
 
 constant Integer NUMBER_OF_CACHES = 3;
 
@@ -290,6 +290,10 @@ uniontype InstNode
     Visibility visibility;
     Pointer<Class> cls;
     array<CachedData> caches;
+    Option<Mutable<InstNode>> owner "The cell this node publishes itself into
+      for its children to read back. NONE() in the published copy, which must
+      not own the cell it lives in.";
+    Option<MutableWeak<InstNode>> identity "The same cell, weakly.";
     ScopeRef parentScope "The enclosing scope's identity.
       Weak: a scope owns the nodes in it.";
     InstNodeType nodeType;
@@ -300,6 +304,8 @@ uniontype InstNode
     Option<SCode.Element> definition;
     Visibility visibility;
     Pointer<Component> component;
+    Option<Mutable<InstNode>> owner "See CLASS_NODE.owner.";
+    Option<MutableWeak<InstNode>> identity "See CLASS_NODE.identity.";
     ScopeRef parent "The instance that this component is
       part of; see CLASS_NODE.parentScope.";
     InstNodeType nodeType;
@@ -359,11 +365,14 @@ uniontype InstNode
   protected
     String name;
     SCode.Visibility vis;
+    Option<Mutable<InstNode>> owner;
+    Option<MutableWeak<InstNode>> identity;
   algorithm
     SCode.CLASS(name = name, prefixes = SCode.PREFIXES(visibility = vis)) := definition;
+    (owner, identity) := newIdentity();
     node := CLASS_NODE(name, definition, Prefixes.visibilityFromSCode(vis),
       Pointer.create(Class.NOT_INSTANTIATED()), CachedData.empty(),
-      identityCell(parent), nodeType);
+      owner, identity, identityCell(parent), nodeType);
   end newClass;
 
   function newComponent
@@ -373,10 +382,13 @@ uniontype InstNode
   protected
     String name;
     SCode.Visibility vis;
+    Option<Mutable<InstNode>> owner;
+    Option<MutableWeak<InstNode>> identity;
   algorithm
     SCode.COMPONENT(name = name, prefixes = SCode.PREFIXES(visibility = vis)) := definition;
+    (owner, identity) := newIdentity();
     node := COMPONENT_NODE(name, SOME(definition), Prefixes.visibilityFromSCode(vis),
-      Pointer.create(Component.new(definition)),
+      Pointer.create(Component.new(definition)), owner, identity,
       identityCell(parent), InstNodeType.NORMAL_COMP());
   end newComponent;
 
@@ -388,12 +400,15 @@ uniontype InstNode
     Absyn.Path base_path;
     String name;
     SCode.Visibility vis;
+    Option<Mutable<InstNode>> owner;
+    Option<MutableWeak<InstNode>> identity;
   algorithm
     SCode.Element.EXTENDS(baseClassPath = base_path, visibility = vis) := definition;
     name := AbsynUtil.pathLastIdent(base_path);
+    (owner, identity) := newIdentity();
     node := CLASS_NODE(name, definition, Prefixes.visibilityFromSCode(vis),
       Pointer.create(Class.NOT_INSTANTIATED()), CachedData.empty(),
-      identityCell(parent),
+      owner, identity, identityCell(parent),
       InstNodeType.BASE_CLASS(identityCell(parent), definition, nodeType(parent)));
   end newExtends;
 
@@ -429,9 +444,13 @@ uniontype InstNode
     input Component component;
     input InstNode parent;
     output InstNode node;
+  protected
+    Option<Mutable<InstNode>> owner;
+    Option<MutableWeak<InstNode>> identity;
   algorithm
+    (owner, identity) := newIdentity();
     node := COMPONENT_NODE(name, NONE(), Visibility.PUBLIC, Pointer.create(component),
-                           identityCell(parent), InstNodeType.NORMAL_COMP());
+                           owner, identity, identityCell(parent), InstNodeType.NORMAL_COMP());
   end fromComponent;
 
   function isClass
@@ -754,73 +773,285 @@ uniontype InstNode
     end match;
   end rename;
 
+  function newIdentity
+    "A fresh cell for a node to publish itself into."
+    output Option<Mutable<InstNode>> owner;
+    output Option<MutableWeak<InstNode>> identity;
+  protected
+    Mutable<InstNode> cell;
+  algorithm
+    cell := Mutable.create(EMPTY_NODE());
+    // The run owns the cell. A node value is not a long enough owner: a cref
+    // outlives the value it was made from and still walks up through it.
+    MutableWeak.root(cell);
+    owner := SOME(cell);
+    identity := SOME(MutableWeak.downgrade(cell));
+  end newIdentity;
+
   function reidentify
     "A fresh identity, for a node that is a copy of another rather than an
-     update of it. Nothing to do here; see NFInstNode.rust.mo."
+     update of it. Its children must be made after this, or they refer to the
+     node it was copied from."
     input output InstNode node;
+  protected
+    Option<Mutable<InstNode>> owner;
+    Option<MutableWeak<InstNode>> identity;
+  algorithm
+    () := match node
+      case CLASS_NODE()
+        algorithm
+          (owner, identity) := newIdentity();
+          node.owner := owner;
+          node.identity := identity;
+        then ();
+
+      case COMPONENT_NODE()
+        algorithm
+          (owner, identity) := newIdentity();
+          node.owner := owner;
+          node.identity := identity;
+        then ();
+
+      else ();
+    end match;
   end reidentify;
 
-  function identityCell
-    "The scope reference a child stores to name this node as its parent. The
-     Rust port has to publish the node into its cell here; see
-     NFInstNode.rust.mo."
+  function setOwner
+    input output InstNode node;
+    input Option<Mutable<InstNode>> owner;
+  algorithm
+    () := match node
+      case CLASS_NODE() algorithm node.owner := owner; then ();
+      case COMPONENT_NODE() algorithm node.owner := owner; then ();
+      else ();
+    end match;
+  end setOwner;
+
+  function disown
+    "The copy that goes into the cell must not own the cell back."
+    input output InstNode node;
+  algorithm
+    node := setOwner(node, NONE());
+  end disown;
+
+  function reown
+    "The counterpart of `disown`, for a node read back out of its cell."
     input InstNode node;
-    output ScopeRef identity = node;
+    input Mutable<InstNode> cell;
+    output InstNode outNode;
+  algorithm
+    outNode := setOwner(node, SOME(cell));
+  end reown;
+
+  function identityCell
+    "Publishes the node into its cell and returns a weak reference for a child
+     to store as its parent. Publishing here rather than on every update gives
+     a child the same snapshot of its parent a strong field would have."
+    input InstNode node;
+    output ScopeRef identity;
+  algorithm
+    identity := match node
+      local Mutable<InstNode> cell;
+
+      case CLASS_NODE(owner = SOME(cell))
+        algorithm
+          Mutable.update(cell, disown(node));
+        then node.identity;
+
+      case COMPONENT_NODE(owner = SOME(cell))
+        algorithm
+          Mutable.update(cell, disown(node));
+        then node.identity;
+
+      // Already a published copy: it cannot publish, but it can be a parent.
+      case CLASS_NODE() then node.identity;
+      case COMPONENT_NODE() then node.identity;
+      else NONE();
+    end match;
   end identityCell;
 
   function scopeRef
     "As `identityCell`, for a reference to a scope that is not this node's
-     parent: it must not replace the snapshot the node's children read. The
-     node itself here; see NFInstNode.rust.mo."
+     parent. Publishes only into a cell nobody has published into yet: naming a
+     scope has no business replacing the snapshot its children read, and each
+     republish also leaves the previous copy as garbage."
     input InstNode node;
-    output ScopeRef scope = node;
+    output ScopeRef scope;
+  algorithm
+    scope := match node
+      local Mutable<InstNode> cell;
+
+      case CLASS_NODE(owner = SOME(cell))
+        algorithm
+          if isEmpty(Mutable.access(cell)) then
+            Mutable.update(cell, disown(node));
+          end if;
+        then node.identity;
+
+      case COMPONENT_NODE(owner = SOME(cell))
+        algorithm
+          if isEmpty(Mutable.access(cell)) then
+            Mutable.update(cell, disown(node));
+          end if;
+        then node.identity;
+
+      case CLASS_NODE() then node.identity;
+      case COMPONENT_NODE() then node.identity;
+      else NONE();
+    end match;
   end scopeRef;
 
   function handle
-    "A weak handle for an edge that is not a parent edge. The node itself here;
-     see NFInstNode.rust.mo."
+    "A weak handle for an edge that is not a parent edge. Unlike `identityCell`
+     it publishes only into a cell nobody has published into yet: a non-parent
+     edge has no business replacing the snapshot the node's children see, and
+     overwriting it is how a copied node ends up answering for its original.
+     A node with no cell is kept by value, which is also the only form a
+     constant can take."
     input InstNode node;
-    output NodeHandle hnd = NodeHandle.VALUE(node);
+    output NodeHandle hnd;
+  algorithm
+    hnd := match node
+      local Mutable<InstNode> cell;
+
+      case CLASS_NODE(owner = SOME(cell))
+        algorithm
+          if isEmpty(Mutable.access(cell)) then
+            Mutable.update(cell, disown(node));
+          end if;
+        then fromIdentity(node.identity, node);
+
+      case COMPONENT_NODE(owner = SOME(cell))
+        algorithm
+          if isEmpty(Mutable.access(cell)) then
+            Mutable.update(cell, disown(node));
+          end if;
+        then fromIdentity(node.identity, node);
+
+      case CLASS_NODE() then fromIdentity(node.identity, node);
+      case COMPONENT_NODE() then fromIdentity(node.identity, node);
+      else NodeHandle.VALUE(node);
+    end match;
   end handle;
 
   function republish
-    "As `handle`, where the edge is an update of the same node rather than a
-     different one. Identical here; the Rust port has to replace the published
-     snapshot."
+    "A weak handle that *replaces* the published snapshot. For an update of the
+     same entity, where `handle`'s publish-once would hand back the node as it
+     was before the update. A copy needs `reidentify`, not this."
     input InstNode node;
-    output NodeHandle hnd = handle(node);
+    output NodeHandle hnd;
+  algorithm
+    hnd := match node
+      local Mutable<InstNode> cell;
+
+      case CLASS_NODE(owner = SOME(cell))
+        algorithm
+          Mutable.update(cell, disown(node));
+        then fromIdentity(node.identity, node);
+
+      case COMPONENT_NODE(owner = SOME(cell))
+        algorithm
+          Mutable.update(cell, disown(node));
+        then fromIdentity(node.identity, node);
+
+      else handle(node);
+    end match;
   end republish;
 
+  function fromIdentity
+    input Option<MutableWeak<InstNode>> identity;
+    input InstNode node;
+    output NodeHandle hnd;
+  algorithm
+    hnd := match identity
+      local MutableWeak<InstNode> w;
+      // The name is cached alongside the cell: it cannot go stale, because a
+      // rename is a copy and `reidentify` gives the copy a cell of its own.
+      case SOME(w) then NodeHandle.CELL(w, name(node));
+      else NodeHandle.VALUE(node);
+    end match;
+  end fromIdentity;
+
   function handleName
-    "The name of the node a handle refers to. Resolving the node is the whole
-     cost of a weak edge, and `ComponentRef.isEqual`/`hashContinue` want only
-     the name, so the Rust port caches it in the handle -- see
-     NFInstNode.rust.mo."
+    "The cached name, without upgrading the weak reference. This is what makes
+     `ComponentRef.isEqual` and `hashContinue` free of cell traffic; they were
+     a quarter of every weak read in the compiler."
     input NodeHandle hnd;
-    output String name = InstNode.name(fromHandle(hnd));
+    output String name;
+  algorithm
+    name := match hnd
+      case NodeHandle.CELL() then hnd.name;
+      case NodeHandle.VALUE() then InstNode.name(hnd.node);
+    end match;
   end handleName;
+
+  function upgradeCell
+    "The cell a weak reference names. An empty node is not an answer here: it
+     travels on as a class that cannot be found or a connector with no type,
+     far from the reference that outlived its node, so say so and fail."
+    input MutableWeak<InstNode> weak;
+    input Boolean owning = false;
+    input String name = "";
+    output Mutable<InstNode> cell;
+  algorithm
+    try
+      if owning then
+        cell := MutableWeak.upgradeOwning(weak);
+      else
+        cell := MutableWeak.upgrade(weak);
+      end if;
+    else
+      Error.addInternalError("weakly held InstNode " +
+        (if stringEmpty(name) then "scope" else "'" + name + "'") +
+        " was collected before the reference to it", sourceInfo());
+      fail();
+    end try;
+  end upgradeCell;
 
   function fromHandle
     input NodeHandle hnd;
     output InstNode node;
   algorithm
     node := match hnd
-      case NodeHandle.CELL() then MutableWeak.value(hnd.cell);
+      case NodeHandle.CELL() then Mutable.access(upgradeCell(hnd.cell, name = hnd.name));
       case NodeHandle.VALUE() then hnd.node;
     end match;
   end fromHandle;
 
   function borrow
-    "The node a scope reference names, without taking ownership of it."
+    "The node a cell holds, without taking ownership of it. For an edge that is
+     not a parent edge and whose target is owned elsewhere: `fromCell` copies
+     the record to re-own it, which is more than a type should pay to name a
+     class."
     input ScopeRef cell;
-    output InstNode node = cell;
+    output InstNode node;
+  algorithm
+    node := match cell
+      local MutableWeak<InstNode> w;
+      case SOME(w) then Mutable.access(upgradeCell(w));
+      else EMPTY_NODE();
+    end match;
   end borrow;
 
   function fromCell
-    "The node a scope reference names. In the Rust port the scope may be gone,
-     and this owns what it hands back; see NFInstNode.rust.mo."
+    "The node a parent cell holds, or an empty node if there is no parent. The
+     result owns the cell, so a node reached through its parent is as usable as
+     the original — including as a parent itself."
     input ScopeRef cell;
-    output InstNode node = cell;
+    output InstNode node;
+  algorithm
+    node := match cell
+      local
+        MutableWeak<InstNode> w;
+        Mutable<InstNode> c;
+
+      case SOME(w)
+        algorithm
+          c := upgradeCell(w, owning = true);
+        then reown(Mutable.access(c), c);
+
+      else EMPTY_NODE();
+    end match;
   end fromCell;
 
   function parent
@@ -2377,13 +2608,17 @@ uniontype InstNode
     output InstNode outComponent;
   algorithm
     outComponent := match component
+      local
+        Option<Mutable<InstNode>> owner;
+        Option<MutableWeak<InstNode>> identity;
+
       case COMPONENT_NODE()
+        algorithm
+          (owner, identity) := newIdentity();
         then
           COMPONENT_NODE(component.name, component.definition, component.visibility,
             Pointer.create(Pointer.access(component.component)),
-            parent, component.nodeType);
-
-      else component;
+            owner, identity, parent, component.nodeType);
     end match;
   end cloneComponentInScope;
 

@@ -649,7 +649,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("intMaxLit", Infallible);
         m.insert("realMaxLit", Infallible);
 
-        // JSON.rust.mo: serde_json in openmodelica_util/src/JSONExt.rs.
+        // JSON.mo: serde_json in openmodelica_util/src/JSONExt.rs.
         m.insert("JSON_parseFile", Fallible);
         m.insert("JSON_parse", Fallible);
 

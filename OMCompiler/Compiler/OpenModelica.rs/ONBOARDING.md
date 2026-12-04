@@ -161,7 +161,6 @@ says whether it can fail (see "Fallibility" below).
 ```
 compilerSources.txt (.mo files)
   │  parse with the Rust parser (openmodelica_ast)
-  │  splice in X.rust.mo overrides                     (overrides.rs)
   ▼
 MM classes  ──  hierarchy: resolve names, flatten extends, find recursive types,
   │             types containing Mutable/array/function values
@@ -356,7 +355,6 @@ Also visible here:
 | Need                                                    | Mechanism                                                                                                                         |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Implement a few items of a package in Rust              | `<Package>.handwritten.rs` next to the generated file, with `// mmtorust-replaces: a b` and `// mmtorust-drops: c` header lines (examples: `openmodelica_util/src/Flags.handwritten.rs`, `openmodelica_tpl/src/Tpl.handwritten.rs`) |
-| A different declaration for Rust only                   | `X.rust.mo` next to `X.mo` replaces single records/functions before analysis ([`mmtorust/src/overrides.rs`](mmtorust/src/overrides.rs)) |
 | A construct the Rust port does not need                 | `annotation(__OpenModelica_Retired = true)` on the class                                                                          |
 | A new `external "C"` function                           | implement it in the hand-written module and register it in `external_c_calls.rs`                                                  |
 | A translation bug                                       | fix `mmtorust/src/codegen.rs` / `typedexp.rs`. Run `cmake --build <build> --target rust_codegen` to regenerate, and compare with `MMTORUST_RUSTFMT=off` if you want the raw output |
