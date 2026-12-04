@@ -60,6 +60,7 @@ protected import ExpressionDump;
 protected import ExpressionSimplify;
 protected import Flags;
 protected import List;
+protected import Pointer;
 protected import RemoveSimpleEquations;
 protected import Types;
 protected import Util;
@@ -1602,6 +1603,7 @@ algorithm
 
         // Update the function definition.
         funcOut.functions := {DAE.FUNCTION_DEF(body)};
+        funcOut.sideEffects := Pointer.create(DAE.SideEffects.UNKNOWN);
       then
         (funcOut, funcOut.path);
 

@@ -160,7 +160,17 @@ public
     input output FlatModel flatModel;
   algorithm
     flatModel := FlatModel.mapExp(flatModel, replaceEmptyArraysExp);
+    flatModel.algorithms := list(removeEmptyArraysAlg(a) for a in flatModel.algorithms);
+    flatModel.initialAlgorithms := list(removeEmptyArraysAlg(a) for a in flatModel.initialAlgorithms);
   end replaceEmptyArrays;
+
+  function removeEmptyArraysAlg
+    "Removes variables with 0-dimensions from the inputs and outputs of an algorithm."
+    input output Algorithm alg;
+  algorithm
+    alg.inputs := list(c for c guard not ComponentRef.isEmptyArray(c) in alg.inputs);
+    alg.outputs := list(c for c guard not ComponentRef.isEmptyArray(c) in alg.outputs);
+  end removeEmptyArraysAlg;
 
   function replaceEmptyArraysExp
     "Variables with 0-dimensions are not present in the flat model, so replace
