@@ -74,8 +74,6 @@ import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
 import ClassLoader;
-import CodegenCFunctions;
-import CodegenMidToC;
 import CodegenWasmJitFunctions;
 import Config;
 import DAEUtil;
@@ -107,14 +105,11 @@ import SemanticVersion;
 import Settings;
 import SimCodeFunction;
 import SimCodeFunctionUtil;
-import DAEToMid;
-import MidCode;
 import StackOverflow;
 import JSON;
 import StringUtil;
 import SymbolTable;
 import System;
-import Tpl;
 import Types;
 import Unzip;
 import Util;
@@ -2240,108 +2235,6 @@ algorithm
   newp := ProgramUtil.updateProgram(newp, SymbolTable.getAbsyn());
   SymbolTable.setAbsyn(newp);
 end reloadClass;
-
-public function translateFunctions "
-  Entry point to translate Modelica/MetaModelica functions to C functions.
-  Called from other places in the compiler."
-  input Absyn.Program program;
-  input String name;
-  input list<DAE.Function> idaeElements;
-  input list<String> inIncludes;
-protected
-  list<SimCodeFunction.Function> fns;
-  list<String> includes, libs, libPaths, includeDirs;
-  SimCodeFunction.MakefileParams makefileParams;
-  SimCodeFunction.FunctionCode fnCode;
-  list<SimCodeFunction.RecordDeclaration> extraRecordDecls;
-  list<DAE.Exp> literals;
-  list<DAE.Function> daeElements;
-  Tpl.Text midCode;
-  list<MidCode.Function> midfuncs;
-algorithm
-  setGlobalRoot(Global.optionSimCode, NONE());
-  (daeElements,literals) := SimCodeFunctionUtil.findLiterals(idaeElements);
-  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, literals, inIncludes);
-  makefileParams := SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true);
-  // remove OpenModelica.threadData.ThreadData
-  fns := removeThreadDataFunction(fns, {});
-  extraRecordDecls := removeThreadDataRecord(extraRecordDecls, {});
-  fnCode := SimCodeFunction.FUNCTIONCODE(name, NONE(), fns, literals, includes, makefileParams, extraRecordDecls);
-  SimCodeFunctionUtil.setTrivialRecords(extraRecordDecls);
-
-  if Config.simCodeTarget() == "MidC" then
-    Tpl.tplString(CodegenCFunctions.translateFunctionHeaderFiles, fnCode);
-    midfuncs := DAEToMid.DAEFunctionsToMid(fns);
-    midCode := Tpl.tplCallWithFailError(CodegenMidToC.genProgram, MidCode.PROGRAM(name, midfuncs));
-    Tpl.textFileConvertLines(midCode, name + ".c");
-  else
-    Tpl.tplString(CodegenCFunctions.translateFunctions, fnCode);
-  end if;
-end translateFunctions;
-
-protected function removeThreadDataRecord
-"remove OpenModelica.threadData.ThreadData
- as is already defined in openmodelica.h"
-  input list<SimCodeFunction.RecordDeclaration> inRecs;
-  input list<SimCodeFunction.RecordDeclaration> inAcc;
-  output list<SimCodeFunction.RecordDeclaration> outRecs;
-algorithm
-  outRecs := match inRecs
-    local
-      list<SimCodeFunction.RecordDeclaration> acc, rest;
-      SimCodeFunction.RecordDeclaration r;
-
-    case {} then listReverse(inAcc);
-
-    case SimCodeFunction.RECORD_DECL_FULL(name = "OpenModelica_threadData_ThreadData")::rest
-     algorithm
-       acc := removeThreadDataRecord(rest, inAcc);
-     then
-       acc;
-
-    case SimCodeFunction.RECORD_DECL_DEF(path = Absyn.QUALIFIED("OpenModelica",Absyn.QUALIFIED("threadData",Absyn.IDENT("ThreadData"))))::rest
-     algorithm
-       acc := removeThreadDataRecord(rest, inAcc);
-     then
-       acc;
-
-    case r::rest
-     algorithm
-       acc := removeThreadDataRecord(rest, r::inAcc);
-     then
-       acc;
-
-  end match;
-end removeThreadDataRecord;
-
-protected function removeThreadDataFunction
-"remove OpenModelica.threadData.ThreadData
- as is already defined in openmodelica.h"
-  input list<SimCodeFunction.Function> inFuncs;
-  input list<SimCodeFunction.Function> inAcc;
-  output list<SimCodeFunction.Function> outFuncs;
-algorithm
-  outFuncs := match inFuncs
-    local
-      list<SimCodeFunction.Function> acc, rest;
-      SimCodeFunction.Function f;
-
-    case {} then listReverse(inAcc);
-
-    case SimCodeFunction.RECORD_CONSTRUCTOR(name = Absyn.FULLYQUALIFIED(Absyn.QUALIFIED("OpenModelica",Absyn.QUALIFIED("threadData",Absyn.IDENT("ThreadData")))))::rest
-     algorithm
-       acc := removeThreadDataFunction(rest, inAcc);
-     then
-       acc;
-
-    case f::rest
-     algorithm
-       acc := removeThreadDataFunction(rest, f::inAcc);
-     then
-       acc;
-
-  end match;
-end removeThreadDataFunction;
 
 protected function unZipEncryptedPackageAndCheckFile
   input String inWorkdir;

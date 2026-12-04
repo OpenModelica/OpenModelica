@@ -226,12 +226,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitAbsynBuilder.mo
 
-    # "MidCode";
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/MidCode.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/DAEToMid.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/MidToMid.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/HashTableMidVar.mo
-
     # "NBackend Classes";
     ${CMAKE_CURRENT_SOURCE_DIR}/NBackEnd/Classes/NBackendDAE.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NBackEnd/Classes/NBEquation.mo
@@ -413,7 +407,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUModelDescription.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCpp.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCppHpcom.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenMidToC.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenXML.mo

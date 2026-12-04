@@ -103,12 +103,6 @@ package builtin
     output Integer c;
   end intMul;
 
-  function intMod
-    input Integer a;
-    input Integer b;
-    output Integer c;
-  end intMod;
-
   function intEq
     input Integer a;
     input Integer b;

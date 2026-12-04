@@ -72,110 +72,6 @@ template mainTop(Text mainBody, String url)
   >>
 end mainTop;
 
-/* public */ template translateFunctions(FunctionCode functionCode)
-  "Generates C code for Modelica functions.
-  used in Compiler/SimCode/SimCodeMain.mo"
-::=
-  match functionCode
-  case fc as FUNCTIONCODE(__) then
-    let()= System.tmpTickResetIndex(0,2) /* auxFunction index */
-    let()= System.tmpTickResetIndex(0,20)  /*parfor index*/
-    let &staticPrototypes = buffer ""
-    let filePrefix = name
-    let()= textFile(functionsHeaderFile(filePrefix, functions, extraRecordDecls, staticPrototypes), '<%filePrefix%>.h')
-    let()= textFileConvertLines(functionsFile(filePrefix, functions, literals, staticPrototypes), '<%filePrefix%>.c')
-    let()= textFile(externalFunctionIncludes(fc.externalFunctionIncludes), '<%filePrefix%>_includes.h')
-    let()= textFile(recordsFile(filePrefix, extraRecordDecls, false /*isSimulation*/), '<%filePrefix%>_records.c')
-    // If ParModelica generate the kernels file too.
-    if acceptParModelicaGrammar() then
-      let()= textFile(functionsParModelicaKernelsFile(filePrefix, functions), '<%filePrefix%>_kernels.cl')
-    "" // Return empty result since result written to files directly
-  end match
-end translateFunctions;
-
-template translateFunctionHeaderFiles(FunctionCode functionCode)
-::=
-  match functionCode
-  case fc as FUNCTIONCODE(__) then
-    let()= System.tmpTickResetIndex(0,2) /* auxFunction index */
-    let()= System.tmpTickResetIndex(0,20)  /*parfor index*/
-    let &staticPrototypes = buffer ""
-    let filePrefix = name
-    let()= textFile(functionsHeaderFile(filePrefix, functions, extraRecordDecls, staticPrototypes), '<%filePrefix%>.h')
-    let()= textFile(externalFunctionIncludes(fc.externalFunctionIncludes), '<%filePrefix%>_includes.h')
-    let()= textFile(recordsFile(filePrefix, extraRecordDecls, false /*isSimulation*/), '<%filePrefix%>_records.c')
-    "" // Return empty result since result written to files directly
-  end match
-end translateFunctionHeaderFiles;
-
-template functionsFile(String filePrefix,
-                       list<SimCodeFunction.Function> functions,
-                       list<Exp> literals,
-                       Text &staticPrototypes)
- "Generates the contents of the main C file for the function case."
-::=
-  <<
-  #include "omc_simulation_settings.h"
-  #include "<%filePrefix%>.h"
-  <% /* Note: The literals may not be part of the header due to separate compilation */
-     literals |> literal hasindex i0 fromindex 0 => literalExpConst(literal,i0) ; separator="\n";empty
-  %>
-  #include "util/modelica.h"
-
-  #include "<%filePrefix%>_includes.h"
-
-  <%if acceptParModelicaGrammar() then
-  <<
-  /* the OpenCL Kernels file name needed in libParModelicaExpl.a */
-  const char* omc_ocl_kernels_source = "<%filePrefix%>_kernels.cl";
-  /* the OpenCL program. Made global to avoid repeated builds */
-  extern cl_program omc_ocl_program;
-  /* The default OpenCL device. If not set (=0) show the selection option.*/
-  unsigned int default_ocl_device = <%getDefaultOpenCLDevice()%>;
-  >>
-  %>
-
-  <%if staticPrototypes then
-  <<
-  /* default, do not make protected functions static */
-  #if !defined(PROTECTED_FUNCTION_STATIC)
-  #define PROTECTED_FUNCTION_STATIC
-  #endif
-  <%staticPrototypes%>
-  >>
-  %>
-
-  <%functionBodies(functions,false)%>
-  <%\n%>
-  >>
-end functionsFile;
-
-template functionsHeaderFile(String filePrefix,
-                       list<SimCodeFunction.Function> functions,
-                       list<RecordDeclaration> extraRecordDecls,
-                       Text &staticPrototypes)
- "Generates the contents of the main C file for the function case."
-::=
-  <<
-  #ifndef <%makeC89Identifier(filePrefix)%>__H
-  #define <%makeC89Identifier(filePrefix)%>__H
-  <%commonHeader(filePrefix)%>
-  #ifdef __cplusplus
-  extern "C" {
-  #endif
-
-  <%extraRecordDecls |> rd => recordDeclarationHeader(rd) ;separator="\n"%>
-
-  <%functionHeaders(functions, false, staticPrototypes)%>
-
-  #ifdef __cplusplus
-  }
-  #endif
-  #endif<%\n%>
-  >>
-  /* adrpo: leave a newline at the end of file to get rid of the warning */
-end functionsHeaderFile;
-
 template commonHeader(String filePrefix)
 ::=
   <<
@@ -3675,28 +3571,6 @@ template elseExpr(DAE.Else else_, Context context, Text &varDecls, Text &varFree
     }
     >>
 end elseExpr;
-
-template functionsParModelicaKernelsFile(String filePrefix, list<SimCodeFunction.Function> functions)
- "Generates the content of the C file for functions in the simulation case."
-::=
-
-  /* Reset the parfor loop id counter to 1*/
-  let()= System.tmpTickResetIndex(0,20) /* parfor index */
-
-  <<
-  #include <ParModelica/explicit/openclrt/OCLRuntimeUtil.cl>
-
-  // ParModelica Parallel Function headers.
-  <%functionHeadersParModelica(filePrefix, functions)%>
-
-  // Headers finish here.
-
-  <%functionBodiesParModelica(functions)%>
-
-
-  >>
-
-end functionsParModelicaKernelsFile;
 
 /* public */ template recordsFile(String filePrefix, list<RecordDeclaration> recordDecls, Boolean isSimulation)
  "Generates the content of the C file for functions in the simulation case.
