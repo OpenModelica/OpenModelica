@@ -1266,6 +1266,12 @@ function(omc_rust_setup_codegen)
     DEPENDS ${TPL_OUTPUT_MO_FILES} ${SUSAN_STAMP} ${RUST_SOURCES_FILE} ${SUSAN_INTERFACES}
             ${CMAKE_CURRENT_SOURCE_DIR}/Script/OpenModelicaScriptingAPI.mo
             ${RUST_MO_SOURCES} ${MMTORUST_SOURCES}
+    # mmtorust also emits OMEdit's C++ scripting-API here (see
+    # OMC_SCRIPTING_API_QT_OUT above); OMEditLIB compiles it. Without listing
+    # them, Ninja sees the sources with no producing rule and fails the plan
+    # phase ("missing and no known rule to make it") in a single-shot build.
+    BYPRODUCTS ${OMC_SCRIPTING_API_QT_DIR}/OpenModelicaScriptingAPIQt.cpp
+               ${OMC_SCRIPTING_API_QT_DIR}/OpenModelicaScriptingAPIQt.h
     COMMENT "Rust: transpiling all MetaModelica sources (mmtorust --sources <cmake list>)"
     VERBATIM)
   endif()
