@@ -66,6 +66,8 @@ it the suite warns and runs nothing: it still reports success.
 
 The lowering (`src/Lowering/LowerFlatModel.jl`) is OMBackend's omc lowering of 1.1.0. It has not been
 updated for OMBackend 2.0.1 and 2.0.2 changes to the OMFrontend lowering: a for-equation in a
-when-equation (error), `zeroDerivative` inputs of a function derivative (treated as `noDerivative`),
-parameter equations left in the equation section, and `y[:]` targets. Tested: the 6 models in
+when-equation, `zeroDerivative` inputs of a function derivative (`zeroInputs` stays empty, so they
+count as `noDerivative`), parameter equations left in the equation section, and `y[:]` targets.
+One small model of each simulates correctly through omc (omc's frontend hands the lowering a form it
+handles); larger models with these shapes (Buildings) are untested. Tested: the 6 models in
 `test/runtests.jl` and 12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).
