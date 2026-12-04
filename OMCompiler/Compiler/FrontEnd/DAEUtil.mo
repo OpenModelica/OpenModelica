@@ -46,7 +46,6 @@ import AbsynUtil;
 import ClassInf;
 import DAE;
 import DAEDumpTypes;
-import FCore;
 import SCode;
 import Values;
 import ValuesUtil;
@@ -4920,14 +4919,12 @@ end isIfEquation;
 // end simpleInlineDerEuler;
 
 public function transformationsBeforeBackend
-  input FCore.Cache cache;
-  input FCore.Graph env;
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDAElist;
   input StateMachineToDataFlowFunc stateMachineToDataFlow;
   output DAE.DAElist outDAElist;
   partial function StateMachineToDataFlowFunc
-    input FCore.Cache cache;
-    input FCore.Graph env;
+    input AvlTreePathFunction.Tree functions;
     input DAE.DAElist inDAElist;
     output DAE.DAElist outDAElist;
   end StateMachineToDataFlowFunc;
@@ -4936,7 +4933,7 @@ protected
   list<DAE.Element> elts;
 algorithm
   // Transform Modelica state machines to flat data-flow equations
-  dAElist := stateMachineToDataFlow(cache, env, inDAElist);
+  dAElist := stateMachineToDataFlow(functions, inDAElist);
 
   // This is stupid, but `outDAElist := dAElist` causes crashes for some reason. GC bug?
   DAE.DAE(elts) := dAElist;

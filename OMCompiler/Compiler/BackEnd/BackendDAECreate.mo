@@ -55,6 +55,7 @@ import BackendEquation;
 import BackendVariable;
 import BackendVarTransform;
 import BaseHashTable;
+import Builtin;
 import CheckModel;
 import ComponentReference;
 import ConnectUtil;
@@ -72,6 +73,7 @@ protected import ExpressionBasics;
 import ExpressionDump;
 import ExpressionSimplify;
 import ExpressionSolve;
+import FGraph;
 import Flags;
 import Global;
 import HashTableExpToExp;
@@ -100,14 +102,15 @@ public function lower "This function translates a DAE, which is the result from 
   O(1) for finding a variable. The equations are put in an expandable
   array. Where adding a new equation can be done in O(1) time if space
   is available.
-  inputs:  lst: DAE.DAElist, inCache: FCore.Cache, inEnv: FCore.Graph
+  inputs:  lst: DAE.DAElist, inFunctions: AvlTreePathFunction.Tree
   outputs: BackendDAE.BackendDAE"
   input DAE.DAElist lst;
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree inFunctions;
   input BackendDAE.ExtraInfo inExtraInfo;
   output BackendDAE.BackendDAE outBackendDAE;
 protected
+  FCore.Cache cache = FCore.emptyCache();
+  FCore.Graph graph;
   list<BackendDAE.Var> varlst, globalKnownVarLst, extvarlst;
   BackendDAE.Variables vars, globalKnownVars, localKnownVars, vars_1, extVars, aliasVars, extAliasVars;
   list<BackendDAE.Equation> eqns, reqns, ieqns;
@@ -131,9 +134,14 @@ algorithm
     System.tmpTickResetIndex(1, Global.backendDAE_cseIndex);
     System.tmpTickResetIndex(0, Global.strongComponent_index);
     System.tmpTickResetIndex(0, Global.backendDAE_letIndex);
-    functionTree := FCore.getFunctionTree(inCache);
+    FCore.setCachedFunctionTree(cache, inFunctions);
+    if Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
+      graph := FGraph.new("graph", FCore.dummyTopModel);
+    else
+      (cache, graph) := Builtin.initialGraph(cache);
+    end if;
     //deactivated because of some codegen errors: functionTree := renameFunctionParameter(functionTree);
-    functionTree := lowerFunctions(functionTree);
+    functionTree := lowerFunctions(inFunctions);
     (DAE.DAE(elems), functionTree, timeEvents) := processBuiltinExpressions(lst, functionTree);
     (varlst, globalKnownVarLst, extvarlst, eqns, reqns, ieqns, constrs, clsAttrs, extObjCls, aliaseqns, _) :=
       lower2(listReverse(elems), functionTree, HashTableExpToExp.emptyHashTable());
@@ -174,8 +182,8 @@ algorithm
                                                       BackendEquation.emptyEqns(),
                                                       constrs,
                                                       clsAttrs,
-                                                      inCache,
-                                                      inEnv,
+                                                      cache,
+                                                      graph,
                                                       functionTree,
                                                       einfo,
                                                       extObjCls,

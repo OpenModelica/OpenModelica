@@ -48,7 +48,6 @@ import BackendDAE;
 import BackendDAEUtil;
 import Ceval;
 import DAE;
-import FCore;
 import UnorderedMap;
 import Tpl;
 import Values;
@@ -65,7 +64,6 @@ import BackendDAECreate;
 import BackendDump;
 import NBackendDAE;
 import BackendVariable;
-import Builtin;
 import ClockIndexes;
 import CevalScriptBackend;
 import CodegenC;
@@ -88,7 +86,6 @@ import Debug;
 import Error;
 import ErrorExt;
 import ExecStat;
-import FGraph;
 import Flags;
 import FlagsUtil;
 import FlatModel = NFFlatModel;
@@ -1723,10 +1720,8 @@ public function translateModel "
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
 protected
-  FCore.Cache cache;
   Real timeFrontend=0.0;
   DAE.DAElist dae;
-  FCore.Graph env;
   Option<DAE.DAElist> odae;
   AvlTreePathFunction.Tree funcs;
   list<Option<Integer>> allRoots;
@@ -1800,14 +1795,13 @@ algorithm
         // calculate stuff that we need to create SimCode data structure
         System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
         ExecStat.execStatReset();
-        (cache, env, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
+        (funcs, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
         ExecStat.execStat("FrontEnd");
         SOME(dae) := odae;
 
         if dumpValidFlatModelicaNF then
           flatString := NFFlatString;
         elseif not runSilent then
-          funcs := FCore.getFunctionTree(cache);
           flatString := DAEDump.dumpStr(dae, funcs);
         end if;
 
@@ -1822,18 +1816,18 @@ algorithm
           end for;
           serializeNotify(allRoots, "All local+global roots (1:300)");
           serializeNotify(dae, "FrontEnd DAE");
-          serializeNotify((env,cache), "FCore.Graph + Cache");
-          serializeNotify((SymbolTable.get(),dae,env,cache), "Symbol Table, DAE, Graph, Cache");
+          serializeNotify(funcs, "Function tree");
+          serializeNotify((SymbolTable.get(),dae,funcs), "Symbol Table, DAE, Function tree");
           ExecStat.execStat("Serialize FrontEnd");
         end if;
 
         timeFrontend := System.realtimeTock(ClockIndexes.RT_CLOCK_FRONTEND);
         if runBackend then
           if useDAEMode then
-            (cache, outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(cache, env, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
+            (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
             restart := false;
           else
-            (cache, outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, cache, env, dae, className, inFileNamePrefix, inSimSettingsOpt, args);
+            (outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args);
           end if;
         else
           restart := false;
@@ -1897,8 +1891,6 @@ protected
   UnorderedMap<Absyn.Path, NFFunction.Function> func_map;
   DAE.DAElist dae;
   AvlTreePathFunction.Tree dae_funcs;
-  FCore.Graph env;
-  FCore.Cache cache;
   String file_name_prefix;
 algorithm
   file_name_prefix := if fileNamePrefix == "<default>" then AbsynUtil.pathString(className) else fileNamePrefix;
@@ -1918,14 +1910,11 @@ algorithm
   else
     dae := NFConvertDAE.convertModel(flatModel);
     dae_funcs := NFConvertDAE.convertFunctionTree(functions);
-    env := FGraph.new("graph", FCore.dummyTopModel);
-    cache := FCore.emptyCache();
-    FCore.setCachedFunctionTree(cache, dae_funcs);
 
     if useDAEMode then
-      (cache, outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(cache, env, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
+      (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(dae_funcs, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
     else
-      (cache, outLibs, outFileDir, resultValues) := translateModelCallBackendOB(TranslateModelKind.NORMAL(), cache, env, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
+      (outLibs, outFileDir, resultValues) := translateModelCallBackendOB(TranslateModelKind.NORMAL(), dae_funcs, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
     end if;
   end if;
 end translateModelCallBackend;
@@ -1946,8 +1935,7 @@ end simSettingsSimflags;
 
 protected function translateModelCallBackendOB
   input TranslateModelKind kind;
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDae;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
@@ -1962,12 +1950,11 @@ protected
   Integer numStructuralParameters = listLength(getGlobalRoot(Global.structuralParameters));
 algorithm
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, true);
-  (outLibs, outFileDir) := match inEnv
+  (outLibs, outFileDir) := match ()
     local
       String file_dir, description, fmuType;
       list<String> libs;
       DAE.DAElist dae;
-      FCore.Graph graph;
       BackendDAE.BackendDAE dlow, initDAE;
       Option<BackendDAE.BackendDAE> initDAE_lambda0;
       list<BackendDAE.Equation> removedInitialEquationLst;
@@ -1977,9 +1964,9 @@ algorithm
       AvlTreePathFunction.Tree funcs, allFuncs;
 
     // old backend
-    case graph algorithm
+    case () algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(cache, graph, inDae, StateMachineFlatten.stateMachineToDataFlow);
+      dae := DAEUtil.transformationsBeforeBackend(functions, inDae, StateMachineFlatten.stateMachineToDataFlow);
       ExecStat.execStat("Transformations before backend");
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
@@ -1988,14 +1975,8 @@ algorithm
         ExecStat.execStat("Serialize DAE (2)");
       end if;
 
-      // We should not need to lookup constants and classes in the backend,
-      // so let's free up the old graph and just make it the initial environment.
-      if not Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
-        (cache,graph) := Builtin.initialGraph(cache);
-      end if;
-
       description := DAEUtil.daeDescription(dae);
-      dlow := BackendDAECreate.lower(dae, cache, graph, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
+      dlow := BackendDAECreate.lower(dae, functions, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "BackendDAECreate.lower");
@@ -2084,8 +2065,7 @@ end translateModelCallBackendOB;
 public function translateModelCallBackendOBDAEMode
 " Entry point to translate a Modelica model for simulation in DAE mode
   Called from CevalScriptBackend"
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDae;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
@@ -2099,21 +2079,20 @@ protected
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
 algorithm
   (outLibs, outFileDir) :=
-  matchcontinue inEnv
+  matchcontinue ()
     local
       String file_dir, resstr, description;
       list<String> libs;
       DAE.DAElist dae;
-      FCore.Graph graph;
       BackendDAE.BackendDAE dlow, initDAE;
       Option<BackendDAE.BackendDAE> initDAE_lambda0_option;
       list<BackendDAE.Equation> removedInitialEquationLst;
       Option<list<String>> strPreOptModules;
       Boolean isFMI;
 
-    case graph algorithm
+    case () algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(cache, graph, inDae, StateMachineFlatten.stateMachineToDataFlow);
+      dae := DAEUtil.transformationsBeforeBackend(functions, inDae, StateMachineFlatten.stateMachineToDataFlow);
       ExecStat.execStat("Transformations before backend");
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
@@ -2121,14 +2100,8 @@ algorithm
         ExecStat.execStat("Serialize DAE (2)");
       end if;
 
-      // We should not need to lookup constants and classes in the backend,
-      // so let's free up the old graph and just make it the initial environment.
-      if not Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
-        (cache,graph) := Builtin.initialGraph(cache);
-      end if;
-
       description := DAEUtil.daeDescription(dae);
-      dlow := BackendDAECreate.lower(dae, cache, graph, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
+      dlow := BackendDAECreate.lower(dae, functions, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "dlow");

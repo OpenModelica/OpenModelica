@@ -40,7 +40,6 @@ public import AbsynUtil;
 public import BackendDAE;
 public import BackendVarTransform;
 public import DAE;
-public import FCore;
 public import HashTable;
 public import Values;
 public import SymbolicJacobian;
@@ -56,7 +55,6 @@ import BackendVariable;
 import BaseHashSet;
 import BaseHashTable;
 import ClassInf;
-import ClockIndexes;
 import ComponentReference;
 protected import ComponentReferenceBasics;
 import DAEUtil;
@@ -69,17 +67,12 @@ import FlagsUtil;
 import Global;
 import HashSet;
 import HashTable2;
-import InnerOuter;
-import Inst;
 import List;
 import Matching;
 import MathematicaDump;
 import Print;
 import SCode;
-import AbsynToSCode;
 import Sorting;
-import SymbolTable;
-import StateMachineFlatten;
 import System;
 import Util;
 
@@ -101,6 +94,8 @@ end AliasSet;
 
 public function modelEquationsUC
   input Absyn.Path className "path for the model";
+  input DAE.DAElist dae;
+  input AvlTreePathFunction.Tree functions;
   input String outputFileIn;
   input Boolean dumpSteps;
   output Values.Value outValue;
@@ -110,11 +105,6 @@ algorithm
   matchcontinue outputFileIn
     local
       String outputFile,resstr;
-
-      DAE.DAElist dae;
-      FCore.Cache cache;
-      FCore.Graph graph;
-      Absyn.Program p;
 
       BackendDAE.BackendDAE dlow,dlow_1;
 
@@ -145,13 +135,9 @@ algorithm
       algorithm
         //print("Initiating\n");
         Print.clearBuf();
-        p := SymbolTable.getAbsyn();
-
-        (dae,cache,graph) := flattenModel(className,p);
         description := DAEUtil.daeDescription(dae);
-        //print("- Flatten ok\n");
         setGlobalRoot(Global.uncertaintyExtraction, SOME(true));
-        dlow := BackendDAECreate.lower(dae,cache,graph,BackendDAE.EXTRA_INFO(description,outputFile,NONE()));
+        dlow := BackendDAECreate.lower(dae,functions,BackendDAE.EXTRA_INFO(description,outputFile,NONE()));
         //(dlow_1,funcs1) = BackendDAEUtil.getSolvedSystem(dlow, funcs,SOME({"removeSimpleEquations","removeFinalParameters", "removeEqualRHS", "expandDerOperator"}), NONE(), NONE(),NONE());
         FlagsUtil.setConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING, false);
         dlow_1 := BackendDAEUtil.getSolvedSystem(dlow, "", SOME({"removeSimpleEquations","removeUnusedVariables","removeEqualRHS","expandDerOperator"}), NONE(), NONE(), SOME({}));
@@ -2147,39 +2133,6 @@ out:= match m
      then false;
    end match;
 end isApproximatedEquation3;
-
-
-protected function flattenModel
-  input Absyn.Path className;
-  input Absyn.Program p;
-  output DAE.DAElist daeOut;
-  output FCore.Cache cacheOut;
-  output FCore.Graph graphOut;
-algorithm
-(daeOut,cacheOut,graphOut):=matchcontinue ()
-  local
-    list<SCode.Element> p_1;
-    DAE.DAElist dae;
-    FCore.Graph graph;
-    String resstr;
-    FCore.Cache cache;
-  case ()
-    algorithm
-      System.realtimeTick(ClockIndexes.RT_CLOCK_UNCERTAINTIES);
-      p_1 := AbsynToSCode.translateAbsyn2SCode(p);
-      (cache,graph,_,dae) := Inst.instantiateClass(FCore.emptyCache(),InnerOuter.emptyInstHierarchy,p_1,className);
-      System.realtimeTock(ClockIndexes.RT_CLOCK_UNCERTAINTIES);
-      System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(cache,graph,dae, StateMachineFlatten.stateMachineToDataFlow);
-    then (dae,cache,graph);
-  else
-      algorithm
-        resstr := AbsynUtil.pathStringNoQual(className);
-        resstr := stringAppendList({"modelEquationsUC: The model ",resstr," could not be flattened"});
-        Error.addMessage(Error.INTERNAL_ERROR, {resstr});
-      then fail();
-end matchcontinue;
-end flattenModel;
 
 
 protected function getMathematicaVarStr
