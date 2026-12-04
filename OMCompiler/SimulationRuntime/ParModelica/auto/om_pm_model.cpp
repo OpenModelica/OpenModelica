@@ -49,14 +49,25 @@ Equation::Equation() : TaskNode() {
     threadData = NULL;
 }
 
+void Equation::update_wholes() {
+    lhs_wholes.clear();
+    rhs_wholes.clear();
+    for (const std::string& def : lhs)
+        utility::insert_enclosing_variables(def, lhs_wholes);
+    for (const std::string& use : rhs)
+        utility::insert_enclosing_variables(use, rhs_wholes);
+}
+
 bool Equation::depends_on(const TaskNode& other_b) const {
 
     const Equation& other = static_cast<const Equation&>(other_b);
 
     bool found_dep = false;
 
-    // True dependency
-    found_dep = utility::has_intersection(this->rhs.begin(), this->rhs.end(), other.lhs.begin(), other.lhs.end());
+    // True dependency. A record or an array can be defined as a whole and read
+    // by part (r := f(x) and y = r.a), or the other way around.
+    found_dep = utility::sets_intersect(this->rhs, other.lhs) || utility::sets_intersect(this->rhs_wholes, other.lhs) ||
+                utility::sets_intersect(this->rhs, other.lhs_wholes);
     // Anti-dependency
     // if (!found_dep) {
     //     found_dep = utility::has_intersection(this->lhs.begin(), this->lhs.end(), other.rhs.begin(), other.rhs.end());
@@ -333,6 +344,7 @@ void OMModel::load_from_json(TaskSystemT& task_system, const std::string& eq_to_
         current_node.function_system = function_system;
 
         load_equation(current_node, eq);
+        current_node.update_wholes();
 
         ++node_count;
         task_system.add_node(current_node);
