@@ -351,11 +351,6 @@ interface package VisualXMLTplTV
         Option<Exp> sz;
       end SIZE;
 
-      record CODE "Modelica AST constructor"
-        Absyn.CodeNode code;
-        Type ty;
-      end CODE;
-
       record EMPTY
         String scope "the scope where we could not find the binding";
         ComponentRef name "the name of the variable";

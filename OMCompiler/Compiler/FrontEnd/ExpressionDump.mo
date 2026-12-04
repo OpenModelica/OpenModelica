@@ -53,7 +53,6 @@ public import Graphviz;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import Config;
-protected import Dump;
 protected import Expression;
 public import ExpressionDumpTpl;
 protected import List;
@@ -443,7 +442,6 @@ algorithm
       Boolean b;
       list<DAE.Exp> aexpl;
       list<list<DAE.Exp>> lstes;
-      Absyn.CodeNode code;
       DAE.ReductionIterators riters;
       String  scope, tyStr;
       list<DAE.Subscript> subs;
@@ -723,8 +721,6 @@ algorithm
     case (DAE.SHARED_LITERAL(exp=e), _, _)
       then printExp2Str(e, stringDelimiter, opcreffunc, opcallfunc);
 
-    case (DAE.CODE(code=code), _, _) then "$Code(" + Dump.printCodeStr(code) + ")";
-
     else printExpTypeStr(inExp);
 
   end matchcontinue;
@@ -758,7 +754,6 @@ algorithm
     case DAE.ASUB() then "ASUB";
     case DAE.TSUB() then "TSUB";
     case DAE.SIZE() then "SIZE";
-    case DAE.CODE() then "CODE";
     case DAE.EMPTY() then "EMPTY";
     case DAE.REDUCTION() then "REDUCTION";
     case DAE.METARECORDCALL() then "METARECORDCALL";

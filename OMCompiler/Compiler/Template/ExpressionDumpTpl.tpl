@@ -146,9 +146,6 @@ match exp
     let exp_str = dumpExp(exp, stringDelimiter)
     let dim_str = match sz case SOME(dim) then ', <%dumpExp(dim, stringDelimiter)%>'
     'size(<%exp_str%><%dim_str%>)'
-  case CODE(__) then
-    let code_str = Dump.printCodeStr(code)
-    '$Code(<%code_str%>)'
   case EMPTY(__) then
     let name_str = dumpCref(name)
     '<EMPTY(scope: <%scope%>, name: <%name_str%>, ty: <%tyStr%>)>'
@@ -497,9 +494,6 @@ match exp
     let exp_str = dumpExp(exp, stringDelimiter)
     let dim_str = match sz case SOME(dim) then ', <%dumpExp(dim, stringDelimiter)%>'
     'size(<%exp_str%><%dim_str%>)'
-  case CODE(__) then
-    let code_str = Dump.printCodeStr(code)
-    '$Code(<%code_str%>)'
   case EMPTY(__) then
     let name_str = dumpCref(name)
     '<EMPTY(scope: <%scope%>, name: <%name_str%>, ty: <%tyStr%>)>'

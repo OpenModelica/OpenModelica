@@ -1420,11 +1420,6 @@ uniontype Exp "Expressions
     Option<Exp> sz;
   end SIZE;
 
-  record CODE "Modelica AST constructor"
-    Absyn.CodeNode code;
-    Type ty;
-  end CODE;
-
   record EMPTY
     "an empty expression, meaning a constant without a binding. is used to be able to continue the evaluation of a model even if there are
      constants with no bindings. at the end, when we have the DAE we should have no EMPTY values or expressions in it when we need to simulate

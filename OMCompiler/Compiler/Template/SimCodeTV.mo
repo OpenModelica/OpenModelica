@@ -2750,10 +2750,6 @@ package DAE
       Exp exp;
       Option<Exp> sz;
     end SIZE;
-    record CODE
-      Absyn.CodeNode code;
-      Type ty;
-    end CODE;
     record REDUCTION
       ReductionInfo reductionInfo;
       Exp expr;

@@ -749,7 +749,6 @@ algorithm
       Absyn.Path path;
       Boolean c,c1,c2,c3;
       Integer b,i;
-      Absyn.CodeNode a;
       list<list<DAE.Exp>> bexpl_1,bexpl;
       Integer index_;
       Option<tuple<DAE.Exp,Integer,Integer>> isExpisASUB;
@@ -980,11 +979,6 @@ algorithm
         (e2_1,c2) := replaceExp(e2, inVariableReplacements, cond);
       then
         (if c1 or c2 then DAE.SIZE(e1_1,SOME(e2_1)) else inExp, c1 or c2);
-    case (DAE.CODE(code = a,ty = tp),_)
-      algorithm
-        print("replace_exp on CODE not impl.\n");
-      then
-        (DAE.CODE(a,tp),false);
     case (DAE.REDUCTION(reductionInfo = reductionInfo,expr = e1,iterators = iters),cond)
         guard replaceExpCond(cond, inExp)
       algorithm

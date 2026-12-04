@@ -653,7 +653,6 @@ algorithm
       list<DAE.Var> varlst;
       Integer ix;
       Absyn.Path path;
-      Absyn.CodeNode code;
       Values.Value valType;
       DAE.Type ety;
 
@@ -698,9 +697,6 @@ algorithm
 
     case Values.META_FAIL()
       then DAE.CALL(Absyn.IDENT("fail"),{},DAE.callAttrBuiltinOther);
-
-    case Values.CODE(A=code)
-      then DAE.CODE(code,DAE.T_UNKNOWN_DEFAULT);
 
     case Values.EMPTY(scope = scope, name = name, tyStr = tyStr, ty = valType)
       algorithm

@@ -333,7 +333,6 @@ fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
         E::RSUB { .. } => "RSUB",
         E::LET { .. } => "LET",
         E::SIZE { .. } => "SIZE",
-        E::CODE { .. } => "CODE",
         E::EMPTY { .. } => "EMPTY",
         E::REDUCTION { .. } => "REDUCTION",
         E::METARECORDCALL { .. } => "METARECORDCALL",
