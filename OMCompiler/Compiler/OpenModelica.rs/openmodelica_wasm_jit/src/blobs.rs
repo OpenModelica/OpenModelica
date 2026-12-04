@@ -35,21 +35,21 @@ fn load(file: &str) -> &'static [u8] {
 
 #[cfg(target_arch = "wasm32")]
 macro_rules! blob_bytes {
-    ($dir:expr, $file:literal) => {
+    ($dir:expr, $file:expr) => {
         include_bytes!(concat!($dir, "/", $file))
     };
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 macro_rules! blob_bytes {
-    ($dir:expr, $file:literal) => {{
+    ($dir:expr, $file:expr) => {{
         static BYTES: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
         *BYTES.get_or_init(|| load($file))
     }};
 }
 
 macro_rules! blobs {
-    ($dir:expr, $($(#[$doc:meta])* $name:ident = $file:literal;)*) => {$(
+    ($dir:expr, $($(#[$doc:meta])* $name:ident = $file:expr;)*) => {$(
         $(#[$doc])*
         pub fn $name() -> &'static [u8] {
             blob_bytes!($dir, $file)
@@ -158,7 +158,7 @@ blobs! {env!("OUT_DIR"),
     /// links in; imports `wasi_snapshot_preview1` (satisfied by `wasi_shim`). Empty
     /// when the wasip1 target was unavailable at build time (host then uses
     /// [`RUNTIME_WASM`]).
-    RUNTIME_WASM_INTERACTIVE_WASIP1 = "runtime_wasip1_interactive.wasm";
+    RUNTIME_WASM_INTERACTIVE_WASIP1 = env!("OMC_RUNTIME_WASIP1_INTERACTIVE");
     /// The FMI 3.0 Model Exchange adapter component.
     FMI3_ME_ADAPTER = "fmi3_me_adapter.wasm";
     /// Both interfaces in one component, and what a Co-Simulation FMU carries too:

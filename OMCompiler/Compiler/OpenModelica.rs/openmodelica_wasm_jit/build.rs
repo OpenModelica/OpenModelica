@@ -1843,13 +1843,15 @@ fn build_wasip1_runtime(crate_dir: &Path, runtime_dir: &Path, out_dir: &Path, ha
 /// build's lock, and scrubs host `RUSTFLAGS`/codegen-backend settings (the host
 /// workspace selects the cranelift backend, which cannot target wasm — the
 /// runtime must build with the default LLVM backend).
-/// Build + embed the `wasm32-wasip1` **interactive** runtime (`runtime_wasip1_
-/// interactive.wasm`): the crate with `--features session` (host-driven in-wasm
-/// driver) so it exports `rt_*`+`memory`+`__indirect_function_table` (the model
+/// Build + embed the `wasm32-wasip1` **interactive** runtime
+/// (`runtime_wasip1_interactive*.wasm`): the crate with `--features session`
+/// (host-driven in-wasm driver) so it exports
+/// `rt_*`+`memory`+`__indirect_function_table` (the model
 /// imports them) and imports only `wasi_snapshot_preview1` — the std runtime the
 /// sparse solver (`rsparse`) needs, instantiated with the existing `wasi_shim`.
 /// Native omc adds `host_lin_solve` (delegate the solve to the host); web omc
-/// omits it and solves in-wasm.
+/// omits it and solves in-wasm. Each variant has a file name of its own, so the
+/// blob hand-over (`prebuilt_in`) from a native build never feeds the web build.
 fn build_wasip1_interactive_runtime(
     crate_dir: &Path,
     runtime_dir: &Path,
@@ -1857,8 +1859,28 @@ fn build_wasip1_interactive_runtime(
     hash: &str,
     sundials_dir: Option<&Path>,
 ) {
-    let dest = out_dir.join("runtime_wasip1_interactive.wasm");
-    let stamp = out_dir.join("runtime_wasip1_interactive.wasm.hash");
+    // Native wasmtime: lean host-delegating blob (`host_lin_solve`), no in-wasm
+    // driver/solver linked in. Web (wasm32) and native-wasmer solve in-wasm
+    // (`session,inwasm_solve`) — the wasmer host has no native solver. `inwasm_driver`
+    // adds the in-wasm driver and solver to the native wasmtime blob, keeping the
+    // host solver too, for OMC_WASM_INWASM_DRIVER=1 / OMC_WASM_HOST_LIN_SOLVE=0.
+    let native = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
+    let wasmer = std::env::var("CARGO_FEATURE_ENGINE_WASMER").is_ok();
+    let inwasm_driver = std::env::var("CARGO_FEATURE_INWASM_DRIVER").is_ok();
+    let (file, mut features) = match (native && !wasmer, inwasm_driver) {
+        (true, false) => ("runtime_wasip1_interactive.wasm", "host_lin_solve,host_log".to_string()),
+        (true, true) => (
+            "runtime_wasip1_interactive_inwasm_host.wasm",
+            "session,inwasm_solve,host_lin_solve,host_log".to_string(),
+        ),
+        (false, _) => (
+            "runtime_wasip1_interactive_inwasm.wasm",
+            "session,inwasm_solve,host_log".to_string(),
+        ),
+    };
+    println!("cargo::rustc-env=OMC_RUNTIME_WASIP1_INTERACTIVE={file}");
+    let dest = out_dir.join(file);
+    let stamp = out_dir.join(format!("{file}.hash"));
 
     // omc-on-wasm builds this too (Part A2 uses it via wasmer-js); no wasm-merge is
     // needed, unlike the standalone variant, so it is not skipped for wasm32 omc.
@@ -1872,19 +1894,6 @@ fn build_wasip1_interactive_runtime(
         return;
     }
 
-    // Native wasmtime: lean host-delegating blob (`host_lin_solve`), no in-wasm
-    // driver/solver linked in. Web (wasm32) and native-wasmer solve in-wasm
-    // (`session,inwasm_solve`) — the wasmer host has no native solver. `inwasm_driver`
-    // adds the in-wasm driver and solver to the native wasmtime blob, keeping the
-    // host solver too, for OMC_WASM_INWASM_DRIVER=1 / OMC_WASM_HOST_LIN_SOLVE=0.
-    let native = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
-    let wasmer = std::env::var("CARGO_FEATURE_ENGINE_WASMER").is_ok();
-    let inwasm_driver = std::env::var("CARGO_FEATURE_INWASM_DRIVER").is_ok();
-    let mut features = match (native && !wasmer, inwasm_driver) {
-        (true, false) => "host_lin_solve,host_log".to_string(),
-        (true, true) => "session,inwasm_solve,host_lin_solve,host_log".to_string(),
-        (false, _) => "session,inwasm_solve,host_log".to_string(),
-    };
     if has_primme(sundials_dir) {
         features.push_str(",primme");
     }
@@ -1910,7 +1919,7 @@ fn build_wasip1_interactive_runtime(
     ) {
         Ok(produced) => {
             copy(&produced, &dest);
-            std::fs::write(&stamp, &stamp_val).expect("write runtime_wasip1_interactive.wasm.hash");
+            std::fs::write(&stamp, &stamp_val).unwrap_or_else(|e| panic!("write {}: {e}", stamp.display()));
         }
         Err(e) => {
             // Hard error, not a silent fallback: the no_std runtime would dense-solve.
@@ -1918,7 +1927,7 @@ fn build_wasip1_interactive_runtime(
             panic!(
                 "failed to build the wasip1 interactive runtime: {e}\n\
                  Install the target with `rustup target add wasm32-wasip1`, or set \
-                 OMC_WASM_RUNTIME_WASIP1_INTERACTIVE=/path/to/runtime_wasip1_interactive.wasm."
+                 OMC_WASM_RUNTIME_WASIP1_INTERACTIVE=/path/to/{file}."
             );
         }
     }

@@ -489,6 +489,7 @@ void buildRustOMC() {
     cp OMCompiler/SimulationRuntime/c/RuntimeSources.mo ${d}/
   """
   stash name: 'nightly-shared', includes: "${nightlySharedDir()}/**"
+  stash name: 'wasm-blobs', includes: "${nightlySharedDir()}/wasm/**"
 }
 
 // A Rust omc in build/ that a testsuite run can use directly.
@@ -561,8 +562,9 @@ void configureWeb(List inputs, String extra) {
   sh "cmake -S . -B build_cmake ${flags.join(' ')} ${extra}"
 }
 
-// The web build's inputs from the rust-cmake stage. That web build is not
-// published, so it skips wasm-opt, which only makes the bundle smaller.
+// The web build's inputs from the rust-cmake stage, with the wasm blobs handed
+// over as in the nightly. That web build is not published, so it skips
+// wasm-opt, which only makes the bundle smaller.
 List restoreRustWebInputs() {
   standardSetup()
   unstash 'wasm-jit-runtime'
@@ -570,8 +572,10 @@ List restoreRustWebInputs() {
   restoreGeneratedSrc()
   unstash 'omc-rust-gui-inputs'
   unstash 'fmu-loaders'
+  unstash 'wasm-blobs'
   return ['-DRUST_OMC_WASM_OPT=OFF',
           "-DRUST_OMC_WASM_RUNTIME=${env.WORKSPACE}/runtime.wasm",
+          "-DRUST_OMC_PREBUILT_WASM_DIR=${env.WORKSPACE}/${nightlySharedDir()}/wasm",
           '-DRUST_OMC_PREBUILT_GENERATED_SRC=ON',
           "-DRUST_OMC_WORK_DIR=${rustWorkDir()}",
           "-DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()}",
@@ -618,6 +622,7 @@ void buildRustWeb(List inputs) {
   withEmSccache {
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()}"
   }
+  sh label: 'web simulate', script: 'ctest --test-dir build_cmake -L omcWeb --no-tests=error --output-on-failure'
   sh "cmake --install build_cmake --component web"
   // cargo --timings HTML report for the wasm crate build (RUST_OMC_TIMINGS=ON).
   archiveArtifacts artifacts: 'build_cmake/OMCompiler/Compiler/rust-target/cargo-timings/cargo-timing-*.html', allowEmptyArchive: true, fingerprint: true
