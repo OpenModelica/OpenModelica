@@ -1829,10 +1829,10 @@ private boolean isPublishedBranch() {
 
 // A branch pushed by accident would publish the User's Guide under its name.
 void checkBranch() {
-  if (isPR() || isPublishedBranch() || env.BRANCH_NAME == 'omlib-staging') {
+  if (isPR() || isPublishedBranch()) {
     return
   }
-  error "Branch ${env.BRANCH_NAME} is not master, maintenance/*, a tag or omlib-staging. Open a pull request instead."
+  error "Branch ${env.BRANCH_NAME} is not master, maintenance/* or a tag. Open a pull request instead."
 }
 
 /**
@@ -2209,17 +2209,6 @@ void uploadDoc() {
 void publishUsersGuide(String name) {
   sh "rm -rf ${name} OpenModelicaUsersGuide && tar xJf OpenModelicaUsersGuide-${name}.html.tar.xz && mv OpenModelicaUsersGuide ${name}"
   sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**")])])
-}
-
-// Merge the Qt pages into the main web tree (both unstash to the same path).
-void pushToMaster() {
-  standardSetup()
-  githubNotify status: 'SUCCESS', description: 'The staged library changes are working', context: 'continuous-integration/jenkins/pr-merge'
-  githubNotify status: 'SUCCESS', description: 'Skipping CLA checks on omlib-staging', context: 'license/CLA'
-  sshagent (credentials: ['Hudson-SSH-Key']) {
-    sh 'ssh-keyscan github.com >> ~/.ssh/known_hosts'
-    sh 'git push git@github.com:OpenModelica/OpenModelica.git omlib-staging:master || (echo "Trying to update the repository if that is the problem" ; git pull --rebase && git push --force  git@github.com:OpenModelica/OpenModelica.git omlib-staging:omlib-staging && false)'
-  }
 }
 
 return this
