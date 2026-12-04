@@ -189,6 +189,9 @@ cmake --build build-win --target install --parallel <Nr. of cores>
   Windows. Keep the build directory in the Linux file system.
 - Add `-DOM_ENABLE_OMSIMULATOR=OFF` if you do not need OMSimulator, to make the build
   shorter.
+- Add `-DRUST_OMC_FAST_RELEASE=ON` for development. Cargo then builds its release profile
+  without LTO and at `opt-level` 1, which is about twice as fast. The programs run slower,
+  so do not give such a build to others.
 
 The first build takes a long time: it transpiles the MetaModelica code to Rust, builds
 the WebAssembly runtime and compiles omc. Check the result from WSL:
@@ -338,6 +341,9 @@ build_cmake\install_cmake\bin\omc.exe --version
   Without `CMAKE_C_COMPILER=cl`, CMake can take another compiler on `PATH`, for example
   the `clang` of LLVM.
 - Without `RUST_OMC_TARGET`, omc is built for the host, `x86_64-pc-windows-msvc`.
+- Add `-DRUST_OMC_FAST_RELEASE=ON` for development. Cargo then builds its release profile
+  without LTO and at `opt-level` 1, which is about twice as fast. The programs run slower,
+  so do not give such a build to others.
 - The version of omc comes from `git describe`. CMake finds Git for Windows on `PATH`. For
   the git of MSYS2, add `-DGIT_EXECUTABLE=C:/msys64/usr/bin/git.exe`, but do not put
   `C:\msys64\usr\bin` on `PATH`: its `link.exe` is not the MSVC linker.
