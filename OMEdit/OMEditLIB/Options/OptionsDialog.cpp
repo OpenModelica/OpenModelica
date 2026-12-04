@@ -5162,8 +5162,7 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
 #ifdef Q_OS_WIN
   // The simulation runtime of a MinGW build has its ABI, so MSVC cannot link a
   // model. That of an MSVC build uses the UCRT, which MinGW compilers for the
-  // UCRT link too. No versioned msvc10..msvc19 - Compile.bat builds with
-  // whichever Visual Studio vswhere reports.
+  // UCRT link too.
 #ifdef __MINGW32__
   mpTargetBuildComboBox->addItem("MinGW", "clang");
 #else

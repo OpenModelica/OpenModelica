@@ -420,7 +420,7 @@ algorithm
   target := Flags.getConfigString(Flags.TARGET);
   if target == "wsl" then
     triple := listHead(System.strtok(Autoconf.triple, "-")) + "-linux-gnu";
-  elseif StringUtil.startsWith(target, "msvc") then
+  elseif target == "msvc" then
     triple := listHead(System.strtok(Autoconf.triple, "-")) + "-windows-msvc";
   else
     triple := Autoconf.triple;

@@ -426,7 +426,7 @@ pub fn setCCompiler(inString: ArcStr) {
     with(|s| s.cc = inString.to_string());
 }
 fn target_is_msvc() -> bool {
-    crate::Flags::getConfigString(crate::Flags::TARGET.clone()).is_ok_and(|t| t.starts_with("msvc"))
+    crate::Flags::getConfigString(crate::Flags::TARGET.clone()).is_ok_and(|t| t == "msvc")
 }
 pub fn getCCompiler() -> ArcStr {
     let v = with(|s| s.cc.clone());
