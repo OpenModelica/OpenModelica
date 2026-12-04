@@ -2512,6 +2512,18 @@ function(omc_rust_setup_wasm)
           DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/omc/web
           COMPONENT web)
 
+  # Node runs the browser bundle too; emsdk comes with one.
+  if(BUILD_TESTING AND _host STREQUAL "web")
+    file(GLOB _emsdk_node_bins "$ENV{EMSDK}/node/*/bin")
+    find_program(NODE_EXECUTABLE node PATHS ${_emsdk_node_bins})
+    if(NODE_EXECUTABLE)
+      add_test(NAME omcWeb-simulate
+               COMMAND ${NODE_EXECUTABLE} --max-old-space-size=8192
+                       ${RUST_OMC_DIR}/wasm/web-simulate-test.mjs ${_web_dir})
+      set_tests_properties(omcWeb-simulate PROPERTIES LABELS omcWeb TIMEOUT 900)
+    endif()
+  endif()
+
   # OMShell web GUI (egui): in the wasm build the GUI-clients flag
   # (OM_ENABLE_GUI_CLIENTS, the Qt clients being unavailable here) selects the
   # OMShell web pages instead. Each is assembled next to a copy of the omc module

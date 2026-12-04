@@ -825,3 +825,4 @@ wasm/units.js
 wasm/ui.js
 wasm/wasm-blobs.js
 wasm/wasm-stack.js
+wasm/web-simulate-test.mjs
