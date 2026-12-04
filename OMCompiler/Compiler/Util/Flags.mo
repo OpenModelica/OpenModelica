@@ -518,8 +518,8 @@ constant DebugFlag NF_EVAL_CONST_ARG_FUNCS = DEBUG_FLAG(168, "nfEvalConstArgFunc
   "Evaluate all functions with constant arguments in the new frontend.");
 constant DebugFlag NF_EXPAND_OPERATIONS = DEBUG_FLAG(169, "nfExpandOperations", EXTERNAL(), true,
   "Expand all unary/binary operations to scalar expressions in the new frontend.");
-constant DebugFlag NF_API = DEBUG_FLAG(170, "nfAPI", EXTERNAL(), true,
-  "Instantiates the classes of OMC API calls with relaxed checks.");
+constant DebugFlag FLOW_ALIAS_ELIMINATION = DEBUG_FLAG(170, "flowAliasElimination", EXTERNAL(), false,
+  "Enables simple alias elimination of flow variables in stream connectors.");
 constant DebugFlag NF_API_DYNAMIC_SELECT = DEBUG_FLAG(171, "nfAPIDynamicSelect", EXTERNAL(), false,
   "Show DynamicSelect(static, dynamic) in annotations. Default to false and will select the first (static) expression");
 constant DebugFlag NF_API_NOISE = DEBUG_FLAG(172, "nfAPINoise", EXTERNAL(), false,
@@ -572,8 +572,6 @@ constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(195, "forceScalarize", EXTERNAL(
   "Forces scalarization to be done when it would normally be automatically disabled.");
 constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(196, "debugAdjoint", EXTERNAL(), false,
   "Dumps debug output for the adjoint differentiation process in the new backend.");
-constant DebugFlag FLOW_ALIAS_ELIMINATION = DEBUG_FLAG(197, "flowAliasElimination", EXTERNAL(), false,
-  "Enables simple alias elimination of flow variables in stream connectors.");
 
 public
 // CONFIGURATION FLAGS

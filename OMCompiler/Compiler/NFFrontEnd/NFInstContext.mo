@@ -39,6 +39,7 @@ encapsulated package NFInstContext
   import NFInstNode.InstNode;
 
 protected
+  import Global;
   import Restriction = NFRestriction;
 
 public
@@ -155,6 +156,29 @@ public
     input Type context;
     output Boolean res = intBitAnd(context, SCRIPTING) > 0;
   end inScripting;
+
+  function inApiMode
+    "True while a scripting API function runs, for which the frontend is less strict."
+    output Boolean res;
+  algorithm
+    res := match getGlobalRoot(Global.nfApiMode)
+      case SOME(true) then true;
+      else false;
+    end match;
+  end inApiMode;
+
+  function setApiMode
+    input Boolean apiMode;
+    output Option<Boolean> oldApiMode = getGlobalRoot(Global.nfApiMode);
+  algorithm
+    setGlobalRoot(Global.nfApiMode, SOME(apiMode));
+  end setApiMode;
+
+  function restoreApiMode
+    input Option<Boolean> oldApiMode;
+  algorithm
+    setGlobalRoot(Global.nfApiMode, oldApiMode);
+  end restoreApiMode;
 
   function inClass
     input Type context;

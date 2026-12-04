@@ -104,6 +104,7 @@ import NFDefUseChains;
 import NFFlatModel;
 import NFFlatten;
 import NFInst;
+import NFInstContext;
 import NFRestriction;
 import NFUsedElements;
 import Obfuscate;
@@ -3627,7 +3628,7 @@ public function runFrontEndWorkNF
   output String flatString;
 protected
   SCode.Program builtin_p, scode_p, annotation_p;
-  Boolean nf_api;
+  Option<Boolean> api_mode;
   Absyn.Path cls_name = className;
   Obfuscate.Mapping obfuscate_map;
   String obfuscate_mode;
@@ -3653,20 +3654,18 @@ algorithm
   annotation_p := AbsynToSCode.translateAbsyn2SCode(
     InteractiveUtil.modelicaAnnotationProgram(Config.getAnnotationVersion()));
 
-  // make sure we don't run the default instantiateModel using -d=nfAPI
-  // only the stuff going via NFApi.mo should have this flag activated
-  nf_api := FlagsUtil.set(Flags.NF_API, false);
+  api_mode := NFInstContext.setApiMode(false);
 
   try
     (flatModel, functions, flatString) :=
       NFInst.instClassInProgram(cls_name, scode_p, annotation_p, relaxedFrontend, dumpFlat);
   else
     NFInst.clearCaches();
-    FlagsUtil.set(Flags.NF_API, nf_api);
+    NFInstContext.restoreApiMode(api_mode);
     fail();
   end try;
 
-  FlagsUtil.set(Flags.NF_API, nf_api);
+  NFInstContext.restoreApiMode(api_mode);
 end runFrontEndWorkNF;
 
 public function translateModel

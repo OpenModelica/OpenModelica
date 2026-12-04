@@ -53,7 +53,6 @@ import Subscript = NFSubscript;
 
 protected
 import Error;
-import Flags;
 import List;
 import Operator = NFOperator;
 import Type = NFType;
@@ -1812,16 +1811,16 @@ algorithm
       then
         (type1, MatchKind.CAST);
 
-    // Boolean can be cast to Real (only if -d=nfAPI is on)
+    // Boolean can be cast to Real in an API call,
     // as there are annotations having expressions such as Boolean x > 0.5
-    case (Type.BOOLEAN(), Type.REAL()) guard Flags.isSet(Flags.NF_API)
+    case (Type.BOOLEAN(), Type.REAL()) guard InstContext.inApiMode()
       algorithm
         Error.addCompilerWarning("Allowing casting of Boolean expression: " + Expression.toString(exp1) + " to Real.");
         exp1 := Expression.typeCast(exp1, type2);
       then
         (type2, MatchKind.CAST);
 
-    case (Type.REAL(), Type.BOOLEAN()) guard Flags.isSet(Flags.NF_API)
+    case (Type.REAL(), Type.BOOLEAN()) guard InstContext.inApiMode()
       algorithm
         Error.addCompilerWarning("Allowing casting of Boolean expression: " + Expression.toString(exp2) + " to Real.");
         exp2 := Expression.typeCast(exp2, type1);

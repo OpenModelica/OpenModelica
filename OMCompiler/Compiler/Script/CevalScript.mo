@@ -95,6 +95,7 @@ import Global;
 import Graph;
 import HashSetString;
 import Inst;
+import InstContext = NFInstContext;
 import InstFunction;
 import InteractiveUtil;
 import List;
@@ -748,6 +749,26 @@ algorithm
 end checkPatchedModelicaServices;
 
 public function cevalInteractiveFunctions2
+  "Evaluates a scripting API function, with the frontend in API mode (see
+   NFInstContext.inApiMode)."
+  input String functionName;
+  input list<Values.Value> args;
+  input Absyn.Msg msg;
+  output Values.Value outValue;
+protected
+  Option<Boolean> api_mode;
+algorithm
+  api_mode := InstContext.setApiMode(true);
+  try
+    outValue := cevalInteractiveFunctions2Work(functionName, args, msg);
+  else
+    InstContext.restoreApiMode(api_mode);
+    fail();
+  end try;
+  InstContext.restoreApiMode(api_mode);
+end cevalInteractiveFunctions2;
+
+protected function cevalInteractiveFunctions2Work
 "defined in the interactive environment."
   input String functionName;
   input list<Values.Value> args;
@@ -1497,7 +1518,7 @@ algorithm
         v;
 
  end matchcontinue;
-end cevalInteractiveFunctions2;
+end cevalInteractiveFunctions2Work;
 
 protected function getVariableNames
   input list<InteractiveTypes.Variable> vars;

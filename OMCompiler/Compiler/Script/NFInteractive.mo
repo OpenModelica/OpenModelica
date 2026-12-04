@@ -84,14 +84,19 @@ function evaluate
    prints nothing; a failing statement fails, as in the old frontend's loop."
   input GlobalScript.Statement statement;
   output String result;
+protected
+  Option<Boolean> api_mode;
 algorithm
+  api_mode := NFInstContext.setApiMode(false);
   try
     result := evaluateStatement(statement);
   else
     releaseClearedScope();
+    NFInstContext.restoreApiMode(api_mode);
     fail();
   end try;
   releaseClearedScope();
+  NFInstContext.restoreApiMode(api_mode);
 end evaluate;
 
 function evaluateStatement

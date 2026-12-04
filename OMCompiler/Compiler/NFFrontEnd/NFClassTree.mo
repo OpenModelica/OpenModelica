@@ -49,11 +49,11 @@ protected
   import Absyn;
   import Array;
   import Error;
-  import Flags;
   import MetaModelica.Dangerous.*;
   import Class = NFClass;
   import Component = NFComponent;
   import Inst = NFInst;
+  import InstContext = NFInstContext;
   import List;
   import Lookup = NFLookup;
   import SCodeDump;
@@ -2412,8 +2412,7 @@ public
             node := linkInnerOuter(node, scope);
             Mutable.update(c, node);
           else
-            // fail if not NF_API
-            if not Flags.isSet(Flags.NF_API) then
+            if not InstContext.inApiMode() then
               fail();
             end if;
           end try;

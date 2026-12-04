@@ -193,7 +193,7 @@ protected
   list<String> evaluated;
 algorithm
   resetGlobalFlags();
-  context := if relaxedFrontend or Flags.getConfigBool(Flags.CHECK_MODEL) or Flags.isSet(Flags.NF_API) then
+  context := if relaxedFrontend or Flags.getConfigBool(Flags.CHECK_MODEL) or InstContext.inApiMode() then
     NFInstContext.RELAXED else NFInstContext.NO_CONTEXT;
 
   if Flags.getConfigEnum(Flags.GRAMMAR) == Flags.PDEMODELICA then
@@ -342,7 +342,7 @@ protected
   InstContext.Type context;
 algorithm
   resetGlobalFlags();
-  context := if Flags.getConfigBool(Flags.CHECK_MODEL) or Flags.isSet(Flags.NF_API) then
+  context := if Flags.getConfigBool(Flags.CHECK_MODEL) or InstContext.inApiMode() then
     NFInstContext.RELAXED else NFInstContext.NO_CONTEXT;
 
   // Create a top scope from the given top-level classes.

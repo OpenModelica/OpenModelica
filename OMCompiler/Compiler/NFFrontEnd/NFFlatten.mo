@@ -60,6 +60,7 @@ import ExecStat.execStat;
 import ExpressionIterator = NFExpressionIterator;
 import Expression = NFExpression;
 import Flags;
+import InstContext = NFInstContext;
 import List;
 import Call = NFCall;
 import Class = NFClass;
@@ -342,8 +343,8 @@ algorithm
     Flags.isSet(Flags.NF_SCALARIZE),
     // connections in for equations over resizable parameters can only be resolved with the array handler
     Flags.isSet(Flags.ARRAY_CONNECT) or Flags.getConfigBool(Flags.RESIZABLE_ARRAYS),
-    Flags.isSet(Flags.NF_API),
-    Flags.isSet(Flags.NF_API) or Flags.getConfigBool(Flags.CHECK_MODEL),
+    InstContext.inApiMode(),
+    InstContext.inApiMode() or Flags.getConfigBool(Flags.CHECK_MODEL),
     Flags.getConfigBool(Flags.NEW_BACKEND),
     Flags.isSet(Flags.VECTORIZE_BINDINGS),
     Error.nonStandardAccepted("implicitParameterStartAttribute"),
@@ -3669,7 +3670,7 @@ algorithm
       fn := Function.mapBody(fn, function Algorithm.map(fn = updateParForType));
     end if;
 
-    if not (Flags.isSet(Flags.NF_API) or Flags.getConfigBool(Flags.CHECK_MODEL)) then
+    if not (InstContext.inApiMode() or Flags.getConfigBool(Flags.CHECK_MODEL)) then
       Function.checkUseBeforeAssign(fn);
     end if;
 

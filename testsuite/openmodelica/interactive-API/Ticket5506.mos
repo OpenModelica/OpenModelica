@@ -1,7 +1,6 @@
 // name: Ticket5506.mos
-// keywords: test that -d=nfAPI works fine
+// keywords: interactive API
 // status: correct
-// cflags: -d=nfAPI
 //
 // test for ticket:5506
 //

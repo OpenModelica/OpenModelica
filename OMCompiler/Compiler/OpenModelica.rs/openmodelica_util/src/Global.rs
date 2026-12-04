@@ -62,6 +62,7 @@ pub fn initialize() -> () {
     crate::Globals::currentInstVar.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::isInStream.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::uncertaintyExtraction.with(|__root| *__root.borrow_mut() = None);
+    crate::Globals::nfApiMode.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::trivialRecords.with(|__root| *__root.borrow_mut() = metamodelica::nil());
     crate::Globals::sharedLibraryCacheIndex.with(|__root| *__root.borrow_mut() = metamodelica::nil());
     crate::Globals::profilerTime1Index.with(|__root| *__root.borrow_mut() = metamodelica::OrderedFloat(0.0_f64));

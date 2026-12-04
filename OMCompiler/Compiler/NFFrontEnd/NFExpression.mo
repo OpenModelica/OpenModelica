@@ -1278,10 +1278,10 @@ public
       case ENUM_LITERAL() guard Error.nonStandardAccepted("nonStdEnumerationAsIntegers")
         then if Type.isInteger(ety) then INTEGER(toInteger(exp)) else typeCastGeneric(exp, ety);
 
-      // Boolean can be cast to Real (only if -d=nfAPI is on)
+      // Boolean can be cast to Real in an API call,
       // as there are annotations having expressions such as Boolean x > 0.5
       case BOOLEAN()
-        then if Type.isReal(ety) and Flags.isSet(Flags.NF_API) then
+        then if Type.isReal(ety) and InstContext.inApiMode() then
           REAL(if exp.value then 1.0 else 0.0) else typeCastGeneric(exp, ety);
 
       // Real doesn't need to be cast to Real, since we convert e.g. array with
@@ -2697,7 +2697,7 @@ public
 
       case IF() then "if " + toString(exp.condition) + " then " + toString(exp.trueBranch) + " else " + toString(exp.falseBranch);
 
-      case CAST() then if Flags.isSet(Flags.NF_API) then
+      case CAST() then if InstContext.inApiMode() then
                          toString(exp.exp)
                        else
                          "CAST(" + Type.toString(exp.ty) + ", " + toString(exp.exp) + ")";

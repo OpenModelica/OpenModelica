@@ -2,10 +2,9 @@
 // keywords:
 // status: correct
 //
-// Tests if -nfAPI doesn't output DynamicSelect
+// Tests that the API doesn't output DynamicSelect
 //
 
-setCommandLineOptions("-d=nfAPI"); getErrorString();
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 getIconAnnotation(Modelica.Fluid.Valves.ValveLinear); getErrorString();
@@ -13,8 +12,6 @@ getIconAnnotation(Modelica.Fluid.Vessels.OpenTank); getErrorString();
 
 
 // Result:
-// true
-// ""
 // true
 // ""
 // {-100.0,-100.0,100.0,100.0,true,-,-,,{Line(true, {0.0, 0.0}, 0.0, {{0.0, 50.0}, {0.0, 0.0}}, {0, 0, 0}, LinePattern.Solid, 0.25, {Arrow.None, Arrow.None}, 3.0, Smooth.None), Rectangle(true, {0.0, 0.0}, 0.0, {0, 0, 0}, {0, 0, 0}, LinePattern.Solid, FillPattern.Solid, 0.25, BorderPattern.None, {{-20.0, 60.0}, {20.0, 50.0}}, 0.0), Polygon(true, {0.0, 0.0}, 0.0, {0, 0, 0}, {255, 255, 255}, LinePattern.Solid, FillPattern.Solid, 0.25, {{-100.0, 50.0}, {100.0, -50.0}, {100.0, 50.0}, {0.0, 0.0}, {-100.0, -50.0}, {-100.0, 50.0}}, Smooth.None), Polygon(true, {0.0, 0.0}, 0.0, {255, 255, 255}, {0, 255, 0}, LinePattern.Solid, FillPattern.Solid, 0.25, DynamicSelect({{-100.0, 0.0}, {100.0, 0.0}, {100.0, 0.0}, {0.0, 0.0}, {-100.0, 0.0}, {-100.0, 0.0}}, {{-100.0, 50.0*opening}, {-100.0, 50.0*opening}, {100.0, -50.0*opening}, {100.0, 50.0*opening}, {0.0, 0.0}, {-100.0, -50.0*opening}, {-100.0, 50.0*opening}}), Smooth.None), Polygon(true, {0.0, 0.0}, 0.0, {0, 0, 0}, {0, 0, 0}, LinePattern.Solid, FillPattern.None, 0.25, {{-100.0, 50.0}, {100.0, -50.0}, {100.0, 50.0}, {0.0, 0.0}, {-100.0, -50.0}, {-100.0, 50.0}}, Smooth.None)}}

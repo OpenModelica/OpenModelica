@@ -3,7 +3,7 @@
 // status: correct
 //
 
-setCommandLineOptions("-d=nfAPI,showStatement");
+setCommandLineOptions("-d=showStatement");
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 

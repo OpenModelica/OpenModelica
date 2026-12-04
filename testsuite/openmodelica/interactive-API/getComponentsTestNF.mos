@@ -1,7 +1,6 @@
 // name: getComponentsTestNF.mos
 // keywords:
 // status: correct
-// cflags: -d=nfAPI
 //
 
 loadModel(Modelica, {"4.0.0"}); getErrorString();

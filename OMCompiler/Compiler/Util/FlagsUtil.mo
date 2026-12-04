@@ -231,7 +231,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.NF_SCALARIZE,
   Flags.NF_EVAL_CONST_ARG_FUNCS,
   Flags.NF_EXPAND_OPERATIONS,
-  Flags.NF_API,
+  Flags.FLOW_ALIAS_ELIMINATION,
   Flags.NF_API_DYNAMIC_SELECT,
   Flags.NF_API_NOISE,
   Flags.FMI20_DEPENDENCIES,
@@ -257,8 +257,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_RESIZABLE,
   Flags.DUMP_SOLVE,
   Flags.FORCE_SCALARIZE,
-  Flags.DEBUG_ADJOINT,
-  Flags.FLOW_ALIAS_ELIMINATION
+  Flags.DEBUG_ADJOINT
 };
 
 protected
