@@ -31,9 +31,15 @@
 
 // We need this to get the flag/option values passed to a simulation executable.
 #include "simulation/options.h"
+#include "simulation/simulation_info_json.h"
+#include "util/omc_error.h"
+#include "util/omc_init.h"
 
 #include "om_pm_model.hpp"
 
+#include <atomic>
+#include <csetjmp>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 // #include <pugixml.hpp>
@@ -75,6 +81,105 @@ bool Equation::depends_on(const TaskNode& other_b) const {
 
 void Equation::execute() {
     function_system[task_id](data, threadData);
+}
+
+namespace {
+
+/* The evaluation that is running: one model per executable. */
+errorStage        evaluation_error_stage = ERROR_UNKOWN;
+std::atomic<bool> evaluation_failed(false);
+std::atomic<bool> evaluation_raised(false);
+
+/*! The threadData of the calling thread. The thread that asked for the
+    evaluation has the simulation's, every other one gets its own: the jump
+    buffers and the error state belong to one thread, and a threadData that all
+    threads write to costs more than the tasks themselves. */
+threadData_t* thread_data_of_this_thread(threadData_t* main_thread_data) {
+    static thread_local threadData_t* own = NULL;
+    if (own) {
+        return own;
+    }
+    if (pthread_getspecific(mmc_thread_data_key) == main_thread_data) {
+        own = main_thread_data;
+        return own;
+    }
+    /* One per worker thread, alive until the process ends. */
+    own = static_cast<threadData_t*>(calloc(1, sizeof(threadData_t)));
+    /* External functions reach the data of the run through the roots. */
+    memcpy(own->localRoots, main_thread_data->localRoots, sizeof(own->localRoots));
+    own->parent = main_thread_data;
+#if defined(OM_HAVE_PTHREADS)
+    pthread_setspecific(mmc_thread_data_key, own);
+#endif
+    return own;
+}
+
+} // namespace
+
+void Equation::execute_tasks(Equation* tasks, size_t count) {
+    /* As the sequential evaluation, which ends at the first error. */
+    if (evaluation_failed.load(std::memory_order_relaxed) || evaluation_raised.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    threadData_t* const main_thread_data = tasks[0].threadData;
+    threadData_t* const td = thread_data_of_this_thread(main_thread_data);
+
+    /* An error must not leave through the frames of the scheduler, and a worker
+       has nowhere to jump to: land here and let the evaluation report it. */
+    jmp_buf           here;
+    jmp_buf* const    old_simulation = td->simulationJumpBuffer;
+    jmp_buf* const    old_global = td->globalJumpBuffer;
+    jmp_buf* const    old_mmc = td->mmc_jumper;
+    const errorStage  old_stage = td->currentErrorStage;
+    td->simulationJumpBuffer = &here;
+    td->globalJumpBuffer = &here;
+    td->mmc_jumper = &here;
+    td->currentErrorStage = evaluation_error_stage;
+
+    if (setjmp(here) == 0) {
+        for (size_t i = 0; i < count && td->errorState == 0; ++i) {
+            tasks[i].function_system[tasks[i].task_id](tasks[i].data, td);
+        }
+    } else {
+        evaluation_failed.store(true, std::memory_order_relaxed);
+    }
+
+    td->simulationJumpBuffer = old_simulation;
+    td->globalJumpBuffer = old_global;
+    td->mmc_jumper = old_mmc;
+    td->currentErrorStage = old_stage;
+
+    if (td->errorState != 0) {
+        /* A raised error is returned: hand it to the evaluating thread. */
+        if (td != main_thread_data) {
+            td->errorState = 0;
+        }
+        evaluation_raised.store(true, std::memory_order_relaxed);
+    }
+}
+
+void Equation::begin_evaluation(DATA* data, threadData_t* threadData) {
+    /* The information about the equations is read when the first message
+       needs it. That would be in a task, and in several tasks at once. */
+    static bool equation_info_read = false;
+    if (!equation_info_read) {
+        modelInfoGetEquation(&data->modelData->modelDataXml, 0);
+        equation_info_read = true;
+    }
+    evaluation_error_stage = threadData->currentErrorStage;
+}
+
+void Equation::end_evaluation(threadData_t* threadData) {
+    if (evaluation_raised.load(std::memory_order_relaxed)) {
+        evaluation_raised.store(false, std::memory_order_relaxed);
+        threadData->errorState = 1;
+    }
+    if (evaluation_failed.load(std::memory_order_relaxed)) {
+        evaluation_failed.store(false, std::memory_order_relaxed);
+        /* The message was given where the error happened. */
+        omc_throw_again(threadData);
+    }
 }
 
 std::unique_ptr<TaskGraphScheduler> make_parmod_scheduler(TaskSystem_v2<Equation>& sys, size_t max_num_threads) {

@@ -1277,15 +1277,28 @@ int linearSolverWrapper(DATA *data, int n, double* x, double* A, int* indRow, in
       }
       break;
     case NLS_LS_LAPACK:
-      /* Solve system with lapack */
-      dgesv_((int*) &n,
-          (int*) &nrhs,
-          A,
-          (int*) &lda,
-          indRow,
-          x,
-          (int*) &n,
-          &solverinfo);
+      if (n == 1)
+      {
+        /* A scalar equation needs no LAPACK call. */
+        indRow[0] = 1;
+        solverinfo = (A[0] == 0.0) ? 1 : 0;
+        if (solverinfo == 0)
+        {
+          x[0] /= A[0];
+        }
+      }
+      else
+      {
+        /* Solve system with lapack */
+        dgesv_((int*) &n,
+            (int*) &nrhs,
+            A,
+            (int*) &lda,
+            indRow,
+            x,
+            (int*) &n,
+            &solverinfo);
+      }
 
       for (detJac=1.0, k=0; k<n; k++) detJac *= A[k + k*n];
 

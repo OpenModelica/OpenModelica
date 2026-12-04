@@ -74,6 +74,14 @@ public:
 
     void execute();
 
+    /*! Runs the tasks of a cluster on the calling thread, with the threadData
+        of that thread. An error in a task ends the cluster and is given to the
+        thread that evaluates by end_evaluation. */
+    static void execute_tasks(Equation* tasks, size_t count);
+    /*! To be called by the evaluating thread around a parallel evaluation. */
+    static void begin_evaluation(DATA* data, threadData_t* threadData);
+    static void end_evaluation(threadData_t* threadData);
+
     friend class OMModel;
 
 };

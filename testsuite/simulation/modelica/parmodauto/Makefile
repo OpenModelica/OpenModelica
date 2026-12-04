@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+ErrorInTask.mos \
 TaskGraphDependencies.mos \
 MergeAcrossLevels.mos \
 Modelica.Electrical.Analog.Examples.CauerLowPassSC.mos \
