@@ -297,7 +297,6 @@ GDBAdapter::GDBAdapter(QWidget *pParent)
   mIsInferiorTerminated = false;
   mIsInferiorRunning = false;
   mToken = 0;
-  mCatchOMCBreakpointId = "1";
   mGDBCommandTimer.setSingleShot(true);
   connect(&mGDBCommandTimer, &QTimer::timeout, this, &GDBAdapter::GDBcommandTimeout);
 }
@@ -490,42 +489,6 @@ int GDBAdapter::commandTimeoutTime() const
 {
   int timeout = OptionsDialog::instance()->getDebuggerPage()->getGDBCommandTimeoutSpinBox()->value();
   return 1000 * qMax(40, timeout);
-}
-
-/*!
- * \brief GDBAdapter::insertCatchOMCBreakpoint
- * Inserts a breakpoint at Catch.omc:1 to handle MMC_THROW()
- */
-void GDBAdapter::insertCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakInsert("Catch.omc", 1, true), GDBAdapter::SilentCommand);
-}
-
-/*!
- * \brief GDBAdapter::enableCatchOMCBreakpoint
- * Enables the breakpoint at Catch.omc:1 to handle MMC_THROW()
- */
-void GDBAdapter::enableCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakEnable(QStringList() << mCatchOMCBreakpointId), GDBAdapter::SilentCommand);
-}
-
-/*!
- * \brief GDBAdapter::disableCatchOMCBreakpoint
- * Disables the breakpoint at Catch.omc:1 to handle MMC_THROW()
- */
-void GDBAdapter::disableCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakDisable(QStringList() << mCatchOMCBreakpointId), GDBAdapter::SilentCommand);
-}
-
-/*!
- * \brief GDBAdapter::deleteCatchOMCBreakpoint
- * Deletes the breakpoint at Catch.omc:1
- */
-void GDBAdapter::deleteCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakDelete(QStringList() << mCatchOMCBreakpointId), GDBAdapter::SilentCommand);
 }
 
 /*!
@@ -799,7 +762,6 @@ void GDBAdapter::handleGDBProcessStartedHelper()
    */
   postCommand(CommandFactory::GDBSet(QString("args %1").arg(mInferiorArguments.join(" "))), GDBAdapter::NonCriticalResponse);
   /* Insert breakpoints */
-  insertCatchOMCBreakpoint();
   insertBreakpoints();
 }
 
@@ -1044,9 +1006,7 @@ void GDBAdapter::handleGDBMILogStream(GDBMIStreamRecord *pGDBMIStreamRecord)
 {
   QString logData = StringHandler::unparse(pGDBMIStreamRecord->value.c_str());
   mPendingLogStreamOutput += logData.toUtf8();
-  /*! \note Skip the log messages we get as a result of pending breakpoint.
-   * e.g., No source file named Catch.omc.
-   */
+  /*! \note Skip the log messages we get as a result of pending breakpoint. */
   if (logData.startsWith("No source file named")) {
     return;
   }
@@ -1068,7 +1028,6 @@ bool GDBAdapter::skipSteppedInFrames(GDBMIResultRecord *pGDBMIResultRecord)
     QString file = getGDBMIConstantValue(getGDBMIResult("file", resultsList));
     QFileInfo fileInfo(file);
     if (!Utilities::isModelicaFile(fileInfo.suffix())) {
-      enableCatchOMCBreakpoint();
       if (getExecuteCommand() == GDBAdapter::ExecNext) {
         postCommand(CommandFactory::execNext(), GDBAdapter::SilentCommand);
       } else if (getExecuteCommand() == GDBAdapter::ExecStep) {
@@ -1121,24 +1080,10 @@ void GDBAdapter::handleStoppedEvent(std::string reason, GDBMIResultRecord *pGDBM
  */
 void GDBAdapter::handleBreakpointHit(GDBMIResultRecord *pGDBMIResultRecord)
 {
-  GDBMIResult *pGDBMIResult = getGDBMIResult("frame", pGDBMIResultRecord->miResultsList);
-  if (pGDBMIResult && pGDBMIResult->miValue->type == GDBMIValue::TupleValue) {
-    GDBMIResultList resultsList = pGDBMIResult->miValue->miTuple->miResultsList;
-    QString file = getGDBMIConstantValue(getGDBMIResult("file", resultsList));
-    if (file.compare("Catch.omc") == 0) {
-      disableCatchOMCBreakpoint();
-      /* since we reached inside the Catch.omc::mmc_catch_dummy_fn() function we should move out from there
-       * send -exec-finish command to return back to actual function.
-       */
-      postCommand(CommandFactory::execFinish());
-      return;
-    }
-  }
   /* Display stopped message */
   QString breakPoint = getGDBMIConstantValue(getGDBMIResult("bkptno", pGDBMIResultRecord->miResultsList));
-  int breakPointNumber = breakPoint.toInt() - 1; /* since we add an internal breakpoint at Catch.omc:1 */
   QString threadId = getGDBMIConstantValue(getGDBMIResult("thread-id", pGDBMIResultRecord->miResultsList));
-  MainWindow::instance()->getStackFramesWidget()->setStatusMessage(QString("Stopped at breakpoint %1 in thread %2").arg(breakPointNumber).arg(threadId));
+  MainWindow::instance()->getStackFramesWidget()->setStatusMessage(QString("Stopped at breakpoint %1 in thread %2").arg(breakPoint).arg(threadId));
   /* Get the list of threads. */
   postCommand(CommandFactory::threadInfo(), &GDBAdapter::threadInfoCB);
   /* Get the list of stack frames. */
@@ -1153,7 +1098,6 @@ void GDBAdapter::handleBreakpointHit(GDBMIResultRecord *pGDBMIResultRecord)
  */
 void GDBAdapter::handleSteppingRange(GDBMIResultRecord *pGDBMIResultRecord)
 {
-  disableCatchOMCBreakpoint();
   if (skipSteppedInFrames(pGDBMIResultRecord)) {
     /* Display end stepping range message */
     QString threadId = getGDBMIConstantValue(getGDBMIResult("thread-id", pGDBMIResultRecord->miResultsList));

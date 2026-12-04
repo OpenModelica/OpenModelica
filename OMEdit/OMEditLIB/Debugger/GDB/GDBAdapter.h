@@ -147,10 +147,6 @@ public:
   void setChangeStdStreamBuffer(bool changeStdStreamBuffer) {mChangeStdStreamBuffer = changeStdStreamBuffer;}
   bool isChangeStdStreamBuffer() {return mChangeStdStreamBuffer;}
   int commandTimeoutTime() const;
-  void insertCatchOMCBreakpoint();
-  void enableCatchOMCBreakpoint();
-  void disableCatchOMCBreakpoint();
-  void deleteCatchOMCBreakpoint();
   void stackListFramesCB(GDBMIResultRecord *pGDBMIResultRecord);
   void stackListVariablesCB(GDBMIResultRecord *pGDBMIResultRecord);
   void dataEvaluateExpressionCB(GDBMIResultRecord *pGDBMIResultRecord);
@@ -181,7 +177,6 @@ private:
   bool mIsInferiorRunning;
   int mToken;
   bool mChangeStdStreamBuffer;
-  QString mCatchOMCBreakpointId;
   QFile mDebuggerLogFile;
   QTextStream mDebuggerLogFileTextStream;
   SimulationOptions mSimulationOptions;
