@@ -50,49 +50,6 @@ protected import NFInstDumpTpl;
 protected import Array;
 protected import Tpl;
 
-public function modelStr
-  input String inName;
-  input NFInstTypes.Class inClass;
-  output String outString;
-algorithm
-  outString := Tpl.tplString2(NFInstDumpTpl.dumpModel, inName, inClass);
-end modelStr;
-
-public function elementStr
-  input NFInstTypes.Element inElement;
-  output String outString;
-algorithm
-  outString := Tpl.tplString(NFInstDumpTpl.dumpElement, inElement);
-end elementStr;
-
-public function componentStr
-  input NFInstTypes.Component inComponent;
-  output String outString;
-algorithm
-  outString := Tpl.tplString(NFInstDumpTpl.dumpComponent, inComponent);
-end componentStr;
-
-public function bindingStr
-  input NFInstTypes.Binding inBinding;
-  output String outString;
-algorithm
-  outString := Tpl.tplString(NFInstDumpTpl.dumpBinding, inBinding);
-end bindingStr;
-
-public function prefixStr
-  input NFInstTypes.Prefix inPrefix;
-  output String outString;
-algorithm
-  outString := Tpl.tplString(NFInstDumpTpl.dumpPrefix, inPrefix);
-end prefixStr;
-
-public function equationStr
-  input NFInstTypes.Equation inEquation;
-  output String outString;
-algorithm
-  outString := Tpl.tplString(NFInstDumpTpl.dumpEquation, inEquation);
-end equationStr;
-
 //public function connectionsStr
 //  input NFConnect2.Connections inConnections;
 //  output String outString;

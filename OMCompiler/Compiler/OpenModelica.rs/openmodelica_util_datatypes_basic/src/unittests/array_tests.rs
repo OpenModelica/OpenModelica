@@ -370,7 +370,7 @@ fn test_get_index_first() -> Result<()> {
 #[test]
 fn test_get_member_on_true() -> Result<()> {
     let a = arr(vec![1, 2, 3]);
-    let (val, idx) = Array::getMemberOnTrue(2, a.clone(), &|v, e| Ok(*v == e))?;
+    let (val, idx) = Array::getMemberOnTrue(2, a.clone(), &|v, e| Ok(*v == *e))?;
     assert_eq!(val, 2);
     assert_eq!(idx, 2);
     Ok(())
