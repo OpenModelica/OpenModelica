@@ -206,6 +206,11 @@ Add `-DRUST_OMC_THREADS=N` to parallelise the rustc front-end (`-Zthreads=N`,
 nightly only) — useful for the few huge generated crates that bottleneck the
 otherwise-parallel `cargo` build.
 
+Add `-DRUST_OMC_FAST_RELEASE=ON` for development: the release profile is then
+built without LTO, with 16 codegen units and `opt-level` 1, which is about
+twice as fast. This applies to the build tools and to the omc artifacts of
+`RUST_OMC_PROFILE=release`. The programs run slower; do not use it for packages.
+
 ## Cross-compiling to Windows (x86_64-pc-windows-msvc)
 
 [OMCompiler/README.Windows.md](../../README.Windows.md) tells how to set up and

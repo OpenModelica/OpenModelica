@@ -134,6 +134,10 @@ cmake --build build_cmake --parallel <Nr. of cores> --target install
 ./build_cmake/install_cmake/bin/omc --help
 ```
 
+For development, add `-DRUST_OMC_FAST_RELEASE=ON` to the configure command. Cargo then
+builds its release profile without LTO and at `opt-level` 1, which is about twice as fast.
+`omc` and the Rust simulation runtime run slower, so do not use it for packages.
+
 ## 3 Test Suite
 
 If you compiled the OpenModelica compiler successfully you can run the test

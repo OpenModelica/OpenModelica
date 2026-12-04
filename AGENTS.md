@@ -44,7 +44,8 @@ pinned nightly toolchain. Platform dependencies are listed in
 if they are not, ask the user how they should be installed (by you or the user).
 
 ```sh
-cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_ENABLE_GUI_CLIENTS=OFF
+cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_ENABLE_GUI_CLIENTS=OFF \
+  -DRUST_OMC_FAST_RELEASE=ON
 cmake --build build_cmake --target install --parallel <N>
 ```
 
@@ -52,6 +53,11 @@ cmake --build build_cmake --target install --parallel <N>
   `build_cmake/install_cmake/bin/omc`. `omc` locates its libraries, builtin
   files and runtime relative to the install tree; binaries in the build tree
   do not work on their own.
+- `-DRUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO
+  and at `opt-level` 1, about twice as fast as the release profile of
+  `Cargo.toml`, which is for packages. The build tools (mmtorust, susan)
+  always use the release profile, and `omc` uses it with
+  `-DRUST_OMC_PROFILE=release`.
 - Turn off what you do not need to keep the build short:
   `-DOM_ENABLE_GUI_CLIENTS=OFF` unless you work on a GUI client,
   `-DOM_OMC_ENABLE_CPP_RUNTIME=OFF` unless you work on the C++ runtime,

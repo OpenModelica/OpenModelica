@@ -224,10 +224,11 @@ set(RUST_TARGET_DIR ${RUST_OMC_TARGET_DIR})
 # crates a second time from the canonical tree.
 set_property(GLOBAL PROPERTY OMC_RUST_WORKSPACE_DIR ${RUST_OMC_DIR})
 set_property(GLOBAL PROPERTY OMC_RUST_TARGET_DIR ${RUST_TARGET_DIR})
+include(${CMAKE_CURRENT_LIST_DIR}/rust_cargo.cmake)
 # Env prefix for every cargo invocation. When incremental compilation is off we
 # export CARGO_INCREMENTAL=0, which covers all profiles (including the
 # always-debug `cargo test` build) without editing per-profile Cargo.toml keys.
-set(CARGO_ENV ${CMAKE_COMMAND} -E env)
+set(CARGO_ENV ${CMAKE_COMMAND} -E env ${OMC_RUST_PROFILE_ENV})
 if(NOT RUST_OMC_INCREMENTAL)
   list(APPEND CARGO_ENV CARGO_INCREMENTAL=0)
 endif()

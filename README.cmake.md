@@ -186,6 +186,12 @@ support with MOO. Enabling this requires having a working Fortran compiler.
 and the pinned nightly toolchain, not the stable one used for the Rust result files; see
 [OMCompiler/Compiler/OpenModelica.rs/README.md](OMCompiler/Compiler/OpenModelica.rs/README.md).
 
+`RUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO, with 16 codegen
+units and `opt-level` 1. The build is about twice as fast, but `omc` and the Rust
+simulation runtime run slower. Use it for development, not for packages. The build tools
+(mmtorust, susan) always use the release profile, and `omc` uses it with
+`RUST_OMC_PROFILE=release`.
+
 #### 4.1.3. OpenModelica/OMEdit Options
 
 `OM_OMEDIT_ENABLE_TESTS` Enable testing and build the OMEdit Testsuite.

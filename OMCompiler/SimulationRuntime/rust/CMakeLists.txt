@@ -101,7 +101,9 @@ set(_simrt_a ${_simrt_fmu_target_dir}/${_simrt_artifact_subdir}/${CMAKE_STATIC_L
 # arguments, and a `:` is a Windows drive letter.
 set(_simrt_headers "${CMAKE_CURRENT_SOURCE_DIR}/../c")
 
-set(_simrt_env ${CMAKE_COMMAND} -E env "OMC_SIMRT_INCLUDE_DIRS=${_simrt_headers}")
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../Compiler/.cmake/rust_cargo.cmake)
+set(_simrt_env ${CMAKE_COMMAND} -E env "OMC_SIMRT_INCLUDE_DIRS=${_simrt_headers}"
+    ${OMC_RUST_PROFILE_ENV})
 if(_simrt_sdkroot)
   list(APPEND _simrt_env "SDKROOT=${_simrt_sdkroot}")
 endif()
