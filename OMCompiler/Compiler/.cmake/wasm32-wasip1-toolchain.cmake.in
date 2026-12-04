@@ -10,6 +10,15 @@ set(CMAKE_SYSTEM_NAME WASI)
 set(CMAKE_SYSTEM_VERSION 1)
 set(CMAKE_SYSTEM_PROCESSOR wasm32)
 
+# Never inherit the host's distro flags (Arch's -march=x86-64 in CFLAGS,
+# -D_FORTIFY_SOURCE in CPPFLAGS, -z,... in LDFLAGS, ...): CMake seeds
+# CMAKE_<LANG>_FLAGS from the environment on first configure, and x86-64-only
+# options break clang --target=wasm32-wasip1 at compiler check time.
+unset(ENV{CFLAGS})
+unset(ENV{CPPFLAGS})
+unset(ENV{CXXFLAGS})
+unset(ENV{LDFLAGS})
+
 if(NOT OMC_WASI_SYSROOT AND DEFINED ENV{OMC_WASI_SYSROOT})
   set(OMC_WASI_SYSROOT "$ENV{OMC_WASI_SYSROOT}")
 endif()

@@ -391,10 +391,19 @@ else()
 endif()
 
 # Write the wasm32-wasip1 toolchain file for CMake to use when cross-compiling.
+# The unset(ENV{...}) lines keep the host's distro flags (Arch's -march=x86-64
+# in CFLAGS, -D_FORTIFY_SOURCE in CPPFLAGS, -z,... in LDFLAGS, ...) out of the
+# wasm build: CMake seeds CMAKE_<LANG>_FLAGS from the environment on first
+# configure, and x86-64-only options break clang --target=wasm32-wasip1 at
+# compiler check time.
 set(_wasi_toolchain ${CMAKE_CURRENT_BINARY_DIR}/wasi-toolchain.cmake)
 file(WRITE ${_wasi_toolchain}
   "set(CMAKE_SYSTEM_NAME WASI)\n"
   "set(CMAKE_SYSTEM_PROCESSOR wasm32)\n"
+  "unset(ENV{CFLAGS})\n"
+  "unset(ENV{CPPFLAGS})\n"
+  "unset(ENV{CXXFLAGS})\n"
+  "unset(ENV{LDFLAGS})\n"
   "set(CMAKE_C_COMPILER clang)\n"
   "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
   # For projects that enable CXX too (SuiteSparse): the host clang++ of a
@@ -405,6 +414,11 @@ file(WRITE ${_wasi_toolchain}
   "set(CMAKE_AR \"${LLVM_AR_EXECUTABLE}\")\n"
   "set(CMAKE_RANLIB \"${LLVM_RANLIB_EXECUTABLE}\")\n"
   "set(CMAKE_C_FLAGS_INIT \"-O2\")\n"
+  "set(CMAKE_CXX_FLAGS_INIT \"\")\n"
+  "set(CMAKE_EXE_LINKER_FLAGS_INIT \"\")\n"
+  "set(CMAKE_SHARED_LINKER_FLAGS_INIT \"\")\n"
+  "set(CMAKE_MODULE_LINKER_FLAGS_INIT \"\")\n"
+  "set(CMAKE_STATIC_LINKER_FLAGS_INIT \"\")\n"
   "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
   "set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n")
 set(_wasi_libc_src ${CMAKE_BINARY_DIR}/rust-wasi-libc-src/wasi-libc-wasi-sdk-32)
@@ -448,6 +462,16 @@ ExternalProject_Add(rust_wasi_pic_sysroot
     -DCMAKE_LINK_DEPENDS_USE_LINKER=OFF
     -DBUILTINS_LIB=${_wasi_builtins}
     "-DSED=${SED_EXECUTABLE}"
+    # Explicit flags so the host's distro CFLAGS/CXXFLAGS/LDFLAGS (e.g. Arch's
+    # -march=x86-64) never reach clang --target=wasm32-wasip1, even on a CMake
+    # that seeds CMAKE_<LANG>_FLAGS from the environment despite the toolchain's
+    # unset(ENV{...}).
+    -DCMAKE_C_FLAGS=-O2
+    -DCMAKE_CXX_FLAGS=
+    -DCMAKE_EXE_LINKER_FLAGS=
+    -DCMAKE_SHARED_LINKER_FLAGS=
+    -DCMAKE_MODULE_LINKER_FLAGS=
+    -DCMAKE_STATIC_LINKER_FLAGS=
   BUILD_ALWAYS ON
   BUILD_COMMAND ${CMAKE_COMMAND} --build ${_wasi_libc_ep_build} --parallel
   # _if_different, not copy_directory: the latter rewrites every file's mtime
@@ -503,6 +527,10 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
   file(WRITE ${_sundials_toolchain}
     "set(CMAKE_SYSTEM_NAME WASI)\n"
     "set(CMAKE_SYSTEM_PROCESSOR wasm32)\n"
+    "unset(ENV{CFLAGS})\n"
+    "unset(ENV{CPPFLAGS})\n"
+    "unset(ENV{CXXFLAGS})\n"
+    "unset(ENV{LDFLAGS})\n"
     "set(CMAKE_C_COMPILER clang)\n"
     "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
     "set(CMAKE_CXX_COMPILER clang++)\n"
@@ -511,6 +539,11 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
     "set(CMAKE_AR \"${LLVM_AR_EXECUTABLE}\")\n"
     "set(CMAKE_RANLIB \"${LLVM_RANLIB_EXECUTABLE}\")\n"
     "set(CMAKE_C_FLAGS_INIT \"${_sundials_cflags}\")\n"
+    "set(CMAKE_CXX_FLAGS_INIT \"${_sundials_cflags}\")\n"
+    "set(CMAKE_EXE_LINKER_FLAGS_INIT \"\")\n"
+    "set(CMAKE_SHARED_LINKER_FLAGS_INIT \"\")\n"
+    "set(CMAKE_MODULE_LINKER_FLAGS_INIT \"\")\n"
+    "set(CMAKE_STATIC_LINKER_FLAGS_INIT \"\")\n"
     "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
     "set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n")
 
@@ -523,6 +556,11 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=${_sundials_cflags}
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       -DBUILD_SHARED_LIBS=OFF
       -DSUITESPARSE_ENABLE_PROJECTS=suitesparse_config|amd|colamd|btf|klu
       -DSUITESPARSE_USE_FORTRAN=OFF
@@ -597,6 +635,11 @@ target_include_directories(lis PRIVATE
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       -DBUILD_SHARED_LIBS=OFF
     BUILD_COMMAND ${CMAKE_COMMAND} --build ${_lis_ep_build} --parallel
     INSTALL_COMMAND ""
@@ -644,6 +687,11 @@ target_include_directories(primme PRIVATE
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       -DBUILD_SHARED_LIBS=OFF
     BUILD_COMMAND ${CMAKE_COMMAND} --build ${_primme_ep_build} --parallel
     INSTALL_COMMAND ""
@@ -661,6 +709,11 @@ target_include_directories(primme PRIVATE
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       # Keep in sync with 3rdParty/CMakeLists.txt.
       -DBUILD_STATIC_LIBS=ON
       -DBUILD_SHARED_LIBS=OFF
