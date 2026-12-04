@@ -154,8 +154,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Graph.mo
   # Remember: Only files needed for compiling MetaModelica
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSet.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSetExp.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSetString.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable2.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable3.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable5.mo

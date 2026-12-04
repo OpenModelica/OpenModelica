@@ -47,7 +47,6 @@
 ../Util/Flags.mo
 ../Util/FlagsUtil.mo
 ../Util/Graph.mo
-../Util/HashSetString.mo
 ../Util/IOStream.mo
 ../Util/IOStreamExt.mo
 ../Util/Lapack.mo

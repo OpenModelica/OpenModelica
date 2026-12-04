@@ -392,7 +392,6 @@ openmodelica_util/src/FMI.rs
 openmodelica_util/src/Flags.rs
 openmodelica_util/src/FlagsUtil.rs
 openmodelica_util/src/Graph.rs
-openmodelica_util/src/HashSetString.rs
 openmodelica_util/src/IOStream.rs
 openmodelica_util/src/JSON.rs
 openmodelica_util/src/LexerJSON.rs

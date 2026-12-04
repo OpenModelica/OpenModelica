@@ -42,7 +42,6 @@ public import Absyn;
 public import BackendDAE;
 public import DAE;
 public import BackendVarTransform;
-public import HashSetExp;
 
 protected import AbsynUtil;
 protected import BackendDAEUtil;
@@ -64,6 +63,7 @@ protected import List;
 protected import RemoveSimpleEquations;
 protected import Types;
 protected import Util;
+protected import UnorderedSet;
 
 
 // =============================================================================
@@ -2691,15 +2691,13 @@ function getStatementsOutputs
   output list<DAE.ComponentRef> outputs;
 protected
   list<DAE.Exp> lhs_expl;
-  HashSetExp.HashSet lhs_set;
+  UnorderedSet<DAE.Exp> lhs_set;
 algorithm
   lhs_expl := List.fold1(statements, getStatementLHSScalar, funcTree, {});
 
   // Use a hash set to get a list of unique elements.
-  lhs_set := HashSetExp.emptyHashSetSized(Util.nextPrime(listLength(lhs_expl)));
-  lhs_set := List.fold(lhs_expl, BaseHashSet.add, lhs_set);
-
-  outputs := list(Expression.expCref(e) for e in BaseHashSet.hashSetList(lhs_set));
+  lhs_expl := UnorderedSet.unique_list(lhs_expl, ExpressionBasics.hashExp, ExpressionBasics.expEqual);
+  outputs := list(Expression.expCref(e) for e in lhs_expl);
 end getStatementsOutputs;
 
 protected function getDAEelseStatemntLsts "get all statements for every else or elseif clause
