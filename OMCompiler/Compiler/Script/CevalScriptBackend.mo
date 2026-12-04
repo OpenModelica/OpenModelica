@@ -47,7 +47,6 @@ import AbsynUtil;
 import AbsynJLDumpTpl;
 import BackendDAE;
 import DAE;
-import FCore;
 import Interactive;
 import InteractiveTypes;
 import Interactive.Access;
@@ -82,7 +81,6 @@ import ExecStat;
 import Expression;
 import ExpressionBasics;
 import FBuiltin;
-import FGraph;
 import Figaro;
 import FindZeroCrossings;
 import Flags;
@@ -822,6 +820,8 @@ algorithm
       list<Absyn.ElementArg> eltargs;
       Absyn.Within within_;
       Boolean dumpExtractionSteps;
+      AvlTreePathFunction.Tree funcs;
+      DAE.DAElist dae;
       list<Boolean> blst;
       SymbolTable forkedSymbolTable;
       SimCode.SimulationSettings simSettings;
@@ -1289,7 +1289,8 @@ algorithm
 
     case ("modelEquationsUC",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(outputFile),Values.BOOL(dumpExtractionSteps)})
       algorithm
-        ret_val := Uncertainties.modelEquationsUC(className, outputFile,dumpExtractionSteps);
+        (funcs, SOME(dae)) := runFrontEnd(className, relaxedFrontEnd = false, transform = true);
+        ret_val := Uncertainties.modelEquationsUC(className, dae, funcs, outputFile, dumpExtractionSteps);
       then
         ret_val;
 
@@ -2748,7 +2749,7 @@ algorithm
 
     case ("getInstantiatedParametersAndValues",{Values.CODE(Absyn.C_TYPENAME(classpath))})
       algorithm
-        (_,_,odae) := runFrontEnd(classpath,true);
+        (_,odae) := runFrontEnd(classpath,true);
         strings := Interactive.getInstantiatedParametersAndValues(odae);
         vals := List.map(strings, ValuesMake.makeString);
       then
@@ -3506,8 +3507,7 @@ public function runFrontEnd
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat = false;
   input Boolean transform = false;
-  output FCore.Cache cache = FCore.emptyCache();
-  output FCore.Graph env = FGraph.empty();
+  output AvlTreePathFunction.Tree functions = AvlTreePathFunction.Tree.EMPTY();
   output Option<DAE.DAElist> odae = NONE();
   output String flatString = "";
 protected
@@ -3524,14 +3524,14 @@ algorithm
       print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats before front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - loaded program");
-    (cache,env,dae,flatString) := runFrontEndWork(className,relaxedFrontEnd,dumpFlat);
+    (functions,dae,flatString) := runFrontEndWork(className,relaxedFrontEnd,dumpFlat);
     if Flags.isSet(Flags.GC_PROF) then
       print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - DAE generated");
 
     if transform then
-      dae := DAEUtil.transformationsBeforeBackend(cache, env, dae, StateMachineFlatten.stateMachineToDataFlow);
+      dae := DAEUtil.transformationsBeforeBackend(functions, dae, StateMachineFlatten.stateMachineToDataFlow);
     end if;
 
     odae := SOME(dae);
@@ -3582,27 +3582,21 @@ protected function runFrontEndWork
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat;
-  output FCore.Cache cache;
-  output FCore.Graph env;
+  output AvlTreePathFunction.Tree funcs;
         output DAE.DAElist dae;
         output String flatString = "";
 protected
   Integer numError = Error.getNumErrorMessages();
-  AvlTreePathFunction.Tree funcs;
   NFFlatModel flat_model;
   NFFlatten.FunctionTree nf_funcs;
 algorithm
-  (cache,env,dae) := matchcontinue ()
+  (funcs,dae) := matchcontinue ()
     case ()
       algorithm
         (flat_model, nf_funcs, flatString) := runFrontEndWorkNF(className, relaxedFrontEnd, dumpFlat);
         (dae, funcs) := NFConvertDAE.convert(flat_model, nf_funcs);
-
-        cache := FCore.emptyCache();
-        FCore.setCachedFunctionTree(cache, funcs);
-        env := FGraph.new("graph", FCore.dummyTopModel);
       then
-        (cache, env, dae);
+        (funcs, dae);
 
     case ()
       guard Error.getNumErrorMessages() == numError
@@ -6396,7 +6390,7 @@ algorithm
   flatFile := workdir + "/" + cname + "_flat.mo";
   try
     NFInst.clearCaches();
-    (_, _, _, flatStr) := runFrontEnd(className, false, true);
+    (_, _, flatStr) := runFrontEnd(className, false, true);
     if not stringEmpty(flatStr) then
       System.writeFile(flatFile, flatStr);
     end if;
@@ -6754,10 +6748,9 @@ algorithm
   matchcontinue vals
     local
       String cname_str,filenameprefix,compileDir,rewriteRulesFile,description;
-      FCore.Graph env;
+      AvlTreePathFunction.Tree funcs;
       Absyn.Path classname;
       BackendDAE.BackendDAE dlow,dlow_1,indexed_dlow;
-      FCore.Cache cache;
       Boolean addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals;
       DAE.DAElist dae;
 
@@ -6773,14 +6766,14 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
         dlow_1 := BackendDAEUtil.preOptimizeBackendDAE(dlow,NONE());
         dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
         xml_filename := stringAppendList({filenameprefix,".xml"});
@@ -6813,14 +6806,14 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
         dlow_1 := BackendDAEUtil.preOptimizeBackendDAE(dlow,NONE());
         dlow_1 := BackendDAEUtil.transformBackendDAE(dlow_1,NONE(),NONE(),NONE());
         dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
@@ -6854,14 +6847,14 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix, NONE()));
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix, NONE()));
         indexed_dlow := BackendDAEUtil.getSolvedSystem(dlow,"");
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
@@ -6893,14 +6886,14 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE()));
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE()));
         indexed_dlow := BackendDAEUtil.getSolvedSystem(dlow,"");
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
@@ -9926,7 +9919,7 @@ public function instantiateModel
   input Absyn.Path path;
         output Values.Value result;
 protected
-  FCore.Cache cache;
+  AvlTreePathFunction.Tree funcs;
   String str;
   Option<DAE.DAElist> odae;
   Flags.Flag flags;
@@ -9944,7 +9937,7 @@ algorithm
         flags := loadCommandLineOptionsFromModel(path);
 
         try
-          (cache, _, odae, str) := runFrontEnd(path, relaxedFrontEnd = false,
+          (funcs, odae, str) := runFrontEnd(path, relaxedFrontEnd = false,
             dumpFlat = Config.flatModelica() and not Config.silent());
           ExecStat.execStat("runFrontEnd");
 
@@ -9956,7 +9949,7 @@ algorithm
             str := "model " + AbsynUtil.pathString(path) + "\n  /* Silent mode */\nend" +
               AbsynUtil.pathString(path) + ";\n"; // Not the empty string, so we can
           else
-            str := DAEDump.dumpStr(Util.getOption(odae), FCore.getFunctionTree(cache));
+            str := DAEDump.dumpStr(Util.getOption(odae), funcs);
             ExecStat.execStat("DAEDump.dumpStr");
           end if;
 

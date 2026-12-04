@@ -46,7 +46,6 @@
   "
 public import Absyn;
 public import DAE;
-public import FCore;
 
 protected import List;
 protected import ComponentReference;
@@ -103,8 +102,7 @@ public function stateMachineToDataFlow "
 Author: BTH
   Transform state machines to data-flow equations
 "
-  input FCore.Cache cache; // FIXME need to update this somewhere?
-  input FCore.Graph env; // FIXME need to update this somewhere?
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDAElist;
   output DAE.DAElist outDAElist;
 protected
@@ -131,23 +129,23 @@ algorithm
 
   // HACK1 Wrap semantic state machine equations in when clauses for continuous-time state machines
   if Flags.getConfigBool(Flags.CT_STATE_MACHINES) then
-    elementLst2 := wrapHack(cache, elementLst2);
+    elementLst2 := wrapHack(elementLst2);
   end if;
 
   elementLst3 := listAppend(otherLst, elementLst2);
   outDAElist := DAE.DAE({DAE.COMP(ident, elementLst3, source, comment)});
-  // print("StateMachineFlatten.stateMachineToDataFlow: outDAElist before global subs:\n" + DAEDump.dumpStr(outDAElist,FCore.getFunctionTree(cache)));
+  // print("StateMachineFlatten.stateMachineToDataFlow: outDAElist before global subs:\n" + DAEDump.dumpStr(outDAElist,functions));
 
   // traverse dae expressions for making substitutions activeState(x) -> x.active
-  (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, FCore.getFunctionTree(cache), Expression.traverseSubexpressionsHelper, (traversingSubsActiveState, 0));
+  (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, functions, Expression.traverseSubexpressionsHelper, (traversingSubsActiveState, 0));
 
   if Flags.getConfigBool(Flags.CT_STATE_MACHINES) then
     // HACK2 traverse dae expressions for making substitutions previous(x) -> pre(x)
-    (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, FCore.getFunctionTree(cache), Expression.traverseSubexpressionsHelper, (traversingSubsPreForPrevious, 0));
+    (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, functions, Expression.traverseSubexpressionsHelper, (traversingSubsPreForPrevious, 0));
     // FIXME not needed any more? HACK3 traverse dae expressions for making substitutions sample(x, _) -> x
-    // (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, FCore.getFunctionTree(cache), Expression.traverseSubexpressionsHelper, (traversingSubsXForSampleX, 0));
+    // (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, functions, Expression.traverseSubexpressionsHelper, (traversingSubsXForSampleX, 0));
   end if;
-  //print("StateMachineFlatten.stateMachineToDataFlow: outDAElist:\n" + DAEDump.dumpStr(outDAElist,FCore.getFunctionTree(cache)));
+  //print("StateMachineFlatten.stateMachineToDataFlow: outDAElist:\n" + DAEDump.dumpStr(outDAElist,functions));
 end stateMachineToDataFlow;
 
 protected function traversingSubsActiveState "
@@ -1983,7 +1981,6 @@ end dumpTransitionStr;
 protected function wrapHack "
 Author: BTH
 Wrap equations in when-clauses as long as Synchronous Features are not supported"
-  input FCore.Cache cache;
   input list<DAE.Element> inElementLst;
   output list<DAE.Element> outElementLst;
 protected
