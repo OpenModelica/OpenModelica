@@ -88,7 +88,7 @@ subsystems, as depicted in :numref:`systemoverview`.
   Arrows denote data and control flow.
   The interactive session handler receives commands and shows results from evaluating commands and expressions that are translated and executed.
   Several subsystems provide different forms of browsing and textual editing of Modelica code.
-  The debugger currently provides debugging of an extended algorithmic subset of Modelica.
+  The debugger currently provides debugging of an algorithmic subset of Modelica.
 
 The following subsystems are currently integrated in the OpenModelica
 environment:
@@ -113,14 +113,6 @@ environment:
    with numerical solvers. In the near future event handling
    facilities will be included for the discrete and hybrid parts of
    the Modelica language.
-
--  *Eclipse plugin editor/browser*. The Eclipse plugin called MDT
-   (Modelica Development Tooling) provides file and class hierarchy
-   browsing and text editing capabilities, rather analogous to
-   previously described Emacs editor/browser. Some syntax
-   highlighting facilities are also included. The Eclipse framework
-   has the advantage of making it easier to add future extensions
-   such as refactoring and cross referencing support.
 
 -  *OMNotebook DrModelica model editor*. This subsystem provides a
    lightweight notebook editor, compared to the more advanced
@@ -162,15 +154,11 @@ environment:
    explains which transformations have been done.
 
 -  *Modelica algorithmic code debugger*. The algorithmic code Modelica
-   debugger provides debugging for an extended algorithmic subset of
+   debugger provides debugging for an algorithmic subset of
    Modelica, excluding equation-based models and some other
-   features, but including some meta-programming and model
-   transformation extensions to Modelica. This is a conventional
-   full-feature debugger, using Eclipse for displaying the source
-   code during stepping, setting breakpoints, etc. Various
-   back-trace and inspection commands are available. The debugger
-   also includes a data-view browser for browsing hierarchical data
-   such as tree- or list structures in extended Modelica.
+   features. This is a conventional full-feature debugger in OMEdit,
+   which shows the source code during stepping, sets breakpoints,
+   etc. Various back-trace and inspection commands are available.
 
 Interactive Session with Examples
 ---------------------------------
@@ -790,13 +778,11 @@ programming interface) is described which returns information about
 models and/or allows manipulation of models. Calls to these functions
 can be done interactively as below, but more typically by program
 clients to the OpenModelica Compiler (OMC) server. Current examples of
-such clients are the OpenModelica MDT Eclipse plugin, OMNotebook, the
-OMEdit graphic model editor, etc. This API is untyped for performance
-reasons, i.e., no type checking and minimal error checking is done on
-the calls. The results of a call is returned as a text string in
+such clients are OMNotebook, the OMEdit graphic model editor, etc.
+This API is untyped for performance reasons, i.e., no type checking and
+minimal error checking is done on the calls. The results of a call is returned as a text string in
 Modelica syntax form, which the client has to parse. An example parser
-in C++ is available in the OMNotebook source code, whereas another
-example parser in Java is available in the MDT Eclipse plugin.
+in C++ is available in the OMNotebook source code.
 
 Below we show a few calls on the previously simulated BouncingBall
 model. The full documentation on this API is available in the system
@@ -960,7 +946,7 @@ one of the remaining versions takes over.
 
 OpenModelica itself does not need :code:`OPENMODELICAHOME`: omc and OMEdit use the installation
 they are started from. The variable is used by the clients which have to find OpenModelica, such as
-:ref:`OMPython <ompython>`, :ref:`OMJulia <omjulia>`, :ref:`OMMatlab <ommatlab>` and :ref:`MDT <mdt>`. To let them use
+:ref:`OMPython <ompython>`, :ref:`OMJulia <omjulia>` and :ref:`OMMatlab <ommatlab>`. To let them use
 another version than the default one, the installer also sets one environment variable for each
 installed version, :code:`OPENMODELICAHOME_<version>`, where every character of the version that is
 not a letter or a digit is replaced by an underscore:
