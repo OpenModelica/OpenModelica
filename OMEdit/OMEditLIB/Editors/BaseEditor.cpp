@@ -774,8 +774,8 @@ bool PlainTextEdit::eventFilter(QObject *pObject, QEvent *pEvent)
  * \param key
  * \param value
  * \param select
- * The constructor is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * The constructor is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 CompleterItem::CompleterItem(const QString &key, const QString &value, const QString &select)
   : mKey(key), mValue(value), mSelect(select)
@@ -821,8 +821,8 @@ void PlainTextEdit::insertCompleterSymbols(QList<CompleterItem> symbols, const Q
  * \brief PlainTextEdit::insertCompleterKeywords
  * \param keywords
  * add Keyword list to the QStandardItemModel which will be used by the Completer
- * This function is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * This function is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 void PlainTextEdit::insertCompleterKeywords(QStringList keywords)
 {
@@ -838,8 +838,8 @@ void PlainTextEdit::insertCompleterKeywords(QStringList keywords)
  * \brief PlainTextEdit::insertCompleterTypes
  * \param types
  * add types list to the QStandardItemModel which will be used by the Completer
- * This function is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * This function is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 void PlainTextEdit::insertCompleterTypes(QStringList types)
 {
@@ -855,8 +855,8 @@ void PlainTextEdit::insertCompleterTypes(QStringList types)
  * \brief PlainTextEdit::insertCompleterCodeSnippets
  * \param items
  * Add codesnippet list to the QStandardItemModel which will be used by the Completer
- * This function is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * This function is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 void PlainTextEdit::insertCompleterCodeSnippets(QList<CompleterItem> items)
 {

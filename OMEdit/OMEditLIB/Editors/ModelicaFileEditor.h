@@ -36,23 +36,18 @@
 /*
  * @author Adeel Asghar <adeel.asghar@liu.se>
  */
-#ifndef METAMODELICAEDITOR_H
-#define METAMODELICAEDITOR_H
+#ifndef MODELICAFILEEDITOR_H
+#define MODELICAFILEEDITOR_H
 
 #include "Editors/BaseEditor.h"
 
-#include <QRegularExpression>
-#include <QSyntaxHighlighter>
-
-class MetaModelicaEditorPage;
-class MetaModelicaEditor : public BaseEditor
+class ModelicaFileEditor : public BaseEditor
 {
   Q_OBJECT
 public:
-  MetaModelicaEditor(QWidget *pParent);
+  ModelicaFileEditor(QWidget *pParent);
   void setPlainText(const QString &text);
   virtual void popUpCompleter() override;
-  static QList<CompleterItem> getCodeSnippets();
 private slots:
   virtual void showContextMenu(QPoint point) override;
 public slots:
@@ -60,35 +55,4 @@ public slots:
   virtual void toggleCommentSelection() override;
 };
 
-class MetaModelicaHighlighter : public QSyntaxHighlighter
-{
-  Q_OBJECT
-public:
-  MetaModelicaHighlighter(MetaModelicaEditorPage *pMetaModelicaEditorPage, QPlainTextEdit *pPlainTextEdit = 0);
-  void initializeSettings();
-  void highlightMultiLine(const QString &text);
-  static QStringList getKeywords();
-  static QStringList getTypes();
-protected:
-  virtual void highlightBlock(const QString &text) override;
-private:
-  MetaModelicaEditorPage *mpMetaModelicaEditorPage;
-  QPlainTextEdit *mpPlainTextEdit;
-  struct HighlightingRule
-  {
-    QRegularExpression mPattern;
-    QTextCharFormat mFormat;
-  };
-  QVector<HighlightingRule> mHighlightingRules;
-  QTextCharFormat mTextFormat;
-  QTextCharFormat mKeywordFormat;
-  QTextCharFormat mTypeFormat;
-  QTextCharFormat mQuotationFormat;
-  QTextCharFormat mSingleLineCommentFormat;
-  QTextCharFormat mMultiLineCommentFormat;
-  QTextCharFormat mNumberFormat;
-public slots:
-  void settingsChanged();
-};
-
-#endif // METAMODELICAEDITOR_H
+#endif // MODELICAFILEEDITOR_H

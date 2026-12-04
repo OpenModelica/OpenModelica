@@ -6376,13 +6376,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     </message>
 </context>
 <context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;variabile non inizializzata&gt;</translation>
-    </message>
-</context>
-<context>
     <name>LocalsTreeModel</name>
     <message>
         <source>Name</source>
@@ -8277,10 +8270,6 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
     <message>
         <source>Modelica Script Editor</source>
         <translation>Editor di script Modelica</translation>
-    </message>
-    <message>
-        <source>MetaModelica Editor</source>
-        <translation>Editor MetaModelica</translation>
     </message>
     <message>
         <source>SSP Editor</source>

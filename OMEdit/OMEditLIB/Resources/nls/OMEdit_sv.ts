@@ -6377,13 +6377,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     </message>
 </context>
 <context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;oinitialiserad variabel&gt;</translation>
-    </message>
-</context>
-<context>
     <name>LocalsTreeModel</name>
     <message>
         <source>Name</source>
@@ -8278,10 +8271,6 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
     <message>
         <source>Modelica Script Editor</source>
         <translation>Redigerare för Modelicaskript</translation>
-    </message>
-    <message>
-        <source>MetaModelica Editor</source>
-        <translation>MetaModelica-redigerare</translation>
     </message>
     <message>
         <source>SSP Editor</source>

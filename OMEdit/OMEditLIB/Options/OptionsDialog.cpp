@@ -149,9 +149,6 @@ OptionsDialog::OptionsDialog(QWidget *pParent)
   mpMOSEditorPage = new MOSEditorPage(this);
   connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpMOSEditorPage, &MOSEditorPage::updatePreview);
   connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpMOSEditorPage, &MOSEditorPage::updatePreview);
-  mpMetaModelicaEditorPage = new MetaModelicaEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpMetaModelicaEditorPage, &MetaModelicaEditorPage::updatePreview);
-  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpMetaModelicaEditorPage, &MetaModelicaEditorPage::updatePreview);
   mpOMSimulatorEditorPage = new OMSimulatorEditorPage(this);
   connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpOMSimulatorEditorPage, &OMSimulatorEditorPage::updatePreview);
   connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpOMSimulatorEditorPage, &OMSimulatorEditorPage::updatePreview);
@@ -201,9 +198,6 @@ void OptionsDialog::readSettings()
   readMOSEditorSettings();
   emit mosEditorSettingsChanged();
   mpMOSEditorPage->emitUpdatePreview();
-  readMetaModelicaEditorSettings();
-  emit metaModelicaEditorSettingsChanged();
-  mpMetaModelicaEditorPage->emitUpdatePreview();
   readOMSimulatorEditorSettings();
   emit omsimulatorEditorSettingsChanged();
   mpOMSimulatorEditorPage->emitUpdatePreview();
@@ -640,49 +634,6 @@ void OptionsDialog::readMOSEditorSettings()
     mpMOSEditorPage->setColor("Comment", QColor(mpSettings->value(OptionsDialog::themeKey("mosEditor/commentRuleColor")).toUInt()));
   } else {
     mpMOSEditorPage->setColor("Comment", OptionsDialog::themeColor(OptionsDefaults::MOSEditor::commentRuleColor, OptionsDefaults::MOSEditor::DarkMode::commentRuleColor));
-  }
-}
-
-/*!
- * \brief OptionsDialog::readMetaModelicaEditorSettings
- * Reads the MetaModelicaEditor settings from omedit.ini
- */
-void OptionsDialog::readMetaModelicaEditorSettings()
-{
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Text", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Text", OptionsDialog::themeColor(OptionsDefaults::ModelicaEditor::textRuleColor, OptionsDefaults::ModelicaEditor::DarkMode::textRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Number", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Number", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::numberRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::numberRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Keyword", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Keyword", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::keywordRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::keywordRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Type", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Type", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::typeRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::typeRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Quotes", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Quotes", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::quotesRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::quotesRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Comment", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Comment", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::commentRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::commentRuleColor));
   }
 }
 
@@ -2041,55 +1992,6 @@ void OptionsDialog::saveMOSEditorSettings()
 }
 
 /*!
- * \brief OptionsDialog::saveMetaModelicaEditorSettings
- * Saves the MetaModelicaEditor settings to omedit.ini
- */
-void OptionsDialog::saveMetaModelicaEditorSettings()
-{
-  QColor textRuleColor = mpMetaModelicaEditorPage->getColor("Text");
-  if (textRuleColor == OptionsDialog::themeColor(OptionsDefaults::ModelicaEditor::textRuleColor, OptionsDefaults::ModelicaEditor::DarkMode::textRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor"), textRuleColor.rgba());
-  }
-
-  QColor numberRuleColor = mpMetaModelicaEditorPage->getColor("Number");
-  if (numberRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::numberRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::numberRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor"), numberRuleColor.rgba());
-  }
-
-  QColor keywordRuleColor = mpMetaModelicaEditorPage->getColor("Keyword");
-  if (keywordRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::keywordRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::keywordRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor"), keywordRuleColor.rgba());
-  }
-
-  QColor typeRuleColor = mpMetaModelicaEditorPage->getColor("Type");
-  if (typeRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::typeRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::typeRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor"), typeRuleColor.rgba());
-  }
-
-  QColor quotesRuleColor = mpMetaModelicaEditorPage->getColor("Quotes");
-  if (quotesRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::quotesRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::quotesRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor"), quotesRuleColor.rgba());
-  }
-
-  QColor commentRuleColor = mpMetaModelicaEditorPage->getColor("Comment");
-  if (commentRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::commentRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::commentRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor"), commentRuleColor.rgba());
-  }
-}
-
-/*!
  * \brief OptionsDialog::saveOMSimulatorEditorSettings
  * Saves the OMSimulatorEditor settings to omedit.ini
  */
@@ -3269,10 +3171,6 @@ void OptionsDialog::addListItems()
   QListWidgetItem *pMOSEditorItem = new QListWidgetItem(mpOptionsList);
   pMOSEditorItem->setIcon(QIcon(":/Resources/icons/modeltext.svg"));
   pMOSEditorItem->setText(tr("Modelica Script Editor"));
-  // MetaModelica Editor Item
-  QListWidgetItem *pMetaModelicaEditorItem = new QListWidgetItem(mpOptionsList);
-  pMetaModelicaEditorItem->setIcon(QIcon(":/Resources/icons/modeltext.svg"));
-  pMetaModelicaEditorItem->setText(tr("MetaModelica Editor"));
   // SSP Editor Item
   QListWidgetItem *pOMSimulatorEditorItem = new QListWidgetItem(mpOptionsList);
   pOMSimulatorEditorItem->setIcon(QIcon(":/Resources/icons/modeltext.svg"));
@@ -3359,7 +3257,6 @@ void OptionsDialog::createPages()
   addPage(mpTextEditorPage);
   addPage(mpModelicaEditorPage);
   addPage(mpMOSEditorPage);
-  addPage(mpMetaModelicaEditorPage);
   addPage(mpOMSimulatorEditorPage);
   addPage(mpCRMLEditorPage);
   addPage(mpCEditorPage);
@@ -3460,8 +3357,6 @@ void OptionsDialog::saveSettings()
   emit modelicaEditorSettingsChanged();
   saveMOSEditorSettings();
   emit mosEditorSettingsChanged();
-  saveMetaModelicaEditorSettings();
-  emit metaModelicaEditorSettingsChanged();
   saveOMSimulatorEditorSettings();
   emit omsimulatorEditorSettingsChanged();
   saveCRMLEditorSettings();
@@ -4607,110 +4502,6 @@ QColor ModelicaEditorPage::getColor(QString item)
  * Sets the mpPreviewPlainTextBox line wrapping mode.
  */
 void ModelicaEditorPage::setLineWrapping(bool enabled)
-{
-  if (enabled) {
-    mpCodeColorsWidget->getPreviewPlainTextEdit()->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-  } else {
-    mpCodeColorsWidget->getPreviewPlainTextEdit()->setLineWrapMode(QPlainTextEdit::NoWrap);
-  }
-}
-
-/*!
- * \class MetaModelicaEditorPage
- * \brief Creates an interface for MetaModelica Text settings.
- */
-/*!
- * \brief MetaModelicaEditorPage::MetaModelicaEditorPage
- * \param pOptionsDialog is the pointer to OptionsDialog
- */
-MetaModelicaEditorPage::MetaModelicaEditorPage(OptionsDialog *pOptionsDialog)
-  : QWidget(pOptionsDialog)
-{
-  mpOptionsDialog = pOptionsDialog;
-  // code colors widget
-  mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &MetaModelicaEditorPage::updatePreview);
-  // Add items to list
-  // number (purple)
-  new ListWidgetItem("Number", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::numberRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::numberRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // keyword (dark red)
-  new ListWidgetItem("Keyword", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::keywordRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::keywordRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // type (red)
-  new ListWidgetItem("Type", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::typeRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::typeRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // Quotes (dark green)
-  new ListWidgetItem("Quotes", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::quotesRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::quotesRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // comment (dark green)
-  new ListWidgetItem("Comment", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::commentRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::commentRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // preview text
-  QString previewText;
-  previewText.append("function HelloWorld /* block\n"
-                     "comment */\n"
-                     "\tinput Integer request; // Line comment\n"
-                     "\toutput String str;\n"
-                     "algorithm\n"
-                     "\tstr := match (request)\n"
-                     "\t\tcase (1) then \"Hi\";\n"
-                     "\t\tcase (2) then \"Hey\";\n"
-                     "\t\tcase (3) then \"Hello\";\n"
-                     "\tend match;\n"
-                     "end HelloWorld;\n");
-  mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
-  // highlight preview textbox
-  MetaModelicaHighlighter *pMetaModelicaHighlighter = new MetaModelicaHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, &MetaModelicaEditorPage::updatePreview, pMetaModelicaHighlighter, &MetaModelicaHighlighter::settingsChanged);
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled,
-          pMetaModelicaHighlighter, &MetaModelicaHighlighter::settingsChanged);
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled,
-          pMetaModelicaHighlighter, &MetaModelicaHighlighter::settingsChanged);
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &MetaModelicaEditorPage::setLineWrapping);
-  // set the layout
-  QVBoxLayout *pMainLayout = new QVBoxLayout;
-  pMainLayout->addWidget(mpCodeColorsWidget);
-  setLayout(pMainLayout);
-}
-
-/*!
- * \brief MetaModelicaEditorPage::setColor
- * Sets the color of an item.
- * \param item
- * \param color
- */
-void MetaModelicaEditorPage::setColor(QString item, QColor color)
-{
-  QList<QListWidgetItem*> items = mpCodeColorsWidget->getItemsListWidget()->findItems(item, Qt::MatchExactly);
-  if (items.size() > 0) {
-    ListWidgetItem *pListWidgetItem = dynamic_cast<ListWidgetItem*>(items.at(0));
-    if (pListWidgetItem) {
-      pListWidgetItem->setColor(color);
-      pListWidgetItem->setForeground(color);
-    }
-  }
-}
-
-/*!
- * \brief MetaModelicaEditorPage::getColor
- * Returns the color of an item.
- * \param item
- * \return
- */
-QColor MetaModelicaEditorPage::getColor(QString item)
-{
-  QList<QListWidgetItem*> items = mpCodeColorsWidget->getItemsListWidget()->findItems(item, Qt::MatchExactly);
-  if (items.size() > 0) {
-    ListWidgetItem *pListWidgetItem = dynamic_cast<ListWidgetItem*>(items.at(0));
-    if (pListWidgetItem) {
-      return pListWidgetItem->getColor();
-    }
-  }
-  return QColor(0, 0, 0);
-}
-
-/*!
- * \brief MetaModelicaEditorPage::setLineWrapping
- * Slot activated when mpLineWrappingCheckbox toggled SIGNAL is raised.
- * Sets the mpPreviewPlainTextBox line wrapping mode.
- */
-void MetaModelicaEditorPage::setLineWrapping(bool enabled)
 {
   if (enabled) {
     mpCodeColorsWidget->getPreviewPlainTextEdit()->setLineWrapMode(QPlainTextEdit::WidgetWidth);

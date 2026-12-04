@@ -121,18 +121,11 @@ public:
   static QString toolsOptionsPath;
   static QString speedOptions;
   static QStringList timeDisplayUnits;
-  /* Meta Modelica Types */
-  static QString MODELICA_METATYPE;
+  /* C types of the generated code */
   static QString MODELICA_STRING;
   static QString MODELICA_BOOLEAN;
   static QString MODELICA_INETGER;
   static QString MODELICA_REAL;
-  static QString REPLACEABLE_TYPE_ANY;
-  static QString RECORD;
-  static QString LIST;
-  static QString OPTION;
-  static QString TUPLE;
-  static QString ARRAY;
   static QString VALUE_OPTIMIZED_OUT;
   /* Modelica Types */
   static QString STRING;

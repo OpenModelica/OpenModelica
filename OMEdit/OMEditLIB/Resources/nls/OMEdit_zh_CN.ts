@@ -6335,13 +6335,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     </message>
 </context>
 <context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;未初始化变量&gt;</translation>
-    </message>
-</context>
-<context>
     <name>LocalsTreeModel</name>
     <message>
         <source>Name</source>
@@ -8212,10 +8205,6 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     <message>
         <source>Modelica Script Editor</source>
         <translation>Modelica 脚本编辑器</translation>
-    </message>
-    <message>
-        <source>MetaModelica Editor</source>
-        <translation>MetaModelica 编辑器</translation>
     </message>
     <message>
         <source>SSP Editor</source>

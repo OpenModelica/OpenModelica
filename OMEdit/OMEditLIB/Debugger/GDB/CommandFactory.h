@@ -45,13 +45,6 @@
 class CommandFactory
 {
 public:
-  enum metaType {
-    record_metaType = 0,
-    list_metaType,
-    option_metaType,
-    tuple_metaType,
-    array_metaType
-  };
   CommandFactory() {}
   /* Setup Commands */
   static QByteArray GDBSet(QString command);
@@ -79,12 +72,7 @@ public:
   static QByteArray createFullBacktrace();
   /* Data Manipulation Commands */
   static QByteArray dataEvaluateExpression(int thread, int frame, QString expression);
-  static QByteArray getTypeOfAny(int thread, int frame, QString expression, bool inRecord);
-  static QByteArray anyString(int thread, int frame, QString expression);
-  static QByteArray getMetaTypeElement(int thread, int frame, QString expression, int index, metaType mt);
-  static QByteArray arrayLength(int thread, int frame, QString expression);
-  static QByteArray listLength(int thread, int frame, QString expression);
-  static QByteArray isOptionNone(int thread, int frame, QString expression);
+  static QByteArray stringData(int thread, int frame, QString expression);
   static QByteArray GDBExit();
 };
 

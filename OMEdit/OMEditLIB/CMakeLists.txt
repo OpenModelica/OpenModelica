@@ -70,7 +70,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       Editors/CRMLEditor.cpp
                       Editors/MOSEditor.cpp
                       Editors/OMSimulatorEditor.cpp
-                      Editors/MetaModelicaEditor.cpp
+                      Editors/ModelicaFileEditor.cpp
                       Editors/HTMLEditor.cpp
                       Plotting/PlotWindowContainer.cpp
                       Element/Element.cpp
@@ -232,7 +232,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       Editors/CRMLEditor.h
                       Editors/MOSEditor.h
                       Editors/OMSimulatorEditor.h
-                      Editors/MetaModelicaEditor.h
+                      Editors/ModelicaFileEditor.h
                       Editors/HTMLEditor.h
                       Plotting/PlotWindowContainer.h
                       Element/Element.h

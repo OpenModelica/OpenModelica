@@ -228,8 +228,8 @@ LocalsTreeItem* LocalsTreeItem::parent()
 
 void LocalsTreeItem::retrieveType()
 {
-  if ((getType().compare(Helper::MODELICA_METATYPE) == 0) || (getType().compare(Helper::MODELICA_STRING) == 0)) {
-    retrieveModelicaMetaType();
+  if (getType().compare(Helper::MODELICA_STRING) == 0) {
+    setDisplayType("String");
   } else if (getType().compare(Helper::MODELICA_BOOLEAN) == 0) {
     setDisplayType("Boolean");
   } else if (getType().compare(Helper::MODELICA_INETGER) == 0) {
@@ -241,29 +241,9 @@ void LocalsTreeItem::retrieveType()
   }
 }
 
-void LocalsTreeItem::retrieveModelicaMetaType()
-{
-  if (getDisplayType().isEmpty() || (getDisplayType().compare(Helper::VALUE_OPTIMIZED_OUT) == 0)
-      || (getDisplayType().compare(Helper::REPLACEABLE_TYPE_ANY) == 0)) {
-    GDBAdapter *pGDBAdapter = GDBAdapter::instance();
-    StackFramesWidget *pStackFramesWidget = MainWindow::instance()->getStackFramesWidget();
-    if (parent() && parent()->getModelicaValue() && qobject_cast<ModelicaRecordValue*>(parent()->getModelicaValue())) {
-      pGDBAdapter->postCommand(CommandFactory::getTypeOfAny(pStackFramesWidget->getSelectedThread(), pStackFramesWidget->getSelectedFrame(),
-                                                            getName(), true),
-                               GDBAdapter::BlockUntilResponse, this, &GDBAdapter::getTypeOfAnyCB);
-    } else {
-      pGDBAdapter->postCommand(CommandFactory::getTypeOfAny(pStackFramesWidget->getSelectedThread(), pStackFramesWidget->getSelectedFrame(),
-                                                            getName(), false),
-                               GDBAdapter::BlockUntilResponse, this, &GDBAdapter::getTypeOfAnyCB);
-    }
-  } else {
-    retrieveValue();
-  }
-}
-
 /*!
  * \brief LocalsTreeItem::retrieveValue
- * Gets the value of the LocalsTreeItem using CommandFactory::anyString
+ * Gets the value of the LocalsTreeItem.
  */
 void LocalsTreeItem::retrieveValue()
 {
@@ -274,28 +254,11 @@ void LocalsTreeItem::retrieveValue()
                                                                     pStackFramesWidget->getSelectedFrame(), getName()),
                              GDBAdapter::BlockUntilResponse, this, &GDBAdapter::dataEvaluateExpressionCB);
   } else if (isCoreType()) {
-    pGDBAdapter->postCommand(CommandFactory::anyString(pStackFramesWidget->getSelectedThread(), pStackFramesWidget->getSelectedFrame(),
-                                                       getName()), GDBAdapter::BlockUntilResponse, this, &GDBAdapter::anyStringCB);
+    pGDBAdapter->postCommand(CommandFactory::stringData(pStackFramesWidget->getSelectedThread(), pStackFramesWidget->getSelectedFrame(),
+                                                        getName()), GDBAdapter::BlockUntilResponse, this, &GDBAdapter::stringDataCB);
   } else {
     setValue(getDisplayType());
   }
-}
-
-/*!
- * \brief LocalsTreeItem::setModelicaMetaType
- * Sets the type of the LocalsTreeItem and sends the command to retireve value.
- * \param type
- */
-void LocalsTreeItem::setModelicaMetaType(QString type)
-{
-  setDisplayType(type);
-  if (getDisplayType().compare(Helper::REPLACEABLE_TYPE_ANY) == 0) {
-    setDisplayValue(tr("<uninitialized variable>"));
-  } else {
-    retrieveValue();
-  }
-  /* update the view with new values of LocalsTreeItem */
-  mpLocalsTreeModel->updateLocalsTreeItem(this);
 }
 
 void LocalsTreeItem::setValue(QString value)
@@ -314,32 +277,6 @@ void LocalsTreeItem::setValue(QString value)
     mpModelicaValue = new ModelicaCoreValue(this);
     mpModelicaValue->setValue(value);
     setDisplayValue(mpModelicaValue->getValueString());
-  } else if (getDisplayType().startsWith(Helper::RECORD)) {
-    mpModelicaValue = new ModelicaRecordValue(this);
-    mpModelicaValue->setValue(value);
-    setDisplayValue(mpModelicaValue->getValueString());
-    /* get the record elements size */
-    mpModelicaValue->retrieveChildrenSize();
-  } else if (getDisplayType().startsWith(Helper::LIST)) {
-    mpModelicaValue = new ModelicaListValue(this);
-    setDisplayValue(mpModelicaValue->getValueString());
-    /* get the list items size */
-    mpModelicaValue->retrieveChildrenSize();
-  } else if (getDisplayType().startsWith(Helper::OPTION)) {
-    mpModelicaValue = new ModelicaOptionValue(this);
-    setDisplayValue(mpModelicaValue->getValueString());
-    /* get the option item elements size */
-    mpModelicaValue->retrieveChildrenSize();
-  } else if (getDisplayType().startsWith(Helper::TUPLE)) {
-    mpModelicaValue = new ModelicaTupleValue(this);
-    setDisplayValue(mpModelicaValue->getValueString());
-    /* get the tuple elements size */
-    mpModelicaValue->retrieveChildrenSize();
-  } else if (getDisplayType().startsWith(Helper::ARRAY)) {
-    mpModelicaValue = new MetaModelicaArrayValue(this);
-    setDisplayValue(mpModelicaValue->getValueString());
-    /* get the tuple elements size */
-    mpModelicaValue->retrieveChildrenSize();
   }
   /* update the view with new values of LocalsTreeItem */
   mpLocalsTreeModel->updateLocalsTreeItem(this);
@@ -490,7 +427,7 @@ void LocalsTreeModel::insertLocalItemData(const QVector<QVariant> &localItemData
   /* find the item */
   LocalsTreeItem *pLocalsTreeItem = findLocalsTreeItem(nameStructure, pParentLocalsTreeItem);
   if (pLocalsTreeItem) {
-    pLocalsTreeItem->retrieveModelicaMetaType();
+    pLocalsTreeItem->retrieveValue();
   } else {
     QModelIndex index = localsTreeItemIndex(pParentLocalsTreeItem);
     pLocalsTreeItem = new LocalsTreeItem(localItemData, this, pParentLocalsTreeItem);
@@ -575,27 +512,6 @@ void LocalsTreeModel::updateLocalsTreeItem(LocalsTreeItem *pLocalsTreeItem)
 LocalsTreeProxyModel::LocalsTreeProxyModel(QObject *parent)
   : QSortFilterProxyModel(parent)
 {
-}
-
-/*!
- * \brief LocalsTreeProxyModel::lessThan
- * Sorts the LocalsTreeItems except for members of a record type.
- * \param left
- * \param right
- * \return
- */
-bool LocalsTreeProxyModel::lessThan(const QModelIndex &left, const QModelIndex &right) const
-{
-  /* Ticket:4078
-   * Do not sort the record members.
-   */
-  LocalsTreeItem *pLocalsTreeItem = static_cast<LocalsTreeItem*>(left.internalPointer());
-  if (pLocalsTreeItem && pLocalsTreeItem->parent() && pLocalsTreeItem->parent()->getModelicaValue() &&
-      qobject_cast<ModelicaRecordValue*>(pLocalsTreeItem->parent()->getModelicaValue())) {
-    return false;
-  } else {
-    return QSortFilterProxyModel::lessThan(left, right);
-  }
 }
 
 LocalsTreeView::LocalsTreeView(LocalsWidget *pLocalsWidget)

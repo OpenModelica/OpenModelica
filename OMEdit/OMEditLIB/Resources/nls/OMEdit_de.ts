@@ -6377,13 +6377,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
     </message>
 </context>
 <context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;nicht initialisierte Variable&gt;</translation>
-    </message>
-</context>
-<context>
     <name>LocalsTreeModel</name>
     <message>
         <source>Name</source>
@@ -8278,10 +8271,6 @@ Das Python-Programm, in dem omuq installiert ist, unter Werkzeuge &gt; Optionen 
     <message>
         <source>Modelica Script Editor</source>
         <translation>Modelica-Skript-Editor</translation>
-    </message>
-    <message>
-        <source>MetaModelica Editor</source>
-        <translation>MetaModelica-Editor</translation>
     </message>
     <message>
         <source>SSP Editor</source>
