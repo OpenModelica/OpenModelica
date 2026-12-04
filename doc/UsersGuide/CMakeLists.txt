@@ -239,7 +239,7 @@ add_custom_target(usersguide-releases DEPENDS "${UG_SOURCE}/githubreleases.rst")
 
 ## Figures ##########################################################################################
 
-# The icons OMEdit and OMOptim ship, and the diagrams that are kept as SVG.
+# The icons OMEdit ships, and the diagrams that are kept as SVG.
 set(UG_OMEDIT_ICONS
   connect-mode transition-mode parametric-plot-window plot-window
   array-parametric-plot-window array-plot-window re-simulate interface-data
@@ -250,7 +250,6 @@ add_custom_target(usersguide-figures
           -DINKSCAPE=${INKSCAPE_EXECUTABLE}
           -DSOURCE=${UG_SOURCE}
           -DOMEDIT_ICONS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../../OMEdit/OMEditLIB/Resources/icons
-          -DOMOPTIM_ICONS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../../OMOptim/OMOptim/GUI/Resources/icons
           "-DOMEDIT_ICONS=${UG_OMEDIT_ICONS}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/render_figures.cmake"
   COMMENT "Rendering the User's Guide figures"

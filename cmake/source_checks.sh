@@ -33,7 +33,6 @@ SOURCE_DIRS=(
   OMEdit
   OMShell/OMShell
   OMNotebook/OMNotebook
-  OMOptim/OMOptim
   OMPlot/OMPlot
   OMCompiler/Compiler
   OMCompiler/SimulationRuntime
