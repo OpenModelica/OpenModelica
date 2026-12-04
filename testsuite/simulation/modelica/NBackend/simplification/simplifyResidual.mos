@@ -3,6 +3,9 @@
 // status: correct
 // cflags: --newBackend
 
+// FIXME is this test still relevant?
+// The equations are solved without generating residuals.
+
 loadString("
 model SimplifyResidual
   Real p;
@@ -43,17 +46,9 @@ translateModel(SimplifyResidual); getErrorString();
 // [AFTER ]
 //   [SCAL] (1) 0.0 = ((-2.0) + y); ($RES_SIM_2)
 //
-// ### dumpSimplify | NBEquation.Equation.getResidualExp ###
-// [BEFORE] ((-1.0) + x) - 0.0
-// [AFTER ] (-1.0) + x
-//
 // ### dumpSimplify | NBSolve.solveBody ###
 // [BEFORE] 0.0 - (-1.0)
 // [AFTER ] 1.0
-//
-// ### dumpSimplify | NBEquation.Equation.getResidualExp ###
-// [BEFORE] ((-2.0) + y) - 0.0
-// [AFTER ] (-2.0) + y
 //
 // ### dumpSimplify | NBSolve.solveBody ###
 // [BEFORE] 0.0 - (-2.0)

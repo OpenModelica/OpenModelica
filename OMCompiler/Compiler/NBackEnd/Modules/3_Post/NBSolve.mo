@@ -1495,10 +1495,6 @@ protected
     // find a list of inverse operations or detect that a cref is contained more than once
     (crefFound, inverseInstructions, status) := solveUniqueFindInstructions(exp_with, cref, false, inverseInstructions);
 
-    if Flags.isSet(Flags.DUMP_SOLVE) then
-      solveUniquePrintInstructions(inverseInstructions, status);
-    end if;
-
     // apply the inverse operations or return if implicit
     eqn := match status
       case Status.IMPLICIT
@@ -1509,6 +1505,9 @@ protected
           // FIXME this should not be reachable...
           status := Status.IMPLICIT;
         else
+          if Flags.isSet(Flags.DUMP_SOLVE) then
+            solveUniquePrintInstructions(exp_without, inverseInstructions, status);
+          end if;
           status := Status.EXPLICIT;
           solvedRHS := exp_without;
           for instruction in inverseInstructions loop
@@ -2113,11 +2112,12 @@ protected
   end solvePrintOutput;
 
   function solveUniquePrintInstructions
+    input Expression start;
     input list<Expression> inverseInstructions;
     input Status status;
   algorithm
     print("SolveUnique Instructions (substitute from top to bottom):\n");
-    print("\t0 (is initial)\n");
+    print("\t" + Expression.toString(start) + " (is initial)\n");
     for instruction in inverseInstructions loop
       print("\t" + Expression.toString(instruction) + "\n");
     end for;
