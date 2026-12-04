@@ -780,12 +780,9 @@ end simOptionsAsString;
 
 public function cevalInteractiveFunctions3
 "defined in the interactive environment."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input String inFunctionName;
   input list<Values.Value> inVals;
   input Absyn.Msg msg;
-  output FCore.Cache outCache = inCache;
   output Values.Value outValue;
 protected
   list<Values.Value> args = simulationCallArguments(inFunctionName, inVals);
@@ -1274,7 +1271,6 @@ algorithm
         pnew := BlockCallRewrite.rewriteBlockCall(Absyn.PROGRAM({absynClass}, within_), Absyn.PROGRAM(classes, within_));
         pnew := ProgramUtil.updateProgram(pnew, p);
         SymbolTable.setAbsyn(pnew);
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(true);
 
@@ -1283,8 +1279,8 @@ algorithm
 
     case ("translateModel",vals as {Values.CODE(Absyn.C_TYPENAME(className)),_,_,_,_,_,Values.STRING(filenameprefix),_,_,_,_,_})
       algorithm
-        (outCache,simSettings) := calculateSimulationSettings(outCache, vals);
-        (b,outCache) := translateModel(outCache, inEnv, className, filenameprefix, true, true, SOME(simSettings));
+        simSettings := calculateSimulationSettings(vals);
+        b := translateModel(className, filenameprefix, true, true, SOME(simSettings));
       then
         Values.BOOL(b);
 
@@ -1293,7 +1289,7 @@ algorithm
 
     case ("modelEquationsUC",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(outputFile),Values.BOOL(dumpExtractionSteps)})
       algorithm
-        (outCache, ret_val) := Uncertainties.modelEquationsUC(outCache, inEnv, className, outputFile,dumpExtractionSteps);
+        ret_val := Uncertainties.modelEquationsUC(className, outputFile,dumpExtractionSteps);
       then
         ret_val;
 
@@ -1303,7 +1299,7 @@ algorithm
     case ("translateModelFMU", Values.CODE(Absyn.C_TYPENAME(className))::Values.STRING(str1)::Values.STRING(str2)::Values.STRING(filenameprefix)::Values.ARRAY(valueLst=cvars)::Values.BOOL(_)::Values.STRING(str3)::vals)
       algorithm
         simSettings := fmuSimulationSettings(className, filenameprefix, str3, givenArguments(experimentArgumentNames, vals));
-        (b, outCache,_) := translateModelFMU(outCache, inEnv, className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
+        b := translateModelFMU(className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
       then
         Values.BOOL(b);
 
@@ -1313,7 +1309,7 @@ algorithm
     case ("buildModelFMU", Values.CODE(Absyn.C_TYPENAME(className))::Values.STRING(str1)::Values.STRING(str2)::Values.STRING(filenameprefix)::Values.ARRAY(valueLst=cvars)::Values.BOOL(_)::Values.STRING(str3)::vals)
       algorithm
         simSettings := fmuSimulationSettings(className, filenameprefix, str3, givenArguments(experimentArgumentNames, vals));
-        (outCache, ret_val) := buildModelFMU(outCache, inEnv, className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
+        ret_val := buildModelFMU(className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
       then
         ret_val;
 
@@ -1333,7 +1329,7 @@ algorithm
     case ("translateModelXML",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(filenameprefix)})
       algorithm
         filenameprefix := Util.stringReplaceChar(if filenameprefix == "<default>" then AbsynUtil.pathString(className) else filenameprefix, ".", "_");
-        (outCache, ret_val) := translateModelXML(outCache, inEnv, className, filenameprefix, true, NONE());
+        ret_val := translateModelXML(className, filenameprefix, true, NONE());
       then
         ret_val;
 
@@ -1413,7 +1409,7 @@ algorithm
       algorithm
         List.map_0(ClockIndexes.buildModelClocks,System.realtimeClear);
         System.realtimeTick(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (b,outCache,compileDir,executable,_,_,initfilename,_,_,vals,_) := buildModel(outCache, inEnv, vals, msg);
+        (b,compileDir,executable,_,_,initfilename,_,_,vals,_) := buildModel(vals, msg);
         executable := if not Testsuite.isRunning() then compileDir + executable else executable;
       then
         ValuesMake.makeArray(if b then {Values.STRING(executable),Values.STRING(initfilename)} else {Values.STRING(""),Values.STRING("")});
@@ -1427,7 +1423,7 @@ algorithm
         //FlagsUtil.set(Flags.WRITE_TO_BUFFER,true);
         List.map_0(ClockIndexes.buildModelClocks,System.realtimeClear);
         System.realtimeTick(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (b,outCache,_,executable,_,_,initfilename,_,_,vals,_) := buildModel(outCache,inEnv, vals, msg);
+        (b,_,executable,_,_,initfilename,_,_,vals,_) := buildModel(vals, msg);
       then
         ValuesMake.makeArray(if b then {Values.STRING(executable),Values.STRING(initfilename)} else {Values.STRING(""),Values.STRING("")});
 
@@ -1447,28 +1443,28 @@ algorithm
         vals:=listDelete(vals,13);
         /* labelstoCancel; doesn't do anything */
 
-        (b,outCache,_,executable,_,_,initfilename,_,_,_) := buildModel(outCache,inEnv, vals, msg);
+        (b,_,executable,_,_,initfilename,_,_,_) := buildModel(vals, msg);
       then
         ValuesMake.makeArray(if b then {Values.STRING(executable),Values.STRING(initfilename)} else {Values.STRING(""),Values.STRING("")});
 
     case ("translateAcausalDAE", vals as Values.CODE(Absyn.C_TYPENAME(className))::_)
       algorithm
-        (outCache, simValue) := runAcausalDAE(outCache, inEnv, vals, msg, 0);
+        simValue := runAcausalDAE(vals, msg, 0);
       then simValue;
 
     case ("buildAcausalDAE", vals as Values.CODE(Absyn.C_TYPENAME(className))::_)
       algorithm
-        (outCache, simValue) := runAcausalDAE(outCache, inEnv, vals, msg, 1);
+        simValue := runAcausalDAE(vals, msg, 1);
       then simValue;
 
     case ("simulateAcausalDAE", vals as Values.CODE(Absyn.C_TYPENAME(className))::_)
       algorithm
-        (outCache, simValue) := runAcausalDAE(outCache, inEnv, vals, msg, 2);
+        simValue := runAcausalDAE(vals, msg, 2);
       then simValue;
 
     case ("simulate", vals)
       algorithm
-        (outCache, outValue) := simulate(vals, inCache, inEnv, msg);
+        outValue := simulate(vals, msg);
       then
         outValue;
 
@@ -1531,7 +1527,7 @@ algorithm
           FlagsUtil.setConfigString(Flags.LINEARIZATION_DUMP_LANGUAGE, "modelica");
         end if;
 
-        (b,outCache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(outCache,inEnv,vals,msg);
+        (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
         if b then
           Values.REAL(linearizeTime) := getListNthShowError(vals,"try to get stop time",0,2);
           executableSuffixedExe := stringAppend(executable, getSimulationExtension(Config.simCodeTarget(),Autoconf.platform));
@@ -1601,7 +1597,7 @@ algorithm
         // they do not leak into later simulate() calls
         (symLinFlag, grammarFlag, dynOptFlag) := setOptimizationFlags();
         try
-          (b,outCache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(outCache,inEnv,vals,msg);
+          (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
         else
           restoreOptimizationFlags(symLinFlag, grammarFlag, dynOptFlag);
           fail();
@@ -1609,7 +1605,7 @@ algorithm
         restoreOptimizationFlags(symLinFlag, grammarFlag, dynOptFlag);
         if b then
           exeDir:=compileDir;
-          (outCache,simSettings) := calculateSimulationSettings(outCache, vals);
+          simSettings := calculateSimulationSettings(vals);
           SimCode.SIMULATION_SETTINGS(outputFormat = outputFormat_str) := simSettings;
           result_file := stringAppendList(List.consOnTrue(not Testsuite.isRunning(),compileDir,{executable,"_res.",outputFormat_str}));
           executableSuffixedExe := stringAppend(executable, getSimulationExtension(Config.simCodeTarget(),Autoconf.platform));
@@ -1640,7 +1636,7 @@ algorithm
           logFile := "";
         end if;
         timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (outCache,simValue) := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,outCache,className,vals,result_file,logFile);
+        simValue := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,className,vals,result_file,logFile);
       then
         simValue;
 
@@ -1653,7 +1649,7 @@ algorithm
 
     case ("instantiateModel", {Values.CODE(Absyn.C_TYPENAME(className))})
       algorithm
-        (outCache, ret_val) := instantiateModel(outCache, inEnv, className);
+        ret_val := instantiateModel(className);
       then
         ret_val;
 
@@ -1665,7 +1661,7 @@ algorithm
         // they do not leak into later simulate() calls
         (symLinFlag, grammarFlag, dynOptFlag) := setOptimizationFlags();
         try
-          (b,outCache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(outCache,inEnv,vals,msg);
+          (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
         else
           restoreOptimizationFlags(symLinFlag, grammarFlag, dynOptFlag);
           fail();
@@ -1674,7 +1670,7 @@ algorithm
         simflags := stringAppend(simflags, " -moo");
         if b then
           exeDir:=compileDir;
-          (outCache,simSettings) := calculateSimulationSettings(outCache, vals);
+          simSettings := calculateSimulationSettings(vals);
           SimCode.SIMULATION_SETTINGS(outputFormat = outputFormat_str) := simSettings;
           result_file := stringAppendList(List.consOnTrue(not Testsuite.isRunning(),compileDir,{executable,"_res.",outputFormat_str}));
           executableSuffixedExe := stringAppend(executable, getSimulationExtension(Config.simCodeTarget(),Autoconf.platform));
@@ -1697,7 +1693,7 @@ algorithm
           logFile := "";
         end if;
         timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (outCache,simValue) := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,outCache,className,vals,result_file,logFile);
+        simValue := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,className,vals,result_file,logFile);
       then
         simValue;
 
@@ -1803,7 +1799,7 @@ algorithm
 
     else
       algorithm
-        (outCache, ret_val) := cevalInteractiveFunctions4(inCache,inEnv,inFunctionName,inVals,msg);
+        ret_val := cevalInteractiveFunctions4(inFunctionName,inVals,msg);
       then
         ret_val;
 
@@ -1850,12 +1846,9 @@ end fmiEnumerationItemIdent;
 
 public function cevalInteractiveFunctions4
 "defined in the interactive environment."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input String inFunctionName;
   input list<Values.Value> inVals;
   input Absyn.Msg msg;
-  output FCore.Cache outCache = inCache;
   output Values.Value outValue;
 algorithm
   outValue := matchcontinue (inFunctionName, inVals)
@@ -2755,7 +2748,7 @@ algorithm
 
     case ("getInstantiatedParametersAndValues",{Values.CODE(Absyn.C_TYPENAME(classpath))})
       algorithm
-        (outCache,_,odae) := runFrontEnd(outCache,inEnv,classpath,true);
+        (_,_,odae) := runFrontEnd(classpath,true);
         strings := Interactive.getInstantiatedParametersAndValues(odae);
         vals := List.map(strings, ValuesMake.makeString);
       then
@@ -3095,7 +3088,7 @@ algorithm
 
     case ("dumpXMLDAE",vals)
       algorithm
-        (outCache,xml_filename) := dumpXMLDAE(outCache,inEnv,vals, msg);
+        xml_filename := dumpXMLDAE(vals, msg);
       then
         ValuesMake.makeTuple({Values.BOOL(true),Values.STRING(xml_filename)});
 
@@ -3509,12 +3502,12 @@ end getSimulationExtension;
                          RUN FRONTEND
    ------------------------------------------------------------------- */
 public function runFrontEnd
-  input output FCore.Cache cache;
-  input output FCore.Graph env;
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat = false;
   input Boolean transform = false;
+  output FCore.Cache cache = FCore.emptyCache();
+  output FCore.Graph env = FGraph.empty();
   output Option<DAE.DAElist> odae = NONE();
   output String flatString = "";
 protected
@@ -3531,7 +3524,7 @@ algorithm
       print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats before front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - loaded program");
-    (cache,env,dae,flatString) := runFrontEndWork(cache,env,className,relaxedFrontEnd,dumpFlat);
+    (cache,env,dae,flatString) := runFrontEndWork(className,relaxedFrontEnd,dumpFlat);
     if Flags.isSet(Flags.GC_PROF) then
       print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after front-end:") + "\n");
     end if;
@@ -3586,11 +3579,11 @@ algorithm
 end loadProgram;
 
 protected function runFrontEndWork
-  input output FCore.Cache cache;
-  input output FCore.Graph env;
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat;
+  output FCore.Cache cache;
+  output FCore.Graph env;
         output DAE.DAElist dae;
         output String flatString = "";
 protected
@@ -3677,15 +3670,12 @@ algorithm
 end runFrontEndWorkNF;
 
 public function translateModel
-  input FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Path className "path for the model";
   input String fileNamePrefix;
   input Boolean runBackend "if true, run the backend as well. This will run SimCode and Codegen as well.";
   input Boolean runSilent "if true, flat modelica code will not be dumped to out stream";
   input Option<SimCode.SimulationSettings> simSettingsOpt;
   output Boolean success;
-  output FCore.Cache outCache;
   output list<String> outLibs;
   output String outFileDir;
   output list<tuple<String,Values.Value>> resultValues;
@@ -3705,8 +3695,8 @@ algorithm
   CodegenWasmJitFunctions.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(loadedClassFiles(), CodegenWasmJitFunctions.prebuiltExternalsABI()));
 
   try
-    (success, outCache, outLibs, outFileDir, resultValues) :=
-      SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.NORMAL(), cache, env, className, fileNamePrefix,
+    (success, outLibs, outFileDir, resultValues) :=
+      SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.NORMAL(), className, fileNamePrefix,
         runBackend, Flags.getConfigBool(Flags.DAE_MODE), runSilent, simSettings, Absyn.FUNCTIONARGS({},{}));
     // reset to the original flags
     FlagsUtil.saveFlags(flags);
@@ -4050,8 +4040,6 @@ end isDockerPlatform;
 
 protected function translateModelFMU
   "translates modelica model as FMU, generates only c code and does not build"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String FMUVersion;
   input String inFMUType;
@@ -4061,7 +4049,6 @@ protected function translateModelFMU
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
   input String method = "<default>" "`translateModelFMU(method=)`, folded into --fmiFlags where the FMU accepts it";
   output Boolean success = false;
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   Flags.Flag flags;
@@ -4070,7 +4057,7 @@ algorithm
   fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));
 
   try
-    (success, cache, outValue) := callTranslateModelFMU(inCache,inEnv,className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
+    (success, outValue) := callTranslateModelFMU(className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
     // reset to the original flags
     FlagsUtil.saveFlags(flags);
   else
@@ -4115,8 +4102,6 @@ end daeModeFMUType;
 
 protected function callTranslateModelFMU
  "Translates a model into target code and writes CMakeLists.txt"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String FMUVersion;
   input String inFMUType;
@@ -4125,7 +4110,6 @@ protected function callTranslateModelFMU
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
   output Boolean success;
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   String filenameprefix, fmuTargetName;
@@ -4135,7 +4119,6 @@ protected
   String FMUType = inFMUType;
   Boolean isWasmFMU = isWasmFMUExport(platforms);
 algorithm
-  cache := inCache;
   if FMUVersion == "1.0" then
     success := false;
     outValue := Values.STRING("");
@@ -4192,8 +4175,8 @@ algorithm
   FlagsUtil.setConfigString(Flags.FMI_VERSION, FMUVersion);
 
   try
-    (success, cache, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, isWasmFMU),
-                                            cache, inEnv, className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
+    (success, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, isWasmFMU),
+                                            className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
     // A wasm translation wrote no FMU: it lowered the model kernel and kept it,
     // so force its JIT compile (and resolve its external "C") here, as
     // buildModel's compile phase does. The model is then ready to simulate and
@@ -4540,8 +4523,6 @@ algorithm
 end fmuSimulationSettings;
 
 protected function buildModelFMU
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String FMUVersion;
   input String inFMUType;
@@ -4550,14 +4531,12 @@ protected function buildModelFMU
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
   input String method = "<default>" "`buildModelFMU(method=)`, folded into --fmiFlags where the FMU accepts it";
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   Flags.Flag flags;
 algorithm
   if isProtectedContentAccess(className) then
     // if AST contains encrypted class show nothing
-    cache := inCache;
     outValue := Values.STRING("");
   else
     flags := loadCommandLineOptionsFromModel(className);
@@ -4565,7 +4544,7 @@ algorithm
     fmuAnnotationSimulationFlags(className, isWasmFMUExport(platforms));
 
     try
-      (cache, outValue) := callBuildModelFMU(inCache,inEnv,className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
+      outValue := callBuildModelFMU(className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
       // reset to the original flags
       FlagsUtil.saveFlags(flags);
     else
@@ -4578,8 +4557,6 @@ end buildModelFMU;
 public function callBuildModelFMU
  " Author: Frenkel TUD
    Translates a model into target code and writes also a makefile."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String inFMUVersion;
   input String inFMUType;
@@ -4587,7 +4564,6 @@ public function callBuildModelFMU
   input Boolean addDummy "if true, add a dummy state";
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   Boolean success;
@@ -4610,7 +4586,6 @@ protected
   list<String> nativePlatforms = if wasmRequested then List.select(platforms, isNotWasmPlatform) else {"native"};
   Boolean withFMI2 = false;
 algorithm
-  cache := inCache;
   // Internal, for OpenModelicaLibraryTesting only: an FMI 3.0 binary that also
   // serves FMI 2.0, in an FMU laid out for FMI 2.0. modelDescription.fmi3.xml is
   // the FMI 3.0 description. A wasm simCodeTarget gets the C export.
@@ -4697,8 +4672,8 @@ algorithm
       SimCodeMain.emitWasmFMU(keptTranslation, FMUVersion, FMUType, SymbolTable.getAbsyn());
       success := true;
     else
-      (success, cache, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, false),
-                                              cache, inEnv, className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
+      (success, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, false),
+                                              className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
     end if;
     true := success;
     outValue := Values.STRING((if not Testsuite.isRunning() then System.pwd() + Autoconf.pathDelimiter else "") + fmuTargetName + ".fmu");
@@ -4897,8 +4872,6 @@ end buildEncryptedPackage;
 
 protected function translateModelXML " author: Alachew
  translates a model into XML code "
-  input output FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Path className "path for the model";
   output Values.Value outValue;
   input String fileNamePrefix;
@@ -4911,7 +4884,7 @@ algorithm
     // if AST contains encrypted class show nothing
     outValue := Values.STRING("");
   else
-    (success,cache) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.XML(), cache, env, className, fileNamePrefix, true, false, true, inSimSettingsOpt);
+    success := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.XML(), className, fileNamePrefix, true, false, true, inSimSettingsOpt);
     outValue := Values.STRING(if success then ((if not Testsuite.isRunning() then System.pwd() + Autoconf.pathDelimiter else "") + fileNamePrefix+".xml") else "");
   end if;
 end translateModelXML;
@@ -4952,27 +4925,24 @@ end translateGraphics;
 
 protected function calculateSimulationSettings " author: x02lucpo
  calculates the start,end,interval,stepsize, method and initFileName"
-  input FCore.Cache inCache;
   input list<Values.Value> vals;
-  output FCore.Cache outCache;
   output SimCode.SimulationSettings outSimSettings;
 algorithm
-  (outCache,outSimSettings) := match (inCache,vals)
+  outSimSettings := match vals
     local
       String method_str,options_str,outputFormat_str,variableFilter_str;
       Values.Value starttime_v,stoptime_v,tolerance_v;
       Integer interval_i;
       Real starttime_r,stoptime_r,tolerance_r;
-      FCore.Cache cache;
       String cflags, simflags;
-    case (cache, {Values.CODE(Absyn.C_TYPENAME(_)),starttime_v,stoptime_v,Values.INTEGER(interval_i),tolerance_v,Values.STRING(method_str),_,Values.STRING(options_str),Values.STRING(outputFormat_str),Values.STRING(variableFilter_str),Values.STRING(cflags),Values.STRING(simflags)})
+    case {Values.CODE(Absyn.C_TYPENAME(_)),starttime_v,stoptime_v,Values.INTEGER(interval_i),tolerance_v,Values.STRING(method_str),_,Values.STRING(options_str),Values.STRING(outputFormat_str),Values.STRING(variableFilter_str),Values.STRING(cflags),Values.STRING(simflags)}
       algorithm
         starttime_r := ValuesUtil.valueReal(starttime_v);
         stoptime_r := ValuesUtil.valueReal(stoptime_v);
         tolerance_r := ValuesUtil.valueReal(tolerance_v);
         outSimSettings := SimCodeMain.createSimulationSettings(starttime_r,stoptime_r,interval_i,tolerance_r,method_str,options_str,outputFormat_str,variableFilter_str,cflags,simflags);
       then
-        (cache, outSimSettings);
+        outSimSettings;
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {"CevalScriptBackend.calculateSimulationSettings failed: " + ValuesDump.valString(Values.TUPLE(vals))});
@@ -6213,12 +6183,9 @@ algorithm
 end moveExternalDeclInfo;
 
 protected function buildModel "translates and builds the model by running compiler script on the generated makefile"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Values.Value> inValues;
   input Absyn.Msg inMsg;
   output Boolean success=false;
-  output FCore.Cache outCache;
   output String compileDir;
   output String outString1 "className";
   output String outString2 "method";
@@ -6229,22 +6196,20 @@ protected function buildModel "translates and builds the model by running compil
   output list<Values.Value> outArgs;
   output list<String> outLibsAndLibDirs;
 algorithm
-  (outCache,compileDir,outString1,outString2,outputFormat_str,outInitFileName,outSimFlags,resultValues,outArgs,outLibsAndLibDirs):=
-  matchcontinue (inCache, inEnv, inValues)
+  (compileDir,outString1,outString2,outputFormat_str,outInitFileName,outSimFlags,resultValues,outArgs,outLibsAndLibDirs):=
+  matchcontinue inValues
     local
       list<String> libsAndLibDirs;
       String file_dir,init_filename,method_str,filenameprefix,simflags;
       Absyn.Path classname;
       Real timeCompile;
-      FCore.Graph env;
       SimCode.SimulationSettings simSettings;
       Values.Value method,outputFormat;
       list<Values.Value> vals, values;
-      FCore.Cache cache;
       Option<Absyn.Modification> simflags_mod;
 
     // compile the model
-    case (cache, env, vals)
+    case vals
       algorithm
         // buildModel expects these arguments:
         // className, startTime, stopTime, numberOfIntervals, tolerance, method, fileNamePrefix,
@@ -6281,10 +6246,10 @@ algorithm
         end if;
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
-        (cache,simSettings) := calculateSimulationSettings(cache, values);
+        simSettings := calculateSimulationSettings(values);
         SimCode.SIMULATION_SETTINGS(method = method_str, outputFormat = outputFormat_str) := simSettings;
 
-        (success,cache,libsAndLibDirs,file_dir,resultValues) := translateModel(cache,env, classname, filenameprefix, true, true, SOME(simSettings));
+        (success,libsAndLibDirs,file_dir,resultValues) := translateModel(classname, filenameprefix, true, true, SOME(simSettings));
         //cname_str = AbsynUtil.pathString(classname);
         //SimCodeUtil.generateInitData(indexed_dlow_1, classname, filenameprefix, init_filename,
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
@@ -6324,7 +6289,7 @@ algorithm
         end if;
         resultValues := ("timeCompile",Values.REAL(timeCompile)) :: resultValues;
       then
-        (cache,compileDir,filenameprefix,method_str,outputFormat_str,init_filename,simflags,resultValues,values,libsAndLibDirs);
+        (compileDir,filenameprefix,method_str,outputFormat_str,init_filename,simflags,resultValues,values,libsAndLibDirs);
 
     // failure
     else
@@ -6386,12 +6351,9 @@ protected function runAcausalDAE
    mode: 0 = translate only, 1 = build (no run), 2 = simulate (build + run).
    Returns Boolean (mode 0), String[2] {exe,init} (mode 1) or a SimulationResult
    record (mode 2)."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Values.Value> vals;
   input Absyn.Msg msg;
   input Integer mode;
-  output FCore.Cache outCache = inCache;
   output Values.Value outValue;
 protected
   Absyn.Path className;
@@ -6434,7 +6396,7 @@ algorithm
   flatFile := workdir + "/" + cname + "_flat.mo";
   try
     NFInst.clearCaches();
-    (outCache, _, _, flatStr) := runFrontEnd(outCache, inEnv, className, false, true);
+    (_, _, _, flatStr) := runFrontEnd(className, false, true);
     if not stringEmpty(flatStr) then
       System.writeFile(flatFile, flatStr);
     end if;
@@ -6510,8 +6472,8 @@ algorithm
     rc := 1;
   end if;
   timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-  (outCache, outValue) := createSimulationResultFromcallModelExecutable(
-    buildOk, rc, timeTotal, timeSim, {}, inCache, className, vals, resultFile, logFile);
+  outValue := createSimulationResultFromcallModelExecutable(
+    buildOk, rc, timeTotal, timeSim, {}, className, vals, resultFile, logFile);
 end runAcausalDAE;
 
 protected function acausalFail
@@ -6612,15 +6574,13 @@ protected function createSimulationResultFromcallModelExecutable
   input Real timeTotal;
   input Real timeSimulation;
   input list<tuple<String,Values.Value>> resultValues;
-  input FCore.Cache inCache;
   input Absyn.Path className;
   input list<Values.Value> inVals;
   input String result_file;
   input String logFile;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := matchcontinue (buildSuccess,callRet)
+  outValue := matchcontinue (buildSuccess,callRet)
     local
       String res,str;
       Values.Value simValue;
@@ -6634,7 +6594,7 @@ algorithm
            ("timeTotal", Values.REAL(timeTotal)) ::
            ("timeSimulation", Values.REAL(timeSimulation)) ::
           resultValues);
-      then (inCache,simValue);
+      then simValue;
 
     case (_,0)
       algorithm
@@ -6649,7 +6609,7 @@ algorithm
           DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
           Values.STRING(result_file));
       then
-        (inCache,simValue);
+        simValue;
     else
       algorithm
         res := if System.regularFileExists(logFile) then System.readFile(logFile) else (logFile + " does not exist");
@@ -6660,7 +6620,7 @@ algorithm
           ("timeSimulation", Values.REAL(timeSimulation)) ::
           resultValues);
       then
-        (inCache,simValue);
+        simValue;
   end matchcontinue;
 end createSimulationResultFromcallModelExecutable;
 
@@ -6786,15 +6746,12 @@ end getWithinStatement;
 
 protected function dumpXMLDAE " author: fildo
  This function outputs the DAE system corresponding to a specific model."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Values.Value> vals;
   input Absyn.Msg inMsg;
-  output FCore.Cache outCache;
   output String xml_filename;
 algorithm
-  (outCache,xml_filename) :=
-  matchcontinue (inCache, inEnv, vals)
+  xml_filename :=
+  matchcontinue vals
     local
       String cname_str,filenameprefix,compileDir,rewriteRulesFile,description;
       FCore.Graph env;
@@ -6804,10 +6761,10 @@ algorithm
       Boolean addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals;
       DAE.DAElist dae;
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="flat"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="flat"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         Error.clearMessages() "Clear messages";
 
@@ -6816,7 +6773,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6841,12 +6798,12 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="optimiser"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="optimiser"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         //asInSimulationCode==false => it's NOT necessary to do all the translation's steps before dumping with xml
         Error.clearMessages() "Clear messages";
@@ -6856,7 +6813,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6882,12 +6839,12 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="backEnd"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="backEnd"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         //asInSimulationCode==true => it's necessary to do all the translation's steps before dumping with xml
         Error.clearMessages() "Clear messages";
@@ -6897,7 +6854,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6921,12 +6878,12 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="stateSpace"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="stateSpace"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         //asInSimulationCode==true => it's necessary to do all the translation's steps before dumping with xml
         Error.clearMessages() "Clear messages";
@@ -6936,7 +6893,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (cache, env, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6960,7 +6917,7 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
     else
     algorithm
@@ -9966,11 +9923,10 @@ algorithm
 end simulationLogFile;
 
 public function instantiateModel
-  input output FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Path path;
         output Values.Value result;
 protected
+  FCore.Cache cache;
   String str;
   Option<DAE.DAElist> odae;
   Flags.Flag flags;
@@ -9988,7 +9944,7 @@ algorithm
         flags := loadCommandLineOptionsFromModel(path);
 
         try
-          (cache, _, odae, str) := runFrontEnd(cache, env, path, relaxedFrontEnd = false,
+          (cache, _, odae, str) := runFrontEnd(path, relaxedFrontEnd = false,
             dumpFlat = Config.flatModelica() and not Config.silent());
           ExecStat.execStat("runFrontEnd");
 
@@ -10276,14 +10232,12 @@ protected
   Values.Value res;
 algorithm
   vals := simulationArguments(path, {}, "simulate");
-  (_, res) := simulate(vals, FCore.emptyCache(), FGraph.empty(), Absyn.NO_MSG());
+  res := simulate(vals, Absyn.NO_MSG());
   result := ValuesDump.printValStr(res) + "\n";
 end simulateModel;
 
 function simulate
   input list<Values.Value> values;
-  input output FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Msg msg;
         output Values.Value outValue;
 protected
@@ -10315,12 +10269,12 @@ algorithm
       simflags := match List.last(vals) case Values.STRING(str) then str; else ""; end match;
       resultValues := zeroBuildPhaseResultValues;
     else
-      (b,cache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(cache,env,vals,msg);
+      (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
     end if;
 
     if b then
        exeDir := compileDir;
-       (cache,simSettings) := calculateSimulationSettings(cache, vals);
+       simSettings := calculateSimulationSettings(vals);
        SimCode.SIMULATION_SETTINGS(outputFormat = outputFormat_str) := simSettings;
        result_file := stringAppendList(List.consOnTrue(not Testsuite.isRunning(),compileDir,{executable,"_res.",outputFormat_str}));
         // result file might have been set by simflags (-r ...)
@@ -10361,7 +10315,7 @@ algorithm
 
     timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
 
-    (cache,outValue) := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,cache,className,vals,result_file,logFile);
+    outValue := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,className,vals,result_file,logFile);
   else
     str := AbsynUtil.pathString(className);
 

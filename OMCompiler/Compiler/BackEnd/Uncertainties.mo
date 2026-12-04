@@ -100,17 +100,14 @@ end AliasSet;
 
 
 public function modelEquationsUC
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String outputFileIn;
   input Boolean dumpSteps;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, outputFileIn)
+  outValue:=
+  matchcontinue outputFileIn
     local
       String outputFile,resstr;
 
@@ -144,13 +141,13 @@ algorithm
 
       Boolean forceOrdering = Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING);
 
-    case (cache, graph, outputFile)
+    case outputFile
       algorithm
         //print("Initiating\n");
         Print.clearBuf();
         p := SymbolTable.getAbsyn();
 
-        (dae,cache,graph) := flattenModel(className,p,cache);
+        (dae,cache,graph) := flattenModel(className,p);
         description := DAEUtil.daeDescription(dae);
         //print("- Flatten ok\n");
         setGlobalRoot(Global.uncertaintyExtraction, SOME(true));
@@ -296,8 +293,8 @@ algorithm
         resstr:=writeFileIfNonEmpty(outputFile,outString);
         //resstr="Done...";
       then
-        (cache,Values.STRING(resstr));
-    case (_, _, outputFile)
+        Values.STRING(resstr);
+    case outputFile
       algorithm
         setGlobalRoot(Global.uncertaintyExtraction, NONE());
         Print.printBuf("{"+getMathematicaText("Extraction failed")+"}");
@@ -2155,23 +2152,22 @@ end isApproximatedEquation3;
 protected function flattenModel
   input Absyn.Path className;
   input Absyn.Program p;
-  input FCore.Cache icache;
   output DAE.DAElist daeOut;
   output FCore.Cache cacheOut;
   output FCore.Graph graphOut;
 algorithm
-(daeOut,cacheOut,graphOut):=matchcontinue icache
+(daeOut,cacheOut,graphOut):=matchcontinue ()
   local
     list<SCode.Element> p_1;
     DAE.DAElist dae;
     FCore.Graph graph;
     String resstr;
     FCore.Cache cache;
-  case _
+  case ()
     algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_UNCERTAINTIES);
       p_1 := AbsynToSCode.translateAbsyn2SCode(p);
-      (cache,graph,_,dae) := Inst.instantiateClass(icache,InnerOuter.emptyInstHierarchy,p_1,className);
+      (cache,graph,_,dae) := Inst.instantiateClass(FCore.emptyCache(),InnerOuter.emptyInstHierarchy,p_1,className);
       System.realtimeTock(ClockIndexes.RT_CLOCK_UNCERTAINTIES);
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
       dae := DAEUtil.transformationsBeforeBackend(cache,graph,dae, StateMachineFlatten.stateMachineToDataFlow);

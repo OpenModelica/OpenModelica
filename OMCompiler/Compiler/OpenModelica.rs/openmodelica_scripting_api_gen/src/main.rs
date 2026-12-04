@@ -350,7 +350,7 @@ fn emit_func(f: &Func) -> String {
     }
     s.push_str("algorithm\n");
     s.push_str(&format!(
-        "  (_,{out_vals}) := CevalScript.cevalInteractiveFunctions2(FCore.emptyCache(), FGraph.empty(), \"{}\", {{{in_vals}}}, dummyMsg);\n",
+        "  {out_vals} := CevalScript.cevalInteractiveFunctions2(\"{}\", {{{in_vals}}}, dummyMsg);\n",
         f.name
     ));
     for line in post_match.lines() {

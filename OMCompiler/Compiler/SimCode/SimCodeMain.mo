@@ -1712,8 +1712,6 @@ public function translateModel "
   Called from other places in the compiler."
   output Boolean success;
   input TranslateModelKind kind;
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
   input Boolean runBackend "if true, run the backend as well. This will run SimCode and Codegen as well.";
@@ -1725,7 +1723,7 @@ public function translateModel "
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
 protected
-  FCore.Cache inCache = cache;
+  FCore.Cache cache;
   Real timeFrontend=0.0;
   DAE.DAElist dae;
   FCore.Graph env;
@@ -1802,7 +1800,7 @@ algorithm
         // calculate stuff that we need to create SimCode data structure
         System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
         ExecStat.execStatReset();
-        (cache, env, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(inCache, inEnv, className, false, dumpValidFlatModelicaNF);
+        (cache, env, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
         ExecStat.execStat("FrontEnd");
         SOME(dae) := odae;
 
@@ -1824,8 +1822,8 @@ algorithm
           end for;
           serializeNotify(allRoots, "All local+global roots (1:300)");
           serializeNotify(dae, "FrontEnd DAE");
-          serializeNotify((env,inEnv,cache,inCache), "FCore.Graph + Cache + Old graph + Old cache");
-          serializeNotify((SymbolTable.get(),dae,env,inEnv,cache,inCache), "Symbol Table, DAE, Graph, OldGraph, Cache, OldCache");
+          serializeNotify((env,cache), "FCore.Graph + Cache");
+          serializeNotify((SymbolTable.get(),dae,env,cache), "Symbol Table, DAE, Graph, Cache");
           ExecStat.execStat("Serialize FrontEnd");
         end if;
 
