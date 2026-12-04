@@ -46,6 +46,7 @@ import Restriction = NFRestriction;
 
 protected
 
+import Absyn;
 import Algorithm = NFAlgorithm;
 import Array;
 import Attributes = NFAttributes;

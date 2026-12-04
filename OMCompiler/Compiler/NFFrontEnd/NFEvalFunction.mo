@@ -47,6 +47,7 @@ import NFClassTree.ClassTree;
 import NFFunction.Function;
 import NFInstNode.InstNode;
 import NFInstNode.CachedData;
+import NFInstNode.NodeHandle;
 import Record = NFRecord;
 import Sections = NFSections;
 import Statement = NFStatement;
@@ -249,7 +250,7 @@ protected
 
 function createArgumentMap
   input list<InstNode> inputs;
-  input list<NFInstNode.NodeHandle> outputs;
+  input list<NodeHandle> outputs;
   input list<InstNode> locals;
   input list<Expression> args;
   input Boolean mutableParams;
@@ -682,7 +683,7 @@ end optimizeStatement;
 
 function createResult
   input ArgumentMap map;
-  input list<NFInstNode.NodeHandle> outputs;
+  input list<NodeHandle> outputs;
   output Expression exp;
 protected
   list<Expression> expl;
@@ -1676,7 +1677,7 @@ function makeExternalResult
   input list<Expression> values;
   input ComponentRef outputRef;
   input list<Expression> extArgs;
-  input list<NFInstNode.NodeHandle> outputs;
+  input list<NodeHandle> outputs;
   output Expression outExp;
 protected
   ArgumentMap arg_map;

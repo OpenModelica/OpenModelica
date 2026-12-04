@@ -54,6 +54,7 @@ import BackendDAE;
 import DAE;
 import HashSet;
 import Tpl;
+import AvlTreePathFunction;
 
 protected
 import Absyn;

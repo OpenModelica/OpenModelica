@@ -72,7 +72,8 @@ public
 
   // Backend imports
   import NFBackendExtension.BackendInfo;
-  import NBEquation.{Equation, EquationAttributes, EquationPointer, EquationPointers, IfEquationBody, WhenEquationBody, WhenStatement};
+  import NBEquation;
+  import NBEquation.{Equation, EquationAttributes, EquationPointer, IfEquationBody, WhenEquationBody, WhenStatement};
   import NBVariable.{StateOrder, VariablePointer};
   import BVariable = NBVariable;
   import Replacements = NBReplacements;

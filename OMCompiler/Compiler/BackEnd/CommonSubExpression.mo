@@ -47,6 +47,7 @@ import DAE;
 protected
 import Array;
 import AvlSetInt;
+import AvlTreePathFunction;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;

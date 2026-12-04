@@ -70,6 +70,7 @@ import Values;
 // protected imports
 protected
 import Autoconf;
+import AvlTreePathFunction;
 import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
@@ -94,6 +95,7 @@ import Global;
 import Graph;
 import Inst;
 import InstFunction;
+import InteractiveTypes;
 import InteractiveUtil;
 import List;
 import Lookup;

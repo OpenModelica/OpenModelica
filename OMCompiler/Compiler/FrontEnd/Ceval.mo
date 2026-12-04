@@ -64,6 +64,7 @@ public import FGraph;
 public import InstTypes;
 public import Values;
 public import Lookup;
+public import AvlTreePathFunction;
 
 // protected imports
 protected

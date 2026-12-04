@@ -606,7 +606,6 @@ protected function analyzeConstantJacobian
 protected
   BackendDAE.EquationArray eqns;
   BackendDAE.Variables vars;
-  AvlTreePathFunction.Tree funcs;
   Integer info;
   String infoStr, syst, varnames, varname, rhsStr, jacStr, eqnstr;
   list<DAE.Exp> beqs;
@@ -621,8 +620,7 @@ algorithm
     varnames := stringDelimitList(List.mapMap(inVars, BackendVariable.varCref, ComponentReferenceBasics.printComponentRefStr), " ;\n  ");
     eqns := BackendEquation.listEquation(inEqns);
     vars := BackendVariable.listVar1(inVars);
-    funcs := BackendDAEUtil.getFunctions(inShared);
-    (beqs, _) := BackendDAEUtil.getEqnSysRhs(eqns, vars, SOME(funcs));
+    (beqs, _) := BackendDAEUtil.getEqnSysRhs(eqns, vars, SOME(BackendDAEUtil.getFunctions(inShared)));
     beqs := listReverse(beqs);
     rhsStr := stringDelimitList(List.map(beqs, ExpressionBasics.printExpStr), " ;\n  ");
     jacStr := stringDelimitList(List.map1(List.mapList(jacVals, realString), stringDelimitList, " , "), " ;\n  ");

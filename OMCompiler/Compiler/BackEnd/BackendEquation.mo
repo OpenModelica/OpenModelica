@@ -43,6 +43,7 @@ import Absyn;
 import AbsynUtil;
 import BackendDAE;
 import DAE;
+import AvlTreePathFunction;
 
 protected
 import Algorithm;

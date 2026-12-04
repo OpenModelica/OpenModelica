@@ -88,6 +88,7 @@ public import SCode;
 
 protected import AbsynUtil;
 protected import Array;
+protected import AvlTreePathFunction;
 protected import BackendDAEUtil;
 protected import BackendVariable;
 protected import BackendDAETransform;

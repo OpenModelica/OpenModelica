@@ -49,6 +49,7 @@ protected
 import Absyn;
 import Array;
 import AvlSetInt;
+import AvlTreePathFunction;
 import BackendDAEEXT;
 import BackendDAEUtil;
 import BackendDump;

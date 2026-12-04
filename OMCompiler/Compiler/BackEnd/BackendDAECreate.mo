@@ -45,6 +45,7 @@ public import Absyn;
 public import BackendDAE;
 public import DAE;
 public import FCore;
+public import AvlTreePathFunction;
 
 protected
 

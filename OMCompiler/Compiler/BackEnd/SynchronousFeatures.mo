@@ -42,6 +42,7 @@ encapsulated package SynchronousFeatures
 
 
 public import Absyn;
+public import AvlTreePathFunction;
 public import BackendDAE;
 public import DAE;
 

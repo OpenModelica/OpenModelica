@@ -56,6 +56,7 @@ import ProgramUtil;
 import AbsynUtil;
 import DAE;
 import Global;
+import InteractiveTypes;
 import SCode;
 import Settings;
 import GlobalScript;

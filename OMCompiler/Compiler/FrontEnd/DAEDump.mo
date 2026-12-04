@@ -46,6 +46,7 @@ public import DAE;
 public import Graphviz;
 public import IOStream;
 public import SCode;
+public import AvlTreePathFunction;
 
 // protected imports
 protected import ComponentReference;
