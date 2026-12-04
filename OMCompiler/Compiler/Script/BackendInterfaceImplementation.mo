@@ -70,7 +70,6 @@ protected
 
 function cevalCallFunction
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValues;
   input Boolean inImplInst;
@@ -79,7 +78,7 @@ function cevalCallFunction
   output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) := CevalScript.cevalCallFunction(inCache, inEnv, inExp, inValues, inImplInst, inMsg, inNumIter);
+  (outCache, outValue) := CevalScript.cevalCallFunction(inCache, inExp, inValues, inImplInst, inMsg, inNumIter);
 end cevalCallFunction;
 
 function evalScriptingFunction

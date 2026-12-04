@@ -63,7 +63,6 @@ end initializeBackendInterface;
 
 function cevalCallFunction
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValues;
   input Boolean inImplInst;
@@ -77,12 +76,11 @@ protected
 algorithm
   functions := getGlobalRoot(Global.backendCevalInterface);
   func := functions.cevalCallFunction;
-  (outCache,outValue) := func(inCache, inEnv, inExp, inValues, inImplInst, inMsg, inNumIter);
+  (outCache,outValue) := func(inCache, inExp, inValues, inImplInst, inMsg, inNumIter);
 end cevalCallFunction;
 
 partial function partialCevalCallFunction
   input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input DAE.Exp inExp;
   input list<Values.Value> inValues;
   input Boolean inImplInst;

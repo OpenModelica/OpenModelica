@@ -49,10 +49,10 @@ import Vector;
 
 protected
 import AvlTreeStringString;
+import Ceval;
 import CevalFunction;
 import DAE;
 import Error;
-import FGraph;
 import Global;
 import List;
 import AbsynToSCode;
@@ -622,7 +622,7 @@ algorithm
     // Assigning array slice => update the old variable's value.
     case (true, InteractiveTypes.IVAR(id, val, ty), DAE.CREF_IDENT(subscriptLst = subs))
       algorithm
-        (_, val) := CevalFunction.assignVector(inValue, val, subs, FCore.emptyCache(), FGraph.empty());
+        (_, val) := CevalFunction.assignVector(inValue, val, subs, FCore.emptyCache(), Ceval.noVariables());
       then
         InteractiveTypes.IVAR(id, val, ty);
 

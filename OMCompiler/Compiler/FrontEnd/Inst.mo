@@ -1575,7 +1575,7 @@ algorithm
       algorithm
         false := valueEq(c,DAE.C_VAR());
         (bind1,t_1) := Types.matchType(bind,bindTp,expectedTp,true);
-        (cache,v) := Ceval.ceval(cache, env, bind1, false, Absyn.NO_MSG(), 0);
+        (cache,v) := Ceval.ceval(cache, Ceval.noVariables(), bind1, false, Absyn.NO_MSG(), 0);
       then DAE.TYPES_VAR(id,DAE.dummyAttrParam,t_1,
         DAE.EQBOUND(bind1,SOME(v),DAE.C_PARAM(),DAE.BINDING_FROM_DEFAULT_VALUE()),false,NONE());
 
@@ -1585,7 +1585,7 @@ algorithm
         true := Flags.getConfigBool(Flags.CHECK_MODEL);
         expectedTp := Types.liftArray(expectedTp, d);
         (bind1,t_1) := Types.matchType(bind,bindTp,expectedTp,true);
-        (cache,v) := Ceval.ceval(cache,env, bind1, false, Absyn.NO_MSG(), 0);
+        (cache,v) := Ceval.ceval(cache,Ceval.noVariables(), bind1, false, Absyn.NO_MSG(), 0);
       then DAE.TYPES_VAR(id,DAE.dummyAttrParam,t_1,
         DAE.EQBOUND(bind1,SOME(v),DAE.C_PARAM(),DAE.BINDING_FROM_DEFAULT_VALUE()),false,NONE());
 

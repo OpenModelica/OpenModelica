@@ -673,7 +673,7 @@ algorithm
     case (cache,env,_,DAE.MOD(binding = SOME(DAE.TYPED(e,_,DAE.PROP(e_tp,_)))),tp,_,_)
       algorithm
         (e_1,_) = Types.matchType(e, e_tp, tp);
-        (cache,v,_) = Ceval.ceval(cache,env, e_1, false,NONE(), NONE(), Absyn.NO_MSG(),0);
+        (cache,v,_) = Ceval.ceval(cache,Ceval.noVariables(), e_1, false,NONE(), NONE(), Absyn.NO_MSG(),0);
       then
         (cache,DAE.VALBOUND(v, DAE.BINDING_FROM_DEFAULT_VALUE()));
     */

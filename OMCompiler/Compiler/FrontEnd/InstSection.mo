@@ -282,9 +282,9 @@ algorithm
           Static.elabExp(inCache, inEnv, rhs_aexp, inImpl, true, inPrefix, info);
 
         (outCache, lhs_exp, lhs_prop) :=
-          Ceval.cevalIfConstant(outCache, inEnv, lhs_exp, lhs_prop, inImpl, info);
+          Ceval.cevalIfConstant(outCache, Ceval.noVariables(), lhs_exp, lhs_prop, inImpl, info);
         (outCache, rhs_exp, rhs_prop) :=
-          Ceval.cevalIfConstant(outCache, inEnv, rhs_exp, rhs_prop, inImpl, info);
+          Ceval.cevalIfConstant(outCache, Ceval.noVariables(), rhs_exp, rhs_prop, inImpl, info);
 
         (outCache, lhs_exp, rhs_exp, lhs_prop) :=
           condenseArrayEquation(outCache, inEnv, lhs_aexp, rhs_aexp, lhs_exp,
@@ -327,7 +327,7 @@ algorithm
             DAE.PROP(constFlag = c) :: props := props;
             true := Types.isParameterOrConstant(c);
 
-            (outCache, val) := Ceval.ceval(outCache, outEnv, cond, inImpl, Absyn.NO_MSG(), 0);
+            (outCache, val) := Ceval.ceval(outCache, Ceval.noVariables(), cond, inImpl, Absyn.NO_MSG(), 0);
             true := checkIfConditionBinding(val, info);
 
             if ValuesUtil.valueBool(val) then
@@ -424,7 +424,7 @@ algorithm
 
         // Try to constant evaluate the range.
         try
-          (outCache, val) := Ceval.ceval(outCache, inEnv, exp, inImpl, Absyn.NO_MSG(), 0);
+          (outCache, val) := Ceval.ceval(outCache, Ceval.noVariables(), exp, inImpl, Absyn.NO_MSG(), 0);
         else
           // Evaluation failed, which is normally an error since the range
           // should be a parameter expression. If we're doing checkModel we
@@ -488,7 +488,7 @@ algorithm
         (outCache, exp, prop) :=
           Static.elabExp(outCache, inEnv, inEquation.expReinit, inImpl, true, inPrefix, info);
         (outCache, exp, prop) :=
-          Ceval.cevalIfConstant(outCache, inEnv, exp, prop, inImpl, info);
+          Ceval.cevalIfConstant(outCache, Ceval.noVariables(), exp, prop, inImpl, info);
 
         // Check that the cref and the expression have matching types.
         exp := Types.matchProp(exp, prop, cr_prop, true);
@@ -643,7 +643,7 @@ algorithm
   end if;
 
   (outCache, outArg) :=
-    Ceval.cevalIfConstant(outCache, inEnv, outArg, props, inImpl, inInfo);
+    Ceval.cevalIfConstant(outCache, Ceval.noVariables(), outArg, props, inImpl, inInfo);
   (outCache, outArg) :=
     PrefixUtil.prefixExp(outCache, inEnv, inIH, outArg, inPrefix);
 end instOperatorArg;
@@ -1038,9 +1038,9 @@ algorithm
       true := Expression.containFunctioncall(elabedE2);
       (e1,prop) := expandTupleEquationWithWild(e1,prop2,prop);
       (cache,elabedE1_2,prop1) := Static.elabExpLHS(cache,env, e1, impl,false,pre,info);
-      (cache, elabedE1_2, prop1) := Ceval.cevalIfConstant(cache, env, elabedE1_2, prop1, impl, info);
+      (cache, elabedE1_2, prop1) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), elabedE1_2, prop1, impl, info);
       (cache,elabedE2_2,prop2) := Static.elabExp(cache,env, e2, impl,false,pre,info);
-      (cache, elabedE2_2, prop2) := Ceval.cevalIfConstant(cache, env, elabedE2_2, prop2, impl, info);
+      (cache, elabedE2_2, prop2) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), elabedE2_2, prop2, impl, info);
       then
         (cache,elabedE1_2,elabedE2_2,prop);
     case(cache, _, _, _, prop, _, _)
@@ -1715,7 +1715,7 @@ algorithm
     true := Types.isParameterOrConstant(c);
     env := addForLoopScope(inEnv, inIterator, ty, SCode.VAR(), SOME(c));
     (outCache, val) :=
-      Ceval.ceval(inCache, env, inRange, inImpl, Absyn.MSG(inInfo), 0);
+      Ceval.ceval(inCache, Ceval.noVariables(), inRange, inImpl, Absyn.MSG(inInfo), 0);
     (outCache, outStatements) := loopOverRange(inCache, env, inIH, inPrefix,
       inState, inIterator, val, inBody, inSource, inInitial, inImpl, inUnrollLoops);
   else
@@ -1800,7 +1800,7 @@ algorithm
   if Types.isParameterOrConstant(c) then
     try
       (outCache, Values.ARRAY(valueLst = {})) :=
-        Ceval.ceval(outCache, inEnv, inRange, inImpl, Absyn.MSG(inInfo), 0);
+        Ceval.ceval(outCache, Ceval.noVariables(), inRange, inImpl, Absyn.MSG(inInfo), 0);
       outStatements := {};
       return;
     else
@@ -1811,7 +1811,7 @@ algorithm
   ty := getIteratorType(ty, inIterator, inInfo);
 
   (outCache, range) :=
-    Ceval.cevalRangeIfConstant(outCache, inEnv, inRange, inRangeProps, inImpl, inInfo);
+    Ceval.cevalRangeIfConstant(outCache, Ceval.noVariables(), inRange, inRangeProps, inImpl, inInfo);
   (outCache, range) := PrefixUtil.prefixExp(outCache, inEnv, inIH, range, inPrefix);
   env := addForLoopScope(inEnv, inIterator, ty, SCode.VAR(), SOME(c));
   (outCache, outStatements) := instStatements(outCache, env, inIH, inPrefix,
@@ -2115,7 +2115,7 @@ protected function instExp
 algorithm
   (outCache, outExp, outProperties) := Static.elabExp(inCache, inEnv, inExp,
     inImpl, true, inPrefix, inInfo);
-  (outCache, outExp, outProperties) := Ceval.cevalIfConstant(outCache, inEnv,
+  (outCache, outExp, outProperties) := Ceval.cevalIfConstant(outCache, Ceval.noVariables(),
     outExp, outProperties, inImpl, inInfo);
   (outCache, outExp) := PrefixUtil.prefixExp(outCache, inEnv, inIH, outExp, inPrefix);
 end instExp;
@@ -2688,7 +2688,7 @@ algorithm
     case (cache, env, ih, pre, ((e,l) :: tail), impl)
       algorithm
         (cache,e_1,prop) := Static.elabExp(cache, env, e, impl, true,pre,info);
-        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, env, e_1, prop, impl, info);
+        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, prop, impl, info);
         (cache,e_2) := PrefixUtil.prefixExp(cache, env, ih, e_1, pre);
         (cache,stmts) := instStatements(cache, env, ih, pre, ci_state, l, source, initial_, impl, unrollForLoops);
         (cache,tail_1) := instElseIfs(cache,env,ih,pre,ci_state,tail, source, initial_, impl, unrollForLoops,info);
@@ -4040,8 +4040,8 @@ algorithm
         // Evaluate constant crefs away
         const1 := Types.variabilityToConst(vt1);
         const2 := Types.variabilityToConst(vt2);
-        (cache, crefExp1) := Ceval.cevalIfConstant(cache, env, crefExp1, DAE.PROP(t1,const1), true, info);
-        (cache, crefExp2) := Ceval.cevalIfConstant(cache, env, crefExp2, DAE.PROP(t2,const2), true, info);
+        (cache, crefExp1) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), crefExp1, DAE.PROP(t1,const1), true, info);
+        (cache, crefExp2) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), crefExp2, DAE.PROP(t2,const2), true, info);
 
         lhsl := Expression.arrayElements(crefExp1);
         rhsl := Expression.arrayElements(crefExp2);
@@ -4862,7 +4862,7 @@ algorithm
         (cache, lt) := PrefixUtil.prefixExpressionsInType(cache, inEnv, inIH, inPre, lt);
         cprop := Types.setPropType(cprop, lt);
 
-        (cache, e_1, eprop) := Ceval.cevalIfConstant(cache, inEnv, e_1, eprop, inImpl, info);
+        (cache, e_1, eprop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, eprop, inImpl, info);
         (cache, e_2) := PrefixUtil.prefixExp(cache, inEnv, inIH, e_1, inPre);
 
         rt := Types.getPropType(eprop);
@@ -4882,7 +4882,7 @@ algorithm
         (cache,(e2_2 as DAE.CALL()),_) :=
           Static.elabExp(cache,inEnv, e2, inImpl,true,inPre,info);
         (cache,e2_2_2) := PrefixUtil.prefixExp(cache, inEnv, inIH, e2_2, inPre);
-        (cache, e_1, eprop) := Ceval.cevalIfConstant(cache, inEnv, e_1, eprop, inImpl, info);
+        (cache, e_1, eprop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, eprop, inImpl, info);
         (cache,e_2) := PrefixUtil.prefixExp(cache, inEnv, inIH, e_1, inPre);
         source := ElementSource.addElementSourceFileInfo(inSource, info);
         stmt := makeAssignment(e2_2_2, cprop, e_2, eprop, attr /*SCode.RW()*/, initial_, source);
@@ -4896,7 +4896,7 @@ algorithm
           Static.elabCrefNoEval(cache,inEnv, cr, inImpl,false,inPre,info);
         Static.checkAssignmentToInput(varNoComment, attr, inEnv, false, info);
         (cache,cre2) := PrefixUtil.prefixExp(cache, inEnv, inIH, cre, inPre);
-        (cache, e_1, eprop) := Ceval.cevalIfConstant(cache, inEnv, e_1, eprop, inImpl, info);
+        (cache, e_1, eprop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, eprop, inImpl, info);
         (cache,e_2) := PrefixUtil.prefixExp(cache, inEnv, inIH, e_1, inPre);
         source := ElementSource.addElementSourceFileInfo(inSource, info);
         stmt := makeAssignment(cre2, cprop, e_2, eprop, attr, initial_, source);
@@ -4907,7 +4907,7 @@ algorithm
     case (cache,Absyn.TUPLE(expressions = expl),e_1,eprop)
       algorithm
         true := List.all(expl, AbsynUtil.isCref);
-        (cache, e_1 as DAE.CALL(), eprop) := Ceval.cevalIfConstant(cache, inEnv, e_1, eprop, inImpl, info);
+        (cache, e_1 as DAE.CALL(), eprop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, eprop, inImpl, info);
         (cache,e_2) := PrefixUtil.prefixExp(cache, inEnv, inIH, e_1, inPre);
         (cache,expl_1,cprops,attrs) :=
           Static.elabExpCrefNoEvalList(cache, inEnv, expl, inImpl, false, inPre, info);
@@ -4922,7 +4922,7 @@ algorithm
     /* Tuple with rhs constant */
     case (cache,Absyn.TUPLE(expressions = expl),e_1,eprop)
       algorithm
-        (cache, e_1 as DAE.TUPLE(PR = expl_1), eprop) := Ceval.cevalIfConstant(cache, inEnv, e_1, eprop, inImpl, info);
+        (cache, e_1 as DAE.TUPLE(PR = expl_1), eprop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, eprop, inImpl, info);
         (cache,expl_2,cprops,attrs) :=
           Static.elabExpCrefNoEvalList(cache,inEnv, expl, inImpl,false,inPre,info);
         Static.checkAssignmentToInputs(expl, attrs, inEnv, info);
@@ -5100,7 +5100,7 @@ algorithm
   if Types.isParameterOrConstant(c) then
     try
       (outCache, Values.ARRAY(valueLst = {})) :=
-        Ceval.ceval(outCache, inEnv, inRange, inImpl, Absyn.MSG(inInfo), 0);
+        Ceval.ceval(outCache, Ceval.noVariables(), inRange, inImpl, Absyn.MSG(inInfo), 0);
       outStatements := {};
       return;
     else
@@ -5110,7 +5110,7 @@ algorithm
   ty := Types.getPropType(inRangeProps);
   ty := getIteratorType(ty, inIterator, inInfo);
   (outCache, range) :=
-    Ceval.cevalRangeIfConstant(outCache, inEnv, inRange, inRangeProps, inImpl, inInfo);
+    Ceval.cevalRangeIfConstant(outCache, Ceval.noVariables(), inRange, inRangeProps, inImpl, inInfo);
   (outCache, range) := PrefixUtil.prefixExp(outCache, inEnv, inIH, range, inPrefix);
   env := addParForLoopScope(inEnv, inIterator, ty, SCode.VAR(), SOME(c));
   (outCache, outStatements) := instStatements(outCache, env, inIH, inPrefix,

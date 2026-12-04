@@ -1,0 +1,82 @@
+// name: BackendFunctionEvaluation
+// keywords: function evaluation, start value
+// status: correct
+//
+// With -d=-nfEvalConstArgFuncs the frontend keeps the call in the binding of
+// p, and the backend evaluates it for the start value of p: an array with the
+// size from an input, a loop iterator that hides a variable, a slice
+// assignment, reductions, record assignments, a while loop and a nested call.
+
+loadString("
+record BackendFunctionEvaluationR
+  Real a;
+  Real b;
+end BackendFunctionEvaluationR;
+
+function h
+  input Real v[:];
+  output Real s;
+algorithm
+  s := 0;
+  for e in v loop
+    s := s + e;
+  end for;
+end h;
+
+function g
+  input Integer n;
+  input Real x;
+  output Real y;
+protected
+  Real z[n];
+  BackendFunctionEvaluationR r;
+  Integer k = 0;
+  Real i = 100;
+algorithm
+  for i in 1:n loop
+    z[i] := x*i;
+  end for;
+  z[1:2] := {z[2], z[1]};
+  r := BackendFunctionEvaluationR(sum(z[j] for j in 1:n), 0);
+  r.b := sin(x) + size(z, 1);
+  while k < n loop
+    k := k + 1;
+  end while;
+  y := r.a + r.b + k + product(z[j] for j in 1:2) + h(z) + i;
+  annotation(Inline = false);
+end g;
+
+model BackendFunctionEvaluation
+  parameter Real p = g(4, 2.0);
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -p*x;
+end BackendFunctionEvaluation;
+"); getErrorString();
+
+setCommandLineOptions("-d=-nfEvalConstArgFuncs"); getErrorString();
+echo(false);
+simulate(BackendFunctionEvaluation, stopTime = 0.1);
+echo(true);
+getErrorString();
+val(p, 0);
+
+// The targets that write an _init.xml.
+writeFile("BackendFunctionEvaluation_init.xml", "", append = true);
+echo(false);
+xml := readFile("BackendFunctionEvaluation_init.xml");
+echo(true);
+xml == "" or regexBool(xml, "name = \"p\"[^<]*<Real start=\"156.90929742682567\"");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// 156.90929742682567
+// true
+// true
+// true
+// endResult

@@ -7907,12 +7907,12 @@ algorithm
           local DAE.Exp startValue1;
           case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, graph, startValue, false, Absyn.NO_MSG(),0);
+             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), startValue, false, Absyn.NO_MSG(),0);
              startValue1 := ValuesUtil.valueExp(value);
            then startValue1;
           case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, graph, startValue, false, Absyn.NO_MSG(),0);
+             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), startValue, false, Absyn.NO_MSG(),0);
              startValue1 := ValuesUtil.valueExp(value);
            then startValue1;
           else startValue;
@@ -7957,12 +7957,12 @@ algorithm
         local DAE.Exp exp1;
         case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
           algorithm
-           (_,value) := Ceval.ceval(cache, graph, exp, false, Absyn.NO_MSG(),0);
+           (_,value) := Ceval.ceval(cache, Ceval.noVariables(), exp, false, Absyn.NO_MSG(),0);
            exp1 := ValuesUtil.valueExp(value);
          then exp1;
         case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
           algorithm
-           (_,value) := Ceval.ceval(cache, graph, exp, false, Absyn.NO_MSG(),0);
+           (_,value) := Ceval.ceval(cache, Ceval.noVariables(), exp, false, Absyn.NO_MSG(),0);
            exp1 := ValuesUtil.valueExp(value);
          then exp1;
         else exp;

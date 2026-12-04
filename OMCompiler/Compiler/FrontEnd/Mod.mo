@@ -175,7 +175,7 @@ algorithm
         // Modifiers always apply to single components, so if the expression is
         // a tuple (i.e. from a function call) select the first tuple element.
         (e_1, prop) := Expression.tupleHead(e_1, prop);
-        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, env, e_1, prop, impl, info);
+        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, prop, impl, info);
         (e_val, cache) := elabModValue(cache, env, e_1, prop, impl, info);
         (cache,e_2) := PrefixUtil.prefixExp(cache, env, ih, e_1, pre)
         "Bug: will cause elaboration of parameters without value to fail,
@@ -507,7 +507,7 @@ algorithm
     err_count := Error.getNumErrorMessages();
 
     try
-      (_, v) := Ceval.ceval(inCache, inEnv, inExp, false, msg, 0);
+      (_, v) := Ceval.ceval(inCache, Ceval.noVariables(), inExp, false, msg, 0);
 
       if ValuesUtil.isRecord(v) then
         v := ValuesUtil.typeConvertRecord(v, Expression.typeof(inExp));
@@ -663,7 +663,7 @@ algorithm
       algorithm
         (cache,subs_1) := updateSubmods(cache, env, ih, pre, subs, impl, info);
         (cache,e_1,prop) := Static.elabExp(cache, env, e, impl, true, pre, info);
-        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, env, e_1, prop, impl, info);
+        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, prop, impl, info);
         (e_val, cache) := elabModValue(cache,env,e_1,prop,impl,info);
         (cache,e_2) := PrefixUtil.prefixExp(cache, env, ih, e_1, pre);
         if Flags.isSet(Flags.UPDMOD) then

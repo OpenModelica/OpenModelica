@@ -218,7 +218,7 @@ algorithm
     case (DAE.INITIAL_IF_EQUATION(condition1 = conds, equations2=tbs, equations3=fb), cache)
       algorithm
         //print(" (Initial if)To ceval: " + stringDelimitList(List.map(conds,ExpressionBasics.printExpStr),", ") + "\n");
-        (_,valList) := Ceval.cevalList(cache,env, conds, true, Absyn.NO_MSG(),0);
+        (_,valList) := Ceval.cevalList(cache,Ceval.noVariables(), conds, true, Absyn.NO_MSG(),0);
         //print(" Ceval res: ("+stringDelimitList(List.map(valList,ValuesDump.printValStr),",")+")\n");
 
         blist := List.map(valList,ValuesUtil.valueBool);
@@ -3917,7 +3917,7 @@ algorithm
     case (cache, env, cref, ad, SOME(DAE.UNTYPED(aexp)), impl, doVect, _, pre, info, inst_dims)
       algorithm
         (cache,e_1,prop) := Static.elabExp(cache,env, aexp, impl,doVect,pre,info);
-        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, env, e_1, prop, impl, info);
+        (cache, e_1, prop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e_1, prop, impl, info);
         t := Types.getPropType(prop);
         (cache,dim1) := Static.elabArrayDims(cache,env, cref, ad, impl, doVect ,pre, info);
         dim2 := elabArraydimType(t, ad, e_1, path, pre, cref, info,inst_dims);
@@ -4817,9 +4817,9 @@ algorithm
           functionArgs = Absyn.FUNCTIONARGS(args = {arraycr,dim}))), impl, pre)
       algorithm
         (cache,dimp,prop as DAE.PROP(_,_)) := Static.elabExp(cache, env, dim, impl,false,pre,info);
-        (cache, dimp, prop) := Ceval.cevalIfConstant(cache, env, dimp, prop, impl, info);
+        (cache, dimp, prop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), dimp, prop, impl, info);
         (cache,arraycrefe,arraycrprop) := Static.elabExp(cache, env, arraycr, impl,false,pre,info);
-        (cache,arraycrefe,arraycrprop) := Ceval.cevalIfConstant(cache, env, arraycrefe, arraycrprop, impl, info);
+        (cache,arraycrefe,arraycrprop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), arraycrefe, arraycrprop, impl, info);
         exp := DAE.SIZE(arraycrefe,SOME(dimp));
       then
         (cache,exp,DAE.PROP(DAE.T_INTEGER_DEFAULT,DAE.C_VAR()));
@@ -4827,7 +4827,7 @@ algorithm
     case (cache, env, absynExp, impl, pre)
       algorithm
         (cache,e,prop) := Static.elabExp(cache, env, absynExp, impl,false,pre,info);
-        (cache, e, prop) := Ceval.cevalIfConstant(cache, env, e, prop, impl,  info);
+        (cache, e, prop) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), e, prop, impl,  info);
       then
         (cache,e,prop);
     else
@@ -4972,7 +4972,7 @@ algorithm
     // adrpo: these can be non-local if they are constants or parameters!
     case (cache, env, _, _, DAE.PROP(type_ = ty,constFlag = DAE.C_CONST()), _)
       algorithm
-        (cache, exp) := Ceval.cevalIfConstant(cache, env, inExp, inProperties, false, info);
+        (cache, exp) := Ceval.cevalIfConstant(cache, Ceval.noVariables(), inExp, inProperties, false, info);
         true := Expression.isScalarConst(exp);
       then
         (cache,SOME(DAE.EXTARGEXP(exp, ty)));
@@ -6405,7 +6405,7 @@ algorithm
   end if;
 
   // If it is a boolean parameter expression, try to evaluate it.
-  (outCache, val) := Ceval.ceval(outCache, inEnv, e, false, Absyn.MSG(inInfo), 0);
+  (outCache, val) := Ceval.ceval(outCache, Ceval.noVariables(), e, false, Absyn.MSG(inInfo), 0);
 
   outIsConditional := match val
     case Values.BOOL(b) then b;
