@@ -66,6 +66,10 @@ set(OMEDIT_TEST_CONDITIONALCOMPONENT_SOURCES ConditionalComponent/ConditionalCom
                                                    ConditionalComponent/ConditionalComponentTest.h)
 add_omedit_test(ConditionalComponent "${OMEDIT_TEST_CONDITIONALCOMPONENT_SOURCES}")
 
+set(OMEDIT_TEST_CONNECTORSIZING_SOURCES ConnectorSizing/ConnectorSizingTest.cpp
+                                        ConnectorSizing/ConnectorSizingTest.h)
+add_omedit_test(ConnectorSizing "${OMEDIT_TEST_CONNECTORSIZING_SOURCES}")
+
 set(OMEDIT_TEST_CREATEMODELFROMSELECTION_SOURCES CreateModelFromSelection/CreateModelFromSelectionTest.cpp
                                                  CreateModelFromSelection/CreateModelFromSelectionTest.h)
 add_omedit_test(CreateModelFromSelection "${OMEDIT_TEST_CREATEMODELFROMSELECTION_SOURCES}")
