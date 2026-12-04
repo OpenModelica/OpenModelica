@@ -1426,11 +1426,23 @@ function(omc_rust_setup_codegen)
   # runtime libs. Build the targets first: `make && make install`.
   # -------------------------------------------------------------------------
   set(RUST_OMC_ARTIFACT_DIR ${RUST_TARGET_DIR}/${RUST_OMC_ARTIFACT_SUBDIR})
-  install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
-          DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
+            DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc
+            BUILD_DEPENDS rust_omc)
+  else()
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
+            DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc)
+  endif()
   if(RUST_OMC_TARGET_LINUX)
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica-gendoc
-            DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omgendoc COMPONENT omc)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica-gendoc
+              DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omgendoc COMPONENT omc
+              BUILD_DEPENDS rust_omc)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica-gendoc
+              DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omgendoc COMPONENT omc)
+    endif()
   endif()
   # Windows resolves a DLL from the executable's directory, so the cdylib is
   # installed next to omc.exe in bin/; unix puts the .so under lib/<triple>/omc
@@ -1440,22 +1452,43 @@ function(omc_rust_setup_codegen)
   else()
     set(_rust_omc_dll_dir ${CMAKE_INSTALL_LIBDIR})
   endif()
-  install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${RUST_OMC_CDYLIB_NAME}
-          DESTINATION ${_rust_omc_dll_dir} COMPONENT omc)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${RUST_OMC_CDYLIB_NAME}
+            DESTINATION ${_rust_omc_dll_dir} COMPONENT omc
+            BUILD_DEPENDS rust_libopenmodelica)
+  else()
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${RUST_OMC_CDYLIB_NAME}
+            DESTINATION ${_rust_omc_dll_dir} COMPONENT omc)
+  endif()
 
   # cargo names the omc_capi cdylib like the compiler's: libOMCDLL.dll, and
   # liblibOMCDLL.so/.dylib, which installs without the extra lib.
   string(REPLACE OpenModelicaCompiler libOMCDLL _omcdll ${RUST_OMC_CDYLIB_NAME})
   if(RUST_OMC_TARGET_WINDOWS)
     set(_omcdll_installed ${_omcdll})
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
-    install(FILES ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}.lib
-            DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libOMCDLL.lib COMPONENT omc)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc
+              BUILD_DEPENDS rust_omcdll)
+      install(FILES ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}.lib
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libOMCDLL.lib COMPONENT omc
+              BUILD_DEPENDS rust_omcdll)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+      install(FILES ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}.lib
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libOMCDLL.lib COMPONENT omc)
+    endif()
   else()
     string(REPLACE liblib lib _omcdll_installed ${_omcdll})
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
-            DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME ${_omcdll_installed} COMPONENT omc)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME ${_omcdll_installed} COMPONENT omc
+              BUILD_DEPENDS rust_omcdll)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME ${_omcdll_installed} COMPONENT omc)
+    endif()
   endif()
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/include/OMC.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/include/OMCAPI.h
@@ -1549,8 +1582,14 @@ function(omc_rust_setup_codegen)
       DEPENDS rust_codegen rust_omc
       COMMENT "Rust: building OMShell-egui (${RUST_OMC_PROFILE})"
       VERBATIM)
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/OMShell-egui${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/OMShell-egui${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc
+              BUILD_DEPENDS rust_omshell_egui)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/OMShell-egui${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    endif()
   endif()
   # The library-documentation generator. Frontend-only, so it does not link the
   # cdylib and only DEPENDS on the transpile.
@@ -1583,8 +1622,14 @@ function(omc_rust_setup_codegen)
   if(RUST_OMC_OMGENDOC)
     # omgendoc deduces OPENMODELICAHOME from its own path, so its component
     # carries the builtins too and needs no omc built beside it.
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc EXCLUDE_FROM_ALL)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc EXCLUDE_FROM_ALL
+              BUILD_DEPENDS rust_omgendoc)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc EXCLUDE_FROM_ALL)
+    endif()
     install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omgendoc EXCLUDE_FROM_ALL)
   endif()
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/scripts
