@@ -12,118 +12,73 @@
 
 ## 1 Build dependencies
 
-Find out what Linux distribution you have via:
-
-```bash
-lsb_release --short --codename
-```
-
-Check if is supported here:
-[Supported Distributions](http://build.openmodelica.org/apt/dists/)
-
-If your distribution is supported go ahead and compile the code via the commands
-below. If your distribution is not supported, it might still work if you use an
-appropriate name instead of `lsb_release --short --codename` below.
-
 If you are on a Windows Subsystem for Linux (WSL) we recommend using WSL2.
-Otherwise just follow along the instructions below.
 
 ### 1.1 Debian/Ubuntu
 
-Update your `sources.list`. You might want to substitute your release name for
-the corresponding Debian or Ubuntu release if your OS is based on these and
-there is no symbolic link in the repository yet.
+The package names are for Debian 12 or newer and Ubuntu 24.04 or newer.
 
 ```bash
 sudo apt-get update
 sudo apt-get install \
-  ca-certificates \
-  curl \
-  gnupg \
-  lsb-release
-
-echo Linux name: `lsb_release --short --codename`
-curl -fsSL https://build.openmodelica.org/apt/openmodelica.asc | sudo gpg --dearmor -o /usr/share/keyrings/openmodelica-keyring.gpg
-sudo chmod a+r /usr/share/keyrings/openmodelica-keyring.gpg
-
-echo \
- "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/openmodelica-keyring.gpg] https://build.openmodelica.org/apt \
- $(lsb_release -cs) nightly" | sudo tee /etc/apt/sources.list.d/openmodelica.list > /dev/null
-echo \
- "deb-src [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/openmodelica-keyring.gpg] https://build.openmodelica.org/apt \
- $(lsb_release -cs) nightly" | sudo tee -a /etc/apt/sources.list.d/openmodelica.list > /dev/null
+  build-essential clang lld llvm cmake pkg-config gfortran ccache flex zip unzip \
+  liblapack-dev libcurl4-gnutls-dev libexpat1-dev libminizip-dev zlib1g-dev \
+  libhdf5-dev libomp-dev libclang-rt-dev-wasm32 wasi-libc rustup
+# For the GUI clients (OM_ENABLE_GUI_CLIENTS)
+sudo apt-get install \
+  default-jre-headless uuid-dev libgl-dev libreadline-dev libncurses-dev \
+  qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools \
+  qt6-declarative-dev qt6-quick3d-dev qt6-quick3d-dev-tools qt6-shadertools-dev \
+  qt6-webengine-dev qt6-webengine-dev-tools qt6-svg-dev qt6-5compat-dev \
+  qt6-websockets-dev qt6-httpserver-dev
 ```
 
-To verify that the correct key is installed (optional):
-
-```bash
-gpg --show-keys /usr/share/keyrings/openmodelica-keyring.gpg
-pub   rsa4096 2026-01-27 [SC]
-      5DE86CC050F6623BBA7995B864CE41328E03B30A
-uid                      OpenModelica Build System <build@openmodelica.org>
-sub   rsa4096 2026-01-27 [E]
-```
-
-Then update and install OpenModelica build dependencies:
-
-```bash
-sudo apt-get update
-sudo apt-get build-dep openmodelica
-```
+`binaryen` is optional and makes the WebAssembly files smaller. The build needs
+version 120 or newer, so do not install it on Debian 12 or Ubuntu 24.04.
 
 ### 1.2 Other Linux/BSD
 
 Install the following dependencies with your package manager:
 
-- [cmake](https://cmake.org), g++ or [clang](https://clang.llvm.org/)/clang++, pkg-config
+- [cmake](https://cmake.org), [clang](https://clang.llvm.org/)/clang++, lld, llvm,
+  pkg-config
+- wasi-libc and the compiler-rt builtins of clang for wasm32 (for the WebAssembly parts)
 - gfortran (optional, see `OM_OMC_ENABLE_FORTRAN` in
   [README.cmake.md](../README.cmake.md#412-openmodelicaomcompiler-options))
 - ccache (optional, but _highly recommended_) and flex (for `omc-diff`, used by the test
   suite)
-- Java Development Kit (for the parser generator)
 - Lapack/BLAS
-- libcurl (libcurl4-gnutls-dev), libuuid, gettext
+- libcurl, expat, minizip, zlib
 - libhdf5 (optional, MAT v7.3 result files, see `OM_ENABLE_HDF5`)
-- ncurses, readline (optional, used by OMShell-terminal)
-- Qt6 with QtWebEngine, Qt5Compat, QtQuick3D (optional, used by OMEdit) and QtSvg (optional, used by the graphical clients)
-- rustc and cargo (see [1.3 Rust toolchain](#13-rust-toolchain))
+- zip and unzip
+- rustup (see [1.3 Rust toolchain](#13-rust-toolchain))
+
+For the GUI clients:
+
+- Java runtime and libuuid (for the parser generator)
+- ncurses and readline (for OMShell-terminal)
+- Qt6 with QtWebEngine, Qt5Compat, QtQuick3D, QtSvg and QtHttpServer
 
 ### 1.3 Rust toolchain
 
-Parts of OpenModelica are written in Rust, so `cargo` and `rustc` are needed to
-build it: result files are read and written through `libomc_result`, and
-`--simCodeTarget=C+Rust` links the Rust simulation runtime.
-
-Any reasonably recent stable toolchain will do. The crates use the 2024 edition,
-so `rustc`/`cargo` 1.85 or newer:
+`omc` and parts of the simulation runtime are built with cargo. Install
+[rustup](https://rustup.rs) (or, if there is no rustup package,
+`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`) and select the stable
+toolchain:
 
 ```bash
-sudo apt-get install rustc cargo
-cargo --version
-```
-
-If your distribution packages something older (Ubuntu 24.04 for instance),
-install [rustup](https://rustup.rs) and let it manage the toolchain instead:
-
-```bash
-sudo apt-get install rustup
-# Or, if there is no rustup package:
-# curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 rustup default stable
 ```
 
-The compiler itself needs the pinned nightly toolchain described in
-[Compiler/OpenModelica.rs/README.md](Compiler/OpenModelica.rs/README.md).
+CMake installs the nightly toolchain of the compiler
+([rust-toolchain.toml](Compiler/OpenModelica.rs/rust-toolchain.toml)) when it configures.
+See [Compiler/OpenModelica.rs/README.md](Compiler/OpenModelica.rs/README.md#setup) for the
+tools for development.
 
 ## 2 Compile OpenModelica
 
 OpenModelica is built with CMake. Check [README.cmake.md](../README.cmake.md) for the
 configuration options, but in a nutshell run:
-
-```bash
-# (Optional) Install ccache for faster re-compilation and flex for omc-diff
-sudo apt-get install ccache flex
-```
 
 ```bash
 cd OpenModelica

@@ -468,6 +468,10 @@ target_link_libraries(OMEditLib PUBLIC omc::3rd::simdjson)
 target_link_libraries(OMEditLib PUBLIC omc::3rd::libzmq)
 target_link_libraries(OMEditLib PUBLIC OMPlotLib)
 target_link_libraries(OMEditLib PUBLIC OpenModelicaCompiler)
+# CMake 3.28 orders the autogen target only after the direct dependencies.
+if(TARGET rust_libopenmodelica)
+  add_dependencies(OMEditLib rust_libopenmodelica)
+endif()
 # FMUWrapper.h (fmilib.h) and the result file readers (omc_result.h).
 target_link_libraries(OMEditLib PUBLIC omc::3rd::fmilib)
 if(TARGET omc::result)
