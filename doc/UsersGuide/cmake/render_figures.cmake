@@ -35,9 +35,7 @@ file(COPY "${OMEDIT_ICONS_DIR}/modeling.png" DESTINATION "${SOURCE}/media/omedit
 
 file(COPY "${OMOPTIM_ICONS_DIR}/Add.png" DESTINATION "${SOURCE}/media/omoptim-icons")
 
-foreach(figure systemoverview mdt-create-project mdt-build-prompt)
-  convert("${SOURCE}/media/${figure}.svg" "${SOURCE}/media/${figure}.png")
-endforeach()
+convert("${SOURCE}/media/systemoverview.svg" "${SOURCE}/media/systemoverview.png")
 
 foreach(figure mathematica-notebooks lsp-sequence)
   convert("${SOURCE}/media/${figure}.svg" "${SOURCE}/media/${figure}.pdf")

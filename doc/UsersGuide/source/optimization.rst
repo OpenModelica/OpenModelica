@@ -50,8 +50,8 @@ checking, simplification and constant evaluation etc. are applied. Then
 the complete flattened model can be used for initialization, simulation
 and last but not least for model-based dynamic optimization.
 
-The OpenModelica command optimize(ModelName) from OMShell, OMNotebook or
-MDT runs immediately the optimization. The generated result file can be
+The OpenModelica command optimize(ModelName) from OMShell or OMNotebook
+runs immediately the optimization. The generated result file can be
 read in and visualized with OMEdit or within OMNotebook.
 
 An Example
@@ -71,7 +71,7 @@ directory. Notice that this model contains both the dynamic system to be
 optimized and the optimization specification.
 
 Once we have formulated the undelying optimal control problems, we can
-run the optimization by using OMShell, OMNotebook, MDT, OMEdit using
+run the optimization by using OMShell, OMNotebook, OMEdit using
 command line terminals similar to the options described below:
 
 .. omc-mos ::
@@ -170,8 +170,8 @@ the complete flattened model is exported to XML code. The exported XML
 document can then be imported to CasADi for model-based dynamic
 optimization.
 
-The OpenModelica command translateModelXML(ModelName) from OMShell,
-OMNotebook or MDT exports the XML. The export XML command is also
+The OpenModelica command translateModelXML(ModelName) from OMShell or
+OMNotebook exports the XML. The export XML command is also
 integrated with OMEdit. Select XML > Export XML the XML document is
 generated in the current directory of omc. You can use the cd() command
 to see the current location. After the command execution is complete you
@@ -206,7 +206,7 @@ optimized and the optimization specification.
   list(BatchReactor)
 
 One we have formulated the underlying optimal control problems, we can
-export the XML by using OMShell, OMNotebook, MDT, OMEdit or command
+export the XML by using OMShell, OMNotebook, OMEdit or command
 line terminals which are described in Section :ref:`xml-import-to-casadi`.
 
 To export XML, we set the simulation target to XML:

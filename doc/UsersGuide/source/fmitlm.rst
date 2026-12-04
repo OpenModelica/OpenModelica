@@ -143,7 +143,7 @@ FMI Export
 ----------
 
 To export a FMU use the OpenModelica command :ref:`buildModelFMU()<buildModelFMU>` from
-the command line interface, OMShell, OMNotebook or MDT.
+the command line interface, OMShell or OMNotebook.
 The FMU export command is also integrated in OMEdit.
 Select `File > Export > FMU`. Or alternatively, right click a model to obtain the export
 command.
@@ -499,8 +499,8 @@ flag, to import the FMU package use the OpenModelica command importFMU,
 
   list(OpenModelica.Scripting.importFMU, interfaceOnly=true);
 
-The command could be used from command line interface, OMShell,
-OMNotebook or MDT. The importFMU command is also integrated with OMEdit
+The command could be used from command line interface, OMShell or
+OMNotebook. The importFMU command is also integrated with OMEdit
 through the `File > Import > FMU` dialog: the FMU package is extracted in the directory
 specified by workdir, or in the current directory of omc if not specified, see
 `Tools > Open Working Directory`.

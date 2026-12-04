@@ -42,7 +42,6 @@ Generated on |date| at |time|
   optimization
   parametersensitivity
   pdemodelica
-  mdt
   profiler
   interop_c_python
   ompython
