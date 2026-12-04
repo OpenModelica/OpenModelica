@@ -773,21 +773,20 @@ Packages will also be loaded by looking at the first identifier in the path:
 Calling the Model Query and Manipulation API
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In the OpenModelica System Documentation, an external API (application
-programming interface) is described which returns information about
-models and/or allows manipulation of models. Calls to these functions
-can be done interactively as below, but more typically by program
-clients to the OpenModelica Compiler (OMC) server. Current examples of
-such clients are OMNotebook, the OMEdit graphic model editor, etc.
-This API is untyped for performance reasons, i.e., no type checking and
-minimal error checking is done on the calls. The results of a call is returned as a text string in
-Modelica syntax form, which the client has to parse. An example parser
-in C++ is available in the OMNotebook source code.
+OpenModelica has an external API (application programming interface)
+which returns information about models and/or allows manipulation of
+models. Calls to these functions can be done interactively as below, but
+more typically by program clients to the OpenModelica Compiler (OMC)
+server. Current examples of such clients are OMNotebook, the OMEdit
+graphic model editor, etc. This API is untyped for performance reasons,
+i.e., no type checking and minimal error checking is done on the calls.
+The results of a call is returned as a text string in Modelica syntax
+form, which the client has to parse. An example parser in C++ is
+available in the OMNotebook source code.
 
 Below we show a few calls on the previously simulated BouncingBall
-model. The full documentation on this API is available in the system
-documentation. First we load and list the model again to show its
-structure:
+model. The full documentation on this API is in :ref:`scripting-api`.
+First we load and list the model again to show its structure:
 
 .. omc-mos ::
   :clear:
