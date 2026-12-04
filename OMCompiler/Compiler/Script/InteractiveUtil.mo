@@ -58,7 +58,6 @@ protected
 
 import Config;
 import DAE.Connect;
-import DoubleEnded;
 import Dump;
 import Error;
 import ErrorExt;
@@ -2252,7 +2251,8 @@ algorithm
     // also want to include local classes.
     is_parent := AbsynUtil.pathEqual(path, parentClass);
     if AbsynUtil.isPackageRestriction(cdef.restriction) or is_parent then
-      names := getClassnamesInClassListNoPartial(path, program, cdef, is_parent, false);
+      names := ProgramUtil.getClassNamesInClass(cdef, includeProtected = is_parent,
+        includeConstants = false, includePartial = false);
       paths := list(AbsynUtil.suffixPath(path, n) for n in names);
       candidates := List.fold(paths,
         function getAllSubtypeOfCandidates(program = program, parentClass = parentClass, includePartial = includePartial), candidates);
@@ -2592,141 +2592,6 @@ algorithm
 
   outEquations := Dangerous.listReverseInPlace(outEquations);
 end updateConnectionNamesInEqList;
-
-protected function getClassnamesInClassListNoPartial
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Absyn.Class inClass;
-  input Boolean inShowProtected;
-  input Boolean includeConstants;
-  output list<String> outString;
-algorithm
-  if AbsynUtil.isPartial(inClass) then
-    outString := {};
-    return;
-  end if;
-
-  outString:=
-  match (inClass, inShowProtected, includeConstants)
-    local
-      list<String> strlist;
-      list<Absyn.ClassPart> parts;
-      Boolean b,c;
-
-    case (Absyn.CLASS(body = Absyn.PARTS(classParts = parts)), b, c)
-      algorithm
-        strlist := getClassnamesInPartsNoPartial(parts,b,c);
-      then
-        strlist;
-
-    case (Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts = parts)), b, c)
-      algorithm
-        strlist := getClassnamesInPartsNoPartial(parts,b,c);
-      then strlist;
-
-    case (Absyn.CLASS(body = Absyn.DERIVED(typeSpec=Absyn.TPATH())), _, _)
-      algorithm
-        //(cdef,newpath) = lookupClassdef(path, inmodel, p);
-        //res = getClassnamesInClassListNoPartial(newpath, p, cdef);
-      then
-        {};//res;
-
-    case (Absyn.CLASS(body = Absyn.OVERLOAD()), _, _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.ENUMERATION()), _, _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.PDER()), _, _)
-      algorithm
-      then {};
-
-  end match;
-end getClassnamesInClassListNoPartial;
-
-public function getClassnamesInPartsNoPartial
-"Helper function to ProgramUtil.getClassnamesInClass."
-  input list<Absyn.ClassPart> inAbsynClassPartLst;
-  input Boolean inShowProtected;
-  input Boolean includeConstants;
-  output list<String> outStringLst;
-algorithm
-  outStringLst:=
-  matchcontinue (inAbsynClassPartLst,inShowProtected,includeConstants)
-    local
-      list<String> l1,l2,res;
-      list<Absyn.ElementItem> elts;
-      list<Absyn.ClassPart> rest;
-      Boolean b,c;
-
-    case ({},_,_) then {};
-
-    case ((Absyn.PUBLIC(contents = elts) :: rest),b,c)
-      algorithm
-        l1 := getClassnamesInEltsNoPartial(elts,c);
-        l2 := getClassnamesInPartsNoPartial(rest,b,c);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    // adeas31 2012-01-25: Also check the protected sections.
-    case ((Absyn.PROTECTED(contents = elts) :: rest), true, c)
-      algorithm
-        l1 := getClassnamesInEltsNoPartial(elts,c);
-        l2 := getClassnamesInPartsNoPartial(rest,true,c);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    case ((_ :: rest),b,c)
-      algorithm
-        res := getClassnamesInPartsNoPartial(rest,b,c);
-      then
-        res;
-
-  end matchcontinue;
-end getClassnamesInPartsNoPartial;
-
-public function getClassnamesInEltsNoPartial
-"Helper function to getClassnamesInPartsNoPartial."
-  input list<Absyn.ElementItem> inAbsynElementItemLst;
-  input Boolean includeConstants;
-  output list<String> outStringLst;
-protected
-  DoubleEnded.MutableList<String> delst;
-algorithm
-  delst := DoubleEnded.fromList({});
-  for elt in inAbsynElementItemLst loop
-  () := match elt
-    local
-      String id;
-      list<Absyn.ComponentItem> lst;
-
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ =
-                 Absyn.CLASS(partialPrefix=false, body = Absyn.CLASS_EXTENDS(baseClassName = id)))))
-      algorithm
-        DoubleEnded.push_back(delst, id);
-      then ();
-
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ =
-                 Absyn.CLASS(partialPrefix=false, name = id))))
-      algorithm
-        DoubleEnded.push_back(delst, id);
-      then ();
-
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.COMPONENTS(attributes = Absyn.ATTR(variability = Absyn.CONST()),
-                 components = lst))) guard includeConstants
-      algorithm
-        DoubleEnded.push_list_back(delst, ProgramUtil.getComponentItemsName(lst,false));
-      then ();
-
-    else ();
-  end match;
-  end for;
-  outStringLst := DoubleEnded.toListAndClear(delst);
-end getClassnamesInEltsNoPartial;
 
 public function removeInnerClass "
    This function takes two class definitions. The first one is the local

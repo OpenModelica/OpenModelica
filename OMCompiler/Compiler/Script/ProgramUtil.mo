@@ -76,6 +76,7 @@ algorithm
         Absyn.WITHIN(w_path);
   end match;
 end buildWithin;
+
 public function updateProgram
 " This function takes an old program (second argument), i.e. the old
    symboltable, and a new program (first argument), i.e. a new set of
@@ -94,6 +95,7 @@ algorithm
   Absyn.PROGRAM(classes=cs,within_=w) := inNewProgram;
   outProgram := updateProgram2(listReverse(cs),w,inOldProgram, mergeAST, allowFilenameChange);
 end updateProgram;
+
 public function updateProgram2
 " This function takes an old program (second argument), i.e. the old
    symboltable, and a new program (first argument), i.e. a new set of
@@ -134,86 +136,89 @@ algorithm
 
   end match;
 end updateProgram2;
-public function getClassnamesInParts
-"Helper function to getClassnamesInClass."
-  input list<Absyn.ClassPart> inAbsynClassPartLst;
-  input Boolean inShowProtected;
+
+public function getClassNamesInClass
+  input Absyn.Class inClass;
+  input Boolean includeProtected;
   input Boolean includeConstants;
-  output list<String> outStringLst;
+  input Boolean includePartial;
+  output list<String> names;
 algorithm
-  outStringLst:=
-  matchcontinue (inAbsynClassPartLst,inShowProtected,includeConstants)
-    local
-      list<String> l1,l2,res;
-      list<Absyn.ElementItem> elts;
-      list<Absyn.ClassPart> rest;
-      Boolean b,c;
+  if not includePartial and AbsynUtil.isPartial(inClass) then
+    names := {};
+  else
+    names := getClassNamesInParts(AbsynUtil.getClassPartsInClass(inClass),
+      includeProtected, includeConstants, includePartial);
+  end if;
+end getClassNamesInClass;
 
-    case ({},_,_) then {};
-
-    case ((Absyn.PUBLIC(contents = elts) :: rest),b,c)
-      algorithm
-        l1 := getClassnamesInElts(elts,c);
-        l2 := getClassnamesInParts(rest,b,c);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    // adeas31 2012-01-25: Also check the protected sections.
-    case ((Absyn.PROTECTED(contents = elts) :: rest), true, c)
-      algorithm
-        l1 := getClassnamesInElts(elts,c);
-        l2 := getClassnamesInParts(rest,true,c);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    case ((_ :: rest),b,c)
-      algorithm
-        res := getClassnamesInParts(rest,b,c);
-      then
-        res;
-
-  end matchcontinue;
-end getClassnamesInParts;
-public function getClassnamesInElts
-"Helper function to getClassnamesInParts."
-  input list<Absyn.ElementItem> inAbsynElementItemLst;
+public function getClassNamesInParts
+  "Helper function to getClassNamesInClass."
+  input list<Absyn.ClassPart> parts;
+  input Boolean includeProtected;
   input Boolean includeConstants;
-  output list<String> outStringLst;
+  input Boolean includePartial;
+  output list<String> names = {};
+protected
+  list<list<String>> part_names = {};
+  list<Absyn.ElementItem> elts;
+algorithm
+  for p in parts loop
+    elts := match p
+      case Absyn.PUBLIC() then p.contents;
+      case Absyn.PROTECTED() guard includeProtected then p.contents;
+      else {};
+    end match;
+
+    if not listEmpty(elts) then
+      part_names := getClassNamesInElts(elts, includeConstants, includePartial) :: part_names;
+    end if;
+  end for;
+
+  names := List.flattenReverse(part_names);
+end getClassNamesInParts;
+
+public function getClassNamesInElts
+  "Helper function to getClassNamesInParts."
+  input list<Absyn.ElementItem> elements;
+  input Boolean includeConstants;
+  input Boolean includePartial;
+  output list<String> names;
 protected
   DoubleEnded.MutableList<String> delst;
+  Boolean is_partial;
+  String id;
+  list<Absyn.ComponentItem> lst;
 algorithm
   delst := DoubleEnded.fromList({});
-  for elt in inAbsynElementItemLst loop
-  () := match elt
-    local
-      String id;
-      list<Absyn.ComponentItem> lst;
+  for elt in elements loop
+    () := match elt
+      case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ =
+                   Absyn.CLASS(partialPrefix = is_partial, body = Absyn.CLASS_EXTENDS(baseClassName = id)))))
+        guard includePartial or not is_partial
+        algorithm
+          DoubleEnded.push_back(delst, id);
+        then ();
 
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ =
-                 Absyn.CLASS(body = Absyn.CLASS_EXTENDS(baseClassName = id)))))
-      algorithm
-        DoubleEnded.push_back(delst, id);
-      then ();
+      case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ =
+                   Absyn.CLASS(partialPrefix = is_partial, name = id))))
+        guard includePartial or not is_partial
+        algorithm
+          DoubleEnded.push_back(delst, id);
+        then ();
 
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.CLASSDEF(class_ =
-                 Absyn.CLASS(name = id))))
-      algorithm
-        DoubleEnded.push_back(delst, id);
-      then ();
+      case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.COMPONENTS(attributes = Absyn.ATTR(variability = Absyn.CONST()),
+                   components = lst))) guard includeConstants
+        algorithm
+          DoubleEnded.push_list_back(delst, getComponentItemsName(lst,false));
+        then ();
 
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.COMPONENTS(attributes = Absyn.ATTR(variability = Absyn.CONST()),
-                 components = lst))) guard includeConstants
-      algorithm
-        DoubleEnded.push_list_back(delst, getComponentItemsName(lst,false));
-      then ();
-
-    else ();
-  end match;
+      else ();
+    end match;
   end for;
-  outStringLst := DoubleEnded.toListAndClear(delst);
-end getClassnamesInElts;
+  names := DoubleEnded.toListAndClear(delst);
+end getClassNamesInElts;
+
 public function getComponentItemsName
 " separated list of all component names."
   input list<Absyn.ComponentItem> inComponents;
@@ -236,6 +241,7 @@ algorithm
     end match;
   end for;
 end getComponentItemsName;
+
 public function replaceClassInProgram2
   input Absyn.Class inClass;
   input String inClassName;
@@ -246,6 +252,7 @@ algorithm
   Absyn.CLASS(name = cls_name) := inClass;
   outReplace := cls_name == inClassName;
 end replaceClassInProgram2;
+
 public function replaceClassInProgram
 " This function takes a Class and a Program and replaces the class
    definition at the top level in the program by the class definition of
@@ -284,6 +291,7 @@ algorithm
 
   outProgram := Absyn.PROGRAM(clst, w);
 end replaceClassInProgram;
+
 public function insertClassInProgram
 " This function inserts the class into the Program at the scope given by
    the within argument. If the class referenced by the within argument is
@@ -324,9 +332,7 @@ algorithm
     case ((Absyn.CLASS(name = name)),w,p)
       algorithm
         s1 := Dump.unparseWithin(w);
-        /* adeas31 2012-01-25: false indicates that the classnamesrecursive doesn't look into protected sections */
-        /* adeas31 2016-11-29: false indicates that the classnamesrecursive doesn't look for constants */
-        (_, paths) := getClassNamesRecursive(NONE(), p, false, false, {});
+        paths := getClassNamesRecursive(NONE(), p, includeProtected = false, includeConstants = false);
         s2 := stringAppendList(List.map1r(list(AbsynUtil.pathString(p) for p in paths),stringAppend,"\n  "));
         Error.addMessage(Error.INSERT_CLASS, {name,s1,s2});
       then
@@ -334,6 +340,7 @@ algorithm
 
   end matchcontinue;
 end insertClassInProgram;
+
 public function insertClassInClass "
    This function takes a class to update (the first argument)  and an inner
    class (which is either replacing
@@ -366,6 +373,7 @@ algorithm
 
   end match;
 end insertClassInClass;
+
 public function replaceInnerClass
 "This function takes two class definitions. The first one is
   inserted/replaced as a local class inside the second one."
@@ -460,6 +468,7 @@ algorithm
         fail();
   end matchcontinue;
 end replaceInnerClass;
+
 public function replaceClassInElementitemlist
 "This function takes an Element list and a Class and returns a modified
   element list where the class definition of the class is updated or added."
@@ -513,6 +522,7 @@ algorithm
 
   end match;
 end replaceClassInElementitemlist;
+
 public function addClassInElementitemlist
 "This function takes an Element list and a Class and returns a modified
   element list where the class definition of the class is updated or added."
@@ -528,6 +538,7 @@ algorithm
              Absyn.ELEMENT(false,NONE(),Absyn.NOT_INNER_OUTER(),Absyn.CLASSDEF(false,inClass),
              info,NONE()))});
 end addClassInElementitemlist;
+
 public function getInnerClass
 "This function takes a class name and a class and
   returns the inner class definition having that name."
@@ -590,6 +601,7 @@ algorithm
 */
   end matchcontinue;
 end getInnerClass;
+
 public function replacePublicList
 " This function replaces the ElementItem list in
    the ClassPart list, and returns the updated list.
@@ -620,6 +632,7 @@ algorithm
 
   end match;
 end replacePublicList;
+
 public function replaceProtectedList "
   This function replaces the `ElementItem\' list in the `ClassPart\' list,
   and returns the updated list.
@@ -651,6 +664,7 @@ algorithm
 
   end match;
 end replaceProtectedList;
+
 public function deletePublicList "
   Deletes all PULIC classparts from the list.
 "
@@ -675,6 +689,7 @@ algorithm
         (x :: res);
   end match;
 end deletePublicList;
+
 public function deleteProtectedList "
   Deletes all PROTECTED classparts from the list.
 "
@@ -699,6 +714,7 @@ algorithm
         (x :: res);
   end match;
 end deleteProtectedList;
+
 public function getPublicList "
   This function takes a ClassPart List and returns an appended list of
   all public lists.
@@ -725,6 +741,7 @@ algorithm
         ys;
   end match;
 end getPublicList;
+
 public function getProtectedList "
   This function takes a ClassPart List and returns an appended list of
   all protected lists."
@@ -750,6 +767,7 @@ algorithm
         ys;
   end match;
 end getProtectedList;
+
 public function getClassFromElementitemlist "
   This function takes an ElementItem list and an Ident and returns the
   class definition among the element list having that identifier.
@@ -764,6 +782,7 @@ algorithm
   Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification =
     Absyn.CLASSDEF(class_ = outClass))) := elem;
 end getClassFromElementitemlist;
+
 public function classInProgram
 "This function takes a name and a Program and returns
   true if the name exists as a top class in the program."
@@ -786,6 +805,7 @@ algorithm
       then false;
   end match;
 end classInProgram;
+
 public function getPathedClassInProgram
 "This function takes a Path and a Program and retrieves the
   class definition referenced by the Path from the Program.
@@ -811,6 +831,7 @@ algorithm
 
   end matchcontinue;
 end getPathedClassInProgram;
+
 public function getPathedClassInProgramWork
   "This function takes a Path and a Program and retrieves the class definition
    referenced by the Path from the Program.
@@ -839,6 +860,7 @@ algorithm
 
   end match;
 end getPathedClassInProgramWork;
+
 public function getPathedClassInClass
   "Retrieves the class definition referenced by the Path in the given class.
    If such class doesn't exist return the class itself if enclOnError = true, otherwise fail."
@@ -870,6 +892,7 @@ algorithm
     case _ guard enclOnError then inClass;
   end matchcontinue;
 end getPathedClassInClass;
+
 public function getClassInClass
   "Looks up a named class in the given class. Fails if the class can't be found."
   input String name;
@@ -887,6 +910,7 @@ algorithm
 
   fail();
 end getClassInClass;
+
 public function getClassInProgram
   "Looks up a function with the given name in a program, or fails if the class doesn't exist."
   input String name;
@@ -895,96 +919,60 @@ public function getClassInProgram
 algorithm
   cls := List.find(program.classes, function AbsynUtil.isClassNamed(inName = name));
 end getClassInProgram;
-public function getClassnamesInClassList
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Absyn.Class inClass;
-  input Boolean inShowProtected;
+
+public function getClassNamesInPath
+  "Looks up a class in the program and returns the names of the classes it contains."
+  input Absyn.Path path;
+  input Absyn.Program program;
+  input Boolean includeProtected;
   input Boolean includeConstants;
-  output list<String> outString;
+  input Boolean includePartial = true;
+  output list<String> names;
+protected
+  Absyn.Class cls;
 algorithm
-  outString:=
-  match (inClass, inShowProtected, includeConstants)
-    local
-      list<String> strlist;
-      list<Absyn.ClassPart> parts;
-      Boolean b,c;
+  try
+    cls := getPathedClassInProgram(path, program);
+    names := getClassNamesInClass(cls, includeProtected, includeConstants, includePartial);
+  else
+    names := {};
+  end try;
+end getClassNamesInPath;
 
-    case (Absyn.CLASS(body = Absyn.PARTS(classParts = parts)), b, c)
-      algorithm
-        strlist := getClassnamesInParts(parts,b,c);
-      then
-        strlist;
-
-    case (Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts = parts)), b, c)
-      algorithm
-        strlist := getClassnamesInParts(parts,b,c);
-      then strlist;
-
-    case (Absyn.CLASS(body = Absyn.DERIVED(typeSpec=Absyn.TPATH())), _, _)
-      algorithm
-        //(cdef,newpath) = lookupClassdef(path, inmodel, p);
-        //res = getClassnamesInClassList(newpath, p, cdef);
-      then
-        {};//res;
-
-    case (Absyn.CLASS(body = Absyn.OVERLOAD()), _, _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.ENUMERATION()), _, _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.PDER()), _, _)
-      algorithm
-      then {};
-
-  end match;
-end getClassnamesInClassList;
 public function getClassNamesRecursive
-"Returns a string with all the classes for a given path."
+  "Recursively finds all the classes in a given scope and returns their paths.
+   If inPath is NONE() then the search starts in the top scope, otherwise in
+   the scope with the given path."
   input Option<Absyn.Path> inPath;
   input Absyn.Program inProgram;
-  input Boolean inShowProtected;
+  input Boolean includeProtected;
   input Boolean includeConstants;
-  input list<Absyn.Path> inAcc;
-  output Option<Absyn.Path> opath;
+  input list<Absyn.Path> inAcc = {};
   output list<Absyn.Path> paths;
+protected
+  Absyn.Path path;
+  Absyn.Class cls;
+  list<String> names;
+  list<list<Absyn.Path>> cls_paths;
 algorithm
-  (opath,paths) := matchcontinue (inPath,inProgram,inShowProtected,includeConstants,inAcc)
-    local
-      Absyn.Class cdef;
-      String s1;
-      list<String> strlst;
-      Absyn.Path pp;
-      Absyn.Program p;
-      list<Absyn.Class> classes;
-      list<Option<Absyn.Path>> result_path_lst;
-      list<Absyn.Path> acc;
-      Boolean b,c;
+  if isSome(inPath) then
+    SOME(path) := inPath;
+    cls := getPathedClassInProgram(path, inProgram);
+    names := getClassNamesInClass(cls, includeProtected, includeConstants, true);
+    paths := list(AbsynUtil.suffixPath(path, n) for n in names);
+  else
+    names := list(AbsynUtil.getClassName(c) for c in inProgram.classes);
+    paths := list(AbsynUtil.makeIdentPathFromString(n) for n in names);
+  end if;
 
-    case (SOME(pp),p,b,c,acc)
-      algorithm
-        acc := pp::acc;
-        cdef := getPathedClassInProgram(pp, p);
-        strlst := getClassnamesInClassList(pp, p, cdef, b, c);
-        result_path_lst := List.map(List.map1(strlst, joinPaths, pp),Util.makeOption);
-        (_,acc) := List.map3Fold(result_path_lst, getClassNamesRecursive, p, b, c, acc);
-      then (inPath,acc);
-    case (NONE(),p as Absyn.PROGRAM(classes=classes),b,c,acc)
-      algorithm
-        strlst := List.map(classes, AbsynUtil.getClassName);
-        result_path_lst := List.mapMap(strlst, AbsynUtil.makeIdentPathFromString, Util.makeOption);
-        (_,acc) := List.map3Fold(result_path_lst, getClassNamesRecursive, p, b, c, acc);
-      then (inPath,acc);
-    case (SOME(pp),_,_,_,_)
-      algorithm
-        s1 := AbsynUtil.pathString(pp);
-        Error.addMessage(Error.LOOKUP_ERROR, {s1,"<TOP>"});
-      then (inPath,{});
-  end matchcontinue;
+  cls_paths := list(getClassNamesRecursive(SOME(p), inProgram, includeProtected, includeConstants) for p in paths);
+  paths := List.flatten(cls_paths);
+
+  if isSome(inPath) then
+    paths := Util.getOption(inPath) :: paths;
+  end if;
 end getClassNamesRecursive;
+
 public function mergeClasses
 "@author adrpo
  merge two classes cNew and cOld in the following way:
@@ -1027,6 +1015,7 @@ algorithm
     case (_, _) then cNew;
   end matchcontinue;
 end mergeClasses;
+
 public function mergeElement
 "@author adrpo
  merge the element given as second argument with the element from the first list with same name.
@@ -1066,6 +1055,7 @@ algorithm
          e1::filtered;
   end matchcontinue;
 end mergeElement;
+
 public function mergeElements
   "@author adrpo see merge element"
    input  list<Absyn.ElementItem> inEls1;
@@ -1085,6 +1075,7 @@ public function mergeElements
         then merged;
     end match;
 end mergeElements;
+
 public function excludeElementsFromFile
 "exclude all elements which are part of the given file"
   input  String inFile;
@@ -1112,44 +1103,7 @@ algorithm
       then filtered;
   end match;
 end excludeElementsFromFile;
-public function getClassnamesInClass
-" This function takes a `Class\' definition and a Path identifying the
-   class.
-   It returns a string containing comma separated package names found
-   in the class definition.
-   The list also contains proctected classes if inShowProtected is true."
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Absyn.Class inClass;
-  input Boolean inShowProtected;
-  input Boolean includeConstants;
-  output list<Absyn.Path> paths;
-algorithm
-  paths := match (inClass, inShowProtected, includeConstants)
-    local
-      list<String> strlist;
-      list<Absyn.ClassPart> parts;
-      Boolean b,c;
-    /* a class with parts */
-    case (Absyn.CLASS(body = Absyn.PARTS(classParts = parts)), b, c)
-      algorithm
-        strlist := ProgramUtil.getClassnamesInParts(parts,b,c);
-      then List.map(strlist,AbsynUtil.makeIdentPathFromString);
-    /* an extended class with parts: model extends M end M; */
-    case (Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts = parts)), b, c)
-      algorithm
-        strlist := ProgramUtil.getClassnamesInParts(parts,b,c);
-      then List.map(strlist,AbsynUtil.makeIdentPathFromString);
-    /* a derived class */
-    case (Absyn.CLASS(body = Absyn.DERIVED(typeSpec=Absyn.TPATH(_, _))), _, _)
-      algorithm
-        /* adrpo 2009-10-27: we sholdn't dive into derived classes!
-        (cdef,newpath) = lookupClassdef(path, inmodel, p);
-        res = getClassnamesInClass(newpath, p, cdef);
-        */
-      then {};
-  end match;
-end getClassnamesInClass;
+
 public function classElementItemIsNamed
   input String inClassName;
   input Absyn.ElementItem inElement;
@@ -1166,21 +1120,7 @@ algorithm
     else false;
   end match;
 end classElementItemIsNamed;
-public function joinPaths
-  input String child;
-  input Absyn.Path parent;
-  output Absyn.Path outPath;
-algorithm
-  outPath := match (child, parent)
-    local
-      Absyn.Path r, res;
-      String c;
-    case (c, r)
-      algorithm
-        res := AbsynUtil.joinPaths(r, Absyn.IDENT(c));
-      then res;
-  end match;
-end joinPaths;
+
 public function getDefaultComponentPrefixesModStr "Extractor function for defaultComponentPrefixes modifier"
   input Option<Absyn.Modification> mod;
   output String docStr;
@@ -1193,6 +1133,7 @@ algorithm
     else "";
   end matchcontinue;
 end getDefaultComponentPrefixesModStr;
+
 public function getNamedAnnotationExp
 "This function takes a Path and a Program and returns a comma separated
   string of values for the Documentation annotation for the class named by the
@@ -1226,6 +1167,7 @@ algorithm
     case (_, _, SOME(str)) then str;
   end matchcontinue;
 end getNamedAnnotationExp;
+
 public function getFileDir "author: x02lucpo
   returns the dir where class file (.mo) was saved or
   $OPENMODELICAHOME/work if the file was not saved yet"
@@ -1266,6 +1208,7 @@ algorithm
     else "";  /* this function should never fail */
   end matchcontinue;
 end getFileDir;
+
 public function getFullPathFromUri
   input Absyn.Program program;
   input String uri;
@@ -1277,6 +1220,7 @@ algorithm
   (str1,str2,str3) := System.uriToClassAndPath(uri);
   path := getBasePathFromUri(str1,str2,program,Settings.getModelicaPath(Testsuite.isRunning()),printError) + str3;
 end getFullPathFromUri;
+
 public function getBasePathFromUri "Handle modelica:// URIs"
   input String scheme;
   input String iname;
@@ -1313,6 +1257,7 @@ algorithm
       then fail();
   end matchcontinue;
 end getBasePathFromUri;
+
 public function findModelicaPath "Handle modelica:// URIs"
   input list<String> imps;
   input list<String> names;
@@ -1330,6 +1275,7 @@ algorithm
       then findModelicaPath(mps,names,version);
   end matchcontinue;
 end findModelicaPath;
+
 public function findModelicaPath2 "Handle modelica:// URIs"
   input String mp;
   input list<String> inames;

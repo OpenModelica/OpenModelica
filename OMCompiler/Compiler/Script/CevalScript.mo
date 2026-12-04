@@ -2529,6 +2529,7 @@ protected
   Boolean recursive, qualified, sort, builtin, protects, constants;
   Absyn.Program p;
   list<Absyn.Path> paths;
+  list<String> cls_names;
 algorithm
   {Values.CODE(Absyn.C_TYPENAME(path)),
    Values.BOOL(recursive),
@@ -2546,20 +2547,20 @@ algorithm
 
   if AbsynUtil.pathEqual(path, Absyn.IDENT("AllLoadedClasses")) then
     if recursive then
-      (_, paths) := ProgramUtil.getClassNamesRecursive(NONE(), p, protects, constants, {});
-      paths := listReverseInPlace(paths);
+      paths := ProgramUtil.getClassNamesRecursive(NONE(), p, protects, constants);
     else
       paths := Interactive.getTopClassnames(p);
     end if;
   else
     if recursive then
-      (_, paths) := ProgramUtil.getClassNamesRecursive(SOME(path), p, protects, constants, {});
-      paths := listReverseInPlace(paths);
+      paths := ProgramUtil.getClassNamesRecursive(SOME(path), p, protects, constants);
     else
-      paths := Interactive.getClassnamesInPath(path, p, protects, constants);
+      cls_names := ProgramUtil.getClassNamesInPath(path, p, protects, constants);
 
       if qualified then
-        paths := list(AbsynUtil.joinPaths(path, p) for p in paths);
+        paths := list(AbsynUtil.suffixPath(path, c) for c in cls_names);
+      else
+        paths := list(Absyn.Path.IDENT(c) for c in cls_names);
       end if;
     end if;
   end if;
