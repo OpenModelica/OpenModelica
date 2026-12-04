@@ -55,6 +55,18 @@ foreach(_cmd _rust_src_sync_cmd _rust_simrt_sync_cmd)
     message(FATAL_ERROR "Initial Rust source mirror failed (${_cmd}).")
   endif()
 endforeach()
+
+# rustup installs the toolchain of rust-toolchain.toml here, not in the parallel
+# cargo builds, which would all try to install it at the same time.
+execute_process(COMMAND ${CARGO_EXECUTABLE} --version
+                WORKING_DIRECTORY ${RUST_OMC_DIR}
+                OUTPUT_VARIABLE _rust_omc_cargo_version OUTPUT_STRIP_TRAILING_WHITESPACE
+                RESULT_VARIABLE _rust_omc_cargo_rc)
+if(_rust_omc_cargo_rc)
+  message(FATAL_ERROR "rust_omc: `cargo --version` failed in ${RUST_OMC_DIR}.")
+endif()
+message(STATUS "rust_omc: ${_rust_omc_cargo_version}")
+
 add_custom_target(rust_src_sync
   COMMAND ${_rust_src_sync_cmd}
   COMMAND ${_rust_simrt_sync_cmd}
@@ -876,6 +888,8 @@ option(RUST_OMC_WASM_OPT "Run wasm-opt -Oz on the produced wasm (slow; OFF for f
 if(NOT RUST_OMC_WASM_OPT)
   set(WASM_OPT_EXECUTABLE "")
   message(STATUS "rust_omc: wasm-opt disabled (RUST_OMC_WASM_OPT=OFF)")
+elseif(NOT WASM_OPT_EXECUTABLE)
+  set(WASM_OPT_EXECUTABLE "")
 endif()
 # Older wasm-opt cannot parse the wasm-bindgen output (table.fill).
 set(RUST_OMC_WASM_OPT_MIN_VERSION 120)
