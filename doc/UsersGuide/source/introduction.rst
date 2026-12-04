@@ -148,6 +148,8 @@ environment:
    algorithms and Pareto front optimization, works integrated with
    the simulators and automatically accesses variables and design
    parameters from the Modelica model.
+   OMOptim is not maintained, is only available when OpenModelica 1.28
+   is compiled from source, and will be removed in OpenModelica 2.0.0.
 
 -  *Dynamic Optimization subsystem*. This is dynamic optimization using
    collocation methods, for Modelica models extended with

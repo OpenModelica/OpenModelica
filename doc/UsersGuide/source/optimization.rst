@@ -12,7 +12,8 @@ OpenModelica:
    dynamic optimization.
 
 -  Classical :ref:`parameter-sweep-optimization-using-omoptim`. Use this if you have a
-   static optimization problem.
+   static optimization problem. OMOptim is not maintained, is only available when
+   OpenModelica is compiled from source, and will be removed in OpenModelica 2.0.0.
 
 .. include:: OM_DOWithAnnotations.rst
 
@@ -279,6 +280,17 @@ below:
 Parameter Sweep Optimization using OMOptim
 ******************************************
 
+.. warning ::
+
+  OMOptim is not maintained and is borderline unusable. It is not part of
+  the OpenModelica installers and packages. It is only available when you
+  compile OpenModelica 1.28 from source, from the ``maintenance/v1.28``
+  branch, with the CMake option ``-DOM_OMOPTIM_ENABLE=ON``. OMOptim will be
+  removed in OpenModelica 2.0.0.
+
+  OMOptim does not do optimal control. For time-varying inputs, use
+  :ref:`builtin-dynamic-optimization`.
+
 OMOptim is a tool for parameter sweep design optimization of Modelica
 models. By optimization, one should understand a procedure which
 minimizes/maximizes one or more objective functions by adjusting one or
@@ -348,9 +360,9 @@ Set problem in OMOptim
 Launch OMOptim
 ^^^^^^^^^^^^^^
 
-OMOptim can be launched using the executable placed in
-OpenModelicaInstallationDirectory/bin/ OMOptim/OMOptim.exe. Alternately,
-choose OpenModelica > OMOptim from the start menu.
+Compile OpenModelica from the ``maintenance/v1.28`` branch with
+``-DOM_OMOPTIM_ENABLE=ON`` and build the ``install`` target. Then start
+``bin/OMOptim`` from the installation directory.
 
 Create a new project
 ^^^^^^^^^^^^^^^^^^^^
@@ -400,7 +412,7 @@ When the model correctly loaded, you should see a window similar to :numref:`omo
 Create a new optimization problem
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Problem->Add Problem->Optimization
+Problems->Optimization
 
 A dialog should appear. Select the model you want to optimize. Only
 Model can be selected (no Package, Component, Block…).
