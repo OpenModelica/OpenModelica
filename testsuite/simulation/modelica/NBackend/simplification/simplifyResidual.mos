@@ -1,10 +1,7 @@
 // name: simplifyResidual
 // keywords: NewBackend
 // status: correct
-// cflags: --newBackend
-
-// FIXME is this test still relevant?
-// The equations are solved without generating residuals.
+// cflags: --newBackend -d=dumpSimplify
 
 loadString("
 model SimplifyResidual
@@ -18,12 +15,9 @@ equation
 end SimplifyResidual;
 "); getErrorString();
 
-setCommandLineOptions("-d=dumpSimplify"); getErrorString();
 translateModel(SimplifyResidual); getErrorString();
 
 // Result:
-// true
-// ""
 // true
 // ""
 // ### dumpSimplify | NBackendDAE.simplify ###
