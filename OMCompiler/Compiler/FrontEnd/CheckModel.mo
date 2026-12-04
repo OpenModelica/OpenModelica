@@ -255,12 +255,6 @@ algorithm
     case DAE.STMT_BREAK(_) then ();
     case DAE.STMT_CONTINUE(_) then ();
     case DAE.STMT_ARRAY_INIT() then ();
-    // MetaModelica extension. KS
-    case DAE.STMT_FAILURE(body = stmts)
-      algorithm
-        statementListOutputs(stmts, expand, outputs);
-      then ();
-
     else
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);

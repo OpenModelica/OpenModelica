@@ -157,39 +157,16 @@ match exp
     let exp_str = dumpExp(expr, stringDelimiter)
     let iter_str = (iterators |> it => dumpReductionIterator(it, stringDelimiter) ;separator=", ")
     '<%name_str%>(<%exp_str%> for <% match ri.iterType case THREAD() then "threaded " %><%iter_str%>)'
-  case LIST(__) then
-    let expl_str = dumpExpList(valList, stringDelimiter, ", ")
-    'List(<%expl_str%>)'
-  case CONS(__) then
-    let car_str = dumpExp(car, stringDelimiter)
-    let cdr_str = dumpExp(cdr, stringDelimiter)
-    'listCons(<%car_str%>, <%cdr_str%>)'
-  case META_TUPLE(__) then
-    let tuple_str = dumpExpList(listExp, stringDelimiter, ", ")
-    'Tuple(<%tuple_str%>)'
-  case META_OPTION(exp = SOME(exp)) then 'SOME(<%dumpExp(exp, stringDelimiter)%>)'
-  case META_OPTION(__) then 'NONE()'
   case METARECORDCALL(__) then
     let name_str = AbsynDumpTpl.dumpPath(path)
     let args_str = dumpExpList(args, stringDelimiter, ", ")
     '<%name_str%>(<%args_str%>)'
-  case MATCHEXPRESSION(__) then
-    let match_ty = dumpMatchType(matchType)
-    let inputs_str = dumpExpList(inputs, stringDelimiter, ", ")
-    let case_str = (cases |> c => dumpMatchCase(c) ;separator="\n")
-    <<
-    <%match_ty%> (<%inputs_str%>)
-        <%case_str%>
-      end <%match_ty%>
-    >>
   case BOX(__) then
     '#(<%dumpExp(exp, stringDelimiter)%>)'
   case UNBOX(__) then
     'unbox(<%dumpExp(exp, stringDelimiter)%>)'
   case SHARED_LITERAL(__) then
     if typeinfo() then '/* Shared literal <%index%> */ <%dumpExp(exp, stringDelimiter)%>' else dumpExp(exp, stringDelimiter)
-  case PATTERN(__) then (if typeinfo() then '/*pattern*/') + dumpPattern(pattern)
-
   else errorMsg("ExpressionDumpTpl.dumpExp: Unknown expression.")
 end dumpExp;
 
@@ -413,23 +390,8 @@ match ty
     let ty_str = (types |> ty => dumpType(ty) ;separator=", ")
     '(<%ty_str%>'
   case T_CODE(__) then '#T_CODE#'
-  case T_METALIST(__) then
-    let ty_str = dumpType(ty)
-    'list<<%ty_str%>>'
-  case T_METATUPLE(__) then
-    let ty_str = (types |> ty => dumpType(ty) ;separator=", ")
-    'tuple<<%ty_str%>>'
-  case T_METAOPTION(__) then
-    let ty_str = dumpType(ty)
-    'Option<<%ty_str%>>'
-  case T_METAUNIONTYPE(__) then AbsynDumpTpl.dumpPath(path)
-  case T_METARECORD(__) then AbsynDumpTpl.dumpPath(path)
-  case T_METAARRAY(__) then
-    let ty_str = dumpType(ty)
-    'array<<%ty_str%>>'
   case T_METABOXED(__) then dumpType(ty)
   case T_METAPOLYMORPHIC(__) then 'polymorphic<<%name%>>'
-  case T_METATYPE(__) then dumpType(ty)
   case T_UNKNOWN(__) then '#T_UNKNOWN#'
   case T_ANYTYPE(__) then 'Any'
   case T_NORETCALL(__) then '#T_NORETCALL#'
@@ -455,80 +417,6 @@ end dumpDimension;
 template dumpClassState(ClassInf.State state)
 ::= AbsynDumpTpl.dumpPath(ClassInfUtil.getStateName(state))
 end dumpClassState;
-
-template dumpMatchType(DAE.MatchType ty)
-::=
-match ty
-  case MATCHCONTINUE() then "matchcontinue"
-  case MATCH(switch = NONE()) then "match"
-  case MATCH(switch = SOME(_)) then "match /* switch */"
-end dumpMatchType;
-
-template dumpMatchCase(DAE.MatchCase mcase)
-::=
-match mcase
-  case CASE(body = {}, result = SOME(result)) then
-    let pat_str = dumpPatterns(patterns)
-    let res_str = dumpExp(result, "\"")
-    'case (<%pat_str%>) then <%res_str%>;'
-  case CASE(body = {}, result = NONE()) then
-    let pat_str = dumpPatterns(patterns)
-    'case (<%pat_str%>) then fail();'
-  case CASE(result = SOME(result)) then
-    let pat_str = dumpPatterns(patterns)
-    let res_str = dumpExp(result, "\"")
-    let body_str = DAEDumpTpl.dumpStatements(body)
-    <<
-    case (<%pat_str%>)
-      algorithm
-        <%body_str%>
-      then
-        <%res_str%>;
-    >>
-  case CASE(__) then
-    let pat_str = dumpPatterns(patterns)
-    let body_str = DAEDumpTpl.dumpStatements(body)
-    <<
-    case (<%pat_str%>)
-      algorithm
-        <%body_str%>
-      then
-        fail();
-    >>
-end dumpMatchCase;
-
-template dumpPatterns(list<DAE.Pattern> patterns)
-::= (patterns |> pat => dumpPattern(pat) ;separator=", ")
-end dumpPatterns;
-
-template dumpPattern(DAE.Pattern pattern)
-::=
-match pattern
-  case PAT_WILD() then "_"
-  case PAT_AS(pat = PAT_WILD()) then id
-  case PAT_AS_FUNC_PTR(pat = PAT_WILD()) then id
-  case PAT_SOME(__) then 'SOME(<%dumpPattern(pat)%>)'
-  case PAT_META_TUPLE(__) then '(<%dumpPatterns(patterns)%>)'
-  case PAT_CALL_TUPLE(__) then '(<%dumpPatterns(patterns)%>)'
-  case PAT_CALL(__) then
-    let name_str = AbsynDumpTpl.dumpPath(name)
-    let pat_str = dumpPatterns(patterns)
-    '<%name_str%>(<%pat_str%>)'
-  case PAT_CALL_NAMED(__) then
-    let name_str = AbsynDumpTpl.dumpPath(name)
-    let pat_str = (patterns |> pat => dumpNamedPattern(pat) ;separator=", ")
-    '<%name_str%>(<%pat_str%>)'
-  case PAT_CONS(__) then '<%dumpPattern(head)%>::<%dumpPattern(tail)%>'
-  case PAT_CONSTANT(__) then dumpExp(exp, "\"")
-  case PAT_AS(__) then '<%id%> as <%dumpPattern(pat)%>'
-  case PAT_AS_FUNC_PTR(__) then '<%id%> as <%dumpPattern(pat)%>'
-  else "*PATTERN*"
-end dumpPattern;
-
-template dumpNamedPattern(tuple<Pattern, String, Type> pattern)
-::= match pattern case (pat, id, _) then '<%id%> = <%dumpPattern(pat)%>'
-end dumpNamedPattern;
-
 
 
 template dumpExpCrefs(DAE.Exp exp, String stringDelimiter)
@@ -620,38 +508,16 @@ match exp
     let exp_str = dumpExp(expr, stringDelimiter)
     let iter_str = (iterators |> it => dumpReductionIterator(it, stringDelimiter) ;separator=", ")
     '<%name_str%>(<%exp_str%> for <% match ri.iterType case THREAD() then "threaded " %><%iter_str%>)'
-  case LIST(__) then
-    let expl_str = dumpExpList(valList, stringDelimiter, ", ")
-    'List(<%expl_str%>)'
-  case CONS(__) then
-    let car_str = dumpExp(car, stringDelimiter)
-    let cdr_str = dumpExp(cdr, stringDelimiter)
-    'listCons(<%car_str%>, <%cdr_str%>)'
-  case META_TUPLE(__) then
-    let tuple_str = dumpExpList(listExp, stringDelimiter, ", ")
-    'Tuple(<%tuple_str%>)'
-  case META_OPTION(exp = SOME(exp)) then 'SOME(<%dumpExp(exp, stringDelimiter)%>)'
-  case META_OPTION(__) then 'NONE()'
   case METARECORDCALL(__) then
     let name_str = AbsynDumpTpl.dumpPath(path)
     let args_str = dumpExpList(args, stringDelimiter, ", ")
     '<%name_str%>(<%args_str%>)'
-  case MATCHEXPRESSION(__) then
-    let match_ty = dumpMatchType(matchType)
-    let inputs_str = dumpExpList(inputs, stringDelimiter, ", ")
-    let case_str = (cases |> c => dumpMatchCase(c) ;separator="\n")
-    <<
-    <%match_ty%> (<%inputs_str%>)
-        <%case_str%>
-      end <%match_ty%>
-    >>
   case BOX(__) then
     '#(<%dumpExp(exp, stringDelimiter)%>)'
   case UNBOX(__) then
     'unbox(<%dumpExp(exp, stringDelimiter)%>)'
   case SHARED_LITERAL(__) then
     dumpExpCrefs(exp, stringDelimiter)
-  case PATTERN(__) then dumpPattern(pattern)
   else errorMsg("ExpressionDumpTpl.dumpExp: Unknown expression.")
 end dumpExpCrefs;
 

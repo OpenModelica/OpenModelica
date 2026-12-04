@@ -105,7 +105,7 @@ algorithm
     funcelems := DAEUtil.getFunctionList(functionTree);
     funcelems := Inline.inlineCallsInFunctions(funcelems, (NONE(), {DAE.NORM_INLINE(), DAE.AFTER_INDEX_RED_INLINE()}));
     (funcelems, outLiterals as (_, _, lits)) := simulationFindLiterals(funcelems);
-    (outFunctions, outRecordDecls, outIncludes, outIncludeDirs, outLibs, outLibPaths) := SimCodeFunctionUtil.elaborateFunctions(inProgram, funcelems, {}, lits, {}); // Do we need metarecords here as well?
+    (outFunctions, outRecordDecls, outIncludes, outIncludeDirs, outLibs, outLibPaths) := SimCodeFunctionUtil.elaborateFunctions(inProgram, funcelems, lits, {});
   else
     if Error.getNumErrorMessages() == num_errors then
       Error.addInternalError("Creation of Modelica functions failed.", sourceInfo());

@@ -57,7 +57,6 @@ protected
 import Error;
 import List;
 import FGraph;
-import Config;
 import SCodeUtil;
 
 public
@@ -402,14 +401,10 @@ protected function printElementConflictError
 protected
   SourceInfo info1, info2;
 algorithm
-  if Config.acceptMetaModelicaGrammar() then
-    dummy := newRef;
-  else
-    info1 := SCodeUtil.elementInfo(FNode.getElementFromRef(newRef));
-    info2 := SCodeUtil.elementInfo(FNode.getElementFromRef(oldRef));
-    Error.addMultiSourceMessage(Error.DOUBLE_DECLARATION_OF_ELEMENTS, {name}, {info2, info1});
-    fail();
-  end if;
+  info1 := SCodeUtil.elementInfo(FNode.getElementFromRef(newRef));
+  info2 := SCodeUtil.elementInfo(FNode.getElementFromRef(oldRef));
+  Error.addMultiSourceMessage(Error.DOUBLE_DECLARATION_OF_ELEMENTS, {name}, {info2, info1});
+  fail();
 end printElementConflictError;
 
 public function addImportToRef
@@ -842,8 +837,7 @@ public function isEncapsulated
 algorithm
   b := match inNode
     case FCore.N(data = FCore.CL(e = SCode.CLASS(encapsulatedPrefix = SCode.ENCAPSULATED()))) then true;
-    case FCore.N(data = FCore.CO()) guard boolEq(Config.acceptMetaModelicaGrammar(), false)
-      then true;
+    case FCore.N(data = FCore.CO()) then true;
     else false;
   end match;
 end isEncapsulated;

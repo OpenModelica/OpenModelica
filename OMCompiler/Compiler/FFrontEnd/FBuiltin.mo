@@ -442,22 +442,6 @@ algorithm
                                  FGraph.top(graph), "inStream", graph);
 end initialGraphModelica;
 
-function initialGraphMetaModelica
-  input output FGraph.Graph graph;
-  input MakeTypeNode mkTypeNode;
-algorithm
-  if not Config.acceptMetaModelicaGrammar() then
-    return;
-  end if;
-
-  // getGlobalRoot can not be represented by a regular function...
-  graph := mkTypeNode({DAE.T_FUNCTION(
-      {DAE.FUNCARG("index",DAE.T_INTEGER_DEFAULT,DAE.C_VAR(),DAE.NON_PARALLEL(),NONE())},
-      DAE.T_METABOXED_DEFAULT,
-      DAE.FUNCTION_ATTRIBUTES_BUILTIN,
-      Absyn.IDENT("getGlobalRoot"))}, FGraph.top(graph), "getGlobalRoot", graph);
-end initialGraphMetaModelica;
-
 function initialGraphOptimica
   input output FGraph.Graph graph;
   input MakeCompNode mkCompNode;

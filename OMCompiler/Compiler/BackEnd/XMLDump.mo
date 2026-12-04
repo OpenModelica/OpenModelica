@@ -2068,15 +2068,6 @@ algorithm
         // NOT PART OF THE MODELICA LANGUAGE
       then  ();
       // MetaModelica list
-    case DAE.LIST()
-      algorithm
-        // NOT PART OF THE MODELICA LANGUAGE
-      then ();
-        // MetaModelica list cons
-    case DAE.CONS()
-      algorithm
-        // NOT PART OF THE MODELICA LANGUAGE
-      then ();
     case _
       algorithm
         dumpComment("UNKNOWN EXPRESSION: " + ExpressionBasics.printExpStr(inExp));

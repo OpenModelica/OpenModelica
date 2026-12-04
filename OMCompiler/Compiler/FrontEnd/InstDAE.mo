@@ -64,7 +64,6 @@ protected import InstBinding;
 protected import InstUtil;
 protected import List;
 import SCodeUtil;
-protected import Types;
 protected import DAEDump;
 protected import System;
 protected import Util;
@@ -317,7 +316,7 @@ algorithm
       then
         DAE.DAE({DAE.VAR(vn,kind,dir,daePrl,prot,ty,e,finst_dims,ct,source,dae_var_attr,comment,io,false)});
 
-    // MetaModelica extensions
+    // function reference
     case (vn, tty as DAE.T_FUNCTION(), ct, kind, dir, daePrl, prot, e, inst_dims, _, dae_var_attr, comment, _)
       algorithm
         finst_dims := List.flatten(inst_dims);
@@ -325,16 +324,6 @@ algorithm
         tty.path := path;
       then
         DAE.DAE({DAE.VAR(vn,kind,dir,daePrl,prot,tty,e,finst_dims,ct,source,dae_var_attr,comment,io,false)});
-
-    // MetaModelica extension
-    case (vn, ty, ct, kind, dir, daePrl, prot, e, inst_dims, _, dae_var_attr, comment, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        true := Types.isBoxedType(ty);
-        finst_dims := List.flatten(inst_dims);
-      then
-        DAE.DAE({DAE.VAR(vn,kind,dir,daePrl,prot,ty,e,finst_dims,ct,source,dae_var_attr,comment,io,false)});
-    /*----------------------------*/
 
     else DAE.emptyDae;
   end matchcontinue;

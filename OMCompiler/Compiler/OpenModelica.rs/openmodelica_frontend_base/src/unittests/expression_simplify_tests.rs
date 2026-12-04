@@ -37,7 +37,7 @@ fn real_array_type(dims: &[Option<i32>]) -> Ref<DAE::Type> {
         })
         .collect();
     Ref::new(DAE::Type::T_ARRAY {
-        ty: DAE::T_REAL_DEFAULT(),
+        ty: DAE::T_REAL_DEFAULT.clone(),
         dims: dims.into_iter().collect(),
     })
 }
@@ -49,7 +49,7 @@ fn rconst(r: f64) -> Ref<DAE::Exp> {
 }
 
 fn int_cref(name: &str) -> Ref<DAE::Exp> {
-    let ty = DAE::T_INTEGER_DEFAULT();
+    let ty = DAE::T_INTEGER_DEFAULT.clone();
     Ref::new(DAE::Exp::CREF {
         componentRef: Ref::new(DAE::ComponentRef::CREF_IDENT {
             ident: arcstr::format!("{}", name),
@@ -169,13 +169,13 @@ fn failed_simplify_leaves_no_checkpoint() {
         path: Ref::new(Absyn::Path::IDENT { name: literal!("R") }),
         exps: list![rconst(1.0)],
         comp: list![literal!("a")],
-        ty: DAE::T_COMPLEX_DEFAULT_RECORD(),
+        ty: DAE::T_COMPLEX_DEFAULT_RECORD.clone(),
     });
     let rsub = Ref::new(DAE::Exp::RSUB {
         exp: record,
         ix: -1,
         fieldName: literal!("b"),
-        ty: DAE::T_REAL_DEFAULT(),
+        ty: DAE::T_REAL_DEFAULT.clone(),
     });
     assert!(ExpressionSimplify::simplify(rsub).is_err());
     assert_eq!(ErrorExt::getNumCheckpoints(), 0);

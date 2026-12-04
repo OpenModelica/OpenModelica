@@ -1985,7 +1985,7 @@ algorithm
   daeMainFunction := DAEUtil.getNamedFunction(path, functions);
   dependencies := list(f for f guard not referenceEq(f, daeMainFunction) in DAEUtil.getFunctionList(functions));
   (daeElements, literals) := SimCodeFunctionUtil.findLiterals(daeMainFunction::dependencies);
-  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, {}, literals, {});
+  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, literals, {});
   fnCode := match fns
     case (mainFunction as SimCodeFunction.EXTERNAL_FUNCTION(name = name)) :: fns
       guard AbsynUtil.pathEqual(AbsynUtil.makeNotFullyQualified(name), path)
@@ -2110,7 +2110,6 @@ algorithm
           Debug.traceln("CALL: try to evaluate function: " + AbsynUtil.pathString(funcpath));
         end if;
 
-        false := Types.hasMetaArray(ty);
         (cache, newval) := cevalCallFunctionEvaluate(inCache,inEnv,inExp,inValuesValueLst,impl,inMsg);
 
         // Debug.fprintln(Flags.DYN_LOAD, "CALL: constant evaluation success: " + AbsynUtil.pathString(funcpath));
@@ -2128,16 +2127,6 @@ algorithm
         end if;
       then
         fail();
-/*
-    case (cache,env, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(ty = ty, builtin = false)), _, _, msg as Absyn.MSG(info), _)
-      algorithm
-        failure(cevalIsExternalObjectConstructor(cache, funcpath, env, msg));
-        true = isCompleteFunction(cache, env, funcpath);
-        true = Types.hasMetaArray(ty);
-        str = ExpressionBasics.printExpStr(inExp);
-        Error.addSourceMessage(Error.FUNCTION_RETURNS_META_ARRAY, {str}, info);
-      then fail();
-*/
     else fail();
 
   end matchcontinue;
@@ -2393,7 +2382,7 @@ protected
 algorithm
   setGlobalRoot(Global.optionSimCode, NONE());
   (daeElements,literals) := SimCodeFunctionUtil.findLiterals(idaeElements);
-  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, {}, literals, inIncludes);
+  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, literals, inIncludes);
   makefileParams := SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true);
   // remove OpenModelica.threadData.ThreadData
   fns := removeThreadDataFunction(fns, {});

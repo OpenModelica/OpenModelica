@@ -1897,11 +1897,6 @@ algorithm
       case DAE.STMT_RETURN() then (stmt, extraArg);
       case DAE.STMT_BREAK() then (stmt, extraArg);
 
-      // MetaModelica extension. KS
-      case DAE.STMT_FAILURE(body=stmts, source=source) algorithm
-        (stmts2, extraArg) := traverseStmtsExps(stmts, extraArg, inKnvars);
-      then (DAE.STMT_FAILURE(stmts2, source), extraArg);
-
       else algorithm
         Error.addInternalError(getInstanceName() + " failed: " + DAEDump.ppStatementStr(stmt), sourceInfo());
       then fail();

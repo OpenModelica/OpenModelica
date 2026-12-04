@@ -55,7 +55,6 @@ public import SCode;
 
 // protected imports
 protected import AvlSetString;
-protected import Config;
 protected import ClassInfUtil;
 protected import Debug;
 protected import Dump;
@@ -110,13 +109,6 @@ algorithm
   */
   duplicates := List.sortedDuplicates(List.sort(inElementsFromExtendsScope,
                                       SCodeUtil.elementEqual), SCodeUtil.elementEqual);
-  /*
-    For MetaModelica grammar we allow a special instance of this rule.
-    We only keep duplicate that are not restricted to TypeVar.
-  */
-  if Config.acceptMetaModelicaGrammar() then
-    duplicates := List.filterOnFalse(duplicates, SCodeUtil.isTypeVar);
-  end if;
   if not listEmpty(duplicates) then
     duplicateUnparseStrings := list(SCodeDump.unparseElementStr(i) for i in duplicates);
     if listLength(duplicates) > 1 then

@@ -565,38 +565,11 @@ algorithm
       // Reductions contain too much information to compare in a sane manner.
       then valueEq(inExp1, inExp2);
 
-    case DAE.LIST()
-      algorithm
-        DAE.LIST(valList = expl) := inExp2;
-      then
-        expEqualNoCrefSubsList(inExp1.valList, expl);
-
-    case DAE.CONS()
-      algorithm
-        DAE.CONS(car = e1, cdr = e2) := inExp2;
-      then
-        expEqualNoCrefSubs(inExp1.car, e1) and expEqualNoCrefSubs(inExp1.cdr, e2);
-
-    case DAE.META_TUPLE()
-      algorithm
-        DAE.META_TUPLE(listExp = expl) := inExp2;
-      then
-        expEqualNoCrefSubsList(inExp1.listExp, expl);
-
-    case DAE.META_OPTION()
-      algorithm
-        DAE.META_OPTION(exp = oe) := inExp2;
-      then
-        expEqualNoCrefSubsOpt(inExp1.exp, oe);
-
     case DAE.METARECORDCALL()
       algorithm
         DAE.METARECORDCALL(path = p, args = expl) := inExp2;
       then
         AbsynUtil.pathEqual(inExp1.path, p) and expEqualNoCrefSubsList(inExp1.args, expl);
-
-    case DAE.MATCHEXPRESSION()
-      then valueEq(inExp1, inExp2);
 
     case DAE.BOX()
       algorithm

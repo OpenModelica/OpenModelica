@@ -649,7 +649,6 @@ fn stmt_assigns_to(s: &DAE::Statement, name: &str) -> bool {
         S::STMT_WHEN {
             statementLst, elseWhen, ..
         } => stmts_assign_to(statementLst, name) || elseWhen.as_ref().is_some_and(|w| stmt_assigns_to(w, name)),
-        S::STMT_FAILURE { body, .. } => stmts_assign_to(body, name),
         S::STMT_ASSERT { .. }
         | S::STMT_TERMINATE { .. }
         | S::STMT_REINIT { .. }

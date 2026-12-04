@@ -1236,7 +1236,7 @@ template extTypeXml(Type type, Boolean isInput, Boolean isArray)
                       then "void *"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
                       then 'struct <%underscorePathXml(rname)%>'
-  case T_METATYPE(__) case T_METABOXED(__)    then "modelica_metatype"
+  case T_METABOXED(__) then "modelica_metatype"
   else error(sourceInfo(), 'Unknown external C type <%unparseType(type)%>')
   match type case T_ARRAY(__) then s else if isInput then (if isArray then '<%match s case "const char*" then "" else "const "%><%s%>*' else s) else '<%s%>*'
 end extTypeXml;
@@ -1255,7 +1255,7 @@ template extTypeF77Xml(Type type, Boolean isReference)
                          then "void*"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
                          then 'struct <%underscorePathXml(rname)%>'
-  case T_METATYPE(__) case T_METABOXED(__) then "void*"
+  case T_METABOXED(__) then "void*"
   else error(sourceInfo(), 'Unknown external F77 type <%unparseType(type)%>')
   match type case T_ARRAY(__) then s else if isReference then '<%s%>*' else s
 end extTypeF77Xml;
@@ -1696,28 +1696,6 @@ case STMT_TUPLE_ASSIGN(exp=CALL(__)) then
     </fun:OutputArgument>
     <%retStruct%>
   </fun:FunctionCallStatement>
-  >>
-case STMT_TUPLE_ASSIGN(exp=MATCHEXPRESSION(__)) then
-  let &preExp = buffer "" /*BUFD*/
-  let &afterExp = buffer "" /*BUFD*/
-  let prefix = 'tmp<%System.tmpTick()%>'
-  //let _ = daeExpMatch2Xml(exp, expExpLst, prefix, context, &preExp, &varDecls)
-  let lhsCrefs = (expExpLst |> cr hasindex i1 fromindex 1 =>
-                    let rhsStr = '<%prefix%>_targ<%i1%>'
-                    writeLhsCrefXml(cr, rhsStr, context, &afterExp /*BUFC*/, &varDecls /*BUFD*/)
-                  ;separator="\n")
-  <<
-  <%expExpLst |> cr hasindex i1 fromindex 1 =>
-    let rhsStr = '<%prefix%>_targ<%i1%>'
-    let typ = '<%expTypeFromExpModelicaXml(cr)%>'
-    let initVar = match typ case "modelica_metatype" then ' = NULL' else ''
-    let addRoot = match typ case "modelica_metatype" then ' mmc_GC_add_root(&<%rhsStr%>, mmc_GC_local_state, "<%rhsStr%>");' else ''
-    let &varDecls += '<%typ%> <%rhsStr%><%initVar%>;<%addRoot%><%\n%>'
-    ""
-  ;separator="\n";empty%>
-  <%preExp%>
-  <%lhsCrefs%>
-  <%afterExp%>
   >>
 else error(sourceInfo(), 'algStmtTupleAssign failed')
 end algStmtTupleAssignXml;
@@ -3383,7 +3361,7 @@ template expTypeRWXml(DAE.Type type)
   case T_ARRAY(__)       then '<%expTypeRWXml(ty)%>_ARRAY'
   case T_COMPLEX(complexClassType=RECORD(__))
                       then "TYPE_DESC_RECORD"
-  case T_METATYPE(__) case T_METABOXED(__)    then "TYPE_DESC_MMC"
+  case T_METABOXED(__) then "TYPE_DESC_MMC"
 end expTypeRWXml;
 
 template expTypeShortXml(DAE.Type type)
@@ -3399,7 +3377,7 @@ template expTypeShortXml(DAE.Type type)
   case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
                       then "Complex"
   case T_COMPLEX(__)     then '<%underscorePathXml(ClassInfUtil.getStateName(complexClassType))%>'
-  case T_METATYPE(__) case T_METABOXED(__)    then "MetaType"
+  case T_METABOXED(__) then "MetaType"
   case T_FUNCTION_REFERENCE_VAR(__) then "fnptr"
   case T_UNKNOWN(__) then "Complex" /* TODO: Don't do this to me! */
   case T_ANYTYPE(__) then "Complex" /* TODO: Don't do this to me! */
@@ -3505,13 +3483,8 @@ template expTypeFromExpFlagXml(Exp exp, Integer flag)
   case c as ASUB(__)     then expTypeFlagXml(typeof(c), flag)
   case REDUCTION(__)     then expTypeFlagXml(typeof(exp), flag)
   case e as BOX(__)
-  case e as CONS(__)
-  case e as LIST(__)
   case e as SIZE(__)     then expTypeFlagXml(typeof(e), flag)
 
-  case META_TUPLE(__)
-  case META_OPTION(__)
-  case MATCHEXPRESSION(__)
   case METARECORDCALL(__)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"
   case c as UNBOX(__)    then expTypeFlagXml(c.ty, flag)

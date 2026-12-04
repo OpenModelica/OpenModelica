@@ -29,7 +29,7 @@ fn init_flags() {
 fn make_ident(name: &str) -> metamodelica::Ref<DAE::ComponentRef> {
     CRB::makeCrefIdent(
         arcstr::format!("{}", name),
-        DAE::T_REAL_DEFAULT().clone(),
+        DAE::T_REAL_DEFAULT.clone(),
         metamodelica::nil(),
     )
 }
@@ -38,13 +38,13 @@ fn make_ident_with_subs(
     name: &str,
     subs: metamodelica::List<metamodelica::Ref<DAE::Subscript>>,
 ) -> metamodelica::Ref<DAE::ComponentRef> {
-    CRB::makeCrefIdent(arcstr::format!("{}", name), DAE::T_REAL_DEFAULT().clone(), subs)
+    CRB::makeCrefIdent(arcstr::format!("{}", name), DAE::T_REAL_DEFAULT.clone(), subs)
 }
 
 fn make_qual(name: &str, rest: metamodelica::Ref<DAE::ComponentRef>) -> metamodelica::Ref<DAE::ComponentRef> {
     CRB::makeCrefQual(
         arcstr::format!("{}", name),
-        DAE::T_REAL_DEFAULT().clone(),
+        DAE::T_REAL_DEFAULT.clone(),
         metamodelica::nil(),
         rest,
     )

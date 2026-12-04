@@ -850,7 +850,7 @@ algorithm
       algorithm
         (exp, ty) := Types.matchType(exp, ty, inType, true);
       then
-        (exp, Values.OPTION(NONE()));
+        (exp, Values.EMPTY("", "", Types.typeToValue(inType), ""));
 
     case SOME(DAE.NAMEMOD(ident = ident, mod = DAE.MOD(binding =
         SOME(DAE.TYPED(modifierAsExp = exp, properties = DAE.PROP(type_ = ty))))))

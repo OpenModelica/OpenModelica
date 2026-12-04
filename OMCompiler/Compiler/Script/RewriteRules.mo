@@ -808,22 +808,6 @@ algorithm
       then
         outBinds;
 
-    case (DAE.CONS(e1a, e2a), DAE.CONS(e1b, e2b))
-      algorithm
-        outBinds := matchesBackEnd(e1a, e1b, inAcc);
-        outBinds := matchesBackEnd(e2a, e2b, outBinds);
-      then outBinds;
-
-    // TODO! support matchexp
-    case (DAE.MATCHEXPRESSION(), DAE.MATCHEXPRESSION())
-      then inAcc;
-
-    case (DAE.LIST(exps1a), DAE.LIST(exps1b))
-      algorithm
-        outBinds := matchesExpLstBackEnd(exps1a, exps1b, inAcc);
-      then
-        outBinds;
-
   end matchcontinue;
 end matchesBackEnd;
 

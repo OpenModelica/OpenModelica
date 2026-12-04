@@ -71,7 +71,6 @@ protected import Debug;
 protected import SCodeDump;
 import SCodeUtil;
 protected import Util;
-protected import Config;
 protected import DAEUtil;
 protected import PrefixUtil;
 protected import Error;
@@ -352,8 +351,7 @@ algorithm
         false := SCodeUtil.isExternalFunctionRestriction(funcRest);
         isImpure := SCodeUtil.isImpureFunctionRestriction(funcRest);
 
-        // if we're not MetaModelica set it to non-partial
-        c := if Config.acceptMetaModelicaGrammar() then inClass else SCodeUtil.setClassPartialPrefix(SCode.NOT_PARTIAL(), inClass);
+        c := SCodeUtil.setClassPartialPrefix(SCode.NOT_PARTIAL(), inClass);
         cs := if instFunctionTypeOnly then InstTypes.TYPE_CALL() else InstTypes.INNER_CALL();
         //print("1 Prefix: " + PrefixUtil.printPrefixStr(pre) + " path: " + n + "\n");
         (cache,cenv,ih,_,DAE.DAE(daeElts),_,ty,_,_,_) :=
@@ -386,10 +384,6 @@ algorithm
 
         daeElts := InstUtil.optimizeFunctionCheckForLocals(fpath,daeElts,NONE(),{},{},{});
         InstUtil.checkFunctionDefUse(daeElts, info);
-        /* Not working 100% yet... Also, a lot of code has unused inputs :( */
-        if false and Config.acceptMetaModelicaGrammar() and not instFunctionTypeOnly then
-          InstUtil.checkFunctionInputUsed(daeElts,NONE(),AbsynUtil.pathString(fpath));
-        end if;
       then
         (cache,env_1,ih,{DAE.FUNCTION(fpath,DAE.FUNCTION_DEF(list(e for e guard not DAEUtil.isComment(e) in daeElts))::derFuncs,ty1,visibility,partialPrefixBool,isImpure,inlineType,{},source,SOME(cmt))});
 

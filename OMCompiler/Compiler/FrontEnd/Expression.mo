@@ -1072,10 +1072,6 @@ algorithm
       then tp;
     case DAE.T_ARRAY(ty = tp,dims = (_ :: ds))
       then DAE.T_ARRAY(tp,ds);
-    case DAE.T_METATYPE(ty = tp)
-      then Types.simplifyType(unliftArray(tp));
-    case DAE.T_METAARRAY(ty = tp)
-      then tp;
     else inType;
   end match;
 end unliftArray;
@@ -2170,8 +2166,6 @@ algorithm
     case DAE.T_COMPLEX()  then sum(sizeOf(varType(v)) for v in inType.varLst);
     case DAE.T_TUPLE()    then sum(sizeOf(ty) for ty in inType.types);
     case DAE.T_FUNCTION() then sizeOf(inType.funcResultType);
-    case DAE.T_METATYPE() then sizeOf(inType.ty);
-
     // 0 for T_UNKNOWN as it can only appear in tuples for WILD()??!!
     case DAE.T_UNKNOWN() then 0;
 
@@ -2627,7 +2621,7 @@ algorithm
       Absyn.Path p;
       String msg;
       DAE.Type ty, iterTp, operTp;
-      list<DAE.Type> tys, typeVars;
+      list<DAE.Type> tys;
       Integer i;
       DAE.Dimension dim;
       DAE.Dimensions iterdims;
@@ -2678,25 +2672,14 @@ algorithm
     case DAE.SIZE(_,NONE()) then DAE.T_ARRAY(DAE.T_INTEGER_DEFAULT,{DAE.DIM_UNKNOWN()});
     case DAE.SIZE(_,SOME(_)) then DAE.T_INTEGER_DEFAULT;
 
-    // MetaModelica extension
-    case DAE.LIST() then DAE.T_METATYPE(DAE.T_METALIST_DEFAULT);
-    case DAE.CONS() then DAE.T_METATYPE(DAE.T_METALIST_DEFAULT);
-    case DAE.META_TUPLE(exps)
-      algorithm
-         tys := List.map(exps, typeof);
-      then
-        DAE.T_METATYPE(DAE.T_METATUPLE(tys));
     case DAE.TUPLE(exps)
       algorithm
          tys := List.map(exps, typeof);
       then DAE.T_TUPLE(tys, NONE());
-    case DAE.META_OPTION() then DAE.T_METATYPE(DAE.T_NONE_DEFAULT);
-    case DAE.METARECORDCALL(path=p, index = i, typeVars=typeVars)
-      then DAE.T_METATYPE(DAE.T_METARECORD(p, AbsynUtil.stripLast(p), typeVars, i, {}, false));
+    case DAE.METARECORDCALL(path=p)
+      then DAE.T_METABOXED(DAE.T_COMPLEX(ClassInf.RECORD(p), {}, NONE()));
     case DAE.BOX(e)
-      then DAE.T_METATYPE(DAE.T_METABOXED(typeof(e)));
-    case DAE.MATCHEXPRESSION(et=tp)
-      then tp;
+      then DAE.T_METABOXED(typeof(e));
     case DAE.UNBOX(ty = tp) then tp;
     case DAE.SHARED_LITERAL(exp = e) then typeof(e);
     // A little crazy, but sometimes we call typeof on things that will not be used in the end...
@@ -5353,8 +5336,6 @@ algorithm
       list<DAE.Element> localDecls;
       list<String> fieldNames;
       DAE.CallAttributes attr;
-      list<DAE.MatchCase> cases, cases_1;
-      DAE.MatchType matchTy;
       Integer index_;
       Option<tuple<DAE.Exp, Integer, Integer>> isExpisASUB;
       DAE.ReductionInfo reductionInfo;
@@ -5564,36 +5545,6 @@ algorithm
       (e, ext_arg) := inFunc(e, ext_arg);
     then (e, ext_arg);
 
-    // MetaModelica list
-    case DAE.CONS(e1, e2) algorithm
-      (e1_1, ext_arg) := traverseExpBottomUp(e1, inFunc, inExtArg);
-      (e2_1, ext_arg) := traverseExpBottomUp(e2, inFunc, ext_arg);
-      e := if referenceEq(e1, e1_1) and referenceEq(e2, e2_1) then inExp else DAE.CONS(e1_1, e2_1);
-      (e, ext_arg) := inFunc(e, ext_arg);
-    then (e, ext_arg);
-
-    case DAE.LIST(expl) algorithm
-      (expl_1, ext_arg) := traverseExpList(expl, inFunc, inExtArg);
-      e := if referenceEq(expl, expl_1) then inExp else DAE.LIST(expl_1);
-      (e, ext_arg) := inFunc(e, ext_arg);
-    then (e, ext_arg);
-
-    case DAE.META_TUPLE(expl) algorithm
-      (expl_1, ext_arg) := traverseExpList(expl, inFunc, inExtArg);
-      e := if referenceEq(expl, expl_1) then inExp else DAE.META_TUPLE(expl_1);
-      (e, ext_arg) := inFunc(e, ext_arg);
-    then (e, ext_arg);
-
-    case DAE.META_OPTION(NONE()) algorithm
-      (e, ext_arg) := inFunc(inExp, inExtArg);
-    then (e, ext_arg);
-
-    case DAE.META_OPTION(SOME(e1)) algorithm
-      (e1_1, ext_arg) := traverseExpBottomUp(e1, inFunc, inExtArg);
-      e := if referenceEq(e1, e1_1) then inExp else DAE.META_OPTION(SOME(e1_1));
-      (e, ext_arg) := inFunc(e, ext_arg);
-    then (e, ext_arg);
-
     case DAE.BOX(e1) algorithm
       (e1_1, ext_arg) := traverseExpBottomUp(e1, inFunc, inExtArg);
       e := if referenceEq(e1, e1_1) then inExp else DAE.BOX(e1_1);
@@ -5613,19 +5564,7 @@ algorithm
     then (e, ext_arg);
     // ---------------------
 
-    case DAE.MATCHEXPRESSION(matchTy, expl, aliases, localDecls, cases, tp) algorithm
-      // Don't traverse the local declarations; we don't store bindings there (yet)
-      (expl_1, ext_arg) := traverseExpList(expl, inFunc, inExtArg);
-      (cases_1, ext_arg) := traverseMatchCases(cases, inFunc, ext_arg);
-      e := if referenceEq(expl, expl_1) and referenceEq(cases, cases_1) then inExp else DAE.MATCHEXPRESSION(matchTy, expl_1, aliases, localDecls, cases_1, tp);
-      (e, ext_arg) := inFunc(e, ext_arg);
-    then (e, ext_arg);
-
     case DAE.SHARED_LITERAL() algorithm
-      (e, ext_arg) := inFunc(inExp, inExtArg);
-    then (e, ext_arg);
-
-    case DAE.PATTERN() algorithm
       (e, ext_arg) := inFunc(inExp, inExtArg);
     then (e, ext_arg);
 
@@ -5989,8 +5928,6 @@ algorithm
       DAE.ReductionIterators riters;
       DAE.CallAttributes attr;
       list<DAE.Element> localDecls;
-      DAE.MatchType matchType;
-      list<DAE.MatchCase> cases;
       ComponentRef cr,cr_1;
       list<list<String>> aliases;
       DAE.ClockKind clk, clk1;
@@ -6159,34 +6096,6 @@ algorithm
     case (_, DAE.EMPTY(), _)
       then (inExp, inArg);
 
-    // MetaModelica list
-    case (_,DAE.CONS(e1,e2),ext_arg)
-      algorithm
-        (e1_1,ext_arg_1) := traverseExpTopDown(e1, func, ext_arg);
-        (e2_1,ext_arg_2) := traverseExpTopDown(e2, func, ext_arg_1);
-      then (if referenceEq(e1, e1_1) and referenceEq(e2, e2_1) then inExp else DAE.CONS(e1_1,e2_1),ext_arg_2);
-
-    case (_,DAE.LIST(expl),ext_arg)
-      algorithm
-        (expl_1,ext_arg_1) := traverseExpListTopDown(expl, func, ext_arg);
-      then (DAE.LIST(expl_1),ext_arg_1);
-
-    case (_,DAE.META_TUPLE(expl),ext_arg)
-      algorithm
-        (expl_1,ext_arg_1) := traverseExpListTopDown(expl, func, ext_arg);
-      then (DAE.META_TUPLE(expl_1),ext_arg_1);
-
-    case (_,DAE.META_OPTION(oe1),ext_arg)
-      algorithm
-        (oe1,ext_arg) := traverseExpOptTopDown(oe1, func, ext_arg);
-      then (DAE.META_OPTION(oe1),ext_arg);
-
-    case (_,DAE.MATCHEXPRESSION(matchType,expl,aliases,localDecls,cases,et),ext_arg)
-      algorithm
-        (expl,ext_arg) := traverseExpListTopDown(expl,func,ext_arg);
-        (cases, ext_arg) := traverseMatchCasesTopDown(cases, func, ext_arg);
-      then (DAE.MATCHEXPRESSION(matchType,expl,aliases,localDecls,cases,et),ext_arg);
-
     case (_,DAE.METARECORDCALL(fn,expl,fieldNames,i,typeVars),ext_arg)
       algorithm
         (expl_1,ext_arg_1) := traverseExpListTopDown(expl, func, ext_arg);
@@ -6201,9 +6110,6 @@ algorithm
       algorithm
         (e1_1,ext_arg_1) := traverseExpTopDown(e1, func, ext_arg);
       then (DAE.BOX(e1_1),ext_arg_1);
-
-    case (_,DAE.PATTERN(),ext_arg)
-      then (inExp,ext_arg);
 
     case (_,DAE.SHARED_LITERAL(),ext_arg)
       then (inExp,ext_arg);
@@ -7481,9 +7387,7 @@ algorithm
       ComponentRef cref, cref_1;
       list<DAE.Exp> expl, expl_1;
       list<list<DAE.Exp>> mat_expl;
-      DAE.MatchType match_ty;
       list<DAE.Element> match_decls;
-      list<DAE.MatchCase> match_cases;
       Integer index, dim;
       Option<tuple<DAE.Exp, Integer, Integer>> opt_exp_asub;
       Absyn.Path path;
@@ -7658,45 +7562,11 @@ algorithm
       then
         (if referenceEq(e1, e1_1) and referenceEq(riters, riters_1) then inExp else DAE.REDUCTION(reductionInfo, e1, riters), arg);
 
-    case DAE.LIST(valList = expl)
-      algorithm
-        (expl_1, arg) := traverseExpListBidir(expl, inEnterFunc, inExitFunc, inArg);
-      then
-        (if referenceEq(expl, expl_1) then inExp else DAE.LIST(expl_1), arg);
-
-    case DAE.CONS(car = e1, cdr = e2)
-      algorithm
-        (e1_1, arg) := traverseExpBidir(e1, inEnterFunc, inExitFunc, inArg);
-        (e2_1, arg) := traverseExpBidir(e2, inEnterFunc, inExitFunc, arg);
-      then
-        (if referenceEq(e1, e1_1) and referenceEq(e2, e2_1) then inExp else DAE.CONS(e1_1, e2_1), arg);
-
-    case DAE.META_TUPLE(listExp = expl)
-      algorithm
-        (expl_1, arg) := traverseExpListBidir(expl, inEnterFunc, inExitFunc, inArg);
-      then
-        (if referenceEq(expl, expl_1) then inExp else DAE.TUPLE(expl_1), arg);
-
-    case DAE.META_OPTION(exp = oe1)
-      algorithm
-        (oe1_1, arg) := traverseExpOptBidir(oe1, inEnterFunc, inExitFunc, inArg);
-      then
-        (if referenceEq(oe1, oe1_1) then inExp else DAE.META_OPTION(oe1_1), arg);
-
     case DAE.METARECORDCALL(path = path, args = expl, fieldNames = strl, index = index, typeVars = typeVars)
       algorithm
         (expl_1, arg) := traverseExpListBidir(expl, inEnterFunc, inExitFunc, inArg);
       then
         (if referenceEq(expl, expl_1) then inExp else DAE.METARECORDCALL(path, expl_1, strl, index, typeVars), arg);
-
-    case DAE.MATCHEXPRESSION(matchType = match_ty, inputs = expl, aliases=aliases,
-        localDecls = match_decls, cases = match_cases, et = ty)
-      algorithm
-        (expl_1, arg) := traverseExpListBidir(expl, inEnterFunc, inExitFunc, inArg);
-        Error.addSourceMessage(Error.COMPILER_NOTIFICATION, {getInstanceName() + " not yet implemented for match expressions. Called using: " + System.dladdr(inEnterFunc) + " " + System.dladdr(inExitFunc)}, sourceInfo());
-        //(cases, tup) = List.mapFold(cases, traverseMatchCase, tup);
-      then
-        (if referenceEq(expl, expl_1) then inExp else DAE.MATCHEXPRESSION(match_ty, expl_1, aliases, match_decls, match_cases, ty), arg);
 
     case DAE.BOX(exp = e1)
       algorithm
@@ -7711,8 +7581,6 @@ algorithm
         (if referenceEq(e1, e1_1) then inExp else DAE.UNBOX(e1_1, ty), arg);
 
     case DAE.SHARED_LITERAL() then (inExp, inArg);
-    case DAE.PATTERN() then (inExp, inArg);
-
     else
       algorithm
         Error.addInternalError(getInstanceName() + " - Unknown expression " + ExpressionBasics.printExpStr(inExp) + ". Called using: " + System.dladdr(inEnterFunc) + " " + System.dladdr(inExitFunc), sourceInfo());
@@ -9496,13 +9364,6 @@ algorithm
   end match;
 end isArray;
 
-public function isMetaArray "returns true if expression is a MM array."
-  input DAE.Exp inExp;
-  output Boolean outB;
-algorithm
-  outB := Types.isMetaArray(typeof(inExp));
-end isMetaArray;
-
 public function isMatrix "returns true if expression is an matrix.
 "
   input DAE.Exp inExp;
@@ -9991,38 +9852,12 @@ algorithm
       then false;
     */
     // not equal
-    case (DAE.LIST(valList = expl1),DAE.LIST(valList = expl2))
-      then expStructuralEqualList(expl1, expl2);
-
-    case (DAE.CONS(car = e11,cdr = e12),
-          DAE.CONS(car = e21,cdr = e22))
-      algorithm
-        b := expStructuralEqual(e11, e21);
-        b := if b then expStructuralEqual(e12, e22) else b;
-      then
-        b;
-
-    case (DAE.META_TUPLE(listExp = expl1),DAE.META_TUPLE(listExp = expl2))
-      then expStructuralEqualList(expl1, expl2);
-
-    case (DAE.META_OPTION(exp = NONE()),
-          DAE.META_OPTION(exp = NONE()))
-      then true;
-
-    case (DAE.META_OPTION(exp = SOME(e1)),
-          DAE.META_OPTION(exp = SOME(e2)))
-      then expStructuralEqual(e1, e2);
-
     case (DAE.METARECORDCALL(path = path1,args = expl1),DAE.METARECORDCALL(path = path2,args = expl2))
       algorithm
         b := AbsynUtil.pathEqual(path1, path2);
         b := if b then expStructuralEqualList(expl1, expl2) else b;
       then
         b;
-
-    case (e1 as DAE.MATCHEXPRESSION(),
-          e2 as DAE.MATCHEXPRESSION())
-      then valueEq(e1,e2);
 
     case (DAE.BOX(e1),DAE.BOX(e2))
       then expStructuralEqual(e1, e2);
@@ -10617,21 +10452,6 @@ algorithm
   end match;
 end subscriptContain2;
 
-public function hasNoSideEffects
-  "Returns true if the expression is free from side-effects. Use with traverseExpBottomUp."
-  input DAE.Exp inExp;
-  input Boolean ib;
-  output DAE.Exp outExp;
-  output Boolean ob;
-algorithm
-  (outExp,ob) := match inExp
-    local
-    case DAE.CALL() then (inExp,false);
-    case DAE.MATCHEXPRESSION() then (inExp,false);
-    else (inExp,ib);
-  end match;
-end hasNoSideEffects;
-
 public function isBuiltinFunctionReference
   "Returns true if the expression is a reference to a builtin function"
   input DAE.Exp exp;
@@ -10642,15 +10462,6 @@ algorithm
     else false;
   end match;
 end isBuiltinFunctionReference;
-
-public function makeCons "DAE.CONS"
-  input DAE.Exp car;
-  input DAE.Exp cdr;
-  output DAE.Exp exp;
-  annotation(__OpenModelica_EarlyInline = true);
-algorithm
-  exp := DAE.CONS(car,cdr);
-end makeCons;
 
 public function makeBuiltinCall
   "Create a DAE.CALL with the given data for a call to a builtin function."
@@ -10997,29 +10808,13 @@ algorithm
     case DAE.CODE() then complexityVeryBig;
     case DAE.EMPTY() then complexityVeryBig;
     case DAE.REDUCTION() then complexityVeryBig; /* TODO: We need a real traversal... */
-    case DAE.LIST(valList=exps)
-      algorithm
-        c1 := List.applyAndFold(exps,intAdd,complexity,complexityAlloc);
-        c2 := listLength(exps);
-      then c1+c2+complexityAlloc;
-    case DAE.CONS(car=e1,cdr=e2)
-      then complexityAlloc+complexity(e1)+complexity(e2);
-    case DAE.META_TUPLE(listExp=exps)
-      algorithm
-        c1 := List.applyAndFold(exps,intAdd,complexity,complexityAlloc);
-        c2 := listLength(exps);
-      then complexityAlloc+c1+c2;
-    case DAE.META_OPTION(exp=NONE()) then 0;
-    case DAE.META_OPTION(exp=SOME(e)) then complexity(e)+complexityAlloc;
     case DAE.METARECORDCALL(args=exps)
       algorithm
         c1 := List.applyAndFold(exps,intAdd,complexity,complexityAlloc);
         c2 := listLength(exps);
       then c1+c2+complexityAlloc;
-    case DAE.MATCHEXPRESSION() then complexityVeryBig;
     case DAE.BOX(exp=e) then complexityAlloc+complexity(e);
     case DAE.UNBOX(exp=e) then 1+complexity(e);
-    case DAE.PATTERN() then 0;
     else
       algorithm
         str := "Expression.complexityWork failed: " + ExpressionBasics.printExpStr(exp);
@@ -12857,8 +12652,6 @@ algorithm
     case DAE.ARRAY() then true;
     case DAE.MATRIX() then true;
     case DAE.RANGE() then true;
-    case DAE.CONS() then true;
-    case DAE.LIST() then true;
     else false;
   end match;
 end isInvariantExpNoTraverse;
@@ -12911,33 +12704,6 @@ algorithm
   end match;
 end isSimpleLiteralValue;
 
-public function consToListIgnoreSharedLiteral
-  input output DAE.Exp e;
-algorithm
-  if match e
-    case DAE.SHARED_LITERAL() then true;
-    case DAE.LIST() then true;
-    case DAE.CONS() then true;
-    else false; end match then
-    try
-      e := consToListIgnoreSharedLiteralWork(e);
-    else
-    end try;
-  end if;
-end consToListIgnoreSharedLiteral;
-
-protected function consToListIgnoreSharedLiteralWork
-  input output DAE.Exp e;
-  input list<DAE.Exp> acc={};
-algorithm
-  e := match (e,acc)
-    case (DAE.SHARED_LITERAL(),_) then consToListIgnoreSharedLiteralWork(e.exp, acc);
-    case (DAE.LIST(),{}) then e;
-    case (DAE.LIST(),_) then DAE.LIST(List.append_reverse(acc, e.valList));
-    case (DAE.CONS(),_) then consToListIgnoreSharedLiteralWork(e.cdr, e.car::acc);
-  end match;
-end consToListIgnoreSharedLiteralWork;
-
 public function arrayFirstScalar
   "Returns the first scalar element of an array, i.e. exp[1, 1, ...]."
   input DAE.Exp exp;
@@ -12948,118 +12714,6 @@ algorithm
     else exp;
   end match;
 end arrayFirstScalar;
-
-public function traverseCases
-  "Traverses the expressions in a list of match-expression cases (bottom-up).
-   Moved here from Patternm so Expression does not depend on the instantiation
-   cluster; the body/guard/result are pure DAE expressions."
-  replaceable type A subtypeof Any;
-  input list<DAE.MatchCase> inCases;
-  input FuncExpType func;
-  input A inA;
-  output list<DAE.MatchCase> outCases;
-  output A oa;
-  partial function FuncExpType
-    input DAE.Exp inExp;
-    input A inTypeA;
-    output DAE.Exp outExp;
-    output A outA;
-  end FuncExpType;
-algorithm
-  (outCases,oa) := match (inCases, inA)
-    local
-      list<DAE.Pattern> patterns;
-      list<DAE.Element> decls;
-      list<DAE.Statement> body,body1;
-      Option<DAE.Exp> result,result1,patternGuard,patternGuard1;
-      Integer jump;
-      SourceInfo resultInfo,info;
-      list<DAE.MatchCase> cases,cases1;
-      A a;
-
-    case ({}, a) then ({},a);
-    case (DAE.CASE(patterns,patternGuard,decls,body,result,resultInfo,jump,info)::cases, a)
-      algorithm
-        (body1,(_,a)) := DAEUtil.traverseDAEEquationsStmts(body,traverseSubexpressionsHelper,(func,a));
-        (patternGuard1,a) := traverseExpOpt(patternGuard,func,a);
-        (result1,a) := traverseExpOpt(result,func,a);
-        (cases1,a) := traverseCases(cases,func,a);
-        cases := if referenceEq(cases,cases1) and referenceEq(patternGuard,patternGuard1) and referenceEq(result,result1) and referenceEq(body,body1)
-          then inCases
-          else DAE.CASE(patterns,patternGuard1,decls,body1,result1,resultInfo,jump,info)::cases1;
-      then (cases,a);
-  end match;
-end traverseCases;
-
-protected function traverseMatchCases<A>
-  "traverseCases for a match expression met by traverseExpBottomUp."
-  input list<DAE.MatchCase> inCases;
-  input FuncExpType func;
-  input A inA;
-  output list<DAE.MatchCase> outCases;
-  output A oa;
-  partial function FuncExpType
-    input DAE.Exp inExp;
-    input A inTypeA;
-    output DAE.Exp outExp;
-    output A outA;
-  end FuncExpType;
-algorithm
-  (outCases, oa) := traverseCases(inCases, func, inA);
-end traverseMatchCases;
-
-protected function traverseMatchCasesTopDown<A>
-  "traverseCasesTopDown for a match expression met by traverseExpTopDown."
-  input list<DAE.MatchCase> inCases;
-  input FuncExpType func;
-  input A inA;
-  output list<DAE.MatchCase> cases;
-  output A a;
-  partial function FuncExpType
-    input DAE.Exp inExp;
-    input A inTypeA;
-    output DAE.Exp outExp;
-    output Boolean cont;
-    output A outA;
-  end FuncExpType;
-algorithm
-  (cases, a) := traverseCasesTopDown(inCases, func, inA);
-end traverseMatchCasesTopDown;
-
-public function traverseCasesTopDown<A>
-  "Traverses the expressions in a list of match-expression cases (top-down).
-   Moved here from Patternm (see traverseCases)."
-  input list<DAE.MatchCase> inCases;
-  input FuncExpType func;
-  input A inA;
-  output list<DAE.MatchCase> cases = {};
-  output A a = inA;
-  partial function FuncExpType
-    input DAE.Exp inExp;
-    input A inTypeA;
-    output DAE.Exp outExp;
-    output Boolean cont;
-    output A outA;
-  end FuncExpType;
-protected
-  list<DAE.Pattern> patterns;
-  list<DAE.Element> decls;
-  list<DAE.Statement> body,body1;
-  Option<DAE.Exp> result,result1,patternGuard,patternGuard1;
-  Integer jump;
-  SourceInfo resultInfo,info;
-  tuple<FuncExpType,A> tpl;
-algorithm
-  for c in inCases loop
-    DAE.CASE(patterns,patternGuard,decls,body,result,resultInfo,jump,info) := c;
-    tpl := (func,a);
-    (body1,(_,a)) := DAEUtil.traverseDAEEquationsStmts(body,traverseSubexpressionsTopDownHelper,tpl);
-    (patternGuard1,a) := traverseExpOptTopDown(patternGuard,func,a);
-    (result1,a) := traverseExpOptTopDown(result,func,a);
-    cases := DAE.CASE(patterns,patternGuard1,decls,body1,result1,resultInfo,jump,info)::cases;
-  end for;
-  cases := listReverse(cases);
-end traverseCasesTopDown;
 
 annotation(__OpenModelica_Interface="frontend_base");
 end Expression;

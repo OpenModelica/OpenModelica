@@ -1317,7 +1317,6 @@ template extType(Type type, Boolean isInput, Boolean isArray, Boolean returnType
                       then "void *"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
                       then '<%underscorePath(rname)%>_external'
-  case T_METATYPE(__)
   case T_METABOXED(__)
        then "modelica_metatype"
   case T_FUNCTION_REFERENCE_VAR(__)
@@ -1340,7 +1339,7 @@ template extTypeF77(Type type, Boolean isReference)
                          then "void*"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
                          then '<%underscorePath(rname)%>'
-  case T_METATYPE(__) case T_METABOXED(__) then "void*"
+  case T_METABOXED(__) then "void*"
   else error(sourceInfo(), 'Unknown external F77 type <%unparseType(type)%>')
   match type case T_ARRAY(__) then s else if isReference then '<%s%>*' else s
 end extTypeF77;
@@ -2055,14 +2054,7 @@ template unboxVariable(String varName, Type varType, Text &preExp, Text &varDecl
 match varType
 case T_STRING(__) then 'omc_unbox_string(<%varName%>)'
 case T_COMPLEX(complexClassType = EXTERNAL_OBJ(__))
-case T_METATYPE(__)
-case T_METARECORD(__)
-case T_METAUNIONTYPE(__)
-case T_METALIST(__)
-case T_METAARRAY(__)
 case T_METAPOLYMORPHIC(__)
-case T_METAOPTION(__)
-case T_METATUPLE(__)
 case T_METABOXED(__) then varName
 case T_COMPLEX(complexClassType = RECORD(__)) then
   unboxRecord(varName, varType, &preExp, &varDecls, &varFrees)
@@ -4020,13 +4012,7 @@ template expTypeShort(DAE.Type type)
   case T_ARRAY(__)         then expTypeShort(ty)
   case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__)) then "complex"
   case T_COMPLEX(__)       then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>'
-  case T_METAUNIONTYPE(__)
-  case T_METAARRAY(__)
-  case T_METALIST(__)
-  case T_METATUPLE(__)
-  case T_METAOPTION(__)
   case T_METAPOLYMORPHIC(__)
-  case T_METATYPE(__)
   case T_METABOXED(__)     then "metatype"
   case T_FUNCTION(__)
   case T_FUNCTION_REFERENCE_FUNC(__)
@@ -4045,13 +4031,7 @@ template mmcTypeShort(DAE.Type type)
   case T_BOOL(__)                    then "integer"
   case T_ENUMERATION(__)             then "integer"
   case T_ARRAY(__)                   then "array"
-  case T_METAUNIONTYPE(__)
-  case T_METATYPE(__)
-  case T_METALIST(__)
-  case T_METAARRAY(__)
   case T_METAPOLYMORPHIC(__)
-  case T_METAOPTION(__)
-  case T_METATUPLE(__)
   case T_METABOXED(__)               then "metatype"
   case T_FUNCTION_REFERENCE_VAR(__)  then "fnptr"
 
@@ -4178,14 +4158,9 @@ template expTypeFromExpFlag(Exp exp, Integer flag)
   case c as CODE(__)     then expTypeFlag(c.ty, flag)
   case c as ASUB(__)     then expTypeFlag(typeof(c), flag)
   case REDUCTION(__)     then expTypeFlag(typeof(exp), flag)
-  case e as CONS(__)
-  case e as LIST(__)
   case e as SIZE(__)     then expTypeFlag(typeof(e), flag)
   case c as RSUB(ix=-1)       then expTypeFlag(c.ty, flag)
 
-  case META_TUPLE(__)
-  case META_OPTION(__)
-  case MATCHEXPRESSION(__)
   case METARECORDCALL(__)
   case RSUB(__)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"

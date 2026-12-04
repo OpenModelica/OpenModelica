@@ -612,38 +612,11 @@ algorithm
       // Reductions contain too much information to compare in a sane manner.
       then valueCompare(inExp1, inExp2);
 
-    case DAE.LIST()
-      algorithm
-        DAE.LIST(valList = expl) := inExp2;
-      then
-        compareList(inExp1.valList, expl);
-
-    case DAE.CONS()
-      algorithm
-        DAE.CONS(car = e1, cdr = e2) := inExp2;
-        comp := compare(inExp1.car, e1);
-      then if 0==comp then compare(inExp1.cdr, e2) else comp;
-
-    case DAE.META_TUPLE()
-      algorithm
-        DAE.META_TUPLE(listExp = expl) := inExp2;
-      then
-        compareList(inExp1.listExp, expl);
-
-    case DAE.META_OPTION()
-      algorithm
-        DAE.META_OPTION(exp = oe) := inExp2;
-      then
-        compareOpt(inExp1.exp, oe);
-
     case DAE.METARECORDCALL()
       algorithm
         DAE.METARECORDCALL(path = p, args = expl) := inExp2;
         comp := AbsynUtil.pathCompare(inExp1.path, p);
       then if comp==0 then compareList(inExp1.args, expl) else comp;
-
-    case DAE.MATCHEXPRESSION()
-      then valueCompare(inExp1, inExp2);
 
     case DAE.BOX()
       algorithm

@@ -3552,7 +3552,7 @@ template extType2(Type type, Boolean isInput, Boolean isArray)
                          then "void*"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
                          then '<%underscorePath(rname)%>Type'
-  case T_METATYPE(__) case T_METABOXED(__)    then "modelica_metatype"
+  case T_METABOXED(__) then "modelica_metatype"
   else CodegenCppCommon.error(sourceInfo(), 'Unknown external C type <%unparseType(type)%>')
   match type case T_ARRAY(__) then s else if isInput then (if isArray then '<%match s case "const char*" then "" else "const "%><%s%>*' else s) else '<%s%>*'
 end extType2;
@@ -4042,7 +4042,7 @@ template expTypeRW(DAE.Type type)
   case T_ARRAY(__)       then '<%expTypeRW(ty)%>_ARRAY'
   case T_COMPLEX(complexClassType=RECORD(__))
                       then "TYPE_DESC_RECORD"
-  case T_METATYPE(__) case T_METABOXED(__)    then "TYPE_DESC_MMC"
+  case T_METABOXED(__) then "TYPE_DESC_MMC"
 end expTypeRW;
 
 template readInVar(Variable var,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -4650,7 +4650,7 @@ template mmcTypeShort(DAE.Type type)
   case T_BOOL(__)                    then "integer"
   case T_ENUMERATION(__)             then "integer"
   case T_ARRAY(__)                   then "array"
-  case T_METATYPE(__) case T_METABOXED(__)                then "metatype"
+  case T_METABOXED(__) then "metatype"
   case T_FUNCTION_REFERENCE_VAR(__)  then "fnptr"
   else "mmcTypeShort:ERROR"
 end mmcTypeShort;
@@ -12523,7 +12523,6 @@ end equationAlgorithm;
 template algStatement(DAE.Statement stmt, Context context, Text &varDecls,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
 ::=
   let res = match stmt
-  case s as STMT_ASSIGN(exp1=PATTERN(__)) then "STMT_ASSIGN Pattern not supported yet"
   case s as STMT_ASSIGN(__)         then algStmtAssign(s, context, &varDecls /*BUFD*/,simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case s as STMT_ASSIGN_ARR(__)     then algStmtAssignArr(s, context, &varDecls /*BUFD*/,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case s as STMT_TUPLE_ASSIGN(__)   then algStmtTupleAssign(s, context, &varDecls /*BUFD*/,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
@@ -12534,7 +12533,6 @@ template algStatement(DAE.Statement stmt, Context context, Text &varDecls,SimCod
   case s as STMT_TERMINATE(__)      then algStmtTerminate(s, context, &varDecls /*BUFD*/,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case s as STMT_WHEN(__)           then algStmtWhen(s, context, &varDecls ,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case s as STMT_BREAK(__)          then 'break;<%\n%>'
-  case s as STMT_FAILURE(__)        then "STMT FAILURE"
   case s as STMT_RETURN(__)         then "break;/*Todo stmt return*/"
   case s as STMT_NORETCALL(__)      then algStmtNoretcall(s, context, &varDecls /*BUFD*/,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case s as STMT_REINIT(__)         then algStmtReinit(s, context, &varDecls /*BUFD*/,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)

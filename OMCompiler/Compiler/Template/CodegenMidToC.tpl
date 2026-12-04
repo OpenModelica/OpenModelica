@@ -363,23 +363,12 @@ template genRValue(MidCode.RValue rvalue)
     let metatypeSlots = listLength(elements)
     let metatypeCtor = genTypeCtorIndex(elements, ty)
     let elementargs = (elements |> element => <<<%genVarName(element)%>>> ; separator=", ")
-
-    match ty
-    case DAE.T_METARECORD(__) then
-      let arguments = {
-        (<<<%metatypeSlots%>+1>>),
-        (metatypeCtor),
-        (<<&<%genTypeUnderscorePath(ty)%>__desc>>),
-        elementargs
-        } ; separator=", "
-      <<omc_mk_box(<%arguments%>)>>
-    else
-      let arguments = {
-        (<<<%metatypeSlots%>>>),
-        (metatypeCtor),
-        elementargs
-        } ; separator=", "
-      <<omc_mk_box(<%arguments%>)>>
+    let arguments = {
+      (<<<%metatypeSlots%>>>),
+      (metatypeCtor),
+      elementargs
+      } ; separator=", "
+    <<omc_mk_box(<%arguments%>)>>
 
   case MidCode.METAFIELD(src=src, index=index, ty=ty) then
     <<OMC_BOX_FIELD(<%genVarName(src)%>, <%intAdd(index,1)%>)>>
@@ -526,21 +515,12 @@ template genVarType(MidCode.Var var)
       "modelica_real"
     case DAE.T_STRING(__) then
       "modelica_string"
-    case DAE.T_METABOXED(__)
-    case DAE.T_METARECORD(__)
-    case DAE.T_METATYPE(__)
-    case DAE.T_METAOPTION(__)
-    case DAE.T_METAARRAY(__)
-    case DAE.T_METATUPLE(__)
-    case DAE.T_METAUNIONTYPE(__)
-    case DAE.T_METALIST(__) then
+    case DAE.T_METABOXED(__) then
       "modelica_metatype"
     case DAE.T_UNKNOWN() then
       "unknown" //TODO: fail?
     case DAE.T_METAPOLYMORPHIC(__) then
       "error_ metapolymorphic"
-    case DAE.T_METAUNIONTYPE(__) then
-      "error_ metauniontype"
     case DAE.T_ANYTYPE(__) then
       "error_anytype"
     case DAE.T_TUPLE(__) then
@@ -553,15 +533,7 @@ end genVarType;
 template genTypeCtorIndex(list<MidCode.Var> elements, DAE.Type ty)
   "Generate the c-tag that indicates which record of a uniontype we have."
 ::=
-  match ty
-
-  case DAE.T_METARECORD(__) then intAdd(index,3)
-  case DAE.T_METAARRAY(__) then 2
-  case DAE.T_METATUPLE(__) then 0
-  case DAE.T_METAOPTION(__) then 1
-  case DAE.T_METALIST(__) then (if listLength(elements) then 1 else 0)
-  else 0
-  end match
+  0
 end genTypeCtorIndex;
 
 
@@ -569,10 +541,7 @@ end genTypeCtorIndex;
 template genTypeUnderscorePath(DAE.Type ty)
   "generate underscored path from type"
 ::=
-  //
   match ty
-  case T_METARECORD(path=path)
-  then underscorePath(path)
   case T_COMPLEX(complexClassType = RECORD(path = path), varLst = _)
   then underscorePath(path)
   else "error: genTypeUnderscorePath"

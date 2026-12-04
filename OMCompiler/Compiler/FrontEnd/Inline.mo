@@ -579,11 +579,6 @@ algorithm
         (e_1,source,true,_) := inlineExp(e,fns,source);
       then
         (DAE.STMT_NORETCALL(e_1,source),true);
-    case(DAE.STMT_FAILURE(stmts,source),fns)
-      algorithm
-        (stmts_1,true) := inlineStatements(stmts,fns,{},false);
-      then
-        (DAE.STMT_FAILURE(stmts_1,source),true);
     case(stmt,_) then (stmt,false);
   end matchcontinue;
 end inlineStatement;
@@ -1672,26 +1667,6 @@ algorithm
       then (e,(argmap,checkcr,false,memo));
 
     // TODO: Use the inlineType of the function reference!
-    case (DAE.CALL(path,expLst,DAE.CALL_ATTR(DAE.T_METATYPE(),tuple_,false,isImpure,_,_,tc,_)),(argmap,_,true,_))
-      algorithm
-        cref := ComponentReference.pathToCref(path);
-        e as DAE.CREF(componentRef=cref,ty=ty) := getExpFromArgMap(argmap,cref);
-        path := ComponentReference.crefToPath(cref);
-        expLst := List.map(expLst,Expression.unboxExp);
-        b := Expression.isBuiltinFunctionReference(e);
-        (ty2,inlineType) := functionReferenceType(ty);
-        isFunctionPointerCall := Types.isFunctionReferenceVar(ty2);
-        e := DAE.CALL(path,expLst,DAE.CALL_ATTR(ty2,tuple_,b,isImpure,isFunctionPointerCall,inlineType,tc,DAE.NoReturn.RETURNS));
-        e := boxIfUnboxedFunRef(e,ty);
-        (e,_) := ExpressionSimplify.simplify(e);
-      then (e,inTuple);
-
-    case (e as DAE.CALL(path,_,DAE.CALL_ATTR(ty=DAE.T_METATYPE(),builtin=false)),(argmap,checkcr,true,memo))
-      algorithm
-        cref := ComponentReference.pathToCref(path);
-        true := BaseHashTable.hasKey(cref,checkcr);
-      then (e,(argmap,checkcr,false,memo));
-
     case (DAE.CALL(path,expLst,attr as DAE.CALL_ATTR(ty=DAE.T_ARRAY(ty,dims))),(_,_,true,_))
       algorithm
         dims2 := list(replaceArgsInDim(dim,inTuple) for dim in dims);
@@ -1728,45 +1703,6 @@ algorithm
     else ();
   end match;
 end replaceArgsInDim;
-
-protected function boxIfUnboxedFunRef
-  "Replacing a function pointer with a regular function means that you:
-  (1) Need to unbox all inputs
-  (2) Need to box the output if it was not done before
-  This function handles (2)
-  "
-  input DAE.Exp iexp;
-  input DAE.Type ty;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match (iexp,ty)
-    local
-      DAE.Type t;
-      DAE.Exp exp;
-    case (exp,DAE.T_FUNCTION_REFERENCE_FUNC(functionType=DAE.T_FUNCTION(funcResultType=t)))
-      algorithm
-        exp := if Types.isBoxedType(t) then exp else DAE.BOX(exp);
-      then exp;
-    else iexp;
-  end match;
-end boxIfUnboxedFunRef;
-
-protected function functionReferenceType
-  "Retrieves the ExpType that the call should have (this changes if the replacing
-  function does not return a boxed value).
-  We also return the inline type of the new call."
-  input DAE.Type ty1;
-  output DAE.Type ty2;
-  output DAE.InlineType inlineType;
-algorithm
-  (ty2,inlineType) := match ty1
-    local
-      DAE.Type ty;
-    case DAE.T_FUNCTION_REFERENCE_FUNC(functionType=DAE.T_FUNCTION(functionAttributes=DAE.FUNCTION_ATTRIBUTES(inline=inlineType),funcResultType=ty))
-      then (Types.simplifyType(ty),inlineType);
-    else (ty1,DAE.NO_INLINE());
-  end match;
-end functionReferenceType;
 
 protected function getExpFromArgMap
 "returns the exp from the given argmap with the given key"

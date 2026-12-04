@@ -70,7 +70,6 @@ protected type EqMod = DAE.EqMod;
 
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
-protected import Config;
 protected import Dump;
 protected import Debug;
 protected import Error;
@@ -82,9 +81,7 @@ protected import Print;
 protected import Util;
 protected import System;
 protected import ValuesDump;
-protected import ValuesUtil;
 protected import DAEUtil;
-protected import MetaModelica.Dangerous.listReverseInPlace;
 protected import ClassInfUtil;
 protected import ExpressionBasics;
 
@@ -481,16 +478,6 @@ algorithm
     else false;
   end match;
 end isTuple;
-
-public function isMetaTuple "Returns true if type is TUPLE"
-  input DAE.Type tp;
-  output Boolean b;
-algorithm
-  b := match tp
-    case DAE.T_METATUPLE() then true;
-    else false;
-  end match;
-end isMetaTuple;
 
 public function isRecord "Returns true if type is COMPLEX and a record (ClassInf)"
   input DAE.Type tp;
@@ -1128,55 +1115,6 @@ algorithm
         vars := valuesToVars(vl, ids);
       then DAE.T_COMPLEX(ClassInf.RECORD(cname),vars,NONE());
 
-      // MetaModelica Uniontype
-    case Values.RECORD(record_ = cname,orderd = vl,comp = ids, index = index)
-      algorithm
-        true := index >= 0;
-        vars := valuesToVars(vl, ids);
-        utPath := AbsynUtil.stripLast(cname);
-      then DAE.T_METARECORD(cname, utPath, {} /* typeVar? */, index, vars, false /*We simply do not know...*/);
-
-        // MetaModelica list type
-    case Values.LIST(vl)
-      algorithm
-        explist := List.map(vl, function ValuesUtil.valueExp(originalExp=NONE()));
-        ts := List.map(vl, typeOfValue);
-        (_,tp) := listMatchSuperType(explist, ts, true);
-        tp := boxIfUnboxedType(tp);
-      then DAE.T_METALIST(tp);
-
-    case Values.OPTION(NONE())
-      algorithm
-        tp := DAE.T_METAOPTION(DAE.T_UNKNOWN_DEFAULT);
-      then tp;
-
-    case Values.OPTION(SOME(v))
-      algorithm
-        tp := boxIfUnboxedType(typeOfValue(v));
-        tp := DAE.T_METAOPTION(tp);
-      then tp;
-
-    case Values.META_TUPLE(valueLst = vs)
-      algorithm
-        ts := List.mapMap(vs, typeOfValue, boxIfUnboxedType);
-      then DAE.T_METATUPLE(ts);
-
-    case Values.META_ARRAY(valueLst = (v :: _))
-      algorithm
-        tp := boxIfUnboxedType(typeOfValue(v));
-        tp := DAE.T_METAARRAY(tp);
-      then tp;
-
-    case Values.META_ARRAY(valueLst = {})
-      algorithm
-        tp := DAE.T_METAARRAY(DAE.T_UNKNOWN_DEFAULT);
-      then tp;
-
-    case Values.META_BOX(v)
-      algorithm
-        tp := typeOfValue(v);
-      then boxIfUnboxedType(tp);
-
     case Values.NORETCALL() then DAE.T_NORETCALL_DEFAULT;
 
     case Values.CODE(A=Absyn.C_TYPENAME())
@@ -1502,15 +1440,6 @@ algorithm
         true;
 
     // Part of MetaModelica extension. KS
-    case (DAE.T_METALIST(ty = t1),DAE.T_METALIST(ty = t2)) then subtype(t1,t2);
-    case (DAE.T_METAARRAY(ty = t1),DAE.T_METAARRAY(ty = t2)) then subtype(t1,t2);
-    case (DAE.T_METATUPLE(types = tList1),DAE.T_METATUPLE(types = tList2))
-      algorithm
-        res := subtypeTypelist(tList1,tList2,requireRecordNamesEqual);
-      then res;
-    case (DAE.T_METAOPTION(ty = t1),DAE.T_METAOPTION(ty = t2))
-      then subtype(t1,t2,requireRecordNamesEqual);
-
     case (DAE.T_METABOXED(ty = t1),DAE.T_METABOXED(ty = t2))
       then subtype(t1,t2,requireRecordNamesEqual);
     case (DAE.T_METABOXED(ty = t1),t2) algorithm true := isBoxedType(t2); then subtype(t1,t2,requireRecordNamesEqual);
@@ -1535,29 +1464,7 @@ algorithm
     case (DAE.T_FUNCTION_REFERENCE_VAR(functionType = t1),DAE.T_FUNCTION_REFERENCE_VAR(functionType = t2))
       then subtype(t1,t2);
 
-    case (DAE.T_METARECORD(path=p1),DAE.T_METARECORD(path=p2))
-      then AbsynUtil.pathEqual(p1,p2);
-
-    case (DAE.T_METAUNIONTYPE(path = p1),DAE.T_METARECORD(utPath=p2))
-      then if AbsynUtil.pathEqual(p1,p2) then subtypeTypelist(inType1.typeVars,inType2.typeVars,requireRecordNamesEqual) else false;
-
-    // If the record is the only one in the uniontype, of course their types match
-    case (DAE.T_METARECORD(knownSingleton=b1,utPath = p1),DAE.T_METAUNIONTYPE(knownSingleton=b2,path=p2))
-      then if AbsynUtil.pathEqual(p1,p2) and (b1 or b2) /*Values.mo loses knownSingleton information */ then subtypeTypelist(inType1.typeVars,inType2.typeVars,requireRecordNamesEqual) else false;
-
-    // <uniontype> = <uniontype>
-    case (DAE.T_METAUNIONTYPE(path = p1), DAE.T_METAUNIONTYPE(path = p2))
-      then if AbsynUtil.pathEqual(p1,p2) then subtypeTypelist(inType1.typeVars,inType2.typeVars,requireRecordNamesEqual) else false;
-    /*case (DAE.T_METAUNIONTYPE(path = p1), DAE.T_COMPLEX(complexClassType=ClassInf.META_UNIONTYPE(_), source = {p2}))
-      then AbsynUtil.pathEqual(p1,p2); // TODO: Remove?
-    case(DAE.T_COMPLEX(complexClassType=ClassInf.META_UNIONTYPE(_), source = {p2}), DAE.T_METAUNIONTYPE(path = p1))
-      then AbsynUtil.pathEqual(p1,p2); // TODO: Remove?*/
-
     case (DAE.T_CODE(ty = c1),DAE.T_CODE(ty = c2)) then valueEq(c1,c2);
-
-    case (DAE.T_METATYPE(ty = t1),DAE.T_METATYPE(ty = t2)) then subtype(t1,t2,requireRecordNamesEqual);
-    case (t1,DAE.T_METATYPE(ty = t2)) then subtype(t1,t2,requireRecordNamesEqual);
-    case (DAE.T_METATYPE(ty = t1),t2) then subtype(t1,t2,requireRecordNamesEqual);
 
     else
       algorithm
@@ -1846,15 +1753,6 @@ algorithm
   outType := DAE.T_ARRAY(inType, {inDimension});
 end liftArray;
 
-public function liftList "This function turns a type into a list of that type.
-  If the type already is a list, another dimension is simply added."
-  input DAE.Type inType;
-  input DAE.Dimension inDimension;
-  output DAE.Type outType;
-algorithm
-  outType := DAE.T_METALIST(inType);
-end liftList;
-
 public function liftArrayListDims "
   This function turns a type into an array of that type."
   input DAE.Type inType;
@@ -1977,8 +1875,6 @@ algorithm
   (outType,dim) := match inType
     local
       Type ty;
-    case DAE.T_METALIST(ty = ty) then (boxIfUnboxedType(ty),DAE.DIM_UNKNOWN());
-    case DAE.T_METAARRAY(ty = ty) then (boxIfUnboxedType(ty),DAE.DIM_UNKNOWN());
     case DAE.T_ARRAY(dims = {dim},ty = ty) then (ty,dim);
     case DAE.T_SUBTYPE_BASIC(complexType = ty)
       algorithm
@@ -2947,14 +2843,7 @@ algorithm
 
     case DAE.T_FUNCTION() then DAE.T_FUNCTION_REFERENCE_VAR(inType);
 
-    case DAE.T_METAUNIONTYPE() then DAE.T_METATYPE(inType);
-    case DAE.T_METARECORD() then DAE.T_METATYPE(inType);
-    case DAE.T_METAPOLYMORPHIC() then DAE.T_METATYPE(inType);
-    case DAE.T_METALIST() then DAE.T_METATYPE(inType);
-    case DAE.T_METAARRAY() then DAE.T_METATYPE(inType);
-    case DAE.T_METAOPTION() then DAE.T_METATYPE(inType);
-    case DAE.T_METATUPLE() then DAE.T_METATYPE(inType);
-
+    case DAE.T_METAPOLYMORPHIC() then inType;
     case DAE.T_UNKNOWN() then DAE.T_UNKNOWN_DEFAULT;
     case DAE.T_ANYTYPE() then DAE.T_UNKNOWN_DEFAULT;
 
@@ -2982,14 +2871,6 @@ algorithm
       then DAE.T_TUPLE(tys, inType.names);
 
     case DAE.T_ENUMERATION() then inType;
-
-    // for metamodelica we need this for some reson!
-    case DAE.T_COMPLEX(CIS, varLst, ec)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        varLst := list(simplifyVar(v) for v in varLst);
-      then
-        DAE.T_COMPLEX(CIS, varLst, ec);
 
     // do this for records too, otherwise:
     // frame.R = Modelica.Mechanics.MultiBody.Frames.Orientation({const_matrix);
@@ -3056,8 +2937,6 @@ algorithm
         liftArrayListDims(ty, dims);
 
     case DAE.T_FUNCTION_REFERENCE_VAR() then outType.functionType;
-    case DAE.T_METATYPE() then outType.ty;
-
     case DAE.T_TUPLE()
       algorithm
         outType.types := list(complicateType(t) for t in outType.types);
@@ -3066,7 +2945,7 @@ algorithm
 
     case DAE.T_COMPLEX()
       algorithm
-        if isRecord(inType) or Config.acceptMetaModelicaGrammar() then
+        if isRecord(inType) then
           outType.varLst := list(complicateVar(v) for v in outType.varLst);
         end if;
       then
@@ -3231,25 +3110,7 @@ algorithm
       then
         (e_1,DAE.PROP_TUPLE(t_1,tc));
 
-    // The problem with MetaModelica tuple is that it is a datatype (should use PROP instead of PROP_TUPLE)
-    // this case converts a TUPLE to META_TUPLE
-    case (e,DAE.PROP_TUPLE(type_ = gt as DAE.T_TUPLE(),tupleConst = tc1), DAE.PROP(type_ = et as DAE.T_METATUPLE(),constFlag = c2),_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (e_1,t_1) := matchType(e, gt, et, printFailtrace);
-        c_1 := propTupleAllConst(tc1);
-        c := constAnd(c_1, c2);
-      then
-        (e_1,DAE.PROP(t_1,c));
-    case (e,DAE.PROP_TUPLE(type_ = gt as DAE.T_TUPLE(),tupleConst = tc1), DAE.PROP(type_ = et as DAE.T_METABOXED(),constFlag = c2),_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (e_1,t_1) := matchType(e, gt, et, printFailtrace);
-        c_1 := propTupleAllConst(tc1);
-        c := constAnd(c_1, c2);
-      then
-        (e_1,DAE.PROP(t_1,c));
-
+    // a single value where a tuple is expected: use the first tuple element
     case (e,DAE.PROP(type_ = gt),DAE.PROP_TUPLE(),_)
       algorithm
         prop := propTupleFirstProp(inExpectedType);
@@ -3278,28 +3139,6 @@ algorithm
       then fail();
   end matchcontinue;
 end matchProp;
-
-public function matchTypeList
-  input list<DAE.Exp> exps;
-  input DAE.Type expType;
-  input DAE.Type expectedType;
-  input Boolean printFailtrace;
-  output list<DAE.Exp> outExp = {};
-  output list<DAE.Type> outTypeLst = {};
-protected
-  list<DAE.Exp> expLstNew = exps;
-  DAE.Exp exp, e_1;
-  Type tp;
-algorithm
-  while not listEmpty(expLstNew) loop
-    exp::expLstNew := expLstNew;
-    (e_1, tp) := matchType(exp, expType, expectedType, printFailtrace);
-    outExp := e_1 :: outExp;
-    outTypeLst := tp :: outTypeLst;
-  end while;
-  outExp := listReverseInPlace(outExp);
-  outTypeLst := listReverseInPlace(outTypeLst);
-end matchTypeList;
 
 public function matchTypeTuple
 "Transforms a list of expressions and types into a list of expressions
@@ -3493,8 +3332,6 @@ algorithm
       list<DAE.ComponentRef> crefList;
       list<DAE.Type> expTypes;
       DAE.Type et,ety1;
-      list<DAE.MatchCase> cases;
-      DAE.MatchType matchTy;
       list<DAE.Element> localDecls;
       list<DAE.Var> els1,els2;
       Absyn.Path p1,p2,tp;
@@ -3510,7 +3347,6 @@ algorithm
     // we try subtype of the first tuple element with the other type!
     case (e, DAE.T_TUPLE(types = ty1::_), ty2)
       algorithm
-        false := Config.acceptMetaModelicaGrammar();
         false := isTuple(ty2);
         true := subtype(ty1, ty2);
         e := DAE.TSUB(e, 1, ty2);
@@ -3686,50 +3522,6 @@ algorithm
         e := DAE.CAST(t2, e);
       then (e, t2);
 
-    // MetaModelica Option
-    case (DAE.META_OPTION(SOME(e)), DAE.T_METAOPTION(ty = t1), DAE.T_METAOPTION(t2)) guard Config.acceptMetaModelicaGrammar()
-      algorithm
-        (e_1, t_1) := matchType(e,t1,t2,printFailtrace);
-      then
-        (DAE.META_OPTION(SOME(e_1)),DAE.T_METAOPTION(t_1));
-
-    case (DAE.META_OPTION(NONE()), _, DAE.T_METAOPTION(t2)) guard Config.acceptMetaModelicaGrammar()
-      then
-        (DAE.META_OPTION(NONE()),DAE.T_METAOPTION(t2));
-
-    // MetaModelica Tuple
-    case (DAE.TUPLE(elist), DAE.T_TUPLE(types = tys1), DAE.T_METATUPLE(tys2)) guard Config.acceptMetaModelicaGrammar()
-      algorithm
-        tys2 := List.map(tys2, boxIfUnboxedType);
-        (elist_1,tys_1) := matchTypeTuple(elist, tys1, tys2, printFailtrace);
-      then
-        (DAE.META_TUPLE(elist_1),DAE.T_METATUPLE(tys_1));
-
-    case (DAE.MATCHEXPRESSION(matchTy,inputs,aliases,localDecls,cases,et), _, _)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        elist := resultExps(cases);
-        (elist_1,_) := matchTypeList(elist, actual, expected, printFailtrace);
-        cases:=fixCaseReturnTypes2(cases,elist_1,Absyn.dummyInfo);
-        et:=simplifyType(expected);
-      then
-        (DAE.MATCHEXPRESSION(matchTy,inputs,aliases,localDecls,cases,et),expected);
-
-    case (DAE.META_TUPLE(elist), DAE.T_METATUPLE(types = tys1), DAE.T_METATUPLE(tys2))
-      algorithm
-        tys2 := List.map(tys2, boxIfUnboxedType);
-        (elist_1,tys_1) := matchTypeTuple(elist, tys1, tys2, printFailtrace);
-      then
-        (DAE.META_TUPLE(elist_1),DAE.T_METATUPLE(tys_1));
-
-    case (DAE.TUPLE(elist), DAE.T_TUPLE(types = tys1), ty2 as DAE.T_METABOXED(ty = DAE.T_UNKNOWN()))
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        tys2 := List.fill(ty2, listLength(tys1));
-        (elist_1,tys_1) := matchTypeTuple(elist, tys1, tys2, printFailtrace);
-       then
-        (DAE.META_TUPLE(elist_1),DAE.T_METATUPLE(tys_1));
-
     // The automatic type conversion will convert any array that can be
     // const-eval'ed to an DAE.ARRAY or DAE.MATRIX into a list of the same
     // type. The reason is that the syntax for the array and list constructor
@@ -3739,42 +3531,6 @@ algorithm
     //   someListFunction(a); // Is expanded to the line below
     //   someListFunction({a[1],a[2],a[3]});
     //   / sjoelund 2009-08-13
-    case (DAE.ARRAY(DAE.T_ARRAY(),_,elist), DAE.T_ARRAY(ty=t1), DAE.T_METALIST(t2))
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        t2 := boxIfUnboxedType(t2);
-        (elist_1, _) := matchTypeList(elist, t1, t2, printFailtrace);
-        e_1 := DAE.LIST(elist_1);
-        t2 := DAE.T_METALIST(t2);
-      then (e_1, t2);
-
-    case (DAE.ARRAY(DAE.T_ARRAY(),_,elist), DAE.T_ARRAY(ty=t1), DAE.T_METABOXED(t2))
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (elist_1, tys1) := matchTypeList(elist, t1, t2, printFailtrace);
-        (elist_1, t2) := listMatchSuperType(elist_1, tys1, printFailtrace);
-        t2 := boxIfUnboxedType(t2);
-        (elist_1, _) := matchTypeList(elist_1, t1, t2, printFailtrace);
-        e_1 := DAE.LIST(elist_1);
-        t2 := DAE.T_METALIST(t2);
-      then (e_1, t2);
-
-    case (DAE.MATRIX(DAE.T_ARRAY(),_,elist_big), t1, t2)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (elist,ty2) := typeConvertMatrixToList(elist_big,t1,t2,printFailtrace);
-        e_1 := DAE.LIST(elist);
-      then (e_1,ty2);
-
-    case (DAE.LIST(elist), DAE.T_METALIST(ty = t1), DAE.T_METALIST(t2))
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (elist_1, tys1) := matchTypeList(elist, t1, t2, printFailtrace);
-        (elist_1, t2) := listMatchSuperType(elist_1, tys1, printFailtrace);
-        e_1 := DAE.LIST(elist_1);
-        t2 := DAE.T_METALIST(t2);
-      then (e_1, t2);
-
     case (e, t1 as DAE.T_INTEGER(), DAE.T_METABOXED(ty = t2))
       algorithm
         (e,t1) := matchType(e,t1,unboxedType(t2),printFailtrace);
@@ -3993,50 +3749,6 @@ algorithm
         ((first_1 :: rest_1),(ty_1 :: tyrest_1));
   end match;
 end typeConvertList;
-
-protected function typeConvertMatrixToList
-  input list<list<DAE.Exp>> melist;
-  input DAE.Type inType;
-  input DAE.Type outType;
-  input Boolean printFailtrace;
-  output list<DAE.Exp> outExp;
-  output DAE.Type actualOutType;
-algorithm
-  (outExp,actualOutType) := matchcontinue (melist, inType, outType)
-    local
-      list<DAE.Exp> expl;
-      list<list<DAE.Exp>> rest;
-      Type t1,t2;
-      DAE.Exp e;
-
-    case ({}, _, _) then ({},DAE.T_UNKNOWN_DEFAULT);
-    case (expl::rest, DAE.T_ARRAY(ty=DAE.T_ARRAY(ty=t1)), DAE.T_METALIST(ty=DAE.T_METALIST(ty=t2)))
-      algorithm
-        (e,t1) := typeConvertMatrixRowToList(expl, t1, t2, printFailtrace);
-        (expl,_) := typeConvertMatrixToList(rest, inType, outType, printFailtrace);
-      then (e::expl,DAE.T_METALIST(t1));
-    else
-      algorithm
-        true := Flags.isSet(Flags.TYPES);
-        Debug.trace("- typeConvertMatrixToList failed\n");
-      then fail();
-  end matchcontinue;
-end typeConvertMatrixToList;
-
-protected function typeConvertMatrixRowToList
-  input list<DAE.Exp> elist;
-  input DAE.Type inType;
-  input DAE.Type outType;
-  input Boolean printFailtrace;
-  output DAE.Exp out;
-  output DAE.Type t1;
-protected
-  list<DAE.Exp> elist_1;
-algorithm
-  (elist_1,t1::_) := matchTypeList(elist, inType, outType, printFailtrace);
-  out := DAE.LIST(elist_1);
-  t1 := DAE.T_METALIST(t1);
-end typeConvertMatrixRowToList;
 
 public function matchWithPromote "This function is used for matching expressions in matrix construction,
   where automatic promotion is allowed. This means that array dimensions of
@@ -4464,17 +4176,6 @@ algorithm
       then
         exps;
 
-    case DAE.T_METATUPLE(types = tys)
-      algorithm
-        exps := getAllExpsTt(DAE.T_TUPLE(tys, NONE()));
-      then
-        exps;
-
-    case DAE.T_METAUNIONTYPE() then {};
-
-    case DAE.T_METAOPTION(ty = ty) then getAllExps(ty);
-    case DAE.T_METALIST(ty = ty)     then getAllExps(ty);
-    case DAE.T_METAARRAY(ty = ty)          then getAllExps(ty);
     case DAE.T_METABOXED(ty = ty)          then getAllExps(ty);
     case DAE.T_METAPOLYMORPHIC() then {};
 
@@ -4546,18 +4247,11 @@ public function isBoxedType
 algorithm
   b := match ty
     case DAE.T_STRING() then true;
-    case DAE.T_METAOPTION() then true;
-    case DAE.T_METALIST() then true;
-    case DAE.T_METATUPLE() then true;
-    case DAE.T_METAUNIONTYPE() then true;
-    case DAE.T_METARECORD() then true;
     case DAE.T_METAPOLYMORPHIC() then true;
-    case DAE.T_METAARRAY() then true;
     case DAE.T_FUNCTION() then true;
     case DAE.T_METABOXED() then true;
     case DAE.T_ANYTYPE() then true;
     case DAE.T_UNKNOWN() then true;
-    case DAE.T_METATYPE() then true;
     case DAE.T_NORETCALL() then true;
     case DAE.T_CODE() then true;
     case DAE.T_COMPLEX(complexClassType = ClassInf.EXTERNAL_OBJ()) then true;
@@ -4579,18 +4273,10 @@ public function boxIfUnboxedType
   input DAE.Type ty;
   output DAE.Type outType;
 algorithm
-  outType := matchcontinue ty
-    local
-      list<DAE.Type> tys;
-
-    case DAE.T_TUPLE()
-      algorithm
-        tys := List.map(ty.types, boxIfUnboxedType);
-      then DAE.T_METATUPLE(tys); // TODO?! should now propagate the type source?
-
+  outType := match ty
+    case DAE.T_TUPLE() then DAE.T_TUPLE(list(boxIfUnboxedType(t) for t in ty.types), ty.names);
     else if isBoxedType(ty) then ty else DAE.T_METABOXED(ty);
-
-  end matchcontinue;
+  end match;
 end boxIfUnboxedType;
 
 public function unboxedType
@@ -4604,31 +4290,6 @@ algorithm
 
     case DAE.T_METABOXED() then unboxedType(ity.ty);
 
-    case DAE.T_METAOPTION()
-      algorithm
-        ty := unboxedType(ity.ty);
-        ty := boxIfUnboxedType(ty);
-      then DAE.T_METAOPTION(ty);
-
-    case DAE.T_METALIST()
-      algorithm
-        ty := unboxedType(ity.ty);
-        ty := boxIfUnboxedType(ty);
-      then
-        DAE.T_METALIST(ty);
-
-    case DAE.T_METATUPLE()
-      algorithm
-        tys := List.mapMap(ity.types, unboxedType, boxIfUnboxedType);
-      then
-        DAE.T_METATUPLE(tys);
-
-    case DAE.T_METAARRAY()
-      algorithm
-        ty := unboxedType(ity.ty);
-        ty := boxIfUnboxedType(ty);
-      then DAE.T_METAARRAY(ty);
-
     case t as DAE.T_ARRAY()
       algorithm
         t.ty := unboxedType(t.ty);
@@ -4637,36 +4298,6 @@ algorithm
     else ity;
   end match;
 end unboxedType;
-
-public function listMatchSuperType "Takes lists of Exp,Type and calculates the
-supertype of the list, then converts the expressions to this type.
-"
-  input list<DAE.Exp> ielist;
-  input list<DAE.Type> typeList;
-  input Boolean printFailtrace;
-  output list<DAE.Exp> out;
-  output DAE.Type t;
-algorithm
-  (out,t) := matchcontinue (ielist, typeList)
-    local
-      Type st;
-      list<DAE.Exp> elist;
-
-    case ({}, {}) then ({}, DAE.T_UNKNOWN_DEFAULT);
-    case (_ :: _, _ :: _)
-      algorithm
-        st := List.reduce(typeList, superType);
-        st := superType(st,st);
-        st := unboxedType(st);
-        elist := listMatchSuperType2(ielist,typeList,st,printFailtrace);
-      then (elist, st);
-    else
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("- Types.listMatchSuperType failed\n");
-      then fail();
-  end matchcontinue;
-end listMatchSuperType;
 
 protected function listMatchSuperType2
   input list<DAE.Exp> elist;
@@ -4716,63 +4347,7 @@ algorithm
     case (_,t2 as DAE.T_METAPOLYMORPHIC()) then t2;
 
     case (DAE.T_TUPLE(types = type_list1),DAE.T_TUPLE(types = type_list2))
-      algorithm
-        type_list1 := List.map(type_list1, boxIfUnboxedType);
-        type_list2 := List.map(type_list2, boxIfUnboxedType);
-        type_list1 := List.threadMap(type_list1,type_list2,superType);
-      then DAE.T_METATUPLE(type_list1);
-
-    case (DAE.T_TUPLE(types = type_list1),DAE.T_METATUPLE(types = type_list2))
-      algorithm
-        type_list1 := List.map(type_list1, boxIfUnboxedType);
-        type_list2 := List.map(type_list2, boxIfUnboxedType);
-        type_list1 := List.threadMap(type_list1,type_list2,superType);
-      then DAE.T_METATUPLE(type_list1);
-
-    case (DAE.T_METATUPLE(types = type_list1),DAE.T_TUPLE(types = type_list2))
-      algorithm
-        type_list1 := List.map(type_list1, boxIfUnboxedType);
-        type_list2 := List.map(type_list2, boxIfUnboxedType);
-        type_list1 := List.threadMap(type_list1,type_list2,superType);
-      then DAE.T_METATUPLE(type_list1);
-
-    case (DAE.T_METATUPLE(types = type_list1),DAE.T_METATUPLE(types = type_list2))
-      algorithm
-        type_list1 := List.map(type_list1, boxIfUnboxedType);
-        type_list2 := List.map(type_list2, boxIfUnboxedType);
-        type_list1 := List.threadMap(type_list1,type_list2,superType);
-      then DAE.T_METATUPLE(type_list1);
-
-    case (DAE.T_METALIST(ty = t1),DAE.T_METALIST(ty = t2))
-      algorithm
-        t1 := boxIfUnboxedType(t1);
-        t2 := boxIfUnboxedType(t2);
-        tp := superType(t1,t2);
-      then DAE.T_METALIST(tp);
-
-    case (DAE.T_METAOPTION(ty = t1), DAE.T_METAOPTION(ty = t2))
-      algorithm
-        t1 := boxIfUnboxedType(t1);
-        t2 := boxIfUnboxedType(t2);
-        tp := superType(t1,t2);
-      then DAE.T_METAOPTION(tp);
-
-    case (DAE.T_METAARRAY(ty = t1), DAE.T_METAARRAY(ty = t2))
-      algorithm
-        t1 := boxIfUnboxedType(t1);
-        t2 := boxIfUnboxedType(t2);
-        tp := superType(t1,t2);
-      then DAE.T_METAARRAY(tp);
-
-    case (t1 as DAE.T_METAUNIONTYPE(path = path1), DAE.T_METARECORD(utPath=path2))
-      algorithm
-        true := AbsynUtil.pathEqual(path1,path2);
-      then t1;
-
-    case (DAE.T_METARECORD(knownSingleton=false,utPath = path1), DAE.T_METARECORD(knownSingleton=false,utPath=path2))
-      algorithm
-        true := AbsynUtil.pathEqual(path1,path2);
-      then DAE.T_METAUNIONTYPE({},inType1.typeVars,false,DAE.NOT_SINGLETON(),path1);
+      then DAE.T_TUPLE(List.threadMap(type_list1,type_list2,superType), NONE());
 
     case (DAE.T_INTEGER(),DAE.T_REAL())
       then DAE.T_REAL_DEFAULT;
@@ -4807,13 +4382,13 @@ bind polymorphic variabled. Used when elaborating calls."
 protected
   constant Boolean debug=false;
 algorithm
-  if /*(if not Config.acceptMetaModelicaGrammar() then true else*/ listEmpty(getAllInnerTypesOfType(expected, isPolymorphic)) then
+  if listEmpty(getAllInnerTypesOfType(expected, isPolymorphic)) then
     (exp,actual) := matchType(exp,actual,expected,printFailtrace);
   else
     if debug then print("match type: " + ExpressionBasics.printExpStr(exp) + " of " + TypesDump.unparseType(actual) + " with " + TypesDump.unparseType(expected) + "\n"); end if;
     (exp,actual) := matchType(exp,actual,DAE.T_METABOXED(DAE.T_UNKNOWN_DEFAULT), printFailtrace);
     if debug then print("matched type: " + ExpressionBasics.printExpStr(exp) + " of " + TypesDump.unparseType(actual) + " with " + TypesDump.unparseType(expected) + " (boxed)\n"); end if;
-    polymorphicBindings := subtypePolymorphic(getUniontypeIfMetarecordReplaceAllSubtypes(actual), getUniontypeIfMetarecordReplaceAllSubtypes(expected), envPath, polymorphicBindings);
+    polymorphicBindings := subtypePolymorphic(actual, expected, envPath, polymorphicBindings);
     if debug then print("match type: " + ExpressionBasics.printExpStr(exp) + " of " + TypesDump.unparseType(actual) + " with " + TypesDump.unparseType(expected) + " and bindings " + polymorphicBindingsStr(polymorphicBindings) + " (OK)\n"); end if;
   end if;
 end matchTypePolymorphic;
@@ -4963,8 +4538,8 @@ algorithm
 
     case _
       algorithm
-        ty := getUniontypeIfMetarecordReplaceAllSubtypes(inType);
-        expected_ty := getUniontypeIfMetarecordReplaceAllSubtypes(inExpected);
+        ty := inType;
+        expected_ty := inExpected;
         (e, ty) := matchType(inExp, ty, expected_ty, inPrintFailtrace);
       then
         (e, ty);
@@ -5044,46 +4619,12 @@ algorithm
       list<Absyn.Path> paths;
       Absyn.Path path;
       Boolean knownSingleton;
-      DAE.EvaluateSingletonType singletonType;
 
     case DAE.T_METAPOLYMORPHIC(name = id)
       algorithm
         {t1} := polymorphicBindingsLookup(prefix + id, bindings);
         t1 := fixPolymorphicRestype2(t1, "", bindings, info);
       then t1;
-
-    case DAE.T_METALIST(ty = t1)
-      algorithm
-        t2 := fixPolymorphicRestype2(t1, prefix,bindings, info);
-        t2 := boxIfUnboxedType(t2);
-      then DAE.T_METALIST(t2);
-
-    case DAE.T_METAARRAY(ty = t1)
-      algorithm
-        t2 := fixPolymorphicRestype2(t1,prefix,bindings, info);
-        t2 := boxIfUnboxedType(t2);
-      then DAE.T_METAARRAY(t2);
-
-    case DAE.T_METAOPTION(ty = t1)
-      algorithm
-        t2 := fixPolymorphicRestype2(t1, prefix,bindings, info);
-        t2 := boxIfUnboxedType(t2);
-      then DAE.T_METAOPTION(t2);
-
-    case DAE.T_METAUNIONTYPE(typeVars={})
-      then ty;
-
-    case DAE.T_METAUNIONTYPE(typeVars=tys)
-      algorithm
-        tys := List.map3(tys, fixPolymorphicRestype2, prefix, bindings, info);
-        tys := List.map(tys, boxIfUnboxedType);
-      then DAE.T_METAUNIONTYPE(ty.paths,tys,ty.knownSingleton,ty.singletonType,ty.path);
-
-    case DAE.T_METATUPLE(types = tys)
-      algorithm
-        tys := List.map3(tys, fixPolymorphicRestype2, prefix, bindings, info);
-        tys := List.map(tys, boxIfUnboxedType);
-      then DAE.T_METATUPLE(tys);
 
     case t1 as DAE.T_ARRAY()
       algorithm
@@ -5184,15 +4725,8 @@ algorithm
         list<DAE.Var> fields;
         list<DAE.FuncArg> funcArgs;
       case DAE.T_ARRAY(ty = ty) then {ty};
-      case DAE.T_METALIST(ty = ty) then {ty};
-      case DAE.T_METAARRAY(ty = ty) then {ty};
       case DAE.T_METABOXED(ty = ty) then {ty};
-      case DAE.T_METAOPTION(ty = ty) then {ty};
       case DAE.T_TUPLE(types = tys) then tys;
-      case DAE.T_METATUPLE(types = tys) then tys;
-      case DAE.T_METAUNIONTYPE(typeVars = tys) then tys;
-      case DAE.T_METARECORD(typeVars = tys, fields = fields)
-        then listAppend(tys, List.map(fields, getVarType));
       case DAE.T_COMPLEX(varLst = fields)
         then List.map(fields, getVarType);
       case DAE.T_SUBTYPE_BASIC(varLst = fields)
@@ -5207,16 +4741,6 @@ algorithm
     outTypes := getAllInnerTypes(tys, outTypes, inFunc);
   end for;
 end getAllInnerTypes;
-
-public function metarecordFilter
-  input DAE.Type ty;
-  output Boolean outMatch;
-algorithm
-  outMatch := match ty
-    case DAE.T_METARECORD(__) then true;
-    else false;
-  end match;
-end metarecordFilter;
 
 public function makeFunctionPolymorphicReference
 "Takes a function reference. If it contains any types that are not boxed, we
@@ -5541,30 +5065,6 @@ algorithm
         solvedBindings := addPolymorphicBinding(id,ty1,solvedBindings);
       then (ty1::tys2, solvedBindings);
 
-    case (DAE.T_METAOPTION(ty = ty1)::_,DAE.T_METAOPTION(ty = ty2)::tys2,solvedBindings)
-      algorithm
-        ({ty1},solvedBindings) := solveBindings({ty1},{ty2},solvedBindings);
-        ty1 := DAE.T_METAOPTION(ty1);
-      then (ty1::tys2,solvedBindings);
-
-    case (DAE.T_METALIST(ty = ty1)::_,DAE.T_METALIST(ty = ty2)::tys2,solvedBindings)
-      algorithm
-        ({ty1},solvedBindings) := solveBindings({ty1},{ty2},solvedBindings);
-        ty1 := DAE.T_METALIST(ty1);
-      then (ty1::tys2,solvedBindings);
-
-    case (DAE.T_METAARRAY(ty = ty1)::_,DAE.T_METAARRAY(ty = ty2)::tys2,solvedBindings)
-      algorithm
-        ({ty1},solvedBindings) := solveBindings({ty1},{ty2},solvedBindings);
-        ty1 := DAE.T_METAARRAY(ty1);
-      then (ty1::tys2,solvedBindings);
-
-    case (DAE.T_METATUPLE(types = tys1)::_,DAE.T_METATUPLE(types = tys2)::rest,solvedBindings)
-      algorithm
-        (tys1,solvedBindings) := solveBindingsThread(tys1,tys2,false,solvedBindings);
-        ty1 := DAE.T_METATUPLE(tys1);
-      then (ty1::rest,solvedBindings);
-
     case (DAE.T_FUNCTION(args1,ty1,functionAttributes1,path)::_,DAE.T_FUNCTION(args2,ty2,_,_)::rest,solvedBindings)
       algorithm
         tys1 := List.map(args1, funcArgType);
@@ -5656,30 +5156,6 @@ algorithm
       DAE.Type ty,resType;
       InstTypes.PolymorphicBindings solvedBindings;
 
-    case (DAE.T_METALIST(ty = ty),solvedBindings)
-      algorithm
-        ty := replaceSolvedBinding(ty, solvedBindings);
-        ty := DAE.T_METALIST(ty);
-      then ty;
-
-    case (DAE.T_METAARRAY(ty = ty),solvedBindings)
-      algorithm
-        ty := replaceSolvedBinding(ty, solvedBindings);
-        ty := DAE.T_METAARRAY(ty);
-      then ty;
-
-    case (DAE.T_METAOPTION(ty = ty),solvedBindings)
-      algorithm
-        ty := replaceSolvedBinding(ty, solvedBindings);
-        ty := DAE.T_METAOPTION(ty);
-      then ty;
-
-    case (DAE.T_METATUPLE(types = tys),solvedBindings)
-      algorithm
-        tys := replaceSolvedBindings(tys,solvedBindings,false);
-        ty := DAE.T_METATUPLE(tys);
-      then ty;
-
     case (DAE.T_TUPLE(types = tys),solvedBindings)
       algorithm
         tys := replaceSolvedBindings(tys,solvedBindings,false);
@@ -5693,7 +5169,6 @@ algorithm
         tys := List.map(tys, unboxedType);
         ty::tys := List.map(tys, boxIfUnboxedType);
         args := List.threadMap(args,tys,setFuncArgType);
-        ty := makeRegularTupleFromMetaTupleOnTrue(isTuple(resType),ty);
         ty := DAE.T_FUNCTION(args,ty,functionAttributes,path);
       then ty;
 
@@ -5761,22 +5236,8 @@ algorithm
     case (DAE.T_ARRAY(ty = ty1),DAE.T_ARRAY(ty = ty2))
       then subtypePolymorphic(ty1,ty2,envPath,inBindings);
 
-    case (DAE.T_METAARRAY(ty = ty1),DAE.T_METAARRAY(ty = ty2))
-      then subtypePolymorphic(ty1,ty2,envPath,inBindings);
-    case (DAE.T_METALIST(ty = ty1),DAE.T_METALIST(ty = ty2))
-      then subtypePolymorphic(ty1,ty2,envPath,inBindings);
-    case (DAE.T_METAOPTION(ty = ty1),DAE.T_METAOPTION(ty = ty2))
-      then subtypePolymorphic(ty1,ty2,envPath,inBindings);
-    case (DAE.T_METATUPLE(types = tList1),DAE.T_METATUPLE(types = tList2))
-      then subtypePolymorphicList(tList1,tList2,envPath,inBindings);
-
     case (DAE.T_TUPLE(types = tList1),DAE.T_TUPLE(types = tList2))
       then subtypePolymorphicList(tList1,tList2,envPath,inBindings);
-
-    case (DAE.T_METAUNIONTYPE(),DAE.T_METAUNIONTYPE())
-      algorithm
-        true := AbsynUtil.pathEqual(actual.path, expected.path);
-      then subtypePolymorphicList(actual.typeVars, expected.typeVars, envPath, inBindings);
 
     case (DAE.T_COMPLEX(complexClassType = ClassInf.EXTERNAL_OBJ(path1)),DAE.T_COMPLEX(complexClassType = ClassInf.EXTERNAL_OBJ(path2)))
       algorithm
@@ -5911,32 +5372,6 @@ algorithm
   end match;
 end liftArraySubscriptList;
 
-public function convertTupleToMetaTuple "Needed when pattern-matching"
-  input DAE.Exp exp;
-  input DAE.Type ty;
-  output DAE.Exp oexp;
-  output DAE.Type oty;
-algorithm
-  (oexp,oty) := match exp
-    case DAE.TUPLE(_)
-      algorithm
-        /* So we can verify that the contents of the tuple is boxed */
-        (oexp,oty) := matchType(exp,ty,DAE.T_METABOXED_DEFAULT,false);
-      then (oexp,oty);
-    else (exp,ty);
-  end match;
-end convertTupleToMetaTuple;
-
-public function isFunctionType
-  input DAE.Type ty;
-  output Boolean b;
-algorithm
-  b := match ty
-    case DAE.T_FUNCTION() then true;
-    else false;
-  end match;
-end isFunctionType;
-
 protected function prefixTraversedPolymorphicType
   input Type ty;
   input String prefix;
@@ -6022,7 +5457,6 @@ algorithm
     case DAE.T_ENUMERATION() then (ty,a);
     case DAE.T_NORETCALL() then (ty,a);
     case DAE.T_UNKNOWN() then (ty,a);
-    case DAE.T_METAUNIONTYPE() then (ty,a);
     case DAE.T_METAPOLYMORPHIC() then (ty,a);
     case DAE.T_CODE() then (ty,a);
 
@@ -6032,26 +5466,6 @@ algorithm
         oty.ty := tyInner;
       then (oty,a);
     case oty as DAE.T_ARRAY()
-      algorithm
-        (tyInner,a) := traverseType(oty.ty, a, fn);
-        oty.ty := tyInner;
-      then (oty,a);
-    case oty as DAE.T_METATYPE()
-      algorithm
-        (tyInner,a) := traverseType(oty.ty, a, fn);
-        oty.ty := tyInner;
-      then (oty,a);
-    case oty as DAE.T_METALIST()
-      algorithm
-        (tyInner, a) := traverseType(oty.ty, a, fn);
-        oty.ty := tyInner;
-      then (oty,a);
-    case oty as DAE.T_METAOPTION()
-      algorithm
-        (tyInner,a) := traverseType(oty.ty, a, fn);
-        oty.ty := tyInner;
-      then (oty,a);
-    case oty as DAE.T_METAARRAY()
       algorithm
         (tyInner,a) := traverseType(oty.ty, a, fn);
         oty.ty := tyInner;
@@ -6067,22 +5481,12 @@ algorithm
         oty.functionType := tyInner;
       then (oty,a);
 
-    case oty as DAE.T_METATUPLE()
-      algorithm
-        (tys,a) := traverseTupleType(oty.types, a, fn);
-        oty.types := tys;
-      then (oty,a);
     case oty as DAE.T_TUPLE()
       algorithm
         (tys,a) := traverseTupleType(oty.types, a, fn);
         oty.types := tys;
       then (oty, a);
 
-    case oty as DAE.T_METARECORD()
-      algorithm
-        (vars, a) := traverseVarTypes(oty.fields, a, fn);
-        oty.fields := vars;
-      then (oty, a);
     case oty as DAE.T_COMPLEX()
       algorithm
         (vars, a) := traverseVarTypes(oty.varLst, a, fn);
@@ -6207,25 +5611,6 @@ algorithm
   end match;
 end traverseFuncArg;
 
-public function makeRegularTupleFromMetaTupleOnTrue
-  input Boolean b;
-  input DAE.Type ty;
-  output DAE.Type out;
-algorithm
-  out := match (b,ty)
-    local
-      list<DAE.Type> tys;
-
-    case (true,DAE.T_METATUPLE(tys))
-      algorithm
-        tys := List.mapMap(tys, unboxedType, boxIfUnboxedType);
-        tys := List.map(tys, unboxedType); // Yes. Crazy
-      then (DAE.T_TUPLE(tys,NONE()));
-
-    case (false,_) then ty;
-  end match;
-end makeRegularTupleFromMetaTupleOnTrue;
-
 public function allTuple
   input list<DAE.Type> itys;
   output Boolean b;
@@ -6257,21 +5642,6 @@ algorithm
       then (DAE.T_FUNCTION(args1,ty1,functionAttributes,path));
   end match;
 end unboxedFunctionType;
-
-public function varHasMetaRecordType
-  input DAE.Var var;
-  output Boolean b;
-algorithm
-  b := match var
-    case DAE.TYPES_VAR(ty = DAE.T_METABOXED(ty = DAE.T_METARECORD()))
-      then true;
-    case DAE.TYPES_VAR(ty = DAE.T_METARECORD())
-      then true;
-    case DAE.TYPES_VAR(ty = DAE.T_METABOXED(ty = DAE.T_COMPLEX(complexClassType = ClassInf.META_RECORD(_))))
-      then true;
-    else false;
-  end match;
-end varHasMetaRecordType;
 
 protected function optInteger
   input Option<Integer> inInt;
@@ -6614,27 +5984,6 @@ algorithm
   end match;
 end isOverdeterminedType;
 
-public function hasMetaArray
-  input DAE.Type ty;
-  output Boolean b;
-algorithm
-  (_,b) := traverseType(ty, false, hasMetaArrayWork);
-end hasMetaArray;
-
-protected function hasMetaArrayWork
-  input Type ty;
-  input Boolean b;
-  output Type oty = ty;
-  output Boolean ob = b;
-algorithm
-  if not b then
-    ob := match ty
-      case DAE.T_METAARRAY() then true;
-      else false;
-    end match;
-  end if;
-end hasMetaArrayWork;
-
 protected function classTypeEqualIfRecord
   input ClassInf.State st1;
   input ClassInf.State st2;
@@ -6821,18 +6170,6 @@ algorithm
   end match;
 end setTypeVars;
 
-public function isEmptyOrNoRetcall
-  input DAE.Type ty;
-  output Boolean b;
-algorithm
-  b := match ty
-    case DAE.T_TUPLE(types={}) then true;
-    case DAE.T_METATUPLE(types={}) then true;
-    case DAE.T_NORETCALL() then true;
-    else false;
-  end match;
-end isEmptyOrNoRetcall;
-
 public function findVarIndex
   input String id;
   input list<DAE.Var> vars;
@@ -6853,38 +6190,6 @@ algorithm
     else false;
   end match;
 end selectVar;
-
-public function getUniontypeIfMetarecord
-  input DAE.Type inTy;
-  output DAE.Type ty;
-algorithm
-  ty := match inTy
-    local
-      Boolean b;
-      Absyn.Path p;
-    case DAE.T_METARECORD(utPath=p,knownSingleton=b) then DAE.T_METAUNIONTYPE({},inTy.typeVars,b,if b then DAE.EVAL_SINGLETON_KNOWN_TYPE(inTy) else DAE.NOT_SINGLETON(),p);
-    else inTy;
-  end match;
-end getUniontypeIfMetarecord;
-
-public function getUniontypeIfMetarecordReplaceAllSubtypes
-  input DAE.Type inTy;
-  output DAE.Type ty;
-algorithm
-  (ty,_) := traverseType(inTy, 1, getUniontypeIfMetarecordTraverse);
-end getUniontypeIfMetarecordReplaceAllSubtypes;
-
-protected function getUniontypeIfMetarecordTraverse
-  input DAE.Type ty;
-  input Integer dummy;
-  output DAE.Type oty;
-  output Integer odummy = dummy;
-algorithm
-  oty := match ty
-    case DAE.T_METARECORD() then DAE.T_METAUNIONTYPE({},ty.typeVars,ty.knownSingleton,if ty.knownSingleton then DAE.EVAL_SINGLETON_KNOWN_TYPE(ty) else DAE.NOT_SINGLETON(),ty.utPath);
-    else ty;
-  end match;
-end getUniontypeIfMetarecordTraverse;
 
 protected function isBuiltin
   input DAE.FunctionBuiltin a;
@@ -7009,14 +6314,6 @@ algorithm
   outArg := DAE.FUNCARG(name,ty,const,par,NONE());
 end clearDefaultBinding;
 
-public function makeDefaultFuncArg
-  input String name;
-  input DAE.Type ty;
-  output DAE.FuncArg arg;
-algorithm
-  arg := DAE.FUNCARG(name,ty,DAE.C_VAR(),DAE.NON_PARALLEL(),NONE());
-end makeDefaultFuncArg;
-
 public function setIsFunctionPointer
   input DAE.Type ty;
   input Integer dummy;
@@ -7092,14 +6389,6 @@ algorithm
 
   end matchcontinue;
 end allowedInRecord;
-
-public function lookupIndexInMetaRecord
-  input list<DAE.Var> vars;
-  input String name;
-  output Integer index;
-algorithm
-  index := List.position1OnTrue(vars, DAEUtil.typeVarIdentEqual, name);
-end lookupIndexInMetaRecord;
 
 function checkEnumDuplicateLiterals
   input list<String> names;
@@ -7251,36 +6540,6 @@ algorithm
       then
         DAE.T_TUPLE(tys, inType1.names);
 
-    // MetaModelica types.
-    case DAE.T_METALIST()
-      algorithm
-        DAE.T_METALIST(ty = ty) := inType2;
-        //print("List(" + anyString(inType1.ty) + "), List(" + anyString(ty) + ")\n");
-        (outExp1, outExp2, outCompatType, outCompatible) :=
-          checkTypeCompat(inExp1, inType1.ty, inExp2, ty, true);
-      then DAE.T_METALIST(outCompatType);
-
-    case DAE.T_METAARRAY()
-      algorithm
-        DAE.T_METAARRAY(ty = ty) := inType2;
-        (outExp1, outExp2, outCompatType, outCompatible) :=
-          checkTypeCompat(inExp1, inType1.ty, inExp2, ty, true);
-      then DAE.T_METAARRAY(outCompatType);
-
-    case DAE.T_METAOPTION()
-      algorithm
-        DAE.T_METAOPTION(ty = ty) := inType2;
-        (outExp1, outExp2, outCompatType, outCompatible) :=
-          checkTypeCompat(inExp1, inType1.ty, inExp2, ty, true);
-      then DAE.T_METAOPTION(outCompatType);
-
-    case DAE.T_METATUPLE()
-      algorithm
-        DAE.T_METATUPLE(types = tys) := inType2;
-        (tys, outCompatible) :=
-          checkTypeCompatList(inExp1, inType1.types, inExp2, tys);
-      then DAE.T_METATUPLE(tys);
-
     case DAE.T_METABOXED()
       algorithm
         DAE.T_METABOXED(ty = ty) := inType2;
@@ -7293,19 +6552,6 @@ algorithm
         DAE.T_METAPOLYMORPHIC(name = name) := inType2;
         outCompatible := inType1.name == name;
       then inType1;
-
-    case DAE.T_METAUNIONTYPE(path = p1)
-      algorithm
-        DAE.T_METAUNIONTYPE(path = p2) := inType2;
-        outCompatible := AbsynUtil.pathEqual(p1, p2);
-      then inType1;
-
-    case DAE.T_METARECORD(utPath = p1)
-      algorithm
-        DAE.T_METARECORD(utPath = p2) := inType2;
-        outCompatible := AbsynUtil.pathEqual(p1, p2);
-      then
-        inType1;
 
     case DAE.T_FUNCTION_REFERENCE_VAR()
       algorithm
@@ -7410,22 +6656,6 @@ algorithm
       then
         ty1;
 
-    // Expressions such as Absyn.IDENT gets the type T_METARECORD(Absyn.Path.IDENT)
-    // instead of UNIONTYPE(Absyn.Path), but e.g. a function returning an
-    // Absyn.PATH has the type UNIONTYPE(Absyn.PATH). So we'll just pretend that
-    // metarecords actually have uniontype type.
-    case (DAE.T_METARECORD(), DAE.T_METAUNIONTYPE())
-      algorithm
-        outCompatible := AbsynUtil.pathEqual(ty1.utPath, ty2.path);
-      then
-        ty2;
-
-    case (DAE.T_METAUNIONTYPE(), DAE.T_METARECORD())
-      algorithm
-        outCompatible := AbsynUtil.pathEqual(ty1.path, ty2.utPath);
-      then
-        ty1;
-
     // Allow unknown types in some cases, e.g. () has type T_METALIST(T_UNKNOWN)
     case (DAE.T_UNKNOWN(), _)
       algorithm
@@ -7463,27 +6693,6 @@ algorithm
     else false;
   end match;
 end arrayHasUnknownDims;
-
-public function metaArrayElementType
-  input DAE.Type inType;
-  output DAE.Type outType;
-algorithm
-  outType := match inType
-    case DAE.T_METAARRAY() then inType.ty;
-    case DAE.T_METATYPE() then metaArrayElementType(inType.ty);
-  end match;
-end metaArrayElementType;
-
-public function isMetaArray
-  input DAE.Type inType;
-  output Boolean b;
-algorithm
-  b := match inType
-    case DAE.T_METAARRAY() then true;
-    case DAE.T_METATYPE() then isMetaArray(inType.ty);
-    else false;
-  end match;
-end isMetaArray;
 
 public function getAttributes
   input DAE.Type inType;
@@ -7533,65 +6742,6 @@ protected function unboxedTypeTraverseHelper<T>
   output T odummy = dummy;
 end unboxedTypeTraverseHelper;
 
-public function getMetaRecordFields
-  input DAE.Type ty;
-  output list<DAE.Var> fields;
-algorithm
-  fields := match ty
-    local
-      DAE.EvaluateSingletonTypeFunction fun;
-    case DAE.T_METARECORD(fields=fields) then fields;
-    case DAE.T_METAUNIONTYPE(knownSingleton=false)
-      algorithm
-        Error.addInternalError(getInstanceName() + " called on a non-singleton uniontype: " + TypesDump.unparseType(ty), sourceInfo());
-      then fail();
-    case DAE.T_METAUNIONTYPE(singletonType=DAE.EVAL_SINGLETON_KNOWN_TYPE(ty=DAE.T_METARECORD(fields=fields))) then fields;
-    case DAE.T_METAUNIONTYPE(singletonType=DAE.EVAL_SINGLETON_TYPE_FUNCTION(fun=fun))
-      algorithm
-        DAE.T_METARECORD(fields=fields) := fun();
-      then fields;
-    else
-      algorithm
-        Error.addInternalError(getInstanceName() + " called on a non-singleton uniontype: " + TypesDump.unparseType(ty), sourceInfo());
-      then fail();
-  end match;
-end getMetaRecordFields;
-
-public function getMetaRecordIfSingleton
-  input DAE.Type ty;
-  output DAE.Type oty;
-algorithm
-  oty := match ty
-    local
-      DAE.EvaluateSingletonTypeFunction fun;
-    case DAE.T_METAUNIONTYPE(knownSingleton=false) then ty;
-    case DAE.T_METAUNIONTYPE(singletonType=DAE.EVAL_SINGLETON_KNOWN_TYPE(ty=oty)) then setTypeVariables(oty, ty.typeVars);
-    case DAE.T_METAUNIONTYPE(singletonType=DAE.EVAL_SINGLETON_TYPE_FUNCTION(fun=fun))
-      algorithm
-        oty := fun();
-      then setTypeVariables(oty, ty.typeVars);
-    else ty;
-  end match;
-end getMetaRecordIfSingleton;
-
-public function setTypeVariables
-  input DAE.Type ty;
-  input list<DAE.Type> typeVars;
-  output DAE.Type oty;
-algorithm
-  oty := match ty
-    case oty as DAE.T_METAUNIONTYPE()
-      algorithm
-        oty.typeVars := typeVars;
-      then oty;
-    case oty as DAE.T_METARECORD()
-      algorithm
-        oty.typeVars := typeVars;
-      then oty;
-    else ty;
-  end match;
-end setTypeVariables;
-
 public function isExpandableConnector
 "@author: adrpo
   this function checks if the given type is an expandable connector"
@@ -7616,65 +6766,6 @@ algorithm
     else ty;
   end match;
 end getBasicType;
-
-public function resultExps
-  "Collects the result expressions of a list of match-expression cases.
-   Moved here from Patternm so Types does not depend on the instantiation cluster."
-  input list<DAE.MatchCase> inCases;
-  output list<DAE.Exp> exps;
-algorithm
-  exps := match inCases
-    local
-      DAE.Exp exp; list<DAE.MatchCase> cases;
-    case {} then {};
-    case DAE.CASE(result=SOME(exp))::cases
-      algorithm
-        exps := resultExps(cases);
-      then exp::exps;
-    case _::cases then resultExps(cases);
-  end match;
-end resultExps;
-
-public function fixCaseReturnTypes2
-  "Replaces the result expressions of a list of match-expression cases.
-   Moved here from Patternm (see resultExps)."
-  input list<DAE.MatchCase> inCases;
-  input list<DAE.Exp> inExps;
-  input SourceInfo inInfo;
-  output list<DAE.MatchCase> outCases;
-algorithm
-  outCases := matchcontinue (inCases,inExps,inInfo)
-    local
-      list<DAE.Pattern> patterns;
-      list<DAE.Element> decls;
-      list<DAE.Statement> body;
-      Option<DAE.Exp> patternGuard;
-      DAE.Exp exp;
-      DAE.MatchCase case_;
-      Integer jump;
-      SourceInfo resultInfo,info2;
-      list<DAE.MatchCase> cases;
-      list<DAE.Exp> exps;
-      SourceInfo info;
-
-    case ({},{},_) then {};
-
-    case (DAE.CASE(patterns,patternGuard,decls,body,SOME(_),resultInfo,jump,info2)::cases,exp::exps,info)
-      algorithm
-        cases := fixCaseReturnTypes2(cases,exps,info);
-      then DAE.CASE(patterns,patternGuard,decls,body,SOME(exp),resultInfo,jump,info2)::cases;
-
-    case ((case_ as DAE.CASE(result=NONE()))::cases,exps,info)
-      algorithm
-        cases := fixCaseReturnTypes2(cases,exps,info);
-      then case_::cases;
-
-    else
-      algorithm
-        Error.addSourceMessage(Error.INTERNAL_ERROR, {"Types.fixCaseReturnTypes2 failed"}, inInfo);
-      then fail();
-  end matchcontinue;
-end fixCaseReturnTypes2;
 
 annotation(__OpenModelica_Interface="frontend_base");
 end Types;

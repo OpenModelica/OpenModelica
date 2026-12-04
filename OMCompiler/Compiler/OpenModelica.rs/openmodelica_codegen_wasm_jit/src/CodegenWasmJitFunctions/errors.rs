@@ -771,7 +771,6 @@ pub(super) fn stmt_source(stmt: &DAE::Statement) -> &metamodelica::Ref<DAE::Elem
         | S::STMT_RETURN { source, .. }
         | S::STMT_BREAK { source, .. }
         | S::STMT_CONTINUE { source, .. }
-        | S::STMT_ARRAY_INIT { source, .. }
-        | S::STMT_FAILURE { source, .. } => source,
+        | S::STMT_ARRAY_INIT { source, .. } => source,
     }
 }

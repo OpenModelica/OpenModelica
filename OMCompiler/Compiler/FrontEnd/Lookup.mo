@@ -327,13 +327,6 @@ algorithm
       then
         (cache,t,env_1);
 
-    // Metamodelica extension, Uniontypes
-    case (cache,env_1,c as SCode.CLASS(restriction=SCode.R_METARECORD()))
-      algorithm
-        (cache,env_2,t) := buildMetaRecordType(cache,env_1,c);
-      then
-        (cache,t,env_2);
-
     // Classes that are external objects. Implicitly instantiate to get type
     case (cache,env_1,c)
       algorithm
@@ -2217,12 +2210,6 @@ algorithm
       then
         (cache,ty,env_3);
 
-    case (cache,FCore.N(data = FCore.CL(e = cdef as SCode.CLASS(restriction=SCode.R_METARECORD()))),env,_)
-      algorithm
-        (cache,env_3,ty) := buildMetaRecordType(cache,env,cdef);
-      then
-        (cache,ty,env_3);
-
     // Found function
     case (cache,FCore.N(data = FCore.CL(e = cdef as SCode.CLASS(restriction=SCode.R_FUNCTION(_)))),env,id)
       algorithm
@@ -2273,7 +2260,7 @@ algorithm
         FCore.Cache cache;
         FCore.Graph env;
 
-      // MetaModelica partial functions.
+      // partial functions
       case _
         algorithm
           DAE.TYPES_VAR(ty = ty) := FNode.refInstVar(r);
@@ -2817,8 +2804,6 @@ algorithm
   n := FNode.fromRef(r);
 
   if not FNode.isComponent(n) and Flags.isSet(Flags.LOOKUP) then
-    // MetaModelica function references generate too much failtrace...
-    false := Config.acceptMetaModelicaGrammar();
     FCore.N(data = FCore.CL(e = SCode.CLASS(name = name))) := n;
     name := inIdent + " = " + FGraph.printGraphPathStr(inGraph) + "." + name;
     Debug.traceln("- Lookup.lookupVar2 failed because we found a class instead of a variable: " + name);
@@ -2923,9 +2908,6 @@ algorithm
 
     case(t as DAE.T_UNKNOWN(), _) then t;
 
-    case (DAE.T_METAARRAY(), {DAE.INDEX()}) then inType.ty;
-    case (DAE.T_METAARRAY(), {_}) then inType;
-
     case (t,s)
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);
@@ -2999,45 +2981,28 @@ algorithm
         // leave just the last scope from component env as it SHOULD BE ONLY THERE, i.e. don't go on searching the parents!
         // componentEnv = FGraph.setScope(componentEnv, List.create(FGraph.lastScopeRef(componentEnv)));
 
-        (attr,ty,binding,cnstForRange,componentEnv,name) := match tyParent
-          case DAE.T_METAARRAY()
-            algorithm
-              true := listLength(TypesDump.getDimensions(tyParent)) == listLength(ss);
-              (cache,attr,ty,binding,cnstForRange,name) := lookupVarFMetaModelica(cache, componentEnv, ids, Types.metaArrayElementType(tyParent));
-              splicedExpData := InstTypes.SPLICEDEXPDATA(NONE(),ty);
-            then (attr,ty,binding,cnstForRange,componentEnv,name);
-          case _ guard Types.isBoxedType(tyParent) and not Types.isUnknownType(tyParent)
-            algorithm
-              {} := ss;
-              (cache,attr,ty,binding,cnstForRange,name) := lookupVarFMetaModelica(cache, componentEnv, ids, tyParent);
-              splicedExpData := InstTypes.SPLICEDEXPDATA(NONE(),ty);
-            then (attr,ty,binding,cnstForRange,componentEnv,name);
-          else
-            algorithm
-              (cache,DAE.ATTR(ct,prl,vt,di,io,vis),tyChild,binding,cnstForRange,InstTypes.SPLICEDEXPDATA(texp,idTp),_,componentEnv,name) := lookupVar(cache, componentEnv, ids);
+        (cache,DAE.ATTR(ct,prl,vt,di,io,vis),tyChild,binding,cnstForRange,InstTypes.SPLICEDEXPDATA(texp,idTp),_,componentEnv,name) := lookupVar(cache, componentEnv, ids);
 
-              ltCref := elabComponentRecursive((texp));
-              ty := tyChild; // In case it's an unspliced expression
-              oSplicedExp := match ltCref
-                case tCref::_ // with a spliced exp
-                  algorithm
-                    ty1 := checkSubscripts(tyParent, ss);
-                    ty := sliceDimensionType(ty1,tyChild);
-                    ty2_2 := Types.simplifyType(tyParent);
-                    ss := addArrayDimensions(ty2_2,ss);
-                    xCref := ComponentReferenceBasics.makeCrefQual(id,ty2_2,ss,tCref);
-                    eType := Types.simplifyType(ty);
-                    splicedExp := Expression.makeCrefExp(xCref,eType);
-                  then SOME(splicedExp);
-                case {} // without spliced Expression
-                  then NONE();
-              end match;
-              vt := SCodeUtil.variabilityOr(vt,vt2);
-              binding := lookupBinding(inComponentRef, tyParent, ty, parentBinding, binding);
-              splicedExpData := InstTypes.SPLICEDEXPDATA(oSplicedExp,idTp);
-            then
-              (DAE.ATTR(ct,prl,vt,di,io,vis),ty,binding,cnstForRange,componentEnv,name);
+        ltCref := elabComponentRecursive((texp));
+        ty := tyChild; // In case it's an unspliced expression
+        oSplicedExp := match ltCref
+          case tCref::_ // with a spliced exp
+            algorithm
+              ty1 := checkSubscripts(tyParent, ss);
+              ty := sliceDimensionType(ty1,tyChild);
+              ty2_2 := Types.simplifyType(tyParent);
+              ss := addArrayDimensions(ty2_2,ss);
+              xCref := ComponentReferenceBasics.makeCrefQual(id,ty2_2,ss,tCref);
+              eType := Types.simplifyType(ty);
+              splicedExp := Expression.makeCrefExp(xCref,eType);
+            then SOME(splicedExp);
+          case {} // without spliced Expression
+            then NONE();
         end match;
+        vt := SCodeUtil.variabilityOr(vt,vt2);
+        binding := lookupBinding(inComponentRef, tyParent, ty, parentBinding, binding);
+        splicedExpData := InstTypes.SPLICEDEXPDATA(oSplicedExp,idTp);
+        attr := DAE.ATTR(ct,prl,vt,di,io,vis);
       then (cache,attr,ty,binding,cnstForRange,splicedExpData,componentEnv,name);
 
   end match;
@@ -3072,48 +3037,6 @@ algorithm
   ss_1 := addArrayDimensions(tty,ss);
   splicedExpData := InstTypes.SPLICEDEXPDATA(SOME(Expression.makeCrefExp(ComponentReferenceBasics.makeCrefIdent(ident,tty,ss_1),tty)),ty);
 end lookupVarFIdent;
-
-
-protected function lookupVarFMetaModelica
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.ComponentRef cr;
-  input DAE.Type inType;
-  output FCore.Cache cache = inCache;
-  output DAE.Attributes attr;
-  output DAE.Type ty;
-  output DAE.Binding binding;
-  output Option<DAE.Const> cnstForRange;
-  output String name;
-algorithm
-  (attr,ty,binding,cnstForRange,name) := match cr
-    local
-      list<DAE.Var> fields;
-    case DAE.CREF_IDENT()
-      algorithm
-        fields := Types.getMetaRecordFields(inType);
-        DAE.TYPES_VAR(name,attr,ty,binding,_,cnstForRange) := listGet(fields,Types.findVarIndex(cr.ident,fields)+1);
-        for s in cr.subscriptLst loop
-          ty := match ty
-            case DAE.T_METAARRAY() then ty.ty;
-          end match;
-        end for;
-        ty := Types.getMetaRecordIfSingleton(ty);
-      then (attr,ty,binding,cnstForRange,name);
-    case DAE.CREF_QUAL()
-      algorithm
-        fields := Types.getMetaRecordFields(inType);
-        DAE.TYPES_VAR(name,attr,ty,binding,_,cnstForRange) := listGet(fields,Types.findVarIndex(cr.ident,fields)+1);
-        for s in cr.subscriptLst loop
-          ty := match ty
-            case DAE.T_METAARRAY() then ty.ty;
-          end match;
-        end for;
-        ty := Types.getMetaRecordIfSingleton(ty);
-        (cache,attr,ty,binding,cnstForRange,name) := lookupVarFMetaModelica(cache, inEnv, cr.componentRef, ty);
-      then (attr,ty,binding,cnstForRange,name);
-  end match;
-end lookupVarFMetaModelica;
 
 protected function lookupBinding
 "@author: adrpo
@@ -3362,42 +3285,6 @@ algorithm
   end match;
 end sliceDimensionType;
 
-
-public function buildMetaRecordType "common function when looking up the type of a metarecord"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input SCode.Element cdef;
-  output FCore.Cache outCache;
-  output FCore.Graph outEnv;
-  output DAE.Type ftype;
-protected
-  String id;
-  FCore.Graph env;
-  Absyn.Path utPath,path;
-  Integer index;
-  list<DAE.Var> varlst;
-  list<SCode.Element> els;
-  Boolean singleton;
-  FCore.Cache cache;
-  list<DAE.Type> typeVarsType;
-  list<String> typeVars;
-algorithm
-  SCode.CLASS(name=id,restriction=SCode.R_METARECORD(name=utPath,index=index,singleton=singleton,typeVars=typeVars),classDef=SCode.PARTS(elementLst = els)) := cdef;
-  env := FGraph.openScope(inEnv, SCode.NOT_ENCAPSULATED(), id, SOME(FCore.CLASS_SCOPE()));
-  // print("buildMetaRecordType " + id + " in scope " + FGraph.printGraphPathStr(env) + "\n");
-  (cache,utPath) := Inst.makeFullyQualified(inCache,env,utPath);
-  path := AbsynUtil.joinPaths(utPath, Absyn.IDENT(id));
-  (outCache,outEnv,_,_,_,_,_,varlst,_,_) := Inst.instElementList(
-    cache,env,InnerOuter.emptyInstHierarchy, UnitAbsyn.noStore,
-    DAE.NOMOD(),DAE.NOPRE(),
-    ClassInf.META_RECORD(Absyn.IDENT("")), List.map1(els,Util.makeTuple,DAE.NOMOD()),
-    {}, false, InstTypes.INNER_CALL(), ConnectionGraph.EMPTY, Connect.emptySet, true);
-  varlst := Types.boxVarLst(varlst);
-  // for v in varlst loop print(TypesDump.unparseType(v.ty)+"\n"); end for;
-  typeVarsType := list(DAE.T_METAPOLYMORPHIC(tv) for tv in typeVars);
-  ftype := DAE.T_METARECORD(path,utPath,typeVarsType,index,varlst,singleton);
-  // print("buildMetaRecordType " + id + " in scope " + FGraph.printGraphPathStr(env) + " OK " + TypesDump.unparseType(ftype) +"\n");
-end buildMetaRecordType;
 
 public function isIterator
   "Looks up a cref and returns SOME(true) if it references an iterator,

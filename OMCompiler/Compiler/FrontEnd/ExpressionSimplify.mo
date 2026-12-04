@@ -297,12 +297,8 @@ algorithm
 
     case DAE.RSUB() then (simplifyRSub(inExp),options);
 
-    case DAE.MATCHEXPRESSION() then (simplifyMatch(inExp),options);
     case DAE.UNBOX() then (simplifyUnbox(inExp),options);
     case DAE.BOX() then (simplifyUnbox(inExp),options);
-    case DAE.CONS() then (simplifyCons(inExp),options);
-
-      // Look for things we really *should* have simplified, but only if we did not modify anything!
 /*    case ((e,(false,_)))
       algorithm
         true = Flags.isSet(Flags.CHECK_SIMPLIFY);
@@ -789,9 +785,6 @@ algorithm
         (iters,change) := simplifyReductionIterators(iters,DAE.REDUCTIONITER(id,exp,NONE(),ty)::acc,true);
       then (iters,change);
 
-    case (DAE.REDUCTIONITER(id,_,SOME(DAE.BCONST(false)),ty)::_,_,_)
-      then ({DAE.REDUCTIONITER(id,DAE.LIST({}),NONE(),ty)},true);
-
     case (iter::iters,acc,change)
       algorithm
         (iters,change) := simplifyReductionIterators(iters,iter::acc,change);
@@ -828,19 +821,6 @@ algorithm
   end match;
 end simplifyIfExp;
 
-protected function simplifyCons
-  input DAE.Exp inExp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match inExp
-    local
-      DAE.Exp e;
-      list<DAE.Exp> es;
-    case DAE.CONS(e,DAE.LIST(es)) then DAE.LIST(e::es);
-    else inExp;
-  end match;
-end simplifyCons;
-
 protected function simplifyUnbox "simplifies both box and unbox expressions"
   input DAE.Exp exp;
   output DAE.Exp outExp;
@@ -851,52 +831,6 @@ algorithm
     else exp;
   end match;
 end simplifyUnbox;
-
-protected function simplifyMatch "simplifies MetaModelica match expressions"
-  input DAE.Exp exp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match exp
-    local
-      DAE.Exp e,e1,e2,e1_1,e2_1;
-      Boolean b1,b2;
-      DAE.Type ty;
-    // match () case () then exp; end match => exp
-    case DAE.MATCHEXPRESSION(inputs={}, et=ty, localDecls={}, cases={
-        DAE.CASE(patterns={},localDecls={},body={},result=SOME(e))
-      })
-      guard
-        not Types.isTuple(ty)
-      then e;
-
-    case DAE.MATCHEXPRESSION(inputs={e}, et=ty, localDecls={}, cases={
-        DAE.CASE(patterns={DAE.PAT_CONSTANT(exp=DAE.BCONST(b1))},localDecls={},body={},result=SOME(e1)),
-        DAE.CASE(patterns={DAE.PAT_CONSTANT(exp=DAE.BCONST(b2))},localDecls={},body={},result=SOME(e2))
-      })
-      guard
-        not boolEq(b1,b2) and
-        not Types.isTuple(ty)
-      algorithm
-        e1_1 := if b1 then e1 else e2;
-        e2_1 := if b1 then e2 else e1;
-        e := DAE.IFEXP(e, e1_1, e2_1);
-      then e;
-
-    case DAE.MATCHEXPRESSION(matchType=DAE.MATCH(), et=ty, inputs={e}, localDecls={}, cases={
-        DAE.CASE(patterns={DAE.PAT_CONSTANT(exp=DAE.BCONST(b1))},localDecls={},body={},result=SOME(e1)),
-        DAE.CASE(patterns={DAE.PAT_WILD()},localDecls={},body={},result=SOME(e2))
-      })
-      guard
-        not Types.isTuple(ty)
-      algorithm
-        e1_1 := if b1 then e1 else e2;
-        e2_1 := if b1 then e2 else e1;
-        e := DAE.IFEXP(e, e1_1, e2_1);
-      then e;
-
-     else exp;
-  end match;
-end simplifyMatch;
 
 protected function simplifyCast "help function to simplify1"
   input DAE.Exp origExp;
@@ -1276,9 +1210,6 @@ algorithm
 
     case DAE.CALL(path = Absyn.IDENT("String"), expLst = {e,len_exp,just_exp})
       then simplifyBuiltinStringFormat(e,len_exp,just_exp);
-
-    case DAE.CALL(path = Absyn.IDENT("stringAppendList"), expLst = {DAE.LIST(expl)})
-      then simplifyStringAppendList(expl,{},false);
 
     // sqrt(e ^ r) => e ^ (0.5 * r)
     case DAE.CALL(path=Absyn.IDENT("sqrt"),expLst={DAE.BINARY(e1,DAE.POW(ty = DAE.T_REAL()),e2)})
@@ -1746,41 +1677,6 @@ algorithm
         stringAppendList(List.fill(" ", minLength - stringLength)) + inString;
 end cevalBuiltinStringFormat;
 
-protected function simplifyStringAppendList
-"
-stringAppendList({abc,def,String(time),ghi,jkl}) => stringAppendList({abcdef,String(time),ghijkl})
-stringAppendList({abc,def,ghi,jkl}) => abcdefghijkl
-stringAppendList({}) => abcdefghijkl
-"
-  input list<DAE.Exp> iexpl;
-  input list<DAE.Exp> iacc;
-  input Boolean ichange;
-  output DAE.Exp exp;
-algorithm
-  exp := match (iexpl,iacc,ichange)
-    local
-      String s1,s2,s;
-      DAE.Exp exp1,exp2;
-      list<DAE.Exp> rest,acc;
-      Boolean change;
-
-    case ({},{},_) then DAE.SCONST("");
-    case ({},{exp},_) then exp;
-    case ({},{exp1,exp2},_)
-      then DAE.BINARY(exp2,DAE.ADD(DAE.T_STRING_DEFAULT),exp1);
-    case ({},acc,true)
-      algorithm
-        acc := listReverse(acc);
-        exp := DAE.LIST(acc);
-      then Expression.makePureBuiltinCall("stringAppendList",{exp},DAE.T_STRING_DEFAULT);
-    case (DAE.SCONST(s1)::rest,DAE.SCONST(s2)::acc,_)
-      algorithm
-        s := s2 + s1;
-      then simplifyStringAppendList(rest,DAE.SCONST(s)::acc,true);
-    case (exp::rest,acc,change) then simplifyStringAppendList(rest,exp::acc,change);
-  end match;
-end simplifyStringAppendList;
-
 protected function simplifyBuiltinConstantCalls "simplifies some builtin calls if constant arguments"
   input String name;
   input DAE.Exp exp "assumes already simplified call arguments";
@@ -1974,12 +1870,6 @@ algorithm
       then
         simplifyCref2(expCref, inCREF.subscriptLst);
 
-    case DAE.CREF_QUAL(idn, DAE.T_METATYPE(ty=t2), ssl, cr)
-      algorithm
-        exp := simplifyCrefMM1(idn, t2, ssl);
-        exp := simplifyCrefMM(exp, Expression.typeof(exp), cr);
-      then exp;
-
     else origExp;
   end matchcontinue;
 end simplifyCref;
@@ -2036,55 +1926,6 @@ algorithm
 
   end matchcontinue;
 end simplifyCref2;
-
-protected function simplifyCrefMM_index
-  input DAE.Exp inExp;
-  input String ident;
-  input DAE.Type ty;
-  output DAE.Exp exp;
-protected
-  Integer index;
-  DAE.Type nty;
-  list<DAE.Var> fields;
-algorithm
-  fields := Types.getMetaRecordFields(ty);
-  index := Types.findVarIndex(ident, fields)+1;
-  DAE.TYPES_VAR(ty=nty) := listGet(fields, index);
-  exp := DAE.RSUB(inExp, index, ident, nty);
-end simplifyCrefMM_index;
-
-protected function simplifyCrefMM
-  input DAE.Exp inExp;
-  input DAE.Type inType;
-  input ComponentRef inCref;
-  output DAE.Exp exp;
-algorithm
-  exp := match inCref
-    case DAE.CREF_IDENT()
-      algorithm
-        exp := simplifyCrefMM_index(inExp, inCref.ident, inType);
-        exp := if listEmpty(inCref.subscriptLst) then exp else DAE.ASUB(exp, inCref.subscriptLst);
-      then exp;
-    case DAE.CREF_QUAL()
-      algorithm
-        exp := simplifyCrefMM_index(inExp, inCref.ident, inType);
-        exp := if listEmpty(inCref.subscriptLst) then exp else DAE.ASUB(exp, inCref.subscriptLst);
-        exp := simplifyCrefMM(exp, Expression.typeof(exp), inCref.componentRef);
-      then exp;
-  end match;
-end simplifyCrefMM;
-
-protected function simplifyCrefMM1
-  input String ident;
-  input DAE.Type ty;
-  input list<Subscript> ssl;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match ssl
-    case {} then DAE.CREF(DAE.CREF_IDENT(ident,ty,{}),ty);
-    else DAE.ASUB(DAE.CREF(DAE.CREF_IDENT(ident,ty,{}),ty), ssl);
-  end match;
-end simplifyCrefMM1;
 
 public function simplify2
 "Advanced simplifications covering several
@@ -6351,7 +6192,6 @@ algorithm
     local list<DAE.ReductionIterator> iters;
     case {} then false;
     case DAE.REDUCTIONITER(guardExp=SOME(DAE.BCONST(false)))::_ then true;
-    case DAE.REDUCTIONITER(exp=DAE.LIST({}))::_ then true;
     case DAE.REDUCTIONITER(exp=DAE.ARRAY(array={}))::_ then true;
     case _::iters then hasZeroLengthIterator(iters);
   end match;

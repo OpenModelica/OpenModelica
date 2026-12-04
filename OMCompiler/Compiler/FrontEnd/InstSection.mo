@@ -74,7 +74,6 @@ protected import InstFunction;
 protected import InstUtil;
 protected import List;
 protected import Lookup;
-protected import Patternm;
 protected import PrefixUtil;
 import SCodeUtil;
 protected import Static;
@@ -1403,31 +1402,6 @@ algorithm
         dae := makeDaeEquation(e1, e2, source, initial_);
       then dae;
 
-    // MetaModelica types
-    case (e1, e2, DAE.T_METALIST(), initial_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        dae := makeDaeEquation(e1, e2, source, initial_);
-      then
-        dae;
-    case (e1, e2, DAE.T_METATUPLE(), initial_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        dae := makeDaeEquation(e1, e2, source, initial_);
-      then
-        dae;
-    case (e1, e2, DAE.T_METAOPTION(), initial_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        dae := makeDaeEquation(e1, e2, source, initial_);
-      then
-        dae;
-    case (e1, e2, DAE.T_METAUNIONTYPE(), initial_)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        dae := makeDaeEquation(e1, e2, source, initial_);
-      then
-        dae;
     // --------------
 
     // Complex types extending basic type
@@ -2176,7 +2150,6 @@ algorithm
       SourceInfo info;
       Option<DAE.Statement> when_stmt_opt;
       DAE.Statement when_stmt;
-      list<DAE.MatchCase> cases;
 
     case SCode.ALG_ASSIGN()
       algorithm
@@ -2325,40 +2298,6 @@ algorithm
         source := ElementSource.addElementSourceFileInfo(inSource, info);
       then
         {DAE.STMT_RETURN(source)};
-
-    case SCode.ALG_FAILURE(info = info)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (outCache, branch) := instStatements(outCache, inEnv, inIH, inPrefix,
-          inState, inStatement.stmts, inSource, inInitial, inImpl, inUnrollLoops);
-        source := ElementSource.addElementSourceFileInfo(inSource, info);
-      then
-        {DAE.STMT_FAILURE(branch, source)};
-
-    // try-else becomes:
-    //  matchcontinue ()
-    //    case () equation *body* then ();
-    //    else equation *elseBody* then ();
-    //  end matchcontinue;
-    case SCode.ALG_TRY(info = info)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (outCache, if_branch) := instStatements(outCache, inEnv, inIH, inPrefix,
-          inState, inStatement.body, inSource, inInitial, inImpl, inUnrollLoops);
-        (outCache, else_branch) := instStatements(outCache, inEnv, inIH, inPrefix,
-          inState, inStatement.elseBody, inSource, inInitial, inImpl, inUnrollLoops);
-        source := ElementSource.addElementSourceFileInfo(inSource, info);
-
-        cases := {
-          DAE.CASE({}, NONE(), {}, if_branch, SOME(DAE.TUPLE({})), info, 0, info),
-          DAE.CASE({}, NONE(), {}, else_branch, SOME(DAE.TUPLE({})), info, 0, info)
-        };
-
-        exp := DAE.MATCHEXPRESSION(if SCodeUtil.commentHasBooleanNamedAnnotation(inStatement.comment, "__OpenModelica_stackOverflowCheckpoint") then DAE.TRY_STACKOVERFLOW() else DAE.MATCHCONTINUE(), {}, {}, {}, cases,
-          DAE.T_NORETCALL_DEFAULT);
-      then
-        {DAE.STMT_NORETCALL(exp, source)};
-
   end match;
   else
     true := num_errors == Error.getNumErrorMessages();
@@ -4889,7 +4828,6 @@ algorithm
       DAE.Type lt,rt,ty,t;
       String s,lhs_str,rhs_str,lt_str,rt_str,s1,s2;
       FCore.Cache cache;
-      DAE.Pattern pattern;
       DAE.Attributes attr;
       DAE.ElementSource source;
       DAE.Dimension lhs_dim, rhs_dim;
@@ -4980,34 +4918,6 @@ algorithm
         stmt := Algorithm.makeTupleAssignment(expl_2, cprops, e_2, eprop, initial_, source);
       then
         (cache,{stmt});
-
-    // (v1,v2,..,vn) := match...
-    case (cache,Absyn.TUPLE(expressions = expl),e_1,eprop)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        true := List.all(expl, AbsynUtil.isCref);
-        true := Types.isTuple(Types.getPropType(eprop));
-        (cache, e_1 as DAE.MATCHEXPRESSION(), eprop) := Ceval.cevalIfConstant(cache, inEnv, e_1, eprop, inImpl, info);
-        (cache,e_2) := PrefixUtil.prefixExp(cache, inEnv, inIH, e_1, inPre);
-        (cache,expl_1,cprops,attrs) :=
-          Static.elabExpCrefNoEvalList(cache, inEnv, expl, inImpl, false, inPre, info);
-        Static.checkAssignmentToInputs(expl, attrs, inEnv, info);
-        checkNoDuplicateAssignments(expl_1, info);
-        (cache,expl_2) := PrefixUtil.prefixExpList(cache, inEnv, inIH, expl_1, inPre);
-        source := ElementSource.addElementSourceFileInfo(inSource, info);
-        stmt := Algorithm.makeTupleAssignment(expl_2, cprops, e_2, eprop, initial_, source);
-      then
-        (cache,{stmt});
-
-    case (cache,left,e_1,prop)
-      algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        ty := Types.getPropType(prop);
-        (e_1,ty) := Types.convertTupleToMetaTuple(e_1,ty);
-        (cache,pattern) := Patternm.elabPatternCheckDuplicateBindings(cache,inEnv,left,ty,info);
-        source := ElementSource.addElementSourceFileInfo(inSource, info);
-        stmt := if Types.isEmptyOrNoRetcall(ty) then DAE.STMT_NORETCALL(e_1,source) else DAE.STMT_ASSIGN(DAE.T_UNKNOWN_DEFAULT,DAE.PATTERN(pattern),e_1,source);
-      then (cache,{stmt});
 
     /* Tuple with rhs constant */
     case (cache,Absyn.TUPLE(expressions = expl),e_1,eprop)
@@ -5104,9 +5014,6 @@ algorithm
         Error.addSourceMessage(Error.ITERATOR_NON_ARRAY,{id,str},info);
       then fail();
     case DAE.T_ARRAY(ty = oty) then oty;
-    case DAE.T_METALIST(ty = oty) then Types.boxIfUnboxedType(oty);
-    case DAE.T_METAARRAY(ty = oty) then Types.boxIfUnboxedType(oty);
-    case DAE.T_METATYPE(ty = oty) then getIteratorType(ty.ty, id, info);
     else
       algorithm
         str := TypesDump.unparseType(ty);

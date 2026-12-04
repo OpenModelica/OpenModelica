@@ -149,7 +149,6 @@ algorithm
         graph := FGraphBuildEnv.mkProgramGraph(initialProgram, FCore.BUILTIN(), graph);
 
         graph := FBuiltin.initialGraphOptimica(graph, FGraphBuildEnv.mkCompNode);
-        graph := FBuiltin.initialGraphMetaModelica(graph, FGraphBuildEnv.mkTypeNode);
 
         cache := FCore.setCachedInitialGraph(cache,graph);
         getSetInitialGraph(SOME(graph));
@@ -193,9 +192,7 @@ algorithm
       algorithm
         assocLst := getGlobalRoot(Global.builtinGraphIndex);
         f := Flags.getConfigEnum(Flags.GRAMMAR);
-        assocLst := if f == Flags.METAMODELICA
-                   then (Flags.METAMODELICA,graph)::assocLst
-                   else if f == Flags.PARMODELICA
+        assocLst := if f == Flags.PARMODELICA
                         then (Flags.PARMODELICA,graph)::assocLst
                         else if f == Flags.MODELICA
                              then (Flags.MODELICA,graph)::assocLst

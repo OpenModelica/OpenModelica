@@ -94,13 +94,6 @@ algorithm
   outValue := Values.TUPLE(inValueLst);
 end makeTuple;
 
-public function makeList "Construct a list from a list of Values."
-  input list<Values.Value> inValueLst;
-  output Values.Value outValue;
-algorithm
-  outValue := Values.LIST(inValueLst);
-end makeList;
-
 public function makeArray "
   Construct an array of a list of Values.
 "

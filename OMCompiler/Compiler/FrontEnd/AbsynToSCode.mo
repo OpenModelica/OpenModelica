@@ -59,7 +59,6 @@ import Debug;
 import Error;
 import Flags;
 import List;
-import MetaUtil;
 import SCodeUtil;
 import System;
 import Util;
@@ -90,7 +89,7 @@ algorithm
         BackendInterface.initInstHashTable();
         // adrpo: TODO! FIXME! disable function caching for now as some tests fail.
         // setGlobalRoot(Ceval.cevalHashIndex, Ceval.emptyCevalHashTable());
-        Absyn.PROGRAM(classes=inClasses) := MetaUtil.createMetaClassesInProgram(inProgram);
+        Absyn.PROGRAM(classes=inClasses) := inProgram;
 
         // set the external flag that signals the presence of inner/outer components in the model
         System.setHasInnerOuterDefinitions(false);

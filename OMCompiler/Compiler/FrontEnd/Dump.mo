@@ -454,21 +454,6 @@ algorithm
   end match;
 end equationName;
 
-public function unparseClassPart
-  "Prettyprints an Equation to a string."
-  input Absyn.ClassPart classPart;
-  output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString3(AbsynDumpTpl.dumpClassPart, classPart, 0, defaultDumpOptions);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
-end unparseClassPart;
-
 public function unparseEquationStr
   "Prettyprints an Equation to a string."
   input Absyn.Equation inEquation;

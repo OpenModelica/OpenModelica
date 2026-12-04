@@ -47,7 +47,6 @@ protected
 
 import Ceval;
 import ClassInf;
-import Config;
 import Debug;
 import Dump;
 import Error;
@@ -104,7 +103,7 @@ algorithm
          Boolean didInline;
 
      // handle tuple op non_tuple
-     case (_, _, _, props1 as DAE.PROP_TUPLE(), _, DAE.PROP(), _) guard not Config.acceptMetaModelicaGrammar()
+     case (_, _, _, props1 as DAE.PROP_TUPLE(), _, DAE.PROP(), _)
        algorithm
          prop as DAE.PROP(type1, _) := Types.propTupleFirstProp(props1);
          exp := DAE.TSUB(inExp1, 1, type1);
@@ -112,7 +111,7 @@ algorithm
        then (cache, exp, prop);
 
      // handle non_tuple op tuple
-     case (_, _, _, DAE.PROP(), _, props2 as DAE.PROP_TUPLE(), _) guard not Config.acceptMetaModelicaGrammar()
+     case (_, _, _, DAE.PROP(), _, props2 as DAE.PROP_TUPLE(), _)
        algorithm
          prop as DAE.PROP(type2, _) := Types.propTupleFirstProp(props2);
          exp := DAE.TSUB(inExp2, 1, type2);
@@ -193,7 +192,6 @@ algorithm
      // handle op tuple
      case (_, _, _, DAE.PROP_TUPLE(), exp1, _)
        algorithm
-         false := Config.acceptMetaModelicaGrammar();
          prop as DAE.PROP(type1, _) := Types.propTupleFirstProp(inProp1);
          exp := DAE.TSUB(exp1, 1, type1);
          (cache, exp, prop) := unary(inCache, inEnv, inOperator1, prop, exp, AbExp, AbExp1, inImpl, inPre, inInfo);
@@ -1292,7 +1290,7 @@ package AvlTreePathOperatorTypes "AvlTree Path -> list<Type>"
   end keyStr;
   redeclare function extends valueStr
   algorithm
-    outString := TypesDump.unparseType(DAE.T_METATUPLE(inValue));
+    outString := "(" + stringDelimitList(list(TypesDump.unparseType(t) for t in inValue), ", ") + ")";
   end valueStr;
   redeclare function extends keyCompare
   algorithm

@@ -144,11 +144,6 @@ algorithm
   outGrammer := Flags.getConfigEnum(Flags.GRAMMAR);
 end acceptedGrammar;
 
-public function acceptMetaModelicaGrammar
-"False: -g has no MetaModelica option. Only the old frontend still checks it."
-  output Boolean outBoolean = false;
-end acceptMetaModelicaGrammar;
-
 public function acceptParModelicaGrammar
 "returns: true if ParModelica grammar is accepted or false otherwise
  usage: omc [-g=Modelica|ParModelica|Optimica|PDEModelica], default to 'Modelica'."

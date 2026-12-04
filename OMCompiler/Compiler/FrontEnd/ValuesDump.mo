@@ -114,14 +114,8 @@ algorithm
     case Values.STRING(string = s) algorithm printJSONString(s); then ();
     case Values.ENUM_LITERAL(name = p) algorithm printJSONString(AbsynUtil.pathString(p)); then ();
     case Values.ARRAY(valueLst = xs) algorithm valJSONArray(xs); then ();
-    case Values.LIST(valueLst = xs) algorithm valJSONArray(xs); then ();
-    case Values.META_ARRAY(valueLst = xs) algorithm valJSONArray(xs); then ();
     case Values.TUPLE(valueLst = xs) algorithm valJSONArray(xs); then ();
-    case Values.META_TUPLE(valueLst = xs) algorithm valJSONArray(xs); then ();
-    case Values.OPTION(some = SOME(v)) algorithm valJSON(v); then ();
-    case Values.OPTION(some = NONE()) algorithm Print.printBuf("null"); then ();
     case Values.RECORD(orderd = xs, comp = ids) algorithm valJSONRecord(xs, ids); then ();
-    case Values.META_BOX(value = v) algorithm valJSON(v); then ();
     case Values.CODE(A = Absyn.C_TYPENAME(p)) algorithm printJSONString(AbsynUtil.pathString(p)); then ();
     case Values.CODE(A = Absyn.C_VARIABLENAME(cr)) algorithm printJSONString(Dump.printComponentRefStr(cr)); then ();
     case Values.CODE(A = c) algorithm printJSONString(Dump.printCodeStr(c)); then ();
@@ -242,16 +236,6 @@ algorithm
         Print.printBuf(")");
       then
         ();
-    case Values.META_TUPLE(valueLst = {})
-      then ();
-    case Values.META_TUPLE(valueLst = vs)
-      algorithm
-        Print.printBuf("(");
-        valListString(vs);
-        Print.printBuf(")");
-      then
-        ();
-
     case Values.RECORD(record_ = Absyn.IDENT("SimulationResult"), orderd = xs, comp = ids)
       algorithm
         Print.printBuf("record SimulationResult\n");
@@ -271,27 +255,6 @@ algorithm
       then
         ();
 
-    case Values.OPTION(SOME(r))
-      algorithm
-        Print.printBuf("SOME(");
-        valString2(r);
-        Print.printBuf(")");
-      then
-        ();
-    case Values.OPTION(NONE())
-      algorithm
-        Print.printBuf("NONE()");
-      then
-        ();
-
-    case Values.META_BOX(r)
-      algorithm
-        Print.printBuf("#(");
-        valString2(r);
-        Print.printBuf(")");
-      then
-        ();
-
     case Values.CODE(A = Absyn.C_TYPENAME(path))
       algorithm
         Print.printBuf(AbsynUtil.pathString(path));
@@ -308,24 +271,6 @@ algorithm
       algorithm
         Print.printBuf("$Code(");
         Print.printBuf(Dump.printCodeStr(c));
-        Print.printBuf(")");
-      then
-        ();
-
-    // MetaModelica list
-    case Values.LIST(valueLst = vs)
-      algorithm
-        Print.printBuf("{");
-        valListString(vs);
-        Print.printBuf("}");
-      then
-        ();
-
-    // MetaModelica array
-    case Values.META_ARRAY(valueLst = vs)
-      algorithm
-        Print.printBuf("meta_array(");
-        valListString(vs);
         Print.printBuf(")");
       then
         ();
@@ -516,13 +461,6 @@ algorithm
       Integer i;
       Real r;
     case Values.TUPLE(valueLst = lst) :: xs
-      algorithm
-        s1 := unparseValueNumbers(lst);
-        s2 := unparseValueNumbers(xs);
-        res := stringAppend(s1, s2);
-      then
-        res;
-    case Values.META_TUPLE(valueLst = lst) :: xs
       algorithm
         s1 := unparseValueNumbers(lst);
         s2 := unparseValueNumbers(xs);

@@ -352,27 +352,6 @@ algorithm
   end match;
 end elementNameInfo;
 
-function elementNames "Gets all elements that have an element name from the list"
-  input list<SCode.Element> elts;
-  output list<String> names;
-algorithm
-  names := List.fold(elts,elementNamesWork,{});
-end elementNames;
-
-protected function elementNamesWork "Gets all elements that have an element name from the list"
-  input SCode.Element e;
-  input list<String> acc;
-  output list<String> out;
-algorithm
-  out := match e
-    local
-      String s;
-    case SCode.COMPONENT(name = s) then s::acc;
-    case SCode.CLASS(name = s) then s::acc;
-    else acc;
-  end match;
-end elementNamesWork;
-
 public function renameElement
   input output SCode.Element element;
   input String name;
@@ -419,17 +398,6 @@ algorithm
     else false;
   end match;
 end isRecord;
-
-public function isTypeVar
-"Return true if Class is a type"
-  input SCode.Element inClass;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inClass
-    case SCode.CLASS(restriction = SCode.R_TYPE()) then true;
-    else false;
-  end match;
-end isTypeVar;
 
 public function isPolymorphicTypeVar
   input SCode.Element cls;
@@ -1358,22 +1326,6 @@ algorithm
   end match;
 end emptyModOrEquality;
 
-public function isComponentWithDirection
-  input SCode.Element elt;
-  input Absyn.Direction dir1;
-  output Boolean b;
-algorithm
-  b := match elt
-    local
-      Absyn.Direction dir2;
-
-    case SCode.COMPONENT(attributes = SCode.ATTR(direction = dir2))
-      then AbsynUtil.directionEqual(dir1,dir2);
-
-    else false;
-  end match;
-end isComponentWithDirection;
-
 public function isComponent
   input SCode.Element elt;
   output Boolean b;
@@ -1383,16 +1335,6 @@ algorithm
     else false;
   end match;
 end isComponent;
-
-public function isNotComponent
-  input SCode.Element elt;
-  output Boolean b;
-algorithm
-  b := match elt
-    case SCode.COMPONENT() then false;
-    else true;
-  end match;
-end isNotComponent;
 
 public function isClassOrComponent
   input SCode.Element inElement;

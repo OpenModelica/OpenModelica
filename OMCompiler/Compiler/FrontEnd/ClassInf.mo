@@ -130,36 +130,9 @@ uniontype State "- Machine states, the string contains the classname."
     Absyn.Path path;
   end EXTERNAL_OBJ;
 
-  /* MetaModelica extension */
-  record META_TUPLE
-    Absyn.Path path;
-  end META_TUPLE;
-
-  record META_LIST
-    Absyn.Path path;
-  end META_LIST;
-
-  record META_OPTION
-    Absyn.Path path;
-  end META_OPTION;
-
-  record META_RECORD
-    Absyn.Path path;
-  end META_RECORD;
-
-  record META_UNIONTYPE
-    Absyn.Path path;
-    list<String> typeVars;
-  end META_UNIONTYPE;
-
-  record META_ARRAY
-    Absyn.Path path;
-  end META_ARRAY;
-
-  record META_POLYMORPHIC
+  record META_POLYMORPHIC "A polymorphic type variable of a builtin function"
     Absyn.Path path;
   end META_POLYMORPHIC;
-  /*---------------------*/
 end State;
 
 uniontype Event "- Events"
