@@ -56,7 +56,6 @@ import Error;
 import Global;
 import List;
 import AbsynToSCode;
-import BackendInterface;
 import System;
 import SCodeUtil;
 import UnorderedMap;
@@ -402,7 +401,6 @@ algorithm
     UnorderedMap.tryAdd(SCodeUtil.elementName(e), e, base_elements);
   end for;
 
-  BackendInterface.initInstHashTable();
   applyConnectorFlags(baseFlags);
   for cls in ast.classes loop
     elem := match UnorderedMap.get(cls.name, base_classes)

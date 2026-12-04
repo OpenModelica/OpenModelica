@@ -56,10 +56,8 @@ import BackendEquation;
 import BackendVariable;
 import BackendVarTransform;
 import BaseHashTable;
-import Builtin;
 import CheckModel;
 import ComponentReference;
-import ConnectUtil;
 import ComponentReferenceBasics;
 import Config;
 import ClassInf;
@@ -74,7 +72,6 @@ protected import ExpressionBasics;
 import ExpressionDump;
 import ExpressionSimplify;
 import ExpressionSolve;
-import FGraph;
 import Flags;
 import Global;
 import HashTableExpToExp;
@@ -136,11 +133,7 @@ algorithm
     System.tmpTickResetIndex(0, Global.strongComponent_index);
     System.tmpTickResetIndex(0, Global.backendDAE_letIndex);
     FCore.setCachedFunctionTree(cache, inFunctions);
-    if Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
-      graph := FGraph.new("graph", FCore.dummyTopModel);
-    else
-      (cache, graph) := Builtin.initialGraph(cache);
-    end if;
+    graph := FCore.EG("empty");
     //deactivated because of some codegen errors: functionTree := renameFunctionParameter(functionTree);
     functionTree := lowerFunctions(inFunctions);
     (DAE.DAE(elems), functionTree, timeEvents) := processBuiltinExpressions(lst, functionTree);
@@ -1776,7 +1769,7 @@ algorithm
     else
       algorithm
         /* Consider toplevel inputs as known unless they are protected. Ticket #5591 */
-        false := ConnectUtil.topLevelInput(inComponentRef, inVarDirection, inConnectorType, protection);
+        false := topLevelInput(inComponentRef, inVarDirection, inConnectorType, protection);
       then
         match (inVarKind, inType)
           case (DAE.VARIABLE(), DAE.T_BOOL()) then BackendDAE.DISCRETE();
@@ -1804,7 +1797,7 @@ algorithm
     case DAE.CONST() then BackendDAE.CONST();
     case DAE.VARIABLE()
       algorithm
-        true := ConnectUtil.topLevelInput(componentRef, varDirection, connectorType, visibility);
+        true := topLevelInput(componentRef, varDirection, connectorType, visibility);
       then
         BackendDAE.VARIABLE();
     // adrpo: topLevelInput might fail!
@@ -1818,6 +1811,22 @@ algorithm
         fail();
   end matchcontinue;
 end lowerKnownVarkind;
+
+protected function topLevelInput "author: PA
+  if variable is input declared at the top level of the model,
+  or if it is an input in a connector instance at top level return true."
+  input DAE.ComponentRef componentRef;
+  input DAE.VarDirection varDirection;
+  input DAE.ConnectorType connectorType;
+  input DAE.VarVisibility visibility = DAE.PUBLIC();
+  output Boolean isTopLevel;
+algorithm
+  isTopLevel := match (varDirection, visibility)
+    case (_, DAE.PROTECTED()) then false;
+    case (DAE.INPUT(), _) then true;
+    else false;
+  end match;
+end topLevelInput;
 
 protected function lowerType
 "Transforms a DAE.Type to Type"

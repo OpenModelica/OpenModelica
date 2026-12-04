@@ -48,7 +48,6 @@ import Absyn;
 import AvlTreePathFunction;
 import ExpressionBasics;
 import FCore;
-import FGraph;
 import ProgramUtil;
 import BackendDAE;
 import Ceval;
@@ -123,7 +122,6 @@ import PriorityQueue;
 import SimCodeDump;
 import SimCodeFunctionUtil;
 import SimCodeUtilShared;
-import Static;
 import StringUtil;
 import SymbolicJacobian;
 import SymbolTable;
@@ -3789,7 +3787,7 @@ algorithm
     case(left as DAE.ARRAY(), right as DAE.CREF()) algorithm
       try
         // vectorize rhs and take the elements as a list
-        DAE.ARRAY(array = elems) := Static.crefVectorize(true, right, right.ty, NONE(), Types.arrayElementType(right.ty));
+        (DAE.ARRAY(array = elems), _) := Expression.expandCrefs(right, false);
         // create an assignment from each lhs and rhs element individually
         for tpl in List.zip(left.array, elems) loop
           (eqn, ouniqueEqIndex) := makeSES_SIMPLE_ASSIGN(tpl, source, eqAttr, ouniqueEqIndex);
@@ -6167,7 +6165,7 @@ algorithm
       eqns_1 := BackendEquation.listEquation(inEquations);
       vars1 := BackendVariable.listVar1(inVars);
       syst := BackendDAEUtil.createEqSystem(vars1, eqns_1);
-      shared := BackendDAEUtil.createEmptyShared(BackendDAE.ARRAYSYSTEM(), iextra, FCore.emptyCache(), FGraph.empty());
+      shared := BackendDAEUtil.createEmptyShared(BackendDAE.ARRAYSYSTEM(), iextra, FCore.emptyCache(), FCore.EG("empty"));
       subsystem_dae := BackendDAE.DAE({syst}, shared);
       BackendDAE.DAE({syst as BackendDAE.EQSYSTEM(matching=BackendDAE.MATCHING(comps=comps))}, shared) :=
           BackendDAEUtil.transformBackendDAE( subsystem_dae, SOME((BackendDAE.NO_INDEX_REDUCTION(),
