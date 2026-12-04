@@ -215,8 +215,6 @@ interface package GraphvizDumpTV
         EquationArray removedEqs             "these are equations that cannot solve for a variable. for example assertions, external function calls, algorithm sections without effect" ;
         list<DAE.Constraint> constraints     "constraints (Optimica extension)";
         list<DAE.ClassAttributes> classAttrs "class attributes (Optimica extension)";
-        FCore.Cache cache;
-        FCore.Graph env;
         AvlTreePathFunction.Tree functionTree        "functions for Backend";
         EventInfo eventInfo                  "eventInfo" ;
         ExternalObjectClasses extObjClasses  "classes of external objects, contains constructor & destructor";

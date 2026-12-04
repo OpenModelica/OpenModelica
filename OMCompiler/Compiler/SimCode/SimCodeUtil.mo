@@ -47,7 +47,6 @@ public
 import Absyn;
 import AvlTreePathFunction;
 import ExpressionBasics;
-import FCore;
 import ProgramUtil;
 import BackendDAE;
 import Ceval;
@@ -6165,7 +6164,7 @@ algorithm
       eqns_1 := BackendEquation.listEquation(inEquations);
       vars1 := BackendVariable.listVar1(inVars);
       syst := BackendDAEUtil.createEqSystem(vars1, eqns_1);
-      shared := BackendDAEUtil.createEmptyShared(BackendDAE.ARRAYSYSTEM(), iextra, FCore.emptyCache(), FCore.EG("empty"));
+      shared := BackendDAEUtil.createEmptyShared(BackendDAE.ARRAYSYSTEM(), iextra);
       subsystem_dae := BackendDAE.DAE({syst}, shared);
       BackendDAE.DAE({syst as BackendDAE.EQSYSTEM(matching=BackendDAE.MATCHING(comps=comps))}, shared) :=
           BackendDAEUtil.transformBackendDAE( subsystem_dae, SOME((BackendDAE.NO_INDEX_REDUCTION(),
@@ -7892,10 +7891,9 @@ algorithm
       list<DAE.Exp> exps;
       DAE.VariableAttributes attr, attr_;
       Values.Value value;
-      FCore.Cache cache;
-      FCore.Graph graph;
+      AvlTreePathFunction.Tree functions;
 
-  case(BackendDAE.VAR(bindExp = o1, values = o2), BackendDAE.SHARED(cache=cache, graph=graph))
+  case(BackendDAE.VAR(bindExp = o1, values = o2), BackendDAE.SHARED(functionTree=functions))
     algorithm
       if isSome(o1) then
         startValue := Util.getOption(o1);
@@ -7905,12 +7903,12 @@ algorithm
           local DAE.Exp startValue1;
           case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), startValue, false, Absyn.NO_MSG(),0);
+             value := Ceval.ceval(Ceval.noVariables(functions), startValue, false, Absyn.NO_MSG(),0);
              startValue1 := ValuesUtil.valueExp(value);
            then startValue1;
           case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), startValue, false, Absyn.NO_MSG(),0);
+             value := Ceval.ceval(Ceval.noVariables(functions), startValue, false, Absyn.NO_MSG(),0);
              startValue1 := ValuesUtil.valueExp(value);
            then startValue1;
           else startValue;
@@ -7945,22 +7943,21 @@ algorithm
       DAE.Exp exp, exp_;
       list<DAE.Exp> exps;
       Values.Value value;
-      FCore.Cache cache;
-      FCore.Graph graph;
+      AvlTreePathFunction.Tree functions;
 
-  case(DAE.VAR_ATTR_REAL(start=SOME(exp)), BackendDAE.SHARED(cache=cache, graph=graph))
+  case(DAE.VAR_ATTR_REAL(start=SOME(exp)), BackendDAE.SHARED(functionTree=functions))
     algorithm
       // If call with constant arguments then evaluate
       exp_ := match exp
         local DAE.Exp exp1;
         case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
           algorithm
-           (_,value) := Ceval.ceval(cache, Ceval.noVariables(), exp, false, Absyn.NO_MSG(),0);
+           value := Ceval.ceval(Ceval.noVariables(functions), exp, false, Absyn.NO_MSG(),0);
            exp1 := ValuesUtil.valueExp(value);
          then exp1;
         case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
           algorithm
-           (_,value) := Ceval.ceval(cache, Ceval.noVariables(), exp, false, Absyn.NO_MSG(),0);
+           value := Ceval.ceval(Ceval.noVariables(functions), exp, false, Absyn.NO_MSG(),0);
            exp1 := ValuesUtil.valueExp(value);
          then exp1;
         else exp;

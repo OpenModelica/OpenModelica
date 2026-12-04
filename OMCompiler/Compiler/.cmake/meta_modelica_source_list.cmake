@@ -16,8 +16,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ClassLoader.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ComponentReference.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ComponentReferenceBasics.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ConnectionGraph.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ConnectUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DAEDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DAEDumpTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DAE.mo
@@ -32,22 +30,15 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplifyTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Graphviz.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inline.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InnerOuter.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBasics.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstHashTable.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MMath.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Mod.mo
   # Remember: Only files needed for compiling MetaModelica
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/OperatorOverloading.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Parser.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ParserExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/PrefixUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeInstUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Static.mo
     #${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeSimplify.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/StateMachineFlatten.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Types.mo
@@ -62,10 +53,6 @@ set(OMC_MM_ALWAYS_SOURCES
   # Only files needed for compiling MetaModelica
   # "FFrontEnd";
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FBuiltin.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FCore.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraph.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuildEnv.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FNode.mo
 
    # NF files required for bootstrapping are put in the FrontEnd folder
    # NF files not required for bootstrapping are put together with the backend files
@@ -234,7 +221,6 @@ set(OMC_MM_BACKEND_SOURCES
 
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DumpGraphviz.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstStateMachineUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstPrefix.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstTypes.mo
@@ -456,7 +442,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrToExpSourceTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrToCrEqLst.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableSimCodeEqCache.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableSM1.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ModelicaDiff.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/OMGraphics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/OMSimulatorExt.mo

@@ -39,8 +39,8 @@ encapsulated package BackendInterfaceImplementation
   description: Interface functions used to separate frontend and backend."
 
 public import Absyn;
+public import AvlTreePathFunction;
 public import DAE;
-public import FCore;
 public import Values;
 
 protected
@@ -67,16 +67,15 @@ end initializeBackendInterface;
 protected
 
 function cevalCallFunction
-  input FCore.Cache inCache;
+  input AvlTreePathFunction.Tree functions;
   input DAE.Exp inExp;
   input list<Values.Value> inValues;
   input Boolean inImplInst;
   input Absyn.Msg inMsg;
   input Integer inNumIter = 1;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) := CevalScript.cevalCallFunction(inCache, inExp, inValues, inImplInst, inMsg, inNumIter);
+  outValue := CevalScript.cevalCallFunction(functions, inExp, inValues, inImplInst, inMsg, inNumIter);
 end cevalCallFunction;
 
 function evalScriptingFunction

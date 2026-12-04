@@ -980,10 +980,7 @@ algorithm
 
     case(_,path,p,context, env) // if it doesn't work, try the hard way
       algorithm
-        //  p_1 = AbsynToSCode.translateAbsyn2SCode(p);
-        //  (_,env) = Inst.makeEnvFromProgram(FCore.emptyCache,p_1, Absyn.IDENT(""));
         fullPath := Interactive.mkFullyQual(env, path);
-        //  print("env:\n");print(FGraph.printGraphStr(env));
         //str = AbsynUtil.pathString(cPath);
         //print("\npath = ");
         //print(str);

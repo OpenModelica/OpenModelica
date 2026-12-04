@@ -57,7 +57,6 @@ import BackendDAE;
 import BackendDAEFunc;
 import BackendEquation;
 import DAE;
-import FCore;
 import Util;
 
 protected
@@ -9785,8 +9784,6 @@ end createEqSystem;
 public function createEmptyShared
   input BackendDAE.BackendDAEType backendDAEType;
   input BackendDAE.ExtraInfo ei;
-  input FCore.Cache cache;
-  input FCore.Graph graph;
   output BackendDAE.Shared shared;
 algorithm
   shared := BackendDAE.SHARED(BackendVariable.emptyVars(),
@@ -9797,8 +9794,6 @@ algorithm
                               BackendEquation.emptyEqns(),
                               {},
                               {},
-                              cache,
-                              graph,
                               AvlTreePathFunction.new(),
                               emptyEventInfo(),
                               {},

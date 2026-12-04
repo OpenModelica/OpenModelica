@@ -82,10 +82,6 @@ thread_local! {
 // See the module-level doc comment for the upgrade path.
 
 thread_local! {
-    // Index 9  — instHashIndex
-    // Declared in openmodelica_frontend::Globals.
-    // Type: crate::InstHashTable::HashTable (from openmodelica_frontend).
-
     // Index 10 — instNFInstCacheIndex
     // Declared in openmodelica_frontend::Globals.
     // Type: List<((Absyn::Program, metamodelica::Ref<Absyn::Path>),
@@ -136,10 +132,6 @@ thread_local! {
             configFlags: crate::FlagsUtil::createConfigFlags(),
         }
     );
-
-    // Index 18 — builtinGraphIndex
-    // Declared in openmodelica_frontend::Globals.
-    // Type: List<(i32, FCore::Graph)> — from openmodelica_frontend::Builtin.
 
     // Index 19 — rewriteRulesIndex
     // Declared in openmodelica_backend::Globals.
@@ -193,11 +185,6 @@ thread_local! {
             metamodelica::Array<Arc<dyn Fn(ArcStr) -> Result<ArcStr> + 'static>>,
         )>
     > = RefCell::new(None);
-
-    // Index 24 — operatorOverloadingCache
-    // Declared in openmodelica_frontend::Globals.
-    // Type: (metamodelica::Ref<OperatorOverloading::AvlTreePathPathEnv::Tree>,
-    //        metamodelica::Ref<OperatorOverloading::AvlTreePathOperatorTypes::Tree>)
 
     // Index 25 — optionSimCode
     // Declared in openmodelica_codegen_util::Globals.

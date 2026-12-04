@@ -44,7 +44,6 @@ encapsulated package BackendDAECreate
 public import Absyn;
 public import BackendDAE;
 public import DAE;
-public import FCore;
 public import AvlTreePathFunction;
 
 protected
@@ -107,8 +106,6 @@ public function lower "This function translates a DAE, which is the result from 
   input BackendDAE.ExtraInfo inExtraInfo;
   output BackendDAE.BackendDAE outBackendDAE;
 protected
-  FCore.Cache cache = FCore.emptyCache();
-  FCore.Graph graph;
   list<BackendDAE.Var> varlst, globalKnownVarLst, extvarlst;
   BackendDAE.Variables vars, globalKnownVars, localKnownVars, vars_1, extVars, aliasVars, extAliasVars;
   list<BackendDAE.Equation> eqns, reqns, ieqns;
@@ -132,8 +129,6 @@ algorithm
     System.tmpTickResetIndex(1, Global.backendDAE_cseIndex);
     System.tmpTickResetIndex(0, Global.strongComponent_index);
     System.tmpTickResetIndex(0, Global.backendDAE_letIndex);
-    FCore.setCachedFunctionTree(cache, inFunctions);
-    graph := FCore.EG("empty");
     //deactivated because of some codegen errors: functionTree := renameFunctionParameter(functionTree);
     functionTree := lowerFunctions(inFunctions);
     (DAE.DAE(elems), functionTree, timeEvents) := processBuiltinExpressions(lst, functionTree);
@@ -176,8 +171,6 @@ algorithm
                                                       BackendEquation.emptyEqns(),
                                                       constrs,
                                                       clsAttrs,
-                                                      cache,
-                                                      graph,
                                                       functionTree,
                                                       einfo,
                                                       extObjCls,

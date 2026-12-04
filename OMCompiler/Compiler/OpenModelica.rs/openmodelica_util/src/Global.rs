@@ -35,8 +35,6 @@ pub const backendCevalInterface: i32 = 32;
 
 pub const builtinEnvIndex: i32 = 14;
 
-pub const builtinGraphIndex: i32 = 18;
-
 pub const builtinIndex: i32 = 13;
 
 pub const classExtends_index: i32 = 25;
@@ -87,8 +85,6 @@ pub fn initialize() -> () {
 
 pub const inlineHashTable: i32 = 22;
 
-pub const instHashIndex: i32 = 9;
-
 pub const instNFInstCacheIndex: i32 = 10;
 
 pub const instNFLookupCacheIndex: i32 = 12;
@@ -102,8 +98,6 @@ pub const isInStream: i32 = 27;
 pub const iteratorIndex: i32 = 5;
 
 pub const maxFunctionFileLength: i32 = 50;
-
-pub const operatorOverloadingCache: i32 = 24;
 
 pub const optionSimCode: i32 = 25;
 

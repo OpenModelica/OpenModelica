@@ -41,7 +41,6 @@ encapsulated uniontype SymbolTable
 "
 
 import Absyn;
-import FCore;
 import InteractiveTypes;
 import SCode;
 import Values;
@@ -620,7 +619,7 @@ algorithm
     // Assigning array slice => update the old variable's value.
     case (true, InteractiveTypes.IVAR(id, val, ty), DAE.CREF_IDENT(subscriptLst = subs))
       algorithm
-        (_, val) := CevalFunction.assignVector(inValue, val, subs, FCore.emptyCache(), Ceval.noVariables());
+        val := CevalFunction.assignVector(inValue, val, subs, Ceval.noVariables());
       then
         InteractiveTypes.IVAR(id, val, ty);
 
