@@ -40,6 +40,8 @@ import AbsynUtil;
 import Expression = NFExpression;
 import Pointer;
 import NFInstNode.InstNode;
+import NFInstNode.NodeHandle;
+import NFInstNode.ScopeRef;
 import Type = NFType;
 import NFPrefixes.*;
 import List;
@@ -271,10 +273,10 @@ type FunctionStatus = enumeration(
 uniontype Function
   record FUNCTION
     Absyn.Path path;
-    NFInstNode.NodeHandle node "Weakly: the function's scope owns it, and its
+    NodeHandle node "Weakly: the function's scope owns it, and its
       cache holds this function.";
     list<InstNode> inputs;
-    list<NFInstNode.NodeHandle> outputs "Weakly: a record constructor's output
+    list<NodeHandle> outputs "Weakly: a record constructor's output
       is typed by the constructor node, whose cache holds this function.";
     list<InstNode> locals;
     Option<UnorderedSet<InstNode>> interfaceDiffInfo;
@@ -876,7 +878,7 @@ uniontype Function
     end param_str;
 
     function param_cell_str
-      input NFInstNode.NodeHandle p;
+      input NodeHandle p;
       output String s = param_str(InstNode.fromHandle(p));
     end param_cell_str;
   algorithm
@@ -2855,7 +2857,7 @@ protected
     input Function fn;
   protected
     Type ty;
-    NFInstNode.ScopeRef ctor_ref;
+    ScopeRef ctor_ref;
     InstNode ctor;
   algorithm
     for o in fn.outputs loop

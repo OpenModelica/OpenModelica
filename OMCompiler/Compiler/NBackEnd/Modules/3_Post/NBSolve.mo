@@ -672,7 +672,7 @@ public
     Operator op;
     Expression default_exp, range, arg;
     Boolean expanded;
-    list<tuple<NFInstNode.InstNode, Expression>> iters = {};
+    list<tuple<InstNode, Expression>> iters = {};
   algorithm
     exp := match exp
       case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {arg})) algorithm

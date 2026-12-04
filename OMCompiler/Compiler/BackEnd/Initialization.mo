@@ -52,6 +52,7 @@ import Util;
 
 protected
 import Array;
+import AvlTreePathFunction;
 import BackendDAECreate;
 import BackendDAEEXT;
 import BackendDAEOptimize;

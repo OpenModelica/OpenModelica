@@ -42,6 +42,7 @@ encapsulated package CevalScriptBackend
 
 // public imports
 import Absyn;
+import AvlTreePathFunction;
 import ProgramUtil;
 import AbsynUtil;
 import AbsynJLDumpTpl;

@@ -46,6 +46,7 @@ public import GraphML;
 protected
 import AdjacencyMatrix;
 import Array;
+import AvlTreePathFunction;
 import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDump;

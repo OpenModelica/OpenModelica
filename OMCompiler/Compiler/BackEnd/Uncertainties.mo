@@ -47,6 +47,7 @@ public import SymbolicJacobian;
 protected
 import AdjacencyMatrix;
 import Algorithm;
+import AvlTreePathFunction;
 import BackendDAECreate;
 import BackendDAEEXT;
 import BackendDAEUtil;

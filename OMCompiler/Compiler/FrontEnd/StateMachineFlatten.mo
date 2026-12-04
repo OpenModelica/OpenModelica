@@ -46,6 +46,7 @@
   "
 public import Absyn;
 public import DAE;
+public import AvlTreePathFunction;
 
 protected import List;
 protected import ComponentReference;

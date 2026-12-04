@@ -69,6 +69,7 @@ protected
   import NFClassTree.ClassTree;
   import Inst = NFInst;
   import InstContext = NFInstContext;
+  import NFInstNode.ScopeRef;
   import List;
   import Lookup = NFLookup;
   import Pointer;
@@ -840,7 +841,7 @@ protected
   protected
     String key = elementKey(element);
     array<InstNode> classes;
-    NFInstNode.ScopeRef structor_ref;
+    ScopeRef structor_ref;
   algorithm
     try
       classes := ClassTree.getClasses(Class.classTree(InstNode.getClass(cls)));

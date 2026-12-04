@@ -49,6 +49,7 @@ public import AbsynUtil;
 public import BackendDAE;
 public import DAE;
 public import HashTable2;
+public import AvlTreePathFunction;
 
 protected
 import AdjacencyMatrix;

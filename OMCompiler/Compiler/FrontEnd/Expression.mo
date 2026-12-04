@@ -54,6 +54,7 @@ encapsulated package Expression
 public import Absyn;
 public import AbsynUtil;
 public import DAE;
+public import AvlTreePathFunction;
 
 protected
 type ComponentRef = DAE.ComponentRef;

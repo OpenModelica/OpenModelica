@@ -49,6 +49,7 @@ protected
 import Absyn;
 import AdjacencyMatrix;
 import Array;
+import AvlTreePathFunction;
 import BackendDAEEXT;
 import BackendDAEUtil;
 import BackendDump;

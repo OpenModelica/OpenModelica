@@ -49,6 +49,7 @@ import Dimension = NFDimension;
 import Flags;
 import NFFunction.Function;
 import NFInstNode.InstNode;
+import NFInstNode.NodeHandle;
 import Statement = NFStatement;
 import Subscript = NFSubscript;
 import Type = NFType;
@@ -92,7 +93,7 @@ protected
   Expression arg;
   list<Expression> args;
   list<InstNode> inputs, locals;
-  list<NFInstNode.NodeHandle> outputs;
+  list<NodeHandle> outputs;
   list<Statement> body;
   Statement stmt;
   Binding binding;

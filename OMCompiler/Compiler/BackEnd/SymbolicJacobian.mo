@@ -40,6 +40,7 @@ encapsulated package SymbolicJacobian
 
 
 public import Absyn;
+public import AvlTreePathFunction;
 public import BackendDAE;
 public import DAE;
 public import FCore;

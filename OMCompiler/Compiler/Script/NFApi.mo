@@ -65,6 +65,7 @@ import InstContext = NFInstContext;
 
 import Absyn.Path;
 import AbsynToSCode;
+import AvlTreePathFunction;
 import CevalScriptBackend;
 import NFInstanceAPI;
 import Config;

@@ -52,6 +52,7 @@ encapsulated package BackendDAEUtil
 import Absyn;
 import AvlSetInt;
 import AvlSetPath;
+import AvlTreePathFunction;
 import BackendDAE;
 import BackendDAEFunc;
 import BackendEquation;

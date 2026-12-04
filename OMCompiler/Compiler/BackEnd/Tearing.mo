@@ -48,6 +48,7 @@ import DAE;
 protected
 import AdjacencyMatrix;
 import Array;
+import AvlTreePathFunction;
 import BackendDAEEXT;
 import BackendDAEOptimize;
 import BackendDAEUtil;

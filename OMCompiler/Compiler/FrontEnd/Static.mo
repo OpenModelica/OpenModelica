@@ -72,6 +72,7 @@ protected
 
 import AbsynToSCode;
 import AbsynUtil;
+import AvlTreePathFunction;
 import FGraph;
 import FNode;
 import Util;

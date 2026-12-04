@@ -43,6 +43,7 @@ encapsulated package SimCodeMain
 
 public
 import Absyn;
+import AvlTreePathFunction;
 import ProgramUtil;
 import BackendDAE;
 import BackendDAEUtil;
