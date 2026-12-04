@@ -6105,29 +6105,6 @@ algorithm
   end match;
 end getPackagesInElts;
 
-public function getClassnamesInPath
-"Return a comma separated list of classes in a given Path."
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Boolean inShowProtected;
-  input Boolean includeConstants;
-  output list<Absyn.Path> paths;
-algorithm
-  paths :=
-  matchcontinue (inPath,inProgram,inShowProtected,includeConstants)
-    local
-      Absyn.Class cdef;
-      Absyn.Path modelpath;
-      Absyn.Program p;
-      Boolean b,c;
-    case (modelpath,p,b,c)
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(modelpath, p);
-      then ProgramUtil.getClassnamesInClass(modelpath, p, cdef, b, c);
-    else {};
-  end matchcontinue;
-end getClassnamesInPath;
-
 public function getTopClassnames
 " This function takes a Path and a Program and returns a list of
    the names of the packages found at the top scope."

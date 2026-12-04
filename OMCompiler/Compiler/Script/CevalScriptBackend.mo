@@ -1506,7 +1506,7 @@ algorithm
         within_ := InteractiveUtil.parseWithinPath(path);
         p := copyClass(absynClass, name, within_, classpath, p);
         absynClass := ProgramUtil.getPathedClassInProgram(
-          match within_ case Absyn.WITHIN() then ProgramUtil.joinPaths(name, within_.path); else Absyn.IDENT(name); end match, p);
+          match within_ case Absyn.WITHIN() then AbsynUtil.suffixPath(within_.path, name); else Absyn.IDENT(name); end match, p);
         SymbolTable.setAbsynLoaded(p, Absyn.PROGRAM({absynClass}, within_));
       then
         Values.BOOL(true);
@@ -2263,7 +2263,7 @@ algorithm
 
     case ("searchClassNames",{Values.STRING(str), Values.BOOL(b)})
       algorithm
-        (_,paths) := ProgramUtil.getClassNamesRecursive(NONE(),SymbolTable.getAbsyn(),false,false,{});
+        paths := ProgramUtil.getClassNamesRecursive(NONE(),SymbolTable.getAbsyn(),false,false);
         paths := listReverse(paths);
         vals := List.map(paths,ValuesMake.makeCodeTypeName);
         vals := searchClassNames(vals, str, b, SymbolTable.getAbsyn());
@@ -6249,7 +6249,6 @@ algorithm
 
         System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
         init_filename := filenameprefix + "_init.xml"; //a hack ? should be at one place somewhere
-        //win1 = getWithinStatement(classname);
 
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("buildModel: about to compile model " + filenameprefix + ", " + file_dir);
@@ -6727,16 +6726,6 @@ algorithm
   FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
 end checkModel;
 
-protected function getWithinStatement "To get a correct Within-path with unknown input-path."
-  input Absyn.Path ip;
-  output Absyn.Within op;
-algorithm op :=  matchcontinue ip
-  local Absyn.Path path;
-    case path algorithm path := AbsynUtil.stripLast(path); then Absyn.WITHIN(path);
-    else Absyn.TOP();
-  end matchcontinue;
-end getWithinStatement;
-
 protected function dumpXMLDAE " author: fildo
  This function outputs the DAE system corresponding to a specific model."
   input list<Values.Value> vals;
@@ -6929,101 +6918,6 @@ algorithm
                    else BackendDAEOptimize.applyRewriteRulesBackend(inBackendDAE);
 end applyRewriteRulesOnBackend;
 
-protected function getClassnamesInClassList
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Absyn.Class inClass;
-  input Boolean inShowProtected;
-  output list<String> outStrings;
-algorithm
-  outStrings :=
-  match (inClass, inShowProtected)
-    local
-      list<String> strlist;
-      list<Absyn.ClassPart> parts;
-      Boolean b;
-    case (Absyn.CLASS(body = Absyn.PARTS(classParts = parts)), b)
-      algorithm
-        strlist := ProgramUtil.getClassnamesInParts(parts,b,false);
-      then
-        strlist;
-
-    case (Absyn.CLASS(body = Absyn.DERIVED(typeSpec=Absyn.TPATH())), _)
-      algorithm
-      then
-        {};
-
-    case (Absyn.CLASS(body = Absyn.OVERLOAD(_, _)), _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.ENUMERATION(_, _)), _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts=parts)), b)
-      algorithm
-        strlist := ProgramUtil.getClassnamesInParts(parts,b,false);
-      then strlist;
-
-    case (Absyn.CLASS(body = Absyn.PDER(_,_,_)), _)
-      algorithm
-      then {};
-
-  end match;
-end getClassnamesInClassList;
-
-protected function joinPaths
-  input String child;
-  input Absyn.Path parent;
-  output Absyn.Path outPath;
-algorithm
-  outPath := match (child, parent)
-    local
-      Absyn.Path r, res;
-      String c;
-    case (c, r)
-      algorithm
-        res := AbsynUtil.joinPaths(r, Absyn.IDENT(c));
-      then res;
-  end match;
-end joinPaths;
-
-protected function getAllClassPathsRecursive
-"@author adrpo
- Returns all paths of the classes recursively defined in a given class with the specified path."
-  input Absyn.Path inPath "the given class path";
-  input Boolean inCheckProtected;
-  input Absyn.Program inProgram "the program";
-  output list<Absyn.Path> outPaths;
-algorithm
-  outPaths :=
-  matchcontinue (inCheckProtected, inProgram)
-    local
-      Absyn.Class cdef;
-      String parent_string, s;
-      list<String> strlst;
-      Absyn.Program p;
-      list<Absyn.Path> result_path_lst, result;
-      Boolean b;
-    case (b, p)
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(inPath, p);
-        strlst := getClassnamesInClassList(inPath, p, cdef, b);
-        result_path_lst := List.map1(strlst, joinPaths, inPath);
-        result := List.flatten(List.map2(result_path_lst, getAllClassPathsRecursive, b, p));
-      then
-        inPath::result;
-    else
-      algorithm
-        parent_string := AbsynUtil.pathString(inPath);
-        s := Error.printMessagesStr(false);
-        s := stringAppendList({parent_string,"->","PROBLEM GETTING CLASS PATHS: ", s, "\n"});
-        print(s);
-      then {};
-  end matchcontinue;
-end getAllClassPathsRecursive;
-
 public function checkAllModelsRecursive
 "@author adrpo
  checks all models and returns number of variables and equations"
@@ -7037,7 +6931,7 @@ protected
   Integer failed;
 algorithm
   try
-    allClassPaths := getAllClassPathsRecursive(className, checkProtected, SymbolTable.getAbsyn());
+    allClassPaths := ProgramUtil.getClassNamesRecursive(SOME(className), SymbolTable.getAbsyn(), checkProtected, false);
     print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
     // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
     failed := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
