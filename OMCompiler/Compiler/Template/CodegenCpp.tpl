@@ -134,16 +134,6 @@ template translateModel(SimCode simCode)
 end translateModel;
 
 
-template translateFunctions(FunctionCode functionCode)
- "Generates C code and Makefile for compiling and calling Modelica and
-  MetaModelica functions."
-::=
-  match functionCode
-  case FUNCTIONCODE(__) then
-
-  "" // Return empty result since result written to files directly
-end translateFunctions;
-
 template simulationHeaderFile(SimCode simCode ,Context context,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, String additionalIncludes,
                               String additionalPublicMembers, String additionalProtectedMembers, String memberVariableDefinitions, Boolean useFlatArrayNotation)
  "Generates code for header file for simulation target."
@@ -796,207 +786,6 @@ end simulationWriteOutputCppFile;
       _writeOutput->setOutputs(var_ouputs_idx);
 */
 
-
-template simulationWriteOutputAlgVarsCppFile(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates code for main cpp file for simulation target."
-::=
-match simCode
-case SIMCODE(__) then
-match modelInfo
-case modelInfo as MODELINFO(vars=SIMVARS(__)) then
- let className = lastIdentOfPath(modelInfo.name)
- let algVarsStart = "1"
- let discrAlgVarsStart = intAdd(stringInt(algVarsStart), stringInt(numProtectedRealAlgvars(modelInfo)))
- let intAlgVarsStart = intAdd(stringInt(discrAlgVarsStart), stringInt(numProtectedDiscreteAlgVars(modelInfo)))
- let boolAlgVarsStart = intAdd(stringInt(intAlgVarsStart), stringInt(numProtectedIntAlgvars(modelInfo)))
-   <<
-       void <%className%>WriteOutput::writeAlgVarsResultNames(vector<string>& names)
-       {
-        <% if protectedVars(vars.algVars) then
-        'names += <%(vars.algVars |> SIMVAR(isProtected=false) =>
-        '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-
-       }
-       void <%className%>WriteOutput::writeDiscreteAlgVarsResultNames(vector<string>& names)
-       {
-        <% if  protectedVars(vars.discreteAlgVars) then
-        'names += <%(vars.discreteAlgVars |> SIMVAR(isProtected=false) =>
-        '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-
-       }
-       void  <%className%>WriteOutput::writeIntAlgVarsResultNames(vector<string>& names)
-        {
-         <% if  protectedVars(vars.intAlgVars) then
-         'names += <%(vars.intAlgVars |> SIMVAR(isProtected=false) =>
-           '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-        void <%className%>WriteOutput::writeBoolAlgVarsResultNames(vector<string>& names)
-        {
-        <% if  protectedVars(vars.boolAlgVars) then
-         'names +=<%(vars.boolAlgVars |> SIMVAR(isProtected=false) =>
-           '"<%crefStrForWriteOutput(name)%>"'  ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-       void <%className%>WriteOutput::writeAlgVarsResultDescription(vector<string>& description)
-       {
-        <% if  protectedVars(vars.algVars) then
-        'description += <%(vars.algVars |> SIMVAR(isProtected=false) =>
-        '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-
-       }
-       void <%className%>WriteOutput::writeDiscreteAlgVarsResultDescription(vector<string>& description)
-       {
-        <% if  protectedVars(vars.discreteAlgVars) then
-        'description += <%(vars.discreteAlgVars |> SIMVAR(isProtected=false) =>
-        '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-
-       }
-       void  <%className%>WriteOutput::writeIntAlgVarsResultDescription(vector<string>& description)
-        {
-         <% if  protectedVars(vars.intAlgVars) then
-         'description += <%(vars.intAlgVars |> SIMVAR(isProtected=false) =>
-           '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-        }
-        void <%className%>WriteOutput::writeBoolAlgVarsResultDescription(vector<string>& description)
-        {
-        <% if  protectedVars(vars.boolAlgVars) then
-         'description +=<%(vars.boolAlgVars |> SIMVAR(isProtected=false) =>
-           '"<%Util.escapeModelicaStringToCString(comment)%>"'  ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-        }
-        <%writeOutputVarsWithSplit("writeAlgVarsValues", protectedVars(vars.algVars), stringInt(algVarsStart), '<%className%>WriteOutput', false, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-        <%writeOutputVarsWithSplit("writeDiscreteAlgVarsValues", protectedVars(vars.discreteAlgVars), stringInt(discrAlgVarsStart), '<%className%>WriteOutput', false, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-        <%writeOutputVarsWithSplit("writeIntAlgVarsValues", protectedVars(vars.intAlgVars), stringInt(intAlgVarsStart), '<%className%>WriteOutput', false, simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-        <%writeOutputVarsWithSplit("writeBoolAlgVarsValues", protectedVars(vars.boolAlgVars), stringInt(boolAlgVarsStart), '<%className%>WriteOutput', false, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-
-   >>
-end simulationWriteOutputAlgVarsCppFile;
-
-
-
-template simulationWriteOutputParameterCppFile(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Boolean useFlatArrayNotation)
- "Generates code for main cpp file for simulation target."
-::=
-match simCode
-case SIMCODE(__) then
-match modelInfo
-case modelInfo as MODELINFO(vars=SIMVARS(__)) then
-   <<
-        void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeParametertNames(vector<string>& names)
-        {
-         /*workarround ced*/
-
-         <% if  protectedVars(vars.paramVars) then
-          'names += <%(vars.paramVars |> SIMVAR(isProtected=false) =>
-          '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-
-        }
-
-         void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeIntParameterNames(vector<string>& names)
-        {
-         <% if  protectedVars(vars.intParamVars) then
-          'names += <%(vars.intParamVars |> SIMVAR(isProtected=false) =>
-          '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-         void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeBoolParameterNames(vector<string>& names)
-        {
-         <% if  protectedVars(vars.boolParamVars) then
-          'names += <%(vars.boolParamVars |> SIMVAR(isProtected=false) =>
-          '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-        void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeParameterDescription(vector<string>& names)
-        {
-         /*workarround ced*/
-         <% if protectedVars(vars.paramVars) then
-          'names += <%(vars.paramVars |> SIMVAR(isProtected=false) =>
-          '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-
-        }
-
-         void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeIntParameterDescription(vector<string>& names)
-        {
-         <% if protectedVars(vars.intParamVars) then
-          'names += <%(vars.intParamVars |> SIMVAR(isProtected=false) =>
-          '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-
-         void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeBoolParameterDescription(vector<string>& names)
-        {
-         <% if protectedVars(vars.boolParamVars) then
-          'names += <%(vars.boolParamVars |> SIMVAR(isProtected=false) =>
-          '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-        <%writeoutputparams(modelInfo,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,contextOther,useFlatArrayNotation)%>
-   >>
-end simulationWriteOutputParameterCppFile;
-
-
-template simulationWriteOutputAliasVarsCppFile(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates code for main cpp file for simulation target."
-::=
-match simCode
-case SIMCODE(__) then
-match modelInfo
-case modelInfo as MODELINFO(vars=SIMVARS(__)) then
- let className = lastIdentOfPath(modelInfo.name)
- let algVarsStart = "1"
- let discrAlgVarsStart = intAdd(stringInt(algVarsStart), stringInt(numProtectedRealAlgvars(modelInfo)))
- let intAlgVarsStart = intAdd(stringInt(discrAlgVarsStart), stringInt(numProtectedDiscreteAlgVars(modelInfo)))
- let boolAlgVarsStart = intAdd(stringInt(intAlgVarsStart), stringInt(numProtectedIntAlgvars(modelInfo)))
- let aliasVarsStart = intAdd(stringInt(boolAlgVarsStart), stringInt(numProtectedBoolAlgvars(modelInfo)))
- let intAliasVarsStart = intAdd(stringInt(aliasVarsStart), stringInt(numProtectedRealAliasvars(modelInfo)))
- let boolAliasVarsStart = intAdd(stringInt(intAliasVarsStart), stringInt(numProtectedIntAliasvars(modelInfo)))
- let stateVarsStart = intAdd(stringInt(boolAliasVarsStart), stringInt(numProtectedBoolAliasvars(modelInfo)))
-   <<
-        void <%className%>WriteOutput::writeBoolAliasVarsResultNames(vector<string>& names)
-        {
-          <% if  protectedVars(vars.boolAliasVars) then
-          'names += <%(vars.boolAliasVars |> SIMVAR(isProtected=false) =>
-            '"<%crefStrForWriteOutput(name)%>"';separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-        void  <%className%>WriteOutput::writeAliasVarsResultNames(vector<string>& names)
-        {
-         <% if  protectedVars(vars.aliasVars) then
-         'names +=<%(vars.aliasVars |> SIMVAR(isProtected=false) =>
-          '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += "  )%>;' %>
-        }
-
-        void   <%className%>WriteOutput::writeIntAliasVarsResultNames(vector<string>& names)
-        {
-        <% if  protectedVars(vars.intAliasVars) then
-           'names += <%(vars.intAliasVars |> SIMVAR(isProtected=false) =>
-            '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-
-
-
-
-
-        void  <%className%>WriteOutput::writeAliasVarsResultDescription(vector<string>& description)
-        {
-         <% if  protectedVars(vars.aliasVars) then
-         'description +=<%(vars.aliasVars |> SIMVAR(isProtected=false) =>
-          '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += "  )%>;' %>
-        }
-
-       void   <%className%>WriteOutput::writeIntAliasVarsResultDescription(vector<string>& description)
-        {
-        <% if  protectedVars(vars.intAliasVars) then
-           'description += <%(vars.intAliasVars |> SIMVAR(isProtected=false) =>
-            '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-        }
-
-        void <%className%>WriteOutput::writeBoolAliasVarsResultDescription(vector<string>& description)
-        {
-          <% if protectedVars(vars.boolAliasVars) then
-          'description += <%(vars.boolAliasVars |> SIMVAR(isProtected=false) =>
-            '"<%Util.escapeModelicaStringToCString(comment)%>"';separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-        }
-        <%writeOutputVarsWithSplit("writeAliasVarsValues", protectedVars(vars.aliasVars), stringInt(aliasVarsStart), '<%className%>WriteOutput', true, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-        <%writeOutputVarsWithSplit("writeIntAliasVarsValues", protectedVars(vars.intAliasVars), stringInt(intAliasVarsStart), '<%className%>WriteOutput', true, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-        <%writeOutputVarsWithSplit("writeBoolAliasVarsValues", protectedVars(vars.boolAliasVars), stringInt(boolAliasVarsStart), '<%className%>WriteOutput', true, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>
-
-
-   >>
-end simulationWriteOutputAliasVarsCppFile;
 
 template simulationMixedSystemCppFile(SimCode simCode, Text updateResidualFunctionsCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates code for main cpp file for simulation target."
@@ -2009,141 +1798,6 @@ case SIMCODE(modelInfo=MODELINFO(__)) then
   };
   >>
 end simulationFunctionsHeaderFile;
-
-template declFunParams( list<SimCodeFunction.Function> functions, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Text stateDerVectorName /*=__zDot*/)
-::=
-let params = (functions |> fn => declFunParams2(fn, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,stateDerVectorName) ;separator="\n")
-<<
-<%params%>
->>
-end declFunParams;
-
-template declFunParams2(SimCodeFunction.Function fn, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Text stateDerVectorName /*=__zDot*/)
-::=
-match fn
-case FUNCTION(__) then
-let params = (variableDeclarations |> var hasindex i1 fromindex 1 =>
-      funParamDecl(var, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName) ; separator="" /* increase the counter! */)
-<<
-<%params%>
->>
-end declFunParams2;
-
-template funParamDecl(Variable var, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/)
-::=
-match var
-case VARIABLE(__) then
-  match kind
-    case PARAM(__) then
-    <<
-      <%varType3(var, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace)%>
-    >>
-    else
-    ''
-  end match
-else
-''
-end funParamDecl;
-
-
-template initParams1(list<SimCodeFunction.Function> functions, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/)
-::=
-let &varDecls = buffer "" /*BUFD*/
-let &varInits = buffer "" /*BUFD*/
-let _ = (functions |> fn => initParams2(fn, varDecls, varInits, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName) ;separator="\n")
-<<
-<%varDecls%>
-<%varInits%>
->>
-end initParams1;
-
-template initParams2(SimCodeFunction.Function fn, Text &varDecls, Text &varInits, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/)
-::=
-match fn
-case FUNCTION(__) then
-let _ = (variableDeclarations |> var hasindex i1 fromindex 1 =>
-      paramInit2(var, "", i1, varDecls, varInits, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName) ; separator="" /* increase the counter! */)
-""
-end initParams2;
-
-template paramInit2(Variable var, String outStruct, Integer i, Text &varDecls, Text &varInits, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/)
-::=
-match var
-case VARIABLE(__) then
-  match kind
-    case PARAM(__) then  paramInit3(var, "", i, &varDecls, &varInits,simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, false)
-  else ''
-else
-''
-end paramInit2;
-
-
-template paramInit3(Variable var, String outStruct, Integer i, Text &varDecls, Text &varInits, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
-                    Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-match var
-case var as VARIABLE(__) then
-  let varName = '<%contextCref(var.name, contextFunction, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
-
-  let instDimsInit = (instDims |> dim => daeDimension(dim, contextFunction, &varInits, &varDecls,simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation);separator=",")
-
-  if instDims then
-    let testinstDimsInit = (instDims |> dim => testDaeDimension(dim);separator="")
-    let temp = setDims(testinstDimsInit, varName , &varInits, instDimsInit)
-
-
-  (match var.value
-    case SOME(exp) then
-
-  let defaultValue = varDefaultValue(var, outStruct, i, varName, &varDecls, &varInits,simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  let &varInits += defaultValue
-  let var_name = if outStruct then
-        '<%extVarName(var.name,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>' else
-        '<%contextCref(var.name, contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
-   let defaultValue1 = '<%var_name%>.assign(<%daeExp(exp, contextFunction, &varInits  , &varDecls,simCode , &extraFuncs , &extraFuncsDecl, stateDerVectorName, extraFuncsNamespace, useFlatArrayNotation)%>);<%\n%>'
-      let &varInits += defaultValue1
-    ""
-    else
-      let defaultValue = varDefaultValue(var, outStruct, i, varName, &varDecls, &varInits, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-      let &varInits += defaultValue
-      ""
-   )
-  else
-    (match var.value
-    case SOME(exp) then
-      let defaultValue = '<%contextCref(var.name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%> = <%daeExp(exp, contextFunction, &varInits, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>;<%\n%>'
-      let &varInits += defaultValue
-      " "
-    else
-      "")
-case var as FUNCTION_PTR(__) then
-  let &ignore = buffer ""
-  let &varDecls += functionArg(var,&ignore)
-  ""
-
-end paramInit3;
-
-template simulationMainDLLib(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-match simCode
-case SIMCODE(makefileParams=MAKEFILE_PARAMS(__)) then
-<<
-<%simulationMainDLLib2(makefileParams.platform)%>
->>
-end simulationMainDLLib;
-
-template simulationMainDLLib2(String platform)
-::=
-match platform
-case "linux32"
-case "linux64" then
-<<
-"-ldl"
->>
-else
-""
-end simulationMainDLLib2;
-
 
 template simulationMakefile(String target, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, String additionalLinkerFlags_GCC,
                             String additionalLinkerFlags_MSVC, String additionalCFlags_GCC,
@@ -4077,15 +3731,6 @@ case T_COMPLEX(varLst=vl) then
   ;separator=", ")
 end readInVarRecordMembers;
 
-template outDecl(String ty, Text &varDecls /*BUFP*/)
- "Declares a temporary variable in varDecls and returns the name."
-::=
-  let newVar = 'out'
-  let &varDecls += '<%ty%> <%newVar%>;<%\n%>'
-  newVar
-end outDecl;
-
-
 template extFunCall(SimCodeFunction.Function fun, Text &preExp, Text &varDecls, Text &inputAssign, Text &outputAssign, SimCode simCode, Text& extraFuncs,
                     Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation, Boolean useTuple)
  "Generates the call to an external function."
@@ -4139,75 +3784,6 @@ case EXTERNAL_FUNCTION(__) then
   >>
 end extFunCallC;
 
-
-template extFunCallVarcopy(SimExtArg arg, String fnName,Boolean useTuple, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Helper to extFunCall."
-::=
-match arg
-case SIMEXTARG(outputIndex=oi, isArray=false, type_=ty, cref=c) then
-  match oi case 0 then
-  "/*no ouput index */"
-  else
-   let cr = contextCref2(c,contextFunction)//'<%extVarName2(c)%>'
-    match useTuple
-    case true then
-    let assginBegin = 'get<<%intAdd(-1,oi)%>>('
-      let assginEnd = ')'
-
-
-    /* <%assginBegin%>  output.data<%assginEnd%> = <%cr%>;*/
-    <<
-      <%contextCref(c,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%> =(<%expTypeModelica(ty)%>) <%cr%>;
-    >>
-    else
-    <<
-     _<%fnName%> = <%cr%>;
-    >>
-  case SIMEXTARG(outputIndex=oi, isArray=true, type_=ty, cref=c) then
-  match oi case 0 then
-  "/*no ouput index */"
-  else
-   let cr = contextCref2(c,contextFunction)//'<%extVarName2(c)%>'
-    match useTuple
-    case true then
-    let assginBegin = 'get<<%intAdd(-1,oi)%>>('
-      let assginEnd = ')'
-
-
-    /* <%assginBegin%>  output.data<%assginEnd%> = <%cr%>;*/
-    <<
-     /*array assign*/
-      <%contextCref(c,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>.assign(<%cr%>);
-    >>
-
-    else
-    <<
-    /*array assign*/
-     _<%fnName%>.assign(<%cr%>);
-    >>
-
-    end match
-end extFunCallVarcopy;
-
-
-
-template extFunCallVarcopyTuple(SimExtArg arg, String fnName)
- "Helper to extFunCall."
-::=
-match arg
-case SIMEXTARG(outputIndex=oi, isArray=false, type_=ty, cref=c) then
-  match oi case 0 then
-    ""
-  else
-    let cr = '<%extVarName2(c)%>'
-    let assginBegin = 'get<<%intAdd(-1,oi)%>>('
-      let assginEnd = ')'
-
-    <<
-     <%assginBegin%>_<%fnName%>.data<%assginEnd%> = <%cr%> ;
-    >>
-
-end extFunCallVarcopyTuple;
 
 template extArg(SimExtArg extArg, Text &preExp, Text &varDecls, Text &inputAssign, Text &outputAssign, SimCode simCode, Text& extraFuncs,
                 Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -4654,10 +4230,6 @@ template mmcTypeShort(DAE.Type type)
   else "mmcTypeShort:ERROR"
 end mmcTypeShort;
 
-template extVarName(ComponentRef cr, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::= '<%contextCref(cr,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>_ext'
-end extVarName;
-
 template extVarName2(ComponentRef cr)
 ::= '<%contextCref2(cr,contextFunction)%>_ext'
 end extVarName2;
@@ -4690,26 +4262,6 @@ template funArgDefinition2(Variable var,SimCode simCode ,Text& extraFuncs,Text& 
   case VARIABLE(__) then '<%varType3(var, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)%> <%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
   case FUNCTION_PTR(__) then 'modelica_fnptr <%name%>'
 end funArgDefinition2;
-
-template funExtArgDefinition(SimExtArg extArg,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-  match extArg
-  case SIMEXTARG(cref=c, isInput=ii, isArray=ia, type_=t) then
-    let name = contextCref(c,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    let typeStr = expTypeFlag(t,5)
-    <<
-    <%typeStr%> <%name%>
-    >>
-  case SIMEXTARGEXP(__) then
-    let typeStr = expTypeFlag(type_,5)
-    <<
-    <%typeStr%>
-    >>
-  case SIMEXTARGSIZE(cref=c) then
-    <<
-    size_t
-    >>
-end funExtArgDefinition;
 
 template funReturnDefinition1(Variable var,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
@@ -5150,47 +4702,6 @@ case SIMCODE(modelInfo = MODELINFO(__)) then
    >>
 end initAlgloop;
 
-template initAlgloopTemplate(SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, SimEqSystem eq, Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-match simCode
-case SIMCODE(modelInfo = MODELINFO(__)) then
-  let modelname = lastIdentOfPath(modelInfo.name)
-  //let &varDecls = buffer ""
-  //let &preExp = buffer ""
-  //let initalgvars = initAlgloopvars(preExp,varDecls,modelInfo,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,useFlatArrayNotation)
-
-  match eq
-  /*
-  case SES_NONLINEAR(__) then
-  <<
-  template <typename T>
-  void <%modelname%>Algloop<%index%>::initialize(T *__A)
-  {
-       <%initAlgloopEquation(eq,varDecls,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,useFlatArrayNotation)%>
-       AlgLoopDefaultImplementation::initialize();
-
-    // Update the equations once before start of simulation
-    evaluate();
-   }
-  >>
-  */
- case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__)) then
- match ls.jacobianMatrix
-       case SOME(__) then
-       ""
-   else
-   <<
-     template <typename T>
-     void <%modelname%>Algloop<%ls.index%>::initialize(T *__A)
-     {
-        <%initAlgloopEquation(eq, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, stateDerVectorName, useFlatArrayNotation)%>
-        // Update the equations once before start of simulation
-        evaluate();
-     }
-   >>
-end initAlgloopTemplate;
-
-
 template getAMatrixCode(SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, SimEqSystem eq)
 ::=
 match simCode
@@ -5407,64 +4918,6 @@ case SIMCODE(modelInfo = MODELINFO(__)) then
 end isLinearTearingCode;
 
 
-template initAlgloopEquation(SimEqSystem eq, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates a non linear equation system."
-::=
-let &varDeclsCref = buffer "" /*BUFD*/
-let type = getConfigString(MATRIX_FORMAT)
-match eq
-case SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__)) then
-  let size = listLength(nls.crefs)
-  <<
-
-  <%nls.crefs |> name hasindex i0 =>
-    let namestr = contextCref(name, context, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    <<
-    _res[<%i0%>] = <%namestr%>;
-    >>
-  ;separator="\n"%>
-  >>
-case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__)) then
-  match ls.jacobianMatrix
-  case SOME(__) then
-    let &varDecls = buffer "" /*BUFD*/
-    let prebody = (ls.residual |> eq2 =>
-      functionExtraResidualsPreBody(eq2, &varDecls, context, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-      ;separator="\n")
-    let body = (ls.residual |> eq2 as SES_RESIDUAL(__) hasindex i0 =>
-      let &preExp = buffer "" /*BUFD*/
-      let expPart = daeExp(eq2.exp, context, &preExp, &varDecls, simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-      '<%preExp%>_b[<%i0%>] = <%expPart%>;'
-      ;separator="\n")
-    <<
-      <%varDecls%>
-      //prebody
-      <%prebody%>
-      //body
-      <%body%>
-    >>
-  else
-    let &varDecls = buffer "" /*BUFD*/
-    let Amatrix =
-      (ls.simJac |> (row, col, eq as SES_RESIDUAL(__)) hasindex i0 fromindex 0 =>
-        let &preExp = buffer ""
-        let expPart = daeExp(eq.exp, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-        '<%preExp%>__A(<%row%>,<%col%>)=<%expPart%>;'
-      ;separator="\n")
-
-    let bvector =  (ls.beqs |> exp hasindex i0 fromindex 1=>
-        let &preExp = buffer ""
-        let expPart = daeExp(exp, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-        '<%preExp%>__b(<%i0%>)=<%expPart%>;'
-      ;separator="\n")
-    <<
-      <%varDecls%>
-      <%Amatrix%>
-      <%bvector%>
-    >>
-end initAlgloopEquation;
-
-
 template getAlgloopVars(SimEqSystem eq, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates a non linear equation system."
 ::=
@@ -5656,54 +5109,6 @@ template createAlgloopVarAttributesElem(SimVar var, Text &preExp, Text &varDecls
   'AlgloopVarAttributes("<%nameStr%>", <%nominalStr%>, <%minStr%>, <%maxStr%>)'
 end createAlgloopVarAttributesElem;
 
-template writeAlgloopvars(list<list<SimEqSystem>> continousEquations,list<SimEqSystem> discreteEquations, list<SimEqSystem> parameterEquations,
-                          SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-  let &varDecls = buffer "" /*BUFD*/
-  let algloopsolver = (continousEquations |> eqs => (eqs |> eq =>
-      writeAlgloopvars2(eq, context, &varDecls /*BUFC*/,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation))
-    ;separator=" ")
-
-  <<
-  <%algloopsolver%>
-  >>
-end writeAlgloopvars;
-
-
-template writeAlgloopvars2(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates an equation.
-  This template should not be used for a SES_RESIDUAL.
-  Residual equations are handled differently."
-::=
-  match eq
-  case e as SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__)) then
-    let size = listLength(nls.crefs)
-  <<
-   double algloopvars<%nls.index%>[<%size%>];
-   _algLoop<%nls.index%>->getReal(algloopvars<%nls.index%>);
-   <%nls.crefs |> name hasindex i0 =>
-    let namestr = cref(name, useFlatArrayNotation)
-    <<
-     <%namestr%> = algloopvars<%nls.index%>[<%i0%>];
-    >>
-    ;separator="\n"%>
-
-   >>
-  case e as SES_LINEAR(lSystem = ls as LINEARSYSTEM(__)) then
-    let size = listLength(ls.vars)
-    let algloopid = ls.index
-    let &varDeclsCref = buffer "" /*BUFD*/
-  <<
-   double algloopvars<%algloopid%>[<%size%>];
-   _algLoop<%ls.index%>->getReal(algloopvars<%algloopid%>,NULL,NULL);
-
-    <%ls.vars |> SIMVAR(__) hasindex i0 => '<%cref1(name,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,varDeclsCref,stateDerVectorName,useFlatArrayNotation)%> = algloopvars<%algloopid%>[<%i0%>];' ;separator="\n"%>
-
-
-   >>
- end writeAlgloopvars2;
-
-
 template setAlgloopVars(SimEqSystem eq,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates a non linear equation system."
 ::=
@@ -5792,20 +5197,6 @@ case SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__)) then
         fill_array(__b, 0.0);
         >>
 end initAlgloopDimension;
-
-template alocateLinearSystem(SimEqSystem eq)
- "Generates a non linear equation system."
-::=
-match eq
-case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__)) then
-   let size = listLength(ls.vars)
-   <<
-    if(_useSparseFormat)
-      __Asparse = shared_ptr<matrix_t> (new matrix_t);
-    else
-      __A = shared_ptr<AMATRIX>( new AMATRIX());
-   >>
-end alocateLinearSystem;
 
 template update(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
 ::=
@@ -7766,34 +7157,6 @@ match simVar
 end memberVariableDefineReference2;
 
 
-template arrayConstruct(ModelInfo modelInfo, Boolean useFlatArrayNotation)
-::=
-match modelInfo
-case MODELINFO(vars = vars as SIMVARS(__))
-  then
-  <<
-  <%arrayConstruct1(vars.algVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.discreteAlgVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.intAlgVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.boolAlgVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.stringAlgVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.paramVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.intParamVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.boolParamVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.stringParamVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.aliasVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.intAliasVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.boolAliasVars, useFlatArrayNotation)%>
-  <%arrayConstruct1(vars.stringAliasVars, useFlatArrayNotation)%>
-  >>
-end arrayConstruct;
-
-template arrayConstruct1(list<SimVar> varsLst, Boolean useFlatArrayNotation) ::=
-  varsLst |> v as SIMVAR(arrayCref=SOME(_),numArrayElement=_::_) =>
-  <<>>
-  //,<%arraycref(name, useFlatArrayNotation)%>(boost::extents<%boostextentDims(name,v.numArrayElement)%>)
-  ;separator="\n"
-end arrayConstruct1;
 //,<%arraycref(name)%>(boost::extents[<%v.numArrayElement;separator="]["%>])
 template variableType(DAE.Type type)
  "Generates integer for use in arrays in global data section."
@@ -7855,22 +7218,6 @@ case CREF_IDENT(subscriptLst={}) then
   else "CREF_NOT_IDENT_OR_QUAL"
 end boostextentDims;
 */
-
-template boostextentDims(ComponentRef cr, list<String> StatArrayDims)
-::=
-    match cr
-case CREF_IDENT(subscriptLst={}) then
-  '<%ident%>_NO_SUBS'
- //subscriptsToCStr(subscriptLst)
-  case CREF_IDENT(subscriptLst=dims) then
-  //    '_<%ident%>_INVALID_<%listLength(dims)%>_<%listLength(StatArrayDims)%>'
-    '[<%List.lastN(StatArrayDims,listLength(dims));separator="]["%>]'
-    //subscriptsToCStr(subscriptLst)
-  case CREF_QUAL(componentRef=c) then
-    boostextentDims(c,StatArrayDims)
-  else "CREF_NOT_IDENT_OR_QUAL"
-end boostextentDims;
-
 
 template arrayextentDims(ComponentRef cr, list<String> array)
 ::=
@@ -7993,56 +7340,6 @@ template initConstValue2(Exp initialValue, Text &preExp, Text &varDecls, SimCode
   end match
 end initConstValue2;
 
-template initializeArrayElements(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Boolean useFlatArrayNotation)
-::=
-match simCode
-case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__), vars = vars as SIMVARS(__)))
-  then
-  <<
-  <%initValsArray(vars.constVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)%>
-  <%initValsArray(vars.intConstVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)%>
-  <%initValsArray(vars.boolConstVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)%>
-  <%initValsArray(vars.stringConstVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)%>
-  >>
-end initializeArrayElements;
-
-template initValsArray(list<SimVar> varsLst,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Boolean useFlatArrayNotation) ::=
-  varsLst |> SIMVAR(numArrayElement=_::_,initialValue=SOME(v)) =>
-  <<
-  <%cref(name,useFlatArrayNotation)%> = <%initVal(v)%>;
-  >>
-  ;separator="\n"
-end initValsArray;
-
-template arrayInit(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Boolean useFlatArrayNotation)
- "Generates the contents of the makefile for the simulation case."
-::=
-match simCode
-case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__), vars = vars as SIMVARS(__)))
-  then
-  <<
-  <%initVals1(vars.paramVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, useFlatArrayNotation)%>
-  <%initVals1(vars.intParamVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, useFlatArrayNotation)%>
-  <%initVals1(vars.boolParamVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, useFlatArrayNotation)%>
-  <%initVals1(vars.stringParamVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, useFlatArrayNotation)%>
-  >>
-end arrayInit;
-
-template initVals1(list<SimVar> varsLst, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Boolean useFlatArrayNotation) ::=
-  varsLst |> (var as SIMVAR(__)) =>
-  initVals2(var,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)
-  ;separator="\n"
-end initVals1;
-
-template initVals2(SimVar var, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Boolean useFlatArrayNotation) ::=
-  match var
-  case SIMVAR(numArrayElement = {}) then ''
-  case SIMVAR(__) then '<%cref(name, useFlatArrayNotation)%>=<%match initialValue
-    case SOME(v) then initVal(v)
-      else "0"
-    %>;'
-end initVals2;
-
 /*
 template arrayReindex(ModelInfo modelInfo, Boolean useFlatArrayNotation)
 ::=
@@ -8077,17 +7374,6 @@ template arrayReindex1(list<SimVar> varsLst, Boolean useFlatArrayNotation)
 end arrayReindex1;
 */
 
-template initVal(Exp initialValue)
-::=
-  match initialValue
-  case ICONST(__) then integer
-  case RCONST(__) then real
-  case SCONST(__) then '"<%Util.escapeModelicaStringToCString(string)%>"'
-  case BCONST(__) then if bool then "true" else "false"
-  case ENUM_LITERAL(__) then '<%index%>/*ENUM:<%dotPath(name)%>*/'
-  else "*ERROR* initial value of unknown type"
-end initVal;
-
 template dotPath(Absyn.Path path)
  "Generates paths with components separated by dots."
 ::=
@@ -8098,49 +7384,6 @@ template dotPath(Absyn.Path path)
   case FULLYQUALIFIED(__) then dotPath(path)
 end dotPath;
 
-template writeoutput1(ModelInfo modelInfo)
-::=
-match modelInfo
-case modelInfo as MODELINFO(vars=SIMVARS(__)) then
-  <<
-
-
-
-        void  <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeStateVarsResultNames(vector<string>& names)
-        {
-        <% if vars.stateVars then
-          'names += <%(vars.stateVars |> SIMVAR(__) =>
-           '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-
-        void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeDerivativeVarsResultNames(vector<string>& names)
-        {
-         <% if  vars.derivativeVars then
-          'names += <%(vars.derivativeVars |> SIMVAR(__) =>
-          '"<%crefStrForWriteOutput(name)%>"' ;separator=",";align=10;alignSeparator=";\n names += " )%>;' %>
-        }
-
-
-
-
-        void  <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeStateVarsResultDescription(vector<string>& description)
-        {
-        <% if vars.stateVars then
-          'description += <%(vars.stateVars |> SIMVAR(__) =>
-           '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-        }
-
-        void   <%lastIdentOfPath(modelInfo.name)%>WriteOutput::writeDerivativeVarsResultDescription(vector<string>& description)
-        {
-         <% if vars.derivativeVars then
-          'description += <%(vars.derivativeVars |> SIMVAR(__) =>
-          '"<%Util.escapeModelicaStringToCString(comment)%>"' ;separator=",";align=10;alignSeparator=";\n description += " )%>;' %>
-        }
-
-
-  >>
-end writeoutput1;
-
 template numResidues(list<SimCode.SimEqSystem> allEquations,ModelInfo modelInfo)
 ::=
 match modelInfo
@@ -8148,39 +7391,6 @@ case MODELINFO(varInfo=VARINFO(numStateVars=nStates)) then
 let n = getNumContinuousEquations(allEquations,nStates)
 '<%n%>'
 end numResidues;
-
-template numResidues2(SimEqSystem eqn)
-::=
-match eqn
-case SES_RESIDUAL(__) then
-<<
->>
-case  SES_SIMPLE_ASSIGN(__) then
-<<
-1
->>
-case SES_ARRAY_CALL_ASSIGN(__) then
-<<
->>
-case SES_ALGORITHM(__) then
-<<
->>
-case lin as SES_LINEAR(lSystem = ls as LINEARSYSTEM(__)) then
-<<
-<%(ls.vars |> var => '1');separator="+"%>
->>
-case SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__)) then
-<<
-<%(nls.eqs |> eq => '1');separator="+"%>
->>
-case SES_MIXED(__) then numResidues2(cont)
-case SES_WHEN(__) then
-<<
->>
-else
-<<
->>
-end numResidues2;
 
 template numStatevars(ModelInfo modelInfo)
 ::=
@@ -8247,25 +7457,6 @@ case MODELINFO(varInfo=VARINFO(__)) then
 >>
 end numStringvars;
 
-template numProtectedAlgvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.algVars))%>+<%listLength(protectedVars(vars.discreteAlgVars))%>+<%listLength(protectedVars(vars.intAlgVars))%>+<%listLength(protectedVars(vars.boolAlgVars))%>
->>
-end numProtectedAlgvars;
-
-template numParamVars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
- let n_vars = intAdd(varInfo.numParams,intAdd(varInfo.numIntParams,varInfo.numBoolParams))
-<<
-<%n_vars%>
->>
-end numParamVars;
-
 template numProtectedParamVars(ModelInfo modelInfo)
 ::=
 match modelInfo
@@ -8277,38 +7468,6 @@ case MODELINFO(vars=SIMVARS(__)) then
 end numProtectedParamVars;
 
 
-template numProtectedRealParamVars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
- let n_vars = listLength(protectedVars(vars.paramVars))
-<<
-<%n_vars%>
->>
-end numProtectedRealParamVars;
-
-template numProtectedIntParamVars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
- let n_vars = listLength(protectedVars(vars.intParamVars))
-<<
-<%n_vars%>
->>
-end numProtectedIntParamVars;
-
-
-
-
-template numInOutvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numInVars%>+<%varInfo.numOutVars%>
->>
-end numInOutvars;
-
 template numAliasvars(ModelInfo modelInfo)
 ::=
 match modelInfo
@@ -8317,173 +7476,6 @@ case MODELINFO(varInfo=VARINFO(__)) then
 <%varInfo.numAlgAliasVars%>+<%varInfo.numIntAliasVars%>+<%varInfo.numBoolAliasVars%>
 >>
 end numAliasvars;
-
-template numProtectedAliasvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.aliasVars))%>+<%listLength(protectedVars(vars.intAliasVars))%>+<%listLength(protectedVars(vars.boolAliasVars))%>
->>
-end numProtectedAliasvars;
-
-
-template numAlgvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numAlgVars%>
->>
-end numAlgvar;
-
-
-template numProtectedRealAlgvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.algVars))%>
->>
-end numProtectedRealAlgvars;
-
-template numDiscreteAlgVar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numDiscreteReal%>
->>
-end numDiscreteAlgVar;
-
-template numProtectedDiscreteAlgVars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.discreteAlgVars))%>
->>
-end numProtectedDiscreteAlgVars;
-
-template numIntAlgvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numIntAlgVars%>
->>
-end numIntAlgvar;
-
-template numProtectedIntAlgvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.intAlgVars))%>
->>
-end numProtectedIntAlgvars;
-
-template numBoolAlgvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numBoolAlgVars%>
->>
-end numBoolAlgvars;
-
-
-template numProtectedBoolAlgvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.boolAlgVars))%>
->>
-end numProtectedBoolAlgvars;
-
-template numInputvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numInVars%>
->>
-end numInputvar;
-
-template numOutputvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numOutVars%>
->>
-end numOutputvar;
-
-template numAliasvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numAlgAliasVars%>
->>
-end numAliasvar;
-
-template numProtectedRealAliasvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.aliasVars))%>
->>
-end numProtectedRealAliasvars;
-
-
-template numIntAliasvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numIntAliasVars%>
->>
-end numIntAliasvar;
-
-template numProtectedIntAliasvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.intAliasVars))%>
->>
-end numProtectedIntAliasvars;
-
-template numBoolAliasvar(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numBoolAliasVars%>
->>
-end numBoolAliasvar;
-
-
-template numProtectedBoolAliasvars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-<<
-<%listLength(protectedVars(vars.boolAliasVars))%>
->>
-end numProtectedBoolAliasvars;
-
-template numDerivativevars(ModelInfo modelInfo)
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__)) then
-<<
-<%varInfo.numStateVars%>
->>
-end numDerivativevars;
 
 template getAliasSign(SimVar simVar)
   "Get sign of alias variable, considering its data type"
@@ -8496,40 +7488,6 @@ case SIMVAR(type_=type_) then
   else ''
 end getAliasSign;
 
-template getAliasCRef(AliasVariable aliasvar, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Returns the alias Attribute of ScalarVariable."
-::=
-  let &varDeclsCref = buffer "" /*BUFD*/
-  match aliasvar
-    case ALIAS(__)
-    case NEGATEDALIAS(__) then '<%cref1(varName, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, varDeclsCref, stateDerVectorName, useFlatArrayNotation)%>'
-    else 'noAlias'
-end getAliasCRef;
-
-//template for write variables for each time step
-template generateWriteOutputFunctionsForVars(ModelInfo modelInfo,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, String className, Boolean useFlatArrayNotation)
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
- let &varDeclsCref = buffer "" /*BUFD*/
- let algVarsStart = "1"
- let discrAlgVarsStart = intAdd(stringInt(algVarsStart), stringInt(numProtectedRealAlgvars(modelInfo)))
- let intAlgVarsStart = intAdd(stringInt(discrAlgVarsStart), stringInt(numProtectedDiscreteAlgVars(modelInfo)))
- let boolAlgVarsStart = intAdd(stringInt(intAlgVarsStart), stringInt(numProtectedIntAlgvars(modelInfo)))
- let aliasVarsStart = intAdd(stringInt(boolAlgVarsStart), stringInt(numProtectedBoolAlgvars(modelInfo)))
- let intAliasVarsStart = intAdd(stringInt(aliasVarsStart), stringInt(numProtectedRealAliasvars(modelInfo)))
- let boolAliasVarsStart = intAdd(stringInt(intAliasVarsStart), stringInt(numProtectedIntAliasvars(modelInfo)))
- let stateVarsStart = intAdd(stringInt(boolAliasVarsStart), stringInt(numProtectedBoolAliasvars(modelInfo)))
- <<
-
- void <%className%>::writeStateValues(HistoryImplType::value_type_v *v, HistoryImplType::value_type_dv *v2)
- {
-   <%(vars.stateVars      |> SIMVAR() hasindex i8 =>'(*v)(<%intAdd(stringInt(stateVarsStart), stringInt(i8))%>)=__z[<%index%>];';separator="\n")%>
-   <%(vars.derivativeVars |> SIMVAR() hasindex i9 fromindex 1 =>'(*v2)(<%i9%>)=__zDot[<%index%>]; ';separator="\n")%>
- }
- >>
-end generateWriteOutputFunctionsForVars;
-
 /*
  const int algVarsStart = <%algVarsStart%>;
  const int discrAlgVarsStart  = <%discrAlgVarsStart%>;
@@ -8540,135 +7498,6 @@ end generateWriteOutputFunctionsForVars;
  const int boolAliasVarsStart = <%boolAliasVarsStart%>;
  const int stateVarsStart     = <%stateVarsStart%>;
  */
-
-//template to generate a function that writes all given variables
-template writeOutputVars(String functionName, list<SimVar> vars, Integer startIndex, String className, Boolean areAliasVars, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-  <<
-  void <%className%>::<%functionName%>(HistoryImplType::value_type_v *v)
-  {
-    <%if(areAliasVars) then
-    <<
-    <%vars |> simVar as SIMVAR(isProtected=false) hasindex i1 =>'(*v)(<%intAdd(startIndex, stringInt(i1))%>) = <%getAliasSign(simVar)%><%getAliasCRef(aliasvar, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, contextOther, stateDerVectorName, useFlatArrayNotation)%>;';separator="\n"%>
-    >>
-    else
-    <<
-    <%vars |> SIMVAR(isProtected=false) hasindex i0 =>'(*v)(<%intAdd(startIndex,stringInt(i0))%>)=<%cref(name, useFlatArrayNotation)%>;';separator="\n"%>
-    >>%>
-  }
-  >>
-end writeOutputVars;
-
-template writeOutputVarsWithSplit(String functionName, list<SimVar> vars, Integer startIndex, String className, Boolean areAliasVars, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
- let &funcCalls = buffer "" /*BUFD*/
-  let funcs = List.partition(vars, 100) |> ls hasindex idx =>
-    let &varDecls = buffer "" /*BUFD*/
-    let &funcCalls += '<%className%>::<%functionName%>_<%idx%>(v);'
-    let init = writeValueValst(ls, startIndex, idx, 100, areAliasVars, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    <<
-    void <%className%>::<%functionName%>_<%idx%>(HistoryImplType::value_type_v *v)
-    {
-       <%varDecls%>
-       <%init%>
-    }
-    >>
-    ;separator="\n"
-
-  <<
-  <%funcs%>
-
-  void <%className%>::<%functionName%>(HistoryImplType::value_type_v *v)
-  {
-    //number of vars: <%listLength(vars)%>
-    <%funcCalls%>
-  }
-  >>
-end writeOutputVarsWithSplit;
-
-template writeValueValst(list<SimVar> vars, Integer startIndex, Integer idx, Integer multiplicator, Boolean areAliasVars, SimCode simCode, Text& extraFuncs,
-                         Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-  if(areAliasVars) then
-    <<
-    <%vars |> simVar as SIMVAR(isProtected=false) hasindex i1 =>'(*v)(<%intAdd(intMul(idx,multiplicator),intAdd(startIndex, stringInt(i1)))%>) = <%getAliasSign(simVar)%><%getAliasCRef(aliasvar, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, contextOther, stateDerVectorName, useFlatArrayNotation)%>;';separator="\n"%>
-    >>
-    else
-    <<
-    <%vars |> SIMVAR(isProtected=false) hasindex i0 =>'(*v)(<%intAdd(intMul(idx,multiplicator),intAdd(startIndex, stringInt(i0)))%>)=<%cref(name, useFlatArrayNotation)%>;';separator="\n"%>
-    >>
-end writeValueValst;
-
-//template for write parameter values
-template writeoutputparams(ModelInfo modelInfo,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context,  Boolean useFlatArrayNotation)
-
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(__)) then
- let &varDeclsCref = buffer "" /*BUFD*/
-
-    /*<<
-    const int paramVarsStart = 1;
-    const int intParamVarsStart  = paramVarsStart       + <%numProtectedRealParamVars(modelInfo)%>;
-    const int boolparamVarsStart    = intParamVarsStart  + <%numProtectedIntParamVars(modelInfo)%>;
-
-    <%vars.paramVars         |> SIMVAR(isProtected=false) hasindex i0 =>'params(paramVarsStart+<%i0%>)=<%cref(name, useFlatArrayNotation)%>;';align=8 %>
-    <%vars.intParamVars |> SIMVAR(isProtected=false) hasindex i0 =>'params(intParamVarsStart+<%i0%>)=<%cref(name, useFlatArrayNotation)%>;';align=8 %>
-    <%vars.boolParamVars      |> SIMVAR(isProtected=false) hasindex i1 =>'params(boolparamVarsStart+<%i1%>)=<%cref(name, useFlatArrayNotation)%>;';align=8%>
-    >>*/
-    let paramVarsStart = 1
-    let intParamVarsStart = intAdd(1,stringInt(numProtectedRealParamVars(modelInfo)))
-    let  boolparamVarsStart = intAdd(stringInt(intParamVarsStart),stringInt(numProtectedIntParamVars(modelInfo)))
-    <<
-    void <%lastIdentOfPath(name)%>WriteOutput::writeParams(HistoryImplType::value_type_p& params)
-    {
-     /*const int paramVarsStart = 1;
-     const int intParamVarsStart  = paramVarsStart       + <%numProtectedRealParamVars(modelInfo)%>;
-     const int boolparamVarsStart    = intParamVarsStart  + <%numProtectedIntParamVars(modelInfo)%>;
-     */
-     writeParamsReal(params);
-     writeParamsInt(params);
-     writeParamsBool(params);
-    }
-    <%writeoutputparamsWithSplit('<%lastIdentOfPath(name)%>WriteOutput::writeParams',stringInt(paramVarsStart),"Real",vars.paramVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,useFlatArrayNotation)%>
-    <%writeoutputparamsWithSplit('<%lastIdentOfPath(name)%>WriteOutput::writeParams',stringInt(intParamVarsStart),"Int",vars.intParamVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,useFlatArrayNotation)%>
-    <%writeoutputparamsWithSplit('<%lastIdentOfPath(name)%>WriteOutput::writeParams',stringInt(boolparamVarsStart),"Bool",vars.boolParamVars,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,useFlatArrayNotation)%>
-    >>
-end writeoutputparams;
-
-
-template writeoutputparamsWithSplit(Text funcNamePrefix, Integer startindex,Text type, list<SimVar> varsLst, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Boolean useFlatArrayNotation) ::=
-  let &funcCalls = buffer "" /*BUFD*/
-  let funcs = List.partition(protectedVars(varsLst), 100) |> ls hasindex idx =>
-    let &varDecls = buffer "" /*BUFD*/
-    let &funcCalls += '<%funcNamePrefix%><%type%>_<%idx%>(params);'
-    let init = writeParamValst(ls,startindex,idx,100,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, context, useFlatArrayNotation)
-    <<
-    void <%funcNamePrefix%><%type%>_<%idx%>( HistoryImplType::value_type_p& params  )
-    {
-       <%varDecls%>
-       <%init%>
-    }
-    >>
-    ;separator="\n"
-
-  <<
-  <%funcs%>
-
-  void <%funcNamePrefix%><%type%>(HistoryImplType::value_type_p& params  )
-  {
-    //number of vars: <%listLength(varsLst)%>
-    <%funcCalls%>
-  }
-  >>
-end writeoutputparamsWithSplit;
-
-
-template writeParamValst(list<SimVar> varsLst,Integer startindex,Integer idx, Integer multiplicator, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Boolean useFlatArrayNotation)
-::=
-  varsLst      |> SIMVAR(isProtected=false) hasindex i0 fromindex intAdd(startindex,intMul(idx,multiplicator)) =>'params(<%i0%>)=<%cref(name, useFlatArrayNotation)%>;';align=8
-end writeParamValst;
-
 
 template saveAll(ModelInfo modelInfo, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Text stateDerVectorName,Boolean useFlatArrayNotation)
 
@@ -8685,116 +7514,6 @@ case SIMCODE(modelInfo = MODELINFO(vars = vars as SIMVARS(__)))
     >>
 
 end saveAll;
-
-template saveDiscreteVars(ModelInfo modelInfo, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Boolean useFlatArrayNotation)
-::=
-match simCode
-case SIMCODE(modelInfo = MODELINFO(vars = vars as SIMVARS(__)))
-  then
-  let n_vars = intAdd(intAdd(listLength(vars.algVars), listLength(vars.discreteAlgVars)), intAdd( listLength(vars.intAlgVars) , listLength(vars.boolAlgVars )))
-  let className = lastIdentOfPath(modelInfo.name)
-  match n_vars
-  case "0" then
-    <<
-    void <%className%>::saveDiscreteVars()
-    {
-    }
-    >>
-  else
-    let &funcCalls = buffer "" /*BUFD*/
-    let saveDiscreteVarFuncs = (List.partition(listAppend(vars.algVars, listAppend(vars.discreteAlgVars, listAppend(vars.intAlgVars, vars.boolAlgVars))), 100) |> part hasindex i0 =>
-      saveDiscreteVars1(part, i0, 100, &funcCalls ,useFlatArrayNotation, className);separator="\n")
-    <<
-    <%saveDiscreteVarFuncs%>
-
-    void <%className%>::saveDiscreteVars()
-    {
-       double discreteVars[<%n_vars%>];
-
-       <%funcCalls%>
-
-      _event_handling->saveDiscretPreVars(discreteVars,<%n_vars%>);
-    }
-
-    >>
-end saveDiscreteVars;
-
-template saveDiscreteVars1(list<SimCodeVar.SimVar> partVars, Integer partIdx, Integer multiplicator, Text &funcCalls, Boolean useFlatArrayNotation, Text className)
-::=
-  <<
-  void <%className%>::saveDiscreteVars_<%partIdx%>(double* discreteVars)
-  {
-
-  }
-  >>
-  /*
-  let &funcCalls += 'saveDiscreteVars_<%partIdx%>(discreteVars);'
-  Deactivated:
-  <<
-  void <%className%>::saveDiscreteVars_<%partIdx%>(double* discreteVars)
-  {
-     <%(partVars |> SIMVAR(__) hasindex i0 fromindex (intMul(partIdx, multiplicator)) =>
-        'discreteVars[<%i0%>] = <%cref(name,useFlatArrayNotation)%>;';separator="\n")%>
-  }
-  >>
-  */
-end saveDiscreteVars1;
-
-template initAlgloopvars(Text &preExp, Text &varDecls, ModelInfo modelInfo, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-match modelInfo
-  case MODELINFO(vars=SIMVARS(__)) then
-    let &varDecls = buffer "" /*BUFD*/
-    let &text = buffer "" /*BUFD*/
-    let algvars = initValst(varDecls, "Real", vars.algVars, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, stateDerVectorName, useFlatArrayNotation)
-    let discretealgvars = initValst(varDecls, "Real", vars.discreteAlgVars, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, stateDerVectorName, useFlatArrayNotation)
-    let intvars = initValst(varDecls, "Int", vars.intAlgVars, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, stateDerVectorName, useFlatArrayNotation)
-    let boolvars = initValst(varDecls, "Bool", vars.boolAlgVars, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, stateDerVectorName, useFlatArrayNotation)
-    <<
-    <%varDecls%>
-    <%algvars%>
-    <%discretealgvars%>
-    <%intvars%>
-    <%boolvars%>
-    >>
-end initAlgloopvars;
-
-template boundParameters(list<SimEqSystem> parameterEquations, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace,
-                         Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates function in simulation file."
-::=
-  let &tmp = buffer ""
-  let body = (parameterEquations |> eq as SES_SIMPLE_ASSIGN(__) =>
-      equation_(eq, contextSimulationDiscrete, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    ;separator="\n")
-  let divbody = (parameterEquations |> eq as SES_ALGORITHM(__) =>
-      equation_(eq, contextSimulationDiscrete, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    ;separator="\n")
-    <<
-    <%body%>
-    <%divbody%>
-    >>
-end boundParameters;
-
-
-template outputIndices(ModelInfo modelInfo)
-::= match modelInfo
-case MODELINFO(varInfo=VARINFO(__),vars=SIMVARS(__)) then
-    if varInfo.numOutVars then
-    <<
-    var_ouputs_idx = MAP_LIST_OF <%
-    {(vars.outputVars |> SIMVAR(__) =>  '<%index%>,"<%CodegenCppCommon.crefStr(name)%>"';separator=",") };separator=" MAP_LIST_SEP "%> MAP_LIST_END;
-    >>
-end outputIndices;
-
-
-template isOutput(Causality c, Boolean useFlatArrayNotation)
- "Returns the Causality Attribute of a Variable."
-::=
-match c
-  case OUTPUT(__) then "output"
-end isOutput;
-
 
 template initValstWithSplit(Text &varDecls, Text type, Text funcNamePrefix, list<SimVar> varsLst, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
                             Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -9383,52 +8102,6 @@ template equation_function_create_single_body(SimEqSystem eq, Context context, S
   end match
 end equation_function_create_single_body;
 
-template equationMixed(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
-                       Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates a mixed equation system."
-::=
-match eq
-case SES_MIXED(__) then
-  let contEqs = equation_(cont, context, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  let numDiscVarsStr = listLength(discVars)
-//  let valuesLenStr = listLength(values)
-  let &preDisc = buffer "" /*BUFD*/
-  let num = index
-  let discvars2 = (discEqs |> SES_SIMPLE_ASSIGN(__) hasindex i0 =>
-      let expPart = daeExp(exp, context, &preDisc, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-      <<
-      <%cref(cref, useFlatArrayNotation)%> = <%expPart%>;
-      new_disc_vars<%num%>[<%i0%>] = <%cref(cref, useFlatArrayNotation)%>;
-      >>
-    ;separator="\n")
-  <<
-    <% /*
-      bool values<%num%>[<%valuesLenStr%>] = {<%values ;separator=", "%>};
-      bool pre_disc_vars<%num%>[<%numDiscVarsStr%>];
-      bool new_disc_vars<%num%>[<%numDiscVarsStr%>];
-      bool restart<%num%> = true;
-      int iter<%num%>=0;
-      int max_iter<%num%> = (<%valuesLenStr%> / <%numDiscVarsStr%>)+1;
-       while(restart<%num%> && !(iter<%num%> > max_iter<%num%>))
-       {
-         <%discVars |> SIMVAR(__) hasindex i0 => 'pre_disc_vars<%num%>[<%i0%>] = <%cref(name, useFlatArrayNotation)%>;' ;separator="\n"%>
-          <%contEqs%>
-
-          <%preDisc%>
-         <%discvars2%>
-         bool* cur_disc_vars<%num%>[<%numDiscVarsStr%>]= {<%discVars |> SIMVAR(__) => '&<%cref(name, useFlatArrayNotation)%>' ;separator=", "%>};
-       restart<%num%>=!(_event_handling->CheckDiscreteValues(values<%num%>,pre_disc_vars<%num%>,new_disc_vars<%num%>,cur_disc_vars<%num%>,<%numDiscVarsStr%>,iter<%num%>,<%valuesLenStr%>));
-       iter<%num%>++;
-    }
-    if(iter<%num%>>max_iter<%num%> && (restart<%num%> == true) )
-    {
-        //throw std::runtime_error("Number of iteration steps exceeded for discrete varibales check . ");
-        cout << "Number of iteration steps exceeded for discrete varibales check at time " << time << std::endl;
-    }
-    */ %>
-  >>
-end equationMixed;
-
 template generateStepCompleted(list<SimEqSystem> allEquations,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
 ::=
   let &varDecls = buffer "" /*BUFD*/
@@ -9551,41 +8224,6 @@ template generateRestoreNewValues(list<SimEqSystem> allEquations,SimCode simCode
 
 end generateRestoreNewValues;
 
-
-
-
-template generateRestoreNewValues3(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
- "Generates an equation.
-  This template should not be used for a SES_RESIDUAL.
-  Residual equations are handled differently."
-::=
-  match eq
-  case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__))
-    then
-      let num = ls.index
-      match simCode
-      case SIMCODE(modelInfo = MODELINFO(__)) then
-       <<
-        _algLoopSolver<%num%>->restoreNewValues();
-       >>
-       end match
-  case e as SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__))
-    then
-      let num = nls.index
-      match simCode
-      case SIMCODE(modelInfo = MODELINFO(__)) then
-       <<
-        _algLoopSolver<%num%>->restoreNewValues();
-       >>
-       end match
-  case e as SES_MIXED(cont = eq_sys)
-      then
-       <<
-       <%generateRestoreNewValues3(eq_sys,context,varDecls,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)%>
-       >>
-  else
-    ""
- end generateRestoreNewValues3;
 
 
 
@@ -10079,19 +8717,6 @@ template initAlgloopsolvers(list<SimEqSystem> allEquationsPlusWhen,SimCode simCo
 end initAlgloopsolvers;
 
 
-template initAlgloopsolver(list<SimEqSystem> equations,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-  let &varDecls = buffer "" /*BUFD*/
-  let algloopsolver = (equations |> eq =>
-      initAlgloopsolvers2(eq, contextOther, &varDecls /*BUFC*/,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)
-    ;separator="")
-
-  <<
-  <%algloopsolver%>
-  >>
-end initAlgloopsolver;
-
-
 template initAlgloopsolvers2(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
  "Generates an equation.
   This template should not be used for a SES_RESIDUAL.
@@ -10336,53 +8961,6 @@ template algloopfilesindex(SimEqSystem eq)
   else
     " "
  end algloopfilesindex;
-
-template algloopcppfilenames(list<SimEqSystem> allEquations,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-  let &varDecls = buffer "" /*BUFD*/
-  let algloopsolver = (allEquations |> eqs => (eqs |> eq =>
-      algloopcppfilenames2(eq, contextOther, &varDecls /*BUFC*/,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace))
-    ;separator="\t" ;align=10;alignSeparator="\\\n\t"  )
-
-  <<
-  <%algloopsolver%>
-  >>
-end algloopcppfilenames;
-
-
-template algloopcppfilenames2(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
- "Generates an equation.
-  This template should not be used for a SES_RESIDUAL.
-  Residual equations are handled differently."
-::=
-  match eq
-   case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__))
-     then
-       let num = ls.index
-       match simCode
-       case SIMCODE(modelInfo = MODELINFO(__)) then
-        <<
-        OMCpp<%fileNamePrefix%>Algloop<%num%>.cpp
-        >>
-        end match
-   case e as SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__))
-     then
-       let num = nls.index
-       match simCode
-       case SIMCODE(modelInfo = MODELINFO(__)) then
-        <<
-        OMCpp<%fileNamePrefix%>Algloop<%num%>.cpp
-        >>
-        end match
-   case e as SES_MIXED(cont = eq_sys)
-     then
-       <<
-       <%algloopcppfilenames2(eq_sys,context,varDecls,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)%>
-       >>
-   else
-     ""
-end algloopcppfilenames2;
-
 
 template equationArrayCallAssign(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode, Text& extraFuncs,
                                  Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation, Boolean assignToStartValues)
@@ -10799,11 +9377,6 @@ template whenOperators(list<WhenOperator> whenOps, Context context, Text &varDec
   >>
 end whenOperators;
 
-template preCref(ComponentRef cr, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Text stateDerVectorName, Boolean useFlatArrayNotation) ::=
-let &varDeclsCref = buffer "" /*BUFD*/
-'pre<%representationCref(cr, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,context,varDeclsCref, stateDerVectorName, useFlatArrayNotation)%>'
-end preCref;
-
 template equationSimpleAssign(SimEqSystem eq, Context context,Text &varDecls, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,
                               Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation, Boolean assignToStartValues, Boolean overwriteOldStartValue)
  "Generates an equation that is just a simple assignment."
@@ -11203,31 +9776,6 @@ template assertCommon(Exp condition, Exp message,Exp level, Context context, Tex
 
 end assertCommon;
 
-template infoArgs(builtin.SourceInfo info)
-::=
-  match info
-  case SOURCEINFO(__) then '"<%fileName%>",<%lineNumberStart%>,<%columnNumberStart%>,<%lineNumberEnd%>,<%columnNumberEnd%>,<%isReadOnly%>'
-end infoArgs;
-
-
-template underscorePrefix(Boolean builtin) ::=
-  match builtin
-  case true then ""
-  case false then "_"
-end underscorePrefix;
-
-
-
-template helpvarlength(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-match simCode
-case SIMCODE(__) then
-  <<
-  0
-  >>
-end helpvarlength;
-
-
 template dimZeroFunc(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
 match simCode
@@ -11400,23 +9948,6 @@ case SIMCODE(__) then
   <<
   >>
 end handleEvent;
-
-template checkConditions(list<ZeroCrossing> zeroCrossings, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-  let &varDecls = buffer "" /*BUFD*/
-  let zeroCrossingsCode = checkConditions1(zeroCrossings, &varDecls /*BUFD*/, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  match simCode
-  case SIMCODE(modelInfo = MODELINFO(__)) then
-   <<
-   bool <%lastIdentOfPath(modelInfo.name)%>::checkConditions()
-   {
-     _callType = IContinuous::DISCRETE;
-      return _event_handling->checkConditions(0,true);
-     _callType = IContinuous::CONTINUOUS;
-   }
-   >>
-end checkConditions;
-
 
 template getCondition(list<ZeroCrossing> zeroCrossings, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
 ::=
@@ -11595,18 +10126,6 @@ bool <%lastIdentOfPath(modelInfo.name)%>::isConsistent()
 >>
 end isConsistent;
 
-template saveConditions(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
- match simCode
-  case SIMCODE(modelInfo = MODELINFO(__)) then
-<<
-void <%lastIdentOfPath(modelInfo.name)%>::saveConditions()
-{
-  SystemDefaultImplementation::saveConditions();
-}
->>
-end saveConditions;
-
 template giveZeroFunc2(list<ZeroCrossing> zeroCrossings, Text &varDecls /*BUFP*/,Text &preExp,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
 ::=
 
@@ -11688,35 +10207,6 @@ template conditionvarZero1(Integer index1, Exp relation,SimCode simCode ,Text& e
     bool _condition<%zerocrossingIndex%>;
     >>
 end conditionvarZero1;
-
-template saveconditionvar(list<ZeroCrossing> zeroCrossings,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-  (zeroCrossings |> ZERO_CROSSING(__) hasindex i0 =>
-    saveconditionvar1(i0, relation_, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)
-  ;separator="\n";empty)
-end saveconditionvar;
-
-template saveconditionvar1(Integer index1, Exp relation,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-  match relation
-  case RELATION(index=zerocrossingIndex) then
-    <<
-    _discrete_events->save(_condition<%zerocrossingIndex%>,_condition<%zerocrossingIndex%>);
-    >>
-end saveconditionvar1;
-
-
-
-
-template conditionvarSample1(Integer index1, Exp relation, Text &varDecls /*BUFP*/,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-  match relation
-  case CALL(path=IDENT(name="sample"), expLst={ICONST(integer=index), start, interval}) then
-    let &preExp = buffer "" /*BUFD*/
-     <<
-     bool _condition<%intSub(index, 1)%>;
-     >>
-end conditionvarSample1;
 
 template conditionvariable(list<ZeroCrossing> zeroCrossings,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
@@ -12176,70 +10666,6 @@ case _ then
 end match
 end initialAnalyticJacobians2;
 
-template symbolName(String modelNamePrefix, String symbolName)
-  "Creates a unique name for the function"
-::=
-  modelNamePrefix + "_" + symbolName
-end symbolName;
-
-
-template functionAnalyticJacobiansHeader(list<JacobianMatrix> JacobianMatrices,String modelNamePrefix) "template functionAnalyticJacobians
-  This template generates source code for all given jacobians."
-::=
-  let initialjacMats = (JacobianMatrices |> JAC_MATRIX(columns=mat, seedVars=vars, matrixName=name, sparsity=sparsepattern, coloredCols=colorList, maxColorCols=maxColor, jacobianIndex=indexJacobian) =>
-    initialAnalyticJacobiansHeader(mat, vars, name, sparsepattern, colorList, maxColor, modelNamePrefix); separator="\n")
-/*
-  let jacMats = (JacobianMatrices |> (mat, vars, name, sparsepattern, colorList, maxColor, indexJacobian) =>
-    generateMatrix(mat, vars, name, modelNamePrefix) ;separator="\n")
-*/
-  <<
-  <%initialjacMats%>
-  >>
-
-
-end functionAnalyticJacobiansHeader;
-
-template initialAnalyticJacobiansHeader(list<JacobianColumn> jacobianColumn, list<SimVar> seedVars, String matrixname, list<tuple<Integer,list<Integer>>> sparsepattern, list<list<Integer>> colorList, Integer maxColor, String modelNamePrefix)
-"template initialAnalyticJacobians
-  This template generates source code for functions that initialize the sparse-pattern for a single jacobian.
-  This is a helper of template functionAnalyticJacobians"
-::=
-match seedVars
-case {} then
-<<
->>
-case _ then
-let help =  match sparsepattern
-
-  case _ then
-  match matrixname
-  case "A" then
-      <<
-      public:
-        void initializeColoredJacobian<%matrixname%>();
-      >>
-   end match
-   end match
-<<
-<%help%>
->>
-   end match
-
-end initialAnalyticJacobiansHeader;
-
-
-
-template mkSparseFunctionHeader(String matrixname, String matrixIndex, Integer cref, list<Integer> indexes, String modelNamePrefix)
-"generate "
-::=
-match matrixname
- case "A" then
-    <<
-    void initializeColumnsColoredJacobian<%matrixname%>_<%matrixIndex%>();<%\n%>
-    >>
-end match
-end mkSparseFunctionHeader;
-
 template initialAnalyticJacobians(Integer indexJacobian, list<JacobianColumn> jacobianColumn, list<SimVar> seedVars, String matrixName, list<tuple<Integer,list<Integer>>> sparsepattern, list<list<Integer>> colorList, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
  "Generates function that initialize the sparse-pattern for a jacobian matrix"
 ::=
@@ -12453,59 +10879,6 @@ template variableDefinitionsJacobians_skip(list<JacobianMatrix> JacobianMatrices
 ::=
  ''
 end variableDefinitionsJacobians_skip;
-
-
-template variableDefinitionsJacobians(list<JacobianMatrix> JacobianMatrices, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text &jacobianVarsInit, Boolean createDebugCode)
- "Generates defines for jacobian vars."
-::=
-  let analyticVars = (JacobianMatrices |> JAC_MATRIX(columns=jacColumn, seedVars=vars, matrixName=name, jacobianIndex=jacIndex)  =>
-    let varsDef = variableDefinitionsJacobians2(jacIndex, jacColumn, seedVars, name, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, &jacobianVarsInit, createDebugCode)
-    <<
-    <%varsDef%>
-    >>
-    ;separator="\n";empty)
-
-    <<
-    /* Jacobian Variables */
-    <%analyticVars%>
-    >>
-end variableDefinitionsJacobians;
-
-template variableDefinitionsJacobians2(Integer indexJacobian, list<JacobianColumn> jacobianColumn, list<SimVar> seedVars, String name, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text& jacobianVarsInit, Boolean createDebugCode)
- "Generates Matrices for Linear Model."
-::=
-  let seedVarsResult = (seedVars |> var hasindex index0 =>
-    jacobianVarDefine(var, indexJacobian, index0, name, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, &jacobianVarsInit, createDebugCode)
-    ;separator="\n";empty)
-  let columnVarsResult = (jacobianColumn |> JAC_COLUMN(columnVars=vars) =>
-      (vars |> var hasindex index0 => jacobianVarDefine(var, indexJacobian, index0, name, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, &jacobianVarsInit, createDebugCode)
-      ;separator="\n";empty)
-    ;separator="\n\n")
-
-<<
-<%seedVarsResult%>
-<%columnVarsResult%>
->>
-end variableDefinitionsJacobians2;
-
-
-template jacobianVarDefine(SimVar simVar, Integer indexJac, Integer index0, String matrixName, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text& jacobianVarsInit, Boolean createDebugCode)
-""
-::=
-match simVar
-  case SIMVAR(aliasvar=NOALIAS(),name=name,index=index) then
-    let jacobianVar = '_<%crefToCStr(name, false)%>'
-    let typeName = match varKind
-                     case BackendDAE.JAC_VAR() then 'jac_y(<%index%>)'
-                     case BackendDAE.JAC_TMP_VAR() then 'jac_tmp(<%index%>)'
-                     case BackendDAE.SEED_VAR() then 'jac_x(<%index0%>)'
-                     else 'UNKNOWN KIND'
-    let &jacobianVarsInit += if createDebugCode then ', <%jacobianVar%>(_<%matrixName%><%typeName%>)<%\n%>'
-    if createDebugCode then
-       'double& <%jacobianVar%>;' else
-       '#define <%jacobianVar%> _<%matrixName%><%typeName%>'
-  end match
-end jacobianVarDefine;
 
 
 template equationAlgorithm(SimEqSystem eq, Context context,Text &varDecls /*BUFP*/,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -13012,70 +11385,6 @@ end functionStoreDelay;
 // generate Member Function get Real
 
 
-template getVariablesWithSplit(Text funcNamePrefix, Text funcArgs, Text funcParams, list<SimVar> varsLst, Integer indexOffset, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text& funcCalls, Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/ , Boolean useFlatArrayNotation)
-::=
-  let funcs =   List.partition(varsLst, 100) |> ls hasindex idx =>
-                let &varDecls = buffer "" /*BUFD*/
-                let &funcCalls += '<%funcNamePrefix%>_<%idx%>(<%funcParams%>);'
-                let init = getVariablesWithSplit2(ls, simCode ,&varDecls, &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, context, stateDerVectorName,useFlatArrayNotation, idx, 100, indexOffset)
-                <<
-                void <%funcNamePrefix%>_<%idx%>(<%funcArgs%>)
-                {
-                   <%varDecls%>
-                   <%init%>
-                }
-                >>
-                ;separator="\n"
-
-
-  <<
-  <%funcs%>
-  >>
-end getVariablesWithSplit;
-
-
-template getVariablesWithSplit2(list<SimVar> varsLst, SimCode simCode,Text& varDecls,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/ ,Boolean useFlatArrayNotation, Integer multiplicator, Integer partitionSize, Integer indexOffset)
-::=
-<<
- <%varsLst |>
-        var hasindex i0 fromindex (intAdd(indexOffset, intMul(multiplicator, partitionSize))) => giveVariablesDefault(var, i0,simCode,varDecls, extraFuncs,extraFuncsDecl,extraFuncsNamespace,context, stateDerVectorName,useFlatArrayNotation)
-        ;separator="\n"%>
- >>
-end getVariablesWithSplit2;
-
-
-
-template setVariablesWithSplit(Text funcNamePrefix, Text funcArgs, Text funcParams, list<SimVar> varsLst, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text& funcCalls, Integer indexOffset, Context context, Text stateDerVectorName /*=__zDot*/ ,  Boolean useFlatArrayNotation) ::=
-  let funcs = List.partition(varsLst, 100) |> ls hasindex idx =>
-    let &varDecls = buffer "" /*BUFD*/
-    let &funcCalls += '<%funcNamePrefix%>_<%idx%>(<%funcParams%>);'
-    let init = setVariablesWithSplit2(ls, simCode , varDecls,&extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, context,stateDerVectorName, useFlatArrayNotation, idx, 100, indexOffset)
-    <<
-    void <%funcNamePrefix%>_<%idx%>(<%funcArgs%>)
-    {
-       <%varDecls%>
-       <%init%>
-    }
-    >>
-    ;separator="\n"
-
-  <<
-  <%funcs%>
-  >>
-end setVariablesWithSplit;
-
-
-template setVariablesWithSplit2(list<SimVar> varsLst, SimCode simCode ,Text& varDecls,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/ ,  Boolean useFlatArrayNotation, Integer multiplicator, Integer partitionSize, Integer indexOffset)
-::=
-<<
- <%varsLst|>
-        var hasindex i0 fromindex intMul(multiplicator, partitionSize) => setVariablesDefault(var, i0, indexOffset,simCode, varDecls,extraFuncs,extraFuncsDecl,extraFuncsNamespace,context,stateDerVectorName, useFlatArrayNotation)
-        ;separator="\n"%>
-
- >>
-end setVariablesWithSplit2;
-
-
 template giveVariables(ModelInfo modelInfo, Context context,Boolean useFlatArrayNotation,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/ )
  "Define Memeber Function getReal off Cpp Target"
 ::=
@@ -13168,66 +11477,6 @@ template giveVariables(ModelInfo modelInfo, Context context,Boolean useFlatArray
       >>
   end match
 end giveVariables;
-
-template getStateVariables(SimVar simVar, Integer valueReference, String arrayName, Integer index)
- "Generates code for getting variables in cpp target for use in FMU. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  <<
-  <%arrayName%>[<%index%>] = this->__z[<%valueReference%>]; <%description%>
-  >>
-end getStateVariables;
-
-template setStateVariables(SimVar simVar, Integer valueReference, String arrayName, Integer index)
- "Generates code for getting variables in cpp target for use in FMU. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  <<
-  this->__z[<%valueReference%>] = <%arrayName%>[<%index%>]; <%description%>
-  >>
-end setStateVariables;
-
-template getStateDerivativeVariables(SimVar simVar, Integer valueReference, String arrayName, Integer index, Integer indexOffset)
- "Generates code for getting variables in cpp target for use in FMU. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  <<
-  <%arrayName%>[<%intAdd(index,indexOffset)%>] = this->__zDot[<%valueReference%>]; <%description%>
-  >>
-end getStateDerivativeVariables;
-
-template setStateDerivativeVariables(SimVar simVar, Integer valueReference, String arrayName, Integer index, Integer indexOffset)
- "Generates code for getting variables in cpp target for use in FMU. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  <<
-  this->__zDot[<%valueReference%>] = <%arrayName%>[<%intAdd(index,indexOffset)%>]; <%description%>
-  >>
-end setStateDerivativeVariables;
-
-template giveVariablesDefault(SimVar simVar, Integer valueReference,SimCode simCode,Text& varDecls, Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/ ,Boolean useFlatArrayNotation)
- "Generates code for getting variables in cpp target for use in FMU. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '/* <%comment%> */'
-  let varname = cref1(name, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, varDecls, stateDerVectorName, useFlatArrayNotation)
-  match aliasvar
-    case ALIAS(__)
-    case NEGATEDALIAS(__) then 'z[<%valueReference%>] = <%getAliasSign(simVar)%><%cref1(varName, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, context, varDecls, stateDerVectorName, useFlatArrayNotation)%>; <%description%>'
-  else
-  <<
-  z[<%valueReference%>] = <%varname%>; <%description%>
-  >>
-end giveVariablesDefault;
 
 template setVariablesDefault(SimVar simVar, Integer valueReference, Integer indexOffset,SimCode simCode,Text& varDecls,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Text stateDerVectorName /*=__zDot*/ , Boolean useFlatArrayNotation)
  "Generates code for getting variables in cpp target for use in FMU. "

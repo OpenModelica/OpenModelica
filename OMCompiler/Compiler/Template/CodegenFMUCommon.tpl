@@ -270,16 +270,6 @@ case SIMVAR(initialValue = initialValue, causality = causality, type_ = type_) t
         else ''
 end StartString;
 
-template ScalarVariableTypeRealAttribute(String unit, String displayUnit)
- "Generates code for ScalarVariable Type Real file for FMU target."
-::=
-  let unit_ = if unit then 'unit="<%Util.escapeModelicaStringToXmlString(unit)%>"'
-  let displayUnit_ = if displayUnit then 'displayUnit="<%Util.escapeModelicaStringToXmlString(displayUnit)%>"'
-  <<
-   <%unit_%> <%displayUnit_%>
-  >>
-end ScalarVariableTypeRealAttribute;
-
 template externalFunctions(ModelInfo modelInfo)
  "Generates external function definitions."
 ::=
@@ -623,14 +613,6 @@ case SIMVAR(initialValue = initialValue) then
     else ''
 end startString3;
 
-template startString2Helper(Option<Exp> exp, DAE.Type type_)
-::=
-match exp
-    case SOME((e as exp)) then '<%initValXml(e, "")%>'
-    // if start expression is none then assigne defaultvalues for start attribute based on Type
-    else '<%initDefaultValXml(type_)%>'
-end startString2Helper;
-
 template MinString2(SimVar simvar)
 ::=
 match simvar
@@ -918,51 +900,6 @@ template fmuSimulationFlagsFile(FmiSimulationFlags fmiSimulationFlags)
     }
     >>
 end fmuSimulationFlagsFile;
-
-template getPlatformString2(String modelNamePrefix, String platform, String fileNamePrefix, String fmuTargetName, String dirExtra, String libsPos1, String libsPos2, String omhome, String FMUVersion)
- "returns compilation commands for the platform. "
-::=
-let fmudirname = '<%Util.hashFileNamePrefix(fileNamePrefix)%>.fmutmp'
-match platform
-  case "win32"
-  case "win64" then
-  <<
-  <%fileNamePrefix%>_FMU: nozip
-  <%\t%>cd .. && rm -f ../<%fileNamePrefix%>.fmu && zip -r ../<%fmuTargetName%>.fmu *
-  nozip: <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>$(CXX) -shared -I. -o <%modelNamePrefix%>$(DLLEXT) $(RUNTIMEFILES) $(FMISUNDIALSFILES) $(OFILES) $(CPPFLAGS) <%dirExtra%> <%libsPos1%> <%libsPos2%> $(CFLAGS) $(LDFLAGS) -llis -Wl,--kill-at
-  <%\t%>mkdir.exe -p ../binaries/<%platform%>
-  <%\t%>dlltool -d <%fileNamePrefix%>.def --dllname <%fileNamePrefix%>$(DLLEXT) --output-lib <%fileNamePrefix%>.lib --kill-at
-  <%\t%>cp <%fileNamePrefix%>$(DLLEXT) <%fileNamePrefix%>.lib <%fileNamePrefix%>_FMU.libs ../binaries/<%platform%>/
-  <%\t%>rm -f *.o <%fileNamePrefix%>$(DLLEXT) $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>cd .. && rm -f ../<%fileNamePrefix%>.fmu && zip -r ../<%fmuTargetName%>.fmu *
-
-  >>
-  else
-  <<
-  <%fileNamePrefix%>_FMU: nozip
-  <%\t%>cd .. && rm -f ../<%fileNamePrefix%>.fmu && zip -r ../<%fmuTargetName%>.fmu *
-  nozip: <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>mkdir -p ../binaries/$(FMIPLATFORM)
-  ifeq (@LIBTYPE_DYNAMIC@,1)
-  <%\t%>$(LD) -o <%modelNamePrefix%>$(DLLEXT) $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES) <%dirExtra%> <%libsPos1%> <%libsPos2%> @BDYNAMIC@ $(LDFLAGS)
-  <%\t%>cp <%fileNamePrefix%>$(DLLEXT) <%fileNamePrefix%>_FMU.libs ../binaries/$(FMIPLATFORM)/
-  endif
-  <%if intLt(Flags.getConfigEnum(Flags.FMI_FILTER), 4) then
-  '<%\t%>head -n20 Makefile > ../resources/$(FMIPLATFORM).summary'
-   %>
-  ifeq (@LIBTYPE_STATIC@,1)
-  <%\t%>rm -f <%modelNamePrefix%>.a
-  <%\t%>$(AR) -rsu <%modelNamePrefix%>.a $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>cp <%fileNamePrefix%>.a <%fileNamePrefix%>_FMU.libs ../binaries/$(FMIPLATFORM)/
-  endif
-  <% if not Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then "\t$(MAKE) distclean" %>
-  distclean: clean
-  <%\t%>rm -f Makefile config.status config.log
-  clean:
-  <%\t%>rm -f <%fileNamePrefix%>.def <%fileNamePrefix%>.o <%fileNamePrefix%>.a <%fileNamePrefix%>$(DLLEXT) $(MAINOBJ) $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  >>
-end getPlatformString2;
 
 template fmudeffile(SimCode simCode, String FMUVersion)
  "Generates the def file of the fmu."

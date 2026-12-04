@@ -96,12 +96,6 @@ interface package VisualXMLTplTV
       output Integer c;
     end intMul;
 
-    function intDiv
-      input Integer a;
-      input Integer b;
-      output Integer c;
-    end intDiv;
-
     function intEq
       input Integer a;
       input Integer b;
@@ -118,16 +112,6 @@ interface package VisualXMLTplTV
       input Integer i;
       output String s;
     end intString;
-
-    function realInt
-      input Real r;
-      output Integer i;
-    end realInt;
-
-    function realString
-      input Real r;
-      output String s;
-    end realString;
 
     function arrayList
       replaceable type TypeVar subtypeof Any;

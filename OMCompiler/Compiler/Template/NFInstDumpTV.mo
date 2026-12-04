@@ -115,10 +115,6 @@ package Expression
 end Expression;
 
 package NFInstDump
-  function dumpUntypedComponentDims
-    input NFInstTypes.Component inComponent;
-    output String outString;
-  end dumpUntypedComponentDims;
 end NFInstDump;
 
 package NFInstPrefix

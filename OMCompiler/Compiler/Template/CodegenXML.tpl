@@ -532,19 +532,6 @@ template subscriptStrXml(DAE.Subscript subscript)
   else "UNKNOWN_SUBSCRIPT"
 end subscriptStrXml;
 
-template expCrefXml(DAE.Exp ecr)
-::=
-  match ecr
-    case CREF(__) then crefXml(componentRef)
-    case CALL(path = IDENT(name = "der"), expLst = {arg as CREF(__)}) then
-      <<
-      <exp:Der>
-        <%crefXml(arg.componentRef)%>
-      </exp:Der>
-      >>
-  else "ERROR_NOT_A_CREF"
-end expCrefXml;
-
 template crefFunctionNameXml(ComponentRef cr)
 ::=
   match cr
@@ -562,16 +549,6 @@ template dotPathXml(Absyn.Path path)
   case IDENT(__)          then name
   case FULLYQUALIFIED(__) then dotPathXml(path)
 end dotPathXml;
-
-template replaceDotAndUnderscoreXml(String str)
- "Replace _ with __ and dot in identifiers with _"
-::=
-  match str
-  case name then
-    let str_dots = System.stringReplace(name,".", "_")
-    let str_underscores = System.stringReplace(str_dots, "_", "__")
-    System.unquoteIdentifier(str_underscores)
-end replaceDotAndUnderscoreXml;
 
 template underscorePathXml(Absyn.Path path)
  "Generate XML code for paths"
@@ -783,27 +760,6 @@ template equation_Xml(SimEqSystem eq, Context context, Text &varDecls /*BUFP*/, 
   >>
   )
 end equation_Xml;
-
-template old_equation_Xml(SimEqSystem eq, Context context, Text &varDecls)
- "Generates an equation.
-  This template should not be used for a SES_RESIDUAL.
-  Residual equations are handled differently."
-::=
-  match eq
-  case e as SES_MIXED(__)
-  case e as SES_SIMPLE_ASSIGN(__)
-  case e as SES_SIMPLE_ASSIGN_CONSTRAINTS(__)
-    then equationSimpleAssignXml(e, context, &varDecls)
-  case e as SES_ARRAY_CALL_ASSIGN(__)
-    then equationArrayCallAssignXml(e, context, &varDecls)
-  case e as SES_ALGORITHM(__) then " "
-  case e as SES_LINEAR(__) then " equations are not implemented yet"
-  case e as SES_NONLINEAR(__) then "equations are not implemented yet "
-  case e as SES_WHEN(__)
-    then equationWhenXml(e, context, &varDecls)
-  else
-    "NOT IMPLEMENTED EQUATION"
-end old_equation_Xml;
 
 template equationSimpleAssignXml(SimEqSystem eq, Context context,
                               Text &varDecls /*BUFP*/)
@@ -1135,13 +1091,6 @@ case efn as EXTERNAL_FUNCTION(__) then
   >>
 end externalFunctionXml;
 
-template funArgNameXml(Variable var)
-::=
-  match var
-  case VARIABLE(__) then contextCrefXml(name,contextFunction)
-  case FUNCTION_PTR(__) then name
-end funArgNameXml;
-
 template funOutputVariableXml(Variable var)
 ::=
   match var
@@ -1192,81 +1141,6 @@ template funArgDefinitionXml(Variable var)
     >>
   case FUNCTION_PTR(__) then 'modelica_fnptr <%name%>'
 end funArgDefinitionXml;
-
-template funVarDeclarationsXml(Variable var)
-::=
-  match var
-  case VARIABLE(__) then
-  <<
-  <fun:protectedVariable type="<%varTypeXml(var)%>">
-    <fun:Name>
-      <exp:QualifiedNamePart name="<%contextCrefXml(name,contextFunction)%>"/>
-    </fun:Name>
-    <%/*underscorePathXml(ClassInfUtil.getStateName(complexClassType))*/%>
-  </fun:ProtectedVariable>
-  >>
-  case FUNCTION_PTR(__) then 'modelica_fnptr <%name%>'
-end funVarDeclarationsXml;
-
-template extFunctionNameXml(String name, String language)
-::=
-  match language
-  case "C" then
-    <<
-    <exp:QualifiedName name="<%name%>"/>
-    >>
-  case "FORTRAN 77" then
-    <<
-    <exp:QualifiedName name="<%name%>"/>
-    >>
-  else error(sourceInfo(), 'Unsupport external language: <%language%>')
-end extFunctionNameXml;
-
-template extTypeXml(Type type, Boolean isInput, Boolean isArray)
- "Generates type for external function argument or return value."
-::=
-  let s = match type
-  case T_INTEGER(__)     then "int"
-  case T_REAL(__)        then "double"
-  case T_STRING(__)      then "const char*"
-  case T_BOOL(__)        then "int"
-  case T_ENUMERATION(__) then "int"
-  case T_ARRAY(__)       then extTypeXml(ty,isInput,true)
-  case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
-                      then "void *"
-  case T_COMPLEX(complexClassType=RECORD(path=rname))
-                      then 'struct <%underscorePathXml(rname)%>'
-  case T_METABOXED(__) then "modelica_metatype"
-  else error(sourceInfo(), 'Unknown external C type <%unparseType(type)%>')
-  match type case T_ARRAY(__) then s else if isInput then (if isArray then '<%match s case "const char*" then "" else "const "%><%s%>*' else s) else '<%s%>*'
-end extTypeXml;
-
-template extTypeF77Xml(Type type, Boolean isReference)
-  "Generates type for external function argument or return value for F77."
-::=
-  let s = match type
-  case T_INTEGER(__)     then "int"
-  case T_REAL(__)        then "double"
-  case T_STRING(__)      then "char"
-  case T_BOOL(__)        then "int"
-  case T_ENUMERATION(__) then "int"
-  case T_ARRAY(__)       then extTypeF77Xml(ty, true)
-  case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
-                         then "void*"
-  case T_COMPLEX(complexClassType=RECORD(path=rname))
-                         then 'struct <%underscorePathXml(rname)%>'
-  case T_METABOXED(__) then "void*"
-  else error(sourceInfo(), 'Unknown external F77 type <%unparseType(type)%>')
-  match type case T_ARRAY(__) then s else if isReference then '<%s%>*' else s
-end extTypeF77Xml;
-
-template functionNameXml(SimCodeFunction.Function fn, Boolean dotPath)
-::=
-  match fn
-  case FUNCTION(__)
-  case EXTERNAL_FUNCTION(__)
-  case RECORD_CONSTRUCTOR(__) then if dotPath then dotPathXml(name) else underscorePathXml(name)
-end functionNameXml;
 
 template extVarNameXml(ComponentRef cr)
 ::=
@@ -2170,28 +2044,6 @@ template daeExpCrefRhs2Xml(Exp ecr, Context context, Text &preExp /*BUFP*/,
     error(sourceInfo(),'daeExpCrefRhs2: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
 end daeExpCrefRhs2Xml;
 
-template threadDimSubListXml(list<Dimension> dims, list<DAE.Subscript> subs, Context context, Text &preExp, Text &varDecls)
-  "Do direct indexing since sizes are known during compile-time"
-::=
-  match subs
-  case {} then error(sourceInfo(),"Empty dimensions in indexing cref?")
-  case (sub as INDEX(__))::subrest
-  then
-    match dims
-      case _::dimrest
-      then
-        let estr = daeExpXml(sub.exp, context, &preExp, &varDecls)
-        '((<%estr%>)<%
-          dimrest |> dim =>
-          match dim
-          case DIM_INTEGER(__) then '*<%integer%>'
-          case DIM_ENUM(__) then '*<%size%>'
-          else error(sourceInfo(),"Non-constant dimension in simulation context")
-        %>)<%match subrest case {} then "" else '+<%threadDimSubListXml(dimrest,subrest,context,&preExp,&varDecls)%>'%>'
-      else error(sourceInfo(),"Less subscripts that dimensions in indexing cref? That's odd!")
-  else error(sourceInfo(),"Non-index subscript in indexing cref? That's odd!")
-end threadDimSubListXml;
-
 template daeExpCrefRhsIndexSpecXml(list<DAE.Subscript> subs, Context context,
                                 Text &preExp /*BUFP*/, Text &varDecls /*BUFP*/)
  "Helper to daeExpCrefRhs."
@@ -3006,14 +2858,6 @@ template daeExpTailCallXml(list<DAE.Exp> es, list<String> vs, Context context, T
         '_<%v%> = <%exp%>;<%\n%><%daeExpTailCallXml(erest, vrest, context, &preExp, &varDecls)%>'
 end daeExpTailCallXml;
 
-template daeExpCallBuiltinPrefixXml(Boolean builtin)
- "Helper to daeExpCallXml."
-::=
-  match builtin
-  case true  then ""
-  case false then "_"
-end daeExpCallBuiltinPrefixXml;
-
 template daeExpArrayXml(Exp exp, Context context, Text &preExp /*BUFP*/,
                      Text &varDecls /*BUFP*/)
  "Generates code for an array expression."
@@ -3194,14 +3038,6 @@ template daeExpAsubXml(Exp inExp, Context context, Text &preExp /*BUFP*/,
     error(sourceInfo(),'OTHER_ASUB <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
 end daeExpAsubXml;
 
-template daeExpASubIndexXml(Exp exp, Context context, Text &preExp, Text &varDecls)
-::=
-match exp
-  case ICONST(__) then incrementInt(integer,-1)
-  case ENUM_LITERAL(__) then incrementInt(index,-1)
-  else daeExpXml(exp,context,&preExp,&varDecls)
-end daeExpASubIndexXml;
-
 template daeExpCallPreXml(Exp exp, Context context, Text &preExp /*BUFP*/,
                        Text &varDecls /*BUFP*/)
   "Generates code for an asub of a cref, which becomes cref + offset."
@@ -3298,14 +3134,6 @@ end arrayScalarRhsXml;
  *         SECTION:
  *****************************************************************************/
 
-template outDeclXml(String ty, Text &varDecls /*BUFP*/)
- "Declares a temporary variable in varDecls and returns the name."
-::=
-  let newVar = 'out'
-  let &varDecls += '<%ty%> <%newVar%>;<%\n%>'
-  newVar
-end outDeclXml;
-
 template tempDeclXml(String ty, Text &varDecls /*BUFP*/)
  "Declares a temporary variable in varDecls and returns the name."
 ::=
@@ -3323,14 +3151,6 @@ template tempDeclXml(String ty, Text &varDecls /*BUFP*/)
   newVar
 end tempDeclXml;
 
-template tempDeclConstXml(String ty, String val, Text &varDecls /*BUFP*/)
- "Declares a temporary variable in varDecls and returns the name."
-::=
-  let newVar = 'tmp<%System.tmpTick()%>'
-  let &varDecls += '<%ty%> <%newVar%> = <%val%>;<%\n%>'
-  newVar
-end tempDeclConstXml;
-
 template varTypeXml(Variable var)
  "Generates type for a variable."
 ::=
@@ -3341,28 +3161,6 @@ case var as VARIABLE(__) then
   else
     expTypeArrayIfXml(var.ty)
 end varTypeXml;
-
-template varTypeBoxedXml(Variable var)
-::=
-  match var
-  case VARIABLE(__) then 'modelica_metatype'
-  case FUNCTION_PTR(__) then 'modelica_fnptr'
-end varTypeBoxedXml;
-
-template expTypeRWXml(DAE.Type type)
- "Helper to writeOutVarRecordMembers."
-::=
-  match type
-  case T_INTEGER(__)         then "TYPE_DESC_INT"
-  case T_REAL(__)        then "TYPE_DESC_REAL"
-  case T_STRING(__)      then "TYPE_DESC_STRING"
-  case T_BOOL(__)        then "TYPE_DESC_BOOL"
-  case T_ENUMERATION(__) then "TYPE_DESC_INT"
-  case T_ARRAY(__)       then '<%expTypeRWXml(ty)%>_ARRAY'
-  case T_COMPLEX(complexClassType=RECORD(__))
-                      then "TYPE_DESC_RECORD"
-  case T_METABOXED(__) then "TYPE_DESC_MMC"
-end expTypeRWXml;
 
 template expTypeShortXml(DAE.Type type)
  "Generate type helper."
@@ -3421,18 +3219,6 @@ template expTypeFromExpModelicaXml(Exp exp)
 ::=
   expTypeFromExpFlagXml(exp, 2)
 end expTypeFromExpModelicaXml;
-
-template expTypeFromExpArrayXml(Exp exp)
- "Generate type helper."
-::=
-  expTypeFromExpFlagXml(exp, 3)
-end expTypeFromExpArrayXml;
-
-template expTypeFromExpArrayIfXml(Exp exp)
- "Generate type helper."
-::=
-  expTypeFromExpFlagXml(exp, 4)
-end expTypeFromExpArrayIfXml;
 
 template expTypeFlagXml(DAE.Type ty, Integer flag)
  "Generate type helper."

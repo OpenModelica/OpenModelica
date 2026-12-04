@@ -538,16 +538,6 @@ end genTypeCtorIndex;
 
 
 
-template genTypeUnderscorePath(DAE.Type ty)
-  "generate underscored path from type"
-::=
-  match ty
-  case T_COMPLEX(complexClassType = RECORD(path = path), varLst = _)
-  then underscorePath(path)
-  else "error: genTypeUnderscorePath"
-  end match
-end genTypeUnderscorePath;
-
 template varBoxType(MidCode.Var var)
 ::=
   match var case VAR(name=_,ty=ty) then
@@ -606,12 +596,6 @@ template varUnbox2(MidCode.Var var)
     end match
   end match
 end varUnbox2;
-
-template identName(Absyn.Path path)
-::=
-  match path
-  case Absyn.IDENT(__) then name
-end identName;
 
 template identBuiltinCall(Absyn.Path path)
 ::=

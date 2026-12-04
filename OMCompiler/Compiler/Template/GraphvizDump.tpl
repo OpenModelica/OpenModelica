@@ -202,55 +202,5 @@ template connections(Integer clusterID, BackendDAE.Matching matching, Option<Bac
           >>
 end connections;
 
-template dumpSorting(BackendDAE.BackendDAE backendDAE, String suffix)
-::=
-  match backendDAE
-    case dae as BackendDAE.DAE(eqs=eqs, shared=BackendDAE.SHARED(info=info as BackendDAE.EXTRA_INFO(__))) then
-      let systems = (eqs |> eqSystem as BackendDAE.EQSYSTEM(__) hasindex clusterID fromindex 1 =>
-        let varDeclaration = (BackendVariable.varList(eqSystem.orderedVars) |> var as BackendDAE.VAR(__) hasindex varID fromindex 1 =>
-          'var<%clusterID%>_<%varID%> [label="<%crefStr(var.varName)%>", shape="box"]'
-          ;separator="\n")
-        let eqDeclaration = (BackendEquation.equationList(eqSystem.orderedEqs) |> eq hasindex eqID fromindex 1 =>
-          'eq<%clusterID%>_<%eqID%> [label="<%BackendDump.equationString(eq)%>", shape="box"]'
-          ;separator="\n")
-        <<
-        subgraph cluster_<%clusterID%> {
-          label = "system #<%clusterID%>";
-          color=white
-
-          <%varDeclaration%>
-
-          <%dumpStrongComponent(clusterID, eqSystem.matching)%>
-        }
-        >>
-        ;separator="\n\n")
-
-      <<
-      digraph G {
-        label="<%info.fileNamePrefix%> [<%suffix%> - sorting]";
-        rankdir=LR;
-
-        <%systems%>
-      }
-      >>
-end dumpSorting;
-
-template dumpStrongComponent(Integer clusterID, BackendDAE.Matching matching)
-::=
-  match matching
-    case matching as BackendDAE.MATCHING(comps=comps) then
-      let cmpNodes = (comps |> comp hasindex eqID fromindex 1 =>
-        match comp
-          case c as SINGLEEQUATION(__) then
-            'var<%clusterID%>_<%c.var%>'
-          case c as EQUATIONSYSTEM(__) then
-            let foo = (c.vars |> v => 'var<%clusterID%>_<%v%>' ;separator=" <-> ")
-            '<%foo%>'
-          else
-            'asd'
-        ;separator=" -> ")
-        '<%cmpNodes%>'
-end dumpStrongComponent;
-
 annotation(__OpenModelica_Interface="backend");
 end GraphvizDump;

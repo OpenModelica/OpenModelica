@@ -947,14 +947,6 @@ template recordDefinition(String origName, String encName, String fieldNames, In
   >>
 end recordDefinition;
 
-template recordDefinitionHeader(String origName, String encName, Integer numFields)
- "Generates the definition struct for a record declaration."
-::=
-  <<
-  extern struct record_description <%encName%>__desc;
-  >>
-end recordDefinitionHeader;
-
 template functionHeaderNormal(String fname, list<Variable> fargs, list<Variable> outVars, SCode.Visibility visibility, Boolean dynLoad, Boolean isSimulation, Text &staticPrototypes)
 ::=functionHeaderImpl(fname, fargs, outVars, false, visibility, dynLoad, isSimulation, staticPrototypes)
 end functionHeaderNormal;
@@ -1513,43 +1505,6 @@ case FUNCTION(__) then
   <%boxedFn%>
   >>
 end functionBodyRegularFunction;
-
-template outVarsHoldNoHeapData(list<Variable> outVars)
- "Returns non-empty if none of the outputs can carry heap allocated data, i.e. every output is a
-  scalar Real/Integer/Boolean. Arrays, records, strings, metatypes and function pointers can all
-  reference memory the caller keeps using, so they rule the function out."
-::=
-  let heapOut = (outVars |> var => outVarHoldsHeapData(var))
-  if heapOut then "" else "x"
-end outVarsHoldNoHeapData;
-
-template outVarHoldsHeapData(Variable var)
- "Returns non-empty if this output may carry heap allocated data."
-::=
-  match var
-  case var as VARIABLE(__) then
-    if instDims then
-      "x"
-    else
-      match varType(var)
-      case "modelica_real"
-      case "modelica_integer"
-      case "modelica_boolean" then ""
-      else "x"
-  else "x"
-end outVarHoldsHeapData;
-
-template functionHasExternalObject(list<Variable> vars)
- "Returns non-empty if the list holds an external object. Such an object can own memory across
-  calls, and external code reached through it could keep a pointer to something the function
-  allocated, so those functions are left alone. Call it for the arguments as well as the
-  declarations: variableDeclarations never contains the inputs."
-::=
-  (vars |> var =>
-    match var
-    case VARIABLE(ty=T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))) then "x"
-    else "")
-end functionHasExternalObject;
 
 template functionBodyKernelFunction(SimCodeFunction.Function fn)
  "Generates the body for a ParModelica Kernel function."
@@ -2264,36 +2219,6 @@ else
   error(sourceInfo(), 'parVarInit:error Unknown parallel variable type')
 end parVarInit;
 
-template varInitParallel(Variable var, String outStruct, Integer i, Text &varDecls, Text &varInits, Text &varFrees, Text &auxFunction)
- "Generates code to initialize variables in PARALLEL FUNCTIONS.
-  Does not return anything: just appends declarations to buffers."
-::=
-match var
-case var as VARIABLE(__) then
-  let &varDecls += if not outStruct then '<%varType(var)%> <%contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)%>;<%\n%>' //else ""
-  let varName = if outStruct then '<%outStruct%>.targ<%i%>' else '<%contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)%>'
-
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let defaultAlloc = 'alloc_<%expTypeShort(var.ty)%>_array_c99_<%listLength(instDims)%>(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>, memory_state);<%\n%>'
-    let defaultValue = varAllocDefaultValue(var, contextFunction, varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
-    let &varInits += defaultValue
-    " "
-  else
-    (match var.value
-    case SOME(exp) then
-      let defaultValue = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%> = <%daeExp(exp, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>;<%\n%>'
-      let &varInits += defaultValue
-      " "
-    else
-      "")
-case var as FUNCTION_PTR(__) then
-  ""
-else
-  let &varDecls += '#error Unknown local variable type<%\n%>'
-  error(sourceInfo(), 'varInitParallel:error Unknown local variable type')
-end varInitParallel;
-
 template varAllocDefaultValue(Variable var, Context context, String lhsVarName, Text allocNoDefault, Text &varDecls, Text &varFrees, Text &varInits, Text &auxFunction)
 ::=
 match var
@@ -2378,55 +2303,6 @@ template varOutput(Variable var)
     'if (out<%funArgName(var)%>) { *out<%funArgName(var)%> = <%funArgName(var)%>; }<%\n%>'
   else error(sourceInfo(), 'varOutput:error Unknown variable type as output')
 end varOutput;
-
-template varOutputKernelInterface(Variable var, String dest, Integer ix, Text &varDecls, Text &varFrees,
-          Text &varInits, Text &varCopy, Text &varAssign, Text &auxFunction)
- "Generates code to copy result value from a function to dest."
-::=
-match var
-case var as VARIABLE(parallelism = PARGLOBAL(__)) then
-  let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
-  let &varDecls += '<%varType(var)%> <%varName%>;<%\n%>'
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let &varInits += 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-  else
-    let &varInits += '<%varName%> = ocl_device_alloc(sizeof(modelica_<%expTypeShort(var.ty)%>));<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-  ""
-
-case var as VARIABLE(parallelism = PARLOCAL(__)) then
-  let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
-  let &varDecls += '<%varType(var)%> <%varName%>;<%\n%>'
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let &varInits += 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-  else
-    let &varInits += '<%varName%> = ocl_device_alloc(sizeof(modelica_<%expTypeShort(var.ty)%>));<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-  ""
-
-case var as VARIABLE(__) then
-  let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
-  let &varDecls += '<%varType(var)%> <%varName%>;<%\n%>'
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let &varInits += 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-  else
-    let initRecords = initRecordMembers(var, &varDecls, &varFrees, &varInits, &auxFunction)
-    let &varInits += initRecords
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-case var as FUNCTION_PTR(__) then
-    let &varAssign += '<%dest%>.c<%ix%> = (modelica_fnptr) _<%var.name%>;<%\n%>'
-    ""
-end varOutputKernelInterface;
 
 template initRecordMembers(Variable var, Text &varDecls, Text &varFrees, Text &varInits, Text &auxFunction)
 ::=
@@ -4683,17 +4559,6 @@ template jacCrefs(ComponentRef cr, Context context, Integer ix, Text &sub)
          else crefOldSub(cr, ix, &sub)
 end jacCrefs;
 
-template jacSparsityIndex(ComponentRef cr, Context context)
-::=
-  match context
-    case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
-      match simVarFromHT(cr, jacHT)
-      case v as SIMVAR(varKind=BackendDAE.JAC_VAR()) then 'ROW <%index%> (<%crefCComment(v, crefStrNoUnderscore(name))%>)'
-      case v as SIMVAR(varKind=BackendDAE.JAC_TMP_VAR()) then 'ROW TMP <%index%> (<%crefCComment(v, crefStrNoUnderscore(name))%>)'
-      case v as SIMVAR(varKind=BackendDAE.SEED_VAR()) then 'SEED <%index%> (<%crefCComment(v, crefStrNoUnderscore(name))%>)'
-      else 'NOT FOUND'
-end jacSparsityIndex;
-
 template contextCrefIsPre(ComponentRef cr, Context context, Text &auxFunction, Boolean isPre)
   "Generates code for a component reference depending on which context we're in."
 ::=
@@ -4750,17 +4615,6 @@ let &sub = buffer ""
   case CREF_IDENT(ident = "time") then "data->localData[0]->timeValueOld" // ??? Should
   else crefToCStr(cr, 0, true, false, &sub)
 end crefPre;
-
-/* public */ template crefDefine(ComponentRef cr)
- "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
-::=
-  match cr
-  case CREF_IDENT(ident = "xloc") then CodegenUtil.crefStr(cr)
-  case CREF_IDENT(ident = "time") then "data->localData[0]->timeValue"
-  case WILD(__) then ''
-  else System.unquoteIdentifier(crefStrNoUnderscore(cr))
-end crefDefine;
 
 template crefNonSimVar(ComponentRef cr)
  "Generates code for a cref that is used in simulation context
@@ -5518,33 +5372,6 @@ template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
     error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
 end daeExpCrefRhsFunContextParallel;
 
-// TODO: Optimize as in Codegen
-// TODO: Use this function in other places where almost the same thing is hard
-//       coded
-template arrayScalarRhs(Type ty, list<Exp> subs, String arrName, Context context,
-               Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Helper to daeExpAsub."
-::=
-  let arrayType = expTypeArray(ty)
-  let subsLenStr = listLength(subs)
-  let subsValuesStr = (subs |> exp =>
-      daeSubscriptExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator=", ")
-
-  match arrayType
-    case "metatype_array" then
-      'arrayGet(<%arrName%>,<%subsValuesStr%>) /*arrayScalarRhs*/'
-    else
-    match context
-        case FUNCTION_CONTEXT(is_parallel = true) then
-          <<
-          (*<%arrayType%>_element_addr_c99_<%subsLenStr%>(&<%arrName%>, <%subsLenStr%>, <%subsValuesStr%>))
-          >>
-        else
-          <<
-          <%arrayType%>_get<%if intLt(listLength(subs), 3) then listLength(subs)%>(<%arrName%>, <%subsLenStr%>, <%subsValuesStr%>)
-          >>
-end arrayScalarRhs;
-
 template daeExpCrefLhs(Exp exp, Context context, Text &preExp,
                        Text &varDecls, Text &varFrees, Text &auxFunction, Boolean isPre)
  "Generates code for a component reference on the left hand side of an expression."
@@ -6206,11 +6033,6 @@ case IFEXP(__) then
     resVar
   )
 end daeExpIf;
-
-template iteratedCrefStr(ComponentRef cref)
-::=
-  System.unquoteIdentifier(crefStrNoUnderscore(cref))
-end iteratedCrefStr;
 
 template resultVarAssignment(DAE.Type ty, Text lhs, Text rhs) "Tuple need to be considered"
 ::=
