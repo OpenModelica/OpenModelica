@@ -2262,7 +2262,9 @@ fn test_sorted_unique_and_duplicates() -> Result<()> {
 #[test]
 fn test_sorted_unique_only_duplicates() -> Result<()> {
     let lst = list![1i32, 1, 2, 3, 3, 4];
-    let result = L::sortedUniqueOnlyDuplicates(lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), a1))?;
+    let result = L::sortedUniqueOnlyDuplicates(lst.clone(), &|a0, a1| {
+        eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))
+    })?;
     assert!(result.len() >= 0);
     Ok(())
 }

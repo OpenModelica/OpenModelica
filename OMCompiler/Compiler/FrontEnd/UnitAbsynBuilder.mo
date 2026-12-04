@@ -36,13 +36,9 @@
 encapsulated package UnitAbsynBuilder
 
 public import UnitAbsyn;
-public import DAE;
 public import MMath;
-public import HashTable;
 
 protected import Array;
-protected import BaseHashTable;
-protected import Flags;
 protected import UnitParserExt;
 protected import Util;
 
@@ -80,39 +76,6 @@ algorithm
      then UnitAbsyn.STORE(vector,indx);
   end match;
 end expandStore;
-
-public function emptyInstStore "returns an empty InstStore"
-  output UnitAbsyn.InstStore st;
-algorithm
-  // phi: very old unit checking
-  st := emptyInstStore2(/*Flags.getConfigBool(Flags.UNIT_CHECKING)*/false);
-end emptyInstStore;
-
-protected function emptyInstStore2 "returns an empty InstStore"
-  input Boolean wantInstStore;
-  output UnitAbsyn.InstStore st;
-algorithm
-  st := match wantInstStore
-    local
-      UnitAbsyn.Store s;
-      HashTable.HashTable ht;
-    case true
-      algorithm
-        s := emptyStore();
-        ht := HashTable.emptyHashTable();
-      then UnitAbsyn.INSTSTORE(s,ht);
-    else UnitAbsyn.noStore;
-  end match;
-end emptyInstStore2;
-
-public function emptyStore "Returns an empty store with 10 empty array elements"
-output UnitAbsyn.Store st;
-protected
-  array<Option<UnitAbsyn.Unit>> vector;
-algorithm
-   vector := arrayCreate(10,NONE());
-   st := UnitAbsyn.STORE(vector,0);
-end emptyStore;
 
 public function splitRationals "splits a list of Rationals into a list of numerators and denominators"
   input list<MMath.Rational> inRationals;
@@ -174,51 +137,6 @@ algorithm
     then (i1::nums,i2::denoms,tpParam::tpstrs);
   end match;
 end splitTypeParams;
-
-public function instAddStore "Called when instantiating a Real class"
-  input UnitAbsyn.InstStore istore;
-  input DAE.Type itp;
-  input DAE.ComponentRef cr;
-  output UnitAbsyn.InstStore outStore;
-algorithm
-  outStore := matchcontinue(istore, itp)
-    local
-      UnitAbsyn.Store st;
-      HashTable.HashTable ht;
-      String unitStr;
-      UnitAbsyn.Unit unit; Integer indx;
-      list<DAE.Var> varLst;
-      UnitAbsyn.InstStore store;
-      DAE.Type tp;
-
-    case(UnitAbsyn.NOSTORE(), _)
-      then istore;
-
-    case(UnitAbsyn.INSTSTORE(st,ht), DAE.T_REAL(varLst = varLst))
-      algorithm
-        for v in varLst loop
-          () := match v
-            case DAE.TYPES_VAR(name="unit",binding = DAE.EQBOUND(exp=DAE.SCONST(unitStr)))
-              algorithm
-                unit := str2unit(unitStr,NONE());
-                unit := if 0 == stringCompare(unitStr,"") then UnitAbsyn.UNSPECIFIED() else unit;
-                (st,indx) := add(unit,st);
-                ht := BaseHashTable.add((cr,indx),ht);
-                outStore := UnitAbsyn.INSTSTORE(st,ht);
-                return;
-              then ();
-            else ();
-          end match;
-        end for;
-        (st,indx) := add(UnitAbsyn.UNSPECIFIED(),st);
-        ht := BaseHashTable.add((cr,indx),ht);
-      then UnitAbsyn.INSTSTORE(st,ht);
-
-    case(store, DAE.T_SUBTYPE_BASIC(complexType=tp))
-      then instAddStore(store,tp,cr);
-    else istore;
-  end matchcontinue;
-end instAddStore;
 
 public function unit2str "Translate a unit to a string"
   input UnitAbsyn.Unit unit;
