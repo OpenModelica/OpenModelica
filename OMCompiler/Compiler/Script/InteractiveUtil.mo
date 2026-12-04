@@ -1533,7 +1533,6 @@ protected function getElementInfo
    of comma separated values of the type and name and comment,
    and attributes of  of the component, If Element is not a
    component, the empty string is returned.
-   inputs: (Absyn.Element, string, /* public or protected */, FCore.Graph)
    outputs: string list"
   input Absyn.Element element;
   input Boolean isPublic;

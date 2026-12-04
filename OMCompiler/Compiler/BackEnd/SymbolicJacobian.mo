@@ -43,7 +43,6 @@ public import Absyn;
 public import AvlTreePathFunction;
 public import BackendDAE;
 public import DAE;
-public import FCore;
 
 protected
 import Array;
@@ -75,7 +74,6 @@ import Error;
 import Flags;
 import FlagsUtil;
 import Global;
-import Graph;
 import HashSet;
 import IndexReduction;
 import List;
@@ -1772,8 +1770,6 @@ protected
   AvlTreePathFunction.Tree functionTree;
 
   BackendDAE.ExtraInfo ei;
-  FCore.Cache cache;
-  FCore.Graph graph;
 algorithm
   // Dependency analysis only, nothing to differentiate, and one partition: take
   // the pattern from the system as it stands rather than causalizing a collapsed
@@ -1783,8 +1779,7 @@ algorithm
     (sparsePattern, sparseColoring) := fmiDerSparsePattern(inBackendDAE);
     outJacobianMatrices := {(
       SOME((BackendDAE.DAE({BackendDAEUtil.createEqSystem(BackendVariable.emptyVars(), BackendEquation.emptyEqns())},
-                           BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), inBackendDAE.shared.info,
-                                                            inBackendDAE.shared.cache, inBackendDAE.shared.graph)),
+                           BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), inBackendDAE.shared.info)),
             "FMIDER", {}, {}, {}, {})),
       sparsePattern, sparseColoring, BackendDAE.emptyNonlinearPattern)};
     outFunctionTree := inBackendDAE.shared.functionTree;
@@ -1824,10 +1819,8 @@ try
   // prepare more needed variables
   if Flags.isSet(Flags.DIS_SYMJAC_FMI20) then
     // empty BackendDAE in case derivates should not calclulated
-    cache := backendDAE.shared.cache;
-    graph := backendDAE.shared.graph;
     ei := backendDAE.shared.info;
-    emptyBDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(BackendVariable.emptyVars(), BackendEquation.emptyEqns())}, BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei, cache, graph));
+    emptyBDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(BackendVariable.emptyVars(), BackendEquation.emptyEqns())}, BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei));
 
     (sparsePattern, sparseColoring) := generateSparsePattern(backendDAE, indepVars, depVars, withColoring = false);
     if Flags.isSet(Flags.JAC_DUMP2) then
@@ -1900,8 +1893,6 @@ protected
   list<BackendDAE.Var> varlst, knvarlst, states, clockedStates, inputvars, paramvars;
   BackendDAE.Variables statesarr, inputvarsarr, paramvarsarr, depVarsArr;
   BackendDAE.ExtraInfo ei;
-  FCore.Cache cache;
-  FCore.Graph graph;
   BackendDAE.EquationArray newOrderedEquationArray;
   BackendDAE.Shared shared;
   DAE.Exp lhs, rhs;
@@ -1912,10 +1903,8 @@ protected
 algorithm
   // Generate empty jacobian martices
   if Flags.isSet(Flags.DIS_SYMJAC_FMI20) then
-    cache := initDAE.shared.cache;
-    graph := initDAE.shared.graph;
     ei := initDAE.shared.info;
-    emptyBDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(BackendVariable.emptyVars(), BackendEquation.emptyEqns())}, BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei, cache, graph));
+    emptyBDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(BackendVariable.emptyVars(), BackendEquation.emptyEqns())}, BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei));
     outJacobianMatrices := (SOME((emptyBDAE,"FMIDERINIT",{},{},{}, {})), BackendDAE.emptySparsePattern, {}, BackendDAE.emptyNonlinearPattern)::outJacobianMatrices;
     outFunctionTree := initDAE.shared.functionTree;
     return;
@@ -2465,8 +2454,6 @@ algorithm
 
 
 
-      FCore.Cache cache;
-      FCore.Graph graph;
       BackendDAE.Shared shared;
 
       String matrixName;
@@ -2477,13 +2464,13 @@ algorithm
       BackendDAE.ExtraInfo ei;
       Integer size;
 
-    case(BackendDAE.DAE(shared=BackendDAE.SHARED(cache=cache, graph=graph, info=ei, functionTree=functions)), {}, _, _) algorithm
+    case(BackendDAE.DAE(shared=BackendDAE.SHARED(info=ei, functionTree=functions)), {}, _, _) algorithm
       jacobian := BackendDAE.DAE( {BackendDAEUtil.createEqSystem(BackendVariable.emptyVars(), BackendEquation.emptyEqns())},
-                                 BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei, cache, graph));
+                                 BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei));
     then (jacobian, functions);
 
     case(BackendDAE.DAE( BackendDAE.EQSYSTEM(orderedVars=orderedVars, orderedEqs=orderedEqs, matching=BackendDAE.MATCHING(ass2=ass2))::{},
-                         BackendDAE.SHARED(globalKnownVars=globalKnownVars, cache=cache,graph=graph, functionTree=functions, info=ei) ), diffVars, diffedVars, matrixName) algorithm
+                         BackendDAE.SHARED(globalKnownVars=globalKnownVars, functionTree=functions, info=ei) ), diffVars, diffedVars, matrixName) algorithm
       // Generate tmp variables
       dummyVarName := ("dummyVar" + matrixName);
       x := DAE.CREF_IDENT(dummyVarName,DAE.T_REAL_DEFAULT,{});
@@ -2535,7 +2522,7 @@ algorithm
       jacOrderedEqs := BackendEquation.listEquation(derivedEquations);
 
 
-      shared := BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei, cache, graph);
+      shared := BackendDAEUtil.createEmptyShared(BackendDAE.JACOBIAN(), ei);
 
       jacobian := BackendDAE.DAE( BackendDAEUtil.createEqSystem(jacOrderedVars, jacOrderedEqs)::{},
                                  BackendDAEUtil.setSharedGlobalKnownVars(shared, jacKnownVars) );
@@ -3340,8 +3327,6 @@ protected
   BackendDAE.NonlinearPattern nonlinearPattern;
   BackendDAE.Variables dependentVars, globalKnownVars;
   AvlTreePathFunction.Tree funcs;
-  FCore.Cache cache;
-  FCore.Graph graph;
   list<BackendDAE.Var> knvarLst1, knvarLst2, independentVarsLst, dependentVarsLst, otherVarsLst;
   list<DAE.ComponentRef> independentComRefs, otherVarsLstComRefs;
   Option<BackendDAE.SymbolicJacobian> symJacBDAE;
@@ -3398,9 +3383,7 @@ algorithm
     end if;
 
     // prepare vars and equations for BackendDAE
-    cache := FCore.emptyCache();
-    graph := FCore.EG("empty");
-    shared := BackendDAEUtil.createEmptyShared(BackendDAE.ALGEQSYSTEM(), einfo, cache, graph);
+    shared := BackendDAEUtil.createEmptyShared(BackendDAE.ALGEQSYSTEM(), einfo);
     shared := BackendDAEUtil.setSharedGlobalKnownVars(shared, globalKnownVars);
     shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);
     backendDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(dependentVars, eqns)}, shared);

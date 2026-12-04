@@ -44,7 +44,6 @@ import AvlTreePathFunction;
 import DAE;
 import DoubleEnded;
 import ExpandableArray;
-import FCore;
 import HashTable3;
 import HashTableCG;
 import MMath;
@@ -128,8 +127,6 @@ uniontype Shared "Data shared for all equation-systems"
     EquationArray removedEqs                "these are equations that cannot solve for a variable. for example assertions, external function calls, algorithm sections without effect";
     list< .DAE.Constraint> constraints      "constraints (Optimica extension)";
     list< .DAE.ClassAttributes> classAttrs  "class attributes (Optimica extension)";
-    FCore.Cache cache;
-    FCore.Graph graph;
     .AvlTreePathFunction.Tree functionTree          "functions for Backend";
     EventInfo eventInfo                     "eventInfo";
     ExternalObjectClasses extObjClasses     "classes of external objects, contains constructor & destructor";

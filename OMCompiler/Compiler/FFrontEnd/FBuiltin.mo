@@ -47,11 +47,8 @@ public import Absyn;
 public import DAE;
 public import Error;
 public import SCode;
-public import FCore;
-public import FGraph;
 
 // protected imports
-protected import ClassInf;
 protected import Config;
 protected import Flags;
 protected import Global;
@@ -387,83 +384,6 @@ algorithm
 end parseBuiltinFile;
 
 public
-
-partial function MakeTypeNode
-  input list<DAE.Type> inTypes "the types to add";
-  input FCore.Ref inParentRef;
-  input FCore.Name inName "name to search for";
-  input FCore.Graph inGraph;
-  output FCore.Graph outGraph;
-end MakeTypeNode;
-
-partial function MakeCompNode
-  input SCode.Element inComp;
-  input FCore.Ref inParentRef;
-  input FCore.Kind inKind;
-  input FCore.Graph inGraph;
-  output FCore.Graph outGraph;
-end MakeCompNode;
-
-function initialGraphModelica
-  input output FGraph.Graph graph;
-  input MakeTypeNode mkTypeNode;
-  input MakeCompNode mkCompNode;
-protected
-  constant DAE.Type enumeration2int =
-          DAE.T_FUNCTION(
-            {DAE.FUNCARG("x",DAE.T_ENUMERATION(NONE(), Absyn.IDENT(""), {}, {}, {}),DAE.C_VAR(),DAE.NON_PARALLEL(),NONE())},
-            DAE.T_INTEGER_DEFAULT,
-            DAE.FUNCTION_ATTRIBUTES_BUILTIN,
-            Absyn.IDENT("Integer"));
-algorithm
-  graph := mkCompNode(timeComp, FGraph.top(graph), FCore.BUILTIN(), graph);
-  graph := FGraph.updateComp(graph, timeVar, FCore.VAR_UNTYPED(), FGraph.empty());
-
-  graph := mkTypeNode({
-            DAE.T_FUNCTION(
-              {DAE.FUNCARG("x", DAE.T_ANYTYPE(SOME(ClassInf.CONNECTOR(Absyn.IDENT("$dummy$"),false))),DAE.C_VAR(),DAE.NON_PARALLEL(),NONE())},
-              DAE.T_INTEGER_DEFAULT,
-              DAE.FUNCTION_ATTRIBUTES_BUILTIN,
-              Absyn.IDENT("cardinality")),
-            DAE.T_FUNCTION(
-              {DAE.FUNCARG("x",DAE.T_ANYTYPE(SOME(ClassInf.CONNECTOR(Absyn.IDENT("$dummy$"),true))),DAE.C_VAR(),DAE.NON_PARALLEL(),NONE())},
-              DAE.T_INTEGER_DEFAULT,
-              DAE.FUNCTION_ATTRIBUTES_BUILTIN,
-              Absyn.IDENT("cardinality"))},
-           FGraph.top(graph),
-           "cardinality", graph);
-  graph := mkTypeNode({enumeration2int}, FGraph.top(graph), "Integer", graph);
-  graph := mkTypeNode({enumeration2int}, FGraph.top(graph), "EnumToInteger", graph);
-  graph := mkTypeNode({DAE.T_FUNCTION(argsRealX,DAE.T_REAL_DEFAULT,DAE.FUNCTION_ATTRIBUTES_BUILTIN,Absyn.IDENT("noEvent"))},
-                                 FGraph.top(graph), "noEvent", graph);
-  graph := mkTypeNode({DAE.T_FUNCTION(argsRealX,DAE.T_REAL_DEFAULT,DAE.FUNCTION_ATTRIBUTES_BUILTIN,Absyn.IDENT("actualStream"))},
-                                 FGraph.top(graph), "actualStream", graph);
-  graph := mkTypeNode({DAE.T_FUNCTION(argsRealX,DAE.T_REAL_DEFAULT,DAE.FUNCTION_ATTRIBUTES_BUILTIN,Absyn.IDENT("inStream"))},
-                                 FGraph.top(graph), "inStream", graph);
-end initialGraphModelica;
-
-function initialGraphOptimica
-  input output FGraph.Graph graph;
-  input MakeCompNode mkCompNode;
-algorithm
-  if not Config.acceptOptimicaGrammar() then
-    return;
-  end if;
-
-  //If Optimica add the startTime,finalTime,objectiveIntegrand and objective "builtin" variables.
-  graph := mkCompNode(objectiveVarComp, FGraph.top(graph), FCore.BUILTIN(), graph);
-  graph := FGraph.updateComp(graph, objectiveVar, FCore.VAR_UNTYPED(), FGraph.empty());
-
-  graph := mkCompNode(objectiveIntegrandComp, FGraph.top(graph), FCore.BUILTIN(), graph);
-  graph := FGraph.updateComp(graph, objectiveIntegrandVar, FCore.VAR_UNTYPED(), FGraph.empty());
-
-  graph := mkCompNode(startTimeComp, FGraph.top(graph), FCore.BUILTIN(), graph);
-  graph := FGraph.updateComp(graph, startTimeVar, FCore.VAR_UNTYPED(), FGraph.empty());
-
-  graph := mkCompNode(finalTimeComp, FGraph.top(graph), FCore.BUILTIN(), graph);
-  graph := FGraph.updateComp(graph, finalTimeVar, FCore.VAR_UNTYPED(), FGraph.empty());
-
-end initialGraphOptimica;
 
 function getElementWithPathCheckBuiltin
 "returns the element from the program having the name as the id.

@@ -56,11 +56,10 @@ encapsulated package EvaluateParameter
 
 
 public import Absyn;
+public import AvlTreePathFunction;
 public import BackendDAE;
 public import DAE;
-public import FCore;
 
-public import AvlSetCR;
 
 protected import Array;
 protected import BackendDAEUtil;
@@ -104,8 +103,7 @@ protected
   selectParameterFunc selectParameterfunc;
   BackendDAE.Variables globalKnownVars, aliasVars;
   BackendDAE.EquationArray initialEqs;
-  FCore.Cache cache;
-  FCore.Graph graph;
+  AvlTreePathFunction.Tree functions;
   BackendVarTransform.VariableReplacements repl;
   BackendVarTransform.VariableReplacements oRepl;
   BackendDAE.EqSystems systs;
@@ -116,7 +114,6 @@ protected
   BackendDAE.AdjacencyMatrixT m;
   BackendDAE.AdjacencyMatrixT mt;
   list<Integer> selectedParameters;
-  AvlSetCR.Tree ht;
   Boolean isInitial;
 algorithm
   isInitial := BackendDAEUtil.isInitializationDAE(DAE.shared);
@@ -156,7 +153,7 @@ algorithm
          then BackendVariable.hasVarEvaluateAnnotationTrueOrFinalOrProtected;
     end match;
 
-    BackendDAE.DAE(systs, shared as BackendDAE.SHARED(globalKnownVars=globalKnownVars, aliasVars=aliasVars, initialEqs=initialEqs, cache=cache, graph=graph)) := DAE;
+    BackendDAE.DAE(systs, shared as BackendDAE.SHARED(globalKnownVars=globalKnownVars, aliasVars=aliasVars, initialEqs=initialEqs, functionTree=functions)) := DAE;
 
 
     // Get the adjacency matrix and the selected parameters
@@ -164,8 +161,7 @@ algorithm
     m := arrayCreate(size, {});
     mt := arrayCreate(size, {});
     ass2 := Array.createIntRange(size);
-    ht := FCore.getEvaluatedParams(cache); // get structural parameters
-    (_, _, _, selectedParameters, m, mt, _, _) := BackendVariable.traverseBackendDAEVars(globalKnownVars, getParameterAdjacencyMatrix, (globalKnownVars, 1, selectParameterfunc, {}, m, mt, ht, isInitial));
+    (_, _, _, selectedParameters, m, mt, _) := BackendVariable.traverseBackendDAEVars(globalKnownVars, getParameterAdjacencyMatrix, (globalKnownVars, 1, selectParameterfunc, {}, m, mt, isInitial));
     nselect := listLength(selectedParameters);
 
     if Flags.isSet(Flags.EVAL_PARAM_DUMP) then
@@ -184,7 +180,7 @@ algorithm
     nselect := intMax(BaseHashTable.defaultBucketSize, nselect*2);
     repl := BackendVarTransform.emptyReplacementsSized(size);
     oRepl := BackendVarTransform.emptyReplacementsSized(nselect);
-    (globalKnownVars, cache, repl, oRepl, mark) := evaluateSelectedParameters(selectedParameters, globalKnownVars, m, initialEqs, cache, graph, markarr, isInitial, repl, oRepl, 1);
+    (globalKnownVars, repl, oRepl, mark) := evaluateSelectedParameters(selectedParameters, globalKnownVars, m, initialEqs, functions, markarr, isInitial, repl, oRepl, 1);
 
     if Flags.isSet(Flags.EVAL_PARAM_DUMP) then
       print("\n\nAfter evaluating the selected parameters:\n" + UNDERLINE + "\n");
@@ -210,7 +206,7 @@ algorithm
 
 
     // Replace the evaluated parameters in parameter bindings
-    (globalKnownVars, repl, oRepl, cache, mark) := traverseParameterSorted(comps, globalKnownVars, m, initialEqs, cache, graph, mark, markarr, repl, oRepl, isInitial);
+    (globalKnownVars, repl, oRepl, mark) := traverseParameterSorted(comps, globalKnownVars, m, initialEqs, functions, mark, markarr, repl, oRepl, isInitial);
 
     if Flags.isSet(Flags.EVAL_PARAM_DUMP) then
       print("\n\nAfter replacing the evaluated parameters in parameter bindings:\n" + UNDERLINE);
@@ -225,8 +221,8 @@ algorithm
 
 
     // Replace the evaluated parameters in variable bindings and start attributes
-    (systs, (globalKnownVars, m, initialEqs, cache, graph, mark, markarr,_ , repl, oRepl)) := List.mapFold(systs, replaceEvaluatedParametersSystem, (globalKnownVars, m, initialEqs, cache, graph, mark, markarr, isInitial, repl, oRepl));
-    (aliasVars, _) := BackendVariable.traverseBackendDAEVarsWithUpdate(aliasVars, replaceEvaluatedParameterTraverser, (globalKnownVars, m, initialEqs, cache, graph, mark, markarr, isInitial, repl, oRepl));
+    (systs, (globalKnownVars, m, initialEqs, functions, mark, markarr,_ , repl, oRepl)) := List.mapFold(systs, replaceEvaluatedParametersSystem, (globalKnownVars, m, initialEqs, functions, mark, markarr, isInitial, repl, oRepl));
+    (aliasVars, _) := BackendVariable.traverseBackendDAEVarsWithUpdate(aliasVars, replaceEvaluatedParameterTraverser, (globalKnownVars, m, initialEqs, functions, mark, markarr, isInitial, repl, oRepl));
 
     if Flags.isSet(Flags.EVAL_PARAM_DUMP) then
       print("\n\nAfter replacing the evaluated parameters in variable bindings and start attributes:\n" + UNDERLINE);
@@ -248,8 +244,6 @@ algorithm
     shared.globalKnownVars := globalKnownVars;
     shared.aliasVars := aliasVars;
     shared.initialEqs := initialEqs;
-    shared.graph := graph;
-    shared.cache := cache;
 
     DAE := BackendDAE.DAE(systs, shared);
 
@@ -286,20 +280,17 @@ end evaluateParameters;
 
 protected function getParameterAdjacencyMatrix
 " This function calculates the adjacency matrix for parameters and determines which parameters should be calculated
-  with the input function 'selectParameter'. Structural parameters are also marked to be calculated.
-  ptaeuber: Evaluating structural parameters (again) in this module is just a workaround since structural parameters
-  are already calculated in the Frontend but the value is lost."
+  with the input function 'selectParameter'."
   input BackendDAE.Var inVar;
-  input tuple<BackendDAE.Variables,Integer,selectParameterFunc,list<Integer>,BackendDAE.AdjacencyMatrix,BackendDAE.AdjacencyMatrixT,AvlSetCR.Tree,Boolean> inTpl;
+  input tuple<BackendDAE.Variables,Integer,selectParameterFunc,list<Integer>,BackendDAE.AdjacencyMatrix,BackendDAE.AdjacencyMatrixT,Boolean> inTpl;
   output BackendDAE.Var outVar;
-  output tuple<BackendDAE.Variables,Integer,selectParameterFunc,list<Integer>,BackendDAE.AdjacencyMatrix,BackendDAE.AdjacencyMatrixT,AvlSetCR.Tree,Boolean> outTpl;
+  output tuple<BackendDAE.Variables,Integer,selectParameterFunc,list<Integer>,BackendDAE.AdjacencyMatrix,BackendDAE.AdjacencyMatrixT,Boolean> outTpl;
 algorithm
   (outVar,outTpl) := matchcontinue (inVar,inTpl)
     local
       BackendDAE.Variables globalKnownVars;
       BackendDAE.Var v;
       DAE.Exp e;
-      DAE.ComponentRef cref;
       Option<DAE.VariableAttributes> attr;
       list<Integer> ilst,selectedParameters;
       Integer index;
@@ -307,39 +298,35 @@ algorithm
       BackendDAE.AdjacencyMatrixT mt;
       selectParameterFunc selectParameter;
       Boolean select, isInitial;
-      AvlSetCR.Tree ht;
 
-    case (v as BackendDAE.VAR(varKind=BackendDAE.PARAM(),bindExp=SOME(e)),(globalKnownVars,index,selectParameter,selectedParameters,m,mt,ht,isInitial))
+    case (v as BackendDAE.VAR(varKind=BackendDAE.PARAM(),bindExp=SOME(e)),(globalKnownVars,index,selectParameter,selectedParameters,m,mt,isInitial))
       algorithm
         (_,ilst) := Expression.traverseExpTopDown(e, function BackendDAEUtil.traversingadjacencyRowExpFinder(vars = globalKnownVars, isInitial = isInitial), {});
         ilst := BackendDAEUtil.uniqueRow(ilst);
-        cref := BackendVariable.varCref(v);
-        select := selectParameter(v) or AvlSetCR.hasKey(ht, cref);
+        select := selectParameter(v);
         selectedParameters := List.consOnTrue(select, index, selectedParameters);
         m := arrayUpdate(m,index,ilst);
         mt := List.fold1(index::ilst,Array.consToElement,index,mt);
-      then (v,(globalKnownVars,index+1,selectParameter,selectedParameters,m,mt,ht,isInitial));
+      then (v,(globalKnownVars,index+1,selectParameter,selectedParameters,m,mt,isInitial));
 
-    case (v as BackendDAE.VAR(varKind=BackendDAE.PARAM(),values=attr),(globalKnownVars,index,selectParameter,selectedParameters,m,mt,ht,isInitial))
+    case (v as BackendDAE.VAR(varKind=BackendDAE.PARAM(),values=attr),(globalKnownVars,index,selectParameter,selectedParameters,m,mt,isInitial))
       algorithm
         e := DAEUtil.getStartAttrFail(attr);
         (_,ilst) := Expression.traverseExpTopDown(e, function BackendDAEUtil.traversingadjacencyRowExpFinder(vars = globalKnownVars, isInitial = isInitial), {});
         ilst := BackendDAEUtil.uniqueRow(ilst);
-        cref := BackendVariable.varCref(v);
-        select := selectParameter(v) or AvlSetCR.hasKey(ht, cref);
+        select := selectParameter(v);
         selectedParameters := List.consOnTrue(select, index, selectedParameters);
         m := arrayUpdate(m,index,ilst);
         mt := List.fold1(index::ilst,Array.consToElement,index,mt);
-      then (v,(globalKnownVars,index+1,selectParameter,selectedParameters,m,mt,ht,isInitial));
+      then (v,(globalKnownVars,index+1,selectParameter,selectedParameters,m,mt,isInitial));
 
-    case (v,(globalKnownVars,index,selectParameter,selectedParameters,m,mt,ht,isInitial))
+    case (v,(globalKnownVars,index,selectParameter,selectedParameters,m,mt,isInitial))
       algorithm
-        cref := BackendVariable.varCref(v);
-        select := selectParameter(v) or AvlSetCR.hasKey(ht, cref);
+        select := selectParameter(v);
         selectedParameters := List.consOnTrue(select, index, selectedParameters);
         ilst := {index};
         mt := arrayUpdate(mt,index,ilst);
-      then (v,(globalKnownVars,index+1,selectParameter,selectedParameters,m,mt,ht,isInitial));
+      then (v,(globalKnownVars,index+1,selectParameter,selectedParameters,m,mt,isInitial));
   end matchcontinue;
 end getParameterAdjacencyMatrix;
 
@@ -350,8 +337,7 @@ protected function evaluateSelectedParameters
   input output BackendDAE.Variables globalKnownVars;
   input BackendDAE.AdjacencyMatrix m;
   input BackendDAE.EquationArray inIEqns;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input array<Integer> markarr;
   input Boolean isInitial;
   input output BackendVarTransform.VariableReplacements repl;
@@ -359,7 +345,7 @@ protected function evaluateSelectedParameters
   input output Integer mark;
 algorithm
   for i in iSelected loop
-    (globalKnownVars,cache,repl,replEvaluate,mark) := evaluateSelectedParameters0(i,globalKnownVars,m,inIEqns,cache,graph,markarr,isInitial,repl,replEvaluate,mark);
+    (globalKnownVars,repl,replEvaluate,mark) := evaluateSelectedParameters0(i,globalKnownVars,m,inIEqns,functions,markarr,isInitial,repl,replEvaluate,mark);
   end for;
 end evaluateSelectedParameters;
 
@@ -370,8 +356,7 @@ protected function evaluateSelectedParameters0
   input output BackendDAE.Variables globalKnownVars;
   input BackendDAE.AdjacencyMatrix m;
   input BackendDAE.EquationArray inIEqns;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input array<Integer> markarr;
   input Boolean isInitial;
   input output BackendVarTransform.VariableReplacements repl;
@@ -384,15 +369,15 @@ algorithm
     false := intGt(markarr[i],0) "not yet evaluated";
     arrayUpdate(markarr,i,mark);
     // evaluate needed parameters
-    (globalKnownVars,cache,mark,repl,replEvaluate) := evaluateSelectedParameters1(m[i],globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate);
+    (globalKnownVars,mark,repl,replEvaluate) := evaluateSelectedParameters1(m[i],globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl,replEvaluate);
     // evaluate parameter
     v := BackendVariable.getVarAt(globalKnownVars,i);
-    (v,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute(v,true,globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl);
-    (globalKnownVars,repl,replEvaluate,cache) := evaluateSelectedParameter(v,i,globalKnownVars,inIEqns,repl,replEvaluate,cache,graph);
+    (v,globalKnownVars,mark,repl) := evaluateFixedAttribute(v,true,globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl);
+    (globalKnownVars,repl,replEvaluate) := evaluateSelectedParameter(v,i,globalKnownVars,inIEqns,repl,replEvaluate,functions);
   else
     // evaluate parameter
     v := BackendVariable.getVarAt(globalKnownVars,i);
-    (globalKnownVars,repl,replEvaluate,cache) := evaluateSelectedParameter(v,i,globalKnownVars,inIEqns,repl,replEvaluate,cache,graph);
+    (globalKnownVars,repl,replEvaluate) := evaluateSelectedParameter(v,i,globalKnownVars,inIEqns,repl,replEvaluate,functions);
   end try;
 end evaluateSelectedParameters0;
 
@@ -403,36 +388,35 @@ protected function evaluateSelectedParameters1
   input output BackendDAE.Variables globalKnownVars;
   input BackendDAE.AdjacencyMatrix m;
   input BackendDAE.EquationArray inIEqns;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input output Integer mark;
   input array<Integer> markarr;
   input Boolean isInitial;
   input output BackendVarTransform.VariableReplacements repl;
   input output BackendVarTransform.VariableReplacements replEvaluate = BackendVarTransform.emptyReplacements();
 algorithm
-  (globalKnownVars, cache, mark, repl, replEvaluate) := matchcontinue iUsed
+  (globalKnownVars, mark, repl, replEvaluate) := matchcontinue iUsed
     local
       Integer i;
       list<Integer> rest;
       BackendDAE.Var v;
 
     case {}
-    then (globalKnownVars, cache, mark, repl, replEvaluate);
+    then (globalKnownVars, mark, repl, replEvaluate);
 
     case i::rest algorithm
       false := intGt(markarr[i], 0) "not yet evaluated";
       arrayUpdate(markarr, i, mark);
-      (globalKnownVars, cache, mark, repl, replEvaluate) := evaluateSelectedParameters1(m[i], globalKnownVars, m, inIEqns, cache, graph, mark, markarr, isInitial, repl, replEvaluate);
+      (globalKnownVars, mark, repl, replEvaluate) := evaluateSelectedParameters1(m[i], globalKnownVars, m, inIEqns, functions, mark, markarr, isInitial, repl, replEvaluate);
       v := BackendVariable.getVarAt(globalKnownVars, i);
-      (v, globalKnownVars, cache, mark, repl) := evaluateFixedAttribute(v, true, globalKnownVars, m, inIEqns, cache, graph, mark, markarr, isInitial, repl);
-      (globalKnownVars, cache, repl, replEvaluate) := evaluateParameter(v, i, globalKnownVars, inIEqns, cache, graph, repl, replEvaluate);
-      (globalKnownVars, cache, mark, repl, replEvaluate) := evaluateSelectedParameters1(rest, globalKnownVars, m, inIEqns, cache, graph, mark, markarr, isInitial, repl, replEvaluate);
-    then (globalKnownVars, cache, mark, repl, replEvaluate);
+      (v, globalKnownVars, mark, repl) := evaluateFixedAttribute(v, true, globalKnownVars, m, inIEqns, functions, mark, markarr, isInitial, repl);
+      (globalKnownVars, repl, replEvaluate) := evaluateParameter(v, i, globalKnownVars, inIEqns, functions, repl, replEvaluate);
+      (globalKnownVars, mark, repl, replEvaluate) := evaluateSelectedParameters1(rest, globalKnownVars, m, inIEqns, functions, mark, markarr, isInitial, repl, replEvaluate);
+    then (globalKnownVars, mark, repl, replEvaluate);
 
     case _::rest algorithm
-      (globalKnownVars, cache, mark, repl, replEvaluate) := evaluateSelectedParameters1(rest, globalKnownVars, m, inIEqns, cache, graph, mark, markarr, isInitial, repl, replEvaluate);
-    then (globalKnownVars, cache, mark, repl, replEvaluate);
+      (globalKnownVars, mark, repl, replEvaluate) := evaluateSelectedParameters1(rest, globalKnownVars, m, inIEqns, functions, mark, markarr, isInitial, repl, replEvaluate);
+    then (globalKnownVars, mark, repl, replEvaluate);
   end matchcontinue;
 end evaluateSelectedParameters1;
 
@@ -445,8 +429,7 @@ protected function evaluateSelectedParameter
   input BackendDAE.EquationArray inIEqns;
   input output BackendVarTransform.VariableReplacements repl;
   input output BackendVarTransform.VariableReplacements replEvaluate;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
 algorithm
   () := matchcontinue var
     local
@@ -473,7 +456,7 @@ algorithm
         // apply replacements
         (e1, _) := BackendVarTransform.replaceExp(e, repl, NONE());
         // evaluate expression
-        (cache, value) := Ceval.ceval(cache, Ceval.noVariables(), e1, false, Absyn.NO_MSG(), 0);
+        value := Ceval.ceval(Ceval.noVariables(functions), e1, false, Absyn.NO_MSG(), 0);
         e1 := ValuesUtil.valueExp(value);
         // set bind value
         v := BackendVariable.setBindExp(var, SOME(e1));
@@ -506,7 +489,7 @@ algorithm
         // apply replacements
         (e1, _) := BackendVarTransform.replaceExp(e, repl, NONE());
         // evaluate expression
-        (cache, value) := Ceval.ceval(cache, Ceval.noVariables(), e1, false, Absyn.NO_MSG(), 0);
+        value := Ceval.ceval(Ceval.noVariables(functions), e1, false, Absyn.NO_MSG(), 0);
         e1 := ValuesUtil.valueExp(value);
         // set bind value
         v := BackendVariable.setBindExp(var, SOME(e1));
@@ -529,7 +512,7 @@ algorithm
         // apply replacements
         (e1, _) := BackendVarTransform.replaceExp(e, repl, NONE());
         // evaluate expression
-        (cache, value) := Ceval.ceval(cache, Ceval.noVariables(), e1, false, Absyn.NO_MSG(), 0);
+        value := Ceval.ceval(Ceval.noVariables(functions), e1, false, Absyn.NO_MSG(), 0);
         e1 := ValuesUtil.valueExp(value);
         // set bind value
         v := BackendVariable.setVarStartValue(var, e1);
@@ -560,8 +543,7 @@ protected function evaluateParameter
   input Integer index;
   input output BackendDAE.Variables globalKnownVars;
   input BackendDAE.EquationArray inIEqns;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input output BackendVarTransform.VariableReplacements repl;
   input output BackendVarTransform.VariableReplacements replEvaluate;
 algorithm
@@ -578,7 +560,7 @@ algorithm
         // applay replacements
         (e,_) := BackendVarTransform.replaceExp(e, repl, NONE());
         // evaluate expression
-        (cache, value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(), 0);
+        value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(), 0);
         e1 := ValuesUtil.valueExp(value);
         // also set this var final because it is used for the calculation of another variable
         v := BackendVariable.setVarFinal(var, true);
@@ -598,7 +580,7 @@ algorithm
         // apply replacements
         (e,_) := BackendVarTransform.replaceExp(e, repl, NONE());
         // evaluate expression
-        (cache, value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+        value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
         e1 := ValuesUtil.valueExp(value);
         // also set this var final because it is used for the calculation of another variable
         v := BackendVariable.setVarFinal(var, true);
@@ -620,14 +602,13 @@ protected function evaluateFixedAttribute
   input output BackendDAE.Variables globalKnownVars;
   input BackendDAE.AdjacencyMatrix m;
   input BackendDAE.EquationArray inIEqns;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input output Integer mark;
   input array<Integer> markarr;
   input Boolean isInitial;
   input output BackendVarTransform.VariableReplacements repl;
 algorithm
-  (var,globalKnownVars,cache,mark,repl) := match var
+  (var,globalKnownVars,mark,repl) := match var
     local
       DAE.ComponentRef cr;
       DAE.Exp e;
@@ -635,40 +616,40 @@ algorithm
       DAE.ElementSource source;
     case BackendDAE.VAR(values= NONE())
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_REAL(fixed=SOME(DAE.BCONST(_)))))
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_INT(fixed=SOME(DAE.BCONST(_)))))
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_BOOL(fixed=SOME(DAE.BCONST(_)))))
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_ENUMERATION(fixed=SOME(DAE.BCONST(_)))))
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(varName=cr,values=attr as SOME(DAE.VAR_ATTR_REAL(fixed=SOME(e))),source=source)
       algorithm
-        (var,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl);
+        (var,globalKnownVars,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl);
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(varName=cr,values=attr as SOME(DAE.VAR_ATTR_INT(fixed=SOME(e))),source=source)
       algorithm
-        (var,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl);
+        (var,globalKnownVars,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl);
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(varName=cr,values=attr as SOME(DAE.VAR_ATTR_BOOL(fixed=SOME(e))),source=source)
       algorithm
-        (var,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl);
+        (var,globalKnownVars,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl);
       then
-        (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
     case BackendDAE.VAR(varName=cr,values=attr as SOME(DAE.VAR_ATTR_ENUMERATION(fixed=SOME(e))),source=source)
       algorithm
-        (var,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl);
+        (var,globalKnownVars,mark,repl) := evaluateFixedAttribute1(cr,e,attr,source,var,addVar,globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl);
       then
-        (var,globalKnownVars,cache,mark,repl);
-    else (var,globalKnownVars,cache,mark,repl);
+        (var,globalKnownVars,mark,repl);
+    else (var,globalKnownVars,mark,repl);
   end match;
 end evaluateFixedAttribute;
 
@@ -683,8 +664,7 @@ protected function evaluateFixedAttribute1
   input output BackendDAE.Variables globalKnownVars;
   input BackendDAE.AdjacencyMatrix m;
   input BackendDAE.EquationArray inIEqns;
-  input output FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input output Integer mark;
   input array<Integer> markarr;
   input Boolean isInitial;
@@ -698,7 +678,7 @@ algorithm
    // apply replacements
   (e1,_) := BackendVarTransform.replaceExp(e, repl, NONE());
   (_,ilst) := Expression.traverseExpTopDown(e1, function BackendDAEUtil.traversingadjacencyRowExpFinder(vars = globalKnownVars, isInitial = isInitial), {});
-  (globalKnownVars,cache,mark,repl) := evaluateSelectedParameters1(BackendDAEUtil.uniqueRow(ilst),globalKnownVars,m,inIEqns,cache,graph,mark,markarr,isInitial,repl);
+  (globalKnownVars,mark,repl) := evaluateSelectedParameters1(BackendDAEUtil.uniqueRow(ilst),globalKnownVars,m,inIEqns,functions,mark,markarr,isInitial,repl);
   (e1,_) := BackendVarTransform.replaceExp(e1, repl, NONE());
   (e1,_) := ExpressionSimplify.simplify(e1);
    b := Expression.isConst(e1);
@@ -769,8 +749,7 @@ protected function traverseParameterSorted
   input BackendDAE.Variables inGlobalKnownVars;
   input BackendDAE.AdjacencyMatrix m;
   input BackendDAE.EquationArray inIEqns;
-  input FCore.Cache iCache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input Integer iMark;
   input array<Integer> markarr;
   input BackendVarTransform.VariableReplacements repl;
@@ -779,7 +758,6 @@ protected function traverseParameterSorted
   output BackendDAE.Variables oKnVars = inGlobalKnownVars;
   output BackendVarTransform.VariableReplacements oRepl = repl;
   output BackendVarTransform.VariableReplacements oReplEvaluate = replEvaluate;
-  output FCore.Cache oCache = iCache;
   output Integer oMark = iMark;
 protected
   BackendDAE.Var v;
@@ -787,8 +765,8 @@ algorithm
   for ilst in inComps loop
     for i in ilst loop
       v := BackendVariable.getVarAt(oKnVars,i);
-      (v,oKnVars,oCache,oMark,oRepl) := evaluateFixedAttribute(v,true,oKnVars,m,inIEqns,oCache,graph,oMark,markarr,isInitial,oRepl);
-      (oKnVars,oRepl,oReplEvaluate) := evaluateParameterBindings(v,i,oKnVars,oCache,graph,oRepl,oReplEvaluate);
+      (v,oKnVars,oMark,oRepl) := evaluateFixedAttribute(v,true,oKnVars,m,inIEqns,functions,oMark,markarr,isInitial,oRepl);
+      (oKnVars,oRepl,oReplEvaluate) := evaluateParameterBindings(v,i,oKnVars,functions,oRepl,oReplEvaluate);
     end for;
   end for;
 end traverseParameterSorted;
@@ -798,8 +776,7 @@ protected function evaluateParameterBindings
   input BackendDAE.Var var;
   input Integer index;
   input output BackendDAE.Variables globalKnownVars;
-  input FCore.Cache cache;
-  input FCore.Graph graph;
+  input AvlTreePathFunction.Tree functions;
   input output BackendVarTransform.VariableReplacements repl;
   input output BackendVarTransform.VariableReplacements replEvaluate;
 algorithm
@@ -831,12 +808,12 @@ algorithm
             local DAE.Exp e1;
             case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
               algorithm
-               (_,value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+               value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
                e1 := ValuesUtil.valueExp(value);
              then e1;
             case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
               algorithm
-               (_,value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+               value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
                e1 := ValuesUtil.valueExp(value);
              then e1;
             else e;
@@ -881,12 +858,12 @@ algorithm
           local DAE.Exp e1;
           case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+             value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
              e1 := ValuesUtil.valueExp(value);
            then e1;
           case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+             value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
              e1 := ValuesUtil.valueExp(value);
            then e1;
           else e;
@@ -923,12 +900,12 @@ algorithm
           local DAE.Exp e1;
           case DAE.CALL(expLst=exps) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+             value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
              e1 := ValuesUtil.valueExp(value);
            then e1;
           case DAE.ASUB(DAE.CALL(expLst=exps),_) guard Expression.isConstWorkList(exps)
             algorithm
-             (_,value) := Ceval.ceval(cache, Ceval.noVariables(), e, false, Absyn.NO_MSG(),0);
+             value := Ceval.ceval(Ceval.noVariables(functions), e, false, Absyn.NO_MSG(),0);
              e1 := ValuesUtil.valueExp(value);
            then e1;
           else e;
@@ -1013,9 +990,9 @@ end traverseExpVisitorWrapper;
 protected function replaceEvaluatedParametersSystem
 "author Frenkel TUD"
   input BackendDAE.EqSystem isyst;
-  input tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,FCore.Cache,FCore.Graph,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> inTypeA;
+  input tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,AvlTreePathFunction.Tree,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> inTypeA;
   output BackendDAE.EqSystem osyst;
-  output tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,FCore.Cache,FCore.Graph,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> outTypeA;
+  output tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,AvlTreePathFunction.Tree,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> outTypeA;
 protected
   BackendDAE.Variables vars;
 algorithm
@@ -1027,17 +1004,16 @@ end replaceEvaluatedParametersSystem;
 protected function replaceEvaluatedParameterTraverser
 "author: Frenkel TUD 2011-04"
  input BackendDAE.Var inVar;
- input tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,FCore.Cache,FCore.Graph,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> inTpl;
+ input tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,AvlTreePathFunction.Tree,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> inTpl;
  output BackendDAE.Var outVar;
- output tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,FCore.Cache,FCore.Graph,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> outTpl;
+ output tuple<BackendDAE.Variables,BackendDAE.AdjacencyMatrix,BackendDAE.EquationArray,AvlTreePathFunction.Tree,Integer,array<Integer>,Boolean,BackendVarTransform.VariableReplacements,BackendVarTransform.VariableReplacements> outTpl;
 algorithm
   (outVar,outTpl) := matchcontinue (inVar,inTpl)
     local
       BackendDAE.Variables globalKnownVars;
       BackendDAE.AdjacencyMatrix m;
       BackendDAE.EquationArray ieqns;
-      FCore.Cache cache;
-      FCore.Graph graph;
+      AvlTreePathFunction.Tree functions;
       Integer mark;
       array<Integer> markarr;
       BackendVarTransform.VariableReplacements repl;
@@ -1046,7 +1022,7 @@ algorithm
       DAE.Exp e,e1;
       Option<DAE.VariableAttributes> attr;
       Boolean b, isInitial;
-    case (v as BackendDAE.VAR(bindExp=SOME(e),values=attr),(globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate))
+    case (v as BackendDAE.VAR(bindExp=SOME(e),values=attr),(globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl,replEvaluate))
       algorithm
         // apply replacements
         (e1,true) := BackendVarTransform.replaceExp(e, replEvaluate, NONE());
@@ -1054,21 +1030,21 @@ algorithm
         v := BackendVariable.setBindExp(v, SOME(e1));
         (attr,(replEvaluate,b)) := BackendDAEUtil.traverseBackendDAEVarAttr(attr,traverseExpVisitorWrapper,(replEvaluate,false));
         v := if b then BackendVariable.setVarAttributes(v,attr) else v;
-        (v,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute(v,false,globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl);
-      then (v,(globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate));
+        (v,globalKnownVars,mark,repl) := evaluateFixedAttribute(v,false,globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl);
+      then (v,(globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl,replEvaluate));
 
-    case  (v as BackendDAE.VAR(values=attr),(globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate))
+    case  (v as BackendDAE.VAR(values=attr),(globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl,replEvaluate))
       algorithm
         // apply replacements
         (attr,(replEvaluate,true)) := BackendDAEUtil.traverseBackendDAEVarAttr(attr,traverseExpVisitorWrapper,(replEvaluate,false));
         v := BackendVariable.setVarAttributes(v,attr);
-        (v,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute(v,false,globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl);
-      then (v,(globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate));
+        (v,globalKnownVars,mark,repl) := evaluateFixedAttribute(v,false,globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl);
+      then (v,(globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl,replEvaluate));
 
-    case (v,(globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate))
+    case (v,(globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl,replEvaluate))
       algorithm
-        (v,globalKnownVars,cache,mark,repl) := evaluateFixedAttribute(v,false,globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl);
-      then (v,(globalKnownVars,m,ieqns,cache,graph,mark,markarr,isInitial,repl,replEvaluate));
+        (v,globalKnownVars,mark,repl) := evaluateFixedAttribute(v,false,globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl);
+      then (v,(globalKnownVars,m,ieqns,functions,mark,markarr,isInitial,repl,replEvaluate));
   end matchcontinue;
 end replaceEvaluatedParameterTraverser;
 

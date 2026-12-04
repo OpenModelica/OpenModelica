@@ -260,8 +260,8 @@ struct GenCtx {
     /// contains a uniontype `InnerOuter`). Consulted by [`Self::shorten`] to
     /// avoid mis-qualifying a bare reference to such a member as a top-level
     /// package — there may be an unrelated top-level package of the same name
-    /// (e.g. `FrontEnd/InnerOuter.mo`) which would otherwise be pulled in via
-    /// `implicit_modules` and shadow the wildcard-imported type.
+    /// which would otherwise be pulled in via `implicit_modules` and shadow the
+    /// wildcard-imported type.
     wildcard_members: BTreeMap<String, String>,
     /// Simple names of direct children of the file's top-level node (other
     /// uniontypes / packages / functions defined inside the same `.mo` file).
@@ -13974,8 +13974,7 @@ fn emit_reduction<'a>(
         }
         "min" | "max" => {
             // An empty `min`/`max` reduction is NOT an error in MetaModelica: it
-            // yields the element type's identity element (the value `v` returned
-            // by `reductionInfo` in FrontEnd/Static.mo). `min` over an empty
+            // yields the element type's identity element. `min` over an empty
             // collection is the type's maximum, `max` its minimum, so that
             // combining the identity with any element leaves the element
             // unchanged. Using `unwrap_or(identity)` keeps the computed min/max
@@ -14869,19 +14868,17 @@ fn emit_builtin_call<'a>(
         // a type that the surrounding context doesn't pin.
         //
         // The index argument is emitted as-is. We deliberately do *not*
-        // constant-fold a `constant Integer` cref like `Global.instHashIndex`
+        // constant-fold a `constant Integer` cref like `Global.builtinIndex`
         // to its literal value: the generated Rust module already exposes
-        // these as `pub const` items, and emitting `Global::instHashIndex`
+        // these as `pub const` items, and emitting `Global::builtinIndex`
         // keeps the call site in sync with future edits to Global.mo. (The
         // C bootstrap folds them, but here the const item is right there in
         // the same crate.)
         //
         // TODO(per-index typed slots): the longer-term design is to resolve
         // each *known* index to its own typed `LazyLock`/thread-local (e.g.
-        // `Global.instHashIndex` → a dedicated
-        // `LazyLock<RefCell<InstHashTable::HashTable>>` initialised from
-        // `InstHashTable::emptyInstHashTable()`). That requires a
-        // whole-program pre-pass to gather (idx_const_qname, value_type)
+        // `Global.builtinIndex` → a dedicated typed thread-local). That
+        // requires a whole-program pre-pass to gather (idx_const_qname, value_type)
         // pairs across files and resolve type-variable indirection.
         "setGlobalRoot" if args.len() == 2 => {
             // Fast path: if the index argument resolves to a named `constant Integer`
@@ -16148,12 +16145,7 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
     // downstream crate's Globals.rs to avoid circular dependencies.
     let crate_override: Option<&str> = match grc.const_name.as_str() {
         // openmodelica_frontend — types from Absyn, SCode, FCore, etc.
-        "instHashIndex"
-        | "builtinIndex"
-        | "builtinGraphIndex"
-        | "operatorOverloadingCache"
-        | "backendCevalInterface"
-        | "adjacencyIfCondCache" => Some("openmodelica_frontend"),
+        "builtinIndex" | "backendCevalInterface" | "adjacencyIfCondCache" => Some("openmodelica_frontend"),
         // openmodelica_frontend_base — inlineHashTable holds a
         // VarTransform.VariableReplacements value; VarTransform/Inline live in
         // the frontend base crate, so the thread_local is declared there.
