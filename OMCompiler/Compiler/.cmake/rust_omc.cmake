@@ -426,6 +426,11 @@ endif()
 
 # Build wasi-libc PIC sysroot via ExternalProject (honours jobserver, proper progress).
 include(ExternalProject)
+# CMP0225 NEW sets CMAKE_INSTALL_PREFIX to <INSTALL_DIR>; harmless here,
+# none of the wasm projects below installs via that prefix.
+if(POLICY CMP0225)
+  cmake_policy(SET CMP0225 NEW)
+endif()
 set(_wasi_libc_ep_build ${CMAKE_BINARY_DIR}/rust-wasi-libc-wasm-ep-build)
 if(RUST_OMC_PREBUILT_WASM_DIR)
   # A stand-in for the targets that order themselves after the sysroot.
