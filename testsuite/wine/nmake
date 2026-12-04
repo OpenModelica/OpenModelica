@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # nmake for the makefiles omc generates for the msvc target: GNU make reads them
-# with the nmake directives they use rewritten, cl/clang-cl is xwin-clang-cl and
+# with the nmake directives they use rewritten, the compiler is xwin-clang-cl and
 # the recipes run the cmake next to this.
 here=$(dirname "$(readlink -f "$0")")
 source "$here/unix-path.sh"
@@ -27,7 +27,7 @@ to_gnu_make() {
   done < "$1"
 }
 
-args=()
+args=("CC=$cc" "CXX=$cc")
 while [ $# -gt 0 ]; do
   case "$1" in
     /nologo) ;;
@@ -36,8 +36,6 @@ while [ $# -gt 0 ]; do
       trap 'rm -f "$gnu"' EXIT
       to_gnu_make "$2" > "$gnu"
       args+=(-f "$gnu"); shift;;
-    CC=cl|CC=clang-cl) args+=("CC=$cc");;
-    CXX=cl|CXX=clang-cl) args+=("CXX=$cc");;
     *) args+=("$1");;
   esac
   shift

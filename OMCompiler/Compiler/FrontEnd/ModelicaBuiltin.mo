@@ -1550,7 +1550,7 @@ annotation(preferredView="text");
 end getCompiler;
 
 impure function setCompiler
-  "Sets the C compiler (CC) used for simulation code."
+  "Sets the C compiler (CC) used for simulation code. The empty string selects the default of --target."
   input String compiler;
   output Boolean success;
 external "builtin";
@@ -1586,7 +1586,7 @@ annotation(preferredView="text");
 end getCXXCompiler;
 
 impure function setCXXCompiler
-  "Sets the C++ compiler (CXX) used for simulation code."
+  "Sets the C++ compiler (CXX) used for simulation code. The empty string selects the default of --target."
   input String compiler;
   output Boolean success;
 external "builtin";

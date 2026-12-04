@@ -913,13 +913,13 @@ void OptionsDialog::readSimulationSettings()
   if (mpSettings->contains("simulation/compiler")) {
     mpSimulationPage->getCompilerComboBox()->lineEdit()->setText(mpSettings->value("simulation/compiler").toString());
   } else {
-    mpSimulationPage->getCompilerComboBox()->lineEdit()->setText(OptionsDefaults::Simulation::cCompiler);
+    mpSimulationPage->getCompilerComboBox()->lineEdit()->clear();
   }
 
   if (mpSettings->contains("simulation/cxxCompiler")) {
     mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->setText(mpSettings->value("simulation/cxxCompiler").toString());
   } else {
-    mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->setText(OptionsDefaults::Simulation::cxxCompiler);
+    mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->clear();
   }
 
 #ifdef Q_OS_WIN
@@ -2402,24 +2402,18 @@ void OptionsDialog::saveGlobalSimulationSettings()
   MainWindow::instance()->getOMCProxy()->setCommandLineOptions(QString("--target=%1").arg(target));
   // save compiler
   QString compiler = mpSimulationPage->getCompilerComboBox()->lineEdit()->text();
-  if (compiler.isEmpty() || compiler.compare(OptionsDefaults::Simulation::cCompiler) == 0) {
+  if (compiler.isEmpty()) {
     mpSettings->remove("simulation/compiler");
   } else {
     mpSettings->setValue("simulation/compiler", compiler);
   }
-  if (compiler.isEmpty()) {
-    compiler = mpSimulationPage->getCompilerComboBox()->lineEdit()->placeholderText();
-  }
   MainWindow::instance()->getOMCProxy()->setCompiler(compiler);
   // save cxxcompiler
   QString cxxCompiler = mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->text();
-  if (cxxCompiler.isEmpty() || cxxCompiler.compare(OptionsDefaults::Simulation::cxxCompiler) == 0) {
+  if (cxxCompiler.isEmpty()) {
     mpSettings->remove("simulation/cxxCompiler");
   } else {
     mpSettings->setValue("simulation/cxxCompiler", cxxCompiler);
-  }
-  if (cxxCompiler.isEmpty()) {
-    cxxCompiler = mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->placeholderText();
   }
   MainWindow::instance()->getOMCProxy()->setCXXCompiler(cxxCompiler);
 #ifdef Q_OS_WIN
@@ -5171,15 +5165,15 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
   // UCRT link too. No versioned msvc10..msvc19 - Compile.bat builds with
   // whichever Visual Studio vswhere reports.
 #ifdef __MINGW32__
-  mpTargetBuildComboBox->addItem("MinGW", "gcc");
+  mpTargetBuildComboBox->addItem("MinGW", "clang");
 #else
   mpTargetBuildComboBox->addItem("Visual Studio (msvc)", "msvc");
-  mpTargetBuildComboBox->addItem("MinGW (MSYS2, llvm-mingw)", "gcc");
+  mpTargetBuildComboBox->addItem("MinGW (MSYS2, llvm-mingw)", "clang");
 #endif
   // Built and run in the Windows Subsystem for Linux, against the Linux runtime.
   mpTargetBuildComboBox->addItem("WSL (Linux)", "wsl");
 #else
-  mpTargetBuildComboBox->addItem("GNU Make", "gcc");
+  mpTargetBuildComboBox->addItem("GNU Make", "clang");
 #endif
   connect(mpTargetBuildComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SimulationPage::targetBuildChanged);
   // C Compiler
@@ -5189,19 +5183,30 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
   mpCompilerComboBox->addItem("");
   mpCompilerComboBox->addItem("gcc");
   mpCompilerComboBox->addItem("clang");
-  OptionsDefaults::Simulation::cCompiler = MainWindow::instance()->getOMCProxy()->getCompiler();
-  mpCompilerComboBox->lineEdit()->setPlaceholderText(OptionsDefaults::Simulation::cCompiler);
+#if defined(_WIN32) && !defined(__MINGW32__)
+  mpCompilerComboBox->addItem("cl");
+  mpCompilerComboBox->addItem("clang-cl");
+#endif
   // CXX Compiler
   mpCXXCompilerLabel = new Label(tr("CXX Compiler:"));
   mpCXXCompilerComboBox = new ComboBox;
   mpCXXCompilerComboBox->setEditable(true);
   mpCXXCompilerComboBox->addItem("");
   mpCXXCompilerComboBox->addItem("g++");
-#ifdef Q_OS_UNIX
   mpCXXCompilerComboBox->addItem("clang++");
+#if defined(_WIN32) && !defined(__MINGW32__)
+  mpCXXCompilerComboBox->addItem("cl");
+  mpCXXCompilerComboBox->addItem("clang-cl");
 #endif
-  OptionsDefaults::Simulation::cxxCompiler = MainWindow::instance()->getOMCProxy()->getCXXCompiler();
-  mpCXXCompilerComboBox->lineEdit()->setPlaceholderText(OptionsDefaults::Simulation::cxxCompiler);
+  // An empty field means the default compilers of the target, which omc knows.
+  // saveSimulationSettings sets the target afterwards.
+  OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
+  for (int i = 0; i < mpTargetBuildComboBox->count(); ++i) {
+    const QString target = mpTargetBuildComboBox->itemData(i).toString();
+    pOMCProxy->setCommandLineOptions(QString("--target=%1").arg(target));
+    mDefaultCompilers.insert(target, qMakePair(pOMCProxy->getCompiler(), pOMCProxy->getCXXCompiler()));
+  }
+  targetBuildChanged(mpTargetBuildComboBox->currentIndex());
 #ifdef Q_OS_WIN
   mpUseStaticLinkingCheckBox = new QCheckBox(tr("Use static Linking"));
   mpUseStaticLinkingCheckBox->setToolTip(tr("Enables static linking for the simulation executable. Default is dynamic linking."));
@@ -5316,19 +5321,14 @@ QString SimulationPage::getOutputMode()
 
 /*!
  * \brief SimulationPage::targetBuildChanged
- * Enable/Disable the Compiler and CXX Compiler fields.
+ * Shows the default compilers of the target.
  * \param index
  */
 void SimulationPage::targetBuildChanged(int index)
 {
-  const QString target = mpTargetBuildComboBox->itemData(index).toString();
-  if (target == "gcc" || target == "wsl") {
-    mpCompilerComboBox->setEnabled(true);
-    mpCXXCompilerComboBox->setEnabled(true);
-  } else {
-    mpCompilerComboBox->setEnabled(false);
-    mpCXXCompilerComboBox->setEnabled(false);
-  }
+  const QPair<QString, QString> compilers = mDefaultCompilers.value(mpTargetBuildComboBox->itemData(index).toString());
+  mpCompilerComboBox->lineEdit()->setPlaceholderText(compilers.first);
+  mpCXXCompilerComboBox->lineEdit()->setPlaceholderText(compilers.second);
 }
 
 /*!

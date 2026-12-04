@@ -104,8 +104,8 @@ end simulation;
 
 public function simulationCodeTarget
 "@author: adrpo
- returns: 'gcc' or 'msvc'
- usage: omc [+target=gcc|msvc], default to 'gcc'."
+ returns: 'clang', 'msvc' or 'wsl'
+ usage: omc [--target=clang|msvc|wsl], default to 'clang'."
   output String outCodeTarget;
 algorithm
   outCodeTarget := Flags.getConfigString(Flags.TARGET);
@@ -406,7 +406,7 @@ algorithm
 end simCodeTarget;
 
 public function targetTriple
-  "The lib/<triple>/omc holding the runtime --target builds against. --target=gcc
+  "The lib/<triple>/omc holding the runtime --target builds against. --target=clang
    uses the runtime of omc's own build: a MinGW compiler for the UCRT also links
    the MSVC one."
   output String triple;
@@ -429,14 +429,14 @@ end targetTriple;
 
 public function targetUsesToolchainFile
   "Whether --target compiles with another toolchain than the runtime it links was
-   built with: wsl, or gcc with an MSVC omc. lib/<triple>/omc/toolchain.txt then
+   built with: wsl, or clang with an MSVC omc. lib/<triple>/omc/toolchain.txt then
    gives the flags."
   output Boolean b;
 protected
   String target = Flags.getConfigString(Flags.TARGET);
 algorithm
   b := Autoconf.os == "Windows_NT" and
-       (target == "wsl" or (target == "gcc" and StringUtil.startsWith(System.openModelicaPlatform(), "msvc")));
+       (target == "wsl" or (target == "clang" and StringUtil.startsWith(System.openModelicaPlatform(), "msvc")));
 end targetUsesToolchainFile;
 
 public function targetIsWindows
@@ -450,7 +450,7 @@ public function targetIsWSL
 end targetIsWSL;
 
 public function targetIsMinGWForMSVC
-  "Whether --target=gcc builds with a MinGW compiler against the runtime of an MSVC omc."
+  "Whether --target=clang builds with a MinGW compiler against the runtime of an MSVC omc."
   output Boolean b = targetUsesToolchainFile() and not targetIsWSL();
 end targetIsMinGWForMSVC;
 

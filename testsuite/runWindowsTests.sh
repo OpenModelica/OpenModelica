@@ -69,7 +69,6 @@ setup_wine() {
 
   export WINEPREFIX="${WINEPREFIX:-${wine_dir}/prefix}"
   export WINEDEBUG="${WINEDEBUG:--all}"
-  export OMC_TOOLCHAIN=clang-cl
   # rtest points HOME elsewhere, so settle the xwin sysroot now.
   for d in "${XWIN_CACHE_DIR:-}" "${XWIN_CACHE_DIR:-}/xwin" "${CARGO_HOME:-}/xwin" \
            "${HOME}/.cache/cargo-xwin/xwin"; do

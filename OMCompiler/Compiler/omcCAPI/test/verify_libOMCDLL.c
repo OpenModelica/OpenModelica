@@ -188,7 +188,7 @@ int main(int argc, char **argv)
 
   InitMetaOMC();
 
-  check(InitOMC(&omc, "gcc", omhome) > 0 && omc != NULL, 3,
+  check(InitOMC(&omc, "clang", omhome) > 0 && omc != NULL, 3,
         "InitOMC()");
   omc_ready = 1;
 

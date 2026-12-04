@@ -15499,7 +15499,7 @@ end make2CMakeInclude;
 
 public function toolchainEnvironment
   "The cmd prefix that puts the toolchain of --target and a cmake on the PATH:
-  Visual Studio for msvc, MinGW for gcc with an MSVC omc (mingw_env.bat sets
+  Visual Studio for msvc, MinGW for clang with an MSVC omc (mingw_env.bat sets
   CC to cc, or to gcc if there is no clang). Empty for other targets."
   input String cc = "clang";
   output String prefix = "";

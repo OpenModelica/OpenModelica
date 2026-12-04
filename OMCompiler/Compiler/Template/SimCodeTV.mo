@@ -4497,8 +4497,8 @@ package Config
 
   function simulationCodeTarget
   "@author: adrpo
-   returns: 'gcc' or 'msvc'
-   usage: omc [+target=gcc|msvc], default to 'gcc'."
+   returns: 'clang', 'msvc' or 'wsl'
+   usage: omc [--target=clang|msvc|wsl], default to 'clang'."
     output String outCodeTarget;
   end simulationCodeTarget;
 
