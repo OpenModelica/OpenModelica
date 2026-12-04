@@ -1667,17 +1667,6 @@ Modelica Script Editor Options
 
   -  *Preview* - Shows the demo of the syntax highlighting.
 
-MetaModelica Editor Options
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
--  Colors
-
-  -  *Items* - List of categories used of syntax highlighting the code.
-
-  -  *Item Color* - Sets the color for the selected item.
-
-  -  *Preview* - Shows the demo of the syntax highlighting.
-
 SSP Editor Options
 ~~~~~~~~~~~~~~~~~~
 
@@ -2431,9 +2420,9 @@ where mat is a matlab file format, csv is a comma separated file and plt is an o
 
 Using OMEdit as Text Editor
 ---------------------------
-OMEdit can be be used as a Text editor. Currently support for editing MetaModelica,Modelica and C/C++
+OMEdit can be be used as a Text editor. Currently support for editing Modelica and C/C++
 are available with syntax highlighting and autocompletion of keywords and types. Additionaly the Modelica
-and MetaModelica files are provided with autocompletion of code-snippets along with keywords and types.
+files are provided with autocompletion of code-snippets along with keywords and types.
 The users can load the directory from file menu *File > Open Directory*. which opens the Directory structure
 in the Libraries-browser.
 

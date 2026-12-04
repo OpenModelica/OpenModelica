@@ -118,22 +118,6 @@ namespace OptionsDefaults
     }
   }
 
-  namespace MetaModelicaEditor {
-    QColor numberRuleColor = QColor(139, 0, 139);
-    QColor keywordRuleColor = QColor(139, 0, 0);
-    QColor typeRuleColor = QColor(255, 10, 10);
-    QColor quotesRuleColor = QColor(0, 139, 0);
-    QColor commentRuleColor = QColor(0, 150, 0);
-    // Defaults for dark mode. Read and saved under the "darkMode" settings group.
-    namespace DarkMode {
-      QColor numberRuleColor = QColor(251, 191, 36);
-      QColor keywordRuleColor = QColor(248, 113, 113);
-      QColor typeRuleColor = QColor(147, 197, 253);
-      QColor quotesRuleColor = QColor(134, 239, 172);
-      QColor commentRuleColor = QColor(148, 163, 184);
-    }
-  }
-
   namespace CRMLEditor {
     QColor numberRuleColor = QColor(139, 0, 139);
     QColor keywordRuleColor = QColor(139, 0, 0);

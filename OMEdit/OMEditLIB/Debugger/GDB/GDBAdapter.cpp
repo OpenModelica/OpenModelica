@@ -45,7 +45,6 @@
 #include "Debugger/StackFrames/StackFramesWidget.h"
 #include "Debugger/Locals/LocalsWidget.h"
 #include "Debugger/GDB/CommandFactory.h"
-#include "Debugger/Locals/ModelicaValue.h"
 #include "Simulation/SimulationOutputWidget.h"
 #include "Simulation/SimulationDialog.h"
 
@@ -587,39 +586,6 @@ void GDBAdapter::stackListVariablesCB(GDBMIResultRecord *pGDBMIResultRecord)
 }
 
 /*!
- * Callback function for handling the "-data-evaluate-expression (char*)getTypeOfAny(expr)" command.
- * \param pGDBMIResultRecord - the variable type result record.
- * \param pGDBMIResultRecord
- */
-/*
-  935^done,value="0x72e1938 \"String\""
-  59^done,value="0x5c012e0 \"record<GlobalScript.SymbolTable.SYMBOLTABLE>\""
-  Sometimes the values are optimized out if -O2 is used then we get this,
-  14^error,msg="value has been optimized out"
-  */
-void GDBAdapter::getTypeOfAnyCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  GDBMIResult *pGDBMIResult = 0;
-  QString metaTypeValue = "";
-  if (pGDBMIResultRecord->cls.compare("done") == 0) { // if the value is not optimized out then read the value.
-    pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult && pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = getGDBMIConstantValue(pGDBMIResult);
-      int beginIndex = value.indexOf("\"") + 1;
-      int endIndex = value.lastIndexOf("\"");
-      metaTypeValue = value.mid(beginIndex, endIndex - beginIndex);
-    }
-  } else if (pGDBMIResultRecord->cls.compare("error") == 0) { // if the value is optimized out then read the error message.
-    pGDBMIResult = getGDBMIResult("msg", pGDBMIResultRecord->miResultsList);
-    metaTypeValue = getGDBMIConstantValue(pGDBMIResult);
-  }
-  GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-  if (LocalsTreeItem *pLocalsTreeItem = qobject_cast<LocalsTreeItem*>(cmd.mpCallbackObject)) {
-    pLocalsTreeItem->setModelicaMetaType(metaTypeValue);
-  }
-}
-
-/*!
  * \brief GDBAdapter::dataEvaluateExpressionCB
  * Callback function for handling the "-data-evaluate-expression expr" command.
  * \param pGDBMIResultRecord - the variable value result record.
@@ -644,14 +610,14 @@ void GDBAdapter::dataEvaluateExpressionCB(GDBMIResultRecord *pGDBMIResultRecord)
 }
 
 /*!
- * \brief GDBAdapter::anyStringCB
- * Callback function for handling the "-data-evaluate-expression (char*)anyString(expr)" command.
+ * \brief GDBAdapter::stringDataCB
+ * Callback function for handling the "-data-evaluate-expression (char*)expr->data" command.
  * \param pGDBMIResultRecord - the variable value result record.
  */
 /*
   1302^done,value="0x456c158 \"C:/OpenModelica/trunk/build/\""
   */
-void GDBAdapter::anyStringCB(GDBMIResultRecord *pGDBMIResultRecord)
+void GDBAdapter::stringDataCB(GDBMIResultRecord *pGDBMIResultRecord)
 {
   if (pGDBMIResultRecord->cls.compare("done") == 0) {
     GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
@@ -663,97 +629,6 @@ void GDBAdapter::anyStringCB(GDBMIResultRecord *pGDBMIResultRecord)
       GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
       if (LocalsTreeItem *pLocalsTreeItem = qobject_cast<LocalsTreeItem*>(cmd.mpCallbackObject)) {
         pLocalsTreeItem->setValue(value.mid(beginIndex, endIndex - beginIndex));
-      }
-    }
-  }
-}
-
-/*!
- * \brief GDBAdapter::arrayLengthCB
- * Callback function for handling the "-data-evaluate-expression (int)arrayLength(expr)" command.
- * \param pGDBMIResultRecord - the variable value result record.
- */
-/*
-  252^done,value="3"
-  */
-void GDBAdapter::arrayLengthCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  if (pGDBMIResultRecord->cls.compare("done") == 0) {
-    GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = QString(pGDBMIResult->miValue->value.c_str());
-      value = StringHandler::removeFirstLastQuotes(value);
-      GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-      if (ModelicaValue *pModelicaValue = qobject_cast<ModelicaValue*>(cmd.mpCallbackObject)) {
-        pModelicaValue->setChildrenSize(value);
-        pModelicaValue->getLocalsTreeItem()->getLocalsTreeModel()->updateLocalsTreeItem(pModelicaValue->getLocalsTreeItem());
-      }
-    }
-  }
-}
-
-/*!
- * \brief GDBAdapter::getMetaTypeElementCB
- * Callback function for handling the "-data-evaluate-expression "(char*)getMetaTypeElementCB(expr, index)"" command.
- * \param pGDBMIResultRecord - the meta type element array as result record.
- */
-/*
-  20^done,value="0x59f7008 \"^omc_element{3411547,name,String,BouncingBall}\""
-  21^done,value="0x59f7008 \"^omc_element{21175143,subscripts,list<Any>,{NIL}}\""
-  */
-void GDBAdapter::getMetaTypeElementCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  if (pGDBMIResultRecord->cls.compare("done") == 0) {
-    GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = QString(pGDBMIResult->miValue->value.c_str());
-      value = StringHandler::removeFirstLastQuotes(value);
-      GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-      int beginIndex = value.indexOf("\"") + 1;
-      int endIndex = value.lastIndexOf("\"") - 1;
-      QString trimmedValue = value.mid(beginIndex, endIndex - beginIndex);
-      trimmedValue = trimmedValue.remove("\\");
-      QString name, displayName, type;
-      GDBMIResponse *pGDBMIResponse = parseGDBOutput(trimmedValue.toUtf8().constData());
-      if (pGDBMIResponse) {
-        if (pGDBMIResponse->type == GDBMIResponse::ResultRecordResponse) {
-          GDBMIResult* pGDBMIResult = getGDBMIResult("omc_element", pGDBMIResponse->miResultRecord->miResultsList);
-          if (pGDBMIResult->miValue->type == GDBMIValue::TupleValue) {
-            GDBMIResultList resultsList = pGDBMIResult->miValue->miTuple->miResultsList;
-            name = getGDBMIConstantValue(getGDBMIResult("name", resultsList));
-            displayName = getGDBMIConstantValue(getGDBMIResult("displayName", resultsList));
-            type = getGDBMIConstantValue(getGDBMIResult("type", resultsList));
-          }
-        }
-        delete pGDBMIResponse;
-      }
-      if (LocalsTreeItem *pLocalsTreeItem = qobject_cast<LocalsTreeItem*>(cmd.mpCallbackObject)) {
-        QVector<QVariant> localItemData;
-        localItemData << name << displayName << type << ""; /* always return 4 items */
-        MainWindow::instance()->getLocalsWidget()->getLocalsTreeModel()->insertLocalItemData(localItemData, pLocalsTreeItem);
-      }
-    }
-  }
-}
-
-/*!
- * \brief GDBAdapter::isOptionNoneCB
- * Callback function for handling the "-data-evaluate-expression (int)isOptionNone(expr)" command.
- * \param pGDBMIResultRecord - the option none value result record.
- */
-/*
-  252^done,value="1"
-  */
-void GDBAdapter::isOptionNoneCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  if (pGDBMIResultRecord->cls.compare("done") == 0) {
-    GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = QString(pGDBMIResult->miValue->value.c_str());
-      value = StringHandler::removeFirstLastQuotes(value);
-      GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-      if (ModelicaValue *pModelicaValue = qobject_cast<ModelicaValue*>(cmd.mpCallbackObject)) {
-        pModelicaValue->setChildrenSize(value);
       }
     }
   }

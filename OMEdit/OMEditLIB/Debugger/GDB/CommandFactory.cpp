@@ -282,110 +282,16 @@ QByteArray CommandFactory::dataEvaluateExpression(int thread, int frame, QString
 }
 
 /*!
- * \brief CommandFactory::getTypeOfAny
- * * Creates the -data-evaluate-expression --thread 1 --frame 0 "(char*)getTypeOfAny(expression, inRecord)" command.\n
- * \param expression - the expression to be evaluated.
+ * \brief CommandFactory::stringData
+ * Creates the -data-evaluate-expression --thread 1 --frame 0 "(char*)expression->data" command.\n
  * \param thread
  * \param frame
- * \param expression
- * \param inRecord
+ * \param expression - a modelica_string.
  * \return the command.
  */
-QByteArray CommandFactory::getTypeOfAny(int thread, int frame, QString expression, bool inRecord)
+QByteArray CommandFactory::stringData(int thread, int frame, QString expression)
 {
-  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(char*)getTypeOfAny(%3, %4)\"").arg(thread).arg(frame)
-      .arg(expression).arg(inRecord ? "1" : "0");
-  return command.toUtf8();
-}
-
-/*!
-
-  \return the command.
-  */
-/*!
- * \brief CommandFactory::anyString
- * Creates the -data-evaluate-expression --thread 1 --frame 0 "(char*)anyString(expr)" command.\n
- * \param expression - the expression to be evaluated.
- * \param thread
- * \param frame
- * \param expression
- * \return
- */
-QByteArray CommandFactory::anyString(int thread, int frame, QString expression)
-{
-  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(char*)anyString(%3)\"").arg(thread).arg(frame)
-      .arg(expression);
-  return command.toUtf8();
-}
-
-/*!
-
-  \return the command.
-  */
-/*!
- * \brief CommandFactory::getMetaTypeElement
- * Creates the -data-evaluate-expression --thread 1 --frame 0 "(char*)getMetaTypeElement(expr, index)" command.\n
- * \param expression - the expression to find.
- * \param frame
- * \param expression
- * \param index
- * \param mt
- * \return
- */
-QByteArray CommandFactory::getMetaTypeElement(int thread, int frame, QString expression, int index, metaType mt)
-{
-  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(char*)getMetaTypeElement(%3, %4, %5)\"").arg(thread)
-      .arg(frame).arg(expression).arg(index).arg(mt);
-  return command.toUtf8();
-}
-
-/*!
-
-  \return the command.
-  */
-/*!
- * \brief CommandFactory::arrayLength
- * Creates the -data-evaluate-expression --thread 1 --frame 0 "(int)mmc_gdb_arrayLength(expr)" command.\n
- * \param expression - the expression to find the array length.
- * \param thread
- * \param frame
- * \param expression
- * \return
- */
-QByteArray CommandFactory::arrayLength(int thread, int frame, QString expression)
-{
-  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(int)mmc_gdb_arrayLength(%3)\"").arg(thread).arg(frame)
-      .arg(expression);
-  return command.toUtf8();
-}
-
-/*!
- * \brief CommandFactory::listLength
- * Creates the -data-evaluate-expression --thread 1 --frame 0 "(int)listLength(expr)" command.\n
- * \param thread
- * \param frame
- * \param expression - the expression to find the list length.
- * \return
- */
-QByteArray CommandFactory::listLength(int thread, int frame, QString expression)
-{
-  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(int)listLength(%3)\"").arg(thread).arg(frame).arg(expression);
-  return command.toUtf8();
-}
-
-/*!
- * \brief CommandFactory::isOptionNone
- * Creates the -data-evaluate-expression --thread 1 --frame 0 "(int)isOptionNone(expr)" command.\n
- * \param expression - the expression to check if option is none.
- * \param thread
- * \param frame
- * \param expression
- * \return
- */
-QByteArray CommandFactory::isOptionNone(int thread, int frame, QString expression)
-{
-  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(int)isOptionNone(%3)\"").arg(thread).arg(frame)
-      .arg(expression);
+  QString command = QString("-data-evaluate-expression --thread %1 --frame %2 \"(char*)%3->data\"").arg(thread).arg(frame).arg(expression);
   return command.toUtf8();
 }
 

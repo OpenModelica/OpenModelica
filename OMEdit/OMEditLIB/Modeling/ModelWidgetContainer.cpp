@@ -6680,13 +6680,12 @@ void ModelWidget::createModelWidgetComponents()
         mpEditor->hide();
         connect(OptionsDialog::instance(), &OptionsDialog::mosEditorSettingsChanged, pMOSHighlighter, &MOSHighlighter::settingsChanged);
       } else if (Utilities::isModelicaFile(fileInfo.suffix())) {
-        mpEditor = new MetaModelicaEditor(this);
-        MetaModelicaHighlighter *pMetaModelicaHighlighter;
-        pMetaModelicaHighlighter = new MetaModelicaHighlighter(OptionsDialog::instance()->getMetaModelicaEditorPage(), mpEditor->getPlainTextEdit());
-        MetaModelicaEditor *pMetaModelicaEditor = dynamic_cast<MetaModelicaEditor*>(mpEditor);
-        pMetaModelicaEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
+        mpEditor = new ModelicaFileEditor(this);
+        ModelicaHighlighter *pModelicaHighlighter = new ModelicaHighlighter(OptionsDialog::instance()->getModelicaEditorPage(), mpEditor->getPlainTextEdit());
+        ModelicaFileEditor *pModelicaFileEditor = dynamic_cast<ModelicaFileEditor*>(mpEditor);
+        pModelicaFileEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
         mpEditor->hide();
-        connect(OptionsDialog::instance(), &OptionsDialog::metaModelicaEditorSettingsChanged, pMetaModelicaHighlighter, &MetaModelicaHighlighter::settingsChanged);
+        connect(OptionsDialog::instance(), &OptionsDialog::modelicaEditorSettingsChanged, pModelicaHighlighter, &ModelicaHighlighter::settingsChanged);
       } else {
         mpEditor = new TextEditor(this);
         TextEditor *pTextEditor = dynamic_cast<TextEditor*>(mpEditor);

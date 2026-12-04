@@ -117,18 +117,11 @@ QFontInfo Helper::monospacedFontInfo = QFontInfo(QFont());
 QString Helper::toolsOptionsPath;
 QString Helper::speedOptions = "10,5,2,1,0.5,0.2,0.1";
 QStringList Helper::timeDisplayUnits = QStringList() << "min" << "h" << "d";
-/* Meta Modelica Types */
-QString Helper::MODELICA_METATYPE = QString("modelica_metatype");
+/* C types of the generated code */
 QString Helper::MODELICA_STRING = QString("modelica_string");
 QString Helper::MODELICA_BOOLEAN = QString("modelica_boolean");
 QString Helper::MODELICA_INETGER = QString("modelica_integer");
 QString Helper::MODELICA_REAL = QString("modelica_real");
-QString Helper::REPLACEABLE_TYPE_ANY = QString("replaceable type Any");
-QString Helper::RECORD = QString("record");
-QString Helper::LIST = QString("list");
-QString Helper::OPTION = QString("Option");
-QString Helper::TUPLE = QString("tuple");
-QString Helper::ARRAY = QString("Array");
 QString Helper::VALUE_OPTIMIZED_OUT = QString("value has been optimized out");
 /* Modelica Types */
 QString Helper::STRING = QString("String");

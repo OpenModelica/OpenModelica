@@ -86,9 +86,7 @@ public:
   int row() const;
   LocalsTreeItem *parent();
   void retrieveType();
-  void retrieveModelicaMetaType();
   void retrieveValue();
-  void setModelicaMetaType(QString type);
   void setValue(QString value);
   void retrieveLocalChildren();
 private:
@@ -138,8 +136,6 @@ class LocalsTreeProxyModel : public QSortFilterProxyModel
   Q_OBJECT
 public:
   LocalsTreeProxyModel(QObject *parent = 0);
-protected:
-  virtual bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
 };
 
 class LocalsTreeView : public QTreeView

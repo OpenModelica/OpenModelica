@@ -60,7 +60,6 @@ class GeneralSettingsPage;
 class LibrariesPage;
 class TextEditorPage;
 class ModelicaEditorPage;
-class MetaModelicaEditorPage;
 class CRMLEditorPage;
 class MOSEditorPage;
 class OMSimulatorEditorPage;
@@ -112,7 +111,6 @@ public:
   void readTextEditorSettings();
   void readModelicaEditorSettings();
   void readMOSEditorSettings();
-  void readMetaModelicaEditorSettings();
   void readOMSimulatorEditorSettings();
   void readCRMLEditorSettings();
   void readCEditorSettings();
@@ -138,7 +136,6 @@ public:
   void saveTextEditorSettings();
   void saveModelicaEditorSettings();
   void saveMOSEditorSettings();
-  void saveMetaModelicaEditorSettings();
   void saveOMSimulatorEditorSettings();
   void saveCRMLEditorSettings();
   void saveCEditorSettings();
@@ -167,7 +164,6 @@ public:
   LibrariesPage* getLibrariesPage() {return mpLibrariesPage;}
   TextEditorPage* getTextEditorPage() {return mpTextEditorPage;}
   ModelicaEditorPage* getModelicaEditorPage() {return mpModelicaEditorPage;}
-  MetaModelicaEditorPage* getMetaModelicaEditorPage() {return mpMetaModelicaEditorPage;}
   CRMLEditorPage* getCRMLEditorPage() {return mpCRMLEditorPage;}
   MOSEditorPage* getMOSEditorPage() {return mpMOSEditorPage;}
   OMSimulatorEditorPage* getOMSimulatorEditorPage() {return mpOMSimulatorEditorPage;}
@@ -196,7 +192,6 @@ public:
 signals:
   void textSettingsChanged();
   void modelicaEditorSettingsChanged();
-  void metaModelicaEditorSettingsChanged();
   void crmlEditorSettingsChanged();
   void mosEditorSettingsChanged();
   void omsimulatorEditorSettingsChanged();
@@ -214,7 +209,6 @@ private:
   TextEditorPage *mpTextEditorPage;
   ModelicaEditorPage *mpModelicaEditorPage;
   MOSEditorPage *mpMOSEditorPage;
-  MetaModelicaEditorPage *mpMetaModelicaEditorPage;
   OMSimulatorEditorPage *mpOMSimulatorEditorPage;
   CRMLEditorPage *mpCRMLEditorPage;
   CEditorPage *mpCEditorPage;
@@ -528,24 +522,6 @@ public:
 private:
   OptionsDialog *mpOptionsDialog;
   QCheckBox *mpPreserveTextIndentationCheckBox;
-  CodeColorsWidget *mpCodeColorsWidget;
-signals:
-  void updatePreview();
-public slots:
-  void setLineWrapping(bool enabled);
-};
-
-class MetaModelicaEditorPage : public QWidget
-{
-  Q_OBJECT
-public:
-  MetaModelicaEditorPage(OptionsDialog *pOptionsDialog);
-  OptionsDialog* getOptionsDialog() {return mpOptionsDialog;}
-  void setColor(QString item, QColor color);
-  QColor getColor(QString item);
-  void emitUpdatePreview() {emit updatePreview();}
-private:
-  OptionsDialog *mpOptionsDialog;
   CodeColorsWidget *mpCodeColorsWidget;
 signals:
   void updatePreview();
