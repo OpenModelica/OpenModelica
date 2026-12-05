@@ -38,26 +38,6 @@ encapsulated package OMSimulatorExt
   package:     OMSimulatorExt
   description: This file contains OMSimulatorExt wrapper functions which are implemented in  C and Linked through DLL.
   "
-public function statusToString
-  input Integer status;
-  output String outstring;
-algorithm
-  if(status==0) then
-    outstring:="ok";
-  elseif(status==1) then
-    outstring:="warning";
-  elseif(status==2) then
-    outstring:="discard";
-  elseif(status==3) then
-    outstring:="error";
-  elseif(status==4) then
-    outstring:="fatal";
-  elseif(status==5) then
-    outstring:="pending";
-  else
-    outstring:="unknown_status";
-  end if;
-end statusToString;
 
 public function loadOMSimulator
   output Integer status;

@@ -96,24 +96,6 @@ algorithm
   length := Mutable.access(delst.length);
 end length;
 
-public function pop_front<T>
-  input MutableList<T> delst;
-  output T elt;
-protected
-  Integer length = Mutable.access(delst.length);
-  list<T> lst;
-algorithm
-  true := length>0;
-  Mutable.update(delst.length, length-1);
-  elt::lst := Mutable.access(delst.front);
-  if length==1 then
-    Mutable.update(delst.front, {});
-    Mutable.update(delst.back, {});
-    return;
-  end if;
-  Mutable.update(delst.front, lst);
-end pop_front;
-
 public function currentBackCell<T>
   input MutableList<T> delst;
   output list<T> last;
@@ -241,14 +223,6 @@ public impure function toListNoCopyNoClear<T>
 algorithm
   res := Mutable.access(delst.front);
 end toListNoCopyNoClear;
-
-public impure function clear<T>
-  input MutableList<T> delst;
-algorithm
-  Mutable.update(delst.back, {});
-  Mutable.update(delst.front, {});
-  Mutable.update(delst.length, 0);
-end clear;
 
 public impure function mapNoCopy_1<T, ArgT1>
   input MutableList<T> delst;

@@ -35,14 +35,6 @@
 
 encapsulated package Unzip
 
-function unzipPath
-  input String fileName;
-  input String pathToExtract;
-  input String destinationPath;
-  output Boolean success;
-  external "C" success = om_unzip(fileName, pathToExtract, destinationPath);
-end unzipPath;
-
 function unzipAll
   "Extracts every entry of fileName below destinationPath under its stored name."
   input String fileName;

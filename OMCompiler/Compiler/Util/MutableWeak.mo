@@ -92,21 +92,6 @@ static inline void* mutableWeakUpgrade(void *weak)
 ");
 end upgradeOwning;
 
-impure function ofValue
-  "A handle that *is* the value. In the C compiler no cell is needed at all --
-   a weak reference there is the strong one -- so the node is stored directly
-   and `value` reads it straight back, which is what the frontend did before
-   any of this."
-  input T val;
-  output MutableWeak<T> weak;
-external "C" weak=mutableWeakOfValue(val) annotation(Include="
-static inline void* mutableWeakOfValue(void *val)
-{
-  return val;
-}
-");
-end ofValue;
-
 impure function value
   "The value a handle made by `ofValue` holds."
   input MutableWeak<T> weak;

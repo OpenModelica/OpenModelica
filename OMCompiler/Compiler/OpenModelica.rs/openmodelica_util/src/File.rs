@@ -43,7 +43,7 @@ use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::OpenOptions;
 #[cfg(not(target_arch = "wasm32"))]
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Seek, Write};
 use std::sync::{Arc, Mutex};
 
 use arcstr::{ArcStr, literal};
@@ -406,37 +406,6 @@ pub fn writeEscape(file: File, data: ArcStr, escape: Escape) -> Result<()> {
     guard.write_bytes(&buf, "writeEscape")
 }
 
-pub fn seek(file: File, offset: i32, whence: Whence) -> Result<bool> {
-    let mut guard = file.inner.lock().unwrap();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let Some(f) = guard.file.as_mut() else { return Ok(false) };
-        let from = match whence {
-            Whence::Set => SeekFrom::Start(offset as u64),
-            Whence::Current => SeekFrom::Current(offset as i64),
-            Whence::End => SeekFrom::End(offset as i64),
-        };
-        Ok(f.seek(from).is_ok())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        if guard.mode.is_none() {
-            return Ok(false);
-        }
-        let base = match whence {
-            Whence::Set => 0i64,
-            Whence::Current => guard.pos as i64,
-            Whence::End => guard.buf.len() as i64,
-        };
-        let np = base + offset as i64;
-        if np < 0 {
-            return Ok(false);
-        }
-        guard.pos = np as usize;
-        Ok(true)
-    }
-}
-
 pub fn tell(file: File) -> i32 {
     let mut guard = file.inner.lock().unwrap();
     #[cfg(not(target_arch = "wasm32"))]
@@ -456,13 +425,6 @@ pub fn tell(file: File) -> i32 {
             None => -1,
         }
     }
-}
-
-pub fn getFilename(file: Option<i32>) -> Result<ArcStr> {
-    // `file` is the opaque registry handle produced by `getReference`.
-    let file = File::new(file)?;
-    let guard = file.inner.lock().unwrap();
-    Ok(guard.name.clone())
 }
 
 pub fn noReference() -> Option<i32> {

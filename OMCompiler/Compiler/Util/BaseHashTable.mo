@@ -161,82 +161,6 @@ algorithm
   outHashTable := (hashvec, varr, bsize, fntpl);
 end add;
 
-public function dumpHashTableStatistics "
-author: PA.
-dump statistics on how many entries per hash value. Useful to see how hash function behaves"
-  input HashTable hashTable;
-algorithm
- () := match hashTable
- local HashVector hvec;
-   case (hvec,_,_,_) algorithm
-      print("index list lengths:\n");
-      print(stringDelimitList(list(intString(listLength(l)) for l in hvec),","));
-      print("\n");
-      print("non-zero: " + String(sum(1 for l guard not listEmpty(l) in hvec)) + "/" + String(arrayLength(hvec)) +"\n");
-      print("max element: " + String(max(listLength(l) for l in hvec)) + "\n");
-      print("total entries: " + String(sum(listLength(l) for l in hvec)) + "\n");
-   then ();
- end match;
-end dumpHashTableStatistics;
-
-public function addNoUpdCheck
-  "Add a Key-Value tuple to hashtable, without checking if it already exists.
-   This function is thus more efficient than add if you already know that the
-   Key-Value tuple doesn't already exist in the hashtable."
-  input HashEntry entry;
-  input HashTable hashTable;
-  output HashTable outHashTable;
-algorithm
-  outHashTable := match (entry, hashTable)
-    local
-      Integer indx, newpos, bsize;
-      ValueArray varr;
-      HashNode indexes;
-      HashVector hashvec;
-      tuple<Key,Value> v;
-      Key key;
-      FuncsTuple fntpl;
-      FuncHash hashFunc;
-
-    // Adding when not existing previously
-    case ((v as (key, _)),
-       (hashvec, varr, bsize, fntpl as (hashFunc, _, _, _)))
-      algorithm
-        indx := intMod(hashFunc(key), bsize)+1;
-        (varr,newpos) := valueArrayAdd(varr, v);
-        indexes := hashvec[indx];
-        hashvec := arrayUpdate(hashvec, indx, ((key, newpos) :: indexes));
-      then
-        ((hashvec, varr, bsize, fntpl));
-
-  end match;
-end addNoUpdCheck;
-
-public function addUnique
-  "Add a Key-Value tuple to hashtable. If the Key is already used it fails."
-  input HashEntry entry;
-  input HashTable hashTable;
-  output HashTable outHashTable;
-protected
-  Integer indx, newpos, bsize;
-  ValueArray varr;
-  HashNode indexes;
-  HashVector hashvec;
-  Key key;
-  FuncsTuple fntpl;
-  FuncHash hashFunc;
-algorithm
-  // Adding when not existing previously
-  (key, _) := entry;
-  (hashvec, varr, bsize, fntpl as (hashFunc, _, _, _)) := hashTable;
-  failure(get(key, hashTable));
-  indx := intMod(hashFunc(key), bsize)+1;
-  (varr, newpos) := valueArrayAdd(varr, entry);
-  indexes := hashvec[indx];
-  hashvec := arrayUpdate(hashvec, indx, ((key, newpos) :: indexes));
-  outHashTable := (hashvec, varr, bsize, fntpl);
-end addUnique;
-
 public function update
   "Updates an already existing value in the hashtable. Fails if the entry does
    not exist."
@@ -254,26 +178,6 @@ algorithm
   valueArraySet(varr, index, entry);
 end update;
 
-public function delete
-  "Deletes the Value associatied with Key from the HashTable.
-   Note: This function does not delete from the index table, only from the
-   ValueArray. This means that a lot of deletions will not make the HashTable
-   more compact, it will still contain a lot of incices information."
-  input Key key;
-  input HashTable hashTable;
-protected
-  Integer indx;
-  ValueArray varr;
-algorithm
-  indx := hasKeyIndex(key, hashTable);
-  (_, varr, _, _) := hashTable;
-  if not valueArrayKeyIndexExists(varr, indx) then
-    print("BaseHashTable.delete failed\n");
-    fail();
-  end if;
-  valueArrayClear(varr, indx);
-end delete;
-
 public function hasKey "checks if the given key is in the hashTable"
   input Key key;
   input HashTable hashTable;
@@ -284,20 +188,6 @@ algorithm
   (_, varr, _, _) := hashTable;
    b := valueArrayKeyIndexExists(varr, hasKeyIndex(key, hashTable));
 end hasKey;
-
-public function anyKeyInHashTable "Returns true if any of the keys are present in the hashtable. Stops and returns true upon first occurence"
-  input list<Key> keys;
-  input HashTable ht;
-  output Boolean res;
-algorithm
-  for key in keys loop
-    if hasKey(key, ht) then
-      res := true;
-      return;
-    end if;
-  end for;
-  res := false;
-end anyKeyInHashTable;
 
 public function get
   "Returns a Value given a Key and a HashTable."
@@ -383,65 +273,6 @@ algorithm
 end dumpHashTable;
 
 
-public function debugDump
-  input HashTable ht;
-protected
-  FuncKeyString printKey;
-  FuncValString printValue;
-  Key k;
-
-  Integer n, size, i, j, szBucket;
-  array<Option<HashEntry>> arr;
-  HashEntry he;
-  array<HashNode> hashVector;
-algorithm
-  (hashVector, (n, size, arr), szBucket, (_, _, printKey, printValue)) := ht;
-  print("Debug HashTable:\n");
-  print("szBucket: " + intString(szBucket) + "\n");
-
-  print("Debug ValueArray:\n");
-  print("number of entires: " + intString(n) + "\n");
-  print("size: " + intString(size) + "\n");
-  i := 0;
-  for entry in arr loop
-    i := i+1;
-    if isSome(entry) then
-      SOME(he) := entry;
-      print(intString(i) + ": " + dumpTuple(he, printKey, printValue)  + "\n");
-    end if;
-  end for;
-
-  print("Debug HashVector:\n");
-  i := 0;
-  for node in hashVector loop
-    i := i+1;
-    if not listEmpty(node) then
-      print(intString(i) + ":");
-      for n in node loop
-        (k, j) := n;
-        print(" {" + printKey(k) + ", " + intString(j) + "}");
-      end for;
-      print("\n");
-    end if;
-  end for;
-end debugDump;
-
-protected function dumpTuple
-  input HashEntry tpl;
-  input FuncKeyString printKey;
-  input FuncValString printValue;
-  output String str;
-protected
-  Key k;
-  Value v;
-  String sk, sv;
-algorithm
-  (k, v) := tpl;
-  sk := printKey(k);
-  sv := printValue(v);
-  str := stringAppendList({"{", sk, ",{", sv, "}}"});
-end dumpTuple;
-
 public function hashTableValueList
   "Returns the Value entries as a list of Values."
   input HashTable hashTable;
@@ -469,18 +300,6 @@ algorithm
   outEntries := valueArrayList(varr);
 end hashTableList;
 
-public function hashTableListReversed
-  "Returns the entries in the hashTable as a list of HashEntries, in reverse
-   order."
-  input HashTable hashTable;
-  output list<HashEntry> entries;
-protected
-  ValueArray varr;
-algorithm
-  (_, varr, _, _) := hashTable;
-  entries := valueArrayListReversed(varr);
-end hashTableListReversed;
-
 public function valueArrayList
   "Transforms a ValueArray to a HashEntry list."
   input ValueArray valueArray;
@@ -492,18 +311,6 @@ algorithm
   outEntries := Array.fold(arr, List.consOption, {});
   outEntries := listReverse(outEntries);
 end valueArrayList;
-
-public function valueArrayListReversed
-  "Transforms a ValueArray to a HashEntry list, in reverse order compared to
-   valueArrayList."
-  input ValueArray valueArray;
-  output list<HashEntry> entries;
-protected
-  array<Option<HashEntry>> arr;
-algorithm
-  (_, _, arr) := valueArray;
-  entries := Array.fold(arr, List.consOption, {});
-end valueArrayListReversed;
 
 public function hashTableCurrentSize
   "Returns the number of elements inserted into the table"
@@ -573,19 +380,6 @@ algorithm
   end match;
 end valueArraySet;
 
-function valueArrayClear
-  "Clears the n:th variable in the ValueArray (set to NONE())."
-  input ValueArray valueArray;
-  input Integer pos;
-protected
-  array<Option<HashEntry>> arr;
-  Integer size;
-algorithm
-  (_, size, arr) := valueArray;
-  true := pos <= size; // TODO: Needed? arrayUpdate checks bounds and we should more reasonably check n?
-  arrayUpdate(arr, pos,NONE());
-end valueArrayClear;
-
 protected
 function getValueArray
   "Retrieve the n:th Value from ValueArray, index from 1..n."
@@ -620,22 +414,6 @@ algorithm
   end match;
 end valueArrayKeyIndexExists;
 
-public function copy
-  "Makes a copy of a hashtable."
-  input HashTable inHashTable;
-  output HashTable outCopy;
-protected
-  HashVector hv;
-  Integer bs, vs, ve;
-  FuncsTuple ft;
-  array<Option<HashEntry>> vae;
-algorithm
-  (hv, (vs, ve, vae), bs, ft) := inHashTable;
-  hv := arrayCopy(hv);
-  vae := arrayCopy(vae);
-  outCopy := (hv, (vs, ve, vae), bs, ft);
-end copy;
-
 public function clear
   "Clears the hashtable."
   input output HashTable ht;
@@ -661,54 +439,6 @@ algorithm
   end for;
   ht := (hv, (0, ve, vae), bs, ft);
 end clear;
-
-public function clearAssumeNoDelete
-  "Clears a HashTable that has not been properly stored, but was known to never delete an element (making the values sequential SOME() for as long as there are elements). NOTE: Does not handle arrays that were expanded?"
-  input HashTable ht;
-protected
-  HashVector hv;
-  Integer bs, vs, ve, hash_idx;
-  FuncsTuple ft;
-  FuncHash hashFunc;
-  Key key;
-  array<Option<HashEntry>> vae;
-  constant Boolean workaroundForBug=true "TODO: Make it impossible to update a value by not updating n (fully mutable HT instead of this hybrid)";
-  constant Boolean debug=false;
-algorithm
-  (hv, (vs, ve, vae), bs, ft as (hashFunc,_,_,_)) := ht;
-  for i in 1:ve loop
-    () := match arrayGet(vae, i)
-      case SOME((key,_))
-        algorithm
-          if not workaroundForBug then
-            hash_idx := intMod(hashFunc(key), bs) + 1;
-            arrayUpdate(hv, hash_idx, {});
-          end if;
-          arrayUpdate(vae, i, NONE());
-        then ();
-      else
-        algorithm
-          if not workaroundForBug then return; end if;
-        then ();
-    end match;
-  end for;
-  if debug then
-    for i in vae loop
-      if isSome(i) then
-        print("vae not empty\n");
-        break;
-      end if;
-    end for;
-  end if;
-  if workaroundForBug then
-    for i in 1:arrayLength(hv) loop
-      if not listEmpty(arrayGet(hv,i)) then
-        if debug then print("hv not empty\n"); end if;
-        arrayUpdate(hv,i,{});
-      end if;
-    end for;
-  end if;
-end clearAssumeNoDelete;
 
 annotation(__OpenModelica_Interface="util");
 end BaseHashTable;

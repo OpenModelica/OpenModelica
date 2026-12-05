@@ -122,24 +122,20 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("ErrorImpl__setCheckpoint", Infallible);
         m.insert("ErrorImpl__rollBack", Infallible);
         m.insert("ErrorImpl__delCheckpoint", Infallible);
-        m.insert("ErrorImpl__deleteNumCheckpoints", Infallible);
         m.insert("ErrorImpl__rollbackNumCheckpoints", Infallible);
         m.insert("ErrorImpl__getNumCheckpoints", Infallible);
-        m.insert("ErrorImpl__isTopCheckpoint", Infallible);
         m.insert("ErrorImpl__getNumErrorMessages", Infallible);
         m.insert("ErrorImpl__getNumWarningMessages", Infallible);
         m.insert("ErrorImpl__clearMessages", Infallible);
         m.insert("ErrorImpl__getCheckpointMessages", Infallible);
         m.insert("ErrorImpl__pop", Infallible);
         m.insert("ErrorImpl__pushMessages", Infallible);
-        m.insert("ErrorImpl__freeMessages", Infallible);
         m.insert("Error_addSourceMessage", Infallible);
         m.insert("Error_getMessages", Infallible);
         m.insert("Error_getNumMessages", Infallible);
         m.insert("Error_initAssertionFunctions", Infallible);
         m.insert("Error_moveMessagesToParentThread", Infallible);
         m.insert("Error_printCheckpointMessagesStr", Infallible);
-        m.insert("Error_printErrorsNoWarning", Infallible);
         m.insert("Error_printMessagesStr", Infallible);
         m.insert("Error_registerModelicaFormatError", Infallible);
         m.insert("Error_setShowErrorMessages", Infallible);
@@ -170,15 +166,12 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // All File/Buffer ops are NYI stubs that fail; appendReversedList
         // is the only fully-implemented one.
         m.insert("IOStreamExt_createFile", Fallible);
-        m.insert("IOStreamExt_closeFile", Fallible);
         m.insert("IOStreamExt_deleteFile", Fallible);
-        m.insert("IOStreamExt_clearFile", Fallible);
         m.insert("IOStreamExt_printFile", Fallible);
         m.insert("IOStreamExt_readFile", Fallible);
         m.insert("IOStreamExt_appendFile", Fallible);
         m.insert("IOStreamExt_createBuffer", Fallible);
         m.insert("IOStreamExt_deleteBuffer", Fallible);
-        m.insert("IOStreamExt_clearBuffer", Fallible);
         m.insert("IOStreamExt_readBuffer", Fallible);
         m.insert("IOStreamExt_appendBuffer", Fallible);
         m.insert("IOStreamExt_printBuffer", Fallible);
@@ -327,10 +320,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Print_writeBuf", Fallible);
         m.insert("Print_writeBufConvertLines", Fallible);
 
-        // ── Serializer.mo ──────────────────────────────────────────────────
-        m.insert("Serializer_outputFile", Infallible);
-        m.insert("Serializer_bypass", Infallible);
-
         // ── Settings.mo ────────────────────────────────────────────────────
         m.insert("SettingsImpl__setInstallationDirectoryPath", Infallible);
         m.insert("SettingsImpl__setModelicaPath", Infallible);
@@ -374,7 +363,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__chdir", Infallible); // returns int status
         m.insert("SystemImpl__copyFile", Infallible); // returns int status
         m.insert("SystemImpl__copyPath", Infallible); // returns int status
-        m.insert("SystemImpl__covertTextFileToCLiteral", Infallible);
         m.insert("SystemImpl__createDirectory", Infallible);
         m.insert("SystemImpl__createTemporaryDirectory", Fallible); // mkdtemp failure throws
         m.insert("SystemImpl__ctime", Infallible);
@@ -384,7 +372,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__fflush", Infallible);
         m.insert("SystemImpl__fileContentsEqual", Infallible);
         m.insert("SystemImpl__fputs", Infallible);
-        m.insert("SystemImpl__getCurrentTime", Infallible);
         m.insert("SystemImpl__getSizeOfData", Infallible);
         m.insert("SystemImpl__gettext", Infallible);
         m.insert("SystemImpl__gettextInit", Infallible);
@@ -397,7 +384,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__realRand", Infallible);
         m.insert("SystemImpl__regularFileExists", Infallible);
         m.insert("SystemImpl__regularFileReadable", Infallible);
-        m.insert("SystemImpl__regularFileWritable", Infallible);
         m.insert("SystemImpl__relocateFunctions", Infallible);
         m.insert("SystemImpl__removeDirectory", Infallible);
         m.insert("SystemImpl__removeFile", Infallible);
@@ -414,7 +400,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__systemCallParallel", Infallible);
         m.insert("SystemImpl__time", Infallible);
         m.insert("SystemImpl__unescapedStringLength", Infallible);
-        m.insert("SystemImpl__waitForInput", Infallible);
         m.insert("SystemImpl__winGetSystemDirectoryA", Infallible); // reports an error, does not fail
         m.insert("SystemImpl_tmpTickIndex", Infallible);
         m.insert("SystemImpl_tmpTickIndexReserve", Infallible);
@@ -430,7 +415,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_basename", Infallible);
         m.insert("System_dirname", Infallible);
         m.insert("System_escapedString", Infallible);
-        m.insert("System_fileIsNewerThan", Fallible); // fails when a file is missing
         m.insert("System_freeFunction", Fallible);
         m.insert("System_freeLibrary", Fallible);
         m.insert("System_gccDumpMachine", Infallible);
@@ -438,7 +422,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getCCompiler", Infallible);
         m.insert("System_getCFlags", Infallible);
         m.insert("System_getCXXCompiler", Infallible);
-        m.insert("System_getClassnamesForSimulation", Infallible);
         m.insert("System_getCurrentDateTime", Infallible);
         m.insert("System_getCurrentTimeStr", Fallible); // localtime failure throws
         m.insert("System_getFileModificationTime", Infallible);
@@ -451,16 +434,10 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getLinker", Infallible);
         m.insert("System_getMemorySize", Infallible);
         m.insert("System_getOMPCCompiler", Infallible);
-        m.insert("System_getPartialInstantiation", Infallible);
         m.insert("System_getSimulationHelpTextSphinx", Infallible);
         m.insert("System_getTerminalWidth", Infallible);
-        m.insert("System_getTimerCummulatedTime", Infallible);
-        m.insert("System_getTimerElapsedTime", Infallible);
-        m.insert("System_getTimerIntervalTime", Infallible);
-        m.insert("System_getTimerStackIndex", Infallible);
         m.insert("System_getUUIDStr", Infallible);
         m.insert("System_getUsesCardinality", Infallible);
-        m.insert("System_getVariableValue", Fallible); // throws on lookup failure
         m.insert("System_getuid", Infallible);
         m.insert("System_isCancelled", Infallible); // pure read of the cancel flag
         m.insert("System_alarmExpired", Infallible); // pure read of the alarm flag
@@ -478,7 +455,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_numProcessors", Infallible);
         m.insert("System_openModelicaPlatform", Infallible);
         m.insert("System_openModelicaPlatformAlternative", Infallible);
-        m.insert("System_popen", Infallible); // returns status via output arg
         m.insert("System_readEnv", Fallible); // throws on missing var
         m.insert("System_readFile", Fallible);
         m.insert("System_realIsNaN", Infallible);
@@ -491,30 +467,22 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_realtimeTick", Fallible);
         m.insert("System_realtimeTock", Fallible);
         m.insert("System_regex", Infallible); // numMatches returned as 0 on bad regex
-        m.insert("System_resetTimer", Infallible);
-        m.insert("System_setClassnamesForSimulation", Infallible);
         m.insert("System_setHasExpandableConnectors", Infallible);
         m.insert("System_setHasInnerOuterDefinitions", Infallible);
         m.insert("System_setHasOverconstrainedConnectors", Infallible);
         m.insert("System_setHasPartialInstances", Infallible);
         m.insert("System_setHasStreamConnectors", Infallible);
-        m.insert("System_setPartialInstantiation", Infallible);
         m.insert("System_setUsesCardinality", Infallible);
         m.insert("System_snprintff", Fallible); // format-arg validation throws
         m.insert("System_splitOnNewline", Fallible); // allocation failure throws
         m.insert("System_sprintff", Fallible);
-        m.insert("System_startTimer", Infallible);
-        m.insert("System_stopTimer", Infallible);
-        m.insert("System_strcmp", Infallible);
         m.insert("System_strcmp_offset", Infallible);
         m.insert("System_stringFind", Fallible); // fails when not found
-        m.insert("System_stringFindString", Infallible);
         m.insert("System_stringReplace", Fallible); // NULL on alloc fail throws
         m.insert("System_strncmp", Infallible);
         m.insert("System_strtok", Infallible);
         m.insert("System_strtokIncludingDelimiters", Infallible);
         m.insert("System_subDirectories", Infallible);
-        m.insert("System_threadFail", Infallible); // its only purpose is to fail
         m.insert("System_tolower", Infallible);
         m.insert("System_toupper", Infallible);
         m.insert("System_trim", Infallible);
@@ -583,7 +551,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("pointerAccess", Infallible);
 
         // ── Unzip.mo / PackageManagerExt.mo / SemanticVersion.mo ───────────
-        m.insert("om_unzip", Infallible);
         m.insert("om_unzip_all", Infallible);
         m.insert("om_zip", Infallible);
         m.insert("om_zip_paths", Infallible);
@@ -606,9 +573,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("om_file_write_binary_integer", Fallible);
         m.insert("om_file_write_binary_real", Fallible);
         m.insert("om_file_write_escape", Fallible);
-        m.insert("om_file_seek", Infallible);
         m.insert("om_file_tell", Infallible);
-        m.insert("om_file_get_filename", Infallible);
         m.insert("om_file_no_reference", Infallible);
         m.insert("om_file_get_reference", Infallible);
         m.insert("om_file_release_reference", Infallible);

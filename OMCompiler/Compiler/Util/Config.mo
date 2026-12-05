@@ -62,12 +62,6 @@ algorithm
   outBoolean := Flags.getConfigBool(Flags.TYPE_INFO);
 end typeinfo;
 
-public function splitArrays
-  output Boolean outBoolean;
-algorithm
-  outBoolean := not Flags.getConfigBool(Flags.KEEP_ARRAYS);
-end splitArrays;
-
 public function modelicaOutput
   output Boolean outBoolean;
 algorithm
@@ -160,14 +154,6 @@ algorithm
   outBoolean := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.OPTIMICA);
 end acceptOptimicaGrammar;
 
-public function acceptPDEModelicaGrammar
-"returns: true if Optimica grammar is accepted or false otherwise
- usage: omc [-g=Modelica|ParModelica|Optimica|PDEModelica], default to 'Modelica'."
-  output Boolean outBoolean;
-algorithm
-  outBoolean := intEq(Flags.getConfigEnum(Flags.GRAMMAR), Flags.PDEMODELICA);
-end acceptPDEModelicaGrammar;
-
 public function getAnnotationVersion
 "returns what flag was given at start
      omc [+annotationVersion=3.x]
@@ -178,14 +164,6 @@ public function getAnnotationVersion
 algorithm
   annotationVersion := Flags.getConfigString(Flags.ANNOTATION_VERSION);
 end getAnnotationVersion;
-
-public function setAnnotationVersion
-"setAnnotationVersion(\"3.x\");
-   for annotations: 1.x or 2.x or 3.x"
-  input String annotationVersion;
-algorithm
-  FlagsUtil.setConfigString(Flags.ANNOTATION_VERSION, annotationVersion);
-end setAnnotationVersion;
 
 public function getNoSimplify
 "returns what flag was given at start
@@ -211,26 +189,12 @@ algorithm
   limit := Flags.getConfigInt(Flags.VECTORIZATION_LIMIT);
 end vectorizationLimit;
 
-public function setVectorizationLimit
-  "Sets the vectorization limit, see vectorizationLimit above."
-  input Integer limit;
-algorithm
-  FlagsUtil.setConfigInt(Flags.VECTORIZATION_LIMIT, limit);
-end setVectorizationLimit;
-
 public function getDefaultOpenCLDevice
   "Returns the id for the default OpenCL device to be used."
   output Integer defdevid;
 algorithm
   defdevid := Flags.getConfigInt(Flags.DEFAULT_OPENCL_DEVICE);
 end getDefaultOpenCLDevice;
-
-public function setDefaultOpenCLDevice
-  "Sets the default OpenCL device to be used."
-  input Integer defdevid;
-algorithm
-  FlagsUtil.setConfigInt(Flags.DEFAULT_OPENCL_DEVICE, defdevid);
-end setDefaultOpenCLDevice;
 
 public function showAnnotations
   output Boolean show;
@@ -292,12 +256,6 @@ algorithm
   show := Flags.getConfigBool(Flags.ORDER_CONNECTIONS);
 end orderConnections;
 
-public function setOrderConnections
-  input Boolean show;
-algorithm
-  FlagsUtil.setConfigBool(Flags.ORDER_CONNECTIONS, show);
-end setOrderConnections;
-
 public function getPreOptModules
   output list<String> outStringLst;
 algorithm
@@ -322,29 +280,11 @@ algorithm
   outStringLst := Flags.getConfigStringList(Flags.INIT_OPT_MODULES);
 end getInitOptModules;
 
-public function setPreOptModules
-  input list<String> inStringLst;
-algorithm
-  FlagsUtil.setConfigStringList(Flags.PRE_OPT_MODULES, inStringLst);
-end setPreOptModules;
-
-public function setPostOptModules
-  input list<String> inStringLst;
-algorithm
-  FlagsUtil.setConfigStringList(Flags.POST_OPT_MODULES, inStringLst);
-end setPostOptModules;
-
 public function getIndexReductionMethod
   output String outString;
 algorithm
   outString := Flags.getConfigString(Flags.INDEX_REDUCTION_METHOD);
 end getIndexReductionMethod;
-
-public function setIndexReductionMethod
-  input String inString;
-algorithm
-  FlagsUtil.setConfigString(Flags.INDEX_REDUCTION_METHOD, inString);
-end setIndexReductionMethod;
 
 public function getCheapMatchingAlgorithm
   output Integer outInteger;
@@ -352,23 +292,11 @@ algorithm
   outInteger := Flags.getConfigInt(Flags.CHEAPMATCHING_ALGORITHM);
 end getCheapMatchingAlgorithm;
 
-public function setCheapMatchingAlgorithm
-  input Integer inInteger;
-algorithm
-  FlagsUtil.setConfigInt(Flags.CHEAPMATCHING_ALGORITHM, inInteger);
-end setCheapMatchingAlgorithm;
-
 public function getMatchingAlgorithm
   output String outString;
 algorithm
   outString := Flags.getConfigString(Flags.MATCHING_ALGORITHM);
 end getMatchingAlgorithm;
-
-public function setMatchingAlgorithm
-  input String inString;
-algorithm
-  FlagsUtil.setConfigString(Flags.MATCHING_ALGORITHM, inString);
-end setMatchingAlgorithm;
 
 public function getTearingMethod
   output String outString;
@@ -376,23 +304,11 @@ algorithm
   outString := Flags.getConfigString(Flags.TEARING_METHOD);
 end getTearingMethod;
 
-public function setTearingMethod
-  input String inString;
-algorithm
-  FlagsUtil.setConfigString(Flags.TEARING_METHOD, inString);
-end setTearingMethod;
-
 public function getTearingHeuristic
   output String outString;
 algorithm
   outString := Flags.getConfigString(Flags.TEARING_HEURISTIC);
 end getTearingHeuristic;
-
-public function setTearingHeuristic
-  input String inString;
-algorithm
-  FlagsUtil.setConfigString(Flags.TEARING_HEURISTIC, inString);
-end setTearingHeuristic;
 
 public function simCodeTarget "Default is set by +simCodeTarget=C.
   \"C+Rust\" generates the same sources as \"C\" and differs only in what the
@@ -465,12 +381,6 @@ public function simCodeRustRuntime "+simCodeTarget=C+Rust: link libSimulationRun
 algorithm
   rust := Flags.getConfigString(Flags.SIMCODE_TARGET) == "C+Rust";
 end simCodeRustRuntime;
-
-public function setsimCodeTarget
-  input String inString;
-algorithm
-  FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, inString);
-end setsimCodeTarget;
 
 public function getLanguageStandard
   output LanguageStandard outStandard;
@@ -614,23 +524,11 @@ algorithm
   end match;
 end versionStringToStd2;
 
-public function showErrorMessages
-  output Boolean outShowErrorMessages;
-algorithm
-  outShowErrorMessages := Flags.getConfigBool(Flags.SHOW_ERROR_MESSAGES);
-end showErrorMessages;
-
 public function scalarizeMinMax
   output Boolean outScalarizeMinMax;
 algorithm
   outScalarizeMinMax := Flags.getConfigBool(Flags.SCALARIZE_MINMAX);
 end scalarizeMinMax;
-
-public function scalarizeBindings
-  output Boolean outScalarizeBindings;
-algorithm
-  outScalarizeBindings := Flags.getConfigBool(Flags.SCALARIZE_BINDINGS);
-end scalarizeBindings;
 
 public function profileSome
   output Boolean outBoolean;

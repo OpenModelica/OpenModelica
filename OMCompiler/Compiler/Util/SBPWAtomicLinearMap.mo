@@ -125,13 +125,6 @@ public
     output SBLinearMap lmap = map.lmap;
   end lmap;
 
-  function isEmpty
-    input SBPWAtomicLinearMap map;
-    output Boolean empty;
-  algorithm
-    empty := SBAtomicSet.isEmpty(map.dom) and SBLinearMap.isEmpty(map.lmap);
-  end isEmpty;
-
   function image
     input SBPWAtomicLinearMap map;
     input SBAtomicSet set;
@@ -209,15 +202,6 @@ public
     aux := image(inv, actual_im);
     outSet := SBAtomicSet.intersection(map.dom, aux);
   end preImage;
-
-  function isEqual
-    input SBPWAtomicLinearMap map1;
-    input SBPWAtomicLinearMap map2;
-    output Boolean equal;
-  algorithm
-    equal := SBAtomicSet.isEqual(map1.dom, map2.dom) and
-             SBLinearMap.isEqual(map1.lmap, map2.lmap);
-  end isEqual;
 
   function toString
     input SBPWAtomicLinearMap map;

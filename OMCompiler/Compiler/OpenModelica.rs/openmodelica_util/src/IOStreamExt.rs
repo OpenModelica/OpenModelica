@@ -26,16 +26,8 @@ pub fn createFile(_fileName: ArcStr) -> Result<i32> {
     nyi!("createFile")
 }
 
-pub fn closeFile(_fileID: i32) -> Result<()> {
-    nyi!("closeFile")
-}
-
 pub fn deleteFile(_fileID: i32) -> Result<()> {
     nyi!("deleteFile")
-}
-
-pub fn clearFile(_fileID: i32) -> Result<()> {
-    nyi!("clearFile")
 }
 
 pub fn appendFile(_fileID: i32, _inString: ArcStr) -> Result<()> {
@@ -60,10 +52,6 @@ pub fn appendBuffer(_bufferID: i32, _inString: ArcStr) -> Result<()> {
 
 pub fn deleteBuffer(_bufferID: i32) -> Result<()> {
     nyi!("deleteBuffer")
-}
-
-pub fn clearBuffer(_bufferID: i32) -> Result<()> {
-    nyi!("clearBuffer")
 }
 
 pub fn readBuffer(_bufferID: i32) -> Result<ArcStr> {

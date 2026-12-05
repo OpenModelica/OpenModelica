@@ -24,14 +24,6 @@ fn report(r: openmodelica_zip::Result<()>) -> bool {
     false
 }
 
-pub fn unzipPath(fileName: ArcStr, pathToExtract: ArcStr, destinationPath: ArcStr) -> bool {
-    report(openmodelica_zip::unzip_path(
-        &fileName,
-        &pathToExtract,
-        &destinationPath,
-    ))
-}
-
 pub fn unzipAll(fileName: ArcStr, destinationPath: ArcStr) -> bool {
     report(openmodelica_zip::unzip_all(&fileName, &destinationPath))
 }

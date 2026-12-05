@@ -42,7 +42,6 @@ encapsulated uniontype SBPWLinearMap
 protected
   import Array;
   import MetaModelica.Dangerous.*;
-  import System;
   import Vector;
 
 public
@@ -263,46 +262,6 @@ public
     outMap := new(Vector.toArray(ress), Vector.toArray(reslm));
   end compPW;
 
-  function minInvCompact
-    input SBPWLinearMap map;
-    output SBPWLinearMap outMap;
-  protected
-    SBSet aux_dom, dom_inv;
-    SBLinearMap aux_map, map_inv;
-    array<Integer> min;
-    array<Real> resg, reso, g, o;
-  algorithm
-    if arrayLength(map.dom) <> 1 then
-      // Warning: There should be only one component.
-      outMap := newEmpty();
-      return;
-    end if;
-
-    aux_dom := arrayGet(map.dom, 1);
-    dom_inv := image(map, aux_dom);
-    aux_map := arrayGet(map.lmap, 1);
-    map_inv := SBLinearMap.inverse(aux_map);
-    min := SBSet.minElem(aux_dom);
-
-    g := SBLinearMap.gain(map_inv);
-    o := SBLinearMap.offset(map_inv);
-
-    resg := arrayCreateNoInit(arrayLength(g), 0.0);
-    reso := arrayCreateNoInit(arrayLength(o), 0.0);
-
-    for i in 1:arrayLength(g) loop
-      if g[i] == intReal(System.intMaxLit()) then
-        resg[i] := 0;
-        reso[i] := intReal(min[i]);
-      else
-        resg[i] := g[i];
-        reso[i] := o[i];
-      end if;
-    end for;
-
-    outMap := new(arrayCreate(1, dom_inv), arrayCreate(1, SBLinearMap.new(resg, reso)));
-  end minInvCompact;
-
   function wholeDom
     input SBPWLinearMap map;
     output SBSet set;
@@ -354,45 +313,6 @@ public
 
     outMap := new(Vector.toArray(sres), Vector.toArray(lres));
   end combine;
-
-  function atomize
-    input SBPWLinearMap map;
-    output SBPWLinearMap outMap;
-  protected
-    list<SBSet> dres = {};
-    array<SBSet> dom = map.dom;
-    list<SBLinearMap> lres = {};
-    array<SBLinearMap> lm = map.lmap;
-    SBSet d, aux;
-    SBLinearMap l;
-    array<SBAtomicSet> asets;
-  algorithm
-    for i in 1:arrayLength(dom) loop
-      d := dom[i];
-      l := lm[i];
-      asets := UnorderedSet.toArray(SBSet.asets(d));
-
-      for s in asets loop
-        aux := SBSet.newEmpty();
-        aux := SBSet.addAtomicSet(s, aux);
-
-        dres := aux :: dres;
-        lres := l :: lres;
-      end for;
-    end for;
-
-    outMap := new(listArray(listReverseInPlace(dres)),
-                  listArray(listReverseInPlace(lres)));
-  end atomize;
-
-  function isEqual
-    input SBPWLinearMap map1;
-    input SBPWLinearMap map2;
-    output Boolean equal;
-  algorithm
-    equal := Array.isEqualOnTrue(map1.dom, map2.dom, SBSet.isEqual) and
-             Array.isEqualOnTrue(map1.lmap, map2.lmap, SBLinearMap.isEqual);
-  end isEqual;
 
   function toString
     input SBPWLinearMap map;

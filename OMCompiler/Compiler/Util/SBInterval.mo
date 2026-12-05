@@ -111,14 +111,6 @@ public
     output SBInterval int = INTERVAL(-1, 0, -1);
   end newEmpty;
 
-  function newUnit
-    output SBInterval int = INTERVAL(1, 1, 1);
-  end newUnit;
-
-  function newFull
-    output SBInterval int = INTERVAL(1, 1, System.intMaxLit());
-  end newFull;
-
   function lowerBound
     input SBInterval int;
     output Integer lo = int.lo;
@@ -133,14 +125,6 @@ public
     input SBInterval int;
     output Integer hi = int.hi;
   end upperBound;
-
-  function crop
-    input output SBInterval int;
-  algorithm
-    if int.hi < System.intMaxLit() then
-      int.hi := int.hi - mod(int.hi - int.lo, int.step);
-    end if;
-  end crop;
 
   function intersection
     input SBInterval int1;
@@ -230,70 +214,6 @@ public
       end if;
     end if;
   end complement;
-
-  function affine
-    "Affine function for scaling and offsetting an interval."
-    input SBInterval int;
-    input Real gain;
-    input Integer offset;
-    output SBInterval res;
-  protected
-    Real lo, step, hi;
-    Integer ilo, istep, ihi;
-  algorithm
-    INTERVAL(lo, step, hi) := int;
-
-    if gain > 0 then
-      lo := lo * gain + offset;
-      hi := hi * gain + offset;
-      step := step * gain;
-
-      if step < 1 then
-        step := 1.0;
-        lo := ceil(lo);
-        hi := floor(hi);
-      end if;
-
-      if lo < 0 then
-        lo := lo + step * (1 + floor(abs(lo) / step));
-      end if;
-
-      if hi < lo then
-        // Empty interval.
-        res := newEmpty();
-      else
-        ilo := integer(lo);
-        ihi := integer(hi);
-        istep := if ilo == ihi then 1 else integer(step);
-
-        res := new(ilo, istep, ihi);
-      end if;
-    else
-      if offset > 0 then
-        res := new(offset, 1, offset);
-      else
-        // Empty interval.
-        res := newEmpty();
-      end if;
-    end if;
-  end affine;
-
-  function cardinality
-    input SBInterval int;
-    output Integer card = realInt(intReal(int.hi - int.lo)/intReal(int.step));
-  end cardinality;
-
-  function contains
-    "Returns true if c belongs to the interval, otherwise false."
-    input Integer c;
-    input SBInterval int;
-    output Boolean res;
-  algorithm
-    res := not isEmpty(int) and
-           c >= int.lo and
-           c <= int.hi and
-           mod(c - int.lo, int.step) == 0;
-  end contains;
 
   function isEmpty
     input SBInterval int;

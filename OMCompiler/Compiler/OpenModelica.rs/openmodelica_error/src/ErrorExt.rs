@@ -360,28 +360,6 @@ pub fn delCheckpoint(id: ArcStr) {
     });
 }
 
-/// Pop the topmost `n` checkpoints. Used to unwind after a stack-overflow
-/// exception where the matching `delCheckpoint`s were skipped.
-pub fn deleteNumCheckpoints(n: i32) {
-    with_state(|s| {
-        for _ in 0..n.max(0) {
-            if s.check_points.pop().is_none() {
-                break;
-            }
-        }
-    });
-}
-
-/// Free a previously `popCheckPoint`-saved list of message handles.
-///
-/// In the C++ runtime each handle is a raw `ErrorMessage*` heap pointer
-/// that must be `delete`d. In Rust the `QueuedMessage` lives by value, so
-/// there is nothing to free — the handle list is purely an opaque
-/// MetaModelica value we no longer reference once it is dropped.
-pub fn freeMessages(_handles: List<i32>) {
-    // Intentionally empty — see doc comment.
-}
-
 /// Drain and return the messages added since the most recent checkpoint,
 /// oldest first. Like `ErrorImpl__getCheckpointMessages` this *consumes*
 /// the messages (popping consecutive duplicates as it goes); callers that
@@ -619,10 +597,6 @@ pub fn runtime_warning(msg: &str) {
     add_runtime_message_at(msg, Severity::WARNING);
 }
 
-pub fn isTopCheckpoint(id: ArcStr) -> bool {
-    with_state(|s| s.check_points.last().map(|(_, cid)| cid == &id).unwrap_or(false))
-}
-
 /// Drain a worker's pending messages into the parallel staging buffer. A no-op
 /// outside a parallel run, or on the parent thread itself (rayon may run a task
 /// inline — those messages are already where they belong).
@@ -690,26 +664,6 @@ pub fn printCheckpointMessagesStr(warningsAsErrors: bool) -> ArcStr {
             out.insert(0, '\n');
             out.insert_str(0, &line);
             pop_message(s, false);
-        }
-        ArcStr::from(out)
-    })
-}
-
-/// Drain the whole queue, rendering only ERROR/INTERNAL messages (oldest
-/// first); warnings and notifications are discarded. Unlike the other
-/// drains this does *not* suppress consecutive duplicates — the C++
-/// `ErrorImpl__printErrorsNoWarning` pops each entry individually. (The
-/// C++ version also forgets to decrement `numWarningMessages` for the
-/// discarded warnings; we keep the counters consistent instead.)
-pub fn printErrorsNoWarning() -> ArcStr {
-    with_state(|s| {
-        let mut out = String::new();
-        while let Some(m) = s.queue.pop() {
-            bump_counters(s, &m.msg.severity, -1);
-            if matches!(m.msg.severity, Severity::ERROR | Severity::INTERNAL) {
-                out.insert(0, '\n');
-                out.insert_str(0, &m.rendered(false));
-            }
         }
         ArcStr::from(out)
     })

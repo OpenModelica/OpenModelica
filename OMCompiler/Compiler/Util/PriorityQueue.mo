@@ -89,12 +89,6 @@ constant T empty = {};
 /*
 function isEmpty = listEmpty;
 */
-function isEmpty
-  input T ts;
-  output Boolean isEmpty;
-algorithm
-  isEmpty := listEmpty(ts);
-end isEmpty;
 
 function insert
   input Element elt;
@@ -143,35 +137,6 @@ algorithm
     else ins(link(t1,t2), meld(inTs1,inTs2));
   end match;
 end meld2;
-
-function findMin
-  input T inTs;
-  output Element elt;
-algorithm
-  elt := match inTs
-    local
-      Tree t;
-      Element x,y;
-      T ts;
-
-    case {t} then root(t);
-    case t::ts
-      algorithm
-        x := root(t);
-        y := findMin(ts);
-      then if compareElement(x,y) then x else y;
-  end match;
-end findMin;
-
-function deleteMin
-  input T ts;
-  output T ots;
-protected
-  T ts1,ts2;
-algorithm
-  (NODE(trees=ts1),ts2) := getMin(ts);
-  ots := meld(listReverse(ts1),ts2);
-end deleteMin;
 
 function deleteAndReturnMin
   input T ts;

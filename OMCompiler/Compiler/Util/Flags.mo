@@ -1511,14 +1511,6 @@ algorithm
   isMember := listMember(hasMember, Flags.getConfigStringList(inFlag));
 end isConfigFlagSet;
 
-public function getConfigName
-  "Returns name of configuration flag"
-  input ConfigFlag inFlag;
-  output String name;
-algorithm
-  CONFIG_FLAG(name = name) := inFlag;
-end getConfigName;
-
 public function getConfigValue
   "Returns the value of a configuration flag."
   input ConfigFlag inFlag;

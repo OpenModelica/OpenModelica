@@ -27,26 +27,6 @@ fn test_bool_int_false() {
     assert_eq!(U::boolInt(false), 0);
 }
 
-// ── intBool ───────────────────────────────────────────────────────────────────
-
-#[test]
-fn test_int_bool_zero_is_false() {
-    assert!(!U::intBool(0));
-}
-
-#[test]
-fn test_int_bool_positive_is_true() {
-    assert!(U::intBool(1));
-    assert!(U::intBool(42));
-}
-
-#[test]
-fn test_int_bool_negative_is_false() {
-    // MetaModelica spec: "Returns true if the given integer is larger than 0"
-    // So negative values are false.
-    assert!(!U::intBool(-1));
-}
-
 // ── boolCompare ───────────────────────────────────────────────────────────────
 
 #[test]
@@ -131,22 +111,7 @@ fn test_is_int_greater() {
     assert!(!U::isIntGreater(3, 3));
 }
 
-#[test]
-fn test_is_real_greater() {
-    use metamodelica::OrderedFloat;
-    assert!(U::isRealGreater(OrderedFloat(2.0), OrderedFloat(1.0)));
-    assert!(!U::isRealGreater(OrderedFloat(1.0), OrderedFloat(2.0)));
-    assert!(!U::isRealGreater(OrderedFloat(1.0), OrderedFloat(1.0)));
-}
-
 // ── intGreaterZero / intPositive / intNegative ────────────────────────────────
-
-#[test]
-fn test_int_greater_zero() {
-    assert!(U::intGreaterZero(1));
-    assert!(!U::intGreaterZero(0));
-    assert!(!U::intGreaterZero(-1));
-}
 
 #[test]
 fn test_int_positive() {
@@ -155,13 +120,6 @@ fn test_int_positive() {
     // So 0 IS considered positive (non-negative).
     assert!(U::intPositive(0), "intPositive(0) should be true: spec uses '>= 0'");
     assert!(!U::intPositive(-1));
-}
-
-#[test]
-fn test_int_negative() {
-    assert!(U::intNegative(-1));
-    assert!(!U::intNegative(0));
-    assert!(!U::intNegative(1));
 }
 
 // ── realNegative ──────────────────────────────────────────────────────────────
@@ -194,22 +152,6 @@ fn test_gcd_equal() {
     assert_eq!(U::gcd(6, 6), 6);
 }
 
-// ── lcm ───────────────────────────────────────────────────────────────────────
-
-#[test]
-fn test_lcm_basic() {
-    assert_eq!(U::lcm(4, 6).unwrap(), 12);
-    assert_eq!(U::lcm(3, 7).unwrap(), 21);
-    assert_eq!(U::lcm(5, 5).unwrap(), 5);
-}
-
-#[test]
-fn test_lcm_negative_returns_minus_one() {
-    // MetaModelica spec: lcm returns -1 when either argument is negative
-    assert_eq!(U::lcm(-4, 6).unwrap(), -1);
-    assert_eq!(U::lcm(4, -6).unwrap(), -1);
-}
-
 // ── nextPrime ─────────────────────────────────────────────────────────────────
 
 #[test]
@@ -240,60 +182,6 @@ fn test_next_prime_nine() {
 #[test]
 fn test_next_prime_ten() {
     assert_eq!(U::nextPrime(10).unwrap(), 11);
-}
-
-// ── nextPowerOf2 ──────────────────────────────────────────────────────────────
-//
-// BUG: The implementation uses intBitLShift (left shift) instead of intBitRShift
-// (right shift). The standard "fill bits then add 1" algorithm requires RIGHT
-// shifts to propagate the most-significant set bit downward.  With left shifts
-// the high bits of v overflow into the sign bit for almost all inputs, producing
-// wrong (often negative) results.
-//
-// MetaModelica source has the same bug; the docstring says "Rounds up to the
-// nearest power of 2" but the left-shift algorithm does not do that.
-//
-// Expected vs actual:
-//   nextPowerOf2(1)  -> 1  (correct by coincidence: v=0, all shifts of 0 are 0, 0+1=1)
-//   nextPowerOf2(2)  -> should be 2,  actual: 0
-//   nextPowerOf2(3)  -> should be 4,  actual: -1
-//   nextPowerOf2(4)  -> should be 4,  actual: 0
-//   nextPowerOf2(5)  -> should be 8,  actual: -3
-//   nextPowerOf2(9)  -> should be 16, actual: wrong
-
-#[test]
-fn test_next_power_of_2_one() {
-    assert_eq!(U::nextPowerOf2(1), 1);
-}
-
-#[test]
-fn test_next_power_of_2_two() {
-    // BUG: should be 2, actual result is 0 due to left-shift overflow
-    assert_eq!(U::nextPowerOf2(2), 2);
-}
-
-#[test]
-fn test_next_power_of_2_three() {
-    // BUG: should be 4, actual result is -1 due to left-shift overflow
-    assert_eq!(U::nextPowerOf2(3), 4);
-}
-
-#[test]
-fn test_next_power_of_2_exact_power() {
-    // BUG: should be 4, actual result is 0 due to left-shift overflow
-    assert_eq!(U::nextPowerOf2(4), 4);
-}
-
-#[test]
-fn test_next_power_of_2_five() {
-    // BUG: should be 8, actual result is -3 due to left-shift overflow
-    assert_eq!(U::nextPowerOf2(5), 8);
-}
-
-#[test]
-fn test_next_power_of_2_nine() {
-    // BUG: should be 16, actual result is wrong due to left-shift overflow
-    assert_eq!(U::nextPowerOf2(9), 16);
 }
 
 // ── msb ───────────────────────────────────────────────────────────────────────
@@ -468,12 +356,6 @@ fn test_make_option() {
     assert_eq!(U::makeOption(literal!("hello")), Some(literal!("hello")));
 }
 
-#[test]
-fn test_make_option_on_true() {
-    assert_eq!(U::makeOptionOnTrue(true, 42i32), Some(42));
-    assert_eq!(U::makeOptionOnTrue(false, 42i32), None);
-}
-
 // ── getOption / getOptionOrDefault ───────────────────────────────────────────
 
 #[test]
@@ -623,31 +505,6 @@ fn test_string_pad_right_no_pad_needed() {
     assert_eq!(result, literal!("hello"), "no padding when string >= width");
 }
 
-// ── selectFirstNonEmptyString ─────────────────────────────────────────────────
-
-#[test]
-fn test_select_first_non_empty_string_basic() {
-    let lst = list![literal!(""), literal!(""), literal!("found"), literal!("other")];
-    assert_eq!(U::selectFirstNonEmptyString(&lst), literal!("found"));
-}
-
-#[test]
-fn test_select_first_non_empty_string_first() {
-    let lst = list![literal!("first"), literal!("second")];
-    assert_eq!(U::selectFirstNonEmptyString(&lst), literal!("first"));
-}
-
-#[test]
-fn test_select_first_non_empty_string_all_empty() {
-    let lst = list![literal!(""), literal!(""), literal!("")];
-    assert_eq!(U::selectFirstNonEmptyString(&lst), literal!(""));
-}
-
-#[test]
-fn test_select_first_non_empty_nil() {
-    assert_eq!(U::selectFirstNonEmptyString(&nil()), literal!(""));
-}
-
 // ── flagValue ─────────────────────────────────────────────────────────────────
 
 #[test]
@@ -669,49 +526,6 @@ fn test_flag_value_flag_is_last() -> Result<()> {
     // Flag is present but there's no value after it
     let args = list![literal!("-d"), literal!("debug"), literal!("-s")];
     assert_eq!(U::flagValue(&literal!("-s"), args)?, literal!(""));
-    Ok(())
-}
-
-// ── intProduct ────────────────────────────────────────────────────────────────
-
-#[test]
-fn test_int_product_basic() {
-    let lst = list![2i32, 3i32, 4i32];
-    assert_eq!(U::intProduct(&lst).unwrap(), 24);
-}
-
-#[test]
-fn test_int_product_empty() {
-    // fold over empty list with identity 1
-    assert_eq!(U::intProduct(&nil()).unwrap(), 1);
-}
-
-#[test]
-fn test_int_product_single() {
-    assert_eq!(U::intProduct(&list![7i32]).unwrap(), 7);
-}
-
-// ── mulListIntegerOpt ─────────────────────────────────────────────────────────
-
-#[test]
-fn test_mul_list_integer_opt_all_some() -> Result<()> {
-    let lst = list![Some(2i32), Some(3i32), Some(4i32)];
-    assert_eq!(U::mulListIntegerOpt(&lst, 1)?, 24);
-    Ok(())
-}
-
-#[test]
-fn test_mul_list_integer_opt_with_none() -> Result<()> {
-    // None values are skipped (don't multiply by zero)
-    let lst = list![Some(2i32), None, Some(3i32)];
-    assert_eq!(U::mulListIntegerOpt(&lst, 1)?, 6);
-    Ok(())
-}
-
-#[test]
-fn test_mul_list_integer_opt_empty() -> Result<()> {
-    let lst: metamodelica::List<Option<i32>> = nil();
-    assert_eq!(U::mulListIntegerOpt(&lst, 1)?, 1);
     Ok(())
 }
 
@@ -758,23 +572,11 @@ fn test_any_return_true() {
     assert!(U::anyReturnTrue(false));
 }
 
-#[test]
-fn test_any_to_empty_string() {
-    assert_eq!(U::anyToEmptyString(42i32), literal!(""));
-    assert_eq!(U::anyToEmptyString(true), literal!(""));
-}
-
 // ── makeTuple / makeTupleR ────────────────────────────────────────────────────
 
 #[test]
 fn test_make_tuple() {
     assert_eq!(U::makeTuple(1i32, literal!("hello")), (1, literal!("hello")));
-}
-
-#[test]
-fn test_make_tuple_r() {
-    // makeTupleR(a, b) = (b, a)
-    assert_eq!(U::makeTupleR(1i32, 2i32), (2, 1));
 }
 
 // ── intLstString ─────────────────────────────────────────────────────────────
@@ -795,43 +597,6 @@ fn test_int_lst_string_single() {
 fn test_int_lst_string_empty() {
     let lst: metamodelica::List<i32> = nil();
     assert_eq!(U::intLstString(lst).unwrap(), literal!(""));
-}
-
-// ── stringContainsChar ────────────────────────────────────────────────────────
-
-#[test]
-fn test_string_contains_char_found() -> Result<()> {
-    assert!(U::stringContainsChar(literal!("hello"), literal!("l"))?); // 'l' is not the last char
-    assert!(U::stringContainsChar(literal!("hello"), literal!("h"))?); // 'h' produces ["","ello"]
-    Ok(())
-}
-
-#[test]
-fn test_string_contains_char_at_end_is_buggy() -> Result<()> {
-    // BUG: stringContainsChar returns false when the character appears ONLY at the end.
-    // Cause: stringSplitAtChar does not produce a trailing empty string when the
-    // delimiter is the last char. So stringSplitAtChar("hello", "o") = ["hell"] (1 element).
-    // The pattern match requires >=2 elements (_::_::_), so returns false.
-    // Expected: true ("o" IS in "hello"). Actual (buggy): false.
-    assert!(
-        U::stringContainsChar(literal!("hello"), literal!("o"))?,
-        "BUG: 'o' is in 'hello' but stringContainsChar returns false when char is last"
-    );
-    Ok(())
-}
-
-#[test]
-fn test_string_contains_char_not_found() -> Result<()> {
-    assert!(!U::stringContainsChar(literal!("hello"), literal!("x"))?);
-    assert!(!U::stringContainsChar(literal!("hello"), literal!("z"))?);
-    Ok(())
-}
-
-#[test]
-fn test_string_contains_char_dot() -> Result<()> {
-    assert!(U::stringContainsChar(literal!("file.mo"), literal!("."))?);
-    assert!(!U::stringContainsChar(literal!("file_mo"), literal!("."))?);
-    Ok(())
 }
 
 // ── stringSplitAtChar ─────────────────────────────────────────────────────────

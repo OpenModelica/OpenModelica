@@ -51,23 +51,11 @@ function createFile
   external "C" fileID=IOStreamExt_createFile(fileName);
 end createFile;
 
-function closeFile
-  input Integer fileID;
-
-  external "C" IOStreamExt_closeFile(fileID);
-end closeFile;
-
 function deleteFile
   input Integer fileID;
 
   external "C" IOStreamExt_deleteFile(fileID);
 end deleteFile;
-
-function clearFile
-  input Integer fileID;
-
-  external "C" IOStreamExt_clearFile(fileID);
-end clearFile;
 
 function appendFile
   input Integer fileID;
@@ -108,12 +96,6 @@ function deleteBuffer
 
   external "C" IOStreamExt_deleteBuffer(bufferID);
 end deleteBuffer;
-
-function clearBuffer
-  input Integer bufferID;
-
-  external "C" IOStreamExt_clearBuffer(bufferID);
-end clearBuffer;
 
 function readBuffer
   input Integer bufferID;

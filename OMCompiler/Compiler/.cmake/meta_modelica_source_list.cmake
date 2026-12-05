@@ -132,7 +132,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSet.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable2.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable3.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable5.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCG.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrefSimVar.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrILst.mo
@@ -417,11 +416,9 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/VisualXMLTpl.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Autoconf.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTree.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTreeString.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlSetInt.mo
 
-    # ${CMAKE_CURRENT_SOURCE_DIR}/Util/BasePVector.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ContainerImage.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/DisjointSets.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ExpandableArray.mo
