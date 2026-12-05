@@ -2292,5 +2292,5 @@ algorithm
   end match;
 end createBackendLabelVars2;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end ReduceDAE;

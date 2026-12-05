@@ -5693,5 +5693,5 @@ algorithm
 end simpleMatching;
 
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end Tearing;

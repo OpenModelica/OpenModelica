@@ -483,5 +483,15 @@ algorithm
   end match;
 end isArrayVar;
 
+public function replaceSimVarName "updates the name of simVarIn.
+author:Waurich TUD 2014-05"
+  input DAE.ComponentRef cref;
+  input SimCodeVar.SimVar simVarIn;
+  output SimCodeVar.SimVar simVarOut = simVarIn;
+algorithm
+  simVarOut.name := cref;
+  simVarOut.arrayCref := ComponentReference.getArrayCref(cref);
+end replaceSimVarName;
+
 annotation(__OpenModelica_Interface="simcode_util");
 end SimCodeUtilShared;

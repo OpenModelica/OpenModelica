@@ -63,7 +63,6 @@ protected
 import AdjacencyMatrix;
 import Algorithm;
 import Array;
-import BackendDAEOptimize;
 import BackendDAETransform;
 import BackendDump;
 import BackendDAEEXT;
@@ -75,24 +74,18 @@ import BinaryTree;
 import Causalize;
 import CheckModel;
 import ClassInf;
-import CommonSubExpression;
 import ComponentReference;
 import ComponentReferenceBasics;
 import Config;
 import DAEDump;
-import DAEMode;
 import DAEUtil;
-import DataReconciliation;
 import Debug;
 import Differentiate;
 import Dump;
 import DumpGraphML;
-import DynamicOptimization;
 import ElementSource;
 import Error;
-import ErrorExt;
 import EvaluateFunctions;
-import EvaluateParameter;
 import ExecStat.execStat;
 import ExpandableArray;
 import Ceval;
@@ -101,35 +94,23 @@ import ExpressionBasics;
 import ExpressionDump;
 import ExpressionSimplify;
 import ExpressionSolve;
-import FindZeroCrossings;
 import Flags;
-import FlagsUtil;
 import Global;
-import HpcOmEqSystems;
 import HashSet;
 import HashTableExpToExp;
 import IndexReduction;
-import Initialization;
 import Inline;
-import InlineArrayEquations;
 import List;
 import Matching;
 import MetaModelica.Dangerous;
-import OnRelaxation;
-import RemoveSimpleEquations;
-import ResolveLoops;
 import SCode;
 import SCodeUtil;
 import Sorting;
-import StackOverflow;
-import SymbolicJacobian;
-import SynchronousFeatures;
+import SymbolicJacobianUtil;
 import System;
-import Tearing;
 import Types;
 import UnorderedSet;
 import Values;
-import XMLDump;
 import ZeroCrossings;
 
 public function isInitializationDAE
@@ -5244,7 +5225,7 @@ algorithm
         false := intEq(rowmark[rabs],-mark);
         // de/dvar
         BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(vars, rabs);
-        if CommonSubExpression.isCSECref(cr) then
+        if BackendVariable.isCSECref(cr) then
           solvab := BackendDAE.SOLVABILITY_UNSOLVABLE();
           cons := {};
         else
@@ -7233,163 +7214,6 @@ end traverseBackendDAEExpsOptEqnWithUpdate;
  * Equation System Pipeline
  ************************************************/
 
-public function getSolvedSystem "Run the equation system pipeline."
-  input BackendDAE.BackendDAE inDAE;
-  input String fileNamePrefix;
-  input Option<list<String>> strPreOptModules = NONE();
-  input Option<String> strmatchingAlgorithm = NONE();
-  input Option<String> strdaeHandler = NONE();
-  input Option<list<String>> strPostOptModules = NONE();
-  output BackendDAE.BackendDAE outSimDAE;
-  output BackendDAE.BackendDAE outInitDAE;
-  output Option<BackendDAE.BackendDAE> outInitDAE_lambda0_option;
-  output list<BackendDAE.Equation> outRemovedInitialEquationLst;
-protected
-  BackendDAE.BackendDAE dae, simDAE, outInitDAE_lambda0;
-  list<tuple<BackendDAEFunc.optimizationModule, String>> preOptModules;
-  list<tuple<BackendDAEFunc.optimizationModule, String>> postOptModules;
-  tuple<BackendDAEFunc.StructurallySingularSystemHandlerFunc, String, BackendDAEFunc.stateDeselectionFunc, String> daeHandler;
-  tuple<BackendDAEFunc.matchingAlgorithmFunc, String> matchingAlgorithm;
-  BackendDAE.Variables globalKnownVars;
-  Integer numCheckpoints, oldSize;
-  AvlTreePathFunction.Tree funcTree;
-algorithm
-  numCheckpoints:=ErrorExt.getNumCheckpoints();
-  try
-  StackOverflow.clearStacktraceMessages();
-  setGlobalRoot(Global.adjacencyIfCondCache, NONE());
-  preOptModules := getPreOptModules(strPreOptModules);
-  postOptModules := getPostOptModules(strPostOptModules);
-  matchingAlgorithm := getMatchingAlgorithm(strmatchingAlgorithm);
-  daeHandler := getIndexReductionMethod(strdaeHandler);
-
-  if Flags.isSet(Flags.DUMP_DAE_LOW) or Flags.isSet(Flags.OPT_DAE_DUMP) then
-    BackendDump.dumpBackendDAE(inDAE, "dumpdaelow (before pre-optimization)");
-    if Flags.isSet(Flags.ADDITIONAL_GRAPHVIZ_DUMP) then
-      BackendDump.graphvizAdjacencyMatrix(inDAE, "dumpdaelow");
-    end if;
-  end if;
-
-  // pre-optimization phase
-  dae := preOptimizeDAE(inDAE, preOptModules);
-
-  execStat("pre-optimization done (n="+String(daeSize(dae))+")");
-  // transformation phase (matching and sorting using index reduction method)
-  Error.checkCancel();
-  dae := causalizeDAE(dae, NONE(), matchingAlgorithm, daeHandler, true);
-  execStat("matching and sorting (n="+String(daeSize(dae))+")");
-
-  // synchronous features post-phase
-  dae := SynchronousFeatures.synchronousFeatures(dae);
-  if Flags.isSet(Flags.OPT_DAE_DUMP) then
-    BackendDump.dumpBackendDAE(dae, "synchronousFeatures");
-  end if;
-
-  if Flags.isSet(Flags.GRAPHML) then
-    BackendDump.dumpBipartiteGraphDAE(dae, fileNamePrefix);
-  end if;
-
-  if Flags.isSet(Flags.EVAL_OUTPUT_ONLY) then
-    oldSize := daeSize(dae);
-    dae := BackendDAEOptimize.evaluateOutputsOnly(dae);
-    execStat("evaluateOutputsOnly (n=" + intString(oldSize) + " -> n=" + intString(daeSize(dae)) + ")");
-  end if;
-
-  //generate Jacobian for StateSets for initial state selection
-  Error.checkCancel();
-  dae := SymbolicJacobian.calculateStateSetsJacobians(dae);
-
-  // generate system for initialization
-  Error.checkCancel();
-  (outInitDAE, outInitDAE_lambda0_option, outRemovedInitialEquationLst, globalKnownVars, dae) := Initialization.solveInitialSystem(dae);
-  if Flags.isSet(Flags.WARN_NO_NOMINAL) then
-    warnAboutIterationVariablesWithNoNominal(outInitDAE);
-  end if;
-
-  // use function tree from initDAE further for simDAE
-  simDAE := BackendDAEUtil.setFunctionTree(dae, BackendDAEUtil.getFunctions(outInitDAE.shared));
-
-  // Set updated globalKnownVars
-  simDAE := setDAEGlobalKnownVars(simDAE, globalKnownVars);
-
-  // add initial assignmnents to all algorithms
-  simDAE := BackendDAEOptimize.addInitialStmtsToAlgorithms(simDAE, false);
-
-  // remove homotopy and initial calls
-  simDAE := Initialization.removeInitializationStuff(simDAE);
-
-  // post-optimization phase
-  simDAE := postOptimizeDAE(simDAE, postOptModules, matchingAlgorithm, daeHandler);
-  if Flags.isSet(Flags.WARN_NO_NOMINAL) then
-    warnAboutIterationVariablesWithNoNominal(simDAE);
-  end if;
-  outInitDAE := Initialization.addStateSetJacobianInputs(outInitDAE, simDAE);
-
-  // sort the globalKnownVars
-  simDAE := sortGlobalKnownVarsInDAE(simDAE);
-  execStat("sort global known variables");
-
-  // remove unused functions
-  funcTree := BackendDAEOptimize.copyRecordConstructorAndExternalObjConstructorDestructor(BackendDAEUtil.getFunctions(simDAE.shared));
-  funcTree := BackendDAEOptimize.removeUnusedFunctions(outInitDAE.eqs, outInitDAE.shared, outRemovedInitialEquationLst, BackendDAEUtil.getFunctions(simDAE.shared), funcTree);
-  if isSome(outInitDAE_lambda0_option) then
-    SOME(outInitDAE_lambda0) := outInitDAE_lambda0_option;
-    funcTree := BackendDAEOptimize.removeUnusedFunctions(outInitDAE_lambda0.eqs, simDAE.shared, {}, BackendDAEUtil.getFunctions(simDAE.shared), funcTree);
-  end if;
-  funcTree := BackendDAEOptimize.removeUnusedFunctions(simDAE.eqs, simDAE.shared, {}, BackendDAEUtil.getFunctions(simDAE.shared), funcTree);
-  outSimDAE := BackendDAEUtil.setFunctionTree(simDAE, funcTree);
-
-  execStat("remove unused functions");
-
-  if Flags.isSet(Flags.DUMP_INDX_DAE) then
-    BackendDump.dumpBackendDAE(outSimDAE, "dumpindxdae");
-    if Flags.isSet(Flags.ADDITIONAL_GRAPHVIZ_DUMP) then
-      BackendDump.graphvizBackendDAE(outSimDAE, "dumpindxdae");
-    end if;
-  end if;
-  if Flags.isSet(Flags.DUMP_BACKENDDAE_INFO) or Flags.isSet(Flags.DUMP_STATESELECTION_INFO) or Flags.isSet(Flags.DUMP_DISCRETEVARS_INFO) then
-    BackendDump.dumpCompShort(outSimDAE);
-  end if;
-  if Flags.isSet(Flags.DUMP_EQNINORDER) then
-    BackendDump.dumpEqnsSolved(outSimDAE, "indxdae: eqns in order");
-  end if;
-  if Flags.isSet(Flags.DUMP_LOOPS) or Flags.isSet(Flags.DUMP_LOOPS_VERBOSE) then
-    print("\n" + BackendDump.BORDER + "\n\n Algbraic Loops (Simulation): \n\n" + BackendDump.BORDER + "\n");
-    BackendDump.dumpLoops(outSimDAE);
-    print("\n" + BackendDump.BORDER + "\n\n Algbraic Loops (Initialization): \n\n" + BackendDump.BORDER + "\n");
-    BackendDump.dumpLoops(outInitDAE);
-    if isSome(outInitDAE_lambda0_option) then
-      print("\n" + BackendDump.BORDER + "\n\n Algbraic Loops (Initialization Lambda=0 (Homotopy)): \n\n" + BackendDump.BORDER + "\n");
-      BackendDump.dumpLoops(Util.getOption(outInitDAE_lambda0_option));
-    end if;
-  end if;
-  checkBackendDAEWithErrorMsg(outSimDAE);
-  return;
-  else
-  setGlobalRoot(Global.stackoverFlowIndex, NONE());
-  ErrorExt.rollbackNumCheckpoints(ErrorExt.getNumCheckpoints()-numCheckpoints);
-  // A user cancel unwinds through this checkpoint like a failure; report it as
-  // such (after the rollback, so the message survives) rather than as overflow.
-  Error.checkCancel();
-  Error.addInternalError(StackOverflow.errorPrefix() + " in "+getInstanceName()+"...\n"+stringDelimitList(StackOverflow.readableStacktraceMessages(), "\n"), sourceInfo());
-  /* Do not fail or we can loop too much */
-  StackOverflow.clearStacktraceMessages();
-  end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
-  fail();
-end getSolvedSystem;
-
-public function preOptimizeBackendDAE "
-  This function runs the pre-optimization modules."
-  input BackendDAE.BackendDAE inDAE;
-  input Option<list<String>> strPreOptModules;
-  output BackendDAE.BackendDAE outDAE;
-protected
-  list<tuple<BackendDAEFunc.optimizationModule, String>> preOptModules;
-algorithm
-  preOptModules := getPreOptModules(strPreOptModules);
-  outDAE := preOptimizeDAE(inDAE, preOptModules);
-end preOptimizeBackendDAE;
-
 public function preOptimizeDAE "
   This function runs the pre-optimization modules."
   input BackendDAE.BackendDAE inDAE;
@@ -7747,42 +7571,6 @@ algorithm
   end if;
 end warnDiscardedTearing;
 
-public function getSolvedSystemforJacobians "Run the equation system pipeline."
-  input BackendDAE.BackendDAE inDAE;
-  input list<String> strPreOptModules;
-  input Option<String> strMatchingAlgorithm;
-  input Option<String> strDAEHandler;
-  input list<String> strPostOptModules;
-  output BackendDAE.BackendDAE outDAE;
-protected
-  BackendDAE.BackendDAE dae;
-  list<tuple<BackendDAEFunc.optimizationModule, String>> preOptModules;
-  list<tuple<BackendDAEFunc.optimizationModule, String>> postOptModules;
-  tuple<BackendDAEFunc.StructurallySingularSystemHandlerFunc, String, BackendDAEFunc.stateDeselectionFunc, String> daeHandler;
-  tuple<BackendDAEFunc.matchingAlgorithmFunc, String> matchingAlgorithm;
-algorithm
-  preOptModules := selectOptModules(strPreOptModules, {}, {}, allPreOptimizationModules());
-  postOptModules := selectOptModules(strPostOptModules, {}, {}, allPostOptimizationModules());
-  matchingAlgorithm := getMatchingAlgorithm(strMatchingAlgorithm);
-  daeHandler := getIndexReductionMethod(strDAEHandler);
-
-  //fcall2(Flags.DUMP_DAE_LOW, BackendDump.dumpBackendDAE, inDAE, "dumpdaelow");
-  // pre optimisation phase
-  dae := preOptimizeDAE(inDAE, preOptModules);
-
-  // transformation phase (matching and sorting using a index reduction method
-  dae := causalizeDAE(dae, SOME((BackendDAE.NO_INDEX_REDUCTION(), BackendDAE.EXACT())), matchingAlgorithm, daeHandler, true);
-  execStat("causalizeDAE (first run)");
-  //fcall(Flags.DUMP_DAE_LOW, BackendDump.bltdump, ("bltdump", dae));
-
-  // post-optimization phase
-  outDAE := postOptimizeDAE(dae, postOptModules, matchingAlgorithm, daeHandler);
-
-  //fcall2(Flags.DUMP_INDX_DAE, BackendDump.dumpBackendDAE, outDAE, "dumpindxdae");
-  //bcall(Flags.isSet(Flags.DUMP_BACKENDDAE_INFO) or Flags.isSet(Flags.DUMP_STATESELECTION_INFO) or Flags.isSet(Flags.DUMP_DISCRETEVARS_INFO), BackendDump.dumpCompShort, outDAE);
-  //fcall2(Flags.DUMP_EQNINORDER, BackendDump.dumpEqnsSolved, outDAE, "system for jacobians");
-end getSolvedSystemforJacobians;
-
 public function sortGlobalKnownVarsInDAE "
 author: ptaeuber
 This function sorts the globalKnownVars"
@@ -7805,7 +7593,7 @@ algorithm
   (m, _) := BackendDAEUtil.adjacencyMatrix(paramSystem, BackendDAE.NORMAL(), NONE(), isInitializationDAE(backendDAE.shared));
   (ass1, ass2) := Matching.PerfectMatching(m);
   comps := Sorting.Tarjan(m, ass1);
-  flatComps := list(Initialization.flattenParamComp(comp, globalKnownVars) for comp in comps);
+  flatComps := list(flattenParamComp(comp, globalKnownVars) for comp in comps);
 
   globalKnownVars_sorted := BackendVariable.emptyVarsSized(BackendVariable.varsSize(globalKnownVars));
   for i in flatComps loop
@@ -7857,7 +7645,7 @@ protected
   list<tuple<BackendDAE.Equation, tuple<Integer, Integer>>> loopEqs = {}; /* scalar index needs to be list -- replace lookup with eqnIndexArray*/
   list<tuple<BackendDAE.Var, Integer>> loopVars = {};
   BackendDAE.Equation tmp_eq;
-  SymbolicJacobian.LinearJacobian linJac;
+  SymbolicJacobianUtil.LinearJacobian linJac;
 algorithm
   if listLength(comp) > 1 then
     /* collect eqs and vars from strong component */
@@ -7879,24 +7667,24 @@ algorithm
     if not listEmpty(loopEqs) and (listLength(loopEqs) <= Flags.getConfigInt(Flags.MAX_SIZE_ASSC)) then
       try
         /* generate linear integer sub jacobian from system */
-        linJac := SymbolicJacobian.LinearJacobian.generate(loopEqs, loopVars, ass1);
+        linJac := SymbolicJacobianUtil.LinearJacobian.generate(loopEqs, loopVars, ass1);
 
-        if not SymbolicJacobian.LinearJacobian.emptyOrSingle(linJac) then
+        if not SymbolicJacobianUtil.LinearJacobian.emptyOrSingle(linJac) then
           if Flags.isSet(Flags.DUMP_ASSC) then
-            print(SymbolicJacobian.LinearJacobian.toString(linJac, "Original (initial: " + boolString(init) + ")"));
+            print(SymbolicJacobianUtil.LinearJacobian.toString(linJac, "Original (initial: " + boolString(init) + ")"));
           end if;
 
           /* solve jacobian with gaussian elimination */
-          linJac := SymbolicJacobian.LinearJacobian.solve(linJac);
+          linJac := SymbolicJacobianUtil.LinearJacobian.solve(linJac);
           if Flags.isSet(Flags.DUMP_ASSC) then
-            print(SymbolicJacobian.LinearJacobian.toString(linJac, "Solved (initial: " + boolString(init) + ")"));
+            print(SymbolicJacobianUtil.LinearJacobian.toString(linJac, "Solved (initial: " + boolString(init) + ")"));
           end if;
 
           /* set changed to true if it was true before, or any row changed in the jacobian */
-          changed := changed or SymbolicJacobian.LinearJacobian.anyChanges(linJac);
+          changed := changed or SymbolicJacobianUtil.LinearJacobian.anyChanges(linJac);
 
           /* resolve zero rows to new equations and update assignments / adjacency matrix */
-          (ass1, ass2, syst) := SymbolicJacobian.LinearJacobian.resolveASSC(linJac, ass1, ass2, syst, init);
+          (ass1, ass2, syst) := SymbolicJacobianUtil.LinearJacobian.resolveASSC(linJac, ass1, ass2, syst, init);
         end if;
       else
         /* possibly fails if jacobian is empty --- nothing to do */
@@ -8048,126 +7836,6 @@ end selectMatchingAlgorithm;
 //
 // =============================================================================
 
-public function allPreOptimizationModules
-  "This list contains all back end pre-optimization modules."
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> allPreOptimizationModules = {
-    (BackendDAEUtil.introduceOutputRealDerivatives, "introduceOutputRealDerivatives"),
-    (BackendDAEUtil.introduceOutputAliases, "introduceOutputAliases"),
-    (DataReconciliation.newExtractionAlgorithm, "dataReconciliation"),
-    (DataReconciliation.extractBoundaryCondition, "dataReconciliationBoundaryConditions"),
-    (DataReconciliation.stateEstimation, "dataReconciliationStateEstimation"),
-    (DynamicOptimization.createDynamicOptimization,"createDynamicOptimization"),
-    (BackendInline.normalInlineFunction, "normalInlineFunction"),
-    (EvaluateParameter.evaluateParameters, "evaluateParameters"),
-    (RemoveSimpleEquations.removeVerySimpleEquations, "removeVerySimpleEquations"),
-    (BackendDAEOptimize.simplifyIfEquations, "simplifyIfEquations"),
-    (BackendDAEOptimize.expandDerOperator, "expandDerOperator"),
-    (BackendDAEOptimize.removeLocalKnownVars, "removeLocalKnownVars"),
-    (CommonSubExpression.wrapFunctionCalls, "wrapFunctionCalls"),
-    (SynchronousFeatures.clockPartitioning, "clockPartitioning"),
-    (IndexReduction.findStateOrder, "findStateOrder"),
-    (BackendDAEOptimize.introduceDerAlias, "introduceDerAlias"),
-    (DynamicOptimization.inputDerivativesForDynOpt, "inputDerivativesForDynOpt"), // only for dyn. opt.
-    (BackendDAEOptimize.replaceEdgeChange, "replaceEdgeChange"),
-    (InlineArrayEquations.inlineArrayEqn, "inlineArrayEqn"),
-    (BackendDAEOptimize.sortEqnsVars, "sortEqnsVars"),
-    (BackendDAEOptimize.removeEqualRHS, "removeEqualRHS"),
-    (RemoveSimpleEquations.removeSimpleEquations, "removeSimpleEquations"),
-    (CommonSubExpression.commonSubExpressionReplacement, "comSubExp"),
-    (ResolveLoops.resolveLoops, "resolveLoops"),
-    (EvaluateFunctions.evalFunctions, "evalFunc"),
-    (FindZeroCrossings.encapsulateWhenConditions, "encapsulateWhenConditions"),
-    // TODO: move the following modules to the correct position
-    (BackendDAEOptimize.removeProtectedParameters, "removeProtectedParameters"),
-    (BackendDAEOptimize.removeUnusedParameter, "removeUnusedParameter"),
-    (BackendDAEOptimize.removeUnusedVariables, "removeUnusedVariables"),
-    (BackendDAEOptimize.residualForm, "residualForm"),
-    (BackendDAEOptimize.simplifyAllExpressions, "simplifyAllExpressions"),
-    (BackendDAEOptimize.simplifyInStream, "simplifyInStream"),
-    (BackendDump.dumpDAE, "dumpDAE"),
-    (XMLDump.dumpDAEXML, "dumpDAEXML"),
-    // This should indeed be at the end
-    (BackendDAETransform.collapseArrayExpressions, "collapseArrayExpressions")
-  };
-end allPreOptimizationModules;
-
-public function allPostOptimizationModules
-  "This list contains all back end sim-optimization modules."
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> allPostOptimizationModules = {
-    (BackendInline.lateInlineFunction, "lateInlineFunction"),
-    (DynamicOptimization.simplifyConstraints, "simplifyConstraints"),
-    (CommonSubExpression.wrapFunctionCalls, "wrapFunctionCalls"),
-    (CommonSubExpression.cseBinary, "cseBinary"),
-    (BackendDAEOptimize.replaceDerCalls, "replaceDerCalls"),
-    (OnRelaxation.relaxSystem, "relaxSystem"),
-    (InlineArrayEquations.inlineArrayEqn, "inlineArrayEqn"),
-    (SymbolicJacobian.constantLinearSystem, "constantLinearSystem"),
-    (BackendDAEOptimize.simplifysemiLinear, "simplifysemiLinear"),
-    (ResolveLoops.solveLinearSystem, "solveLinearSystem"),
-    (BackendDAEOptimize.addedScaledVars_states, "addScaledVars_states"),
-    (BackendDAEOptimize.addedScaledVars_inputs, "addScaledVars_inputs"),
-    (RemoveSimpleEquations.removeSimpleEquations, "removeSimpleEquations"),
-    (BackendDAEOptimize.inlineFunctionInLoops, "forceInlineFunctionInLoops"), // before simplifyComplexFunction
-    (BackendDAEOptimize.simplifyComplexFunction, "simplifyComplexFunction"),
-    (ExpressionSolve.solveSimpleEquations, "solveSimpleEquations"),
-    (ResolveLoops.reshuffling_post, "reshufflePost"),
-    (DynamicOptimization.reduceDynamicOptimization, "reduceDynamicOptimization"), // before tearing
-    (BackendDAEOptimize.removeConstants, "removeConstants"),
-    (Tearing.tearingSystem, "tearingSystem"),
-    (BackendDAEOptimize.simplifyLoops, "simplifyLoops"),
-    (Tearing.recursiveTearing, "recursiveTearing"),
-    (HpcOmEqSystems.partitionLinearTornSystem, "partlintornsystem"),
-    (BackendDAEOptimize.countOperations, "countOperations"),
-    (SymbolicJacobian.inputDerivativesUsed, "inputDerivativesUsed"),
-    (DynamicOptimization.removeLoops, "extendDynamicOptimization"),
-    (BackendDAEOptimize.addTimeAsState, "addTimeAsState"),
-    (SymbolicJacobian.calculateStrongComponentJacobians, "calculateStrongComponentJacobians"),
-    (SymbolicJacobian.calculateStateSetsJacobians, "calculateStateSetsJacobians"),
-    (SymbolicJacobian.symbolicJacobian, "symbolicJacobian"),
-    (SymbolicJacobian.generateSymbolicSensitivities, "generateSymbolicSensitivities"),
-    (SymbolicJacobian.generateSymbolicLinearizationPast, "generateSymbolicLinearization"),
-    (BackendDAEOptimize.simplifyTimeIndepFuncCalls, "simplifyTimeIndepFuncCalls"),
-    (BackendDAEOptimize.simplifyAllExpressions, "simplifyAllExpressions"),
-    (BackendDAEOptimize.hets, "hets"),
-    (FindZeroCrossings.findZeroCrossings, "findZeroCrossings"),
-    // TODO: move the following modules to the correct position
-    (BackendDump.dumpComponentsGraphStr, "dumpComponentsGraphStr"),
-    (BackendDump.dumpDAE, "dumpDAE"),
-    (XMLDump.dumpDAEXML, "dumpDAEXML"),
-    // This should indeed be at the end
-    (BackendDAETransform.collapseArrayExpressions, "collapseArrayExpressions"),
-    // DAEmode modules
-    (DAEMode.createDAEmodeBDAE, "createDAEmodeBDAE"),
-    (SymbolicJacobian.symbolicJacobianDAE, "symbolicJacobianDAE"),
-    (BackendDAEUtil.setEvaluationStage, "setEvaluationStage")
-  };
-end allPostOptimizationModules;
-
-protected function allInitOptimizationModules
-  "This list contains all back end init-optimization modules."
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> allInitOptimizationModules = {
-    (Initialization.replaceHomotopyWithSimplified, "replaceHomotopyWithSimplified"),
-    (InlineArrayEquations.inlineArrayEqn, "inlineArrayEqn"),
-    (SymbolicJacobian.constantLinearSystem, "constantLinearSystem"),
-    (BackendDAEOptimize.inlineHomotopy, "inlineHomotopy"),
-    (BackendDAEOptimize.inlineFunctionInLoops, "forceInlineFunctionInLoops"), // before simplifyComplexFunction
-    (BackendDAEOptimize.simplifyComplexFunction, "simplifyComplexFunction"),
-    (CommonSubExpression.wrapFunctionCalls, "wrapFunctionCalls"),
-    (DynamicOptimization.reduceDynamicOptimization, "reduceDynamicOptimization"), // before tearing
-    (Tearing.tearingSystem, "tearingSystem"),
-    (BackendDAEOptimize.simplifyLoops, "simplifyLoops"),
-    (Tearing.recursiveTearing, "recursiveTearing"),
-    (ExpressionSolve.solveSimpleEquations, "solveSimpleEquations"),
-    (BackendDAEOptimize.generateHomotopyComponents, "generateHomotopyComponents"), // after tearing, after solveSimpleEquations, before calculateStrongComponentJacobians
-    (SymbolicJacobian.calculateStrongComponentJacobians, "calculateStrongComponentJacobians"),
-    (BackendDAEOptimize.simplifyAllExpressions, "simplifyAllExpressions"),
-    (SymbolicJacobian.inputDerivativesUsed, "inputDerivativesUsed"),
-    (DynamicOptimization.removeLoops, "extendDynamicOptimization"),
-    // This should indeed be at the end
-    (BackendDAETransform.collapseArrayExpressions, "collapseArrayExpressions")
-  };
-end allInitOptimizationModules;
-
 public function getPreOptModulesString
   output list<String> strPreOptModules;
 algorithm
@@ -8196,288 +7864,11 @@ algorithm
   enabled := false;
 end isDataReconciliationEnabled;
 
-protected function deprecatedDebugFlag
-  input Flags.DebugFlag inFlag;
-  input list<String> inModuleList;
-  input String inModule;
-  input String inPhase;
-  output list<String> outModuleList = inModuleList;
-algorithm
-  if Flags.isSet(inFlag) then
-    outModuleList := inModule::inModuleList;
-    Error.addCompilerWarning("Deprecated debug flag -d=" + FlagsUtil.debugFlagName(inFlag) + " detected. Use --" + inPhase + "=" + inModule + " instead.");
-  end if;
-end deprecatedDebugFlag;
-
-public function getPreOptModules
-  input Option<list<String>> inPreOptModules;
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> outPreOptModules;
-protected
-  list<String> preOptModules;
-  list<String> enabledModules = Flags.getConfigStringList(Flags.PRE_OPT_MODULES_ADD);
-  list<String> disabledModules = Flags.getConfigStringList(Flags.PRE_OPT_MODULES_SUB);
-algorithm
-  preOptModules := getPreOptModulesString();
-  preOptModules := Util.getOptionOrDefault(inPreOptModules, preOptModules);
-
-  if isSome(getGlobalRoot(Global.isInStream)) then
-    enabledModules := "simplifyInStream"::enabledModules;
-  end if;
-
-  if Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) then
-    // handle special flags, which enable modules
-    enabledModules := deprecatedDebugFlag(Flags.SORT_EQNS_AND_VARS, enabledModules, "sortEqnsVars", "preOptModules+");
-
-    if Config.acceptOptimicaGrammar() or Flags.getConfigBool(Flags.GENERATE_DYN_OPTIMIZATION_PROBLEM) then
-      enabledModules := "inputDerivativesForDynOpt"::enabledModules;
-      enabledModules := "createDynamicOptimization"::enabledModules;
-    end if;
-
-    // handle special flags, which disable modules
-    if Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS) == "causal" or
-       Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS) == "none" then
-      disabledModules := "removeSimpleEquations"::disabledModules;
-    end if;
-
-    if not Flags.isSet(Flags.NF_SCALARIZE) then
-      disabledModules := "inlineArrayEqn"::disabledModules;
-    end if;
-  end if;
-
-  if not Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) and not listEmpty(enabledModules) then
-    Error.addCompilerError("It's not possible to combine following flags: --preOptModules+=... and --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false");
-    fail();
-  end if;
-
-  if not Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) and not listEmpty(disabledModules) then
-    Error.addCompilerError("It's not possible to combine following flags: --postOptModules-=... and --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false");
-    fail();
-  end if;
-
-  outPreOptModules := selectOptModules(preOptModules, enabledModules, disabledModules, allPreOptimizationModules());
-end getPreOptModules;
-
 public function getPostOptModulesString
   output list<String> strpostOptModules;
 algorithm
   strpostOptModules := Config.getPostOptModules();
 end getPostOptModulesString;
-
-public function getPostOptModules
-  input Option<list<String>> inPostOptModules;
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> outPostOptModules;
-protected
-  list<String> postOptModules;
-  list<String> enabledModules = Flags.getConfigStringList(Flags.POST_OPT_MODULES_ADD);
-  list<String> disabledModules = Flags.getConfigStringList(Flags.POST_OPT_MODULES_SUB);
-algorithm
-  postOptModules := getPostOptModulesString();
-  postOptModules := Util.getOptionOrDefault(inPostOptModules, postOptModules);
-
-  if Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) then
-    // handle special flags, which enable modules
-    if Flags.getConfigBool(Flags.GENERATE_DYN_OPTIMIZATION_PROBLEM) then
-      enabledModules := "simplifyConstraints"::enabledModules;
-    end if;
-
-    if not Flags.getConfigString(Flags.LOOP2CON) == "none" then
-      enabledModules := "extendDynamicOptimization"::enabledModules;
-    end if;
-
-    if Flags.getConfigBool(Flags.GENERATE_SYMBOLIC_LINEARIZATION)  or  Config.acceptOptimicaGrammar() or Flags.getConfigBool(Flags.GENERATE_DYN_OPTIMIZATION_PROBLEM) then
-      enabledModules := "generateSymbolicLinearization"::enabledModules;
-    end if;
-
-    if Flags.getConfigInt(Flags.SIMPLIFY_LOOPS) > 0 then
-      enabledModules := "simplifyLoops"::enabledModules;
-    end if;
-
-    if Flags.getConfigString(Flags.HETS) <> "none" then
-      enabledModules := "hets"::enabledModules;
-    end if;
-
-
-    if Flags.isSet(Flags.COUNT_OPERATIONS) then
-      enabledModules := "countOperations"::enabledModules;
-    end if;
-
-    if 1 < Flags.getConfigInt(Flags.MAX_SIZE_FOR_SOLVE_LINIEAR_SYSTEM) then
-      enabledModules := "solveLinearSystem"::enabledModules;
-    end if;
-
-    if Flags.isSet(Flags.RESHUFFLE_POST) then
-      enabledModules := "reshufflePost"::enabledModules;
-    end if;
-
-    if Flags.getConfigInt(Flags.RTEARING) > 0 then
-      enabledModules := "recursiveTearing"::enabledModules;
-    end if;
-
-    if Flags.getConfigInt(Flags.PARTLINTORN) > 0 then
-      enabledModules := "partlintornsystem"::enabledModules;
-    end if;
-
-    if Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS) == "none" or
-       Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS) == "fastAcausal" or
-       Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS) == "allAcausal" then
-      disabledModules := "removeSimpleEquations"::disabledModules;
-    end if;
-
-    if not Flags.isSet(Flags.NF_SCALARIZE) then
-      disabledModules := "inlineArrayEqn"::disabledModules;
-    end if;
-  end if;
-
-  if not Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) and not listEmpty(enabledModules) then
-    Error.addCompilerError("It's not possible to combine following flags: --postOptModules+=... and --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false");
-    fail();
-  end if;
-
-  if not Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) and not listEmpty(disabledModules) then
-    Error.addCompilerError("It's not possible to combine following flags: --postOptModules-=... and --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false");
-    fail();
-  end if;
-
-  outPostOptModules := selectOptModules(postOptModules, enabledModules, disabledModules, allPostOptimizationModules());
-end getPostOptModules;
-
-public function getInitOptModules
-  input Option<list<String>> inInitOptModules;
-  input list<String> inEnabledModules = {};
-  input list<String> inDisabledModules = {};
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> outInitOptModules;
-protected
-  list<String> initOptModules;
-  list<String> enabledModules = Flags.getConfigStringList(Flags.INIT_OPT_MODULES_ADD);
-  list<String> disabledModules = Flags.getConfigStringList(Flags.INIT_OPT_MODULES_SUB);
-algorithm
-  initOptModules := Config.getInitOptModules();
-  initOptModules := Util.getOptionOrDefault(inInitOptModules, initOptModules);
-
-  if Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) then
-    // handle special flags, which enable modules
-    if Flags.getConfigInt(Flags.SIMPLIFY_LOOPS) > 0 then
-      enabledModules := "simplifyLoops"::enabledModules;
-    end if;
-
-    if Flags.getConfigInt(Flags.RTEARING) > 0 then
-      enabledModules := "recursiveTearing"::enabledModules;
-    end if;
-
-    // handle special flags, which disable modules
-  end if;
-
-  if not Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) and not listEmpty(enabledModules) then
-    Error.addCompilerError("It's not possible to combine following flags: --initOptModules+=... and --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false");
-    fail();
-  end if;
-
-  if not Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING) and not listEmpty(disabledModules) then
-    Error.addCompilerError("It's not possible to combine following flags: --initOptModules-=... and --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false");
-    fail();
-  end if;
-
-  outInitOptModules := selectOptModules(initOptModules, enabledModules, disabledModules, allInitOptimizationModules());
-  initOptModules := List.map(outInitOptModules, Util.tuple22);
-  outInitOptModules := selectOptModules(initOptModules, inEnabledModules, inDisabledModules, allInitOptimizationModules());
-end getInitOptModules;
-
-protected function selectOptModules
-  input list<String> inStrOptModules;
-  input list<String> inEnabledModules = {};
-  input list<String> inDisabledModules = {};
-  input list<tuple<BackendDAEFunc.optimizationModule, String>> inOptModules;
-  output list<tuple<BackendDAEFunc.optimizationModule, String>> outOptModules = {};
-protected
-  Boolean forceOrdering = Flags.getConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING);
-  String name;
-  Integer numModules = listLength(inOptModules);
-  array<Boolean> activeModules = arrayCreate(numModules, false);
-  Integer index;
-  Integer maxIndex = -1;
-algorithm
-  if forceOrdering then
-    for name in inStrOptModules loop
-      for index in getModuleIndexes(name, inOptModules) loop
-        if index < maxIndex then
-          Error.addCompilerWarning("Specified ordering will be ignored. Use --" + FlagsUtil.configFlagName(Flags.DEFAULT_OPT_MODULES_ORDERING) + "=false to override module ordering.");
-          maxIndex := numModules;
-        else
-          maxIndex := intMax(maxIndex, index);
-        end if;
-
-        activeModules[index] := true;
-      end for;
-    end for;
-
-    for name in inEnabledModules loop
-      for index in getModuleIndexes(name, inOptModules) loop
-        activeModules[index] := true;
-      end for;
-    end for;
-
-    for name in inDisabledModules loop
-      for index in getModuleIndexes(name, inOptModules) loop
-        activeModules[index] := false;
-      end for;
-    end for;
-
-    for i in 1:numModules loop
-      if activeModules[i] then
-        outOptModules := listGet(inOptModules, i)::outOptModules;
-      end if;
-    end for;
-  else
-    for name in inStrOptModules loop
-      outOptModules := selectOptModules1(name, inOptModules)::outOptModules;
-    end for;
-  end if;
-  outOptModules := listReverse(outOptModules);
-end selectOptModules;
-
-protected function getModuleIndexes
-  input String inModuleName;
-  input list<tuple<BackendDAEFunc.optimizationModule, String>> inModuleList;
-  output list<Integer> outIndexes = {};
-protected
-  String name;
-  Integer index=1;
-algorithm
-  for module in inModuleList loop
-    (_, name) := module;
-    if stringEqual(inModuleName, name) then
-      outIndexes := index::outIndexes;
-    end if;
-    index := index+1;
-  end for;
-  if listEmpty(outIndexes) then
-    Error.addCompilerError("'" + inModuleName + "' is not a valid optimization module. Please check the flags carefully.");
-    fail();
-  end if;
-end getModuleIndexes;
-
-protected function selectOptModules1
-  input String strOptModule;
-  input list<tuple<BackendDAEFunc.optimizationModule, String>> inOptModules;
-  output tuple<BackendDAEFunc.optimizationModule, String> outOptModule;
-algorithm
-  outOptModule := match inOptModules
-    local
-      String name;
-      tuple<BackendDAEFunc.optimizationModule, String> module;
-      list<tuple<BackendDAEFunc.optimizationModule, String>> rest;
-
-    case (module as (_, name))::_ guard(stringEqual(name, strOptModule))
-    then module;
-
-    case (_, name)::rest guard(not stringEqual(name, strOptModule))
-    then selectOptModules1(strOptModule, rest);
-
-    else algorithm
-      Error.addInternalError("Selection of optimization module " + strOptModule + " failed.", sourceInfo());
-    then fail();
-  end match;
-end selectOptModules1;
 
 public
 
@@ -9713,49 +9104,6 @@ end getVariableNamesForErrorMessage;
 //
 // =============================================================================
 
-protected function warnAboutIterationVariablesWithNoNominal
-" author: ptaeuber"
-  input BackendDAE.BackendDAE inDAE;
-protected
-  BackendDAE.StrongComponents comps;
-  String daeTypeStr, compKind;
-  list<Integer> vlst = {};
-  list<BackendDAE.Var> vars;
-algorithm
-  daeTypeStr := BackendDump.printBackendDAEType2String(inDAE.shared.backendDAEType);
-  for syst in inDAE.eqs loop
-    BackendDAE.EQSYSTEM(matching=BackendDAE.MATCHING(comps=comps)) := syst;
-
-    // Go through all the strongly connected components.
-    for comp in comps loop
-      // Get the component's variables.
-      (compKind, vlst) := match comp
-        case BackendDAE.EQUATIONSYSTEM(vars = vlst, jacType = BackendDAE.JAC_NONLINEAR())
-          then ("nonlinear equation system in the " + daeTypeStr + " DAE:", vlst);
-        case BackendDAE.EQUATIONSYSTEM(vars = vlst, jacType = BackendDAE.JAC_GENERIC())
-          then ("equation system with analytic Jacobian in the " + daeTypeStr + " DAE:", vlst);
-        case BackendDAE.EQUATIONSYSTEM(vars = vlst, jacType = BackendDAE.JAC_NO_ANALYTIC())
-          then ("equation system without analytic Jacobian in the " + daeTypeStr + " DAE:", vlst);
-        case BackendDAE.TORNSYSTEM(strictTearingSet=BackendDAE.TEARINGSET(tearingvars = vlst), linear = false)
-          then ("torn nonlinear equation system in the " + daeTypeStr + " DAE:", vlst);
-        // If the component is none of these types, do nothing.
-        else ("", {});
-      end match;
-
-      if not listEmpty(vlst) then
-        // Filter out the variables that are missing start values.
-        vars := List.map1r(vlst, BackendVariable.getVarAt, syst.orderedVars);
-        vars := list(v for v guard(not BackendVariable.varHasNominalValue(v)) in vars);
-
-        // Print a warning if we found any variables with missing start values.
-        if not listEmpty(vars) then
-          Error.addCompilerWarning(BackendDump.varListStringIndented(vars, "Iteration variables with no nominal value in " + compKind));
-        end if;
-      end if;
-    end for;
-  end for;
-end warnAboutIterationVariablesWithNoNominal;
-
 public function getLinearfromJacType "  author: Frenkel TUD 2012-09"
   input BackendDAE.JacobianType jacType;
   output Boolean linear;
@@ -9840,8 +9188,8 @@ algorithm
   nonlinear_iteration_vars := match comp
     local
       BackendDAE.Jacobian jac;
-    case BackendDAE.TORNSYSTEM(strictTearingSet=BackendDAE.TEARINGSET(jac=jac), linear=false)   then SymbolicJacobian.getNonLinearVariables(jac);
-    case BackendDAE.EQUATIONSYSTEM(jac=jac, jacType=BackendDAE.JAC_GENERIC())                   then SymbolicJacobian.getNonLinearVariables(jac);
+    case BackendDAE.TORNSYSTEM(strictTearingSet=BackendDAE.TEARINGSET(jac=jac), linear=false)   then SymbolicJacobianUtil.getNonLinearVariables(jac);
+    case BackendDAE.EQUATIONSYSTEM(jac=jac, jacType=BackendDAE.JAC_GENERIC())                   then SymbolicJacobianUtil.getNonLinearVariables(jac);
                                                                                                 else {};
   end match;
   for var in nonlinear_iteration_vars loop
@@ -10096,6 +9444,1026 @@ algorithm
     end match;
   end for;
 end traverseEquationsWithIterators;
+
+// =============================================================================
+// remove unused functions
+//
+// =============================================================================
+public function removeUnusedFunctions "author: Frenkel TUD 2012-03
+  This function remove unused functions from AvlTreePathFunction.Tree to get speed up
+  for compilation of target code."
+  input BackendDAE.EqSystems inEqs;
+  input BackendDAE.Shared inShared;
+  input list<BackendDAE.Equation> inEquationLst;
+  input AvlTreePathFunction.Tree inFunctionTree;
+  input AvlTreePathFunction.Tree inusedFunctions;
+  output AvlTreePathFunction.Tree outFunctionTree;
+protected
+  partial function FuncType
+    input DAE.Exp inExp;
+    input AvlTreePathFunction.Tree inUnsedFunctions;
+    output DAE.Exp outExp;
+    output AvlTreePathFunction.Tree outUsedFunctions;
+  end FuncType;
+
+  FuncType func;
+  AvlTreePathFunction.Tree funcs, usedfuncs;
+algorithm
+  funcs := inFunctionTree;
+  usedfuncs := inusedFunctions;
+  func := function checkUnusedFunctions(inFunctions = funcs);
+
+  // equation system
+  usedfuncs := List.fold1(inEqs, BackendDAEUtil.traverseBackendDAEExpsEqSystem, func, usedfuncs);
+  usedfuncs := List.fold1(inEqs, BackendDAEUtil.traverseBackendDAEExpsEqSystemJacobians, func, usedfuncs);
+
+  // equation list
+  usedfuncs := List.fold1(inEquationLst, BackendEquation.traverseExpsOfEquationList_WithoutChange, func, usedfuncs);
+
+  // shared object
+  usedfuncs := BackendDAEUtil.traverseBackendDAEExpsVars(inShared.globalKnownVars, func, usedfuncs);
+  usedfuncs := BackendDAEUtil.traverseBackendDAEExpsVars(inShared.externalObjects, func, usedfuncs);
+  usedfuncs := BackendDAEUtil.traverseBackendDAEExpsVars(inShared.aliasVars, func, usedfuncs);
+  usedfuncs := BackendDAEUtil.traverseBackendDAEExpsEqns(inShared.removedEqs, func, usedfuncs);
+  usedfuncs := BackendDAEUtil.traverseBackendDAEExpsEqns(inShared.initialEqs, func, usedfuncs);
+  usedfuncs := removeUnusedFunctionsSymJacs(inShared, funcs, usedfuncs);
+
+  outFunctionTree := usedfuncs;
+end removeUnusedFunctions;
+
+protected function removeUnusedFunctionsSymJacs
+  input BackendDAE.Shared inShared;
+  input AvlTreePathFunction.Tree inFunctions;
+  input AvlTreePathFunction.Tree inUsedFunctions;
+  output AvlTreePathFunction.Tree outUsedFunctions = inUsedFunctions;
+protected
+  BackendDAE.BackendDAE bdae;
+  AvlTreePathFunction.Tree usedfuncs;
+  BackendDAE.Shared shared;
+algorithm
+  for sjac in inShared.symjacs loop
+    () := match sjac
+      case (SOME((bdae, _, _, _, _, _)), _, _, _)
+        algorithm
+          bdae := BackendDAEUtil.setFunctionTree(bdae, inFunctions);
+          shared := bdae.shared;
+          usedfuncs := removeUnusedFunctions(bdae.eqs, shared, {}, shared.functionTree, inUsedFunctions);
+          outUsedFunctions := AvlTreePathFunction.join(outUsedFunctions, usedfuncs);
+        then
+          ();
+
+      else ();
+    end match;
+  end for;
+
+  // Collect function if there is a data recon structure.
+  () := match inShared.dataReconciliationData
+    case NONE() then ();
+
+    case SOME(BackendDAE.DATA_RECON(symbolicJacobian =
+                      BackendDAE.GENERIC_JACOBIAN(jacobian=SOME((bdae, _, _, _, _, _)))))
+      algorithm
+        bdae := BackendDAEUtil.setFunctionTree(bdae, inFunctions);
+        shared := bdae.shared;
+        usedfuncs := removeUnusedFunctions(bdae.eqs, shared, {}, shared.functionTree, inUsedFunctions);
+        outUsedFunctions := AvlTreePathFunction.join(outUsedFunctions, usedfuncs);
+      then ();
+
+    // If data isSome and we have non generic jacobian what do we do?
+    else algorithm
+      Error.addInternalError(getInstanceName()
+                  + ": Unexpected data reconciliation jacobian structure. ", sourceInfo());
+      then fail();
+  end match;
+end removeUnusedFunctionsSymJacs;
+
+public function checkUnusedFunctions
+  input DAE.Exp inExp;
+  input AvlTreePathFunction.Tree inFunctions;
+  input AvlTreePathFunction.Tree inUsedFunctions;
+  output DAE.Exp outExp;
+  output AvlTreePathFunction.Tree outUsedFunctions;
+algorithm
+  (outExp, outUsedFunctions) := Expression.traverseExpBottomUp(inExp,
+    function checkUnusedFunctionsExp(inFunctions = inFunctions), inUsedFunctions);
+end checkUnusedFunctions;
+
+protected function checkUnusedFunctionsExp
+  input DAE.Exp inExp;
+  input AvlTreePathFunction.Tree inFunctions;
+  input AvlTreePathFunction.Tree inUsedFunctions;
+  output DAE.Exp outExp = inExp;
+  output AvlTreePathFunction.Tree outUsedFunctions;
+algorithm
+  outUsedFunctions := match inExp
+    local
+      Absyn.Path path;
+      DAE.ComponentRef cr;
+      AvlTreePathFunction.Tree usedfuncs;
+
+    // If the expression is some kind of function call, add it to the used functions.
+    case DAE.CALL(path = path)
+      then addUnusedFunction(path, inFunctions, inUsedFunctions);
+
+    case DAE.PARTEVALFUNCTION(path = path)
+      then addUnusedFunction(path, inFunctions, inUsedFunctions);
+
+    case DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_FUNC(functionType =
+        DAE.T_FUNCTION(path=path)))
+      then addUnusedFunction(path, inFunctions, inUsedFunctions);
+
+    // If it's a cref, check the cref's dimensions for function calls.
+    case DAE.CREF(componentRef = cr)
+      algorithm
+        (_, usedfuncs) := Expression.traverseExpCrefDims(cr,
+          function checkUnusedFunctions(inFunctions = inFunctions), inUsedFunctions);
+      then
+        usedfuncs;
+
+    // Otherwise, do nothing.
+    else inUsedFunctions;
+  end match;
+end checkUnusedFunctionsExp;
+
+protected function addUnusedFunction
+  input Absyn.Path inPath;
+  input AvlTreePathFunction.Tree inFunctions;
+  input AvlTreePathFunction.Tree inUsedFunctions;
+  output AvlTreePathFunction.Tree outUsedFunctions = inUsedFunctions;
+protected
+  Option<DAE.Function> f;
+  list<DAE.Element> body;
+algorithm
+  try // Check if the function has already been added.
+    AvlTreePathFunction.get(inUsedFunctions, inPath);
+  else // Otherwise, try to add it.
+    (f, body) := getFunctionAndBody(inPath, inFunctions);
+
+    if isSome(f) then
+      outUsedFunctions := AvlTreePathFunction.add(outUsedFunctions, inPath, f);
+      (_, outUsedFunctions) := DAEUtil.traverseDAEElementList(body,
+        function checkUnusedFunctions(inFunctions = inFunctions), outUsedFunctions);
+      // the inverses may be used when solving equations in the code generation
+      for inv in getFunctionInverses(Util.getOption(f)) loop
+        (_, outUsedFunctions) := checkUnusedFunctions(inv, inFunctions, outUsedFunctions);
+      end for;
+    end if;
+  end try;
+end addUnusedFunction;
+
+protected function getFunctionInverses
+  input DAE.Function fn;
+  output list<DAE.Exp> inverses = {};
+algorithm
+  inverses := match fn
+    case DAE.FUNCTION()
+      algorithm
+        for d in fn.functions loop
+          inverses := match d
+            case DAE.FUNCTION_INVERSE() then d.inverseCall :: inverses;
+            else inverses;
+          end match;
+        end for;
+      then inverses;
+    else {};
+  end match;
+end getFunctionInverses;
+
+protected function getFunctionAndBody
+"returns the body of a function"
+  input Absyn.Path inPath;
+  input AvlTreePathFunction.Tree fns;
+  output Option<DAE.Function> outFn;
+  output list<DAE.Element> outFnBody;
+protected
+  DAE.Function fn;
+algorithm
+  try
+    outFn as SOME(fn) := AvlTreePathFunction.get(fns, inPath);
+    outFnBody := DAEUtil.getFunctionElements(fn);
+  else
+    outFn := NONE();
+    outFnBody := {};
+  end try;
+end getFunctionAndBody;
+
+public function collapseIndependentBlocks
+  input BackendDAE.BackendDAE inDAE;
+  output BackendDAE.BackendDAE outDAE;
+protected
+  BackendDAE.EqSystem syst;
+  list<BackendDAE.EqSystem> systs;
+  BackendDAE.Shared shared;
+  BackendDAE.Variables vars;
+algorithm
+  BackendDAE.DAE(systs, shared) := inDAE;
+  vars := BackendVariable.emptyVarsSized(integer(sum(BackendVariable.varsSize(s.orderedVars) for s in systs)*1.4));
+  // We can use listReduce as if there is no eq-system something went terribly wrong
+  syst := List.fold(listReverse(systs), mergeIndependentBlocks, BackendDAEUtil.createEqSystem(vars));
+  outDAE := BackendDAE.DAE({syst}, shared);
+end collapseIndependentBlocks;
+
+public function collapseIndependentContinuousBlocks
+  "Like collapseIndependentBlocks, but leaves out the clocked partitions.
+  The Jacobian of the ODE is taken with respect to the continuous states only,
+  a clocked partition does not change between clock ticks and contributes
+  nothing to it. Merged with the continuous partitions, a loop that is closed
+  over a sample/hold pair looks like an algebraic loop and cannot be sorted."
+  input BackendDAE.BackendDAE inDAE;
+  output BackendDAE.BackendDAE outDAE;
+algorithm
+  outDAE := collapseIndependentBlocks(BackendDAE.DAE(
+    List.filterOnFalse(inDAE.eqs, BackendDAEUtil.isClockedSyst), inDAE.shared));
+end collapseIndependentContinuousBlocks;
+
+protected function mergeIndependentBlocks
+  input BackendDAE.EqSystem syst1;
+  input BackendDAE.EqSystem syst2;
+  output BackendDAE.EqSystem syst;
+protected
+  BackendDAE.Variables vars;
+  BackendDAE.EquationArray eqs, removedEqs;
+  BackendDAE.StateSets stateSets;
+algorithm
+  vars := BackendVariable.addVariables(syst1.orderedVars, syst2.orderedVars);
+  eqs := BackendEquation.addList(BackendEquation.equationList(syst1.orderedEqs), syst2.orderedEqs);
+  removedEqs := BackendEquation.addList(BackendEquation.equationList(syst1.removedEqs), syst2.removedEqs);
+  stateSets := listAppend(syst1.stateSets, syst2.stateSets);
+  syst := BackendDAEUtil.createEqSystem(vars, eqs, stateSets, BackendDAE.UNKNOWN_PARTITION(), removedEqs);
+end mergeIndependentBlocks;
+
+public function countOperationstraverseComps "author: Frenkel TUD 2012-05"
+  input BackendDAE.StrongComponents inComps;
+  input BackendDAE.EqSystem isyst;
+  input BackendDAE.Shared ishared;
+  input list<BackendDAE.CompInfo> compInfosIn;
+  output list<BackendDAE.CompInfo> compInfosOut;
+algorithm
+  compInfosOut :=  matchcontinue (inComps, ishared)
+    local
+      Integer eqIdx, numAdd,numMul,numDiv,numTrig,numRel,numOth, numFuncs, numLog, size, jacEntries;
+      Real density;
+      list<Integer> eqs, tornEqs,otherEqs;
+      BackendDAE.StrongComponent comp;
+      BackendDAE.StrongComponents rest;
+      BackendDAE.EquationArray eqns;
+      BackendDAE.Variables vars;
+      BackendDAE.Equation eqn;
+      BackendDAE.CompInfo compInfo, allOps, torn,other;
+      list<BackendDAE.Equation> eqnlst;
+      BackendDAE.Jacobian jac;
+      AvlTreePathFunction.Tree funcs;
+      list<BackendDAE.Var> varlst;
+      list<DAE.Exp> explst;
+      BackendDAE.InnerEquations innerEquations;
+      list<Integer> vlst;
+      list<list<Integer>> vLstLst;
+    case ({}, _) then compInfosIn;
+    case (BackendDAE.SINGLEEQUATION(eqn=eqIdx)::rest, _)
+      algorithm
+        eqns := BackendEquation.getEqnsFromEqSystem(isyst);
+        eqn := BackendEquation.get(eqns, eqIdx);
+          //BackendDump.dumpBackendDAEEqnList({eqn},"AN EQUATION",true);
+        //BackendDump.dumpEquationList({eqn},"");
+        (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqn,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+        compInfo := BackendDAE.COUNTER(listHead(inComps),numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+        if Flags.isSet(Flags.COUNT_OPERATIONS) then BackendDump.dumpCompInfo(compInfo); end if;
+      then countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case (BackendDAE.SINGLEWHENEQUATION(eqn=eqIdx)::rest, _)
+      algorithm
+         eqn := BackendEquation.get(BackendEquation.getEqnsFromEqSystem(isyst), eqIdx);
+         //BackendDump.printEquation(eqn);
+         (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqn,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+         compInfo := BackendDAE.COUNTER(listHead(inComps),numAdd,numMul,numDiv,numTrig,numRel,numLog+1,numOth,numFuncs);
+        if Flags.isSet(Flags.COUNT_OPERATIONS) then BackendDump.dumpCompInfo(compInfo); end if;
+      then countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case ((comp as BackendDAE.EQUATIONSYSTEM(eqns=eqs,jac=jac,jacType=BackendDAE.JAC_LINEAR()))::rest, _)
+      algorithm
+        BackendDAETransform.getEquationAndSolvedVar(comp, BackendEquation.getEqnsFromEqSystem(isyst), BackendVariable.daeVars(isyst));
+        size := listLength(eqs);
+        density := realDiv(intReal(getNumJacEntries(jac)),intReal(size*size ));
+        allOps := BackendDAE.COUNTER(comp,0,0,0,0,0,0,0,0);
+        allOps := countOperationsJac(jac,ishared,allOps);
+        compInfo := BackendDAE.SYSTEM(comp,allOps,size,density);
+      then countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case ((comp as BackendDAE.EQUATIONSYSTEM(jac=jac))::rest, _)
+      algorithm
+        (eqnlst,_,_) := BackendDAETransform.getEquationAndSolvedVar(comp, BackendEquation.getEqnsFromEqSystem(isyst), BackendVariable.daeVars(isyst));
+        size := listLength(eqnlst);
+        (numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs) := BackendDAEUtil.traverseBackendDAEExpsEqns(BackendEquation.listEquation(eqnlst),function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+        allOps := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+        jacEntries := getNumJacEntries(jac);
+        if intEq(jacEntries,-1) then jacEntries := size*size; end if;  // a non linear system that is too small and too dense (usually 2x2) to be torn
+        density := realDiv(intReal(jacEntries),intReal(size*size));
+        compInfo := BackendDAE.SYSTEM(comp,allOps,size,density);
+      then
+        countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case ((comp as BackendDAE.SINGLEARRAY(eqn=eqIdx))::rest, _)
+      algorithm
+         eqn := BackendEquation.get(BackendEquation.getEqnsFromEqSystem(isyst), eqIdx);
+         (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqn,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+         compInfo := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+      then
+         countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case ((comp as BackendDAE.SINGLEIFEQUATION(eqn=eqIdx))::rest, _)
+      algorithm
+         eqn := BackendEquation.get(BackendEquation.getEqnsFromEqSystem(isyst), eqIdx);
+         (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqn,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+         compInfo := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog+1,numOth,numFuncs);
+      then
+         countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case ((comp as BackendDAE.SINGLEALGORITHM(eqn=eqIdx))::rest, _)
+      algorithm
+         eqn := BackendEquation.get(BackendEquation.getEqnsFromEqSystem(isyst), eqIdx);
+         (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqn,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+         compInfo := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog+1,numOth,numFuncs);
+      then
+         countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case ((comp as BackendDAE.SINGLECOMPLEXEQUATION(eqn=eqIdx))::rest, _)
+      algorithm
+         eqn := BackendEquation.get(BackendEquation.getEqnsFromEqSystem(isyst), eqIdx);
+         (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqn,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+         compInfo := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog+1,numOth,numFuncs);
+      then
+         countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+
+    case (BackendDAE.TORNSYSTEM(strictTearingSet=BackendDAE.TEARINGSET(tearingvars=vlst, residualequations=tornEqs, innerEquations= innerEquations), linear = true)::rest, BackendDAE.SHARED(functionTree=funcs))
+      algorithm
+        comp := listHead(inComps);
+        eqns := BackendEquation.getEqnsFromEqSystem(isyst);
+        vars := BackendVariable.daeVars(isyst);
+        // the torn equations
+        eqnlst := BackendEquation.getList(tornEqs,eqns);
+        varlst := List.map1(vlst,BackendVariable.getVarAtIndexFirst, vars);
+        (explst,_) := BackendDAEUtil.getEqnSysRhs(BackendEquation.listEquation(eqnlst),BackendVariable.listVar1(varlst),SOME(funcs));
+        (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := Expression.traverseExpList(explst,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+        torn := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+        // the other eqs
+        (otherEqs,vLstLst,_) := List.map_3(innerEquations, BackendDAEUtil.getEqnAndVarsFromInnerEquation);
+        vlst := List.flatten(vLstLst);
+        eqnlst := BackendEquation.getList(otherEqs,eqns);
+        varlst := List.map1(vlst,BackendVariable.getVarAtIndexFirst, vars);
+        (explst,_) := BackendDAEUtil.getEqnSysRhs(BackendEquation.listEquation(eqnlst),BackendVariable.listVar1(varlst),SOME(funcs));
+        (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := Expression.traverseExpList(explst,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+        other := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+        compInfo := BackendDAE.TORN_ANALYSE(comp,torn,other,listLength(tornEqs));
+      then
+         countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+    case (BackendDAE.TORNSYSTEM(strictTearingSet=BackendDAE.TEARINGSET(residualequations=tornEqs, innerEquations = innerEquations), linear = false)::rest, BackendDAE.SHARED())
+      algorithm
+        comp := listHead(inComps);
+        eqns := BackendEquation.getEqnsFromEqSystem(isyst);
+        // the torn equations
+        eqnlst := BackendEquation.getList(tornEqs,eqns);
+        explst := List.map(eqnlst,BackendEquation.getEquationRHS);
+        (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := Expression.traverseExpList(explst,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+        torn := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+        // the other eqs
+        (otherEqs,_,_) := List.map_3(innerEquations, BackendDAEUtil.getEqnAndVarsFromInnerEquation);
+        eqnlst := BackendEquation.getList(otherEqs,eqns);
+        explst := List.map(eqnlst,BackendEquation.getEquationRHS);
+        (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := Expression.traverseExpList(explst,function countOperationsExp(shared=ishared),(0,0,0,0,0,0,0,0));
+        other := BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+        compInfo := BackendDAE.TORN_ANALYSE(comp,torn,other,listLength(tornEqs));
+      then
+         countOperationstraverseComps(rest,isyst,ishared,compInfo::compInfosIn);
+    case (comp::rest, _)
+      algorithm
+        print("not supported component: "+BackendDump.strongComponentString(comp)+"\n");
+      then
+        countOperationstraverseComps(rest,isyst,ishared,compInfosIn);
+  end matchcontinue;
+end countOperationstraverseComps;
+
+protected function getNumJacEntries
+  input BackendDAE.Jacobian inJac;
+  output Integer numEntries;
+algorithm
+  numEntries := match inJac
+    local
+      list<tuple<Integer, Integer, BackendDAE.Equation>> jac;
+      list<BackendDAE.Var> vars1, vars2;
+      case BackendDAE.FULL_JACOBIAN(NONE())
+        then -1;
+      case BackendDAE.FULL_JACOBIAN(SOME(jac))
+        then listLength(jac);
+      case BackendDAE.EMPTY_JACOBIAN()
+        then -1;
+      /* TODO: implement/check for GENERIC_JACOBIAN */
+      case BackendDAE.GENERIC_JACOBIAN(jacobian=NONE())
+        then -1;
+      case BackendDAE.GENERIC_JACOBIAN(jacobian=SOME((_,_,vars1,vars2,_,_)))
+        guard
+          listLength(vars1) == listLength(vars2)
+        then listLength(vars1);
+      else
+        algorithm
+          //print(BackendDump.jacobianString(inJac));
+          print("another JAC\n");
+        then -1;
+  end match;
+end getNumJacEntries;
+
+protected function countOperationsJac
+  input BackendDAE.Jacobian inJac;
+  input BackendDAE.Shared shared;
+  input BackendDAE.CompInfo compInfoIn;
+  output BackendDAE.CompInfo compInfoOut;
+algorithm
+  compInfoOut := match(inJac, compInfoIn)
+    local
+      Integer numAdd,numMul,numDiv,numOth,numTrig,numRel,numLog, numFuncs;
+      list<tuple<Integer, Integer, BackendDAE.Equation>> jac;
+      BackendDAE.StrongComponent comp;
+      case (BackendDAE.FULL_JACOBIAN(NONE()), _) then compInfoIn;
+      case (BackendDAE.FULL_JACOBIAN(SOME(jac)), BackendDAE.COUNTER(comp=comp,numAdds=numAdd,numMul=numMul,numDiv=numDiv,numTrig=numTrig,numRelations=numRel,numLog=numLog,numOth=numOth,funcCalls=numFuncs))
+        algorithm
+          (numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs) := List.fold(jac,function countOperationsJac1(shared=shared),((numAdd,numMul,numDiv,numOth,numTrig,numRel,numLog,numFuncs)));
+        then BackendDAE.COUNTER(comp,numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
+      /* TODO: implement for GENERIC_JACOBIAN */
+      case (_, _) then compInfoIn;
+  end match;
+end countOperationsJac;
+
+protected function countOperationsJac1
+  input tuple<Integer, Integer, BackendDAE.Equation> inJac;
+  input BackendDAE.Shared shared;
+  input tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> inTpl;
+  output tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> outTpl;
+algorithm
+  (_,outTpl) := BackendEquation.traverseExpsOfEquation(Util.tuple33(inJac),function countOperationsExp(shared=shared),inTpl);
+end countOperationsJac1;
+
+public function countOperationsExp
+  input DAE.Exp inExp;
+  input BackendDAE.Shared shared;
+  input tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> inTpl;
+  output DAE.Exp outExp;
+  output tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> outTpl;
+algorithm
+  (outExp,outTpl) := Expression.traverseExpBottomUp(inExp,function traversecountOperationsExp(shared=shared),inTpl);
+end countOperationsExp;
+
+protected function traversecountOperationsExp
+  input DAE.Exp inExp;
+  input BackendDAE.Shared shared;
+  input tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> inTuple;
+  output DAE.Exp outExp;
+  output tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> outTuple;
+algorithm
+  (outExp,outTuple) := matchcontinue (inExp, inTuple)
+    local
+      Absyn.Path path;
+      DAE.Exp e,cond,exp1,exp2;
+      DAE.Function func;
+      Integer i1,i2,i3,i4,i5,i6,i7,i8;
+      tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> tpl;
+      DAE.Operator op;
+      String opName;
+      Absyn.Path path;
+      list<DAE.Exp> expLst;
+      list<DAE.Element> elemLst;
+    //case (e as DAE.BINARY(operator=DAE.POW(),exp2=DAE.RCONST(rexp2)),_,(i1,i2,i3,i4,i5,i6)) equation
+    //  iexp2 = realInt(rexp2);
+    //  true = realEq(rexp2, intReal(iexp2));
+    //  i2_1 = i2+intAbs(iexp2)-1;
+    //  then (e, (i1,i2_1,i3,i4,i5,i6));
+
+    case (e as DAE.BINARY(operator=op), _) algorithm
+      tpl := countOperator(op,inTuple);
+      then (e, tpl);
+
+    case (e as DAE.UNARY(operator=op), _) algorithm
+      tpl := countOperator(op,inTuple);
+      then (e, tpl);
+
+    case (e as DAE.LBINARY(operator=op), _) algorithm
+      tpl := countOperator(op,inTuple);
+      then (e, tpl);
+
+    case (e as DAE.LUNARY(operator=op), _) algorithm
+      tpl := countOperator(op,inTuple);
+      then (e, tpl);
+
+    case (e as DAE.RELATION(operator=op), _) algorithm
+      tpl := countOperator(op,inTuple);
+      then (e, tpl);
+
+    case (e as DAE.IFEXP(expCond=cond,expThen=exp1,expElse=exp2), _) algorithm
+      //count all branches, use the complete count for the condition and one additional logical count
+      (_,tpl) := traversecountOperationsExp(exp1,shared,inTuple);
+      (_,tpl) := traversecountOperationsExp(exp2,shared,tpl);
+      (_,(i1,i2,i3,i4,i5,i6,i7,i8)) := traversecountOperationsExp(cond,shared,tpl);
+      then (e, (i1,i2,i3,i4,i5,i6+1,i7,i8));
+
+    case (e as DAE.RECORD(exps=expLst), _) algorithm
+      (_,tpl) := Expression.traverseExpList(expLst,function countOperationsExp(shared=shared),inTuple);
+      then (e, tpl);
+
+     case (e as DAE.ARRAY(array=expLst), _) algorithm
+      (_,tpl) := Expression.traverseExpList(expLst,function countOperationsExp(shared=shared),inTuple);
+      then (e, tpl);
+
+     case (e as DAE.TUPLE(PR=expLst), _) algorithm
+      (_,tpl) := Expression.traverseExpList(expLst,function countOperationsExp(shared=shared),inTuple);
+      then (e, tpl);
+
+    case (e as DAE.CALL(path=Absyn.IDENT(name=opName)), (i1,i2,i3,i4,i5,i6,i7,i8))
+      guard stringEq(opName,"sin") or stringEq(opName,"cos") or stringEq(opName,"tan")
+      then (e, (i1,i2,i3,i4+1,i5,i6,i7,i8));
+
+    case (e as DAE.CALL(path=Absyn.IDENT(name="der")), (i1,i2,i3,i4,i5,i6,i7,i8))
+      then (e, (i1,i2,i3,i4,i5,i6,i7,i8));
+
+    case (e as DAE.CALL(path=Absyn.IDENT(name="exp")), (i1,i2,i3,i4,i5,i6,i7,i8))
+      then (e, (i1,i2,i3,i4,i5,i6,i7+1,i8));
+
+    case (e as DAE.CALL(path=Absyn.IDENT(name="pre")), (i1,i2,i3,i4,i5,i6,i7,i8))
+      then (e, (i1,i2,i3,i4,i5,i6,i7,i8+1));
+
+    case (e as DAE.CALL(path=Absyn.IDENT(name="previous")), (i1,i2,i3,i4,i5,i6,i7,i8))
+      then (e, (i1,i2,i3,i4,i5,i6,i7,i8+1));
+
+    case (e as DAE.CALL(path=path), _) algorithm
+      func := DAEUtil.getNamedFunction(path,BackendDAEUtil.getFunctions(shared));
+      elemLst := DAEUtil.getFunctionElements(func);
+      //print(ExpressionDump.dumpExpStr(e,0)+"\n");
+      //print("THE FUNCTION CALL\n "+DAEDump.dumpElementsStr(elemLst)+"\n");
+      (i1,i2,i3,i4,i5,i6,i7,i8) := countOperationsInFunction(elemLst,shared,inTuple);
+      then (e, (i1,i2,i3,i4,i5,i6,i7,i8+1));
+    else
+      algorithm
+        //print(ExpressionDump.dumpExpStr(inExp,0)+"\n");
+        then (inExp,inTuple);
+  end matchcontinue;
+end traversecountOperationsExp;
+
+protected function countOperationsInFunction
+  input list<DAE.Element> elemLst;
+  input BackendDAE.Shared shared;
+  input tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> inTpl;
+  output tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> outTpl;
+algorithm
+  outTpl := matchcontinue elemLst
+    local
+      tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> tpl;
+      DAE.Exp exp1, exp2;
+      list<DAE.Statement> stmts;
+      list<DAE.Element> rest;
+     case {}
+      algorithm
+    then inTpl;
+    case DAE.ALGORITHM(algorithm_=DAE.ALGORITHM_STMTS(statementLst=stmts))::rest
+      algorithm
+        (_,tpl) := DAEUtil.traverseDAEEquationsStmts(stmts,function traversecountOperationsExp(shared=shared),inTpl);
+    then countOperationsInFunction(rest,shared,tpl);
+    case DAE.EQUATION(exp=exp1, scalar=exp2)::rest
+      algorithm
+        (_,tpl) := traversecountOperationsExp(exp1,shared,inTpl);
+        (_,tpl) := traversecountOperationsExp(exp2,shared,tpl);
+    then countOperationsInFunction(rest,shared,tpl);
+    case DAE.COMPLEX_EQUATION(lhs=exp1, rhs=exp2)::rest
+      algorithm
+        (_,tpl) := traversecountOperationsExp(exp1,shared,inTpl);
+        (_,tpl) := traversecountOperationsExp(exp2,shared,tpl);
+    then countOperationsInFunction(rest,shared,tpl);
+    case _::rest
+      algorithm
+    then countOperationsInFunction(rest,shared,inTpl);
+  end matchcontinue;
+end countOperationsInFunction;
+
+protected function countOperator
+  input DAE.Operator op;
+  input tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> inTpl; // add,mul,div,trig,relations,logical,other,funcCalls
+  output tuple<Integer,Integer,Integer,Integer,Integer,Integer,Integer,Integer> outTpl;
+algorithm
+  outTpl := match(op, inTpl)
+    local
+      DAE.Type tp;
+      Integer i,i1,i2,i3,i4,i5,i6,i7,i8;
+    case (DAE.ADD(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1+1,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.SUB(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1+1,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.MUL(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2+1,i3,i4,i5,i6,i7,i8);
+    case (DAE.DIV(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3+1,i4,i5,i6,i7,i8);
+    case (DAE.POW(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6,i7+1,i8);
+    case (DAE.UMINUS(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1+1,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.UMINUS_ARR(ty=tp),(i1,i2,i3,i4,i5,i6,i7,i8)) algorithm
+      i := Expression.sizeOf(tp);
+      then (i1+i,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.ADD_ARR(ty=tp),(i1,i2,i3,i4,i5,i6,i7,i8)) algorithm
+      i := Expression.sizeOf(tp);
+      then (i1+i,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.SUB_ARR(ty=tp),(i1,i2,i3,i4,i5,i6,i7,i8)) algorithm
+      i := Expression.sizeOf(tp);
+      then (i1+i,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.MUL_ARR(ty=tp),(i1,i2,i3,i4,i5,i6,i7,i8)) algorithm
+      i := Expression.sizeOf(tp);
+      then (i1,i2+i,i3,i4,i5,i6,i7,i8);
+    case (DAE.DIV_ARR(ty=tp),(i1,i2,i3,i4,i5,i6,i7,i8)) algorithm
+      i := Expression.sizeOf(tp);
+      then (i1,i2,i3+i,i4,i5,i6,i7,i8);
+    case (DAE.MUL_ARRAY_SCALAR(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2+1,i3,i4,i5,i6,i7,i8);
+    case (DAE.ADD_ARRAY_SCALAR(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1+1,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.SUB_SCALAR_ARRAY(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1+1,i2,i3,i4,i5,i6,i7,i8);
+    case (DAE.MUL_SCALAR_PRODUCT(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2+1,i3,i4,i5,i6,i7,i8);
+    case (DAE.MUL_MATRIX_PRODUCT(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2+1,i3,i4,i5,i6,i7,i8);
+    case (DAE.DIV_ARRAY_SCALAR(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3+1,i4,i5,i6,i7,i8);
+    case (DAE.DIV_SCALAR_ARRAY(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3+1,i4,i5,i6,i7,i8);
+    case (DAE.POW_ARRAY_SCALAR(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6,i7+1,i8);
+    case (DAE.POW_SCALAR_ARRAY(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6,i7+1,i8);
+    case (DAE.POW_ARR(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6,i7+1,i8);
+    case (DAE.POW_ARR2(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6,i7+1,i8);
+    case (DAE.AND(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6+1,i7,i8);
+    case (DAE.OR(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6+1,i7,i8);
+    case (DAE.NOT(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6+1,i7,i8);
+    case (DAE.LESS(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5+1,i6,i7,i8);
+    case (DAE.LESSEQ(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5+1,i6,i7,i8);
+    case (DAE.GREATER(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5+1,i6,i7,i8);
+    case (DAE.GREATEREQ(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5+1,i6,i7,i8);
+    case (DAE.EQUAL(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5+1,i6,i7,i8);
+    case (DAE.NEQUAL(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5+1,i6,i7,i8);
+    case (DAE.USERDEFINED(),(i1,i2,i3,i4,i5,i6,i7,i8))
+      then (i1,i2,i3,i4,i5,i6+1,i7,i8);
+    else
+    algorithm
+      print("not supported operator\n");
+      then inTpl;
+  end match;
+end countOperator;
+
+public function expandAlgorithmStmts "Helper function to eaddInitialStmtsToAlgorithms1Helper."
+  input list<DAE.Statement> inAlg;
+  input list<DAE.Exp> inOutputs;
+  input BackendDAE.Variables inVars;
+  input Boolean isInitialEquation;
+  output list<DAE.Statement> outAlg;
+algorithm
+  outAlg := match(inAlg, inOutputs)
+    local
+      DAE.Exp out, initExp;
+      list<DAE.Exp> rest;
+      DAE.ComponentRef cref;
+      list<BackendDAE.Var> vars;
+      DAE.Statement stmt;
+      DAE.Type type_;
+      list<DAE.Statement> statements;
+
+    case(statements, {})
+    then statements;
+
+    case(statements, out::rest) algorithm
+      cref := Expression.expCref(out);
+      (vars, _) := BackendVariable.getVar(cref, inVars);
+      for v in vars loop
+        type_ := v.varType;
+        if BackendVariable.isVarDiscrete(v) and not isInitialEquation then
+          initExp := Expression.makePureBuiltinCall("pre", {Expression.crefExp(v.varName)}, type_);
+        else
+          initExp := Expression.crefExp(ComponentReference.crefPrefixStart(v.varName));
+        end if;
+        stmt := Algorithm.makeAssignment(DAE.CREF(v.varName, type_), DAE.PROP(type_, DAE.C_VAR()), initExp, DAE.PROP(type_, DAE.C_VAR()), DAE.dummyAttrVar, SCode.NON_INITIAL(), DAE.emptyElementSource);
+        statements := stmt::statements;
+      end for;
+    then expandAlgorithmStmts(statements, rest, inVars, isInitialEquation);
+  end match;
+end expandAlgorithmStmts;
+
+public function listAllIterationVariables "author: lochel"
+  input BackendDAE.BackendDAE inBackendDAE;
+protected
+  BackendDAE.BackendDAEType backendDAEType;
+  list<String> warnings;
+algorithm
+  BackendDAE.DAE(shared=BackendDAE.SHARED(backendDAEType=backendDAEType)) := inBackendDAE;
+  (warnings, _) := listAllIterationVariables0(inBackendDAE.eqs);
+
+  Error.addCompilerNotification("List of all iteration variables (DAE kind: " + BackendDump.printBackendDAEType2String(backendDAEType) + ")\n" + stringDelimitList(warnings, "\n"));
+end listAllIterationVariables;
+
+public function listAllIterationVariables0 "author: lochel"
+  input list<BackendDAE.EqSystem> inEqs;
+  output list<String> outWarnings;
+  output list<DAE.ComponentRef> outComponentRef;
+protected
+  list<String> warnings;
+  list<DAE.ComponentRef> crefs;
+  list<list<String>> warnings_accum = {};
+  list<list<DAE.ComponentRef>> crefs_accum = {};
+algorithm
+  for eq in inEqs loop
+    (warnings, crefs) := listAllIterationVariables1(eq);
+    warnings_accum := warnings :: warnings_accum;
+    crefs_accum := crefs :: crefs_accum;
+  end for;
+
+  outWarnings := List.flattenReverse(warnings_accum);
+  outComponentRef := List.flattenReverse(crefs_accum);
+end listAllIterationVariables0;
+
+protected function listAllIterationVariables1 "author: lochel"
+  input BackendDAE.EqSystem inEqSystem;
+  output list<String> outWarning;
+  output list<DAE.ComponentRef> outComponentRef;
+protected
+  BackendDAE.Variables vars;
+  BackendDAE.StrongComponents comps;
+algorithm
+  BackendDAE.EQSYSTEM(orderedVars=vars,
+                      matching=BackendDAE.MATCHING(comps=comps)) := inEqSystem;
+  (outWarning, outComponentRef) := listAllIterationVariables2(comps, vars);
+end listAllIterationVariables1;
+
+protected function listAllIterationVariables2
+  input BackendDAE.StrongComponents comps;
+  input BackendDAE.Variables vars;
+  output list<String> warnings = {};
+  output list<DAE.ComponentRef> componentRefs = {};
+protected
+  list<Integer> var_idxs, var_idxs2;
+
+  constant String NONLINEAR_SYSTEM = "Iteration variables of nonlinear equation system:\n";
+  constant String ANALYTIC_JACOBIAN = "Iteration variables of equation system with analytic Jacobian:\n";
+  constant String NO_ANALYTIC_JACOBIAN = "Iteration variables of equation system without analytic Jacobian:\n";
+  constant String TORN_LINEAR = "Iteration variables of torn linear equation system:\n";
+  constant String TORN_NONLINEAR = "Iteration variables of torn nonlinear equation system:\n";
+algorithm
+  for comp in listReverse(comps) loop
+    (warnings, componentRefs) := match comp
+      case BackendDAE.EQUATIONSYSTEM(jacType = BackendDAE.JAC_NONLINEAR())
+        then listAllIterationVariables3(comp.vars, vars, NONLINEAR_SYSTEM, warnings, componentRefs);
+
+      case BackendDAE.EQUATIONSYSTEM(jacType = BackendDAE.JAC_GENERIC())
+        then listAllIterationVariables3(comp.vars, vars, ANALYTIC_JACOBIAN, warnings, componentRefs);
+
+      case BackendDAE.EQUATIONSYSTEM(jacType = BackendDAE.JAC_NO_ANALYTIC())
+        then listAllIterationVariables3(comp.vars, vars, NO_ANALYTIC_JACOBIAN, warnings, componentRefs);
+
+      case BackendDAE.TORNSYSTEM(strictTearingSet = BackendDAE.TEARINGSET(tearingvars = var_idxs),
+                                 casualTearingSet = NONE())
+        then listAllIterationVariables3(var_idxs, vars,
+          if comp.linear then TORN_LINEAR else TORN_NONLINEAR, warnings, componentRefs);
+
+      case BackendDAE.TORNSYSTEM(strictTearingSet = BackendDAE.TEARINGSET(tearingvars = var_idxs),
+                                 casualTearingSet = SOME(BackendDAE.TEARINGSET(tearingvars = var_idxs2)))
+        then
+          listAllIterationVariables3(List.union(var_idxs, var_idxs2), vars,
+            if comp.linear then TORN_LINEAR else TORN_NONLINEAR, warnings, componentRefs);
+
+      else (warnings, componentRefs);
+    end match;
+  end for;
+end listAllIterationVariables2;
+
+protected function listAllIterationVariables3
+  input list<Integer> varIndices;
+  input BackendDAE.Variables allVars;
+  input String message;
+  input output list<String> warnings;
+  input output list<DAE.ComponentRef> crefs;
+protected
+  list<BackendDAE.Var> vars;
+algorithm
+  if not listEmpty(varIndices) then
+    vars := list(BackendVariable.getVarAt(allVars, v) for v in varIndices);
+    crefs := List.append_reverse(list(BackendVariable.varCref(v) for v in vars), crefs);
+    warnings := (message + warnAboutVars(vars)) :: warnings;
+  end if;
+end listAllIterationVariables3;
+
+protected function warnAboutVars
+  input list<BackendDAE.Var> vars;
+  output String str;
+algorithm
+  str := stringDelimitList(list("  " + BackendDump.varString(v) for v in vars), "\n");
+end warnAboutVars;
+
+public function setOperatorZeroCrossingIndices
+  "`$delayZeroCrossing` and `$spatialDistributionZeroCrossing` read `zeroCrossingsPre` at
+   the index passed as their second argument, so it has to be the crossing's own index.
+   `collectZC` cannot know it yet -- the call must exist before the crossing can be
+   registered -- so it fills in the relation index; overwrite it once the list is final.
+   A model has at least as many relations as crossings, so leaving it there reads
+   another crossing's held value, or past the end of the array."
+  input list<BackendDAE.ZeroCrossing> inZeroCrossings;
+  output list<BackendDAE.ZeroCrossing> outZeroCrossings = {};
+protected
+  DAE.Exp relation_;
+algorithm
+  for zc in inZeroCrossings loop
+    (relation_, _) := Expression.traverseExpBottomUp(zc.relation_, setOperatorIndex, zc.index);
+    zc.relation_ := relation_;
+    outZeroCrossings := zc :: outZeroCrossings;
+  end for;
+  outZeroCrossings := listReverse(outZeroCrossings);
+end setOperatorZeroCrossingIndices;
+
+protected function setOperatorIndex
+  input DAE.Exp inExp;
+  input Integer inIndex;
+  output DAE.Exp outExp;
+  output Integer outIndex = inIndex;
+algorithm
+  outExp := match inExp
+    local
+      DAE.Exp expr, delay, x, dir;
+      DAE.CallAttributes attr;
+    case DAE.CALL(path = Absyn.IDENT("$delayZeroCrossing"), expLst = {expr, _, delay}, attr = attr)
+    then DAE.CALL(Absyn.IDENT("$delayZeroCrossing"), {expr, DAE.ICONST(inIndex), delay}, attr);
+
+    case DAE.CALL(path = Absyn.IDENT("$spatialDistributionZeroCrossing"), expLst = {expr, _, x, dir}, attr = attr)
+    then DAE.CALL(Absyn.IDENT("$spatialDistributionZeroCrossing"), {expr, DAE.ICONST(inIndex), x, dir}, attr);
+
+    else inExp;
+  end match;
+end setOperatorIndex;
+
+public function createIterator
+  input DAE.ReductionIterator red_iter;
+  output BackendDAE.SimIterator iter;
+algorithm
+  iter := match red_iter.exp
+    local
+      DAE.Exp exp, step, size;
+      DAE.Type ty;
+      Integer non_resizable_size;
+
+    case exp as DAE.RANGE() algorithm
+      ty    := Expression.typeof(exp.start);
+      step  := Util.getOptionOrDefault(exp.step, DAE.ICONST(1));
+      // build the size expression (stop-start)/step+1
+      size  := DAE.BINARY(exp.stop, DAE.SUB(ty), exp.start);
+      size  := DAE.BINARY(size, DAE.DIV(ty), step);
+      size  := DAE.BINARY(size, DAE.ADD(ty), DAE.ICONST(1));
+      size  := ExpressionSimplify.simplify(size);
+      try
+        non_resizable_size := Expression.getEvaluatedConstInteger(size);
+      else
+        non_resizable_size := 0;
+      end try;
+    then BackendDAE.SIM_ITERATOR_RANGE(DAE.CREF_IDENT(red_iter.id, DAE.T_INTEGER_DEFAULT, {}), exp.start, step, exp.stop, size, non_resizable_size, {});
+
+    case exp as DAE.ARRAY() algorithm
+    then BackendDAE.SIM_ITERATOR_LIST(DAE.CREF_IDENT(red_iter.id, DAE.T_INTEGER_DEFAULT, {}), list(DAEUtil.getInteger(e) for e in exp.array), listLength(exp.array), {});
+
+    else algorithm
+      Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for expression: " + ExpressionBasics.printExpStr(red_iter.exp) + ".\n"});
+    then fail();
+  end match;
+end createIterator;
+
+public function collectPreVariablesEqSystem
+  input BackendDAE.EqSystem inSyst;
+  input HashSet.HashSet inHS;
+  output HashSet.HashSet outHS;
+algorithm
+  (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inSyst.orderedEqs, Expression.traverseSubexpressionsHelper,
+                                                             (collectPreVariablesTraverseExp, inHS) );
+  (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inSyst.removedEqs, Expression.traverseSubexpressionsHelper,
+                                                             (collectPreVariablesTraverseExp, outHS) );
+end collectPreVariablesEqSystem;
+
+public function collectPreVariablesTraverseExp
+  input DAE.Exp inExp;
+  input HashSet.HashSet inHS;
+  output DAE.Exp outExp = inExp;
+  output HashSet.HashSet outHS;
+algorithm
+  outHS := match inExp
+    case DAE.CALL(path=Absyn.IDENT(name="pre")) algorithm
+      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
+    then outHS;
+
+    case DAE.CALL(path=Absyn.IDENT(name="change")) algorithm
+      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
+    then outHS;
+
+    case DAE.CALL(path=Absyn.IDENT(name="edge")) algorithm
+      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
+    then outHS;
+
+    else inHS;
+  end match;
+end collectPreVariablesTraverseExp;
+
+protected function collectPreVariablesTraverseExp2 "author: lochel"
+  input DAE.Exp inExp;
+  input HashSet.HashSet inHS;
+  output DAE.Exp outExp = inExp;
+  output HashSet.HashSet outHS;
+algorithm
+  outHS := match inExp
+    local
+      list<DAE.ComponentRef> crefs;
+      DAE.ComponentRef cr;
+
+    case DAE.CREF(componentRef=cr) algorithm
+      crefs := ComponentReference.expandCref(cr, true);
+      outHS := List.fold(crefs, BaseHashSet.add, inHS);
+    then outHS;
+
+    else inHS;
+  end match;
+end collectPreVariablesTraverseExp2;
+
+public function warnAboutVars2 "author: lochel
+  TODO: Replace this with an general BackendDump implementation."
+  input list<BackendDAE.Var> vars;
+  output String outString;
+protected
+  list<String> strs;
+  Integer len;
+  Integer size;
+algorithm
+  if listEmpty(vars) then
+    outString := "";
+    return;
+  end if;
+  strs := list(BackendDump.varString(v) for v in vars);
+  len := listLength(strs);
+  size := sum(stringLength(s) for s in strs) + len*10;
+  outString := warnAboutVars2Work(strs, "         ", "\n", size);
+end warnAboutVars2;
+
+protected function warnAboutVars2Work
+  input list<String> strs;
+  input String prefix;
+  input String suffix;
+  input Integer size;
+  output String s="";
+protected
+  // Allocate a string of the exact required length
+  System.StringAllocator sb=System.StringAllocator(size);
+  Integer i=0;
+algorithm
+  for str in strs loop
+    System.stringAllocatorStringCopy(sb, prefix, i);
+    i := i+stringLength(prefix);
+    System.stringAllocatorStringCopy(sb, str, i);
+    i := i+stringLength(str);
+    System.stringAllocatorStringCopy(sb, suffix, i);
+    i := i+stringLength(suffix);
+  end for;
+  // Return the string
+  s := System.stringAllocatorResult(sb,s);
+end warnAboutVars2Work;
+
+public function flattenParamComp
+  input list<Integer> paramIndices;
+  input BackendDAE.Variables inAllParameters;
+  output Integer outFlatComp;
+algorithm
+  outFlatComp := match paramIndices
+    local
+      Integer i;
+      list<BackendDAE.Var> paramLst;
+      BackendDAE.Var param;
+
+    case {i} then i;
+
+    else algorithm
+      paramLst := {};
+      for i in paramIndices loop
+        param := BackendVariable.getVarAt(inAllParameters, i);
+        paramLst := param::paramLst;
+      end for;
+      Error.addCompilerError("Cyclically dependent parameters found:\n" + warnAboutVars2(paramLst));
+    then fail();
+  end match;
+end flattenParamComp;
 
 annotation(__OpenModelica_Interface="backend");
 end BackendDAEUtil;

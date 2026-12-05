@@ -65,12 +65,12 @@ protected
   import List;
   import MetaModelica.Dangerous;
   import Sorting;
-  import SymbolicJacobian;
   import System;
   import Types;
   import UnorderedSet;
   import Util;
   import ExpressionBasics;
+import SymbolicJacobianUtil;
 
 // =============================================================================
 // strongComponents and stuff
@@ -510,9 +510,9 @@ algorithm
         syst := BackendDAEUtil.createEqSystem(vars_1, eqns_1);
         (m, mt) := BackendDAEUtil.adjacencyMatrix(syst, BackendDAE.ABSOLUTE(), NONE(), BackendDAEUtil.isInitializationDAE(ishared));
         // calculate jacobian. If constant, linear system of equations. Otherwise nonlinear
-        (jac, shared) := SymbolicJacobian.calculateJacobian(vars_1, eqns_1, m, true, ishared);
+        (jac, shared) := SymbolicJacobianUtil.calculateJacobian(vars_1, eqns_1, m, true, ishared);
         // Jacobian of a Linear System is always linear
-        (jac_tp, jacConstant) := SymbolicJacobian.analyzeJacobian(vars_1, eqns_1, jac);
+        (jac_tp, jacConstant) := SymbolicJacobianUtil.analyzeJacobian(vars_1, eqns_1, jac);
 
         // if Jacobian is constant, then check if it is singular
         if jacConstant and isSome(jac) then
@@ -611,10 +611,10 @@ protected
   list<DAE.Exp> beqs;
   list<list<Real>> jacVals;
 algorithm
-  info := SymbolicJacobian.constantJacobianZeroPivot(inSize, inJac);
+  info := SymbolicJacobianUtil.constantJacobianZeroPivot(inSize, inJac);
 
   if info > 0 then
-    jacVals := SymbolicJacobian.evaluateConstantJacobian(inSize, inJac);
+    jacVals := SymbolicJacobianUtil.evaluateConstantJacobian(inSize, inJac);
     varname := ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(listGet(inVars, info)));
     infoStr := intString(info);
     varnames := stringDelimitList(List.mapMap(inVars, BackendVariable.varCref, ComponentReferenceBasics.printComponentRefStr), " ;\n  ");

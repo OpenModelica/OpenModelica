@@ -757,5 +757,5 @@ algorithm
   end matchcontinue;
 end printMmaInputStr;
 
-annotation(__OpenModelica_Interface="backend_tools");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end MathematicaDump;

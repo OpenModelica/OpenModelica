@@ -58,7 +58,6 @@ import DAEDump;
 import DAEUtil;
 import Error;
 import Expression;
-import ExpressionSimplify;
 import Flags;
 import HashTableExpToIndex;
 import List;
@@ -1021,7 +1020,7 @@ algorithm
       if Flags.isSet(Flags.RELIDX) then
         print("collectZC searching in: " + ExpressionBasics.printExpStr(inExp) + "\n");
       end if;
-      iters := SOME(list(createIterator(iter) for iter in outExp.iterators));
+      iters := SOME(list(BackendDAEUtil.createIterator(iter) for iter in outExp.iterators));
       (e, ((zeroCrossings, relations, samples, numMathFunctions), tp1, _)) := Expression.traverseExpTopDown(outExp.expr, collectZC, ((zeroCrossings, relations, samples, numMathFunctions), tp1, iters));
       outExp.expr := e;
     then (outExp, false, ((zeroCrossings, relations, samples, numMathFunctions), tp1, NONE()));
@@ -1969,46 +1968,6 @@ algorithm
   end match;
 end traverseStmtsForExps;
 
-public function setOperatorZeroCrossingIndices
-  "`$delayZeroCrossing` and `$spatialDistributionZeroCrossing` read `zeroCrossingsPre` at
-   the index passed as their second argument, so it has to be the crossing's own index.
-   `collectZC` cannot know it yet -- the call must exist before the crossing can be
-   registered -- so it fills in the relation index; overwrite it once the list is final.
-   A model has at least as many relations as crossings, so leaving it there reads
-   another crossing's held value, or past the end of the array."
-  input list<BackendDAE.ZeroCrossing> inZeroCrossings;
-  output list<BackendDAE.ZeroCrossing> outZeroCrossings = {};
-protected
-  DAE.Exp relation_;
-algorithm
-  for zc in inZeroCrossings loop
-    (relation_, _) := Expression.traverseExpBottomUp(zc.relation_, setOperatorIndex, zc.index);
-    zc.relation_ := relation_;
-    outZeroCrossings := zc :: outZeroCrossings;
-  end for;
-  outZeroCrossings := listReverse(outZeroCrossings);
-end setOperatorZeroCrossingIndices;
-
-protected function setOperatorIndex
-  input DAE.Exp inExp;
-  input Integer inIndex;
-  output DAE.Exp outExp;
-  output Integer outIndex = inIndex;
-algorithm
-  outExp := match inExp
-    local
-      DAE.Exp expr, delay, x, dir;
-      DAE.CallAttributes attr;
-    case DAE.CALL(path = Absyn.IDENT("$delayZeroCrossing"), expLst = {expr, _, delay}, attr = attr)
-    then DAE.CALL(Absyn.IDENT("$delayZeroCrossing"), {expr, DAE.ICONST(inIndex), delay}, attr);
-
-    case DAE.CALL(path = Absyn.IDENT("$spatialDistributionZeroCrossing"), expLst = {expr, _, x, dir}, attr = attr)
-    then DAE.CALL(Absyn.IDENT("$spatialDistributionZeroCrossing"), {expr, DAE.ICONST(inIndex), x, dir}, attr);
-
-    else inExp;
-  end match;
-end setOperatorIndex;
-
 protected function createZeroCrossings "
   Constructs a list of zero crossings from a list of relations. Each zero
   crossing gets the same equation indices and when clause indices."
@@ -2033,39 +1992,5 @@ algorithm
   end match;
 end createZeroCrossing;
 
-public function createIterator
-  input DAE.ReductionIterator red_iter;
-  output BackendDAE.SimIterator iter;
-algorithm
-  iter := match red_iter.exp
-    local
-      DAE.Exp exp, step, size;
-      DAE.Type ty;
-      Integer non_resizable_size;
-
-    case exp as DAE.RANGE() algorithm
-      ty    := Expression.typeof(exp.start);
-      step  := Util.getOptionOrDefault(exp.step, DAE.ICONST(1));
-      // build the size expression (stop-start)/step+1
-      size  := DAE.BINARY(exp.stop, DAE.SUB(ty), exp.start);
-      size  := DAE.BINARY(size, DAE.DIV(ty), step);
-      size  := DAE.BINARY(size, DAE.ADD(ty), DAE.ICONST(1));
-      size  := ExpressionSimplify.simplify(size);
-      try
-        non_resizable_size := Expression.getEvaluatedConstInteger(size);
-      else
-        non_resizable_size := 0;
-      end try;
-    then BackendDAE.SIM_ITERATOR_RANGE(DAE.CREF_IDENT(red_iter.id, DAE.T_INTEGER_DEFAULT, {}), exp.start, step, exp.stop, size, non_resizable_size, {});
-
-    case exp as DAE.ARRAY() algorithm
-    then BackendDAE.SIM_ITERATOR_LIST(DAE.CREF_IDENT(red_iter.id, DAE.T_INTEGER_DEFAULT, {}), list(DAEUtil.getInteger(e) for e in exp.array), listLength(exp.array), {});
-
-    else algorithm
-      Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for expression: " + ExpressionBasics.printExpStr(red_iter.exp) + ".\n"});
-    then fail();
-  end match;
-end createIterator;
-
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end FindZeroCrossings;

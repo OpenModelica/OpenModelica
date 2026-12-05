@@ -61,6 +61,7 @@ import AbsynToSCode;
 import Autoconf;
 import BackendDAECreate;
 import BackendDAEOptimize;
+import BackendDAEPipeline;
 import BackendDAEUtil;
 import Binding;
 import BlockCallRewrite;
@@ -6700,7 +6701,7 @@ algorithm
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
         dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
-        dlow_1 := BackendDAEUtil.preOptimizeBackendDAE(dlow,NONE());
+        dlow_1 := BackendDAEPipeline.preOptimizeBackendDAE(dlow,NONE());
         dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
@@ -6740,7 +6741,7 @@ algorithm
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
         dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
-        dlow_1 := BackendDAEUtil.preOptimizeBackendDAE(dlow,NONE());
+        dlow_1 := BackendDAEPipeline.preOptimizeBackendDAE(dlow,NONE());
         dlow_1 := BackendDAEUtil.transformBackendDAE(dlow_1,NONE(),NONE(),NONE());
         dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
         xml_filename := stringAppendList({filenameprefix,".xml"});
@@ -6781,7 +6782,7 @@ algorithm
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
         dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix, NONE()));
-        indexed_dlow := BackendDAEUtil.getSolvedSystem(dlow,"");
+        indexed_dlow := BackendDAEPipeline.getSolvedSystem(dlow,"");
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
         // apply rewrite rules to the back-end
@@ -6820,7 +6821,7 @@ algorithm
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
         dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE()));
-        indexed_dlow := BackendDAEUtil.getSolvedSystem(dlow,"");
+        indexed_dlow := BackendDAEPipeline.getSolvedSystem(dlow,"");
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
         // apply rewrite rules to the back-end

@@ -59,7 +59,6 @@ import ExpressionBasics;
 import ExpressionSimplify;
 import ExpressionSolve;
 import Flags;
-import HpcOmTaskGraph;
 import List;
 import Tearing;
 import Util;
@@ -597,7 +596,7 @@ protected
   Integer cn1, numGroups = 0, numMerged = 0;
   list<Integer> row, nodes = crossNodes, rest, assigned, unassigned;
 algorithm
-  groups := UnorderedMap.new<Integer>(hashIntList, HpcOmTaskGraph.equalLists);
+  groups := UnorderedMap.new<Integer>(hashIntList, equalLists);
   for node in crossNodes loop
     row := arrayGet(minAdj, node);
     if not UnorderedMap.contains(row, groups) then
@@ -3087,6 +3086,27 @@ algorithm
 end qrCalc_alpha;
 
 
-annotation(__OpenModelica_Interface="backend");
+public function equalLists "author: Waurich TUD 2013-07
+  compares two lists and sets true if they are equal."
+  input list<Integer> inList1;
+  input list<Integer> inList2;
+  output Boolean outIsEqual;
+algorithm
+  outIsEqual := match(inList1, inList2)
+    local
+      Integer e1, e2;
+      list<Integer> rest1, rest2;
+
+    case ({}, {}) then true;
+    case ({}, _) then false;
+    case (_, {}) then false;
+    case (e1 :: rest1, e2 :: rest2) guard intEq(e1,e2)
+      then
+        equalLists(rest1, rest2);
+    else false;
+  end match;
+end equalLists;
+
+annotation(__OpenModelica_Interface="backend_opt");
 end ResolveLoops;
 
