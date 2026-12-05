@@ -46,8 +46,7 @@ translateModel(solveCallExp); getErrorString();
 // 	[SCAL] (1) 0.9092974268256817 = exp(-(2.0^x)^2.0); ($RES_AUX_1)
 //
 // SolveUnique Instructions (substitute from top to bottom):
-// 	0 (is initial)
-// 	$SUBST_CREF - (-0.9092974268256817)
+// 	0.9092974268256817 (is initial)
 // 	log($SUBST_CREF)
 // 	-$SUBST_CREF
 // 	$SUBST_CREF^(1/2.0)
