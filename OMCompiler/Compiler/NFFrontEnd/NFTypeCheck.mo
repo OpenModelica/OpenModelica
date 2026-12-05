@@ -3056,7 +3056,7 @@ algorithm
 
           dim_exp := Expression.BINARY(
             dim_exp,
-            Operator.makeAdd( Type.INTEGER()),
+            Operator.makeAdd(Type.INTEGER()),
             Expression.INTEGER(1));
 
           dim_exp := SimplifyExp.simplify(dim_exp);
