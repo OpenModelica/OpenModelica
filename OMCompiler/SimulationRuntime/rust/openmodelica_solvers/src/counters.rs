@@ -51,34 +51,107 @@ pub const STAT_LIVE_RCN: u32 = 30;
 pub const STAT_LIVE_MAXRC: u32 = 31;
 pub const N_STATS: usize = 32;
 
-static STATS: [AtomicU64; N_STATS] = [const { AtomicU64::new(0) }; N_STATS];
+/// One thread's counters. Aligned so that two threads' blocks share no cache line.
+#[repr(align(128))]
+struct Block([AtomicU64; N_STATS]);
+
+impl Block {
+    const fn new() -> Block {
+        Block([const { AtomicU64::new(0) }; N_STATS])
+    }
+}
+
+/// The main thread's counters, and what [`stat_set`] writes.
+static STATS: Block = Block::new();
+
+/// The counters of the `--parmodauto` worker threads. A counter all threads add to
+/// is a cache line all of them write, and the tasks then wait for each other.
+#[cfg(feature = "std")]
+static WORKERS: std::sync::Mutex<alloc::vec::Vec<&'static Block>> = std::sync::Mutex::new(alloc::vec::Vec::new());
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    static OWN: core::cell::Cell<Option<&'static Block>> = const { core::cell::Cell::new(None) };
+}
+
+/// Give the calling thread its own counters; [`stat`] adds them to the total.
+#[cfg(feature = "std")]
+pub fn use_thread_counters() {
+    if OWN.get().is_none() {
+        let b: &'static Block = alloc::boxed::Box::leak(alloc::boxed::Box::new(Block::new()));
+        WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(b);
+        OWN.set(Some(b));
+    }
+}
+
+#[inline]
+fn own() -> &'static Block {
+    #[cfg(feature = "std")]
+    if let Some(b) = OWN.get() {
+        return b;
+    }
+    &STATS
+}
+
+fn each_worker(f: impl FnMut(&'static Block)) {
+    #[cfg(feature = "std")]
+    WORKERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .copied()
+        .for_each(f);
+    #[cfg(not(feature = "std"))]
+    let _ = f;
+}
 
 #[inline]
 pub fn stat_inc(kind: u32) {
-    STATS[kind as usize].fetch_add(1, Ordering::Relaxed);
+    own().0[kind as usize].fetch_add(1, Ordering::Relaxed);
 }
 
 #[inline]
 pub fn stat_add(kind: u32, n: u64) {
-    STATS[kind as usize].fetch_add(n, Ordering::Relaxed);
+    own().0[kind as usize].fetch_add(n, Ordering::Relaxed);
 }
 
-#[inline]
 pub fn stat_set(kind: u32, n: u64) {
-    STATS[kind as usize].store(n, Ordering::Relaxed);
+    each_worker(|b| b.0[kind as usize].store(0, Ordering::Relaxed));
+    STATS.0[kind as usize].store(n, Ordering::Relaxed);
 }
 
-#[inline]
 pub fn stat(kind: u32) -> u64 {
-    match STATS.get(kind as usize) {
-        Some(c) => c.load(Ordering::Relaxed),
-        None => 0,
-    }
+    let Some(c) = STATS.0.get(kind as usize) else {
+        return 0;
+    };
+    let mut total = c.load(Ordering::Relaxed);
+    each_worker(|b| total += b.0[kind as usize].load(Ordering::Relaxed));
+    total
 }
 
 /// Called per run, so the counters are per-run.
 pub fn reset() {
-    for c in STATS.iter() {
-        c.store(0, Ordering::Relaxed);
+    for kind in 0..N_STATS as u32 {
+        stat_set(kind, 0);
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thread_with_its_own_counters_adds_to_the_total() {
+        let before = stat(STAT_HOMOTOPY_STEPS);
+        stat_inc(STAT_HOMOTOPY_STEPS);
+        std::thread::spawn(|| {
+            use_thread_counters();
+            stat_add(STAT_HOMOTOPY_STEPS, 4);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(stat(STAT_HOMOTOPY_STEPS), before + 5);
+        stat_set(STAT_HOMOTOPY_STEPS, 2);
+        assert_eq!(stat(STAT_HOMOTOPY_STEPS), 2);
     }
 }
