@@ -41,9 +41,11 @@
 #include "Util/Style.h"
 #include "Editors/CEditor.h"
 #include "Editors/TextEditor.h"
+#include "omedit_config.h"
 #include "omcruntime_rust.h"
 #include "omc_rust_embedding.h"
 #include <QApplication>
+#include <QFileInfo>
 #include <QObject>
 #include <QHeaderView>
 #include <QAction>
@@ -205,6 +207,17 @@ void FmuExportOutputWidget::compileModelCRuntime()
     CMAKE_BUILD_TYPE = "-DCMAKE_BUILD_TYPE=RelWithDebInfo";
   }
 
+  // Like buildModelFMU in omc (CevalScriptBackend.mo): link the prebuilt FMI
+  // runtime and solver archives of this installation instead of compiling them
+  // from the exported sources on every export. Only this omc's archives fit the
+  // generated sources, so when they are missing fall back to compiling them, as
+  // before. HOST_SHORT is the lib/<triple>/omc of this build.
+  const QString solverLibraryDirectory = QString("%1/lib/%2/omc").arg(Helper::OpenModelicaHome, HOST_SHORT);
+  const QString simulationRuntimeFMILibrary = solverLibraryDirectory + "/libSimulationRuntimeFMI.a";
+  if (QFileInfo::exists(simulationRuntimeFMILibrary)) {
+    arguments << QString("-DSIMULATION_RUNTIME_FMI_LIBRARY=%1").arg(simulationRuntimeFMILibrary)
+              << QString("-DSOLVER_LIBRARY_DIRECTORY=%1").arg(solverLibraryDirectory);
+  }
 #ifdef Q_OS_WIN
   arguments << "-G" << "MSYS Makefiles" << CMAKE_BUILD_TYPE << "-DCMAKE_C_COMPILER=clang" << "-DCMAKE_COLOR_MAKEFILE=OFF" << "..";
 #else
