@@ -11,6 +11,10 @@ function(omc_runtime_rust_library)
   set(_zip ${_crate}/../../OpenModelica.rs/openmodelica_zip)
   set(_target_dir ${CMAKE_CURRENT_BINARY_DIR}/rust-omcruntime-target)
   omc_rust_cargo_command(${_target_dir})
+  # The Rust omc has the C omc's functions itself; OMEdit uses only the rest.
+  if(OM_OMC_ENABLE_RUST)
+    set(_features --no-default-features)
+  endif()
   if(MSVC OR RUST_OMC_TARGET MATCHES "msvc$")
     set(_lib ${_out}/omcruntime_rust.lib)
   else()
@@ -29,7 +33,7 @@ function(omc_runtime_rust_library)
     OUTPUT ${_lib}
     WORKING_DIRECTORY ${_crate}
     ${OMC_JOB_SERVER_AWARE}
-    COMMAND ${_env} ${CARGO_EXECUTABLE} ${_cargo_cmd} --release --locked --target-dir ${_target_dir} ${_target_flag}
+    COMMAND ${_env} ${CARGO_EXECUTABLE} ${_cargo_cmd} --release --locked --target-dir ${_target_dir} ${_target_flag} ${_features}
     DEPENDS ${_rust_srcs} ${_crate}/Cargo.toml ${_crate}/Cargo.lock ${_zip}/Cargo.toml
             ${_crate}/../../OpenModelica.rs/openmodelica_download/Cargo.toml
             ${_crate}/../../OpenModelica.rs/openmodelica_package_manager/Cargo.toml
@@ -53,10 +57,12 @@ function(omc_runtime_rust_library)
   endif()
   # openmodelica_download links the system libcurl; Windows builds compile
   # libcurl in, with schannel, which needs these system libraries instead.
-  if(WIN32 OR RUST_OMC_TARGET MATCHES "windows")
-    set_property(TARGET omc::runtime_rust APPEND PROPERTY INTERFACE_LINK_LIBRARIES crypt32 secur32 iphlpapi normaliz wldap32)
-  else()
-    find_package(CURL REQUIRED)
-    set_property(TARGET omc::runtime_rust APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${CURL_LIBRARIES})
+  if(NOT OM_OMC_ENABLE_RUST)
+    if(WIN32 OR RUST_OMC_TARGET MATCHES "windows")
+      set_property(TARGET omc::runtime_rust APPEND PROPERTY INTERFACE_LINK_LIBRARIES crypt32 secur32 iphlpapi normaliz wldap32)
+    else()
+      find_package(CURL REQUIRED)
+      set_property(TARGET omc::runtime_rust APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${CURL_LIBRARIES})
+    endif()
   endif()
 endfunction()

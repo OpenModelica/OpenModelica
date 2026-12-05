@@ -12,10 +12,15 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 openmodelica_zip = { path = "../../OpenModelica.rs/openmodelica_zip" }
-openmodelica_package_manager = { path = "../../OpenModelica.rs/openmodelica_package_manager" }
-openmodelica_version = { path = "../../OpenModelica.rs/openmodelica_version" }
-openmodelica_modelica_diff = { path = "../../OpenModelica.rs/openmodelica_modelica_diff" }
+openmodelica_package_manager = { path = "../../OpenModelica.rs/openmodelica_package_manager", optional = true }
+openmodelica_version = { path = "../../OpenModelica.rs/openmodelica_version", optional = true }
+openmodelica_modelica_diff = { path = "../../OpenModelica.rs/openmodelica_modelica_diff", optional = true }
 openmodelica_fmi_guide = { path = "../../OpenModelica.rs/openmodelica_fmi_guide" }
+
+[features]
+default = ["omc"]
+# What only the C omc calls. OMEdit needs neither it nor libcurl.
+omc = ["dep:openmodelica_package_manager", "dep:openmodelica_version", "dep:openmodelica_modelica_diff"]
 
 [workspace]
 
