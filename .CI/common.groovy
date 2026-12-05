@@ -400,6 +400,14 @@ List cheapReleaseProfile() {
           'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16']
 }
 
+// The wasm blobs of the openmodelica_wasm_jit build script (runtimes, FMI
+// adapters, FMU loaders), kept in the sccache bucket between builds. The
+// nightly builds them from scratch.
+List wasmBlobCache() {
+  def ws = sh(script: 'pwd', returnStdout: true).trim()
+  return ["OMC_WASM_BLOB_CACHE=${ws}/.CI/scripts/wasm-blob-cache.sh"]
+}
+
 // The configure of a Rust omc that installs into build/ for the tests.
 // RUST_OMC_THREADS=4 parallelises the rustc front-end on the (near-serial)
 // generated-crate chain. Linking uses mold (RUST_OMC_MOLD defaults ON); the
@@ -433,7 +441,7 @@ void buildRustOMC() {
                     "-DRUST_OMC_MACOS_SDK=${fmuMacosSdk()}",
                     "-DRUST_OMC_WASM_RUNTIME_OUT=${env.WORKSPACE}/runtime.wasm",
                     "-DRUST_OMC_WASM_ARTIFACTS_OUT=${d}/wasm"])
-  withSccache(cheapReleaseProfile()) {
+  withSccache(cheapReleaseProfile() + wasmBlobCache()) {
     // install builds the whole tree (incl. rust_omc + the cdylib) and installs in
     // one pass. Don't also pass rust_omc as a goal: recursive sub-makes would re-run
     // the always-run cdylib custom target a second time (a redundant cargo pass).
@@ -495,7 +503,7 @@ void buildRustOMC() {
 void buildRustOMCForTests(List extraFlags = []) {
   standardSetup()
   configureRustOMC(extraFlags)
-  withSccache(cheapReleaseProfile()) {
+  withSccache(cheapReleaseProfile() + wasmBlobCache()) {
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
   }
   sh "build/bin/omc --version"
