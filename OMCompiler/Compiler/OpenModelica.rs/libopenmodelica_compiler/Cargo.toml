@@ -48,6 +48,7 @@ openmodelica_wasm_jit.workspace = true
 # memory budget reads glibc's malloc statistics, hence Linux only.
 [target.'cfg(target_os = "linux")'.dependencies]
 openmodelica_gendoc = { path = "../openmodelica_gendoc", default-features = false }
+openmodelica_download = { workspace = true, features = ["static-curl"] }
 
 # wasm build: the JS bindings (src/wasm_api.rs). Pinned to match the
 # wasm-bindgen the wasmer `js` backend targets (see the workspace Cargo.lock);

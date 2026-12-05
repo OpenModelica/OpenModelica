@@ -787,6 +787,9 @@ String qtLinuxPrefix() { return qtDir('gcc_64') }
 //   arch      the Linux targets' archive-name architecture
 //   checked   the Linux tarballs are tried on another distribution before they
 //             are uploaded (checkRustNightlyLinux)
+//   floor     the Linux targets' newest glibc and libstdc++ symbol versions the
+//             tree may need: those of the oldest distribution it is for
+//   compat    linux-glibc-compat.h and .c pin the symbols above the floor
 Map nightlyTarget(String name) {
   String rs = 'OMCompiler/Compiler/OpenModelica.rs/.cmake'
   // Fortran is off for both: flang compiles for either target but links for
@@ -833,9 +836,9 @@ Map nightlyTarget(String name) {
       cdylib: 'libOpenModelicaCompiler.dylib',
     ],
     // The only native target. It builds on 22.04 rather than the 26.04 image
-    // the other stages use because the distribution's glibc floor is its build
-    // host's, and Qt's own binaries stop at 2.34 -- so 22.04 (2.35) is as low as
-    // anything linking Qt can go, and cross-compiling would buy nothing.
+    // the other stages use because a distribution needs the glibc and libstdc++
+    // of its build host. The few symbols 22.04 has in newer versions than EL 9,
+    // the oldest distribution that runs Qt's own binaries, are pinned (compat).
     'linux64': [
       triple: '',
       toolchain: '',
@@ -847,6 +850,8 @@ Map nightlyTarget(String name) {
       arch: 'x86_64',
       multiarch: 'x86_64-linux-gnu',
       checked: true,
+      floor: [GLIBC: '2.34', GLIBCXX: '3.4.29', CXXABI: '1.3.13'],
+      compat: true,
     ],
     // Cross-compiled on the same 22.04 floor with the distribution's own GNU
     // cross toolchain (the qt-aarch64-linux add-on), which has a real gfortran,
@@ -862,6 +867,7 @@ Map nightlyTarget(String name) {
       cdylib: 'libOpenModelicaCompiler.so',
       arch: 'aarch64',
       multiarch: 'aarch64-linux-gnu',
+      floor: [GLIBC: '2.35', GLIBCXX: '3.4.30', CXXABI: '1.3.13'],
     ],
   ]
   Map t = all[name]
@@ -967,8 +973,8 @@ List nightlyCommonFlags(Map t) {
 
 // A cross build cannot run what it produced, so check the file format instead --
 // a host binary left in bin/ by a misconfigured stage would otherwise ship. On
-// the Linux targets the glibc floor is checked on top, because it is what can
-// regress there: the whole point of building on 22.04 is to stay at 2.35.
+// the Linux targets the floor is checked on top, because it is what can regress
+// there.
 void nightlyCheckArtifacts(Map t) {
   String exe = t.triple.contains('windows') ? '.exe' : ''
   sh """#!/bin/bash
@@ -987,21 +993,19 @@ void nightlyCheckArtifacts(Map t) {
     esac
   """
   if (t.multiarch) {
-    nightlyCheckGlibcFloor(nightlyInstallDir(t.name), nightlyGlibcFloor())
+    nightlyCheckFloor(nightlyInstallDir(t.name), t.floor)
   }
 }
 
-// The glibc version the Linux distribution is allowed to demand. 22.04's own,
-// one above the 2.34 the Qt binaries need.
-String nightlyGlibcFloor() { return '2.35' }
-
-// Every versioned glibc reference in a tree, against that floor. A stage that
-// silently moved to a newer image would otherwise ship a distribution that dies
-// with "version `GLIBC_2.39' not found" on the machines it is built for.
+// Every versioned glibc and libstdc++ reference in a tree, against a floor of
+// nightlyTarget. A stage that silently moved to a newer image would otherwise
+// ship a distribution that dies with "version `GLIBC_2.39' not found" on the
+// machines it is built for.
 // Only over real ELF: bin/OMSimulator is a Python wrapper and the wasi sysroot's
 // .so are linker scripts, and a reader exiting non-zero on one of those takes
 // the pipeline down under `pipefail`. readelf also reads a foreign architecture.
-void nightlyCheckGlibcFloor(String tree, String floor) {
+void nightlyCheckFloor(String tree, Map floor) {
+  String checks = floor.collect { k, v -> "check ${k} ${v}" }.join('\n')
   sh """#!/bin/bash
     set -euo pipefail
     elfs=()
@@ -1014,18 +1018,45 @@ void nightlyCheckGlibcFloor(String tree, String floor) {
       echo "ERROR: no ELF files under ${tree}" >&2
       exit 1
     fi
-    max=\$(readelf -V "\${elfs[@]}" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV | tail -1)
-    echo "highest glibc reference in \${#elfs[@]} ELF files under ${tree}: \${max:-none}"
-    if [ -z "\$max" ]; then
+    versions=\$(readelf -V "\${elfs[@]}" | grep -o -E '(GLIBC|GLIBCXX|CXXABI)_[0-9][0-9.]*' | sort -u)
+    if ! grep -q '^GLIBC_' <<<"\$versions"; then
       echo "ERROR: no glibc reference at all; the scan cannot have worked" >&2
       exit 1
     fi
-    highest=\$(printf '%s\\n' "\${max#GLIBC_}" ${floor} | sort -V | tail -1)
-    if [ "\$highest" != ${floor} ]; then
-      echo "ERROR: needs glibc \${max#GLIBC_}, above the ${floor} floor" >&2
-      exit 1
-    fi
+    fail=0
+    check() {
+      local max
+      max=\$(grep "^\$1_" <<<"\$versions" | sort -V | tail -1 || true)
+      echo "highest \$1 reference in \${#elfs[@]} ELF files under ${tree}: \${max:-none}"
+      if [ -n "\$max" ] && [ "\$(printf '%s\\n' "\${max#\$1_}" "\$2" | sort -V | tail -1)" != "\$2" ]; then
+        echo "ERROR: needs \$max, above the \$1_\$2 floor:" >&2
+        for f in "\${elfs[@]}"; do
+          if readelf -V "\$f" | grep -w -F "\$max" >/dev/null; then
+            echo "  \$f" >&2
+          fi
+        done
+        fail=1
+      fi
+    }
+    ${checks}
+    exit \$fail
   """
+}
+
+// The environment that pins the symbols above the floor of t (t.compat): C and
+// C++ include linux-glibc-compat.h, and every Rust library and program links
+// the wrappers of linux-glibc-compat.c, which rust_omc.cmake keeps among the
+// host rustflags it sets itself.
+List nightlyCompatEnv(Map t) {
+  if (!t.compat) {
+    return []
+  }
+  String src = "${env.WORKSPACE}/.CI/scripts/linux-glibc-compat"
+  String obj = "${env.WORKSPACE}/nightly-compat/linux-glibc-compat.o"
+  sh "mkdir -p ${env.WORKSPACE}/nightly-compat && cc -O2 -fPIC -c ${src}.c -o ${obj}"
+  String h = "${src}.h"
+  return ["CFLAGS=-include ${h}", "CXXFLAGS=-include ${h}",
+          "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-Clink-arg=${obj}"]
 }
 
 // Stage 2: omc and the simulation runtime for one target, GUI clients off.
@@ -1038,9 +1069,11 @@ void buildRustNightlyOMC(String name) {
   List flags = nightlyCommonFlags(t) + nightlyHandoverFlags() +
                ['-DOM_ENABLE_GUI_CLIENTS=OFF', '-DRUST_OMC_SCRIPTING_API=ON',
                 '-DOM_OMC_ENABLE_CPP_RUNTIME=ON']
-  sh "cmake -S . -B build_cmake ${flags.join(' ')}"
-  withSccache {
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+  withEnv(nightlyCompatEnv(t)) {
+    sh "cmake -S . -B build_cmake ${flags.join(' ')}"
+    withSccache {
+      sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+    }
   }
   nightlyCheckArtifacts(t)
   // The cdylib (and on Windows its import library) for the GUI stage, staged in
@@ -1082,9 +1115,11 @@ void buildRustNightlyGUI(String name) {
                ['-DOM_ENABLE_GUI_CLIENTS=ON',
                 "-DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/nightly-cdylib/${t.cdylib}",
                 "-DRUST_OMC_PREBUILT_SCRIPTING_API_QT_DIR=${d}/scripting-api-qt"]
-  sh "cmake -S . -B build_cmake ${flags.join(' ')}"
-  withSccache {
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+  withEnv(nightlyCompatEnv(t)) {
+    sh "cmake -S . -B build_cmake ${flags.join(' ')}"
+    withSccache {
+      sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+    }
   }
   stash name: "nightly-gui-${name}", includes: "${nightlyInstallDir(name)}/**"
   if (t.triple.contains('windows')) {
@@ -1274,7 +1309,7 @@ void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
   // agent and nowhere on a user's machine, and several of the libraries omc
   // links are not standard on a target either.
   sh "TRIPLE=${t.multiarch} .CI/scripts/linux-deploy.sh ${tree} ${qtPrefix}"
-  nightlyCheckGlibcFloor(tree, nightlyGlibcFloor())
+  nightlyCheckFloor(tree, t.floor)
   sh "rm -f ${tgz} && tar -C ${tree} -czf ${tgz} ."
   sh "ls -l ${tgz}"
 }
@@ -1302,7 +1337,7 @@ void checkRustNightlyLinux(String name) {
   uploadRustNightlyBuild('linux', findFiles(glob: "OpenModelica-*${t.arch}-linux.tar.gz").collect { it.name })
 }
 
-// Stage 6, the .rpm packages: the same check on a bare Fedora.
+// Stage 6, the .rpm packages: the same check on a bare Fedora or EL.
 void checkRustNightlyLinuxRpm(String name) {
   unstash "nightly-packages-${name}"
   sh """#!/bin/bash
