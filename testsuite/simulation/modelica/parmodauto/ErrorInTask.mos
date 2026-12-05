@@ -1,0 +1,50 @@
+// name:      ErrorInTask
+// keywords:  parmodauto threadData nonlinear system error
+// status:    correct
+// cflags:
+//
+// The nonlinear systems lose their solution at time 0.586. Each of them is a
+// task, and the tasks run on several threads. All threads worked with the
+// threadData of the main thread, so the error state and the jump buffers of
+// one solve were overwritten by the others, and the information about the
+// equations was read by several failing tasks at once. Each thread has its
+// own threadData now and the error reaches the integrator, which gives up as
+// it does in the sequential simulation.
+//
+
+loadString("
+model ErrorInTask
+  parameter Integer n = 8;
+  Real x[n](each start = 1, each fixed = true);
+  Real y[n](each start = 0.5);
+equation
+  for i in 1:n loop
+    exp(y[i]) + y[i]^2 = 2 - 2*time;
+    der(x[i]) = -x[i]*y[i];
+  end for;
+end ErrorInTask;
+");
+getErrorString();
+
+echo(false);
+
+setCommandLineOptions("--parmodauto --simCodeTarget=C");
+res := simulate(ErrorInTask, stopTime=1, simflags="-parmodNumThreads=4");
+failed := res.resultFile == "";
+integratorFailed := regexBool(res.messages, "Integrator failed. [|] Simulation terminated at time 0.5864");
+err := getErrorString();
+
+echo(true);
+
+failed;
+integratorFailed;
+err;
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// ""
+// endResult
