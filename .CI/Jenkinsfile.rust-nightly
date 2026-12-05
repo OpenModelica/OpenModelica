@@ -19,11 +19,10 @@
 //                          side halves the wall clock for the same CPU-seconds.
 //   3. 'GUI clients'       the Qt clients per target, off stage 2's cdylib
 //                          (RUST_OMC_PREBUILT_CDYLIB), so no cargo build of the
-//                          compiler runs a second time. These are the only
-//                          stages needing a cross Qt kit, so each runs on its
-//                          target's build-deps:*-rust-qt-* image rather than
-//                          the plain -rust one. Beside them, the User's Guide,
-//                          generated with stage 2's linux64 omc.
+//                          compiler runs a second time. Like every stage that
+//                          uses a Qt kit, they mount the kits that the agent
+//                          syncs (qtDir() in common.groovy). Beside them, the
+//                          User's Guide, generated with stage 2's linux64 omc.
 //   4. 'sign windows binaries'
 //                          on windows.openmodelica.org, which has the eToken:
 //                          the .exe and .dll files of the Windows distribution
@@ -281,6 +280,7 @@ pipeline {
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -304,6 +304,7 @@ pipeline {
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -327,6 +328,7 @@ pipeline {
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -351,6 +353,7 @@ pipeline {
               args "--mount type=volume,source=rust-cargo-registry,target=/usr/local/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -447,7 +450,8 @@ pipeline {
               // xorriso + libdmg-hfsplus live on that image too.
               image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-mac-1.28.0'
               label 'linux'
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -471,7 +475,8 @@ pipeline {
               alwaysPull true
               image 'docker.openmodelica.org/build-deps:ubuntu-22.04-newer-qt-1.28.0'
               label 'linux'
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+              args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
@@ -520,6 +525,7 @@ pipeline {
               image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
