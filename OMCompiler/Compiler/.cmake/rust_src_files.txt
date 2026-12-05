@@ -125,12 +125,13 @@ openmodelica_ast/tests/parse_cache.rs
 openmodelica_ast_collections/Cargo.toml
 openmodelica_backend/Cargo.toml
 openmodelica_backend/src/Globals.rs
-openmodelica_backend/src/HpcOmBenchmarkExt.rs
 openmodelica_backend_main/Cargo.toml
 openmodelica_backend_main/src/Globals.rs
 openmodelica_backend_main/src/capi.rs
 openmodelica_backend_main/src/unittests/mod.rs
 openmodelica_backend_main/src/unittests/scripting_eval_tests.rs
+openmodelica_backend_opt/Cargo.toml
+openmodelica_backend_pipeline/Cargo.toml
 openmodelica_backend_tools/Cargo.toml
 openmodelica_backend_tools/src/CevalScriptOMSimulator_wasm.rs
 openmodelica_backend_tools/src/SerializeSparsityPattern.rs
@@ -385,6 +386,8 @@ openmodelica_frontend_dump/src/unittests/path_string_tests.rs
 openmodelica_frontend_dump/src/unittests/unparse_str_tests.rs
 openmodelica_frontend_inst/Cargo.toml
 openmodelica_frontend_types/Cargo.toml
+openmodelica_hpcom/Cargo.toml
+openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
 openmodelica_lapack/Cargo.lock
 openmodelica_lapack/Cargo.toml
 openmodelica_lapack/LICENSE-FAER
@@ -667,6 +670,7 @@ openmodelica_scripting_api_gen/src/main.rs
 openmodelica_scripting_qt/.gitignore
 openmodelica_scripting_qt/Cargo.toml
 openmodelica_scripting_qt/src/lib.rs
+openmodelica_simcode/Cargo.toml
 openmodelica_simcode_types/Cargo.toml
 openmodelica_simcode_util/Cargo.toml
 openmodelica_susan/Cargo.toml

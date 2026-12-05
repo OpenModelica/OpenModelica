@@ -4172,23 +4172,16 @@ dependencies = [
  "openmodelica_backend_types",
  "openmodelica_backend_util",
  "openmodelica_codegen_graphml",
- "openmodelica_codegen_util",
  "openmodelica_error",
  "openmodelica_frontend",
  "openmodelica_frontend_base",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
  "openmodelica_loader",
- "openmodelica_nf_frontend",
- "openmodelica_program_util",
- "openmodelica_script_util",
  "openmodelica_simcode_types",
- "openmodelica_simcode_util",
  "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
- "roxmltree 0.21.2",
- "serde_json",
 ]
 
 [[package]]
@@ -4202,6 +4195,8 @@ dependencies = [
  "metamodelica",
  "openmodelica_ast",
  "openmodelica_backend",
+ "openmodelica_backend_opt",
+ "openmodelica_backend_pipeline",
  "openmodelica_backend_tools",
  "openmodelica_backend_types",
  "openmodelica_codegen",
@@ -4221,6 +4216,7 @@ dependencies = [
  "openmodelica_frontend_dump",
  "openmodelica_frontend_inst",
  "openmodelica_frontend_types",
+ "openmodelica_hpcom",
  "openmodelica_loader",
  "openmodelica_nbackend",
  "openmodelica_nf_api",
@@ -4228,9 +4224,62 @@ dependencies = [
  "openmodelica_omgraphics",
  "openmodelica_program_util",
  "openmodelica_script_util",
+ "openmodelica_simcode",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
  "openmodelica_susan",
+ "openmodelica_tpl",
+ "openmodelica_util",
+ "openmodelica_util_datatypes_basic",
+]
+
+[[package]]
+name = "openmodelica_backend_opt"
+version = "0.1.0"
+dependencies = [
+ "arcstr",
+ "const-str",
+ "loop_unwrap",
+ "match_deref",
+ "metamodelica",
+ "openmodelica_ast",
+ "openmodelica_backend",
+ "openmodelica_backend_types",
+ "openmodelica_backend_util",
+ "openmodelica_codegen_util",
+ "openmodelica_error",
+ "openmodelica_frontend",
+ "openmodelica_frontend_base",
+ "openmodelica_frontend_dump",
+ "openmodelica_frontend_types",
+ "openmodelica_util",
+ "openmodelica_util_datatypes_basic",
+]
+
+[[package]]
+name = "openmodelica_backend_pipeline"
+version = "0.1.0"
+dependencies = [
+ "arcstr",
+ "const-str",
+ "loop_unwrap",
+ "match_deref",
+ "metamodelica",
+ "openmodelica_ast",
+ "openmodelica_backend",
+ "openmodelica_backend_opt",
+ "openmodelica_backend_types",
+ "openmodelica_backend_util",
+ "openmodelica_codegen_util",
+ "openmodelica_error",
+ "openmodelica_frontend",
+ "openmodelica_frontend_base",
+ "openmodelica_frontend_dump",
+ "openmodelica_frontend_types",
+ "openmodelica_hpcom",
+ "openmodelica_program_util",
+ "openmodelica_simcode",
+ "openmodelica_simcode_types",
  "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
@@ -4780,6 +4829,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "openmodelica_hpcom"
+version = "0.1.0"
+dependencies = [
+ "arcstr",
+ "const-str",
+ "loop_unwrap",
+ "match_deref",
+ "metamodelica",
+ "openmodelica_ast",
+ "openmodelica_backend",
+ "openmodelica_backend_types",
+ "openmodelica_backend_util",
+ "openmodelica_codegen_graphml",
+ "openmodelica_codegen_util",
+ "openmodelica_frontend_base",
+ "openmodelica_frontend_dump",
+ "openmodelica_frontend_types",
+ "openmodelica_simcode_types",
+ "openmodelica_simcode_util",
+ "openmodelica_util",
+ "openmodelica_util_datatypes_basic",
+ "roxmltree 0.21.2",
+ "serde_json",
+]
+
+[[package]]
 name = "openmodelica_lapack"
 version = "0.1.0"
 dependencies = [
@@ -5076,6 +5151,32 @@ dependencies = [
  "openmodelica_nls",
  "openmodelica_plt_writer",
  "openmodelica_solvers",
+]
+
+[[package]]
+name = "openmodelica_simcode"
+version = "0.1.0"
+dependencies = [
+ "arcstr",
+ "const-str",
+ "loop_unwrap",
+ "match_deref",
+ "metamodelica",
+ "openmodelica_ast",
+ "openmodelica_backend",
+ "openmodelica_backend_types",
+ "openmodelica_codegen_util",
+ "openmodelica_frontend",
+ "openmodelica_frontend_base",
+ "openmodelica_frontend_dump",
+ "openmodelica_frontend_types",
+ "openmodelica_nf_frontend",
+ "openmodelica_program_util",
+ "openmodelica_simcode_types",
+ "openmodelica_simcode_util",
+ "openmodelica_tpl",
+ "openmodelica_util",
+ "openmodelica_util_datatypes_basic",
 ]
 
 [[package]]

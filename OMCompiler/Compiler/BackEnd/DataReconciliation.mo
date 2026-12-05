@@ -2590,5 +2590,5 @@ algorithm
   end match;
 end dumpEquationString;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end DataReconciliation;

@@ -1964,7 +1964,7 @@ getErrorString();
 // [ThermoSysPro 4.2.0/Thermal/BoundaryConditions/HeatSink.mo:7:3-8:80:writable] Warning: Connector C is not balanced: The number of potential variables (0) is not equal to the number of flow variables (1).
 // [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/SinkQ.mo:22:3-23:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
 // Error: Jacobian F contains non-linear components. This indicates a singular system or internal generation errors.
-// [BackEnd/BackendDAEOptimize.mo:0:0-0:0:writable] Error: Internal error BackendDAEOptimize.removeUnusedFunctionsSymJacs: Unexpected data reconciliation jacobian structure.
+// [BackEnd/BackendDAEUtil.mo:0:0-0:0:writable] Error: Internal error BackendDAEUtil.removeUnusedFunctionsSymJacs: Unexpected data reconciliation jacobian structure.
 // "
 // ""
 // "Error: Error opening file: TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_Outputs.csv: No such file or directory.

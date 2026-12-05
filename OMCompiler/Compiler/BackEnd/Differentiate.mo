@@ -84,7 +84,7 @@ protected import StringUtil;
 protected import TypesDump;
 protected import Types;
 protected import Util;
-protected import SymbolicJacobian.DAE_CJ;
+protected import SymbolicJacobianUtil.DAE_CJ;
 
 constant Integer defaultMaxIter = 20;
 
@@ -1684,7 +1684,7 @@ algorithm
     // (cj aka alpha, provided by the dae mode integrator)
     case (DAE.CALL(path = Absyn.IDENT(name = "der"),expLst = {e}), _, BackendDAE.DIFFINPUTDATA(matrixName=SOME(matrixName)), BackendDAE.GENERIC_GRADIENT(true))
       algorithm
-        cj := DAE.CREF_IDENT(SymbolicJacobian.DAE_CJ, DAE.T_REAL_DEFAULT, {});
+        cj := DAE.CREF_IDENT(SymbolicJacobianUtil.DAE_CJ, DAE.T_REAL_DEFAULT, {});
         cr := Expression.expCref(e);
         tp := Expression.typeof(e);
         cr := createSeedCrefName(cr, matrixName);

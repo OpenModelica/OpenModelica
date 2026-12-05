@@ -202,5 +202,5 @@ template connections(Integer clusterID, BackendDAE.Matching matching, Option<Bac
           >>
 end connections;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end GraphvizDump;

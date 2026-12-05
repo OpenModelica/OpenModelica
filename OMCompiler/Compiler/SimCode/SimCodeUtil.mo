@@ -49,6 +49,7 @@ import AvlTreePathFunction;
 import ExpressionBasics;
 import ProgramUtil;
 import BackendDAE;
+import BackendDAEFunc;
 import Ceval;
 import DAE;
 import DoubleEnded;
@@ -74,7 +75,6 @@ import Autoconf;
 import AvlSetInt;
 import AvlSetString;
 import AvlTreeCRToInt;
-import BackendDAEOptimize;
 import BackendDAETransform;
 import BackendDAEUtil;
 import BackendDump;
@@ -87,7 +87,7 @@ import Builtin;
 import CheckModel;
 import ClassInf;
 import ClockIndexes;
-import CommonSubExpression.isCSECref;
+import BackendVariable.isCSECref;
 import ComponentReference;
 import ComponentReferenceBasics;
 import Config;
@@ -122,20 +122,19 @@ import SimCodeDump;
 import SimCodeFunctionUtil;
 import SimCodeUtilShared;
 import StringUtil;
-import SymbolicJacobian;
 import SymbolTable;
 import System;
 import TypesDump;
 import Util;
 import ValuesUtil;
 import VisualXML;
-import FindZeroCrossings;
 import ZeroCrossings;
 import ReduceDAE;
 import Settings;
 import UnorderedMap;
 import UnorderedSet;
 import SimCodeCodegenUtil;
+import SymbolicJacobianUtil;
 
 protected constant String UNDERLINE = "========================================";
 
@@ -254,6 +253,7 @@ public function createSimCode "entry point to create SimCode from BackendDAE."
   input list<SimCodeFunction.RecordDeclaration> recordDecls;
   input tuple<Integer, UnorderedMap<DAE.Exp, Integer>, list<DAE.Exp>> literals;
   input Absyn.FunctionArgs args;
+  input BackendDAEFunc.fmiDerInitFunc createFMIDerInit;
   input Boolean isFMU=false;
   input String FMUVersion="";
   input String fmuTargetName="";
@@ -360,7 +360,7 @@ algorithm
     end if;
 
     if Flags.isSet(Flags.ITERATION_VARS) then
-      BackendDAEOptimize.listAllIterationVariables(dlow);
+      BackendDAEUtil.listAllIterationVariables(dlow);
     end if;
     // initialization stuff
     // ********************
@@ -537,8 +537,8 @@ algorithm
       SymbolicJacsNLS := listAppend(SymbolicJacsTemp, SymbolicJacsNLS);
       //SymbolicJacsNLS := dataReconSimJac::SymbolicJacsNLS;
       // write iteration variables to file for data reconciliation report
-      (_, iterationVarsLst1) := BackendDAEOptimize.listAllIterationVariables0(inInitDAE.eqs);
-      (_, iterationVarsLst2) := BackendDAEOptimize.listAllIterationVariables0(inBackendDAE.eqs);
+      (_, iterationVarsLst1) := BackendDAEUtil.listAllIterationVariables0(inInitDAE.eqs);
+      (_, iterationVarsLst2) := BackendDAEUtil.listAllIterationVariables0(inBackendDAE.eqs);
       iterationVarsLst1 := List.unique(listAppend(iterationVarsLst1, iterationVarsLst2));
 
       iterationVarsStr := "List of iteration variables(" + intString(listLength(iterationVarsLst1)) + "):"  + "\n=============================\n";
@@ -559,7 +559,7 @@ algorithm
     // collect fmi partial derivative (FMI 2.0 and 3.0 both expose a ModelStructure)
     if FMI.isFMIVersion20(FMUVersion) or FMI.isFMIVersion30(FMUVersion) then
       System.realtimeTick(ClockIndexes.RT_CLOCK_FMU_SIMCODE);
-      (SymbolicJacsFMI, modelStructure, modelInfo, SymbolicJacsTemp, uniqueEqIndex, fmiDerInitFuncTree) := createFMIModelStructure(inFMIDer, modelInfo, uniqueEqIndex, inInitDAE, inBackendDAE);
+      (SymbolicJacsFMI, modelStructure, modelInfo, SymbolicJacsTemp, uniqueEqIndex, fmiDerInitFuncTree) := createFMIModelStructure(inFMIDer, modelInfo, uniqueEqIndex, inInitDAE, inBackendDAE, createFMIDerInit);
       SymbolicJacsNLS := listAppend(SymbolicJacsTemp, SymbolicJacsNLS);
       // the FMIDERINIT jacobian is created here, i.e. after the functions have been
       // elaborated, so the functions it calls on its own have to be added now
@@ -739,7 +739,7 @@ algorithm
       stateSets                   = stateSets,
       constraints                 = constraints,
       classAttributes             = classAttributes,
-      zeroCrossings               = FindZeroCrossings.setOperatorZeroCrossingIndices(ZeroCrossings.updateIndices(zeroCrossings)),
+      zeroCrossings               = BackendDAEUtil.setOperatorZeroCrossingIndices(ZeroCrossings.updateIndices(zeroCrossings)),
       relations                   = ZeroCrossings.updateIndices(relations),
       timeEvents                  = timeEvents,
       discreteModelVars           = discreteModelVars,
@@ -4033,7 +4033,7 @@ algorithm
       (beqs, sources) := BackendDAEUtil.getEqnSysRhs(inEquationArray, inVars, SOME(inFuncs));
       beqs := listReverse(beqs);
       rhsVals := ValuesUtil.valueReals(List.map(beqs, Ceval.cevalSimple));
-      jacVals := SymbolicJacobian.evaluateConstantJacobian(listLength(simVars), jac);
+      jacVals := SymbolicJacobianUtil.evaluateConstantJacobian(listLength(simVars), jac);
       (solvedVals, linInfo) := System.dgesv(jacVals, rhsVals);
       names := list(v.name for v in simVars);
       checkLinearSystem(linInfo, names, jacVals, rhsVals);
@@ -4183,7 +4183,7 @@ algorithm
      case(true, BackendDAE.EQSYSTEM(orderedVars=vars, orderedEqs=eqns), BackendDAE.SHARED(globalKnownVars=globalKnownVars)) algorithm
        BackendDAE.TEARINGSET(tearingvars=tearingVars, residualequations=residualEqns, innerEquations=innerEquations, jac=inJacobian) := strictTearingSet;
 
-       if not SymbolicJacobian.isJacobianGeneric(inJacobian) then
+       if not SymbolicJacobianUtil.isJacobianGeneric(inJacobian) then
          Error.addMessage(Error.NO_JACONIAN_TORNLINEAR_SYSTEM, {});
          fail();
        end if;
@@ -5201,7 +5201,7 @@ end getSimVars2Crefs;
 protected function replaceSeedVarsName
   input list<SimCodeVar.SimVar> inVars;
   input String inMatrixName;
-  output list<SimCodeVar.SimVar> outSimVars = list(replaceSimVarName(Differentiate.createSeedCrefName(v.name, inMatrixName), v) for v in inVars);
+  output list<SimCodeVar.SimVar> outSimVars = list(SimCodeUtilShared.replaceSimVarName(Differentiate.createSeedCrefName(v.name, inMatrixName), v) for v in inVars);
 end replaceSeedVarsName;
 
 protected function sortBackVarWithSimVarsOrder
@@ -5607,7 +5607,7 @@ algorithm
       end match;
       delayedExps := (i, (e, delay, delayMax)) :: delayedExps;
     else
-      delayedLoops := (index, (e, delay, delayMax), list(FindZeroCrossings.createIterator(it) for it in delay_iters)) :: delayedLoops;
+      delayedLoops := (index, (e, delay, delayMax), list(BackendDAEUtil.createIterator(it) for it in delay_iters)) :: delayedLoops;
       last := index;
       for it in delay_iters loop
         DAE.RANGE(stop = stop) := it.exp;
@@ -6802,7 +6802,7 @@ algorithm
       // discrete vars are added with there start value and by
       // event iteration we ensure that all variable are consistent
       discreteVarsExp := list(Expression.crefToExp(BackendVariable.varCref(v)) for v in List.filterOnTrue(vars, BackendVariable.isVarDiscrete));
-      algStatements := BackendDAEOptimize.expandAlgorithmStmts(algStatements, discreteVarsExp, BackendVariable.listVar(vars), true);
+      algStatements := BackendDAEUtil.expandAlgorithmStmts(algStatements, discreteVarsExp, BackendVariable.listVar(vars), true);
 
       if debug then
         BackendDump.debugStrCrefLstStr("algOutVars : ", algOutVars, ", ", "\n");
@@ -8459,7 +8459,7 @@ algorithm
   BackendDAE.DAE(eqs=systs2, shared=BackendDAE.SHARED(globalKnownVars=globalKnownVars2, localKnownVars=localKnownVars2, externalObjects=extvars2, aliasVars=aliasVars2)) := inInitDAE;
 
   // get all iterationVars from initialization DAE which are needed for FMI-2.0 exports
-  (_, iterationVarsLst) := BackendDAEOptimize.listAllIterationVariables0(inInitDAE.eqs);
+  (_, iterationVarsLst) := BackendDAEUtil.listAllIterationVariables0(inInitDAE.eqs);
   iterationVars := if listEmpty(iterationVarsLst) then NONE() else SOME(UnorderedSet.fromList(iterationVarsLst, ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual));
 
   primeSize := Util.nextPrime(
@@ -12193,130 +12193,6 @@ algorithm
   end match;
 end getHideResult;
 
-public function createIdxSCVarMapping "author: marcusw
-  Create a mapping from the SCVar-Index (array-Index) to the SCVariable, as it is used in the c-runtime."
-  input SimCodeVar.SimVars simVars;
-  output array<Option<SimCodeVar.SimVar>> outMapping;
-protected
-  Integer numStateVars;
-  list<SimCodeVar.SimVar> stateVars;
-  list<SimCodeVar.SimVar> derivativeVars;
-  list<SimCodeVar.SimVar> algVars;
-  list<SimCodeVar.SimVar> discreteAlgVars;
-  list<SimCodeVar.SimVar> intAlgVars;
-  list<SimCodeVar.SimVar> boolAlgVars;
-  list<SimCodeVar.SimVar> inputVars;
-  list<SimCodeVar.SimVar> outputVars;
-  list<SimCodeVar.SimVar> aliasVars;
-  list<SimCodeVar.SimVar> intAliasVars;
-  list<SimCodeVar.SimVar> boolAliasVars;
-  list<SimCodeVar.SimVar> paramVars;
-  list<SimCodeVar.SimVar> intParamVars;
-  list<SimCodeVar.SimVar> boolParamVars;
-  list<SimCodeVar.SimVar> stringAlgVars;
-  list<SimCodeVar.SimVar> stringParamVars;
-  list<SimCodeVar.SimVar> stringAliasVars;
-  list<SimCodeVar.SimVar> extObjVars;
-  list<SimCodeVar.SimVar> constVars;
-  list<SimCodeVar.SimVar> intConstVars;
-  list<SimCodeVar.SimVar> boolConstVars;
-  list<SimCodeVar.SimVar> stringConstVars;
-  list<SimCodeVar.SimVar> jacobianVars;
-  list<SimCodeVar.SimVar> seedVars;
-  list<SimCodeVar.SimVar> realOptimizeConstraintsVars;
-  list<SimCodeVar.SimVar> realOptimizeFinalConstraintsVars;
-  list<tuple<Integer,SimCodeVar.SimVar>> idxSimVarMappingTplList;
-  Integer highestIdx, varCount;
-  array<Option<SimCodeVar.SimVar>> mappingArray;
-algorithm
-  SimCodeVar.SIMVARS(stateVars, derivativeVars, algVars, discreteAlgVars, intAlgVars, boolAlgVars, inputVars,
-      outputVars, aliasVars, intAliasVars, boolAliasVars, paramVars, intParamVars, boolParamVars,
-      stringAlgVars, stringParamVars, stringAliasVars, extObjVars, constVars, intConstVars, boolConstVars,
-      stringConstVars, jacobianVars, seedVars, realOptimizeConstraintsVars, realOptimizeFinalConstraintsVars,
-      _) := simVars;
-
-  numStateVars := listLength(stateVars);
-  varCount := 0;
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(stateVars, createAllSCVarMapping0, varCount, {},0);
-  varCount := varCount + numStateVars;
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(derivativeVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + numStateVars;
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(algVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(algVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(discreteAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(discreteAlgVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(intAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(intAlgVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(boolAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(boolAlgVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(stringAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(stringAlgVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(inputVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(inputVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(outputVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(outputVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(aliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(aliasVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(intAliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(intAliasVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(boolAliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(boolAliasVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(stringAliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(stringAliasVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(paramVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(paramVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(intParamVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(intParamVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(boolParamVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(boolParamVars);
-  (idxSimVarMappingTplList, highestIdx) := List.fold21(stringParamVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
-  varCount := varCount + listLength(stringParamVars);
-
-  mappingArray := arrayCreate(highestIdx, NONE());
-  mappingArray := List.fold(idxSimVarMappingTplList, createAllSCVarMapping1, mappingArray);
-  outMapping := mappingArray;
-end createIdxSCVarMapping;
-
-protected function createAllSCVarMapping0 "author: marcusw
-  Append the given variable to the Index/SimVar-List."
-  input SimCodeVar.SimVar iSimVar;
-  input Integer iOffset; //an offset that should be added to the index (necessary for state derivatives)
-  input output list<tuple<Integer,SimCodeVar.SimVar>> iMapping;
-  input output Integer highestIdx;
-protected
-  Integer simVarIdx;
-algorithm
-  //print("createAllSCVarMapping0: Mapping variable\n");
-  //dumpVar(iSimVar);
-  //print(" to index " + intString(simVarIdx) + "\n");
-  SimCodeVar.SIMVAR(index=simVarIdx) := iSimVar;
-  simVarIdx := simVarIdx + 1 + iOffset;
-  highestIdx := if intGt(simVarIdx, highestIdx) then simVarIdx else highestIdx;
-  iMapping := (simVarIdx, iSimVar)::iMapping;
-  //print("createAllSCVarMapping0: Mapping-Length: " + intString(listLength(iMapping)) + "\n");
-end createAllSCVarMapping0;
-
-protected function createAllSCVarMapping1 "author: marcusw
-  Set the arrayIndex (iMapping) to the value given by the tuple."
-  input tuple<Integer,SimCodeVar.SimVar> iSimVarIdxTpl; //<idx, elem>
-  input array<Option<SimCodeVar.SimVar>> iMapping;
-  output array<Option<SimCodeVar.SimVar>> outMapping;
-protected
-  Integer simVarIdx;
-  SimCodeVar.SimVar simVar;
-algorithm
-  (simVarIdx,simVar) := iSimVarIdxTpl;
-  outMapping := arrayUpdate(iMapping,simVarIdx,SOME(simVar));
-end createAllSCVarMapping1;
-
-public function equationIndexEqual
-  input SimCode.SimEqSystem eq1;
-  input SimCode.SimEqSystem eq2;
-  output Boolean isEqual;
-algorithm
-  isEqual := intEq(SimCodeCodegenUtil.simEqSystemIndex(eq1),SimCodeCodegenUtil.simEqSystemIndex(eq2));
-end equationIndexEqual;
-
 //--------------------------
 // backendMapping section
 //--------------------------
@@ -12870,91 +12746,6 @@ algorithm
   b := listMember(bEq,bEq1);
 end findBEqs;
 
-public function getAssignedCrefsOfSimEq"gets the crefs of the vars that are assigned (the lhs) of the simEqSystems
-author:Waurich TUD 2014-05"
-  input Integer idx;
-  input SimCode.SimCode simCode;
-  output list<DAE.ComponentRef> crefsOut;
-algorithm
-  crefsOut := match simCode
-    local
-      SimCode.SimEqSystem simEqSyst;
-      list<SimCode.SimEqSystem> allEqs;
-      list<DAE.ComponentRef> crefs;
-    case SimCode.SIMCODE(allEquations=allEqs)
-      algorithm
-        simEqSyst := List.getMemberOnTrue(idx,allEqs,SimCodeCodegenUtil.indexIsEqual);
-        crefs := SimCodeCodegenUtil.getSimEqSystemCrefsLHS(simEqSyst);
-      then crefs;
-  end match;
-end getAssignedCrefsOfSimEq;
-
-public function replaceSimVarName "updates the name of simVarIn.
-author:Waurich TUD 2014-05"
-  input DAE.ComponentRef cref;
-  input SimCodeVar.SimVar simVarIn;
-  output SimCodeVar.SimVar simVarOut = simVarIn;
-algorithm
-  simVarOut.name := cref;
-  simVarOut.arrayCref := ComponentReference.getArrayCref(cref);
-end replaceSimVarName;
-
-public function replaceSimVarIndex "updates the index of simVarIn.
-author:Waurich TUD 2014-05"
-  input Integer idx;
-  input SimCodeVar.SimVar simVarIn;
-  output SimCodeVar.SimVar simVarOut = simVarIn;
-algorithm
-  simVarOut.index := idx;
-end replaceSimVarIndex;
-
-public function addSimVarToAlgVars
-  input SimCodeVar.SimVar simVar;
-  input SimCode.SimCode simCodeIn;
-  output SimCode.SimCode simCodeOut = simCodeIn;
-protected
-  SimCode.ModelInfo modelInfo;
-  SimCodeVar.SimVars vars;
-algorithm
-  modelInfo := simCodeOut.modelInfo;
-  vars := modelInfo.vars;
-  vars.algVars := listAppend(vars.algVars, {simVar});
-  modelInfo.vars := vars;
-  simCodeOut.modelInfo := modelInfo;
-end addSimVarToAlgVars;
-
-public function addSimEqSysToODEquations "adds the given simEqSys to both to allEquations and odeEquations"
-  input SimCode.SimEqSystem simEqSys;
-  input Integer sysIdx;
-  input SimCode.SimCode simCodeIn;
-  output SimCode.SimCode simCodeOut = simCodeIn;
-protected
-  list<SimCode.SimEqSystem> odes;
-algorithm
-  odes := listGet(simCodeOut.odeEquations, sysIdx);
-  odes := simEqSys::odes;
-  simCodeOut.odeEquations := List.set(simCodeOut.odeEquations, sysIdx, odes);
-  simCodeOut.allEquations := simEqSys::simCodeOut.allEquations;
-end addSimEqSysToODEquations;
-
-public function addSimEqSysToInitialEquations"adds the given simEqSys to both to the initialEquations"
-  input SimCode.SimEqSystem simEqSys;
-  input SimCode.SimCode simCodeIn;
-  output SimCode.SimCode simCodeOut = simCodeIn;
-algorithm
-  simCodeOut.initialEquations := listAppend(simCodeOut.initialEquations, {simEqSys});
-end addSimEqSysToInitialEquations;
-
-public function replaceODEandALLequations"replaces both allEquations and odeEquations"
-  input list<SimCode.SimEqSystem> allEqs;
-  input list<list<SimCode.SimEqSystem>> odeEqs;
-  input SimCode.SimCode simCodeIn;
-  output SimCode.SimCode simCodeOut = simCodeIn;
-algorithm
-  simCodeOut.allEquations := allEqs;
-  simCodeOut.odeEquations := odeEqs;
-end replaceODEandALLequations;
-
 public function replaceModelInfo "replaces the ModelInfo in SimCode"
   input SimCode.ModelInfo modelInfoIn;
   input SimCode.SimCode simCodeIn;
@@ -12962,147 +12753,6 @@ public function replaceModelInfo "replaces the ModelInfo in SimCode"
 algorithm
   simCodeOut.modelInfo := modelInfoIn;
 end replaceModelInfo;
-
-public function replaceSimEqSysIndex "updated the index of the given SimEqSysIn.
-author:Waurich TUD 2014-05"
-  input SimCode.SimEqSystem simEqSysIn;
-  input Integer inputIndex;
-  output SimCode.SimEqSystem simEqSysOut;
-algorithm
-    simEqSysOut := match simEqSysIn
-    local
-      SimCode.LinearSystem lSystem;
-      SimCode.NonlinearSystem nlSystem;
-      SimCode.SimEqSystem simEqSys;
-
-    case simEqSys as SimCode.SES_RESIDUAL()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_FOR_RESIDUAL()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_GENERIC_RESIDUAL()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_SIMPLE_ASSIGN()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_SIMPLE_ASSIGN_CONSTRAINTS()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_ARRAY_CALL_ASSIGN()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_IFEQUATION()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_ALGORITHM()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_INVERSE_ALGORITHM()
-      algorithm
-      simEqSys.index := inputIndex;
-    then simEqSys;
-
-    // WARNING: dynamic tearing not handled
-    case simEqSys as SimCode.SES_LINEAR(lSystem=lSystem)
-      algorithm
-        lSystem.index := inputIndex;
-        simEqSys.lSystem := lSystem;
-    then simEqSys;
-
-    // WARNING: dynamic tearing not handled
-    case simEqSys as SimCode.SES_NONLINEAR(nlSystem=nlSystem)
-      algorithm
-        nlSystem.index := inputIndex;
-        simEqSys.nlSystem := nlSystem;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_MIXED()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_WHEN()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-
-    case simEqSys as SimCode.SES_FOR_LOOP()
-      algorithm
-        simEqSys.index := inputIndex;
-    then simEqSys;
-  end match;
-end replaceSimEqSysIndex;
-
-public function getLSindex"outputs the index of the SES_LINEAR or -1"
-  input SimCode.SimEqSystem simEqSys;
-  output Integer lsIdx;
-algorithm
-  lsIdx := match simEqSys
-    local
-      Integer idx;
-    case SimCode.SES_LINEAR(SimCode.LINEARSYSTEM(indexLinearSystem=idx))
-      then idx;
-    else
-      then -1;
-  end match;
-end getLSindex;
-
-public function getNLSindex"outputs the index of the SES_NONLINEAR or -1"
-  input SimCode.SimEqSystem simEqSys;
-  output Integer nlsIdx;
-algorithm
-  nlsIdx := match simEqSys
-    local
-      Integer idx;
-    case SimCode.SES_NONLINEAR(SimCode.NONLINEARSYSTEM(indexNonLinearSystem=idx))
-      then idx;
-    else
-      then -1;
-  end match;
-end getNLSindex;
-
-public function getMixedindex"outputs the index of the SES_MIXED or -1"
-  input SimCode.SimEqSystem simEqSys;
-  output Integer mIdx;
-algorithm
-  mIdx := match simEqSys
-    local
-      Integer idx;
-    case SimCode.SES_MIXED(indexMixedSystem=idx)
-      then idx;
-    else
-      then -1;
-  end match;
-end getMixedindex;
-
-public function getRemovedEquationSimEqSysIdxes"gets the simEqSystem - indeces for teh removedEquations
-author: Waurich TUD 2014-07"
-  input SimCode.SimCode simCode;
-  output list<Integer> simEqSysIdcs;
-protected
-  list<SimCode.SimEqSystem> remEqs;
-algorithm
-  SimCode.SIMCODE(removedEquations=remEqs) := simCode;
-  simEqSysIdcs := List.map(remEqs,SimCodeCodegenUtil.simEqSystemIndex);
-end getRemovedEquationSimEqSysIdxes;
 
 public function dumpIdxScVarMapping
   input array<Option<SimCodeVar.SimVar>> iMapping;
@@ -13314,6 +12964,7 @@ public function createFMIModelStructure
   input Integer inUniqueEqIndex;
   input BackendDAE.BackendDAE inInitDAE;
   input BackendDAE.BackendDAE inSimDAE;
+  input BackendDAEFunc.fmiDerInitFunc createFMIDerInit;
   output list<SimCode.JacobianMatrix> symJacFMI = {};
   output Option<SimCode.FmiModelStructure> outFmiModelStructure;
   output SimCode.ModelInfo outModelInfo = inModelInfo;
@@ -13343,7 +12994,7 @@ algorithm
     //print("Start creating createFMIModelStructure\n");
     // combine the transposed sparse pattern of matrix A and B
     // to obtain dependencies for the derivativesq
-    SOME((optcontPartDer, spPattern as (_, spTA, (diffCrefsA, diffedCrefsA),_), spColors, nlPattern)) := SymbolicJacobian.getJacobianMatrixbyName(inSymjacs, "FMIDER");
+    SOME((optcontPartDer, spPattern as (_, spTA, (diffCrefsA, diffedCrefsA),_), spColors, nlPattern)) := SymbolicJacobianUtil.getJacobianMatrixbyName(inSymjacs, "FMIDER");
 
     crefSimVarHT := SimCodeCodegenUtil.createCrefToSimVarHT(inModelInfo);
     //print("-- Got matrices\n");
@@ -13411,14 +13062,14 @@ algorithm
 
     // get FMI initialUnknowns list with dependencies
     if not listEmpty(tmpInitialUnknowns) then
-      (allInitialUnknowns, fmiDerInit, sortedUnknownCrefs, sortedknownCrefs, outFmiDerInitFuncTree) := getFmiInitialUnknowns(inInitDAE, inSimDAE, crefSimVarHT, tmpInitialUnknowns);
+      (allInitialUnknowns, fmiDerInit, sortedUnknownCrefs, sortedknownCrefs, outFmiDerInitFuncTree) := getFmiInitialUnknowns(inInitDAE, inSimDAE, crefSimVarHT, tmpInitialUnknowns, createFMIDerInit);
     else
       allInitialUnknowns := {};
     end if;
 
     // get jacobian matrix FMIDERINT
     if not listEmpty(fmiDerInit) then
-      SOME((optinitialPartDer, spPattern1 as (_, spTA1, (diffCrefsA1, diffedCrefsA1),_), spColors1, nlPattern)) := SymbolicJacobian.getJacobianMatrixbyName(fmiDerInit, "FMIDERINIT");
+      SOME((optinitialPartDer, spPattern1 as (_, spTA1, (diffCrefsA1, diffedCrefsA1),_), spColors1, nlPattern)) := SymbolicJacobianUtil.getJacobianMatrixbyName(fmiDerInit, "FMIDERINIT");
       // partial derivatives for fmu's during enter_initialization_mode and exit_initialization_mode
       if not checkForEmptyBDAE(optinitialPartDer) then
         initPartDer := {(optinitialPartDer, spPattern1, spColors1, nlPattern)};
@@ -13511,7 +13162,7 @@ algorithm
     () := match jac
       case (SOME((jacDAE, _, _, _, _, _)), _, _, _)
         algorithm
-          usedFuncs := BackendDAEOptimize.removeUnusedFunctions(jacDAE.eqs, jacDAE.shared, {}, fmiDerInitFuncTree, usedFuncs);
+          usedFuncs := BackendDAEUtil.removeUnusedFunctions(jacDAE.eqs, jacDAE.shared, {}, fmiDerInitFuncTree, usedFuncs);
         then ();
       else ();
     end match;
@@ -13660,6 +13311,7 @@ protected function getFmiInitialUnknowns
   input BackendDAE.BackendDAE inSimDAE "simulation-DAE";
   input SimCode.HashTableCrefToSimVar crefSimVarHT;
   input list<SimCodeVar.SimVar> initialUnknownList;
+  input BackendDAEFunc.fmiDerInitFunc createFMIDerInit;
   output list<SimCode.FmiUnknown> outFmiUnknownlist;
   output BackendDAE.SymbolicJacobians fmiDerInit = {} "partial derivative of initDAE";
   output list<tuple<Integer, DAE.ComponentRef>> sortedUnknownCrefs = {} "sorted crefs of unknowns";
@@ -13697,7 +13349,7 @@ algorithm
 
   //prepare initialization DAE
   tmpBDAE := BackendDAEUtil.copyBackendDAE(inInitDAE);
-  tmpBDAE := BackendDAEOptimize.collapseIndependentBlocks(tmpBDAE);
+  tmpBDAE := BackendDAEUtil.collapseIndependentBlocks(tmpBDAE);
 
   BackendDAE.DAE(currentSystem::{},shared) := tmpBDAE;
   if debug then
@@ -13762,7 +13414,7 @@ algorithm
   //tmpBDAE1 := BackendDAEUtil.copyBackendDAE(tmpBDAE);
 
   // Calculate the dependecies of initialUnknowns
-  (sparsePattern, sparseColoring) := SymbolicJacobian.generateSparsePattern(tmpBDAE, indepVars, depVars, withColoring = not Flags.isSet(Flags.DIS_SYMJAC_FMI20));
+  (sparsePattern, sparseColoring) := SymbolicJacobianUtil.generateSparsePattern(tmpBDAE, indepVars, depVars, withColoring = not Flags.isSet(Flags.DIS_SYMJAC_FMI20));
   if debug then
     dumpFmiInitialUnknownsDependencies(sparsePattern, "FmiInitialUnknownDependency");
   end if;
@@ -13799,7 +13451,7 @@ algorithm
       BackendDump.dumpVarList(fmiDerInitDepVars, "fmiDerInit_unknownVars");
       BackendDump.dumpVarList(fmiDerInitIndepVars, "fmiDerInit_knownVars");
     end if;
-    (fmiDerInit, fmiDerInitFuncTree) := SymbolicJacobian.createFMIModelDerivativesForInitialization(inInitDAE, inSimDAE, fmiDerInitDepVars, fmiDerInitIndepVars, currentSystem.orderedVars, sparsePattern, sparseColoring);
+    (fmiDerInit, fmiDerInitFuncTree) := createFMIDerInit(inInitDAE, inSimDAE, fmiDerInitDepVars, fmiDerInitIndepVars, currentSystem.orderedVars, sparsePattern, sparseColoring);
     // the jacobian can call functions that nothing else calls, keep track of them so that
     // they can be elaborated later on, the tree of initDAE itself is not filtered at all
     fmiDerInitFuncTree := collectUsedFmiDerInitFunctions(fmiDerInit, fmiDerInitFuncTree);
@@ -15555,5 +15207,5 @@ algorithm
   System.removeFile(cmakeVersionLogFile);
 end getCMakeVersion;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end SimCodeUtil;

@@ -62,6 +62,7 @@ import Array;
 import Autoconf;
 import AvlSetString;
 import BackendDAECreate;
+import BackendDAEPipeline;
 import BackendDump;
 import NBackendDAE;
 import BackendVariable;
@@ -90,7 +91,6 @@ import ExecStat;
 import Flags;
 import FlagsUtil;
 import FlatModel = NFFlatModel;
-import FindZeroCrossings;
 import NFFunction;
 import NFFlatten.{FunctionTree, FunctionTreeImpl};
 import NFApi;
@@ -257,7 +257,7 @@ algorithm
     SimCodeUtilShared.createFunctions(p, inBackendDAE.shared.functionTree);
   (simCode,_) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst,
     className, filenamePrefix, fileDir, functions, includes, includeDirs, libs,libPaths, p, simSettingsOpt, recordDecls, literals,Absyn.FUNCTIONARGS({},{}),
-    aliasEquations = false);
+    SymbolicJacobian.createFMIModelDerivativesForInitialization, aliasEquations = false);
   timeSimCode := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMCODE);
   ExecStat.execStat("SimCode");
 
@@ -391,7 +391,7 @@ algorithm
     then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs, libPaths,program,simSettingsOpt, recordDecls, literals, args);
 
     else algorithm
-      (tmpSimCode, _) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
+      (tmpSimCode, _) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, SymbolicJacobian.createFMIModelDerivativesForInitialization, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
     then tmpSimCode;
   end matchcontinue;
 end createSimCode;
@@ -2002,15 +2002,15 @@ algorithm
       if isFMI2 and fmuType == "cs" then
         ErrorExt.setCheckpoint(getInstanceName());
         try
-          (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEUtil.getSolvedSystem(BackendDAEUtil.copyBackendDAE(dlow), inFileNamePrefix,
+          (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(BackendDAEUtil.copyBackendDAE(dlow), inFileNamePrefix,
             strPreOptModules = SOME("introduceOutputRealDerivatives" :: Util.getOption(strPreOptModules)));
           ErrorExt.delCheckpoint(getInstanceName());
         else
           ErrorExt.rollBack(getInstanceName());
-          (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEUtil.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
+          (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
         end try;
       else
-        (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEUtil.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
+        (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
       end if;
       restart := listLength(getGlobalRoot(Global.structuralParameters)) > numStructuralParameters;
 
@@ -2494,7 +2494,8 @@ algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_FMU_SIMCODE);
       if FMI.isFMIVersion20(FMUVersion) or FMI.isFMIVersion30(FMUVersion) then
         (_, modelStructure, modelInfo, _, uniqueEqIndex, _) :=
-          SimCodeUtil.createFMIModelStructure({}, modelInfo, uniqueEqIndex, inInitDAE, inBackendDAE);
+          SimCodeUtil.createFMIModelStructure({}, modelInfo, uniqueEqIndex, inInitDAE, inBackendDAE,
+            SymbolicJacobian.createFMIModelDerivativesForInitialization);
       end if;
       fmiSimulationFlags := SimCodeUtil.createFMISimulationFlags();
       System.realtimeAccumulate(ClockIndexes.RT_CLOCK_FMU_SIMCODE);
@@ -2543,7 +2544,7 @@ algorithm
       stateSets                   = {},
       constraints                 = {},
       classAttributes             = {},
-      zeroCrossings               = FindZeroCrossings.setOperatorZeroCrossingIndices(ZeroCrossings.updateIndices(zeroCrossings)),
+      zeroCrossings               = BackendDAEUtil.setOperatorZeroCrossingIndices(ZeroCrossings.updateIndices(zeroCrossings)),
       relations                   = ZeroCrossings.updateIndices(relations),
       timeEvents                  = timeEvents,
       discreteModelVars           = discreteModelVars,

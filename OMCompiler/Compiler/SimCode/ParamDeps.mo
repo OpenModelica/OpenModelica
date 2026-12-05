@@ -874,5 +874,5 @@ algorithm
   end match;
 end initialFlag;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end ParamDeps;

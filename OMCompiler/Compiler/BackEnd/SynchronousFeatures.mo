@@ -48,7 +48,6 @@ public import DAE;
 
 protected
 
-import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;
@@ -90,7 +89,7 @@ algorithm
 
     // TODO: Improve support for partitioned systems of equations
     else algorithm
-      BackendDAE.DAE({syst}, shared) := BackendDAEOptimize.collapseIndependentBlocks(inDAE);
+      BackendDAE.DAE({syst}, shared) := BackendDAEUtil.collapseIndependentBlocks(inDAE);
     then clockPartitioning1(syst, shared);
   end match;
 end clockPartitioning;
@@ -136,7 +135,7 @@ algorithm
   shared := inDAE.shared;
 
   if not listEmpty(systs) then
-    BackendDAE.DAE({syst}, shared) := BackendDAEOptimize.collapseIndependentBlocks(BackendDAE.DAE(systs, shared));
+    BackendDAE.DAE({syst}, shared) := BackendDAEUtil.collapseIndependentBlocks(BackendDAE.DAE(systs, shared));
     (systs, clockedSysts1, unpartRemEqs) := baseClockPartitioning(syst, shared);
     assert(listEmpty(clockedSysts1), "Get clocked system in SynchronousFeatures.addContVarsEqs");
     shared.removedEqs := BackendEquation.addList(unpartRemEqs, shared.removedEqs);
@@ -2923,5 +2922,5 @@ algorithm
   end match;
 end subClkEqual;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end SynchronousFeatures;

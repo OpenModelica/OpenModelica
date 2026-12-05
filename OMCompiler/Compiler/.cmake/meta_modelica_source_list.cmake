@@ -170,6 +170,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAECreate.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEEXT.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEOptimize.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEPipeline.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAETransform.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDump.mo
@@ -209,6 +210,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ResolveLoops.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Sorting.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/SymbolicJacobian.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/SymbolicJacobianUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/SynchronousFeatures.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Tearing.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Uncertainties.mo

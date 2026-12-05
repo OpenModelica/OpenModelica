@@ -67,5 +67,5 @@ public function schedulehMetis
   external "C" res=HpcOmSchedulerExt_schedulehMetis(vwgts,eptr,eint,hewgts,nparts);
 end schedulehMetis;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmSchedulerExt;

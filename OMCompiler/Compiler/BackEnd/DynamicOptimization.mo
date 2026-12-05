@@ -972,5 +972,5 @@ algorithm
   end try;
 end checkObjectIsSet;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end DynamicOptimization;

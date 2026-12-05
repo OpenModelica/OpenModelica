@@ -53,7 +53,6 @@ import BaseHashTable;
 import ComponentReference;
 import ClassInf;
 import ComponentReferenceBasics;
-import CommonSubExpression;
 import DAEUtil;
 import Debug;
 import ElementSource;
@@ -1227,7 +1226,7 @@ public function isCSEVar
   output Boolean outBoolean;
 algorithm
   outBoolean := match inVar
-    case BackendDAE.VAR() guard CommonSubExpression.isCSECref(inVar.varName) then true;
+    case BackendDAE.VAR() guard isCSECref(inVar.varName) then true;
     else false;
   end match;
 end isCSEVar;
@@ -4448,6 +4447,20 @@ algorithm
     scalar_vars := var :: scalar_vars;
   end if;
 end scalarizeVar;
+
+public function isCSECref
+"Returns true if the cref is prefixed with '$cse'"
+  input DAE.ComponentRef cr;
+  output Boolean b;
+algorithm
+  b := match cr
+    local
+      String s;
+    case DAE.CREF_IDENT(ident=s)  then StringUtil.startsWith(s, "$cse");
+    case DAE.CREF_QUAL(ident=s)   then StringUtil.startsWith(s, "$cse");
+    else false;
+  end match;
+end isCSECref;
 
 annotation(__OpenModelica_Interface="backend");
 end BackendVariable;
