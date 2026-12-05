@@ -124,7 +124,7 @@ pipeline {
       agent {
         docker {
           alwaysPull true
-          image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
+          image common.buildDepsImage('ubuntu-26.04-rust')
           label 'linux'
           args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -148,7 +148,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -171,7 +171,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -194,7 +194,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -219,7 +219,7 @@ pipeline {
               alwaysPull true
               // 22.04, not the 26.04 image every other stage uses: this target
               // is native, so the distribution's glibc floor is the agent's.
-              image 'docker.openmodelica.org/build-deps:ubuntu-22.04-newer-qt-1.28.0'
+              image common.buildDepsImage('ubuntu-22.04-newer-qt')
               label 'linux'
               // CARGO_HOME is /usr/local/cargo in this image, not /opt/rust/cargo:
               // it carries `full`'s stable rustup, not the `rust` add-on's.
@@ -245,7 +245,7 @@ pipeline {
               alwaysPull true
               // The 22.04 add-on with the aarch64 cross toolchain and the arm64
               // multiarch libraries, so both Linux targets share one floor.
-              image 'docker.openmodelica.org/build-deps:ubuntu-22.04-qt-aarch64-linux-1.28.0'
+              image common.buildDepsImage('ubuntu-22.04-qt-aarch64-linux')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/usr/local/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -275,7 +275,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-win-x86_64-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-win-x86_64')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -299,7 +299,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-mac-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-mac')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -323,7 +323,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-mac-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-mac')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -347,7 +347,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-22.04-newer-qt-1.28.0'
+              image common.buildDepsImage('ubuntu-22.04-newer-qt')
               label 'linux'
               // CARGO_HOME is /usr/local/cargo in this image, not /opt/rust/cargo:
               // it carries `full`'s stable rustup, not the `rust` add-on's.
@@ -374,7 +374,7 @@ pipeline {
               alwaysPull true
               // The image of the main pipeline's User's Guide stage: Sphinx,
               // LaTeX, pandoc and inkscape.
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04-1.28.0'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               args "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -424,7 +424,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
@@ -449,7 +449,7 @@ pipeline {
               // -rust-qt-mac, not plain -rust: this stage builds the app bundle,
               // which deploys Qt out of the macOS kit, and the .dmg, whose
               // xorriso + libdmg-hfsplus live on that image too.
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-mac-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust-qt-mac')
               label 'linux'
               args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -474,7 +474,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-22.04-newer-qt-1.28.0'
+              image common.buildDepsImage('ubuntu-22.04-newer-qt')
               label 'linux'
               args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -499,7 +499,7 @@ pipeline {
               alwaysPull true
               // The cross image again: the deploy resolves the tree's ELF closure
               // out of the agent's arm64 multiarch directories.
-              image 'docker.openmodelica.org/build-deps:ubuntu-22.04-qt-aarch64-linux-1.28.0'
+              image common.buildDepsImage('ubuntu-22.04-qt-aarch64-linux')
               label 'linux'
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
@@ -523,7 +523,7 @@ pipeline {
               alwaysPull true
               // The pinned Rust toolchain with rust-src, the wasm toolchain and a
               // complete host Qt kit: what a configure of the full native build needs.
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-1.28.0'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +

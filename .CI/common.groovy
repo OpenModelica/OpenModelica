@@ -114,6 +114,10 @@ String testCacheMounts(String runtestCache) {
          "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
 }
 
+String buildDepsImage(String name) {
+  return "docker.openmodelica.org/build-deps:${name}-1.28.0"
+}
+
 // Not an `agent { docker { args } }`: those args are evaluated before a node is
 // allocated, so the limit could not depend on the node's RAM or CPU count.
 void insideTestImage(String image, String extraArgs, Closure body) {
@@ -2157,7 +2161,7 @@ void coverageReportStage(int shardCount) {
   // gcov and gcov-tool have to be the ones that match the compiler the data
   // was produced with, which is this image's; the testsuite caches are of no
   // use here because this stage runs no tests.
-  insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04-1.28.0', extraMounts) {
+  insideTestImage(buildDepsImage('ubuntu-24.04'), extraMounts) {
     sh """#!/bin/bash -xe
     # Fails the stage right here if the mount above did not take effect,
     # rather than further down with an empty report.
@@ -2270,7 +2274,7 @@ void testWindowsSmokeWine(String installDir) {
 }
 
 void crossBuildFMU() {
-  def deps = docker.image('docker.openmodelica.org/build-deps:ubuntu-24.04-1.28.0')
+  def deps = docker.image(buildDepsImage('ubuntu-24.04'))
   deps.pull()
   def dockergid = sh (script: 'stat -c %g /var/run/docker.sock', returnStdout: true).trim()
   deps.inside("-v /var/run/docker.sock:/var/run/docker.sock --group-add '${dockergid}' " +
