@@ -63,7 +63,7 @@ import List;
 import Matching;
 import MetaModelica.Dangerous;
 import Sorting;
-import SymbolicJacobian;
+import SymbolicJacobianUtil;
 import Util;
 
 
@@ -330,7 +330,7 @@ algorithm
         (subsyst, m, _) := BackendDAEUtil.getAdjacencyMatrix(subsyst, BackendDAE.ABSOLUTE(), SOME(funcs), BackendDAEUtil.isInitializationDAE(ishared));
         //  BackendDump.dumpEqSystem(subsyst);
         //  DumpGraphML.dumpSystem(subsyst, shared, NONE(), intString(size) + "SystemIndexed.graphml");
-        (SOME(jac), _) := SymbolicJacobian.calculateJacobian(vars, eqns, m, true, ishared);
+        (SOME(jac), _) := SymbolicJacobianUtil.calculateJacobian(vars, eqns, m, true, ishared);
         (beqs, _) := BackendDAEUtil.getEqnSysRhs(eqns, vars, SOME(funcs));
         beqs := listReverse(beqs);
         //  print("Jacobian:\n");
@@ -3073,5 +3073,5 @@ algorithm
   end match;
 end aliasMatching1;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end OnRelaxation;

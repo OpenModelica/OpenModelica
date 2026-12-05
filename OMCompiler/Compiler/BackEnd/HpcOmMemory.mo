@@ -62,7 +62,6 @@ import Flags;
 import GraphML;
 import HpcOmScheduler;
 import List;
-import SimCodeUtil;
 import SimCodeUtilShared;
 import Util;
 
@@ -221,7 +220,7 @@ import Util;
           SimCode.MODELINFO(vars=simCodeVars) := iModelInfo;
           SimCodeVar.SIMVARS(stateVars=stateVars, derivativeVars=derivativeVars, algVars=algVars, discreteAlgVars=discreteAlgVars, intAlgVars=intAlgVars, boolAlgVars=boolAlgVars, stringAlgVars=stringAlgVars, inputVars=inputVars,
                              outputVars=outputVars, aliasVars=aliasVars, intAliasVars=intAliasVars, boolAliasVars=boolAliasVars, stringAliasVars=stringAliasVars, paramVars=paramVars, intParamVars=intParamVars, boolParamVars=boolParamVars, stringParamVars=stringParamVars) := simCodeVars;
-          allVarsMapping := SimCodeUtil.createIdxSCVarMapping(simCodeVars);
+          allVarsMapping := createIdxSCVarMapping(simCodeVars);
           //SimCodeUtil.dumpIdxScVarMapping(allVarsMapping);
 
           //print("--------------------------------\n");
@@ -2588,5 +2587,121 @@ import Util;
     end match;
   end getCacheVariablesOfCacheMap;
 
-annotation(__OpenModelica_Interface="backend");
+  protected function createIdxSCVarMapping "author: marcusw
+    Create a mapping from the SCVar-Index (array-Index) to the SCVariable, as it is used in the c-runtime."
+    input SimCodeVar.SimVars simVars;
+    output array<Option<SimCodeVar.SimVar>> outMapping;
+  protected
+    Integer numStateVars;
+    list<SimCodeVar.SimVar> stateVars;
+    list<SimCodeVar.SimVar> derivativeVars;
+    list<SimCodeVar.SimVar> algVars;
+    list<SimCodeVar.SimVar> discreteAlgVars;
+    list<SimCodeVar.SimVar> intAlgVars;
+    list<SimCodeVar.SimVar> boolAlgVars;
+    list<SimCodeVar.SimVar> inputVars;
+    list<SimCodeVar.SimVar> outputVars;
+    list<SimCodeVar.SimVar> aliasVars;
+    list<SimCodeVar.SimVar> intAliasVars;
+    list<SimCodeVar.SimVar> boolAliasVars;
+    list<SimCodeVar.SimVar> paramVars;
+    list<SimCodeVar.SimVar> intParamVars;
+    list<SimCodeVar.SimVar> boolParamVars;
+    list<SimCodeVar.SimVar> stringAlgVars;
+    list<SimCodeVar.SimVar> stringParamVars;
+    list<SimCodeVar.SimVar> stringAliasVars;
+    list<SimCodeVar.SimVar> extObjVars;
+    list<SimCodeVar.SimVar> constVars;
+    list<SimCodeVar.SimVar> intConstVars;
+    list<SimCodeVar.SimVar> boolConstVars;
+    list<SimCodeVar.SimVar> stringConstVars;
+    list<SimCodeVar.SimVar> jacobianVars;
+    list<SimCodeVar.SimVar> seedVars;
+    list<SimCodeVar.SimVar> realOptimizeConstraintsVars;
+    list<SimCodeVar.SimVar> realOptimizeFinalConstraintsVars;
+    list<tuple<Integer,SimCodeVar.SimVar>> idxSimVarMappingTplList;
+    Integer highestIdx, varCount;
+    array<Option<SimCodeVar.SimVar>> mappingArray;
+  algorithm
+    SimCodeVar.SIMVARS(stateVars, derivativeVars, algVars, discreteAlgVars, intAlgVars, boolAlgVars, inputVars,
+        outputVars, aliasVars, intAliasVars, boolAliasVars, paramVars, intParamVars, boolParamVars,
+        stringAlgVars, stringParamVars, stringAliasVars, extObjVars, constVars, intConstVars, boolConstVars,
+        stringConstVars, jacobianVars, seedVars, realOptimizeConstraintsVars, realOptimizeFinalConstraintsVars,
+        _) := simVars;
+
+    numStateVars := listLength(stateVars);
+    varCount := 0;
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(stateVars, createAllSCVarMapping0, varCount, {},0);
+    varCount := varCount + numStateVars;
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(derivativeVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + numStateVars;
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(algVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(algVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(discreteAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(discreteAlgVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(intAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(intAlgVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(boolAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(boolAlgVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(stringAlgVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(stringAlgVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(inputVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(inputVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(outputVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(outputVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(aliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(aliasVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(intAliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(intAliasVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(boolAliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(boolAliasVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(stringAliasVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(stringAliasVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(paramVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(paramVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(intParamVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(intParamVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(boolParamVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(boolParamVars);
+    (idxSimVarMappingTplList, highestIdx) := List.fold21(stringParamVars, createAllSCVarMapping0, varCount, idxSimVarMappingTplList,highestIdx);
+    varCount := varCount + listLength(stringParamVars);
+
+    mappingArray := arrayCreate(highestIdx, NONE());
+    mappingArray := List.fold(idxSimVarMappingTplList, createAllSCVarMapping1, mappingArray);
+    outMapping := mappingArray;
+  end createIdxSCVarMapping;
+
+  protected function createAllSCVarMapping0 "author: marcusw
+    Append the given variable to the Index/SimVar-List."
+    input SimCodeVar.SimVar iSimVar;
+    input Integer iOffset; //an offset that should be added to the index (necessary for state derivatives)
+    input output list<tuple<Integer,SimCodeVar.SimVar>> iMapping;
+    input output Integer highestIdx;
+  protected
+    Integer simVarIdx;
+  algorithm
+    //print("createAllSCVarMapping0: Mapping variable\n");
+    //dumpVar(iSimVar);
+    //print(" to index " + intString(simVarIdx) + "\n");
+    SimCodeVar.SIMVAR(index=simVarIdx) := iSimVar;
+    simVarIdx := simVarIdx + 1 + iOffset;
+    highestIdx := if intGt(simVarIdx, highestIdx) then simVarIdx else highestIdx;
+    iMapping := (simVarIdx, iSimVar)::iMapping;
+    //print("createAllSCVarMapping0: Mapping-Length: " + intString(listLength(iMapping)) + "\n");
+  end createAllSCVarMapping0;
+
+  protected function createAllSCVarMapping1 "author: marcusw
+    Set the arrayIndex (iMapping) to the value given by the tuple."
+    input tuple<Integer,SimCodeVar.SimVar> iSimVarIdxTpl; //<idx, elem>
+    input array<Option<SimCodeVar.SimVar>> iMapping;
+    output array<Option<SimCodeVar.SimVar>> outMapping;
+  protected
+    Integer simVarIdx;
+    SimCodeVar.SimVar simVar;
+  algorithm
+    (simVarIdx,simVar) := iSimVarIdxTpl;
+    outMapping := arrayUpdate(iMapping,simVarIdx,SOME(simVar));
+  end createAllSCVarMapping1;
+
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmMemory;

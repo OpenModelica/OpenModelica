@@ -54,6 +54,7 @@ import AvlTreePathFunction;
 import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDAEFunc;
+import BackendDAEPipeline;
 import BackendDump;
 import BackendEquation;
 import BackendVariable;
@@ -99,8 +100,8 @@ algorithm
   numCheckpoints:=ErrorExt.getNumCheckpoints();
   try
     StackOverflow.clearStacktraceMessages();
-    preOptModules := BackendDAEUtil.getPreOptModules(strPreOptModules);
-    postOptModules := BackendDAEUtil.getPostOptModules(match strPostOptModules case NONE() then SOME(getPostOptModulesDAEString()); else strPostOptModules; end match);
+    preOptModules := BackendDAEPipeline.getPreOptModules(strPreOptModules);
+    postOptModules := BackendDAEPipeline.getPostOptModules(match strPostOptModules case NONE() then SOME(getPostOptModulesDAEString()); else strPostOptModules; end match);
     matchingAlgorithm := BackendDAEUtil.getMatchingAlgorithm(strmatchingAlgorithm);
     FlagsUtil.setConfigString(Flags.INDEX_REDUCTION_METHOD, "dummyDerivatives");
     daeHandler := BackendDAEUtil.getIndexReductionMethod(strdaeHandler);
@@ -108,7 +109,7 @@ algorithm
     if Flags.isSet(Flags.DUMP_DAE_LOW) then
       BackendDump.dumpBackendDAE(inDAE, "dumpdaelow");
       if Flags.isSet(Flags.ADDITIONAL_GRAPHVIZ_DUMP) then
-        BackendDump.graphvizAdjacencyMatrix(inDAE, "dumpdaelow");
+        BackendDAEPipeline.graphvizAdjacencyMatrix(inDAE, "dumpdaelow");
       end if;
     end if;
 
@@ -126,7 +127,7 @@ algorithm
 
     if Flags.isSet(Flags.EVAL_OUTPUT_ONLY) then
       oldSize := BackendDAEUtil.daeSize(dae);
-      dae := BackendDAEOptimize.evaluateOutputsOnly(dae);
+      dae := BackendDAEPipeline.evaluateOutputsOnly(dae);
       execStat("evaluateOutputsOnly (n=" + intString(oldSize) + " -> n=" + intString(BackendDAEUtil.daeSize(dae)) + ")");
     end if;
 
@@ -601,5 +602,5 @@ algorithm
   globalDAEData.stateVars := listAppend(List.filterOnTrue(inVars, BackendVariable.isStateVar), globalDAEData.stateVars);
 end addVarsGlobalData;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end DAEMode;

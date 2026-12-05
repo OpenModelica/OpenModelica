@@ -1107,5 +1107,5 @@ algorithm
 end replaceEvaluatedParametersSystemEqns;
 
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end EvaluateParameter;

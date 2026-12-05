@@ -77,7 +77,6 @@ import HashTableCrToCrEqLst;
 import HashTableCrToExp;
 import HashTableExpToIndex;
 import List;
-import SimCodeUtil;
 import Types;
 import UnorderedSet;
 import Util;
@@ -5433,5 +5432,5 @@ algorithm
 end getDominantAttributeValue;
 
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end RemoveSimpleEquations;

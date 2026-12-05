@@ -55,6 +55,7 @@ import Array;
 import AvlTreePathFunction;
 import BackendDAECreate;
 import BackendDAEOptimize;
+import BackendDAEPipeline;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;
@@ -81,7 +82,6 @@ import MetaModelica.Dangerous.listReverseInPlace;
 import Sorting;
 import SymbolicJacobian;
 import SynchronousFeatures;
-import System;
 import Types;
 
 // =============================================================================
@@ -233,7 +233,7 @@ algorithm
     end if;
 
     if Flags.isSet(Flags.ITERATION_VARS) then
-      BackendDAEOptimize.listAllIterationVariables(initdae);
+      BackendDAEUtil.listAllIterationVariables(initdae);
     end if;
 
     if Flags.isSet(Flags.DUMP_BACKENDDAE_INFO) or Flags.isSet(Flags.DUMP_STATESELECTION_INFO) or Flags.isSet(Flags.DUMP_DISCRETEVARS_INFO) then
@@ -314,7 +314,7 @@ algorithm
   // simplify system
   initdae := BackendDAEUtil.setDAEGlobalKnownVars(initdae, globalKnownVars);
 
-  initOptModules := BackendDAEUtil.getInitOptModules(NONE(), enabledModules, disabledModules);
+  initOptModules := BackendDAEPipeline.getInitOptModules(NONE(), enabledModules, disabledModules);
   matchingAlgorithm := BackendDAEUtil.getMatchingAlgorithm(NONE());
   daeHandler := BackendDAEUtil.getIndexReductionMethod(SOME("none"));
   initdae := BackendDAEUtil.postOptimizeDAE(initdae, initOptModules, matchingAlgorithm, daeHandler);
@@ -322,7 +322,7 @@ algorithm
   if Flags.isSet(Flags.DUMP_INITIAL_SYSTEM) then
     BackendDump.dumpBackendDAE(initdae, "solved " + systemStr);
     if Flags.isSet(Flags.ADDITIONAL_GRAPHVIZ_DUMP) then
-      BackendDump.graphvizBackendDAE(initdae, "dumpinitialsystem");
+      BackendDAEPipeline.graphvizBackendDAE(initdae, "dumpinitialsystem");
     end if;
   end if;
 
@@ -335,7 +335,7 @@ algorithm
   msg := "For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\")";
   if Flags.isSet(Flags.INITIALIZATION) then
     if b1 then
-      Error.addCompilerWarning("Assuming fixed start value for the following " + intString(listLength(dumpVars)) + " variables:\n" + warnAboutVars2(dumpVars));
+      Error.addCompilerWarning("Assuming fixed start value for the following " + intString(listLength(dumpVars)) + " variables:\n" + BackendDAEUtil.warnAboutVars2(dumpVars));
     end if;
     if b2 then
       Error.addMessage(Error.INITIALIZATION_OVER_SPECIFIED, {"The following " + intString(listLength(removedEqns)) + " initial equations are redundant, so they are removed from the " + systemStr + " system:\n" + warnAboutEqns2(removedEqns)});
@@ -674,111 +674,15 @@ protected
   //list<DAE.ComponentRef> crefs;
 algorithm
   //BackendDump.dumpBackendDAE(inDAE, "inDAE");
-  outHS := List.fold(inDAE.eqs, collectPreVariablesEqSystem, HashSet.emptyHashSet());
+  outHS := List.fold(inDAE.eqs, BackendDAEUtil.collectPreVariablesEqSystem, HashSet.emptyHashSet());
   (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inDAE.shared.initialEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, outHS) );
+                                                             (BackendDAEUtil.collectPreVariablesTraverseExp, outHS) );
   (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inDAE.shared.removedEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, outHS) );
+                                                             (BackendDAEUtil.collectPreVariablesTraverseExp, outHS) );
   //print("collectPreVariables:\n");
   //crefs := BaseHashSet.hashSetList(outHS);
   //BackendDump.debuglst(crefs, ComponentReferenceBasics.printComponentRefStr, "\n", "\n");
 end collectPreVariables;
-
-public function collectPreVariablesEqSystem
-  input BackendDAE.EqSystem inSyst;
-  input HashSet.HashSet inHS;
-  output HashSet.HashSet outHS;
-algorithm
-  (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inSyst.orderedEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, inHS) );
-  (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inSyst.removedEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, outHS) );
-end collectPreVariablesEqSystem;
-
-public function collectPreVariablesTraverseExp
-  input DAE.Exp inExp;
-  input HashSet.HashSet inHS;
-  output DAE.Exp outExp = inExp;
-  output HashSet.HashSet outHS;
-algorithm
-  outHS := match inExp
-    case DAE.CALL(path=Absyn.IDENT(name="pre")) algorithm
-      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
-    then outHS;
-
-    case DAE.CALL(path=Absyn.IDENT(name="change")) algorithm
-      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
-    then outHS;
-
-    case DAE.CALL(path=Absyn.IDENT(name="edge")) algorithm
-      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
-    then outHS;
-
-    else inHS;
-  end match;
-end collectPreVariablesTraverseExp;
-
-protected function collectPreVariablesTraverseExp2 "author: lochel"
-  input DAE.Exp inExp;
-  input HashSet.HashSet inHS;
-  output DAE.Exp outExp = inExp;
-  output HashSet.HashSet outHS;
-algorithm
-  outHS := match inExp
-    local
-      list<DAE.ComponentRef> crefs;
-      DAE.ComponentRef cr;
-
-    case DAE.CREF(componentRef=cr) algorithm
-      crefs := ComponentReference.expandCref(cr, true);
-      outHS := List.fold(crefs, BaseHashSet.add, inHS);
-    then outHS;
-
-    else inHS;
-  end match;
-end collectPreVariablesTraverseExp2;
-
-protected function warnAboutVars2 "author: lochel
-  TODO: Replace this with an general BackendDump implementation."
-  input list<BackendDAE.Var> vars;
-  output String outString;
-protected
-  list<String> strs;
-  Integer len;
-  Integer size;
-algorithm
-  if listEmpty(vars) then
-    outString := "";
-    return;
-  end if;
-  strs := list(BackendDump.varString(v) for v in vars);
-  len := listLength(strs);
-  size := sum(stringLength(s) for s in strs) + len*10;
-  outString := warnAboutVars2Work(strs, "         ", "\n", size);
-end warnAboutVars2;
-
-function warnAboutVars2Work
-  input list<String> strs;
-  input String prefix;
-  input String suffix;
-  input Integer size;
-  output String s="";
-protected
-  // Allocate a string of the exact required length
-  System.StringAllocator sb=System.StringAllocator(size);
-  Integer i=0;
-algorithm
-  for str in strs loop
-    System.stringAllocatorStringCopy(sb, prefix, i);
-    i := i+stringLength(prefix);
-    System.stringAllocatorStringCopy(sb, str, i);
-    i := i+stringLength(str);
-    System.stringAllocatorStringCopy(sb, suffix, i);
-    i := i+stringLength(suffix);
-  end for;
-  // Return the string
-  s := System.stringAllocatorResult(sb,s);
-end warnAboutVars2Work;
 
 protected function warnAboutEqns2 "author: lochel
   TODO: Replace this with an general BackendDump implementation."
@@ -883,7 +787,7 @@ algorithm
     //BackendDump.dumpComponentsOLD(comps);
 
     // flattern list and look for cyclic dependencies
-    flatComps := list(flattenParamComp(comp, globalKnownVars) for comp in comps);
+    flatComps := list(BackendDAEUtil.flattenParamComp(comp, globalKnownVars) for comp in comps);
     //BackendDump.dumpAdjacencyRow(flatComps);
     //BackendDump.dumpVariables(globalKnownVars, "globalKnownVars");
 
@@ -1068,30 +972,6 @@ algorithm
                       then List.fold(inM[i], markIndex, outSecondaryParams) else outSecondaryParams;
   end for;
 end selectSecondaryParameters;
-
-public function flattenParamComp
-  input list<Integer> paramIndices;
-  input BackendDAE.Variables inAllParameters;
-  output Integer outFlatComp;
-algorithm
-  outFlatComp := match paramIndices
-    local
-      Integer i;
-      list<BackendDAE.Var> paramLst;
-      BackendDAE.Var param;
-
-    case {i} then i;
-
-    else algorithm
-      paramLst := {};
-      for i in paramIndices loop
-        param := BackendVariable.getVarAt(inAllParameters, i);
-        paramLst := param::paramLst;
-      end for;
-      Error.addCompilerError("Cyclically dependent parameters found:\n" + warnAboutVars2(paramLst));
-    then fail();
-  end match;
-end flattenParamComp;
 
 protected function selectInitializationVariables "author: lochel"
   input list<BackendDAE.EqSystem> inEqSystems;
@@ -3160,5 +3040,5 @@ algorithm
   end match;
 end replaceHomotopyWithSimplified2;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end Initialization;

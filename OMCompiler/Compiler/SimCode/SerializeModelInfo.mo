@@ -1318,5 +1318,5 @@ algorithm
   serializePath(file, SimCodeUtil.functionPath(func));
 end serializeFunction;
 
-annotation(__OpenModelica_Interface="backend_tools");
+annotation(__OpenModelica_Interface="simcode");
 end SerializeModelInfo;

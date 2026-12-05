@@ -66,5 +66,5 @@ function readCalcTimesFromJson
   external "C" requiredTime=HpcOmBenchmarkExt_readCalcTimesFromJson(fileName);
 end readCalcTimesFromJson;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmBenchmarkExt;

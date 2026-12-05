@@ -313,5 +313,5 @@ template dumpOperator (DAE.Operator op)
     end match
 end dumpOperator;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end VisualXMLTpl;

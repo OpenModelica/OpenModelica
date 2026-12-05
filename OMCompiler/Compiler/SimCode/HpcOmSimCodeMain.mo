@@ -55,7 +55,6 @@ protected
 import AdjacencyMatrix;
 import Array;
 import BackendDAEUtil;
-import BackendDAEOptimize;
 import BackendDump;
 import ClockIndexes;
 import Debug;
@@ -71,6 +70,7 @@ import SimCodeVar;
 import System;
 import Util;
 import SimCodeCodegenUtil;
+import SymbolicJacobian;
 
 public function createSimCode "
   Entry point to create SimCode from BackendDAE."
@@ -136,7 +136,8 @@ algorithm
       //-----
       (simCode,(lastEqMappingIdx,equationSccMapping)) :=
           SimCodeUtil.createSimCode( inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions,
-                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args );
+                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args,
+                                     SymbolicJacobian.createFMIModelDerivativesForInitialization );
 
       //get simCode-backendDAE mappings
       //----------------------------
@@ -190,7 +191,8 @@ algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_EXECSTAT_HPCOM_MODULES);
       (simCode,(lastEqMappingIdx,equationSccMapping)) :=
           SimCodeUtil.createSimCode( inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions,
-                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args );
+                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args,
+                                     SymbolicJacobian.createFMIModelDerivativesForInitialization );
 
       //get simCode-backendDAE mappings
       //----------------------------
@@ -1083,7 +1085,7 @@ algorithm
      then ();
    case(comp::comps, exeCost::restCosts, eqSys::_)
      algorithm
-       {compInfo} := BackendDAEOptimize.countOperationstraverseComps({comp}, eqSys, shared,{});
+       {compInfo} := BackendDAEUtil.countOperationstraverseComps({comp}, eqSys, shared,{});
        (_,estimate) := HpcOmTaskGraph.calculateCosts(compInfo);
          BackendDump.dumpCompInfo(compInfo);
          print("task"+intString(compIdx)+"-> measured: "+intString(realInt(exeCost))+" and estimated: "+intString(realInt(estimate))+"\n\n");
@@ -1093,5 +1095,5 @@ algorithm
   end matchcontinue;
 end outputTimeBenchmark2;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end HpcOmSimCodeMain;
