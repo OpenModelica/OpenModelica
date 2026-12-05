@@ -792,8 +792,10 @@ String qtLinuxPrefix() { return qtDir('gcc_64') }
 //   checked   the Linux tarballs are tried on another distribution before they
 //             are uploaded (checkRustNightlyLinux)
 //   floor     the Linux targets' newest glibc and libstdc++ symbol versions the
-//             tree may need: those of the oldest distribution it is for
-//   compat    linux-glibc-compat.h and .c pin the symbols above the floor
+//             CLI tree may need: those of the oldest distribution it is for
+//   guiFloor  the same for the tree with the GUI clients and Qt
+//   compat    linux-glibc-compat.h and .c pin the symbols of the GUI build that
+//             are above guiFloor
 Map nightlyTarget(String name) {
   String rs = 'OMCompiler/Compiler/OpenModelica.rs/.cmake'
   // Fortran is off for both: flang compiles for either target but links for
@@ -839,10 +841,10 @@ Map nightlyTarget(String name) {
       sccache: false,
       cdylib: 'libOpenModelicaCompiler.dylib',
     ],
-    // The only native target. It builds on 22.04 rather than the 26.04 image
-    // the other stages use because a distribution needs the glibc and libstdc++
-    // of its build host. The few symbols 22.04 has in newer versions than EL 9,
-    // the oldest distribution that runs Qt's own binaries, are pinned (compat).
+    // The only native target. A distribution needs the glibc and libstdc++ of
+    // its build host, so the CLI builds on EL 8 and the GUI on 22.04. The few
+    // symbols of the GUI build that 22.04 has in newer versions than EL 9, the
+    // oldest distribution that runs Qt's own binaries, are pinned (compat).
     'linux64': [
       triple: '',
       toolchain: '',
@@ -854,11 +856,12 @@ Map nightlyTarget(String name) {
       arch: 'x86_64',
       multiarch: 'x86_64-linux-gnu',
       checked: true,
-      floor: [GLIBC: '2.34', GLIBCXX: '3.4.29', CXXABI: '1.3.13'],
+      floor: [GLIBC: '2.28', GLIBCXX: '3.4.25', CXXABI: '1.3.11'],
+      guiFloor: [GLIBC: '2.34', GLIBCXX: '3.4.29', CXXABI: '1.3.13'],
       compat: true,
     ],
     // Cross-compiled on the same 22.04 floor with the distribution's own GNU
-    // cross toolchain (the qt-aarch64-linux add-on), which has a real gfortran,
+    // cross toolchain (the rust-nightly-aarch64 add-on), which has a real gfortran,
     // so Fortran stays in. Qt publishes no ARM64 Linux kit below GLIBC_2.38 and
     // linux-deploy.sh cannot bundle the distribution's own layout, so this
     // target is CLI-only: qt: [] makes the GUI stage error out.
@@ -1047,7 +1050,7 @@ void nightlyCheckFloor(String tree, Map floor) {
   """
 }
 
-// The environment that pins the symbols above the floor of t (t.compat): C and
+// The environment that pins the symbols above the GUI floor of t (t.compat): C and
 // C++ include linux-glibc-compat.h, and every Rust library and program links
 // the wrappers of linux-glibc-compat.c, which rust_omc.cmake keeps among the
 // host rustflags it sets itself.
@@ -1073,11 +1076,9 @@ void buildRustNightlyOMC(String name) {
   List flags = nightlyCommonFlags(t) + nightlyHandoverFlags() +
                ['-DOM_ENABLE_GUI_CLIENTS=OFF', '-DRUST_OMC_SCRIPTING_API=ON',
                 '-DOM_OMC_ENABLE_CPP_RUNTIME=ON']
-  withEnv(nightlyCompatEnv(t)) {
-    sh "cmake -S . -B build_cmake ${flags.join(' ')}"
-    withSccache {
-      sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
-    }
+  sh "cmake -S . -B build_cmake ${flags.join(' ')}"
+  withSccache {
+    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
   }
   nightlyCheckArtifacts(t)
   // The cdylib (and on Windows its import library) for the GUI stage, staged in
@@ -1236,46 +1237,69 @@ void zipRustNightlyWindows(String zip) {
 
 // Stage 5, Linux: the same two-distribution split as Windows, for one target,
 // as tarballs and as .deb and .rpm packages (.CI/scripts/linux-packages.py).
-// An empty guiStashes leaves the CLI distribution as the only one, which is what
-// linux-aarch64 ships.
-void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
+// This is the CLI distribution, which linux-aarch64 ships alone;
+// packageRustNightlyLinuxGUI adds the GUI to the tree it deploys.
+void packageRustNightlyLinux(String name, List omcStashes) {
   Map t = nightlyTarget(name)
   standardSetup()
   for (s in omcStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir(name)], 'shared')
-  String describe = env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
   String pkgs = nightlyLinuxPackagesDir(name)
-  String args = "--tree ${nightlyInstallDir(name)} --out ${pkgs} --files cli-files-${name}.txt " +
-                "--describe ${describe} --triple ${t.multiarch}"
   sh "rm -rf ${pkgs}"
   // No Qt prefix: the CLI tree has no GUI clients, but it still needs its own
-  // libraries bundled -- omc pulls in libgfortran and libcurl-gnutls, neither of
-  // which a target is required to have.
-  if (nightlyTag() == 'latest') {
-    args += ' --nightly'
-  }
-  List tgzs = ["OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz"]
-  tarRustNightlyLinux(t, tgzs[0], '')
-  sh ".CI/scripts/linux-packages.py cli ${args}"
-  if (guiStashes) {
-    for (s in guiStashes) {
-      unstash s
-    }
-    applyNightlySignatures([nightlyInstallDir(name)], 'shared')
-    addNightlyUsersGuide(nightlyInstallDir(t.name))
-    tgzs << "OpenModelica-${nightlyTag()}-${t.arch}-linux.tar.gz"
-    tarRustNightlyLinux(t, tgzs[1], qtLinuxPrefix())
-    sh ".CI/scripts/linux-packages.py gui ${args} --qt-version ${qtVersion()} --published ${nightlyLinuxPackagesUrl()}"
+  // libraries bundled -- omc pulls in libgfortran, which a target is not
+  // required to have.
+  String tgz = "OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz"
+  tarRustNightlyLinux(t, tgz, '', t.floor)
+  sh ".CI/scripts/linux-packages.py cli ${nightlyLinuxPackagesArgs(t, pkgs)}"
+  if (t.guiFloor) {
+    stash name: "nightly-cli-${name}", includes: "${nightlyInstallDir(name)}/**,cli-files-${name}.txt"
   }
   sh "ls -l ${pkgs}"
   stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
-  // A checked target's tarballs are uploaded by checkRustNightlyLinux, once it has passed.
+  stashOrUploadNightlyTarball(t, "nightly-tarballs-${name}", tgz)
+}
+
+// Stage 5, Linux, on the image of the GUI stage, after packageRustNightlyLinux:
+// the GUI clients and Qt, with the libraries of this image, on top of the
+// deployed CLI tree. The files the GUI stage built again stay those of the CLI
+// package.
+void packageRustNightlyLinuxGUI(String name, List guiStashes) {
+  Map t = nightlyTarget(name)
+  standardSetup()
+  String tree = nightlyInstallDir(name)
+  for (s in guiStashes) {
+    unstash s
+  }
+  sh "rm -rf nightly-gui-tree && mv ${tree} nightly-gui-tree"
+  unstash "nightly-cli-${name}"
+  sh "cp -a -n nightly-gui-tree/. ${tree}/ && rm -rf nightly-gui-tree"
+  applyNightlySignatures([tree], 'shared')
+  addNightlyUsersGuide(tree)
+  String pkgs = nightlyLinuxPackagesDir("${name}-gui")
+  sh "rm -rf ${pkgs}"
+  String tgz = "OpenModelica-${nightlyTag()}-${t.arch}-linux.tar.gz"
+  tarRustNightlyLinux(t, tgz, qtLinuxPrefix(), t.guiFloor)
+  sh ".CI/scripts/linux-packages.py gui ${nightlyLinuxPackagesArgs(t, pkgs)} --qt-version ${qtVersion()} --published ${nightlyLinuxPackagesUrl()}"
+  sh "ls -l ${pkgs}"
+  stash name: "nightly-packages-${name}-gui", includes: "${pkgs}/**"
+  stashOrUploadNightlyTarball(t, "nightly-tarballs-${name}-gui", tgz)
+}
+
+String nightlyLinuxPackagesArgs(Map t, String out) {
+  String describe = env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
+  return "--tree ${nightlyInstallDir(t.name)} --out ${out} --files cli-files-${t.name}.txt " +
+         "--describe ${describe} --triple ${t.multiarch}" + (nightlyTag() == 'latest' ? ' --nightly' : '')
+}
+
+// A checked target's tarballs are uploaded by checkRustNightlyLinux, once it has passed.
+void stashOrUploadNightlyTarball(Map t, String stashName, String tgz) {
   if (t.checked) {
-    stash name: "nightly-tarballs-${name}", includes: tgzs.join(',')
+    stash name: stashName, includes: tgz
   } else {
-    uploadRustNightlyBuild('linux', tgzs)
+    uploadRustNightlyBuild('linux', [tgz])
   }
 }
 
@@ -1307,13 +1331,13 @@ void publishRustNightlyLinuxPackages(List names) {
   uploadToBuildServer(nightlyRpmRepo(), files.findAll { it.endsWith('.rpm') }, true)
 }
 
-void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
+void tarRustNightlyLinux(Map t, String tgz, String qtPrefix, Map floor) {
   String tree = nightlyInstallDir(t.name)
   // Self-contain the tree before it is archived: the Qt kit lives in /opt on the
   // agent and nowhere on a user's machine, and several of the libraries omc
   // links are not standard on a target either.
   sh "TRIPLE=${t.multiarch} .CI/scripts/linux-deploy.sh ${tree} ${qtPrefix}"
-  nightlyCheckFloor(tree, t.floor)
+  nightlyCheckFloor(tree, floor)
   sh "rm -f ${tgz} && tar -C ${tree} -czf ${tgz} ."
   sh "ls -l ${tgz}"
 }
@@ -1322,12 +1346,15 @@ void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
 // than the one they were built on, with only the C toolchain a user is told to
 // install. The build agents have every -dev package, so a build-host path on a
 // generated link line only fails here. Runs as root for apt-get, so nothing is
-// written into the workspace. Both tarballs are uploaded only if the check
-// passes.
-void checkRustNightlyLinux(String name) {
+// written into the workspace. The tarballs are uploaded only if the check
+// passes. gui adds the packages and the tarball of packageRustNightlyLinuxGUI.
+void checkRustNightlyLinux(String name, boolean gui) {
   Map t = nightlyTarget(name)
+  List dirs = unstashNightlyLinuxPackages(name, gui)
   unstash "nightly-tarballs-${name}"
-  unstash "nightly-packages-${name}"
+  if (gui) {
+    unstash "nightly-tarballs-${name}-gui"
+  }
   sh """#!/bin/bash
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
@@ -1336,20 +1363,29 @@ void checkRustNightlyLinux(String name) {
     tree=\$(mktemp -d)
     tar -C "\$tree" -xzf OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz
     .CI/scripts/linux-tarball-check.sh "\$tree"
-    .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
+    .CI/scripts/linux-packages-check.sh ${dirs.join(' ')}
   """
   uploadRustNightlyBuild('linux', findFiles(glob: "OpenModelica-*${t.arch}-linux.tar.gz").collect { it.name })
 }
 
-// Stage 6, the .rpm packages: the same check on a bare Fedora or EL.
-void checkRustNightlyLinuxRpm(String name) {
-  unstash "nightly-packages-${name}"
+// Stage 6, the .rpm packages: the same check on a bare Fedora or EL. gui is
+// false on a distribution older than the GUI's floor.
+void checkRustNightlyLinuxRpm(String name, boolean gui) {
+  List dirs = unstashNightlyLinuxPackages(name, gui)
   sh """#!/bin/bash
     set -euo pipefail
     # dnf skips a Recommends that needs an upgrade of an installed package.
     dnf install -y -q cmake >/dev/null
-    .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
+    .CI/scripts/linux-packages-check.sh ${dirs.join(' ')}
   """
+}
+
+List unstashNightlyLinuxPackages(String name, boolean gui) {
+  List names = gui ? [name, "${name}-gui"] : [name]
+  for (n in names) {
+    unstash "nightly-packages-${n}"
+  }
+  return names.collect { nightlyLinuxPackagesDir(it) }
 }
 
 // Stage 5, macOS: lipo the two per-architecture install trees into one universal

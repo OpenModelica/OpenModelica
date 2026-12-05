@@ -74,6 +74,8 @@ SYSTEM_LIBS = [
     (r'libEGL\.so\.1', 'libegl1'),
     (r'libdrm\.so\.2', 'libdrm2'),
     (r'libgbm\.so\.1', 'libgbm1'),
+    (r'libz\.so\.1', 'zlib1g'),
+    (r'libexpat\.so\.1', 'libexpat1'),
 ]
 
 # The GCC release that introduced a GLIBCXX symbol version.
