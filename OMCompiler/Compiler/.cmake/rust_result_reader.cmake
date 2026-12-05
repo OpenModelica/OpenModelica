@@ -43,6 +43,8 @@ function(omc_result_reader_library)
        ${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/openmodelica_wasi/src/*.rs)
   add_custom_command(
     OUTPUT ${_lib}
+    # Ninja needs the import library a link line names to have a rule.
+    BYPRODUCTS ${_implib}
     WORKING_DIRECTORY ${_workspace}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${_env} ${CARGO_EXECUTABLE} ${_cargo_cmd} --release --target-dir ${_target_dir} ${_target_flag} -p openmodelica_result_capi
