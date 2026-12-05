@@ -549,6 +549,45 @@ public
       map.eqFn);
   end keySet;
 
+  function fold<FT>
+    "Folds over the values in the map."
+    input UnorderedMap<K, V> map;
+    input FoldFn fn;
+    input output FT arg;
+
+    partial function FoldFn
+      input V value;
+      input output FT arg;
+    end FoldFn;
+  algorithm
+    arg := Vector.fold(map.values, fn, arg);
+  end fold;
+
+  function map<OT>
+    "Applies a function to each value in the given map and returns a copy of the
+     map with the new values."
+    input UnorderedMap<K, V> map;
+    input MapFn fn;
+    output UnorderedMap<K, OT> outMap;
+
+    partial function MapFn
+      input V value;
+      output OT outValue;
+    end MapFn;
+  protected
+    Vector<OT> new_values;
+  algorithm
+    new_values := Vector.map(map.values, fn);
+    outMap := UNORDERED_MAP(
+      Vector.copy(map.buckets),
+      Vector.copy(map.keys),
+      Vector.copy(map.hashes),
+      new_values,
+      map.hashFn,
+      map.eqFn
+    );
+  end map;
+
   function apply
     "Replaces each value in the given map with the result of the given function
      when applied to each value."
@@ -625,6 +664,21 @@ public
   algorithm
     res := Vector.all(map.values, fn);
   end all;
+
+  function any
+    "Returns true if the given function returns true for any value in the map,
+     otherwise false."
+    input UnorderedMap<K, V> map;
+    input PredFn fn;
+    output Boolean res;
+
+    partial function PredFn
+      input V value;
+      output Boolean res;
+    end PredFn;
+  algorithm
+    res := Vector.any(map.values, fn);
+  end any;
 
   function none
     "Returns true if the given function returns true for none of the values in

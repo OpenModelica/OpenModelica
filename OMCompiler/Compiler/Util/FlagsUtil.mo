@@ -1294,6 +1294,14 @@ algorithm
   setConfigValue(inFlag, Flags.INT_FLAG(inValue));
 end setConfigInt;
 
+public function setConfigReal
+  "Sets the value of a real configuration flag."
+  input Flags.ConfigFlag inFlag;
+  input Real inValue;
+algorithm
+  setConfigValue(inFlag, Flags.REAL_FLAG(inValue));
+end setConfigReal;
+
 public function setConfigString
   "Sets the value of a string configuration flag."
   input Flags.ConfigFlag inFlag;
