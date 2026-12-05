@@ -100,10 +100,28 @@ endforeach()
 # artifacts are pure overhead for a from-scratch CI build and bloat the cache).
 # It only changes the *defaults* of RUST_OMC_PROFILE / RUST_OMC_INCREMENTAL, so
 # either can still be overridden explicitly on the command line.
-option(RUST_OMC_CI "CI build of the Rust omc: default to the release profile with cargo incremental compilation disabled." OFF)
+# It also fails on a Cargo.lock that does not match its manifests: the builds
+# update only the working copy's, and the source tarball vendors with --locked.
+option(RUST_OMC_CI "CI build of the Rust omc: default to the release profile with cargo incremental compilation disabled, and check Cargo.lock." OFF)
 if(RUST_OMC_CI)
   set(_rust_omc_profile_default "release")
   set(_rust_omc_incremental_default OFF)
+  get_filename_component(_rust_simrt_src ${RUST_SIMRT_SRC_DIR} ABSOLUTE)
+  file(GLOB _rust_locks
+       ${RUST_OMC_SRC_DIR}/Cargo.lock ${RUST_OMC_SRC_DIR}/*/Cargo.lock
+       ${_rust_simrt_src}/Cargo.lock ${_rust_simrt_src}/*/Cargo.lock)
+  foreach(_lock ${_rust_locks})
+    get_filename_component(_dir ${_lock} DIRECTORY)
+    # The compiler workspace loads only with the placeholders above.
+    if(_dir STREQUAL RUST_OMC_SRC_DIR)
+      set(_dir ${RUST_OMC_DIR})
+    endif()
+    execute_process(COMMAND ${CARGO_EXECUTABLE} metadata --locked --format-version 1
+                    WORKING_DIRECTORY ${_dir} OUTPUT_QUIET RESULT_VARIABLE _rc)
+    if(_rc)
+      message(FATAL_ERROR "rust_omc: ${_lock} does not match the Cargo.toml files, or cargo failed (see above). `cargo metadata` in ${_dir} writes the updated file.")
+    endif()
+  endforeach()
 else()
   set(_rust_omc_profile_default "debug")
   set(_rust_omc_incremental_default ON)
