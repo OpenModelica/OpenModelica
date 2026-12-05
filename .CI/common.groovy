@@ -639,7 +639,8 @@ void buildRustWeb(List inputs) {
 // always: an -O0 OMEdit link does not run in the browser (see rust_omc.cmake).
 void buildRustWebQt(List inputs) {
   withOmeditCloudConfig { cloudConfigFlag ->
-    configureWeb(inputs, "-DRUST_OMC_WEB_QT_STANDALONE=ON -DOMEDIT_WASM_OPTIMIZE=ON ${cloudConfigFlag}")
+    configureWeb(inputs, "-DRUST_OMC_WEB_QT_STANDALONE=ON -DOMEDIT_WASM_OPTIMIZE=ON ${cloudConfigFlag} " +
+                         "-DOMSHELL_QT_WASM_PREFIX=${qtDir('wasm_singlethread')} -DQT_HOST_PATH=${qtLinuxPrefix()}")
     withEmSccache {
       sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_omshell_qt_web rust_omnotebook_qt_web rust_omedit_qt_web"
     }
@@ -723,14 +724,18 @@ String nightlySharedDir() { return 'nightly-shared' }
 // gets one merged tree by unstashing both.
 String nightlyInstallDir(String name) { return "install/${name}" }
 
-// The macOS Qt kit in the rust-qt-mac image: the GUI stages configure against it,
-// the packaging stage deploys its frameworks into the bundle.
-String qtMacPrefix() { return '/opt/Qt/6.11.2/macos' }
+// The aqt Qt kits are not in the images: the agents sync them to
+// /var/lib/jenkins/Qt (the maintenance job of apt-build), and the stages that
+// use a kit mount that directory read-only at /opt/Qt.
+String qtVersion() { return '6.11.2' }
+String qtDir(String kit) { return "/opt/Qt/${qtVersion()}/${kit}" }
 
-// The Linux Qt kit in the ubuntu-22.04 image. Same 6.11.2 the other platforms
-// ship, rather than 22.04's packaged 6.2.4, so the three clients are one version.
-String qtLinuxVersion() { return '6.11.2' }
-String qtLinuxPrefix() { return "/opt/Qt/${qtLinuxVersion()}/gcc_64" }
+// The GUI stages configure against the macOS kit, the packaging stage deploys
+// its frameworks into the bundle.
+String qtMacPrefix() { return qtDir('macos') }
+
+// Not 22.04's packaged Qt 6.2.4: the three platforms ship the same Qt.
+String qtLinuxPrefix() { return qtDir('gcc_64') }
 
 // One nightly cross target:
 //   triple    the rustc target triple (RUST_OMC_TARGET, and cargo's subdirectory)
@@ -753,7 +758,7 @@ Map nightlyTarget(String name) {
                     '-DOM_OMC_ENABLE_OPTIMIZATION=OFF']
   // Qt's one macOS desktop kit is universal, so both targets share it.
   List qtMac = ["-DCMAKE_PREFIX_PATH=${qtMacPrefix()}",
-                '-DQT_HOST_PATH=/opt/Qt/6.11.2/gcc_64']
+                "-DQT_HOST_PATH=${qtLinuxPrefix()}"]
   Map all = [
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
@@ -761,8 +766,8 @@ Map nightlyTarget(String name) {
       // OpenBLAS and PThreads4W are fetched/built by windows-deps.cmake,
       // which the top-level CMakeLists includes when cross-compiling to Windows.
       configure: noFortran + ['-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
-      qt: ['-DCMAKE_PREFIX_PATH=/opt/Qt/6.11.2/msvc2022_64',
-           '-DQT_HOST_PATH=/opt/Qt/6.11.2/gcc_64'],
+      qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
+           "-DQT_HOST_PATH=${qtLinuxPrefix()}"],
       sccache: true,
       cdylib: 'OpenModelicaCompiler.dll',
     ],
@@ -1290,7 +1295,7 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
     addNightlyUsersGuide(nightlyInstallDir(t.name))
     tgzs << "OpenModelica-${nightlyTag()}-${t.arch}-linux.tar.gz"
     tarRustNightlyLinux(t, tgzs[1], qtLinuxPrefix())
-    sh ".CI/scripts/linux-packages.py gui ${args} --qt-version ${qtLinuxVersion()} --published ${nightlyLinuxPackagesUrl()}"
+    sh ".CI/scripts/linux-packages.py gui ${args} --qt-version ${qtVersion()} --published ${nightlyLinuxPackagesUrl()}"
   }
   sh "ls -l ${pkgs}"
   stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
@@ -1483,7 +1488,7 @@ void packageRustNightlySource() {
     rm -rf ${downloads}
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \
       -DOM_ENABLE_GUI_CLIENTS=ON \
-      -DCMAKE_PREFIX_PATH=/opt/Qt/6.11.2/gcc_64 -DOM_DOWNLOADS_DIR=\$PWD/${downloads}
+      -DCMAKE_PREFIX_PATH=${qtLinuxPrefix()} -DOM_DOWNLOADS_DIR=\$PWD/${downloads}
     rm -rf build_cmake
   """
   String doc = 'install/source-doc'
