@@ -428,7 +428,6 @@ void buildRustOMC() {
   String d = "${env.WORKSPACE}/${nightlySharedDir()}"
   sh "rm -rf ${d} && mkdir -p ${d}"
   configureRustOMC(['-DRUST_OMC_SCRIPTING_API=ON',
-                    '-DRUST_OMC_OMGENDOC=ON',
                     '-DRUST_OMC_TIMINGS=ON',
                     "-DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()}",
                     "-DRUST_OMC_MACOS_SDK=${fmuMacosSdk()}",
