@@ -97,5 +97,5 @@ algorithm
   hashTable := BaseHashTable.emptyHashTableWork(size,(SimCodeUtil.hashEqSystem,SimCodeUtil.compareEqSystemsEquality,SimCodeUtil.simEqSystemString,intString));
 end emptyHashTableSized;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end HashTableSimCodeEqCache;

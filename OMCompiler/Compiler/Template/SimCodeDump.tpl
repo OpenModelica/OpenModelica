@@ -54,7 +54,7 @@ template dumpVarsShort(list<SimVar> vars)
   >>
 end dumpVarsShort;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end SimCodeDump;
 
 // vim: filetype=susan sw=2 sts=2

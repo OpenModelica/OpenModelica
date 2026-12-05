@@ -67,10 +67,8 @@ import Global;
 import HashSet;
 import HashTableExpToExp;
 import HashTableExpToIndex;
-import HpcOmTaskGraph;
 import List;
 import ResolveLoops;
-import StringUtil;
 import Types;
 import TypesDump;
 import UnorderedSet;
@@ -511,7 +509,7 @@ algorithm
               add := false;
             end if;
             if debug then print("\ndebug 6 - Is this cref a CSE cref?: " + ExpressionBasics.printExpStr(Expression.crefExp(cr)) + "\n"); end if;
-            if isCSECref(cr) then
+            if BackendVariable.isCSECref(cr) then
               if debug then print("\ndebug 7 - yes it is a CSE cref. Add to orderedVars!\n"); end if;
               orderedVars := BackendVariable.addVar(var, orderedVars);
             end if;
@@ -521,7 +519,7 @@ algorithm
           else
             if debug then print("\ndebug 9 - The variable is a globalKnownVar.\n"); end if;
 
-            if not isCSECref(cr) then
+            if not BackendVariable.isCSECref(cr) then
               if debug then print("\ndebug 10 - The globalKnownVar is no CSE cref, so copy attributes and delete it from orderedVars if it is in that list.\n"); end if;
               (delVars, orderedVars) := BackendVariable.deleteVarIfExistsAndReturn(cr, orderedVars);
               if listEmpty(delVars) then
@@ -1156,7 +1154,7 @@ algorithm
         globalKnownVarHT := addConstantCseVarsToGlobalKnownVarHT(l, globalKnownVarHT);
 
         // Delete var from ordered vars if no cse-cref
-        if not isCSECref(var.varName) then
+        if not BackendVariable.isCSECref(var.varName) then
           (_, orderedVars) := BackendVariable.deleteVarIfExistsAndReturn(var.varName, orderedVars);
         end if;
       else
@@ -1535,7 +1533,7 @@ algorithm
 */
     case DAE.CREF(componentRef=DAE.WILD()) then inAccumVarLst;
 
-    case DAE.CREF(componentRef=cr, ty = DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(_))) guard isCSECref(cr) algorithm
+    case DAE.CREF(componentRef=cr, ty = DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(_))) guard BackendVariable.isCSECref(cr) algorithm
       // use the correct type when creating var. The cref might have subs.
       crefs := ComponentReference.expandCref(cr, true /*the way it is now we won't get records here. but if we do somehow expand them*/);
 
@@ -1550,7 +1548,7 @@ algorithm
       end for;
     then outVarLst;
 
-    case DAE.CREF(componentRef=cr) guard(isCSECref(cr) and Expression.isArrayType(Expression.typeof(inExp))) algorithm
+    case DAE.CREF(componentRef=cr) guard(BackendVariable.isCSECref(cr) and Expression.isArrayType(Expression.typeof(inExp))) algorithm
       // use the correct type when creating var. The cref might have subs.
       crefs := ComponentReference.expandCref(cr, true);
 
@@ -1564,7 +1562,7 @@ algorithm
       //expLst = list(DAE.CREF(cr_, ComponentReference.crefType(cr_)) for cr_ in crefs);
     then outVarLst;
 
-    case DAE.CREF(componentRef=cr) guard isCSECref(cr) algorithm
+    case DAE.CREF(componentRef=cr) guard BackendVariable.isCSECref(cr) algorithm
       // use the correct type when creating var. The cref might have subs.
       var := BackendVariable.createCSEVar(cr, Expression.typeof(inExp));
     then var::inAccumVarLst;
@@ -1667,27 +1665,13 @@ algorithm
   end match;
 end createVarsForExp;
 
-public function isCSECref
-"Returns true if the cref is prefixed with '$cse'"
-  input DAE.ComponentRef cr;
-  output Boolean b;
-algorithm
-  b := match cr
-    local
-      String s;
-    case DAE.CREF_IDENT(ident=s)  then StringUtil.startsWith(s, "$cse");
-    case DAE.CREF_QUAL(ident=s)   then StringUtil.startsWith(s, "$cse");
-    else false;
-  end match;
-end isCSECref;
-
 public function isCSEExp
 "Returns true if the exp is prefixed with '$cse'"
   input DAE.Exp inExp;
   output Boolean b;
 algorithm
   b := match inExp
-    case DAE.CREF() then isCSECref(inExp.componentRef);
+    case DAE.CREF() then BackendVariable.isCSECref(inExp.componentRef);
     else false;
   end match;
 end isCSEExp;
@@ -2486,6 +2470,6 @@ algorithm
   end match;
 end getTopLevelFactors;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 
 end CommonSubExpression;

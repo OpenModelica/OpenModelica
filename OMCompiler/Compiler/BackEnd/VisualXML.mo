@@ -993,5 +993,5 @@ algorithm
   Tpl.tplNoret2(VisualXMLTpl.dumpVisXML, visIn, iFileName);
 end dumpVis;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end VisualXML;

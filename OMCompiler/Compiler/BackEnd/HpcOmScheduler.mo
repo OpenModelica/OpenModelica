@@ -58,13 +58,12 @@ import Flags;
 import FlagsUtil;
 import HashTableCrefSimVar;
 import HpcOmSchedulerExt;
-import HpcOmSimCodeMain;
 import List;
-import SimCodeUtil;
 import System;
 import Util;
 import SimCodeCodegenUtil;
 import HpcOmCodegenUtil;
+import SimCodeUtilShared;
 
 public type TaskAssignment = array<Integer>; //the information which node <idx> is assigned to which processor <value>
 
@@ -3233,9 +3232,9 @@ algorithm
         taskIdx := arrayLength(iTaskGraph)+1;
         simVarIdx := max(v.index for v in algVars)+1;// the next available simVar index
         simEqSysIdx := SimCodeCodegenUtil.getMaxSimEqSystemIndex(iSimCode)+1;// the next available simEqSys index
-        lsIdx := List.fold(List.map(List.flatten(odes),SimCodeUtil.getLSindex),intMax,0)+1;// the next available linear system index
-        nlsIdx := List.fold(List.map(List.flatten(odes),SimCodeUtil.getNLSindex),intMax,0)+1;// the next available nonlinear system index
-        mIdx := List.fold(List.map(List.flatten(odes),SimCodeUtil.getMixedindex),intMax,0)+1;// the next available mixed system  index
+        lsIdx := List.fold(List.map(List.flatten(odes),getLSindex),intMax,0)+1;// the next available linear system index
+        nlsIdx := List.fold(List.map(List.flatten(odes),getNLSindex),intMax,0)+1;// the next available nonlinear system index
+        mIdx := List.fold(List.map(List.flatten(odes),getMixedindex),intMax,0)+1;// the next available mixed system  index
 
         //traverse the clusters and duplicate tasks if needed
         (taskAss,procAss,taskGraph,taskDuplAss,idcs,simCode,schedule,duplSccSimEqMap,duplComps) := TDS_duplicateTasks(clusters,taskAss,procAss,(threadIdx,taskIdx,compIdx,simVarIdx,simEqSysIdx,lsIdx,nlsIdx,mIdx),iTaskGraph,iTaskGraphT,taskGraph,taskDuplAss,iTaskGraphMeta,iSimCode,schedule,iSccSimEqMapping,duplSccSimEqMap,duplComps);
@@ -3423,7 +3422,7 @@ algorithm
       algorithm
         oldIdx := SimCodeCodegenUtil.simEqSystemIndex(simEqIn);
         newIdx := arrayGet(assIn,oldIdx);
-        simEqSys := SimCodeUtil.replaceSimEqSysIndex(simEqIn,newIdx);
+        simEqSys := replaceSimEqSysIndex(simEqIn,newIdx);
    then simEqSys;
   end matchcontinue;
 end TDS_replaceSimEqSysIndex;
@@ -3473,7 +3472,7 @@ algorithm
       algorithm
         oldIdx := SimCodeCodegenUtil.simEqSystemIndex(simEqIn);
         ass := arrayUpdate(ass,oldIdx,newIdx);
-        simEqSys := SimCodeUtil.replaceSimEqSysIndex(simEqIn,newIdx);
+        simEqSys := replaceSimEqSysIndex(simEqIn,newIdx);
    then (simEqSys,(newIdx+1,ass));
   end matchcontinue;
 end TDS_replaceSimEqSysIndexWithUpdate;
@@ -3724,7 +3723,7 @@ algorithm
         (simEqSysts,_) := replaceInSimEqSystemLst(simEqSysts,replIn);
         allEqs := replaceSimEqSystemLstWithSameIndex(simEqSysts,allEqs);
         odes := List.map1r(odes,replaceSimEqSystemLstWithSameIndex,simEqSysts);
-        simCode := SimCodeUtil.replaceODEandALLequations(allEqs,odes,simCodeIn);
+        simCode := replaceODEandALLequations(allEqs,odes,simCodeIn);
 
         //update taskGraph
         clTasks := listHead(allCluster);// the current cluster
@@ -3812,7 +3811,7 @@ algorithm
   simEqSysIdcs := List.flatten(simEqIdxLst);
   //print("simEqSysIdcs :"+intListString(simEqSysIdcs)+"\n");
 
-  crefLst := List.map1(simEqSysIdcs,SimCodeUtil.getAssignedCrefsOfSimEq,simCodeIn);
+  crefLst := List.map1(simEqSysIdcs,getAssignedCrefsOfSimEq,simCodeIn);
   crefs := List.flatten(crefLst);
   //print("crefs :\n"+stringDelimitList(List.map(crefs,ComponentReference.debugPrintComponentRefTypeStr),"\n")+"\n");
   simVarLst := List.map1(crefs,BaseHashTable.get,ht);
@@ -3824,9 +3823,9 @@ algorithm
   crefsDupl := List.map1r(crefs,ComponentReference.appendStringLastIdent,crefAppend);
   //print("crefs new :\n"+stringDelimitList(List.map(crefsDupl,ComponentReference.debugPrintComponentRefTypeStr),"\n")+"\n");
   crefsDuplExp := List.map(crefsDupl,Expression.crefExp);
-  simVarDupl := List.threadMap(crefsDupl,simVarLst,SimCodeUtil.replaceSimVarName);
-  simVarDupl := List.threadMap(simVarSysIdcs2,simVarDupl,SimCodeUtil.replaceSimVarIndex);
-  simCode := List.fold(simVarDupl,SimCodeUtil.addSimVarToAlgVars,simCodeIn);
+  simVarDupl := List.threadMap(crefsDupl,simVarLst,SimCodeUtilShared.replaceSimVarName);
+  simVarDupl := List.threadMap(simVarSysIdcs2,simVarDupl,replaceSimVarIndex);
+  simCode := List.fold(simVarDupl,addSimVarToAlgVars,simCodeIn);
   simVarIdx2 := simVarIdx + numVars;
 
   //update hashtable, create replacement rules and build new simEqSystems
@@ -3841,7 +3840,7 @@ algorithm
   //print("simEqSysIdcs2 :"+intListString(simEqSysIdcs2)+"\n");
   (simEqSystsDupl,_) := List.map1_2(simEqSysts,replaceExpsInSimEqSystem,repl);// replace the exps and crefs
   (simEqSystsDupl,(lsIdx,nlsIdx,mIdx)) := List.mapFold(simEqSystsDupl,replaceSystemIndex,(lsIdx,nlsIdx,mIdx));// udpate the indeces of th systems
-  simEqSystsDupl := List.threadMap(simEqSystsDupl,simEqSysIdcs2,SimCodeUtil.replaceSimEqSysIndex);
+  simEqSystsDupl := List.threadMap(simEqSystsDupl,simEqSysIdcs2,replaceSimEqSysIndex);
   //print("the simEqSystsDupl "+SimCodeUtil.dumpSimEqSystemLst(simEqSystsDupl)+"\n");
   simEqSysIdx2 := simEqSysIdx + numEqs;
 
@@ -3851,7 +3850,7 @@ algorithm
 
   // update sccSimEqmapping for the duplicated
   duplSccSimEqMapOut := listAppend(List.map(simEqSysIdcs2,List.create),duplSccSimEqMapIn);
-  simCode := List.fold1(simEqSystsDupl,SimCodeUtil.addSimEqSysToODEquations,1,simCode);
+  simCode := List.fold1(simEqSystsDupl,addSimEqSysToODEquations,1,simCode);
   // set task in thread
   threadOut := HpcOmSimCode.CALCTASK(1,taskIdx,0.0,-1.0,threadIdx,simEqSysIdcs2)::threadIn;
   // add init eqs to simCode
@@ -3859,7 +3858,7 @@ algorithm
   simEqSysIdcsInit := List.intRange2(simEqSysIdx2,simEqSysIdx2+numInitEqs-1);
   initEqs := List.thread3Map(crefsDupl,crefs,simEqSysIdcsInit,makeSEScrefAssignment);
   //print("the initEqs "+SimCodeUtil.dumpSimEqSystemLst(initEqs)+"\n");
-  simCode := List.fold(initEqs,SimCodeUtil.addSimEqSysToInitialEquations,simCode);
+  simCode := List.fold(initEqs,addSimEqSysToInitialEquations,simCode);
   simEqSysIdx3 := simEqSysIdx2 + numInitEqs;
 
   SimCode.SIMCODE(odeEquations=odes) := simCode;
@@ -3924,7 +3923,7 @@ algorithm
        systSimEqSysIdcs2 := if intEq(numEqs,0) then {} else List.intRange2(simEqSysIdxIn,simEqSysIdxIn+numEqs-1);
        //print("systSimEqSysIdcs2 :"+intListString(systSimEqSysIdcs2)+"\n");
        (duplicated,_) := List.map1_2(residual,replaceExpsInSimEqSystem,repl);// replace the exps and crefs
-       duplicated := List.threadMap(duplicated,systSimEqSysIdcs2,SimCodeUtil.replaceSimEqSysIndex);
+       duplicated := List.threadMap(duplicated,systSimEqSysIdcs2,replaceSimEqSysIndex);
        lSystem.residual := duplicated;
        simEqSys.lSystem := lSystem;
        //print("the systemSimEqSysDupl "+SimCodeUtil.dumpSimEqSystemLst(duplicated)+"\n");
@@ -3971,7 +3970,7 @@ algorithm
       list<SimCode.SimEqSystem> eqSysLst;
     case _
       algorithm
-      pos := List.position1OnTrue(eqSysLstIn,SimCodeUtil.equationIndexEqual,eqSysIn);
+      pos := List.position1OnTrue(eqSysLstIn,equationIndexEqual,eqSysIn);
       eqSysLst := List.replaceAt(eqSysIn,pos,eqSysLstIn);
     then eqSysLst;
     else eqSysLstIn;
@@ -6455,5 +6454,218 @@ algorithm
   end match;
 end expandSchedule;
 
-annotation(__OpenModelica_Interface="backend");
+public function equationIndexEqual
+  input SimCode.SimEqSystem eq1;
+  input SimCode.SimEqSystem eq2;
+  output Boolean isEqual;
+algorithm
+  isEqual := intEq(SimCodeCodegenUtil.simEqSystemIndex(eq1),SimCodeCodegenUtil.simEqSystemIndex(eq2));
+end equationIndexEqual;
+
+public function getAssignedCrefsOfSimEq"gets the crefs of the vars that are assigned (the lhs) of the simEqSystems
+author:Waurich TUD 2014-05"
+  input Integer idx;
+  input SimCode.SimCode simCode;
+  output list<DAE.ComponentRef> crefsOut;
+algorithm
+  crefsOut := match simCode
+    local
+      SimCode.SimEqSystem simEqSyst;
+      list<SimCode.SimEqSystem> allEqs;
+      list<DAE.ComponentRef> crefs;
+    case SimCode.SIMCODE(allEquations=allEqs)
+      algorithm
+        simEqSyst := List.getMemberOnTrue(idx,allEqs,SimCodeCodegenUtil.indexIsEqual);
+        crefs := SimCodeCodegenUtil.getSimEqSystemCrefsLHS(simEqSyst);
+      then crefs;
+  end match;
+end getAssignedCrefsOfSimEq;
+
+public function replaceSimVarIndex "updates the index of simVarIn.
+author:Waurich TUD 2014-05"
+  input Integer idx;
+  input SimCodeVar.SimVar simVarIn;
+  output SimCodeVar.SimVar simVarOut = simVarIn;
+algorithm
+  simVarOut.index := idx;
+end replaceSimVarIndex;
+
+public function addSimVarToAlgVars
+  input SimCodeVar.SimVar simVar;
+  input SimCode.SimCode simCodeIn;
+  output SimCode.SimCode simCodeOut = simCodeIn;
+protected
+  SimCode.ModelInfo modelInfo;
+  SimCodeVar.SimVars vars;
+algorithm
+  modelInfo := simCodeOut.modelInfo;
+  vars := modelInfo.vars;
+  vars.algVars := listAppend(vars.algVars, {simVar});
+  modelInfo.vars := vars;
+  simCodeOut.modelInfo := modelInfo;
+end addSimVarToAlgVars;
+
+public function addSimEqSysToODEquations "adds the given simEqSys to both to allEquations and odeEquations"
+  input SimCode.SimEqSystem simEqSys;
+  input Integer sysIdx;
+  input SimCode.SimCode simCodeIn;
+  output SimCode.SimCode simCodeOut = simCodeIn;
+protected
+  list<SimCode.SimEqSystem> odes;
+algorithm
+  odes := listGet(simCodeOut.odeEquations, sysIdx);
+  odes := simEqSys::odes;
+  simCodeOut.odeEquations := List.set(simCodeOut.odeEquations, sysIdx, odes);
+  simCodeOut.allEquations := simEqSys::simCodeOut.allEquations;
+end addSimEqSysToODEquations;
+
+public function addSimEqSysToInitialEquations"adds the given simEqSys to both to the initialEquations"
+  input SimCode.SimEqSystem simEqSys;
+  input SimCode.SimCode simCodeIn;
+  output SimCode.SimCode simCodeOut = simCodeIn;
+algorithm
+  simCodeOut.initialEquations := listAppend(simCodeOut.initialEquations, {simEqSys});
+end addSimEqSysToInitialEquations;
+
+public function replaceODEandALLequations"replaces both allEquations and odeEquations"
+  input list<SimCode.SimEqSystem> allEqs;
+  input list<list<SimCode.SimEqSystem>> odeEqs;
+  input SimCode.SimCode simCodeIn;
+  output SimCode.SimCode simCodeOut = simCodeIn;
+algorithm
+  simCodeOut.allEquations := allEqs;
+  simCodeOut.odeEquations := odeEqs;
+end replaceODEandALLequations;
+
+public function replaceSimEqSysIndex "updated the index of the given SimEqSysIn.
+author:Waurich TUD 2014-05"
+  input SimCode.SimEqSystem simEqSysIn;
+  input Integer inputIndex;
+  output SimCode.SimEqSystem simEqSysOut;
+algorithm
+    simEqSysOut := match simEqSysIn
+    local
+      SimCode.LinearSystem lSystem;
+      SimCode.NonlinearSystem nlSystem;
+      SimCode.SimEqSystem simEqSys;
+
+    case simEqSys as SimCode.SES_RESIDUAL()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_FOR_RESIDUAL()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_GENERIC_RESIDUAL()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_SIMPLE_ASSIGN()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_SIMPLE_ASSIGN_CONSTRAINTS()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_ARRAY_CALL_ASSIGN()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_IFEQUATION()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_ALGORITHM()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_INVERSE_ALGORITHM()
+      algorithm
+      simEqSys.index := inputIndex;
+    then simEqSys;
+
+    // WARNING: dynamic tearing not handled
+    case simEqSys as SimCode.SES_LINEAR(lSystem=lSystem)
+      algorithm
+        lSystem.index := inputIndex;
+        simEqSys.lSystem := lSystem;
+    then simEqSys;
+
+    // WARNING: dynamic tearing not handled
+    case simEqSys as SimCode.SES_NONLINEAR(nlSystem=nlSystem)
+      algorithm
+        nlSystem.index := inputIndex;
+        simEqSys.nlSystem := nlSystem;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_MIXED()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_WHEN()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+
+    case simEqSys as SimCode.SES_FOR_LOOP()
+      algorithm
+        simEqSys.index := inputIndex;
+    then simEqSys;
+  end match;
+end replaceSimEqSysIndex;
+
+public function getLSindex"outputs the index of the SES_LINEAR or -1"
+  input SimCode.SimEqSystem simEqSys;
+  output Integer lsIdx;
+algorithm
+  lsIdx := match simEqSys
+    local
+      Integer idx;
+    case SimCode.SES_LINEAR(SimCode.LINEARSYSTEM(indexLinearSystem=idx))
+      then idx;
+    else
+      then -1;
+  end match;
+end getLSindex;
+
+public function getNLSindex"outputs the index of the SES_NONLINEAR or -1"
+  input SimCode.SimEqSystem simEqSys;
+  output Integer nlsIdx;
+algorithm
+  nlsIdx := match simEqSys
+    local
+      Integer idx;
+    case SimCode.SES_NONLINEAR(SimCode.NONLINEARSYSTEM(indexNonLinearSystem=idx))
+      then idx;
+    else
+      then -1;
+  end match;
+end getNLSindex;
+
+public function getMixedindex"outputs the index of the SES_MIXED or -1"
+  input SimCode.SimEqSystem simEqSys;
+  output Integer mIdx;
+algorithm
+  mIdx := match simEqSys
+    local
+      Integer idx;
+    case SimCode.SES_MIXED(indexMixedSystem=idx)
+      then idx;
+    else
+      then -1;
+  end match;
+end getMixedindex;
+
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmScheduler;

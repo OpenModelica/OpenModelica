@@ -190,7 +190,7 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // All bodies are `external "C"` (hardcoded op/comm cost estimates plus
     // readers for the `*_prof.xml` / `*_prof.json` profiling files written by
     // the simulation runtime); hand-written in
-    // `openmodelica_backend/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
+    // `openmodelica_hpcom/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
     // `serde_json`.
     "HpcOmBenchmarkExt",
     // All bodies are `external "C"` (structural comparison of hpcom task

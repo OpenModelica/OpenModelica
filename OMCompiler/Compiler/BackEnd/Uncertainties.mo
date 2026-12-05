@@ -49,6 +49,7 @@ import Algorithm;
 import AvlTreePathFunction;
 import BackendDAECreate;
 import BackendDAEEXT;
+import BackendDAEPipeline;
 import BackendDAEUtil;
 import BackendEquation;
 import BackendVariable;
@@ -138,9 +139,9 @@ algorithm
         description := DAEUtil.daeDescription(dae);
         setGlobalRoot(Global.uncertaintyExtraction, SOME(true));
         dlow := BackendDAECreate.lower(dae,functions,BackendDAE.EXTRA_INFO(description,outputFile,NONE()));
-        //(dlow_1,funcs1) = BackendDAEUtil.getSolvedSystem(dlow, funcs,SOME({"removeSimpleEquations","removeFinalParameters", "removeEqualRHS", "expandDerOperator"}), NONE(), NONE(),NONE());
+        //(dlow_1,funcs1) = BackendDAEPipeline.getSolvedSystem(dlow, funcs,SOME({"removeSimpleEquations","removeFinalParameters", "removeEqualRHS", "expandDerOperator"}), NONE(), NONE(),NONE());
         FlagsUtil.setConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING, false);
-        dlow_1 := BackendDAEUtil.getSolvedSystem(dlow, "", SOME({"removeSimpleEquations","removeUnusedVariables","removeEqualRHS","expandDerOperator"}), NONE(), NONE(), SOME({}));
+        dlow_1 := BackendDAEPipeline.getSolvedSystem(dlow, "", SOME({"removeSimpleEquations","removeUnusedVariables","removeEqualRHS","expandDerOperator"}), NONE(), NONE(), SOME({}));
         FlagsUtil.setConfigBool(Flags.DEFAULT_OPT_MODULES_ORDERING, forceOrdering);
         setGlobalRoot(Global.uncertaintyExtraction, NONE());
         //print("* Lowered Ok \n");
@@ -2706,5 +2707,5 @@ end match;
 end getAliasSetExpressionAndSign;
 
 
-annotation(__OpenModelica_Interface="backend_tools");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end Uncertainties;

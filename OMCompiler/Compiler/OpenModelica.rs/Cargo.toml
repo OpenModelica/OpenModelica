@@ -38,6 +38,10 @@ members = [
   "openmodelica_frontend",
   "openmodelica_frontend_base",
   "openmodelica_backend",
+  "openmodelica_backend_opt",
+  "openmodelica_simcode",
+  "openmodelica_hpcom",
+  "openmodelica_backend_pipeline",
   "openmodelica_backend_tools",
   "openmodelica_backend_types",
   "openmodelica_simcode_types",
@@ -226,6 +230,10 @@ openmodelica_result_plot = { path = "../../SimulationRuntime/rust/openmodelica_r
 openmodelica_plt_writer = { path = "../../SimulationRuntime/rust/openmodelica_plt_writer" }
 openmodelica_sim_meta = { path = "../../SimulationRuntime/rust/openmodelica_sim_meta", features = ["vfs"] }
 openmodelica_backend = { path = "openmodelica_backend" }
+openmodelica_backend_opt = { path = "openmodelica_backend_opt" }
+openmodelica_simcode = { path = "openmodelica_simcode" }
+openmodelica_hpcom = { path = "openmodelica_hpcom" }
+openmodelica_backend_pipeline = { path = "openmodelica_backend_pipeline" }
 openmodelica_backend_tools = { path = "openmodelica_backend_tools" }
 openmodelica_backend_types = { path = "openmodelica_backend_types" }
 openmodelica_simcode_types = { path = "openmodelica_simcode_types" }

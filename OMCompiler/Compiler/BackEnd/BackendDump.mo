@@ -77,10 +77,7 @@ import Expression;
 protected import ExpressionBasics;
 import ExpressionDump;
 import Flags;
-import GraphvizDump;
 import GraphML;
-import HpcOmTaskGraph;
-import Initialization;
 import IOStream;
 import List;
 import Matching;
@@ -512,46 +509,6 @@ end printSparsityPatternCrefs;
 // section for all graphviz* functions
 //
 // =============================================================================
-
-public function graphvizBackendDAE
-  input BackendDAE.BackendDAE inBackendDAE;
-  input String inFileNameSuffix;
-protected
-  BackendDAE.BackendDAE dae;
-algorithm
-  dae := setAdjacencyMatrix(inBackendDAE);
-  Tpl.tplNoret2(GraphvizDump.dumpBackendDAE, dae, inFileNameSuffix);
-end graphvizBackendDAE;
-
-public function graphvizAdjacencyMatrix
-  input BackendDAE.BackendDAE inBackendDAE;
-  input String inFileNameSuffix;
-protected
-  BackendDAE.BackendDAE dae;
-algorithm
-  dae := setAdjacencyMatrix(inBackendDAE);
-  Tpl.tplNoret2(GraphvizDump.dumpAdjacencyMatrix, dae, inFileNameSuffix);
-end graphvizAdjacencyMatrix;
-
-protected function setAdjacencyMatrix
-  input BackendDAE.BackendDAE inBackendDAE;
-  output BackendDAE.BackendDAE outBackendDAE;
-protected
-  BackendDAE.EqSystems eqSystems;
-  BackendDAE.Shared shared;
-algorithm
-  BackendDAE.DAE(eqSystems, shared) := inBackendDAE;
-  eqSystems := List.map1(eqSystems, setAdjacencyMatrix1, BackendDAEUtil.isInitializationDAE(shared));
-  outBackendDAE := BackendDAE.DAE(eqSystems, shared);
-end setAdjacencyMatrix;
-
-protected function setAdjacencyMatrix1
-  input BackendDAE.EqSystem inEqSystem;
-  input Boolean isInitial;
-  output BackendDAE.EqSystem outEqSystem;
-algorithm
-  (outEqSystem, _, _) := BackendDAEUtil.getAdjacencyMatrix(inEqSystem, BackendDAE.NORMAL(), NONE(), isInitial);
-end setAdjacencyMatrix1;
 
 // =============================================================================
 // section for all dump* functions
@@ -2945,8 +2902,8 @@ algorithm
   daeType := printBackendDAEType2String(backendDAEType);
 
   HS := HashSet.emptyHashSet();
-  HS := List.fold(systs, Initialization.collectPreVariablesEqSystem, HS);
-  (_,HS) := BackendDAEUtil.traverseBackendDAEExpsEqns(removedEqs, Expression.traverseSubexpressionsHelper, (Initialization.collectPreVariablesTraverseExp, HS));
+  HS := List.fold(systs, BackendDAEUtil.collectPreVariablesEqSystem, HS);
+  (_,HS) := BackendDAEUtil.traverseBackendDAEExpsEqns(removedEqs, Expression.traverseSubexpressionsHelper, (BackendDAEUtil.collectPreVariablesTraverseExp, HS));
   discstates := BaseHashSet.hashSetList(HS);
   dst := listLength(discstates);
 
@@ -3603,95 +3560,6 @@ algorithm
   end while;
   graphInfoOut := (graphInfo,graphIdx);
 end addEqNodesToGraph;
-
-public function dumpDAGStrongComponent"dumps a directed acyclic graph for the matched strongly connected component"
-  input HpcOmTaskGraph.TaskGraph graphIn;
-  input HpcOmTaskGraph.TaskGraphMeta metaIn;
-  input String fileName;
-protected
-  Integer graphIdx, nameAttIdx;
-  GraphML.GraphInfo graphInfo;
-algorithm
-  graphInfo := GraphML.createGraphInfo();
-  (graphInfo, (_,graphIdx)) := GraphML.addGraph("TornSystemGraph", true, graphInfo);
-  (graphInfo,(_,nameAttIdx)) := GraphML.addAttribute("", "Name", GraphML.TYPE_STRING(), GraphML.TARGET_NODE(), graphInfo);
-  graphInfo := buildGraphInfoDAG(graphIn,metaIn,graphInfo,graphIdx,{nameAttIdx});
-  GraphML.dumpGraph(graphInfo, fileName+".graphml");
-end dumpDAGStrongComponent;
-
-protected function buildGraphInfoDAG"helper function for dumpDAGStrongComponent"
-  input HpcOmTaskGraph.TaskGraph graphIn;
-  input HpcOmTaskGraph.TaskGraphMeta metaIn;
-  input GraphML.GraphInfo graphInfoIn;
-  input Integer graphIdx;
-  input list<Integer> attIdcs;
-  output GraphML.GraphInfo graphInfoOut;
-protected
-  list<Integer> nodeIdcs;
-  list<GraphML.Node> nodes;
-  Integer nameAttIdx;
-algorithm
-  nameAttIdx := listHead(attIdcs);
-  nodeIdcs := List.intRange(arrayLength(graphIn));
-  graphInfoOut := List.fold4(nodeIdcs,addNodeToDAG,graphIn,metaIn,graphIdx,{nameAttIdx},graphInfoIn);
-  GraphML.GRAPHINFO(nodes=nodes) := graphInfoOut;
-end buildGraphInfoDAG;
-
-protected function addNodeToDAG"add a node to a DAG.
-author:Waurich TUD 2014-07"
-  input Integer nodeIdx;
-  input HpcOmTaskGraph.TaskGraph graphIn;
-  input HpcOmTaskGraph.TaskGraphMeta metaIn;
-  input Integer graphIdx;
-  input list<Integer> atts; //{nameAtt}
-  input GraphML.GraphInfo graphInfoIn;
-  output GraphML.GraphInfo graphInfoOut;
-protected
-  GraphML.GraphInfo tmpGraph;
-  Integer nameAttIdx;
-  list<Integer> childNodes;
-  array<String> compDescs;
-  array<list<Integer>> inComps;
-  GraphML.NodeLabel nodeLabel;
-  String nodeString, nodeDesc, compName;
-algorithm
-  HpcOmTaskGraph.TASKGRAPHMETA(inComps=inComps,compDescs=compDescs) := metaIn;
-  nodeDesc := arrayGet(compDescs,nodeIdx);
-  nodeString := intString(nodeIdx);
-  compName := stringDelimitList(List.map(arrayGet(inComps,nodeIdx),intString),",");
-  nameAttIdx := listGet(atts,1);
-  nodeLabel := GraphML.NODELABEL_INTERNAL(nodeString,NONE(),GraphML.FONTPLAIN());
-  (tmpGraph,_) := GraphML.addNode("Node"+intString(nodeIdx),
-                                              GraphML.COLOR_ORANGE,
-                                              GraphML.BORDERWIDTH_STANDARD,
-                                              {nodeLabel},
-                                              GraphML.RECTANGLE(),
-                                              SOME(nodeDesc),
-                                              {(nameAttIdx,compName)},
-                                              graphIdx,
-                                              graphInfoIn);
-  childNodes := arrayGet(graphIn,nodeIdx);
-  graphInfoOut := List.fold1(childNodes, addDirectedEdge, nodeIdx, tmpGraph);
-end addNodeToDAG;
-
-protected function addDirectedEdge"add a directed edge from child to parent
-author: Waurich TUD 2014-07"
-  input Integer child;
-  input Integer parent;
-  input GraphML.GraphInfo graphInfoIn;
-  output GraphML.GraphInfo graphInfoOut;
-algorithm
-  (graphInfoOut,_) := GraphML.addEdge( "Edge" + intString(parent)+intString(child),
-                                      "Node" + intString(child),
-                                      "Node" + intString(parent),
-                                      GraphML.COLOR_BLACK,
-                                      GraphML.LINE(),
-                                      GraphML.LINEWIDTH_STANDARD,
-                                      false,{},
-                                      (GraphML.ARROWNONE(),GraphML.ARROWSTANDART()),
-                                      {},
-                                      graphInfoIn);
-end addDirectedEdge;
 
 protected function addVarNodeToGraph "adds a node for a variable to the graph.
 author:Waurich TUD 2013-12"

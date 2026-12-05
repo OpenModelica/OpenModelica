@@ -47,11 +47,11 @@ protected
 import AdjacencyMatrix;
 import Array;
 import AvlTreePathFunction;
-import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;
 import BackendVariable;
+import BaseHashTable;
 import ComponentReference;
 protected import ComponentReferenceBasics;
 import Error;
@@ -60,7 +60,7 @@ import HpcOmBenchmark;
 import HpcOmScheduler;
 import List;
 import SimCode;
-import SimCodeUtil;
+import SimCodeCodegenUtil;
 import SimCodeVar;
 import System;
 import Util;
@@ -3183,27 +3183,6 @@ algorithm
   equalLength := intEq(inValue,listLength(inLst));
 end compareListLengthOnTrue;
 
-public function equalLists "author: Waurich TUD 2013-07
-  compares two lists and sets true if they are equal."
-  input list<Integer> inList1;
-  input list<Integer> inList2;
-  output Boolean outIsEqual;
-algorithm
-  outIsEqual := match(inList1, inList2)
-    local
-      Integer e1, e2;
-      list<Integer> rest1, rest2;
-
-    case ({}, {}) then true;
-    case ({}, _) then false;
-    case (_, {}) then false;
-    case (e1 :: rest1, e2 :: rest2) guard intEq(e1,e2)
-      then
-        equalLists(rest1, rest2);
-    else false;
-  end match;
-end equalLists;
-
 protected function findOneChildParents "author: Waurich TUD 2013-07
   Fold function to find nodes or paths in the taskGraph with just one successor per node.
   Extended: adds endnodes without successor as well."
@@ -3455,7 +3434,7 @@ protected
 algorithm
   comps := listGet(compsLstIn,systIdx);
   eqSys := listGet(eqSystemsIn,systIdx);
-  compsInfos := listReverse(BackendDAEOptimize.countOperationstraverseComps(comps,eqSys,sharedIn,{}));
+  compsInfos := listReverse(BackendDAEUtil.countOperationstraverseComps(comps,eqSys,sharedIn,{}));
   exeCostsOut := List.map(compsInfos,calculateCosts);
 end estimateCosts0;
 
@@ -4587,7 +4566,7 @@ protected
   Integer  numAdd,numMul,numDiv,numTrig,numRel,numOth, numFuncs, numLog;
   BackendDAE.CompInfo compInfo;
 algorithm
-  (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqIn,function BackendDAEOptimize.countOperationsExp(shared=sharedIn),(0,0,0,0,0,0,0,0));
+  (_,(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs)) := BackendEquation.traverseExpsOfEquation(eqIn,function BackendDAEUtil.countOperationsExp(shared=sharedIn),(0,0,0,0,0,0,0,0));
   compInfo := BackendDAE.NO_COMP(numAdd,numMul,numDiv,numTrig,numRel,numLog,numOth,numFuncs);
   tplOut := calculateCosts(compInfo);
 end estimateEquationCosts;
@@ -4852,7 +4831,7 @@ algorithm
     varIdx := varIdx-offset;
     var := BackendVariable.getVarAt(eqSys.orderedVars,varIdx);
     cref := var.varName;
-    {simVar} := SimCodeUtil.getSimVars2Crefs({cref},simCode.crefToSimVarHT);
+    simVar := BaseHashTable.get(cref, simCode.crefToSimVarHT);
     simVarIdx := simVar.index;
     simVarIdxs := simVarIdx::simVarIdxs;
   end for;
@@ -5113,7 +5092,7 @@ algorithm
   sccSimEqMapping := convertToSccSimEqMapping(equationSccMapping, listLength(allComps));
   simeqCompMapping := convertToSimeqCompMapping(equationSccMapping, lastEqMappingIdx);
   //for the dae-system
-  daeSccSimEqMapping := listArray(List.map(SimCodeUtil.getRemovedEquationSimEqSysIdxes(simCodeIn),List.create));
+  daeSccSimEqMapping := listArray(List.map(getRemovedEquationSimEqSysIdxes(simCodeIn),List.create));
   daeSccSimEqMapping := arrayAppend(sccSimEqMapping,daeSccSimEqMapping);
 
   //_ = getSimEqIdxSimEqMapping(simCode.allEquations, arrayLength(simeqCompMapping)); // CAN WE REMOVE IT????
@@ -5225,5 +5204,16 @@ algorithm
   oMapping := arrayUpdate(iMapping,simEqIdx,sccIdx);
 end convertToSimeqCompMapping1;
 
-annotation(__OpenModelica_Interface="backend");
+public function getRemovedEquationSimEqSysIdxes"gets the simEqSystem - indeces for teh removedEquations
+author: Waurich TUD 2014-07"
+  input SimCode.SimCode simCode;
+  output list<Integer> simEqSysIdcs;
+protected
+  list<SimCode.SimEqSystem> remEqs;
+algorithm
+  SimCode.SIMCODE(removedEquations=remEqs) := simCode;
+  simEqSysIdcs := List.map(remEqs,SimCodeCodegenUtil.simEqSystemIndex);
+end getRemovedEquationSimEqSysIdxes;
+
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmTaskGraph;

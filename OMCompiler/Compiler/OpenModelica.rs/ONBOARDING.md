@@ -119,9 +119,9 @@ some directories feed several crates:
 | `FrontEnd/Absyn.mo`, `FrontEnd/ParserExt.mo`, `Script/GlobalScript.mo` | `openmodelica_ast` (interface `parser`), together with the hand-written Modelica parser. Generated, but kept in git because mmtorust itself depends on it |
 | `FFrontEnd/`                | `frontend` (FBuiltin)                                                                                                                      |
 | `NFFrontEnd/`               | `nf_frontend` (all `NF*` modules); `NFApi.mo` → `nf_api`                                                                                      |
-| `BackEnd/`                  | `backend` (BackendDAE*, Matching, Tearing, Initialization, ...), `backend_types` (BackendDAE, ZeroCrossings), `backend_util`, `backend_tools`   |
+| `BackEnd/`                  | `backend` (BackendDAE*, Matching, IndexReduction, Differentiate, ...), `backend_opt` (BackendDAEOptimize, Tearing, RemoveSimpleEquations, ...), `hpcom` (HpcOm*), `backend_pipeline` (BackendDAEPipeline, SymbolicJacobian, Initialization, ...), `backend_types` (BackendDAE, ZeroCrossings), `backend_util`, `backend_tools` |
 | `NBackEnd/`, `NSimCode/`    | `nbackend`                                                                                                                                   |
-| `SimCode/`                  | `simcode_types` (SimCode, SimCodeVar, ...), `simcode_util`, `codegen_util`, `backend` (SimCodeUtil), `backend_main` (SimCodeMain)             |
+| `SimCode/`                  | `simcode_types` (SimCode, SimCodeVar, ...), `simcode_util`, `codegen_util`, `simcode` (SimCodeUtil), `backend_pipeline` (HpcOmSimCodeMain), `backend_main` (SimCodeMain) |
 | `Template/*.tpl`            | the `codegen_*` crates; see below                                                                                                            |
 | `Script/`                   | `backend_main` (CevalScript*, Interactive, ...), `backend_tools`, `script_util`, `program_util`, `frontend`                                  |
 | `Main/Main.mo`              | `backend_main`. The whole compiler is linked into `libopenmodelica_compiler` (`libOpenModelicaCompiler.so`, also loaded by OMEdit); the `omc` executable (`openmodelica` crate) is a thin launcher around it |
