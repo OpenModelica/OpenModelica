@@ -35,14 +35,11 @@
 
 encapsulated uniontype JSON
 
-import LexerJSON;
-import LexerJSON.{Token,TokenId,tokenContent,printToken,tokenSourceInfo};
 import Vector;
 import UnorderedMap;
 
 protected
 
-import Error;
 import MetaModelica.Dangerous.listReverseInPlace;
 import Util;
 import Print;
@@ -614,14 +611,6 @@ algorithm
   Print.printBuf("}");
 end toStringPP_listObject;
 
-partial function partialParser
-  input list<Token> inTokens;
-  output JSON value;
-  output list<Token> tokens = inTokens;
-protected
-  Token tok;
-end partialParser;
-
 function parseFile
   input String fileName;
   output JSON value;
@@ -758,218 +747,6 @@ function parse
   output JSON value;
 external "C" value = JSON_parse(content, fileName);
 end parse;
-
-function parse_value_check_empty
-  input list<Token> inTokens;
-  output JSON value;
-protected
-  list<Token> tokens;
-algorithm
-  (value,tokens) := parse_value(inTokens);
-  check_empty(tokens);
-end parse_value_check_empty;
-
-function parse_value
-  extends partialParser;
-algorithm
-  not_eof(tokens);
-  tok::tokens := tokens;
-  (value,tokens) := match tok.id
-    case TokenId.STRING algorithm (value,tokens) := parse_string(inTokens); then (value,tokens);
-    case TokenId.INTEGER algorithm (value,tokens) := parse_integer(inTokens); then (value,tokens);
-    case TokenId.NUMBER algorithm (value,tokens) := parse_number(inTokens); then (value,tokens);
-    case TokenId.OBJECTBEGIN algorithm (value,tokens) := parse_object(inTokens); then (value,tokens);
-    case TokenId.ARRAYBEGIN algorithm (value,tokens) := parse_array(inTokens); then (value,tokens);
-    case TokenId.TRUE then (TRUE(),tokens);
-    case TokenId.FALSE then (FALSE(),tokens);
-    case TokenId.NULL then (NULL(),tokens);
-    else
-      algorithm
-        errorExpected("a value", tok);
-      then fail();
-  end match;
-end parse_value;
-
-function parse_string
-  extends partialParser;
-protected
-  String content;
-algorithm
-  not_eof(tokens);
-  tok::tokens := tokens;
-  if tok.id <> TokenId.STRING then
-    errorExpected("a String", tok);
-  end if;
-  content := tokenContent(tok);
-  if stringLength(content)==2 then
-    content := "";
-  else
-    content := System.unescapedString(substring(content,2,stringLength(content)-1));
-  end if;
-  value := STRING(content);
-end parse_string;
-
-function parse_integer
-  extends partialParser;
-protected
-  String content;
-algorithm
-  not_eof(tokens);
-  tok::tokens := tokens;
-  if tok.id <> TokenId.INTEGER then
-    errorExpected("an integer", tok);
-  end if;
-  content := tokenContent(tok);
-  value := INTEGER(stringInt(content));
-end parse_integer;
-
-function parse_number
-  extends partialParser;
-protected
-  String content;
-algorithm
-  not_eof(tokens);
-  tok::tokens := tokens;
-  if tok.id <> TokenId.NUMBER then
-    errorExpected("a (real) number", tok);
-  end if;
-  content := tokenContent(tok);
-  value := NUMBER(stringReal(content));
-end parse_number;
-
-
-function parse_array
-  extends partialParser;
-protected
-  Vector<JSON> values = Vector.new<JSON>();
-  Boolean cont;
-algorithm
-  value := emptyObject();
-  tokens := parse_expected_token(tokens, TokenId.ARRAYBEGIN);
-  cont := peek_id(tokens) <> TokenId.ARRAYEND;
-  while cont loop
-    (value,tokens) := parse_value(tokens);
-    Vector.push(values, value);
-    (tokens,cont) := eat_if_next_token_matches(tokens, TokenId.COMMA);
-  end while;
-  tokens := parse_expected_token(tokens, TokenId.ARRAYEND);
-  value := ARRAY(values);
-end parse_array;
-
-function parse_object
-  extends partialParser;
-protected
-  UnorderedMap<String, JSON> values;
-  String key;
-  Boolean cont;
-algorithm
-  values := UnorderedMap.new<JSON>(stringHashDjb2, stringEq);
-  tokens := parse_expected_token(tokens, TokenId.OBJECTBEGIN);
-  cont := peek_id(tokens) <> TokenId.ARRAYEND;
-  while cont loop
-    (STRING(str=key), tokens) := parse_string(tokens);
-    tokens := parse_expected_token(tokens,TokenId.COLON);
-    (value,tokens) := parse_value(tokens);
-    UnorderedMap.add(key, value, values);
-    (tokens,cont) := eat_if_next_token_matches(tokens, TokenId.COMMA);
-  end while;
-  tokens := parse_expected_token(tokens, TokenId.OBJECTEND);
-  value := OBJECT(values);
-end parse_object;
-
-protected
-
-function reportErrors
-  input list<Token> tokens;
-protected
-  Integer i=0;
-algorithm
-  for t in tokens loop
-    i := i+1;
-    if i>10 then
-      Error.addMessage(Error.SCANNER_ERROR_LIMIT, {});
-    end if;
-    Error.addSourceMessage(Error.SCANNER_ERROR, {tokenContent(t)}, tokenSourceInfo(t));
-  end for;
-  if not listEmpty(tokens) then
-    fail();
-  end if;
-end reportErrors;
-
-function not_eof
-  input output list<Token> tokens;
-algorithm
-  if listEmpty(tokens) then
-    Error.addCompilerError("JSON expected value, got <EOF>...");
-    fail();
-  end if;
-end not_eof;
-
-function peek_id
-  input list<Token> tokens;
-  output TokenId nextToken;
-protected
-  Token tok;
-algorithm
-  if listEmpty(tokens) then
-    nextToken := TokenId._NO_TOKEN;
-  end if;
-  tok := listHead(tokens);
-  nextToken := tok.id;
-end peek_id;
-
-function eat_if_next_token_matches
-  input output list<Token> tokens;
-  input TokenId expectedToken;
-  output Boolean matched=false;
-protected
-  Token tok;
-algorithm
-  if listEmpty(tokens) then
-    return;
-  end if;
-  tok := listHead(tokens);
-  if tok.id <> expectedToken then
-    return;
-  end if;
-  matched := true;
-  _::tokens := tokens;
-end eat_if_next_token_matches;
-
-function parse_expected_token
-  input output list<Token> tokens;
-  input TokenId expectedToken;
-protected
-  Token tok;
-algorithm
-  not_eof(tokens);
-  tok::tokens := tokens;
-  if tok.id <> expectedToken then
-    Error.addSourceMessage(Error.COMPILER_ERROR, {"Expected a "+String(expectedToken)+", got token: " + tokenContent(tok)}, tokenSourceInfo(tok));
-    fail();
-  end if;
-end parse_expected_token;
-
-function check_empty
-  input list<Token> tokens;
-protected
-  Token tok;
-algorithm
-  if listEmpty(tokens) then
-    return;
-  end if;
-  tok := listHead(tokens);
-  Error.addSourceMessage(Error.COMPILER_ERROR, {"Expected <EOF>, got more tokens, starting with: " + tokenContent(tok)}, tokenSourceInfo(tok));
-  fail();
-end check_empty;
-
-function errorExpected
-  input String expected;
-  input Token tok;
-algorithm
-  Error.addSourceMessage(Error.COMPILER_ERROR, {"JSON expected "+expected+", got token "+String(tok.id)+": " + tokenContent(tok)}, tokenSourceInfo(tok));
-  fail();
-end errorExpected;
 
 public function dumpJSONSourceInfo
   input SourceInfo info;

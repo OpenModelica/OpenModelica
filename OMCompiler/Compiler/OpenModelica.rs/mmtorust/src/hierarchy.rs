@@ -946,7 +946,7 @@ pub fn resolve_pass(hier: &mut InstanceHierarchy<'_>, warnings: &mut BTreeSet<St
     seed_builtins(&mut known);
     collect_known(&hier.top_level, "", &mut known);
     // Resolve import nodes using the seeded known map so that imported types (e.g. via
-    // `import LexerJSON.{Token,...}`) appear as `Module.Name` entries in known before
+    // `import NFPrefixes.{Variability, Purity}`) appear as `Module.Name` entries in known before
     // components and functions are resolved. This prevents bare-name ambiguity when
     // multiple modules define the same type name.
     seed_imports(&mut hier.top_level, "", &known, &mut changed);

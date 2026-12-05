@@ -1700,16 +1700,6 @@ algorithm
   end match;
 end isLineColorModifier;
 
-protected function isStyleModifier
-  input Absyn.ElementArg arg;
-  output Boolean res;
-algorithm
-  res := match arg
-    case Absyn.MODIFICATION(path = Absyn.IDENT("style")) then true;
-    else false;
-  end match;
-end isStyleModifier;
-
 protected function isLinebasedGraphic "Returns true if context string is a line based graphic"
   input Context context;
   output Boolean res;

@@ -43,8 +43,6 @@ OMCompiler/tools/
 !OMCompiler/tools/debugging
 
 # [build] generated files / build artifacts
-OMCompiler/Compiler/Lexers/LexerJSON.mo
-
 OMCompiler/Compiler/Script/OpenModelicaScriptingAPI.mo
 OMCompiler/Compiler/Script/OpenModelicaScriptingAPIQt.cpp
 OMCompiler/Compiler/Script/OpenModelicaScriptingAPIQt.h

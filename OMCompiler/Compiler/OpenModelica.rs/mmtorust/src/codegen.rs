@@ -3463,10 +3463,8 @@ fn emit_package_body<'a>(
             MM::ClassMember::ClassDef(cdm) => {
                 let cn = cdm.class_def.name.as_str();
                 // MetaModelica allows the same class name to appear twice in
-                // a package via `redeclare package X` (e.g. LexerJSON
-                // declares `replaceable package LexTable` once at the top
-                // and redeclares it later with the actual table). The
-                // hierarchy collapses these into a single entry, so we must
+                // a package via `redeclare package X`. The hierarchy
+                // collapses these into a single entry, so we must
                 // only emit the dispatch once — preferring the *last*
                 // occurrence's surrounding comments, mirroring how the
                 // hierarchy resolves the override.
@@ -23596,8 +23594,8 @@ fn emit_pat_assign<'a>(
             // records, primitives), the bindings remain owned moves.
             //
             // We must also recurse through Tuple types: a let-let pattern
-            // `(STRING{r#str=key}, tokens) := parse_string(..)` has
-            // scrut_ty = (Ref<JSON>, List<Token>), where the outer tuple
+            // `(STRING{r#str=key}, rest) := f(..)` has
+            // scrut_ty = (Ref<JSON>, List<T>), where the outer tuple
             // itself isn't Arc-wrapped but the first element is. Without
             // borrowing the whole tuple, the inner Constructor pattern would
             // still trigger Arc deref_patterns and fail to move non-Copy
@@ -30909,7 +30907,7 @@ fn fmt_ty(ty: &Ty, ctx: &mut GenCtx) -> String {
             // `ModName::TypeName`. Apply `::TypeName` doubling unless we are currently
             // emitting inside that mod (current_path ends with the simple name).
             // Top-level-file unittypes have a single-component qname (e.g. "List");
-            // nested ones have a dotted qname (e.g. "LexerJSON.Token").
+            // nested ones have a dotted qname (e.g. "NFPrefixes.Variability").
             let first = name.split('.').next().unwrap_or(name);
             let last = name.rsplit('.').next().unwrap_or(name);
             let shortened = ctx.shorten(name);

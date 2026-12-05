@@ -355,7 +355,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/NSimCode/NSimStrongComponent.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NSimCode/NSimVar.mo
 
-    ${CMAKE_CURRENT_SOURCE_DIR}/Lexers/LexerJSON.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Parsers/JSON.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/CevalScriptOMSimulator.mo

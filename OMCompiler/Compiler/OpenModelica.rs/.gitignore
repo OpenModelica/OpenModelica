@@ -391,7 +391,6 @@ openmodelica_util/src/FlagsUtil.rs
 openmodelica_util/src/Graph.rs
 openmodelica_util/src/IOStream.rs
 openmodelica_util/src/JSON.rs
-openmodelica_util/src/LexerJSON.rs
 openmodelica_util/src/MMath.rs
 openmodelica_util/src/NFLookupTree.rs
 openmodelica_util/src/Rational.rs
