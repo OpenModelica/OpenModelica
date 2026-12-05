@@ -4685,6 +4685,7 @@ dependencies = [
  "loop_unwrap",
  "metamodelica",
  "openmodelica_ast",
+ "openmodelica_util_datatypes_basic",
 ]
 
 [[package]]
