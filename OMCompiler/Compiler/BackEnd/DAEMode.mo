@@ -601,22 +601,5 @@ algorithm
   globalDAEData.stateVars := listAppend(List.filterOnTrue(inVars, BackendVariable.isStateVar), globalDAEData.stateVars);
 end addVarsGlobalData;
 
-function setNonStateVarAlgState
-  input output list<BackendDAE.Var> varList;
-algorithm
-  for v in varList loop
-    v := match v
-      local
-      case BackendDAE.VAR(varKind=BackendDAE.STATE()) then v;
-      case BackendDAE.VAR(varKind=BackendDAE.VARIABLE())
-        algorithm
-          v := BackendVariable.setVarKind(v, BackendDAE.ALG_STATE());
-        then v;
-      else fail();
-    end match;
-  end for;
-  varList := listReverse(varList);
-end setNonStateVarAlgState;
-
 annotation(__OpenModelica_Interface="backend");
 end DAEMode;

@@ -65,7 +65,6 @@ import Global;
 import HashSet;
 import List;
 import MetaModelica.Dangerous;
-import Mutable;
 import SCodeUtil;
 import StringUtil;
 import System;
@@ -308,13 +307,6 @@ algorithm
   outHasStartValue := DAEUtil.hasStartAttr(attr);
 end varHasStartValue;
 
-public function varHasNoStartValue
-  input BackendDAE.Var inVar;
-  output Boolean outHasNoStartValue;
-algorithm
-  outHasNoStartValue := not varHasStartValue(inVar);
-end varHasNoStartValue;
-
 public function varStartOrigin "author: Frenkel TUD
   Returns the StartOrigin of a variable."
   input BackendDAE.Var v;
@@ -513,17 +505,6 @@ algorithm
   end match;
 end varStateSelectNever;
 
-public function varStateSelectAvoid
-  "Returns true, if the state select attribute is DAE.AVOID()"
-  input BackendDAE.Var inVar;
-  output Boolean isAvoid;
-algorithm
-  isAvoid := match varStateSelect(inVar)
-    case DAE.AVOID() then true;
-    else false;
-  end match;
-end varStateSelectAvoid;
-
 public function varStateSelectPrefer
   "Returns true, if the state select attribute is DAE.PREFER()"
   input BackendDAE.Var inVar;
@@ -593,14 +574,6 @@ algorithm
     else false;
   end match;
 end isArtificialState;
-
-public function varStateDerivative "author: Frenkel TUD 2013-01
-  Returns the name of the Derivative. Is no Derivative known the function will fail."
-  input BackendDAE.Var inVar;
-  output DAE.ComponentRef dcr;
-algorithm
-  BackendDAE.VAR(varKind=BackendDAE.STATE(derName=SOME(dcr))) := inVar;
-end varStateDerivative;
 
 public function varHasStateDerivative "author: Frenkel TUD 2013-01
   Returns the name of the Derivative. Is no Derivative known the function will fail."
@@ -705,15 +678,6 @@ public function varKind "author: PA
 algorithm
   BackendDAE.VAR(varKind=outVarKind) := inVar;
 end varKind;
-
-public function varNominal "author: PA
-  Extacts the nominal attribute of a variable. If the variable has no
-  nominal value, the function fails."
-  input BackendDAE.Var inVar;
-  output Real outReal;
-algorithm
-  BackendDAE.VAR(values = SOME(DAE.VAR_ATTR_REAL(nominal=SOME(DAE.RCONST(outReal))))) := inVar;
-end varNominal;
 
 public function varHasNominalValue "author: BB"
   input BackendDAE.Var inVar;
@@ -839,17 +803,6 @@ algorithm
   end match;
 end varHasUncertainValuePropagate;
 
-public function varDistribution "author: Peter Aronsson, 2012-05
-  Returns Distribution record of a variable."
-  input BackendDAE.Var var;
-  output DAE.Distribution d;
-algorithm
-  d := match var
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_REAL(distributionOption=SOME(d)))) then d;
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_INT(distributionOption=SOME(d)))) then d;
-  end match;
-end varDistribution;
-
 public function varTryGetDistribution "author: Peter Aronsson, 2012-05
   Returns Distribution record of a variable."
   input BackendDAE.Var var;
@@ -863,41 +816,6 @@ algorithm
     else NONE();
   end match;
 end varTryGetDistribution;
-
-public function varUncertainty "author: Peter Aronsson, 2012-05
-  Returns Uncertainty of a variable."
-  input BackendDAE.Var var;
-  output DAE.Uncertainty u;
-algorithm
-  u := match var
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_REAL(uncertainOption=SOME(u)))) then u;
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_INT(uncertainOption=SOME(u)))) then u;
-  end match;
-end varUncertainty;
-
-public function varHasDistributionAttribute "author: Peter Aronsson, 2012-05
-  Returns true if the specified variable has the attribute distribution set."
-  input BackendDAE.Var var;
-  output Boolean b;
-algorithm
-  b := match var
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_REAL(distributionOption=SOME(_)))) then true;
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_INT(distributionOption=SOME(_)))) then true;
-    else false;
-  end match;
-end varHasDistributionAttribute;
-
-public function varHasUncertaintyAttribute "author: Peter Aronsson, 2012-05
-  Returns true if the specified variable has the attribute uncertain set."
-  input BackendDAE.Var var;
-  output Boolean b;
-algorithm
-  b := match var
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_REAL(uncertainOption=SOME(_)))) then true;
-    case BackendDAE.VAR(values=SOME(DAE.VAR_ATTR_INT(uncertainOption=SOME(_)))) then true;
-    else false;
-  end match;
-end varHasUncertaintyAttribute;
 
 public function isDummyStateVar "Returns true for dummy state variables, false otherwise."
   input BackendDAE.Var inVar;
@@ -919,17 +837,6 @@ algorithm
     else false;
   end match;
 end isDummyDerVar;
-
-public function isStateDerVar "
-  Returns true for der(state) variables, false otherwise."
-  input BackendDAE.Var inVar;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inVar
-    case BackendDAE.VAR(varKind = BackendDAE.STATE_DER()) then true;
-    else false;
-  end match;
-end isStateDerVar;
 
 public function isStateorStateDerVar
 "Returns true for state and der(state) variables, false otherwise."
@@ -1098,142 +1005,8 @@ algorithm
   end match;
 end isVarAlg;
 
-public function isVarConst
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result :=
-  match var
-    /* bool variable */
-    case BackendDAE.VAR(varType = DAE.T_BOOL())
-      then false;
-    /* int variable */
-    case BackendDAE.VAR(varType = DAE.T_INTEGER())
-      then false;
-    /* enum variable */
-    case BackendDAE.VAR(varType = DAE.T_ENUMERATION())
-      then false;
-    /* string variable */
-    case BackendDAE.VAR(varType = DAE.T_STRING())
-      then false;
-    /* non-string variable */
-    case _ guard isConst(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarConst;
-
-public function isVarStringConst
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    /* string variable */
-    case BackendDAE.VAR(varType = DAE.T_STRING()) guard isConst(var) then true;
-    else false;
-  end match;
-end isVarStringConst;
-
-public function isVarIntConst
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    local
-    /* int variable */
-    case BackendDAE.VAR(varType = DAE.T_INTEGER()) guard isConst(var)
-      then true;
-    case BackendDAE.VAR(varType = DAE.T_ENUMERATION()) guard isConst(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarIntConst;
-
-public function isVarBoolConst
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    /* string variable */
-    case BackendDAE.VAR(varType = DAE.T_BOOL()) guard isConst(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarBoolConst;
-
 /* TODO: Is this correct? */
-public function isVarParam
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    local
-    /* bool variable */
-    case BackendDAE.VAR(varType = DAE.T_BOOL())
-      then false;
-    /* int variable */
-    case BackendDAE.VAR(varType = DAE.T_INTEGER())
-      then false;
-    /* string variable */
-    case BackendDAE.VAR(varType = DAE.T_STRING())
-      then false;
-    /* enum variable */
-    case BackendDAE.VAR(varType = DAE.T_ENUMERATION())
-      then false;
-    /* non-string variable */
-    case _ guard isParam(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarParam;
 
-
-public function isVarStringParam
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    /* string variable */
-    case BackendDAE.VAR(varType = DAE.T_STRING()) guard isParam(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarStringParam;
-
-
-public function isVarIntParam
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    // int variable
-    case BackendDAE.VAR(varType = DAE.T_INTEGER()) guard isParam(var)
-      then true;
-    // enum is also mapped to long
-    case BackendDAE.VAR(varType = DAE.T_ENUMERATION()) guard isParam(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarIntParam;
-
-public function isVarBoolParam
-  input BackendDAE.Var var;
-  output Boolean result;
-algorithm
-  result := match var
-    /* string variable */
-    case BackendDAE.VAR(varType = DAE.T_BOOL()) guard isParam(var)
-      then true;
-    else
-      false;
-  end match;
-end isVarBoolParam;
 
 public function isVarConnector
   input BackendDAE.Var var;
@@ -1561,14 +1334,6 @@ algorithm
 end hasTimeGridAnno;
 
 
-public function isNonRealParam
-"Return true if variable is NOT a parameter of real-type"
-  input BackendDAE.Var inVar;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := not isRealParam(inVar);
-end isNonRealParam;
-
 public function isInput
 "Returns true if variable is declared as input.
   See also is_ouput above"
@@ -1593,20 +1358,6 @@ algorithm
   end match;
 end isOutputVar;
 
-public function isOutputAliasVar "Return true if variable is declared as output alias.
-  introduce by preoptmodule introduceOutputAliases"
-  input BackendDAE.Var inVar;
-  output Boolean outBoolean;
-protected
-  String s;
-algorithm
-  outBoolean := match inVar
-    case BackendDAE.VAR(varName = DAE.CREF_IDENT(ident= s)) then
-      if StringUtil.startsWith(s, "$outputAlias") then true else false;
-    else false;
-  end match;
-end isOutputAliasVar;
-
 public function isRealVar "Return true if variable is type Real"
   input BackendDAE.Var inVar;
   output Boolean outBoolean;
@@ -1616,18 +1367,6 @@ algorithm
     else false;
   end match;
 end isRealVar;
-
-public function isRealOutputVar "Return true if variable is declared as output and type is Real. Note that the output
-  attribute sticks with a variable even if it is originating from a sub
-  component, which is not the case for Dymola."
-  input BackendDAE.Var inVar;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inVar
-    case BackendDAE.VAR(varDirection = DAE.OUTPUT(), varType = DAE.T_REAL()) then true;
-    else false;
-  end match;
-end isRealOutputVar;
 
 public function isOutput
   input DAE.ComponentRef inCref;
@@ -1686,20 +1425,6 @@ algorithm
   select := isFinalOrProtectedVar(inVar) or hasVarEvaluateAnnotationTrue(inVar);
 end hasVarEvaluateAnnotationTrueOrFinalOrProtected;
 
-public function hasVarEvaluateAnnotation
-  input BackendDAE.Var inVar;
-  output Boolean select;
-algorithm
-  select := match inVar
-    local
-      SCode.Annotation anno;
-    // Parameter with evaluate annotation
-    case BackendDAE.VAR(comment=SOME(SCode.COMMENT(annotation_ = SOME(anno))))
-      then SCodeUtil.hasBooleanNamedAnnotation(anno,"Evaluate");
-    else false;
-  end match;
-end hasVarEvaluateAnnotation;
-
 public function hasVarEvaluateAnnotationTrue
   "Returns true if var has Evaluate=true annotation"
   input BackendDAE.Var inVar;
@@ -1734,42 +1459,6 @@ algorithm
     isFalse := false;
   end try;
 end hasVarEvaluateAnnotationFalse;
-
-public function hasAnnotation"checks if the variable has an annotation"
-  input BackendDAE.Var inVar;
-  output Boolean hasAnnot;
-algorithm
-  hasAnnot := match inVar
-    case BackendDAE.VAR(comment=SOME(SCode.COMMENT(annotation_ = SOME(_)))) then true;
-    else false;
-  end match;
-end hasAnnotation;
-
-public function getNamedAnnotation
-  "Returns the value of the given annotation, or fails if the variable doesn't
-   have the annotation."
-  input BackendDAE.Var inVar;
-  input String inName;
-  output Absyn.Exp outValue;
-protected
-  SCode.Annotation ann;
-algorithm
-  BackendDAE.VAR(comment = SOME(SCode.COMMENT(annotation_ = SOME(ann)))) := inVar;
-  SOME(outValue) := SCodeUtil.lookupAnnotationBinding(ann, inName);
-end getNamedAnnotation;
-
-public function getAnnotationComment"gets the annotation comment, if there is one"
-  input BackendDAE.Var inVar;
-  output Option<SCode.Comment> comment;
-algorithm
-  comment := match inVar
-    local
-      Option<SCode.Comment> com;
-    case BackendDAE.VAR(comment=com)
-      then com;
-    else fail();
-  end match;
-end getAnnotationComment;
 
 public function createpDerVar
 "Creates a variable with $pDER.v as cref for jacobian variables."
@@ -2025,33 +1714,11 @@ algorithm
   outVar.varDirection := inVarDirection; // referenceUpdate(inVar, 3, varDirection);
 end setVarDirection;
 
-public function getVarDirection "Get the DAE.VarDirection of a variable"
-  input BackendDAE.Var inVar;
-  output DAE.VarDirection varDirection = inVar.varDirection;
-end getVarDirection;
-
 public function getVarNominalValue "
   Returns the DAE.NominalValue or default value of a variable."
   input BackendDAE.Var InVar;
   output DAE.Exp nom = DAEUtil.getNominalAttr(InVar.values);
 end getVarNominalValue;
-
-public function getVarKind "
-  Get the DAE.VarKind of a variable"
-  input BackendDAE.Var inVar;
-  output BackendDAE.VarKind varKind = inVar.varKind;
-end getVarKind;
-
-public function getVarKindForVar"fetch the varkind for an indexed var inside the variable-array."
-  input Integer idx;
-  input BackendDAE.Variables varsIn;
-  output BackendDAE.VarKind kind;
-protected
-  BackendDAE.Var var;
-algorithm
-  var := getVarAt(varsIn,idx);
-  kind := getVarKind(var);
-end getVarKindForVar;
 
 public function isVarOnTopLevelAndOutput "has the DAE.VarDirection = OUTPUT
   Don't check for top level here as this is done by NFConvertDAE.makeDAEVar.
@@ -2503,15 +2170,6 @@ algorithm
   outVariables := addVars(listReverse(inVarLst), outVariables);
 end listVar;
 
-public function listVarSized "author: Frenkel TUD 2012-05
-  Takes BackendDAE.Var list and creates a BackendDAE.Variables structure, see also var_list."
-  input list<BackendDAE.Var> inVarLst;
-  input Integer size;
-  output BackendDAE.Variables outVariables;
-algorithm
-  outVariables := List.fold(inVarLst,addVar,emptyVarsSized(size));
-end listVarSized;
-
 public function listVar1 "author: Frenkel TUD 2012-05
   ToDo: replace all listVar calls with this function, tailrecursive implementation
   Takes BackendDAE.Var list and creates a BackendDAE.Variables structure, see also var_list."
@@ -2561,11 +2219,6 @@ public function daeGlobalKnownVars
   output BackendDAE.Variables outGlobalKnownVars = inShared.globalKnownVars;
 end daeGlobalKnownVars;
 
-public function daeAliasVars
-  input BackendDAE.Shared inShared;
-  output BackendDAE.Variables outAliasVars = inShared.aliasVars;
-end daeAliasVars;
-
 public function varsSize
   "Returns the number of variables in the Variables structure."
   input BackendDAE.Variables inVariables;
@@ -2599,40 +2252,6 @@ algorithm
   outLoadFactor := intReal(inVariables.numberOfVars + inIncrease) / intReal(inVariables.bucketSize);
 end varsLoadFactor;
 
-public function isVariable
-"
-  This function takes a DAE.ComponentRef and two Variables. It searches
-  the two sets of variables and succeed if the variable is STATE or
-  VARIABLE. Otherwise it fails.
-  Note: An array variable is currently assumed that each scalar element has
-  the same type.
-  inputs:  (DAE.ComponentRef,
-              Variables, /* vars */
-              Variables) /* known vars */
-  outputs: ()"
-  input DAE.ComponentRef inComponentRef1;
-  input BackendDAE.Variables inVariables2;
-  input BackendDAE.Variables inVariables3;
-algorithm
-  ():=
-  matchcontinue (inComponentRef1, inVariables2, inVariables3)
-    local
-      DAE.ComponentRef cr;
-      BackendDAE.Variables vars, globalKnownVars;
-      BackendDAE.VarKind kind;
-
-    case (cr, vars, _) algorithm
-      ((BackendDAE.VAR(varKind=kind)::_), _) := getVar(cr, vars);
-      isVarKindVariable(kind);
-    then ();
-
-    case (cr, _, globalKnownVars) algorithm
-      ((BackendDAE.VAR(varKind = kind) :: _), _) := getVar(cr, globalKnownVars);
-      isVarKindVariable(kind);
-    then ();
-  end matchcontinue;
-end isVariable;
-
 public function isVarKindVariable "This function takes a DAE.ComponentRef and two Variables. It searches
   the two sets of variables and succeed if the variable is STATE or
   VARIABLE. Otherwise it fails.
@@ -2664,48 +2283,6 @@ algorithm
     else false;
   end match;
 end isVarKindState;
-
-public function isTopLevelInputOrOutput "author: LP
-
-  This function checks if the provided cr is from a var that is on top model
-  and is an input or an output, and returns true for such variables.
-  It also returns true for input/output connector variables, i.e. variables
-  instantiated from a  connector class, that are instantiated on the top level.
-  The check for top-model is done by spliting the name at \'.\' and
-  check if the list-length is 1.
-  Note: The function needs the known variables to search for input variables
-  on the top level.
-  inputs:  (cref: DAE.ComponentRef,
-              vars: Variables, /* BackendDAE.Variables */
-              globalKnownVars: BackendDAE.Variables /* Known BackendDAE.Variables */)
-  outputs: bool"
-  input DAE.ComponentRef inComponentRef;
-  input BackendDAE.Variables inVars;
-  input BackendDAE.Variables inGlobalKnownVars;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := matchcontinue inComponentRef
-    local
-      BackendDAE.Var v;
-    case _
-      algorithm (v::_, _) := getVar(inComponentRef, inVars);
-      then isVarOnTopLevelAndOutput(v);
-    case _
-      algorithm (v::_, _) := getVar(inComponentRef, inGlobalKnownVars);
-      then isVarOnTopLevelAndInput(v);
-    else false;
-  end matchcontinue;
-end isTopLevelInputOrOutput;
-
-public function deleteCrefs "author: wbraun
-  Removes a list of DAE.ComponentRef from BackendDAE.Variables"
-  input list<DAE.ComponentRef> varlst;
-  input BackendDAE.Variables vars;
-  output BackendDAE.Variables vars_1;
-algorithm
-  vars_1 := List.fold(varlst, removeCref, vars);
-  vars_1 := listVar1(varList(vars_1));
-end deleteCrefs;
 
 public function deleteVars "author: Frenkel TUD 2011-04
   Deletes variables from Variables. This is an expensive operation
@@ -2839,20 +2416,6 @@ algorithm
         (vars,acc);
   end matchcontinue;
 end removeVars;
-
-public function removeVarDAE
-"author: Frenkel TUD 2012-11
-  Removes a var from the vararray but does not scaling down the array"
-  input Integer inVarPos "1 based index";
-  input BackendDAE.EqSystem inEqSystem;
-  output BackendDAE.EqSystem outEqSystem;
-  output BackendDAE.Var outVar;
-protected
-  BackendDAE.Variables vars;
-algorithm
-  (vars, outVar) := removeVar(inVarPos, inEqSystem.orderedVars);
-  outEqSystem := BackendDAEUtil.setEqSystVars(inEqSystem, vars);
-end removeVarDAE;
 
 public function removeAliasVars "remove alias Vars"
   input BackendDAE.Shared inShared;
@@ -3023,17 +2586,6 @@ algorithm
   outShared := BackendDAEUtil.setSharedGlobalKnownVars(inShared, addVar(inGlobalKnownVar, inShared.globalKnownVars));
 end addGlobalKnownVarDAE;
 
-public function addNewGlobalKnownVarDAE
-"author: Frenkel TUD 2011-04
-  Add a variable to Variables of a BackendDAE.
-  No Check if variable already exist. Use only for new variables"
-  input BackendDAE.Var inGlobalKnownVar;
-  input BackendDAE.Shared inShared;
-  output BackendDAE.Shared outShared;
-algorithm
-  outShared := BackendDAEUtil.setSharedGlobalKnownVars(inShared, addNewVar(inGlobalKnownVar, inShared.globalKnownVars));
-end addNewGlobalKnownVarDAE;
-
 public function addAliasVarDAE
 "author: Frenkel TUD 2012-09
   Add a alias variable to Variables of a BackendDAE.Shared
@@ -3044,17 +2596,6 @@ public function addAliasVarDAE
 algorithm
   outShared := BackendDAEUtil.setSharedAliasVars(inShared, addVar(inVar, inShared.aliasVars));
 end addAliasVarDAE;
-
-public function addNewAliasVarDAE
-"author: Frenkel TUD 2012-09
-  Add a alias variable to Variables of a BackendDAE.Shared
-  No Check if variable already exist. Use only for new variables"
-  input BackendDAE.Var inVar;
-  input BackendDAE.Shared inShared;
-  output BackendDAE.Shared outShared;
-algorithm
-  outShared := BackendDAEUtil.setSharedAliasVars(inShared, addNewVar(inVar, inShared.aliasVars));
-end addNewAliasVarDAE;
 
 public function addVar
   "Adds a variable to the set, or updates it if it already exists."
@@ -3194,17 +2735,6 @@ public function getVarSharedAt
 algorithm
   outVar := getVarAt(inShared.globalKnownVars, inInteger);
 end getVarSharedAt;
-
-public function getVarDAE
-"author: Frenkel TUD 2012-05
-  return a Variable."
-  input DAE.ComponentRef inComponentRef;
-  input BackendDAE.EqSystem inEqSystem;
-  output list<BackendDAE.Var> outVarLst;
-  output list<Integer> outIntegerLst;
-algorithm
-  (outVarLst, outIntegerLst) := getVar(inComponentRef, inEqSystem.orderedVars);
-end getVarDAE;
 
 public function getVarShared
 "author: Frenkel TUD 2012-05
@@ -3975,37 +3505,6 @@ algorithm
   end try;
 end traversingVarIndexFinder;
 
-public function getVarIndexFromVariablesIndexInFirstSet
-  input BackendDAE.Variables inVariables;
-  input BackendDAE.Variables inVariables2;
-  output list<Integer> v_lst;
-protected
-  Mutable<list<Integer>> a;
-algorithm
-  (_,a,_) := traverseBackendDAEVars(inVariables, traversingVarIndexInFirstSetFinder, (inVariables2,Mutable.create({}),Mutable.create(1)));
-  v_lst := listReverse(Mutable.access(a));
-end getVarIndexFromVariablesIndexInFirstSet;
-
-protected function traversingVarIndexInFirstSetFinder
-"author: Frenkel TUD 2010-11"
-  input output BackendDAE.Var var;
-  input output tuple<BackendDAE.Variables,Mutable<list<Integer>>,Mutable<Integer>> data;
-protected
-  DAE.ComponentRef cr;
-  BackendDAE.Variables vars;
-  Mutable<list<Integer>> l;
-  Mutable<Integer> i;
-algorithm
-  (vars,l,i) := data;
-  try
-    cr := varCref(var);
-    getVar(cr, vars);
-    Mutable.update(l, Mutable.access(i)::Mutable.access(l));
-  else
-  end try;
-  Mutable.update(i, Mutable.access(i)+1);
-end traversingVarIndexInFirstSetFinder;
-
 public function mergeVariables
   "Merges two sets of Variables, where the variables of the first set takes
    precedence over the second set."
@@ -4114,58 +3613,6 @@ algorithm
       else inArg;
   end match;
 end traverseBackendDAEVars2;
-
-public function traverseBackendDAEVarsWithStop<ArgT>
-  "Traverse all vars of a BackendDAE.Variables array."
-  input BackendDAE.Variables inVariables;
-  input FuncType inFunc;
-  input ArgT inArg;
-  output ArgT outArg;
-
-  partial function FuncType
-    input BackendDAE.Var inVar;
-    input ArgT inArg;
-    output BackendDAE.Var outVar;
-    output Boolean outContinue;
-    output ArgT outArg;
-  end FuncType;
-protected
-  Integer num_vars;
-  array<Option<BackendDAE.Var>> vars;
-algorithm
-  BackendDAE.VARIABLES(varArr=BackendDAE.VARIABLE_ARRAY(numberOfElements=num_vars, varOptArr=vars)) := inVariables;
-  outArg := BackendDAEUtil.traverseArrayNoCopyWithStop(vars, inFunc,traverseBackendDAEVarsWithStop2, inArg, num_vars);
-end traverseBackendDAEVarsWithStop;
-
-protected function traverseBackendDAEVarsWithStop2<ArgT>
-  input Option<BackendDAE.Var> inVar;
-  input FuncType inFunc;
-  input ArgT inArg;
-  output Boolean outContinue;
-  output ArgT outArg;
-
-  partial function FuncType
-    input BackendDAE.Var inVar;
-    input ArgT inArg;
-    output BackendDAE.Var outVar;
-    output Boolean outContinue;
-    output ArgT outArg;
-  end FuncType;
-algorithm
-  (outContinue, outArg) := match inVar
-    local
-      BackendDAE.Var v;
-      ArgT arg;
-      Boolean cont;
-
-    case NONE() then (true, inArg);
-    case SOME(v)
-      algorithm
-        (_, cont, arg) := inFunc(v, inArg);
-      then
-        (cont, arg);
-  end match;
-end traverseBackendDAEVarsWithStop2;
 
 public function traverseBackendDAE<ArgT>
   "Traverse all vars of a BackendDAE"
@@ -4288,23 +3735,6 @@ algorithm
     else outVarArrays;
   end match;
 end collectVarKindVarinVariables;
-
-public function getAllDiscreteVarFromVariables
-  input BackendDAE.Variables inVariables;
-  output list<BackendDAE.Var> v_lst;
-algorithm
-  v_lst := traverseBackendDAEVars(inVariables,traversingisisVarDiscreteFinder,{});
-end getAllDiscreteVarFromVariables;
-
-protected function traversingisisVarDiscreteFinder
-  input BackendDAE.Var inVar;
-  input list<BackendDAE.Var> inVars;
-  output BackendDAE.Var v;
-  output list<BackendDAE.Var> v_lst;
-algorithm
-  v := inVar;
-  v_lst := List.consOnTrue(isVarDiscrete(v),v,inVars);
-end traversingisisVarDiscreteFinder;
 
 public function getAllStateVarFromVariables
   input BackendDAE.Variables inVariables;
@@ -4964,27 +4394,6 @@ algorithm
     else inVar;
   end match;
 end transformXToXd;
-
-public function setStateIndex"updates the index of the state var.
-author:Waurich TUD"
-  input BackendDAE.Var v1;
-  input Integer idx;
-  output BackendDAE.Var v2 = v1;
-protected
-  Option<DAE.ComponentRef> derName;
-  Boolean natural;
-algorithm
-  if isStateVar(v1) then
-    BackendDAE.STATE(_,derName,natural) := getVarKind(v1);
-    v2 := setVarKind(v1,BackendDAE.STATE(idx,derName,natural));
-  end if;
-end setStateIndex;
-
-public function isRecordVar "outputs true if the variable belongs to a record.
-author: Waurich TUD 2014-09"
-  input BackendDAE.Var inVar;
-  output Boolean isRec = ComponentReference.traverseCref(inVar.varName, ComponentReference.crefIsRec, false);
-end isRecordVar;
 
 public function varExp
   input BackendDAE.Var inVar;

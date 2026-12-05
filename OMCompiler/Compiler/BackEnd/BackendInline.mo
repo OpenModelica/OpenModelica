@@ -1446,39 +1446,6 @@ algorithm
 
 end createEqnSysfromFunction;
 
-protected function addReplacement
-  input DAE.ComponentRef iCr;
-  input DAE.Exp iExp;
-  input BackendVarTransform.VariableReplacements iRepl;
-  output BackendVarTransform.VariableReplacements oRepl;
-algorithm
-  oRepl := match iCr
-    local
-      DAE.Type tp;
-      BackendVarTransform.VariableReplacements repl;
-      list<DAE.ComponentRef> crefs;
-      list<DAE.Exp> arrExp;
-      DAE.Exp e;
-
-    case DAE.CREF_IDENT(identType=tp)
-      guard not Expression.isRecordType(tp) and not Expression.isArrayType(tp)
-    then BackendVarTransform.addReplacement(iRepl, iCr, iExp, NONE());
-
-    case DAE.CREF_IDENT(identType=tp)
-      guard Expression.isArrayType(tp)
-      algorithm
-        crefs := ComponentReference.expandCref(iCr, false);
-        repl := iRepl;
-        arrExp := Expression.getArrayOrRangeContents(iExp);
-        for c in crefs loop
-          e :: arrExp := arrExp;
-          repl := BackendVarTransform.addReplacement(repl, c, e, NONE());
-        end for;
-    then repl;
-   else fail();
-  end match;
-end addReplacement;
-
 protected function replaceArgs
 "finds DAE.CREF and replaces them with new exps if the cref is in the argmap"
   input DAE.Exp inExp;

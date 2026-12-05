@@ -52,44 +52,6 @@ protected
   import List;
   import System;
   import Util;
-public function dumpMmaDAEStr "
-Dumps the equations, initial equations variables and parameters on a form suitable
-for reading into Mathematica"
-input tuple<BackendDAE.Variables,BackendDAE.Variables,list<BackendDAE.Equation>,list<BackendDAE.Equation>> inTuple "(vars, knvars, eqsn, ieqns)";
-output String res;
-algorithm
-  res := match inTuple
-    local
-      BackendDAE.Variables vars,knvars;
-      list<BackendDAE.Equation> eqns,ieqns;
-      String allVarStr,s1_1,s1_2,s1_3,s1_4,s1_5,s3,s4;
-      list<String> params,inputs,states,algs,outputs;
-    case (vars,knvars,eqns,ieqns) algorithm
-
-        (states,algs,outputs,_) := printMmaVarsStr(vars);
-        (params,inputs) := printMmaParamsStr(knvars);
-        //inputs = listAppend(inputs,inputsStates); This should not happen, if a input is used as a state, index reduction should be active!
-        s1_1 := Util.stringDelimitListNonEmptyElts(states,",");
-        //print(" states: " + s1_1 + "\n");
-        s1_2 := Util.stringDelimitListNonEmptyElts(algs,",");
-        //print(" algs: " + s1_2 + "\n");
-        s1_3 := Util.stringDelimitListNonEmptyElts(outputs,",");
-        //print(" outputs: " + s1_3 + "\n");
-        s1_4 := Util.stringDelimitListNonEmptyElts(inputs,",");
-        //print(" inputs: " + s1_4 + "\n");
-        s1_5 := Util.stringDelimitListNonEmptyElts(params,",");
-        //print(" params: " + s1_5 + "\n");
-        allVarStr := "{{" + s1_1 + "},{" + s1_2 + "},{" + s1_3 + "},{" + s1_4 + "},{" + s1_5 + "}}";
-        //print(" vars: " + allVarStr + "\n");
-
-        s3 := printMmaEqnsStr(eqns,(vars,knvars));
-        s4 := printMmaEqnsStr(ieqns,(vars,knvars));
-        res := stringAppendList({"{",allVarStr,",",s3,",",s4,"}"});
-        //print(" Eqns-1-: " + s3 + "\n");
-        //print(" Eqns-2-: " + s4 + "\n");
-    then res;
-  end match;
-end dumpMmaDAEStr;
 
 public function printMmaEqnsStr "print equations on a form suitable for Mathematica to a string."
   input list<BackendDAE.Equation> inEqns;
@@ -794,84 +756,6 @@ algorithm
     case _ then "";
   end matchcontinue;
 end printMmaInputStr;
-
-public function printMmaParamsStr "print parameters on a form suitable for Mathematica,
-$p,$lb, $rb, $leftParentesis, $rightParentesis removed.
-Returns a list of rules for parameters and their values
-E.g. {R1R->1.0,R2R->R1R*0.5,I3I->0.1}
-"
-  input BackendDAE.Variables knvars;
-  output list<String> params;
-  output list<String> inputs;
-algorithm
-  (params, inputs) := match knvars
-    local
-      list<BackendDAE.Var> varLst;
-    case _ algorithm
-      varLst := BackendVariable.varList(knvars);
-      params := List.map(varLst,printMmaParamStr);
-      inputs := List.map(varLst,printMmaInputStr);
-     then (params, inputs);
-  end match;
-end printMmaParamsStr;
-
-protected function printMmaParamStr "help function to prontMmaParamStr"
-  input BackendDAE.Var param;
-  output String str;
-algorithm
-  str := matchcontinue param
-    local
-      DAE.Exp exp;
-      DAE.ComponentRef name;
-      String expStr,paramStr;
-      Option<DAE.VariableAttributes> val;
-    case BackendDAE.VAR(varName=name,varKind=BackendDAE.PARAM(),bindExp=SOME(exp))
-      algorithm
-      expStr  := printExpMmaStr(exp,BackendVariable.emptyVars(),BackendVariable.emptyVars()); // parameters can not depend on variables. Thus, safe to send empty variables.
-      paramStr := printComponentRefMmaStr(name,BackendVariable.emptyVars(),BackendVariable.emptyVars());
-      str := stringAppendList({paramStr,"->",expStr});
-      then str;
-    case BackendDAE.VAR(varName=name,varKind=BackendDAE.PARAM(),bindExp=NONE(),values=val)
-      algorithm
-      SOME(exp) := getStartAttribute(val);
-      expStr  := printExpMmaStr(exp,BackendVariable.emptyVars(),BackendVariable.emptyVars()); // parameters can not depend on variables. Thus, safe to send empty variables.
-      paramStr := printComponentRefMmaStr(name,BackendVariable.emptyVars(),BackendVariable.emptyVars());
-      str := stringAppendList({paramStr,"->",expStr});
-      then str;
-    case BackendDAE.VAR(varName=name,varKind=BackendDAE.PARAM(),bindExp=NONE(),values=val)
-      algorithm
-      NONE() := getStartAttribute(val);
-      expStr  := printExpMmaStr(DAE.ICONST(0),BackendVariable.emptyVars(),BackendVariable.emptyVars()); // parameters can not depend on variables. Thus, safe to send empty variables.
-      paramStr := printComponentRefMmaStr(name,BackendVariable.emptyVars(),BackendVariable.emptyVars());
-      str := stringAppendList({paramStr,"->",expStr});
-      then str;
-    case BackendDAE.VAR(varName=name,varKind=BackendDAE.PARAM())
-      algorithm
-      paramStr := printComponentRefMmaStr(name,BackendVariable.emptyVars(),BackendVariable.emptyVars());
-      then paramStr;
-    case _ then "";
-  end matchcontinue;
-end printMmaParamStr;
-
-protected function getStartAttribute "returns the start attribute of a variable"
-   input Option<DAE.VariableAttributes> inVariableAttributesOption;
-   output Option<DAE.Exp> out;
-algorithm
-out:=match inVariableAttributesOption
-   local
-     Option<DAE.Exp> e;
-    case SOME(DAE.VAR_ATTR_REAL(start=e))
-      then e;
-    case SOME(DAE.VAR_ATTR_INT(start=e))
-      then e;
-    case SOME(DAE.VAR_ATTR_BOOL(start=e))
-      then e;
-    case SOME(DAE.VAR_ATTR_STRING(start=e))
-      then e;
-    case _
-      then NONE();
-   end match;
-end getStartAttribute;
 
 annotation(__OpenModelica_Interface="backend_tools");
 end MathematicaDump;

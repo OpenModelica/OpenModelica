@@ -265,26 +265,6 @@ algorithm
   end if;
 end VarToGlobalKnownVarHT;
 
-protected function findCallsInGlobalKnownVars
-"This function traverses the globalKnownVars and looks for function calls. The calls are stored in the HT/expArray"
-  input BackendDAE.Var inVar;
-  input tuple<HashTableExpToIndex.HashTable, ExpandableArray<CSE_Equation>, Integer, Integer, AvlTreePathFunction.Tree> inTuple;
-  output BackendDAE.Var outVar = inVar;
-  output tuple<HashTableExpToIndex.HashTable, ExpandableArray<CSE_Equation>, Integer, Integer, AvlTreePathFunction.Tree> outTuple = inTuple;
-protected
-  DAE.Exp exp;
-  BackendDAE.Equation eq;
-algorithm
-  // To-Do: Move inputs to localKnownVars
-  if not BackendVariable.isInput(inVar) and not (BackendVariable.isParam(inVar) and not BackendVariable.varFixed(inVar)) and isSome(inVar.bindExp) then
-    SOME(exp):= inVar.bindExp;
-    if isCall(exp) then
-      eq := BackendEquation.generateEquation(DAE.CREF(inVar.varName, inVar.varType), exp);
-      (_, outTuple) := wrapFunctionCalls_analysis(eq, inTuple);
-    end if;
-  end if;
-end findCallsInGlobalKnownVars;
-
 protected function wrapFunctionCalls_substitution
 "Third phase of the WFC algorithm: The found function calls in the equation system which are stored in the HT are replaced by its cse-variables."
   input BackendDAE.Equation inEq;
@@ -1188,16 +1168,6 @@ algorithm
 
   (globalKnownVarHT, globalKnownVars, orderedVars, result) := isEquationRedundant_flatten2(ll, rr, globalKnownVarHT, globalKnownVars, orderedVars);
 end isEquationRedundant_flatten2;
-
-protected function isCall
-  input DAE.Exp inExp;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inExp
-    case DAE.CALL() then true;
-    else false;
-  end match;
-end isCall;
 
 protected function isCallAndCref
   input DAE.Exp inExp;
@@ -2516,23 +2486,6 @@ algorithm
   end match;
 end getTopLevelFactors;
 
-protected function printCSE"prints a CSE tuple string.
-author:Waurich TUD 2014-11"
-  input CommonSubExp cse;
-  output String s;
-algorithm
-  s := match cse
-local
-  Integer sharedVar;
-  list<Integer> eqIdcs;
-  list<Integer> sharedVars;
-  list<Integer> aliasVars;
-    case ASSIGNMENT_CSE(eqIdcs=eqIdcs, sharedVars=sharedVars, aliasVars=aliasVars)
-  then "ASSIGN_CSE: eqs{"+stringDelimitList(List.map(eqIdcs, intString), ", ")+"}"+"   sharedVars{"+stringDelimitList(List.map(sharedVars, intString), ", ")+"}"+"   aliasVars{"+stringDelimitList(List.map(aliasVars, intString), ", ")+"}";
-     case SHORTCUT_CSE(eqIdcs, sharedVar)
-  then "SHORTCUT_CSE: eqs{"+stringDelimitList(List.map(eqIdcs, intString), ", ")+"}"+"   sharedVar{"+intString(sharedVar)+"}";
-    end match;
-end printCSE;
 annotation(__OpenModelica_Interface="backend");
 
 end CommonSubExpression;

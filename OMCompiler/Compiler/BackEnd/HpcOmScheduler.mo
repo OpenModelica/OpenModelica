@@ -1376,12 +1376,6 @@ algorithm
   end match;
 end dumpTask;
 
-public function printTask
-  input HpcOmSimCode.Task iTask;
-algorithm
-  print(dumpTask(iTask));
-end printTask;
-
 public function convertScheduleStrucToInfo "author: marcusw
   Convert the given schedule-information into an node-array of information."
   input HpcOmSimCode.Schedule iSchedule;
@@ -2006,15 +2000,6 @@ public function makeCalcTask "
 algorithm
   taskOut := HpcOmSimCode.CALCTASK(0,node,1.0,1.0,threadIdx,simEqs);
 end makeCalcTask;
-
-protected function arrayIntIsNegative "author: Waurich TUD 2014-07
-  Outputs true if the indexed value in the array is lower than 0."
-  input Integer node;
-  input array<Integer> ass;
-  output Boolean isAss;
-algorithm
-  isAss := intLt(arrayGet(ass,node),0);
-end arrayIntIsNegative;
 
 protected function dumpLevelSchedule "author: marcusw
   Helper function to print one level."
@@ -4204,18 +4189,6 @@ algorithm
   (simEqSys,_) := replaceExpsInSimEqSystem(simEqSys,replIn);
   simJacRowOut :=(int1,int2,simEqSys);
 end replaceInSimJac;
-
-protected function TDS_getTaskAssignment "author:Waurich TUD 2014-05
-  Sets the assigned processor for each task."
-  input Integer procIdx;
-  input array<list<Integer>> clusterArrayIn;
-  input array<Integer> taskAssIn;
-protected
-  list<Integer> procTasks;
-algorithm
-  procTasks := arrayGet(clusterArrayIn,procIdx);
-  List.map2_0(procTasks,Array.updateIndexFirst,procIdx,taskAssIn);
-end TDS_getTaskAssignment;
 
 protected function TDS_CompactClusters "author: Waurich TUD 2015-05
   Performs compaction to the cluster set. The least crowded (lowest exe costs) cluster is merged with the crowded cluster
@@ -6454,42 +6427,6 @@ algorithm
   fail();
 end findInIntTuple1;
 
-
-protected function printRealArray "author:Waurich TUD 2013-11
-  prints the information of the ALAP array"
-  input array<Real> inArray;
-  input String header;
-algorithm
-  print("The "+header+"\n");
-  print("-----------------------------------------\n");
-  Array.fold(inArray, function printRealArray1(header = header), 1);
-  print("\n");
-end printRealArray;
-
-protected function printRealArray1
-  input Real inValue;
-  input String header;
-  input Integer idxIn;
-  output Integer idxOut;
-algorithm
-  print("node: "+intString(idxIn)+" has the "+header+": "+realString(inValue)+"\n");
-  idxOut := idxIn +1;
-end printRealArray1;
-
-protected function intListString
-  input list<Integer> lstIn;
-  output String s;
-algorithm
-  s := stringDelimitList(List.map(lstIn,intString)," , ");
-  s := if listEmpty(lstIn) then "{}" else s;
-end intListString;
-
-protected function intListListString
-  input list<list<Integer>> lstIn;
-  output String s;
-algorithm
-  s := stringDelimitList(List.map(lstIn,intListString)," | ");
-end intListListString;
 
 public function expandSchedule "author:marcusw
   increase the size of the scheduler datastructure from

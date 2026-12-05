@@ -54,7 +54,6 @@ protected
 import Array;
 import AvlTreePathFunction;
 import BackendDAECreate;
-import BackendDAEEXT;
 import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDump;
@@ -1326,23 +1325,6 @@ algorithm
   outDumpVars := DoubleEnded.toListAndClear(dumpVars);
 end analyzeInitialSystem;
 
-protected function getInitEqIndices
-  input list<BackendDAE.Equation> equations;
-  output list<Integer> indices = {};
-protected
-  Integer i = 1;
-algorithm
-  for eq in equations loop
-    if BackendEquation.isInitialEquation(eq) then
-      indices := i :: indices;
-    end if;
-
-    i := i + 1;
-  end for;
-
-  indices := listReverseInPlace(indices);
-end getInitEqIndices;
-
 protected partial function constraintHandlerFunc
   input BackendDAE.EqSystem inEqSystem                              "initial system to be balanced";
   input BackendDAE.Shared inShared                                  "shared information along all systems";
@@ -1610,155 +1592,6 @@ algorithm
   syst := BackendDAEUtil.setEqSystEqs(syst, BackendEquation.sortInitialEqns(new_eqns));
 end resolveOverAndUnderconstraints;
 
-protected function fixInitialSystem "author: lochel
-  This function handles under-, over-, and mixed-determined systems with a given index."
-  extends constraintHandlerFunc;
-protected
-  BackendDAE.EquationArray eqns2;
-  list<BackendDAE.Var> dumpVars2 = {};
-  list<BackendDAE.Equation> removedEqns2;
-  Integer nVars, nEqns, nAddEqs, nAddVars;
-  list<Integer> stateIndices, range, redundantEqns;
-  list<BackendDAE.Var> initVarList;
-  array<Integer> ass1 = listArray({}), ass2 = listArray({});
-  BackendDAE.AdjacencyMatrix m "adjacency matrix of modified system";
-  BackendDAE.AdjacencyMatrix m_ "adjacency matrix of original system (TODO: fix this one)";
-  BackendDAE.EqSystem syst = BackendDAEUtil.createEqSystem(inEqSystem.orderedVars, inEqSystem.orderedEqs);
-  AvlTreePathFunction.Tree funcs;
-  array<Integer> mapIncRowEqn = listArray({});
-  Boolean perfectMatching;
-  Integer maxMixedDeterminedIndex = intMax(0, Flags.getConfigInt(Flags.MAX_MIXED_DETERMINED_INDEX));
-
-  array<Boolean> eMarks = arrayCreate(0, false), vMarks = arrayCreate(0, false);
-  list<Integer> singular_eqns_idx, singular_vars_idx;
-  Integer overDetIndex, underDetIndex, scalarEqnSize;
-  BackendDAE.Equation eq;
-  constant Boolean debug = false;
-algorithm
-  for index in 0:maxMixedDeterminedIndex loop
-    //print("index-" + intString(index) + " start\n");
-
-    // nVars = nEqns
-    nVars := BackendVariable.varsSize(inEqSystem.orderedVars);
-    nEqns := BackendEquation.equationArraySize(inEqSystem.orderedEqs);
-    syst := BackendDAEUtil.createEqSystem(inEqSystem.orderedVars, inEqSystem.orderedEqs);
-    funcs := BackendDAEUtil.getFunctions(inShared);
-    (m_, _, _, mapIncRowEqn) := BackendDAEUtil.adjacencyMatrixScalar(syst, BackendDAE.SOLVABLE(), SOME(funcs), BackendDAEUtil.isInitializationDAE(inShared)); // Should always be true, just to be sure
-    if debug then
-      BackendDump.dumpEqSystem(syst, "fixInitialSystem");
-      BackendDump.dumpVariables(initVars, "selected initialization variables");
-      BackendDump.dumpVariables(inEqSystem.orderedVars, "vars in the system");
-      BackendDump.dumpAdjacencyMatrix(m_);
-    end if;
-
-    // get state-index list
-    stateIndices := BackendVariable.getVarIndexFromVariablesIndexInFirstSet(inEqSystem.orderedVars, initVars);
-
-    // modify adjacency matrix for under-determined systems
-    nAddEqs := intMax(nVars-nEqns + index, index);
-    if debug then print("nAddEqs: " + intString(nAddEqs) + "\n"); end if;
-    m := fixUnderDeterminedSystem(m_, stateIndices, nEqns, nAddEqs);
-
-    // modify adjacency matrix for over-determined systems
-    nAddVars := intMax(nEqns-nVars + index, index);
-    if debug then print("nAddVars: " + intString(nAddVars) + "\n"); end if;
-    m := fixOverDeterminedSystem(m, inEqSystem.orderedEqs, nVars, nAddVars);
-
-    // match the system (nVars+nAddVars == nEqns+nAddEqs)
-    //ass1 := arrayCreate(nVars+nAddVars, -1);
-    //ass2 := arrayCreate(nEqns+nAddEqs, -1);
-    //Matching.matchingExternalsetAdjacencyMatrix(nVars+nAddVars, nEqns+nAddEqs, m);
-    //BackendDAEEXT.matching(nVars+nAddVars, nEqns+nAddEqs, 5, 0, 0.0, 1);
-    //BackendDAEEXT.getAssignment(ass2, ass1);
-    //perfectMatching := listEmpty(Matching.getUnassigned(nVars+nAddVars, ass1, {}));
-    (ass1, ass2, perfectMatching, eMarks, vMarks) := Matching.RegularMatching(m, nVars+nAddVars, nEqns+nAddEqs);
-    if debug then
-      BackendDump.dumpMatchingVars(ass1);
-      BackendDump.dumpMatchingEqns(ass2);
-    end if;
-
-    // check whether or not a complete matching was found
-    if perfectMatching then
-      if index > 0 then
-        Error.addCompilerNotification("The given system is mixed-determined.   [index = " + intString(index) + "]");
-      end if;
-
-      if nAddVars > 0 then
-        // map artificial variables to redundant equations
-        range := List.intRange2(nVars+1, nVars+nAddVars);
-        redundantEqns := mapIndices(range, ass1);
-        //print("{" + stringDelimitList(List.map(redundantEqns, intString), ",") + "}\n");
-
-        // symbolic consistency check
-        consistencyCheck(redundantEqns, inEqSystem.orderedEqs, inEqSystem.orderedVars, inShared, nAddVars, m_, enhancedRows(syst, inShared), ass1, ass2, mapIncRowEqn);
-
-        // remove redundant equations
-        removedEqns2 := BackendEquation.getList(redundantEqns, inEqSystem.orderedEqs);
-        //BackendDump.dumpEquationList(removedEqns2, "removed equations");
-        eqns2 := BackendEquation.deleteList(inEqSystem.orderedEqs, redundantEqns);
-        //BackendDump.dumpEquationArray(eqns2, "remaining equations");
-        DoubleEnded.push_list_back(removedEqns, removedEqns2);
-      else
-        eqns2 := inEqSystem.orderedEqs;
-      end if;
-
-      if nAddEqs > 0 then
-        // map artificial equations to unfixed states
-        range := List.intRange2(nEqns+1, nEqns+nAddEqs);
-        range := mapIndices(range, ass2);
-        //print("{" + stringDelimitList(List.map(range, intString), ",") + "}\n");
-
-        // introduce additional initial equations
-        initVarList := List.map1r(range, BackendVariable.getVarAt, inEqSystem.orderedVars);
-        (eqns2, dumpVars2) := addStartValueEquations(initVarList, eqns2, {});
-        //BackendDump.dumpEquationArray(eqns2, "remaining equations");
-        //BackendDump.dumpVarList(dumpVars2,"Check fixed attribute in vars");
-        DoubleEnded.push_list_back(dumpVars, dumpVars2);
-      end if;
-      outEqSystem := BackendDAEUtil.setEqSystEqs(inEqSystem, eqns2);
-
-      //print("index-" + intString(index) + " ende\n");
-      //execStat("fixInitialSystem (initialization) [nEqns: " + intString(nEqns) + ", nAddEqs: " + intString(nAddEqs) + ", nAddVars: " + intString(nAddVars) + "]");
-      return;
-    end if;
-    if debug then
-      print("index-" + intString(index) + " ende\n");
-    end if;
-  end for;
-
-  if Flags.isSet(Flags.INITIALIZATION) then
-    overDetIndex := listLength(list(i for i guard(ass1[i] < 0) in 1:arrayLength(ass1)));
-    underDetIndex := listLength(list(i for i guard(ass2[i] < 0) in 1:arrayLength(ass2)));
-
-    // get singular indices from markings after pantelides matching
-    // take care to crop the end such that the artificial variables are not taken into account
-    singular_eqns_idx := list(i for i guard(eMarks[i]) in 1:arrayLength(mapIncRowEqn));
-    singular_vars_idx := list(i for i guard(vMarks[i]) in 1:BackendVariable.varsSize(syst.orderedVars));
-
-    // get array indices from scalar indices
-    scalarEqnSize := listLength(singular_eqns_idx);
-    singular_eqns_idx := List.uniqueOnTrue(list(mapIncRowEqn[i] for i in singular_eqns_idx), intEq);
-
-    print("\n------------ UNBALANCED INITIAL SYSTEM ------------\n");
-    print("The initial system is over- as well as underdetermined and it could not be resolved after " + intString(maxMixedDeterminedIndex) + " iterations.\n\n");
-    print("==== OVERDETERMINATION BY " + intString(overDetIndex) + " EQUATION(S)\n");
-    print("==== UNDERDETERMINATION OF " + intString(underDetIndex) + " VARIABLE(S)\n");
-    print("\n---- involved set eqns (" + intString(scalarEqnSize) + "/" + intString(listLength(singular_eqns_idx)) + "):\n");
-    for eqn in singular_eqns_idx loop
-      eq := BackendEquation.get(syst.orderedEqs, mapIncRowEqn[eqn]);
-      print("  " + intString(eqn) + "(" + intString(BackendEquation.equationSize(eq)) + "):\t" + BackendDump.equationString(eq) + "\n");
-    end for;
-    print("\n---- involved set vars (" + intString(listLength(singular_vars_idx)) + "):\n");
-    for var in singular_vars_idx loop
-      print("  " + intString(var) + ":\t" + BackendDump.varString(BackendVariable.getVarAt(syst.orderedVars, var)) + "\n");
-    end for;
-    print("--------------------------------------------------\n");
-  end if;
-
-  Error.addMessage(Error.MIXED_DETERMINED, {intString(maxMixedDeterminedIndex)});
-  fail();
-end fixInitialSystem;
-
 protected function updateFixedAttribute
   "function which updates the fixed attribute of a variable"
   input output BackendDAE.Var var;
@@ -1771,71 +1604,6 @@ algorithm
     var := BackendVariable.setVarFixed(var, true);
   end if;
 end updateFixedAttribute;
-
-protected function fixUnderDeterminedSystem "author: lochel"
-  input BackendDAE.AdjacencyMatrix inM;
-  input list<Integer> inInitVarIndices;
-  input Integer inNEqns;
-  input Integer inNAddEqns;
-  output BackendDAE.AdjacencyMatrix outM;
-protected
-  list<Integer> newEqIndices;
-algorithm
-  if inNAddEqns < 0 then
-    Error.addInternalError("function fixUnderDeterminedSystem failed due to invalid input", sourceInfo());
-    fail();
-  end if;
-
-  if inNAddEqns > 0 then
-    outM := arrayCreate(inNEqns+inNAddEqns, {});
-    outM := Array.copy(inM, outM);
-    newEqIndices := List.intRange2(inNEqns+1, inNEqns+inNAddEqns);
-    outM := List.fold1(newEqIndices, squareAdjacencyMatrix1, inInitVarIndices, outM);
-  else
-    outM := arrayCopy(inM) "deep copy";
-  end if;
-end fixUnderDeterminedSystem;
-
-protected function squareAdjacencyMatrix1 "author: lochel"
-  input Integer inPos;
-  input list<Integer> inDependency;
-  input BackendDAE.AdjacencyMatrix inM;
-  output BackendDAE.AdjacencyMatrix outM = inM;
-algorithm
-  outM[inPos] := inDependency;
-end squareAdjacencyMatrix1;
-
-protected function fixOverDeterminedSystem "author: lochel"
-  input BackendDAE.AdjacencyMatrix inM;
-  input BackendDAE.EquationArray orderedEqs;
-  input Integer inNVars;
-  input Integer inNAddVars;
-  output BackendDAE.AdjacencyMatrix outM;
-protected
-  list<Integer> newVarIndices, initEqsIndices;
-algorithm
-  if inNAddVars < 0 then
-    Error.addInternalError("function fixOverDeterminedSystem failed due to invalid input", sourceInfo());
-    fail();
-  end if;
-
-  if inNAddVars > 0 then
-    initEqsIndices := getInitEqIndices(BackendEquation.equationList(orderedEqs));
-    newVarIndices := List.intRange2(inNVars+1, inNVars+inNAddVars);
-    outM := List.fold1(initEqsIndices, squareAdjacencyMatrix2, newVarIndices, inM);
-  else
-    outM := inM;
-  end if;
-end fixOverDeterminedSystem;
-
-protected function squareAdjacencyMatrix2 "author: lochel"
-  input Integer inPos;
-  input list<Integer> inRange;
-  input BackendDAE.AdjacencyMatrix inM;
-  output BackendDAE.AdjacencyMatrix outM = inM;
-algorithm
-  outM[inPos] := listAppend(inM[inPos], inRange);
-end squareAdjacencyMatrix2;
 
 protected function addStartValueEquations "author: lochel"
   input list<BackendDAE.Var> inVarLst;

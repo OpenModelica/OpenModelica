@@ -815,15 +815,6 @@ algorithm
   end for;
 end getPivotElement;
 
-protected function rListStr
-  input list<Real> l;
-  output String s;
-algorithm
-  s := stringDelimitList(List.map(l,realString)," , ");
-end rListStr;
-
-
-
 // =============================================================================
 // unsorted section
 //
@@ -1683,37 +1674,6 @@ algorithm
     value := value + 1;
   end for;
 end transposeSparsePattern;
-
-public function transposeSparsePatternTuple
-  input list<tuple<Integer, list<Integer>>> inSparsePattern;
-  input array<tuple<Integer,list<Integer>>> inAccumList;
-  output array<tuple<Integer,list<Integer>>> outSparsePattern = inAccumList;
-protected
-  Integer value;
-  list<Integer> tmplist;
-  list<Integer> oneList;
-  tuple<Integer,list<Integer>> tmpTuple;
-  Integer i;
-algorithm
-  for oneListTuple in inSparsePattern loop
-    (value, oneList) := oneListTuple;
-    for oneElem in oneList loop
-      tmpTuple := arrayGet(outSparsePattern,oneElem+1);
-      (_, tmplist) := tmpTuple;
-      tmplist := value::tmplist;
-      tmpTuple := (oneElem, tmplist);
-      MetaModelica.Dangerous.arrayUpdateNoBoundsChecking(outSparsePattern, oneElem+1, tmpTuple);
-    end for;
-  end for;
-  // sort all transposed lists
-  for i in 1:listLength(inSparsePattern) loop
-    tmpTuple := arrayGet(outSparsePattern,i);
-    (value, tmplist) := tmpTuple;
-    tmplist := List.heapSortIntList(tmplist);
-    tmpTuple := (value, tmplist);
-    MetaModelica.Dangerous.arrayUpdateNoBoundsChecking(outSparsePattern, i, tmpTuple);
-  end for;
-end transposeSparsePatternTuple;
 
 protected function createInDepVars
 "This function creates variables for the dependecy
@@ -2669,30 +2629,6 @@ algorithm
   end match;
 end getJacobianMatrixbyName;
 
-public function updateJacobianDependencies
-  input output BackendDAE.Jacobian jacobian;
-algorithm
-  jacobian := match jacobian
-    local
-      BackendDAE.Jacobian jac;
-      BackendDAE.SymbolicJacobian symJac;
-      BackendDAE.EqSystem syst;
-      BackendDAE.Shared shared;
-      String name;
-      list<BackendDAE.Var> diffVars;
-      list<BackendDAE.Var> diffedVars;
-      list<BackendDAE.Var> allDiffedVars;
-      list<DAE.ComponentRef> dependencies;
-    case jac as BackendDAE.GENERIC_JACOBIAN()
-      algorithm
-        SOME(symJac as (BackendDAE.DAE({syst}, shared),name,diffVars,diffedVars,allDiffedVars,dependencies)) := jac.jacobian;
-        dependencies := calcJacobianDependencies(symJac);
-        jac.jacobian := SOME((BackendDAE.DAE({syst}, shared),name,diffVars,diffedVars,allDiffedVars,dependencies));
-    then jac;
-    else jacobian;
-  end match;
-end updateJacobianDependencies;
-
 public function calcJacobianDependencies
   input BackendDAE.SymbolicJacobian jacobian;
   output list<DAE.ComponentRef> dependencies;
@@ -3286,23 +3222,6 @@ algorithm
   end match;
 end hasEqnNonDiffParts;
 
-protected function isRecordInvoled
-  input DAE.Type inType;
-  output Boolean out;
-algorithm
-  out := match inType
-  local
-    DAE.Type ty;
-    list<DAE.Type> types;
-    case DAE.T_COMPLEX() then true;
-    case DAE.T_ARRAY(ty=ty) then isRecordInvoled(ty);
-    case DAE.T_FUNCTION(funcResultType=ty) then isRecordInvoled(ty);
-    case DAE.T_TUPLE(types)
-    then List.any(types, isRecordInvoled);
-    else false;
-  end match;
-end isRecordInvoled;
-
 public function getSymbolicJacobian "author: wbraun
   This function creates a symbolic Jacobian column for non-linear systems and
   tearing systems."
@@ -3421,16 +3340,6 @@ algorithm
     outShared := inShared;
   end try;
 end getSymbolicJacobian;
-
-public function hasGenericSymbolicJacobian
-  input BackendDAE.Jacobian inJacobian;
-  output Boolean out;
-algorithm
-  out := match inJacobian
-    case BackendDAE.GENERIC_JACOBIAN(jacobian=SOME(_)) then true;
-    else false;
-  end match;
-end hasGenericSymbolicJacobian;
 
 protected function calculateEqSystemStateSetsJacobians
   input BackendDAE.EqSystem inSyst;

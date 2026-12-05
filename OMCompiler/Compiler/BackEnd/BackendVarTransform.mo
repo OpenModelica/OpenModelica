@@ -58,7 +58,6 @@ protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import DAEUtil;
 protected import Debug;
-protected import DoubleEnded;
 protected import ElementSource;
 protected import Expression;
 protected import ExpressionBasics;
@@ -2014,45 +2013,6 @@ algorithm
   outStatementLst := listReverseInPlace(outStatementLst);
 end replaceStatementLst;
 
-public function replaceStatementLstRHS
-  input list<DAE.Statement> inStatementLst;
-  input VariableReplacements inVariableReplacements;
-  input Option<FuncTypeExp_ExpToBoolean> inFuncTypeExpExpToBooleanOption;
-  input list<DAE.Statement> inAcc;
-  input Boolean inBAcc;
-  output list<DAE.Statement> outStatementLst;
-  output Boolean replacementPerformed;
-partial function FuncTypeExp_ExpToBoolean
-  input DAE.Exp inExp;
-  output Boolean outBoolean;
-  end FuncTypeExp_ExpToBoolean;
-algorithm
-  (outStatementLst,(_,_,replacementPerformed)) := DAEUtil.traverseDAEEquationsStmtsRhsOnly(inStatementLst,replaceExpWrapper,(inVariableReplacements,inFuncTypeExpExpToBooleanOption,false));
-end replaceStatementLstRHS;
-
-protected function replaceExpWrapper"to use replaceExp in DAEUtil.traverseDAEEquationsStmtsRhsOnly
-author: Waurich TUD 2014-4"
-  input DAE.Exp inExp;
-  input tuple<VariableReplacements,Option<FuncTypeExp_ExpToBoolean>,Boolean> inTpl;
-  output DAE.Exp exp;
-  output tuple<VariableReplacements,Option<FuncTypeExp_ExpToBoolean>,Boolean> tpl;
-partial function FuncTypeExp_ExpToBoolean
-  input DAE.Exp inExp;
-  output Boolean outBoolean;
-end FuncTypeExp_ExpToBoolean;
-protected
-  Boolean b1,b2;
-  VariableReplacements repl;
-  Option<FuncTypeExp_ExpToBoolean> opt;
-algorithm
-  exp := inExp;
-  tpl := inTpl;
-  (repl,opt,b1) := tpl;
-  (exp,b2) := replaceExp(exp,repl,opt);
-  b2 := b1 or b2;
-  tpl := (repl,opt,b2);
-end replaceExpWrapper;
-
 protected function moveNegateRhs
   input DAE.Exp inLhs;
   input DAE.Exp inRhs;
@@ -2407,86 +2367,7 @@ algorithm
   end match;
 end replaceVariableAttributesInVar;
 
-protected function negateOperator
-  "makes an add out of a sub and a sub out of an add."
-  input DAE.Operator inOp;
-  output DAE.Operator outOp;
-algorithm
-  outOp:= match inOp
-    local
-      DAE.Type ty;
-    case DAE.UMINUS(ty=ty) then DAE.ADD(ty);
-    case DAE.SUB(ty=ty) then DAE.ADD(ty);
-    case DAE.ADD(ty=ty) then DAE.SUB(ty);
-    else inOp;
-  end match;
-end negateOperator;
-
-public function replaceEventInfo
-  input BackendDAE.EventInfo eInfoIn;
-  input VariableReplacements inVariableReplacements;
-  input Option<FuncTypeExp_ExpToBoolean> inFuncTypeExpExpToBooleanOption;
-  output BackendDAE.EventInfo eInfoOut;
-
 protected
-  Integer numberMathEvents;
-  list<BackendDAE.TimeEvent> timeEvents;
-  BackendDAE.ZeroCrossingSet zeroCrossingLst, sampleLst;
-  BackendDAE.ZeroCrossingSet relationsLst;
-  protected partial function Func
-    input output BackendDAE.ZeroCrossing zc;
-    input Option<FuncTypeExp_ExpToBoolean> inFuncTypeExpExpToBooleanOption;
-  end Func;
-  Func zc;
-algorithm
-  BackendDAE.EVENT_INFO(timeEvents, zeroCrossingLst, relationsLst, sampleLst, numberMathEvents) := eInfoIn;
-  timeEvents := List.map2(timeEvents, replaceTimeEvents, inVariableReplacements, inFuncTypeExpExpToBooleanOption);
-  zc := function replaceZeroCrossing(inVariableReplacements=inVariableReplacements);
-  DoubleEnded.mapNoCopy_1(zeroCrossingLst.zc, zc, inFuncTypeExpExpToBooleanOption);
-  DoubleEnded.mapNoCopy_1(sampleLst.zc, zc, inFuncTypeExpExpToBooleanOption);
-  DoubleEnded.mapNoCopy_1(relationsLst.zc, zc, inFuncTypeExpExpToBooleanOption);
-  eInfoOut := BackendDAE.EVENT_INFO(timeEvents,zeroCrossingLst,relationsLst,sampleLst,numberMathEvents);
-end replaceEventInfo;
-
-protected function replaceTimeEvents
-  input BackendDAE.TimeEvent teIn;
-  input VariableReplacements inVariableReplacements;
-  input Option<FuncTypeExp_ExpToBoolean> inFuncTypeExpExpToBooleanOption;
-  output BackendDAE.TimeEvent teOut;
-
-algorithm
-  teOut := match teIn
-    local
-      Integer index;
-      DAE.Exp startExp, intervalExp;
-  case BackendDAE.SAMPLE_TIME_EVENT(index=index, startExp=startExp, intervalExp=intervalExp)
-    algorithm
-      (startExp,_) := replaceExp(startExp,inVariableReplacements,inFuncTypeExpExpToBooleanOption);
-      (intervalExp,_) := replaceExp(intervalExp,inVariableReplacements,inFuncTypeExpExpToBooleanOption);
-    then BackendDAE.SAMPLE_TIME_EVENT(index, startExp, intervalExp, teIn.iter);
-  else
-    then teIn;
-  end match;
-end replaceTimeEvents;
-
-protected function replaceZeroCrossing"replaces the exp in the BackendDAE.ZeroCrossing"
-  input BackendDAE.ZeroCrossing zcIn;
-  input VariableReplacements inVariableReplacements;
-  input Option<FuncTypeExp_ExpToBoolean> inFuncTypeExpExpToBooleanOption;
-  output BackendDAE.ZeroCrossing zcOut;
-
-algorithm
-  zcOut := match zcIn
-    local
-      DAE.Exp relation_;
-  case BackendDAE.ZERO_CROSSING(relation_ = relation_)
-    algorithm
-      (relation_,_) := replaceExp(relation_,inVariableReplacements,inFuncTypeExpExpToBooleanOption);
-    then BackendDAE.ZERO_CROSSING(zcIn.index, relation_, zcIn.occurEquLst, zcIn.iter);
-  else
-    then zcIn;
-  end match;
-end replaceZeroCrossing;
 
 
 /*********************************************************/
@@ -2557,19 +2438,6 @@ algorithm
   // Normal debugging, without type&dimension information on crefs.
   str := ComponentReferenceBasics.printComponentRefStr(Util.tuple21(tpl)) + " -> " + ExpressionBasics.printExpStr(Util.tuple22(tpl));
 end printReplacementTupleStr;
-
-public function getConstantReplacements"gets a clean replacement set containing only constant replacement rules"
-  input VariableReplacements replIn;
-  output VariableReplacements replOut;
-protected
-  list<DAE.ComponentRef> crefs;
-  list<DAE.Exp> exps;
-algorithm
-  (crefs,exps) := getAllReplacements(replIn);
-  (exps,crefs):= List.filterOnTrueSync(exps,Expression.isEvaluatedConst,crefs);
-  replOut := emptyReplacements();
-  replOut := addReplacements(replOut,crefs,exps,NONE());
-end getConstantReplacements;
 
 annotation(__OpenModelica_Interface="backend");
 end BackendVarTransform;
