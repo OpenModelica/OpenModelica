@@ -80,22 +80,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── BackendDAEEXT.mo ───────────────────────────────────────────────
         // Bipartite-matching state machine. Only getAssignment throws (when
         // the caller passes mismatched array dimensions).
-        m.insert("BackendDAEEXT_initMarks", Infallible);
-        m.insert("BackendDAEEXT_eMark", Infallible);
         m.insert("BackendDAEEXT_getEMark", Infallible);
-        m.insert("BackendDAEEXT_vMark", Infallible);
-        m.insert("BackendDAEEXT_getVMark", Infallible);
-        m.insert("BackendDAEEXT_getMarkedEqns", Infallible);
-        m.insert("BackendDAEEXT_getDifferentiatedEqns", Infallible);
-        m.insert("BackendDAEEXT_clearDifferentiated", Infallible);
-        m.insert("BackendDAEEXT_markDifferentiated", Infallible);
-        m.insert("BackendDAEEXT_getMarkedVariables", Infallible);
-        m.insert("BackendDAEEXT_initLowLink", Infallible);
-        m.insert("BackendDAEEXT_initNumber", Infallible);
-        m.insert("BackendDAEEXT_setLowLink", Infallible);
-        m.insert("BackendDAEEXT_getLowLink", Infallible);
-        m.insert("BackendDAEEXT_setNumber", Infallible);
-        m.insert("BackendDAEEXT_getNumber", Infallible);
         m.insert("BackendDAEEXT_dumpMarkedEquations", Infallible);
         m.insert("BackendDAEEXT_dumpMarkedVariables", Infallible);
         m.insert("BackendDAEEXT_initV", Infallible);
@@ -105,7 +90,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("BackendDAEEXT_setF", Infallible);
         m.insert("BackendDAEEXT_getF", Infallible);
         m.insert("BackendDAEEXT_setAdjacencyMatrix", Infallible);
-        m.insert("BackendDAEEXT_setAdjacencyMatrixFlat", Infallible);
         m.insert("BackendDAEEXT_setAdjacencyMatrixPieces", Infallible);
         m.insert("BackendDAEEXT_cheapmatching", Infallible);
         m.insert("BackendDAEEXT_matching", Infallible);

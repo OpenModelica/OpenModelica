@@ -120,29 +120,6 @@ algorithm
   end if;
 end checkCallSignatureForExp;
 
-protected function callSignatureStr "outputs a string representation for the CallSignature"
-  input CallSignature signat;
-  output String str;
-protected
-   Absyn.Path path;
-   list<Variability> varis;
-   Boolean b;
-algorithm
-  SIGNATURE(path=path,inputsVari=varis, canBeEvaluated=b) := signat;
-  str := AbsynUtil.pathString(path)+"[ "+stringDelimitList(List.map(varis,VariabilityString)," | ")+" ] "+boolString(b);
-end callSignatureStr;
-
-protected function VariabilityString "outputs a string representation for the Variability"
-  input Variability var;
-  output String str;
-algorithm
-  str := match var
-    case CONST()
-      then "CONST";
-    else "VARIABLE";
-    end match;
-end VariabilityString;
-
 protected function callSignatureIsEqual"outputs true if 2 CallSignatures are equal"
   input CallSignature signat1;
   input CallSignature signat2;
@@ -1679,83 +1656,6 @@ algorithm
   algsOut := {DAE.ALGORITHM(DAE.ALGORITHM_STMTS(stmts1),DAE.emptyElementSource)};
 end buildPartialFunction;
 
-protected function stmtCanBeRemoved "function to be used in traverseStmtsAndUpdate in order
-to detect the equations with a constant lhs and constant rhs so that they can be removed.
-author:Waurich TUD 2014-04"
-  input DAE.Statement stmtIn;
-  input BackendVarTransform.VariableReplacements repl;
-  output tuple<DAE.Statement,Boolean> tplOut;
-replaceable type Type_a subtypeof Any;
-algorithm
-  tplOut := matchcontinue stmtIn
-    local
-      Boolean b1,b2;
-      DAE.Exp e1, e2;
-      DAE.Statement stmt;
-    case DAE.STMT_ASSIGN()
-      algorithm
-        ({stmt},_) := BackendVarTransform.replaceStatementLst({stmtIn},repl,NONE(),{},false);
-        DAE.STMT_ASSIGN(exp1=e1,exp=e2) := stmt;
-        b1 := Expression.isConst(e1);
-        b2 := Expression.isConst(e2);
-        //stmt = if_(b1,stmtIn,stmt);
-        stmt := stmtIn;
-      then
-        ((stmt,b1 and b2));
-    else
-      then
-        ((stmtIn,false));
-  end matchcontinue;
-end stmtCanBeRemoved;
-
-protected function traverseStmtsAndUpdate "traverses all assign-statements. the stmts can be updated with the given function.
-the Boolean function says if the statement should be deleted"
-  input list<DAE.Statement> stmtsIn;
-  input FuncType func;
-  input Type_a argIn;
-  input list<DAE.Statement> stmtsFold;
-partial function FuncType
-   input DAE.Statement stmtsIn;
-   input Type_a argIn;
-   output tuple<DAE.Statement,Boolean> stmtsOut;
-end FuncType;
-  replaceable type Type_a subtypeof Any;
-  output list<DAE.Statement> stmtsOut;
-algorithm
-  stmtsOut := matchcontinue stmtsIn
-    local
-      Boolean b;
-      DAE.Else else_;
-      list<DAE.Statement> stmtLst, xs, rest;
-      list<list<DAE.Statement>> stmtLstLst;
-      DAE.Statement x;
-    case {}
-      algorithm
-        listReverse(stmtsFold);
-      then
-        stmtsFold;
-    case DAE.STMT_IF(statementLst=stmtLst, else_=else_)::rest
-      algorithm
-        x := listHead(stmtsIn);
-        stmtLstLst := getDAEelseStatemntLsts(else_,{});
-        stmtLstLst := listReverse(stmtLstLst);
-        stmtLstLst := List.map3(stmtLstLst,traverseStmtsAndUpdate,func,argIn,{});
-        stmtLst := traverseStmtsAndUpdate(stmtLst,func,argIn,{});
-        stmtLstLst := stmtLst::stmtLstLst;
-        x  := updateStatementsInIfStmt(stmtLstLst,x);
-        xs := traverseStmtsAndUpdate(rest,func,argIn,x::stmtsFold);
-      then
-        xs;
-    case x::rest
-      algorithm
-        (x,b) := func(x,argIn);
-        xs := if b then stmtsFold else x::stmtsFold;
-        xs := traverseStmtsAndUpdate(rest,func,argIn,xs);
-      then
-        xs;
-  end matchcontinue;
-end traverseStmtsAndUpdate;
-
 protected function makeIdentCref "searches only for crefs"
   input DAE.Exp inExp;
   input list<DAE.ComponentRef> inCrefs;
@@ -1831,25 +1731,6 @@ algorithm
         crefIn;
   end match;
 end replaceCrefIdent;
-
-protected function statementRHSIsNotConst "checks whether the rhs of a statement is not constant.
-author:Waurich TUD 2014-03"
-  input DAE.Statement stmt;
-  output Boolean notConst;
-algorithm
-  notConst := match stmt
-    local
-      Boolean b;
-      DAE.Exp rhs;
-    case DAE.STMT_ASSIGN(exp=rhs)
-      algorithm
-        b := Expression.isConst(rhs);
-      then
-        not b;
-    else
-        true;
-  end match;
-end statementRHSIsNotConst;
 
 protected function generateConstEqs "generate a list of BackendDAE.EQUATION.
 author:Waurich TUD 2014-03"
@@ -2931,13 +2812,6 @@ algorithm
   end match;
 end expandDimension;
 
-protected function subsLstString
-  input list<DAE.Subscript> subs;
-  output String s;
-algorithm
-  s := "{"+stringDelimitList(List.map(subs,ExpressionDump.subscriptString),",")+"}";
-end subsLstString;
-
 protected function isNotComplexVar "returns true if the given var is one dimensional (no array,record...).
 author: Waurich TUD 2014-03"
   input DAE.Element inElem;
@@ -2989,123 +2863,10 @@ algorithm
   end try;
 end getRecordScalars;
 
-protected function getScalarExpSize "gets the number of scalars of an expression.
-author:Waurich TUD 2014-04"
-  input DAE.Exp inExp;
-  output Integer size;
-algorithm
-  size := match inExp
-    local
-      DAE.ComponentRef cref;
-      list<DAE.Exp> exps;
-      list<DAE.Var> vl;
-      list<DAE.Type> tyl;
-      Integer exps_len;
-
-    // tuple
-    case DAE.TUPLE(exps as _ :: _)
-      algorithm
-        exps_len := intAdd(1 for exp guard(Expression.isNotWild(exp)) in exps);
-        size := intAdd(getScalarExpSize(exp) for exp in exps);
-      then
-        max(size, exps_len);
-
-    // record cref
-    case DAE.CREF(ty = DAE.T_COMPLEX(varLst = vl as _ :: _))
-      then intAdd(getScalarVarSize(v) for v in vl);
-
-    // array cref
-    case DAE.CREF(componentRef = cref)
-      algorithm
-        size := if ComponentReference.isArrayElement(cref) then
-          listLength(ComponentReference.expandCref(cref, true)) else 1;
-      then
-        size;
-
-    case DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(varLst = vl as _ :: _)))
-      then intAdd(getScalarVarSize(v) for v in vl);
-
-    case DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_TUPLE(types = tyl as _ :: _)))
-      algorithm
-        size := 0;
-        for ty in tyl loop
-          vl := getVarLstFromType(ty);
-
-          if not listEmpty(vl) then
-            size := size + intAdd(getScalarVarSize(v) for v in vl);
-          end if;
-        end for;
-      then
-        size;
-
-    else 0;
-  end match;
-end getScalarExpSize;
-
-protected function getVarLstFromType "gets the list of DAE.Var from a DAE.Type
-author:Waurich TUD 2014-04"
-  input DAE.Type tyIn;
-  output list<DAE.Var> varsOut;
-algorithm
-  varsOut := match tyIn
-    local
-      list<DAE.Var> varLst;
-      list<DAE.Type> tyLst;
-
-    case DAE.T_TUPLE(types = tyLst as _ :: _)
-      then listAppend(getVarLstFromType(ty) for ty in tyLst);
-
-    case DAE.T_COMPLEX(varLst = varLst) then varLst;
-    case DAE.T_SUBTYPE_BASIC(varLst = varLst) then varLst;
-    else {};
-  end match;
-end getVarLstFromType;
-
-protected function getScalarVarSize "gets the number of scalars of an DAE.Var.
-author:Waurich TUD 2014-04"
-  input DAE.Var inVar;
-  output Integer size;
-algorithm
-  size := match inVar
-    local
-      DAE.Type ty;
-      list<DAE.Var> vl;
-
-    case DAE.TYPES_VAR(ty = DAE.T_COMPLEX(varLst = vl as _ :: _))
-      then intAdd(getScalarVarSize(v) for v in vl);
-
-    case DAE.TYPES_VAR(ty = ty as DAE.T_ARRAY(_))
-      then intMul(sz for sz in DAEUtil.expTypeArrayDimensions(ty));
-
-    else 1;
-  end match;
-end getScalarVarSize;
-
-
 // =============================================================================
 // predict if statements
 //
 // =============================================================================
-
-protected function evaluateFunctions_updateStatementEmptyRepl "replace and update the statements but start with an empty replacement.
-author:Waurich TUD 2014-03"
-  input list<DAE.Statement> algsIn;
-  input AvlTreePathFunction.Tree inFuncTree;
-  input Integer inIndex;
-  input Integer recursionLimit;
-  output tuple<list<DAE.Statement>,BackendVarTransform.VariableReplacements> mapTplOut;
-  output AvlTreePathFunction.Tree outFuncTree;
-  output Integer outIndex;
-protected
-  BackendVarTransform.VariableReplacements repl;
-  list<DAE.Statement> algsOut;
-algorithm
-  repl := BackendVarTransform.emptyReplacements();
-  //print("start new evaluation with empty replacement\n"+stringDelimitList(List.map(algsIn,DAEDump.ppStatementStr),"\n")+"\n");
-  (algsOut, outFuncTree, repl, outIndex) := evaluateFunctions_updateStatement(algsIn, inFuncTree, repl, inIndex, {}, recursionLimit);
-  //print("the new evaluated stmts wit empty repl \n"+stringDelimitList(List.map(algsOut,DAEDump.ppStatementStr),"\n")+"\n");
-  mapTplOut := (algsOut, repl);
-end evaluateFunctions_updateStatementEmptyRepl;
 
 protected function evaluateFunctions_updateAllStatements "replace and update all statements and use an initial replacement for each branch
 author: ptaeuber"

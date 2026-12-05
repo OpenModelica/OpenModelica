@@ -296,18 +296,6 @@ algorithm
   end match;
 end assertCondEqual;
 
-protected function printTryToSolve
-  "for debugging"
-  input String instanceName "getInstanceName from caller";
-  input DAE.Exp inExp1 "lhs";
-  input DAE.Exp inExp2 "rhs";
-  input DAE.Exp inExp3 "DAE.CREF or 'der(DAE.CREF())'";
-algorithm
-  print(instanceName + " tries to solve: " +
-    ExpressionBasics.printExpStr(inExp1) + " = " + ExpressionBasics.printExpStr(inExp2) +
-    "\nwith respect to: " + ExpressionBasics.printExpStr(inExp3) + "\n");
-end printTryToSolve;
-
 public function solve
 "Solves an equation consisting of a right hand side (rhs) and a
   left hand side (lhs), with respect to the expression given as

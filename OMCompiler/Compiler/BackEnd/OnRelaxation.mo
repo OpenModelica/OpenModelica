@@ -54,7 +54,6 @@ import BackendVariable;
 import BaseHashSet;
 import ComponentReference;
 protected import ComponentReferenceBasics;
-import Differentiate;
 import DumpGraphML;
 import Expression;
 import ExpressionBasics;
@@ -422,45 +421,6 @@ algorithm
   end matchcontinue;
 end removeRootConnections;
 
-protected function replaceFinalParameter "author: Frenkel TUD 2012-06"
-  input tuple<DAE.Exp, BackendDAE.Variables> itpl;
-  output tuple<DAE.Exp, BackendDAE.Variables> outTpl;
-protected
-  DAE.Exp e;
-  BackendDAE.Variables knvars;
-  Boolean b;
-algorithm
-  (e, knvars) := itpl;
-  (e, (knvars, b)) := Expression.traverseExpBottomUp(e, traverserExpreplaceFinalParameter, (knvars, false));
-  (e, _) := ExpressionSimplify.condsimplify(b, e);
-  outTpl := (e, knvars);
-end replaceFinalParameter;
-
-protected function traverserExpreplaceFinalParameter "author: Frenkel TUD 2012-06"
-  input DAE.Exp inExp;
-  input tuple<BackendDAE.Variables, Boolean> tpl;
-  output DAE.Exp outExp;
-  output tuple<BackendDAE.Variables, Boolean> outTpl;
-algorithm
-  (outExp, outTpl) := matchcontinue (inExp, tpl)
-    local
-      BackendDAE.Variables knvars;
-      DAE.Exp e1;
-      DAE.ComponentRef cr;
-      BackendDAE.Var v;
-    case (DAE.CREF(componentRef=cr), (knvars, _))
-      algorithm
-        (v::_, _) := BackendVariable.getVar(cr, knvars);
-        true := BackendVariable.isFinalVar(v);
-        e1 := BackendVariable.varBindExpStartValue(v);
-      then
-        (e1, (knvars, true));
-
-    else (inExp, tpl);
-  end matchcontinue;
-end traverserExpreplaceFinalParameter;
-
-
 protected function replaceEquationsAddNew
   input list<Integer> inEqnIndxes;
   input list<BackendDAE.Equation> inEqns;
@@ -484,37 +444,6 @@ algorithm
     then replaceEquationsAddNew(indices, eqns, eqSystem);
   end match;
 end replaceEquationsAddNew;
-
-protected function dumpVar "author: Frenkel TUD 2012-05"
-  input Integer id;
-  input BackendDAE.Variables vars;
-protected
-  BackendDAE.Var v;
-algorithm
-  v := BackendVariable.getVarAt(vars, id);
-  print(ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(v)));
-  print("\n");
-end dumpVar;
-
-protected function transposeOrphanVec "author: Frenkel TUD 2012-05"
-  input Integer c;
-  input array<list<Integer>> vec3;
-  input Integer inId;
-  output Integer outId;
-algorithm
-  outId := matchcontinue inId
-    local list<Integer> lst;
-    case _
-      algorithm
-        true := intGt(c, 0);
-        lst := vec3[c];
-        arrayUpdate(vec3, c, inId::lst);
-      then
-        inId + 1;
-    else
-      inId + 1;
-  end matchcontinue;
-end transposeOrphanVec;
 
 protected function markOrphans "author: Frenkel TUD 2012-05"
   input Integer o;
@@ -1611,32 +1540,6 @@ algorithm
   end if;
 end makeGausElimination;
 
-protected function dumpMatrix "author: Frenkel TUD 2012-05"
-  input Integer row;
-  input Integer size;
-  input array<list<tuple<Integer, DAE.Exp>>> matrix;
-algorithm
-  if not intGt(row, size) then
-    print(intString(row) + ": ");
-    BackendDump.debuglst(matrix[row], dumpMatrix1, ", ", "\n");
-    dumpMatrix(row+1, size, matrix);
-  end if;
-end dumpMatrix;
-
-protected function dumpMatrix1 "author: Frenkel TUD 2012-05"
-  input tuple<Integer, DAE.Exp> inTpl;
-  output String s;
-protected
-  Integer c;
-  DAE.Exp e;
-  String cs, es;
-algorithm
-  (c, e) := inTpl;
-  cs := intString(c);
-  es := ExpressionBasics.printExpStr(e);
-  s := stringAppendList({cs, ":", es});
-end dumpMatrix1;
-
 protected function addRows "author: Frenkel TUD 2012-05"
   input list<tuple<Integer, DAE.Exp>> inA;
   input list<tuple<Integer, DAE.Exp>> inB;
@@ -1725,31 +1628,6 @@ algorithm
   //(e, _) := ExpressionSimplify.simplify(e);
   outTpl := (c, e);
 end mulRow;
-
-protected function removeFromCol "author: Frenkel TUD 2012-05"
-  input Integer i;
-  input list<tuple<Integer, DAE.Exp>> inTpl;
-  input list<tuple<Integer, DAE.Exp>> inAcc;
-  output list<tuple<Integer, DAE.Exp>> outAcc;
-algorithm
-  outAcc := match inTpl
-    local
-      DAE.Exp e;
-      Integer c;
-      list<tuple<Integer, DAE.Exp>> rest;
-      case {}
-        then
-          listReverse(inAcc);
-      case (c, _)::rest
-        guard
-          intEq(i, c)
-        then
-          listAppend(listReverse(inAcc), rest);
-      case (c, e)::rest
-        then
-          removeFromCol(i, rest, (c, e)::inAcc);
-  end match;
-end removeFromCol;
 
 protected function makeDummyVar "author: Frenkel TUD 2012-05"
   input tuple<Integer, Integer> inTpl;
@@ -1992,40 +1870,6 @@ algorithm
    end match;
 end transformJacToAdjacencyMatrix1;
 
-protected function transformJacToAdjacencyMatrix "author: Frenkel TUD"
-  input list<tuple<Integer, Integer, BackendDAE.Equation>> jac;
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mT;
-  input CompareFunc func;
-  partial function CompareFunc
-    input DAE.Exp inExp;
-    output Boolean outBool;
-  end CompareFunc;
-algorithm
- () := match jac
-    local
-      Integer c, r;
-      DAE.Exp e;
-      Boolean b;
-      list<tuple<Integer, Integer, BackendDAE.Equation>> rest;
-      list<Integer> lst, lst1;
-    case {}
-      algorithm
-        transformJacToAdjacencyMatrix(jac, m, mT, func);
-      then ();
-    case (r, c, BackendDAE.RESIDUAL_EQUATION(exp = e))::rest
-      algorithm
-        b := func(e);
-        lst := List.consOnTrue(b, c, m[r]);
-        lst1 := List.consOnTrue(b, r, mT[c]);
-        arrayUpdate(m, r, lst);
-        arrayUpdate(mT, c, lst1);
-        transformJacToAdjacencyMatrix(rest, m, mT, func);
-      then
-        ();
-   end match;
-end transformJacToAdjacencyMatrix;
-
 protected function transformJacToMatrix
   input list<tuple<Integer, Integer, BackendDAE.Equation>> jac;
   input Integer row;
@@ -2081,65 +1925,6 @@ algorithm
     then ();
   end matchcontinue;
 end transformJacToMatrix;
-
-protected function dumpJacMatrix
-  input list<tuple<Integer, Integer, BackendDAE.Equation>> jac;
-  input Integer row;
-  input Integer col;
-  input Integer size;
-  input BackendDAE.Variables vars;
-algorithm
-  () := matchcontinue jac
-    local
-      String estr;
-      Integer c, r;
-      DAE.Exp e;
-      BackendDAE.Var v;
-      list<tuple<Integer, Integer, BackendDAE.Equation>> rest;
-      DAE.ComponentRef cr;
-
-    case _ algorithm
-      true := intGt(row, size);
-    then ();
-
-    case _ algorithm
-      true := intGt(col, size);
-      v := BackendVariable.getVarAt(vars, row);
-      cr := BackendVariable.varCref(v);
-      print(";... % ");
-      print(intString(row));
-      print(" ");
-      print(ComponentReferenceBasics.printComponentRefStr(cr)); print("\n");
-      dumpJacMatrix(jac, row+1, 1, size, vars);
-    then ();
-
-    case {} algorithm
-      print("0, ");
-      dumpJacMatrix(jac, row, col+1, size, vars);
-    then ();
-
-    case (r, c, BackendDAE.RESIDUAL_EQUATION(exp = e))::rest algorithm
-      true := intEq(r, row);
-      true := intEq(c, col);
-      estr := ExpressionBasics.printExpStr(e);
-      print(estr); print(", ");
-      dumpJacMatrix(rest, row, col+1, size, vars);
-    then ();
-
-    case (r, c, _)::_ algorithm
-      true := intEq(r, row);
-      true := intLt(col, c);
-      print("0, ");
-      dumpJacMatrix(jac, row, col+1, size, vars);
-    then ();
-
-    case (r, _, _)::_ algorithm
-      false := intEq(r, row);
-      print("0, ");
-      dumpJacMatrix(jac, row, col+1, size, vars);
-    then ();
-  end matchcontinue;
-end dumpJacMatrix;
 
 protected function getEqnsinOrder
   input Integer indx;
@@ -2871,67 +2656,6 @@ algorithm
   end match;
 end markIndexSubgraph;
 
-protected function getIndexesForEqnsRest
-  input Integer i;
-  input Integer size;
-  input Integer id;
-  input Integer mark;
-  input array<Integer> colummarks;
-  input array<Integer> ass1;
-  input array<Integer> ass2;
-  input array<Integer> vec1;
-  input array<Integer> vec2;
-algorithm
-  () := matchcontinue vec2
-  case _
-    algorithm
-      false := intGt(i, size);
-      true := intEq(mark, colummarks[i]);
-      getIndexesForEqnsRest(i+1, size, id, mark, colummarks, ass1, ass2, vec1, vec2);
-    then
-      ();
-  case _
-    algorithm
-      false := intGt(i, size);
-      arrayUpdate(vec1, id, ass2[i]);
-      arrayUpdate(vec2, id, i);
-      getIndexesForEqnsRest(i+1, size, id+1, mark, colummarks, ass1, ass2, vec1, vec2);
-    then
-      ();
-  else
-    then
-      ();
-  end matchcontinue;
-end getIndexesForEqnsRest;
-
-protected function markIndexdColums
-  input Integer i;
-  input Integer size;
-  input Integer mark;
-  input array<Integer> colummarks;
-  input array<Integer> vec2;
-algorithm
-  () := matchcontinue vec2
-  case _
-    algorithm
-      false := intGt(i, size);
-      true := intGt(vec2[i], 0);
-      arrayUpdate(colummarks, vec2[i], mark);
-      markIndexdColums(i+1, size, mark, colummarks, vec2);
-    then
-      ();
-  case _
-    algorithm
-      false := intGt(i, size);
-      markIndexdColums(i+1, size, mark, colummarks, vec2);
-    then
-      ();
-  else
-    then
-      ();
-  end matchcontinue;
-end markIndexdColums;
-
 protected function getOrphans "author: Frenkel TUD 2011-05"
   input Integer indx;
   input Integer size;
@@ -3348,115 +3072,6 @@ algorithm
     case (true, false) then i2;
   end match;
 end aliasMatching1;
-
-protected function naturalMatching "author: Frenkel TUD 2011-05"
-  input BackendDAE.Equation eqn;
-  input BackendDAE.Variables vars;
-  input tuple<Integer, array<Integer>, array<Integer>> inTpl;
-  output tuple<Integer, array<Integer>, array<Integer>> outTpl;
-algorithm
-  outTpl := matchcontinue(eqn, inTpl)
-    local
-      Integer id, i;
-      array<Integer> vec1, vec2;
-      DAE.ComponentRef cr;
-
-    case (BackendDAE.EQUATION(exp = DAE.CREF(componentRef=cr)), (id, vec1, vec2))
-      algorithm
-        false := intGt(vec2[id], 0);
-        (_, i::_) := BackendVariable.getVar(cr, vars);
-        false := intGt(vec1[i], 0);
-        vec1 := arrayUpdate(vec1, i, id);
-        vec2 := arrayUpdate(vec2, id, i);
-      then ((id+1, vec1, vec2));
-    case (_, (id, vec1, vec2))
-      then ((id+1, vec1, vec2));
-  end matchcontinue;
-end naturalMatching;
-
-protected function naturalMatching1 "author: Frenkel TUD 2011-05"
-  input BackendDAE.Equation eqn;
-  input BackendDAE.Variables vars;
-  input tuple<Integer, array<Integer>, array<Integer>> inTpl;
-  output tuple<Integer, array<Integer>, array<Integer>> outTpl;
-algorithm
-  outTpl := matchcontinue(eqn, inTpl)
-    local
-      Integer id, i;
-      array<Integer> vec1, vec2;
-      DAE.ComponentRef cr;
-
-    case (BackendDAE.EQUATION(scalar = DAE.CREF(componentRef=cr)), (id, vec1, vec2))
-      algorithm
-        false := intGt(vec2[id], 0);
-        (_, i::_) := BackendVariable.getVar(cr, vars);
-        false := intGt(vec1[i], 0);
-        vec1 := arrayUpdate(vec1, i, id);
-        vec2 := arrayUpdate(vec2, id, i);
-      then ((id+1, vec1, vec2));
-    case (_, (id, vec1, vec2))
-      then ((id+1, vec1, vec2));
-  end matchcontinue;
-end naturalMatching1;
-
-protected function naturalMatching2 "author: Frenkel TUD 2011-05"
-  input BackendDAE.Equation eqn;
-  input BackendDAE.Variables vars;
-  input tuple<Integer, array<Integer>, array<Integer>> inTpl;
-  output tuple<Integer, array<Integer>, array<Integer>> outTpl;
-algorithm
-  outTpl := matchcontinue(eqn, inTpl)
-    local
-      Integer id, i;
-      array<Integer> vec1, vec2;
-      DAE.Exp e, e1, e2;
-      list<BackendDAE.Var> vlst;
-
-    case (BackendDAE.EQUATION(exp=e1, scalar = e2), (id, vec1, vec2))
-      algorithm
-        false := intGt(vec2[id], 0);
-        e := Expression.expSub(e1, e2);
-        vlst :=BackendEquation.equationVars(eqn, vars);
-        (_, i) := getConstOneVariable(vlst, e, vec1, vars);
-        vec1 := arrayUpdate(vec1, i, id);
-        vec2 := arrayUpdate(vec2, id, i);
-      then ((id+1, vec1, vec2));
-    case (_, (id, vec1, vec2))
-      then ((id+1, vec1, vec2));
-  end matchcontinue;
-end naturalMatching2;
-
-protected function getConstOneVariable "author: Frenkel TUD 2011-05"
-  input list<BackendDAE.Var> vlst;
-  input DAE.Exp e;
-  input array<Integer> vec1;
-  input BackendDAE.Variables vars;
-  output DAE.ComponentRef outCr;
-  output Integer i;
-algorithm
-  (outCr, i) := matchcontinue vlst
-    local
-      BackendDAE.Var v;
-      list<BackendDAE.Var> rest;
-      DAE.ComponentRef cr;
-      DAE.Exp e1, e2;
-    case v::_
-      algorithm
-        cr := BackendVariable.varCref(v);
-        (_, i::_) := BackendVariable.getVar(cr, vars);
-        false := intGt(vec1[i], 0);
-        e1 := Differentiate.differentiateExpSolve(e, cr, NONE());
-        (e2, _) := ExpressionSimplify.simplify(e1);
-        true := Expression.isConstOne(e2) or Expression.isConstMinusOne(e2);
-      then
-        (cr, i);
-    case _::rest
-      algorithm
-        (cr, i) := getConstOneVariable(rest, e, vec1, vars);
-      then
-        (cr, i);
-  end matchcontinue;
-end getConstOneVariable;
 
 annotation(__OpenModelica_Interface="backend");
 end OnRelaxation;

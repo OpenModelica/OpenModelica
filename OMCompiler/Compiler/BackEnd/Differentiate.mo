@@ -1113,24 +1113,6 @@ algorithm
   end for;
 end isUnreadAssignment;
 
-protected function isDiscreteAssignStatment
-  input DAE.Statement inStmt;
-  output Boolean out;
-algorithm
-  out := match inStmt
-   local
-     DAE.Type tp;
-    case DAE.STMT_ASSIGN(type_= tp)
-    then Types.isDiscreteType(tp);
-    case DAE.STMT_ASSIGN_ARR(type_= tp)
-    then Types.isDiscreteType(tp);
-    case DAE.STMT_TUPLE_ASSIGN(type_= tp)
-    then Types.isDiscreteType(tp);
-    else false;
-  end match;
-end isDiscreteAssignStatment;
-
-
 protected function makeDerivedAssignment
   "An assignment to the derivative of a cref with a variable index, which is an
    if-expression, becomes an if-statement. The index has a known value in each
@@ -1630,18 +1612,6 @@ algorithm
   false := listEmpty(values);
   outSubs := list(List.replaceAt(DAE.INDEX(v), pos, inSubs) for v in values);
 end expandFirstVariableIndexSubs;
-
-public function isSeedCref
-"Returns true if the last cref part is prefixed with 'Seed', i.e. x.y.z.SeedLSJac0"
-  input DAE.ComponentRef cr;
-  output Boolean b;
-algorithm
-  b := match cr
-    case DAE.CREF_IDENT() then StringUtil.startsWith(cr.ident, "Seed");
-    case DAE.CREF_QUAL()  then isSeedCref(cr.componentRef);
-    else false;
-  end match;
-end isSeedCref;
 
 protected function differentiateCalls
 "
@@ -3730,21 +3700,6 @@ algorithm
   end if;
   outDiffData.dependenentVars := SOME(depVars);
 end addDependentVars;
-
-protected function addAllVars
-  input list<BackendDAE.Var> inVarsLst;
-  input BackendDAE.DifferentiateInputData inDiffData;
-  output BackendDAE.DifferentiateInputData outDiffData = inDiffData;
-protected
-  BackendDAE.Variables allVars;
-algorithm
-  if isSome(outDiffData.allVars) then
-    allVars := BackendVariable.addVars(inVarsLst, Util.getOption(outDiffData.allVars));
-  else
-    allVars := BackendVariable.listVar(inVarsLst);
-  end if;
-  outDiffData.allVars := SOME(allVars);
-end addAllVars;
 
 protected function reductionIteratorVar
   "Returns a discrete reduction iterator as a variable. Fails for other iterators."

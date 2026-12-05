@@ -244,20 +244,6 @@ algorithm
   outTags := DIVISION(id, style, t)::inTags;
 end addDivisionTag;
 
-protected function addBodyTags "add a body tag in the document.
-  author Frenkel TUD 2012-11"
-  input list<Tag> tags;
-  input Document inDoc;
-  output Document outDoc;
-protected
-  String docType;
-  list<Tag> head, body, t;
-algorithm
-  t := listReverse(tags);
-  DOCUMENT(docType=docType, head=head, body=body) := inDoc;
-  outDoc := DOCUMENT(docType, head, listAppend(body, t));
-end addBodyTags;
-
 protected function dumpDocument " author: Frenkel TUD 2011-08
   print the document to file"
   input Document inDoc;
@@ -658,14 +644,6 @@ function makeLines(blockSize, margin,  n,  ctx) {
   doc := addHeadTag(canvas,doc);
   dumpDocument(doc, fileName+".html");
 end dumpMatrixHTML;
-
-protected function intAbsGt
-  input Integer i1;
-  input Integer i2;
-  output Boolean out;
-algorithm
-  out := intGt(intAbs(i1),intAbs(i2));
-end intAbsGt;
 
 annotation(__OpenModelica_Interface="backend");
 end DumpHTML;

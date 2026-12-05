@@ -45,19 +45,6 @@ encapsulated package BackendDAEEXT
 
 "
 
-public function initMarks
-  input Integer inInteger1;
-  input Integer inInteger2;
-
-  external "C" BackendDAEEXT_initMarks(inInteger1,inInteger2);
-end initMarks;
-
-public function eMark
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_eMark(inInteger);
-end eMark;
-
 /* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
 public function getEMark
   input Integer inInteger;
@@ -65,88 +52,6 @@ public function getEMark
 
   external "C" outBoolean=BackendDAEEXT_getEMark(inInteger);
 end getEMark;*/
-
-public function vMark
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_vMark(inInteger);
-end vMark;
-
-public function getVMark
-  input Integer inInteger;
-  output Boolean outBoolean;
-
-  external "C" outBoolean=BackendDAEEXT_getVMark(inInteger);
-end getVMark;
-
-public function getMarkedEqns
-  output list<Integer> outIntegerLst;
-
-  external "C" outIntegerLst=BackendDAEEXT_getMarkedEqns();
-end getMarkedEqns;
-
-public function getDifferentiatedEqns
-  output list<Integer> outIntegerLst;
-
-  external "C" outIntegerLst=BackendDAEEXT_getDifferentiatedEqns();
-end getDifferentiatedEqns;
-
-public function clearDifferentiated
-
-  external "C" BackendDAEEXT_clearDifferentiated();
-end clearDifferentiated;
-
-public function markDifferentiated
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_markDifferentiated(inInteger);
-end markDifferentiated;
-
-public function getMarkedVariables
-  output list<Integer> outIntegerLst;
-
-  external "C" outIntegerLst=BackendDAEEXT_getMarkedVariables();
-end getMarkedVariables;
-
-public function initLowLink
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_initLowLink(inInteger);
-end initLowLink;
-
-public function initNumber
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_initNumber(inInteger);
-end initNumber;
-
-public function setLowLink
-  input Integer inInteger1;
-  input Integer inInteger2;
-
-  external "C" BackendDAEEXT_setLowLink(inInteger1,inInteger2);
-end setLowLink;
-
-public function getLowLink
-  input Integer inInteger;
-  output Integer outInteger;
-
-  external "C" outInteger=BackendDAEEXT_getLowLink(inInteger);
-end getLowLink;
-
-public function setNumber
-  input Integer inInteger1;
-  input Integer inInteger2;
-
-  external "C" BackendDAEEXT_setNumber(inInteger1,inInteger2);
-end setNumber;
-
-public function getNumber
-  input Integer inInteger;
-  output Integer outInteger;
-
-  external "C" outInteger=BackendDAEEXT_getNumber(inInteger);
-end getNumber;
 
 /* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
 public function dumpMarkedEquations
@@ -216,17 +121,6 @@ public function setAdjacencyMatrix "author: Frenkel TUD 2012-04"
 
   external "C" BackendDAEEXT_setAdjacencyMatrix(nv,ne,nz,m);
 end setAdjacencyMatrix;
-
-public function setAdjacencyMatrixFlat "the adjacency matrix with each row stored as a slice of one flat buffer"
-  input Integer nv;
-  input Integer ne;
-  input Integer nz;
-  input array<Integer> start  "row -> 1-based index of its first entry in data";
-  input array<Integer> len    "row -> number of entries";
-  input array<Integer> data;
-
-  external "C" BackendDAEEXT_setAdjacencyMatrixFlat(nv,ne,nz,start,len,data);
-end setAdjacencyMatrixFlat;
 
 public function setAdjacencyMatrixPieces "the adjacency matrix with each row stored as pieces of one flat buffer, pieces of different rows can share a range"
   input Integer nv;

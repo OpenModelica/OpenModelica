@@ -5433,45 +5433,5 @@ algorithm
 end getDominantAttributeValue;
 
 
-protected function dumpSimpleContainer
-  input SimpleContainer container;
-  output String sOut;
-algorithm
-  sOut := matchcontinue container
-    local
-      DAE.ComponentRef cr1,cr2;
-      DAE.Exp e;
-      String s1,s2;
-      Boolean n1,n2;
-      Integer i1,i2;
-  case ALIAS(cr1,n1,i1,cr2,n2,i2,_,_)
-    algorithm
-      s1 := if n1 then "(-)" else "" ;
-      s2 := if n2 then "(-)" else "" ;
-      s1 := s1 +ComponentReferenceBasics.printComponentRefStr(cr1);
-      s2:= s2 +ComponentReferenceBasics.printComponentRefStr(cr2);
-    then "ALIASE: \t\t"+s1 + " = " +s2+"  ("+intString(i1)+", "+intString(i2)+")";
-  case PARAMETERALIAS(cr1,n1,i1,cr2,n2,i2,_,_)
-    algorithm
-      s1 := if n1 then "(-)" else "" ;
-      s2 := if n2 then "(-)" else "" ;
-      s1 := s1 +ComponentReferenceBasics.printComponentRefStr(cr1);
-      s2:= s2 +ComponentReferenceBasics.printComponentRefStr(cr2);
-    then "PARAMETERALIASE: \t"+s1 + " = " +s2+"  ("+intString(i1)+", "+intString(i2)+")";
-  case TIMEALIAS(cr1,n1,i1,cr2,n2,i2,_,_)
-    algorithm
-      s1 := if n1 then "(-)" else "" ;
-      s2 := if n2 then "(-)" else "" ;
-      s1 := s1 +ComponentReferenceBasics.printComponentRefStr(cr1);
-      s2:= s2 +ComponentReferenceBasics.printComponentRefStr(cr2);
-    then "TIMEALIASE: \t"+s1 + " = " +s2+"  ("+intString(i1)+", "+intString(i2)+")";
-  case TIMEINDEPENTVAR(cr1,_,e,_,_)
-    algorithm
-    then "TIMEINDEPENT: \t"+ComponentReferenceBasics.printComponentRefStr(cr1) + " = " +ExpressionBasics.printExpStr(e);
-  else
-    then "----------";
-  end matchcontinue;
-end dumpSimpleContainer;
-
 annotation(__OpenModelica_Interface="backend");
 end RemoveSimpleEquations;
