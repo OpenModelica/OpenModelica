@@ -135,8 +135,10 @@ public
       case BackendDAE.MAIN(varData = varData, eqData = eqData)
         algorithm
           (varData, eqData) := func(varData, eqData, kind);
-          // allways apply clock alias
-          (varData, eqData) := aliasClocks(varData, eqData, kind);
+          // always apply clock alias for the simulation system
+          if not Partition.kindIsInitial(kind) then
+            (varData, eqData) := aliasClocks(varData, eqData, kind);
+          end if;
           bdae.varData := varData;
           bdae.eqData := eqData;
       then bdae;
@@ -223,7 +225,7 @@ protected
     "
     extends Module.aliasInterface;
   algorithm
-    (varData, eqData) := match (varData, eqData)
+    (varData, eqData) := match (varData, eqData, kind)
       local
         String context;
         UnorderedMap<ComponentRef, Expression> replacements;
@@ -235,7 +237,31 @@ protected
         Pointer<list<Pointer<Variable>>> acc_discrete_states = Pointer.create({});
         Pointer<list<Pointer<Variable>>> acc_previous = Pointer.create({});
 
-      case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM())
+      case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM(), NBPartition.Kind.INI)
+        algorithm
+          context := "Initial";
+          // -----------------------------------
+          //            1. 2. 3.
+          // -----------------------------------
+          alias_records := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual); // no record alias for now
+          (replacements, newEquations) := aliasCausalize(varData.initials, eqData.initials, kind, eqData.uniqueIndex, context, alias_records);
+          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.initials), eqData.uniqueIndex, kind);
+
+          // -----------------------------------
+          // 4. apply replacements
+          // 5. save replacements in bindings of alias variables
+          // -----------------------------------
+          changed := applyReplacements(eqData.initials, varData, replacements);
+          auxEquations := aliasFollowUp(eqData.initials, varData, varData.unknowns, newEquations, EqData.getUniqueIndex(eqData), context, replacements, changed, auxEquations,
+            alias_records, kind, acc_discrete_states, acc_previous);
+          simplifyEquations(auxEquations, acc_discrete_states, acc_previous);
+
+          eqData.initials := EquationPointers.compress(eqData.initials);
+          eqData.initials := EquationPointers.addList(auxEquations, eqData.initials);
+
+      then (varData, eqData);
+
+      case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM(), _)
         algorithm
           context := "Simulation";
           // -----------------------------------
@@ -612,25 +638,29 @@ protected
   protected
     ComponentRef cref;
     Expression exp;
+    Boolean isValid;
+    Boolean isInit = Partition.kindIsInitial(kind);
     Pointer<Equation> eqPtr;
     EquationAttributes attr;
     String kindStr = Partition.Partition.kindToString(kind);
   algorithm
     for keyValueTpl in UnorderedMap.toList(replacements) loop
       (cref, exp) := keyValueTpl;
-      if isValidReplacement(cref, exp, exceptionMap) then
+      isValid := isValidReplacement(cref, exp, exceptionMap, kind);
+      if isValid then
         // replacement is valid - add to newReplacements
         UnorderedMap.add(cref, exp, newReplacements);
-      else
+      end if;
+      if not isValid or isInit then
         // add auxiliary equation
-        attr := BackendDAE.lowerEquationAttributes(ComponentRef.getSubscriptedType(cref), false);
+        attr := BackendDAE.lowerEquationAttributes(ComponentRef.getSubscriptedType(cref), isInit);
         eqPtr := Equation.makeAssignment(Expression.fromCref(cref), exp, uniqueIndex, kindStr, Iterator.EMPTY(), attr);
         auxEquations := eqPtr :: auxEquations;
       end if;
     end for;
 
     if dump and Flags.isSet(Flags.DUMP_REPL) then
-      dumpReplacements(newReplacements, auxEquations);
+      dumpReplacements(newReplacements, auxEquations, isInit);
     end if;
   end checkReplacements;
 
@@ -639,9 +669,12 @@ protected
     input ComponentRef cref;
     input Expression exp;
     input UnorderedMap<ComponentRef, ExceptionKind> exceptionMap;
+    input Partition.Kind kind;
     output Boolean b = true;
   algorithm
     b := match (UnorderedMap.get(cref, exceptionMap), exp)
+      // for the initial system only replace by zero
+      case (NONE(), _) guard Partition.kindIsInitial(kind) then Expression.isZero(exp);
       // no exception for this cref
       case (NONE(), _) then true;
       // cref exception. only allow replacement by a cref
@@ -733,9 +766,10 @@ protected
   function dumpReplacements
     input UnorderedMap<ComponentRef, Expression> replacements;
     input list<Pointer<Equation>> auxEquations = {};
+    input Boolean isInit = false;
   algorithm
     print(Replacements.simpleToString(replacements) + "\n");
-    if not listEmpty(auxEquations) then
+    if not listEmpty(auxEquations) and not isInit then
       print(StringUtil.headline_4("[dumprepl] Found But Illegal Alias Replacements (added as equations):"));
       for eqPtr in auxEquations loop
         print("\t" + Equation.toString(Pointer.access(eqPtr)) + "\n");

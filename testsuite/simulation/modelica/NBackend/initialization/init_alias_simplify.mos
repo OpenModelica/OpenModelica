@@ -1,0 +1,163 @@
+// name: init_alias_simplify
+// keywords: NewBackend, initialization, alias, structural simplify
+// status: correct
+// cflags: --newBackend
+
+loadString("model init_alias_simplify
+  Real p annotation(stateSelect = StateSelect.always);
+  Real T annotation(stateSelect = StateSelect.always);
+  Real X annotation(stateSelect = StateSelect.always);
+  Real dM_dt annotation(stateSelect = StateSelect.never);
+  Real dU_dt annotation(stateSelect = StateSelect.never);
+  Real h_out;
+  Real w_out;
+  Real w_in = 1;
+  Real h_in = 100000;
+equation
+  dM_dt = 3*T^2*der(p) + 2*p*T*der(T) + p^2*der(X);
+  dU_dt = 3*p*T^2*der(p) + 2*p*T^2*der(T) + p/T*der(X);
+  p/T*der(X) = -X;
+  h_out = 2*T + 1;
+  dM_dt = w_in - w_out;
+  dU_dt = w_in*h_in - w_out*h_out;
+  w_out = 2*p;
+initial equation
+  der(p) = 0;
+  der(T) = 0;
+  der(X) = 0;
+end init_alias_simplify;"); getErrorString();
+
+setCommandLineOptions("-d=dumprepl"); getErrorString();
+translateModel(init_alias_simplify); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// =====================================
+//   [dumprepl] Simulation Alias Sets:
+// =====================================
+//
+// Alias Set 1:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) w_in = 1.0; ($RES_BND_10)
+// 	###<No Set Equations>
+//
+// Alias Set 2:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) h_in = 1e5; ($RES_BND_11)
+// 	###<No Set Equations>
+//
+// Alias Set 3:
+// **************
+// 	<No Constant/Parameter Binding>
+// 	### Set Equations:
+// 	[SCAL] (1) w_out = 2.0*p; ($RES_SIM_3)
+//
+// Alias Set 4:
+// **************
+// 	<No Constant/Parameter Binding>
+// 	### Set Equations:
+// 	[SCAL] (1) h_out = 1.0 + 2.0*T; ($RES_SIM_6)
+//
+// [dumprepl] Constant Replacements:
+// ***********************************
+// 	w_in	 ==> 	1.0
+// 	h_in	 ==> 	1e5
+// [dumprepl] Nontrivial Alias Replacements:
+// *******************************************
+// 	p	 ==> 	0.5*w_out
+// 	T	 ==> 	0.5*((-1.0) + h_out)
+//
+// =====================================
+//   [dumprepl] Simulation Alias Sets:
+// =====================================
+//
+// Alias Set 1:
+// **************
+// 	<No Constant/Parameter Binding>
+// 	### Set Equations:
+// 	[SCAL] (1) dM_dt = 1.0 - w_out; ($RES_SIM_5)
+//
+// [dumprepl] Nontrivial Alias Replacements:
+// *******************************************
+// 	w_out	 ==> 	1.0 - dM_dt
+//
+// ==================================
+//   [dumprepl] Clocked Alias Sets:
+// ==================================
+//
+// <No Clocked Alias Sets>
+//
+//
+// ==================================
+//   [dumprepl] Initial Alias Sets:
+// ==================================
+//
+// Alias Set 1:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) -0.5*$DER.dM_dt = 0.0; ($RES_SIM_2)
+// 	###<No Set Equations>
+//
+// Alias Set 2:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) $DER.h_out = 0.0; ($RES_SIM_1)
+// 	###<No Set Equations>
+//
+// Alias Set 3:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) $DER.X = 0.0; ($RES_SIM_0)
+// 	###<No Set Equations>
+//
+// [dumprepl] Constant Replacements:
+// ***********************************
+// 	$DER.dM_dt	 ==> 	0.0
+// 	$DER.h_out	 ==> 	0.0
+// 	$DER.X	 ==> 	0.0
+//
+// ==================================
+//   [dumprepl] Initial Alias Sets:
+// ==================================
+//
+// Alias Set 1:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) 0.0 = -X; ($RES_SIM_7)
+// 	###<No Set Equations>
+//
+// Alias Set 2:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) dU_dt = 0.0; ($RES_SIM_8)
+// 	###<No Set Equations>
+//
+// Alias Set 3:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) dM_dt = 0.0; ($RES_SIM_9)
+// 	###<No Set Equations>
+//
+// [dumprepl] Constant Replacements:
+// ***********************************
+// 	X	 ==> 	-0.0
+// 	dU_dt	 ==> 	0.0
+// 	dM_dt	 ==> 	0.0
+//
+// ==================================
+//   [dumprepl] Initial Alias Sets:
+// ==================================
+//
+// Alias Set 1:
+// **************
+// 	Constant/Parameter Binding: [SCAL] (1) 0.0 = 1e5 - h_out; ($RES_SIM_4)
+// 	###<No Set Equations>
+//
+//
+// ==================================
+//   [dumprepl] Clocked Alias Sets:
+// ==================================
+//
+// <No Clocked Alias Sets>
+//
+//
+// true
+// ""
+// endResult
