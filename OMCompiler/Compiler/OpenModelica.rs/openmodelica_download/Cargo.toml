@@ -27,3 +27,7 @@ default = ["curl"]
 # Without it nothing is downloaded: a file already on disk counts as
 # downloaded, anything else is an error (omgendoc needs no libcurl).
 curl = ["dep:curl"]
+# curl built from source with rustls and linked in, verifying with the CA
+# certificates of the system it runs on (see lib.rs): the Linux packages of the
+# Rust omc run on other distributions than the one they were built on.
+static-curl = ["curl?/static-curl", "curl?/rustls"]

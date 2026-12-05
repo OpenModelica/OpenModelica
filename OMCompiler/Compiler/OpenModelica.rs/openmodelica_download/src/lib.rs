@@ -83,6 +83,8 @@ mod imp {
             easy.connect_timeout(Duration::from_secs(8))?;
             easy.fail_on_error(true)?;
             easy.useragent("OpenModelica/1.0")?;
+            #[cfg(feature = "static-curl")]
+            easy.ssl_options(curl::easy::SslOpt::new().native_ca(true))?;
             Ok(())
         };
         if let Err(e) = setup() {
