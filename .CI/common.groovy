@@ -115,7 +115,7 @@ String testCacheMounts(String runtestCache) {
 }
 
 String buildDepsImage(String name) {
-  return "docker.openmodelica.org/build-deps:${name}-1.28.0"
+  return "docker.openmodelica.org/build-deps:${name}-1.28.1"
 }
 
 // Not an `agent { docker { args } }`: those args are evaluated before a node is
