@@ -3,27 +3,28 @@
 # a bare distribution, with what they recommend, check them, and remove them
 # again. Runs as root.
 #
-#   linux-packages-check.sh <dir with the packages>
+#   linux-packages-check.sh <dir with the packages>...
 set -euo pipefail
 
-DIR=$(readlink -f "${1:?usage: linux-packages-check.sh <package-dir>}")
+[ $# -gt 0 ] || { echo "usage: linux-packages-check.sh <package-dir>..." >&2; exit 1; }
 HERE=$(dirname "$(readlink -f "$0")")
 shopt -s nullglob
+pkgs=()
 
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
-  pkgs=("$DIR"/*.deb)
+  for d in "$@"; do pkgs+=("$(readlink -f "$d")"/*.deb); done
   apt-get update -qq
   apt-get install -y -qq --install-recommends "${pkgs[@]}" >/dev/null
   names=$(for p in "${pkgs[@]}"; do dpkg-deb -f "$p" Package; done)
   remove() { apt-get remove -y -qq "$@" >/dev/null; }
 else
-  pkgs=("$DIR"/*.rpm)
+  for d in "$@"; do pkgs+=("$(readlink -f "$d")"/*.rpm); done
   dnf install -y -q --setopt=install_weak_deps=True "${pkgs[@]}"
   names=$(for p in "${pkgs[@]}"; do rpm -qp --qf '%{NAME}\n' "$p"; done)
   remove() { dnf remove -y -q "$@"; }
 fi
-[ ${#pkgs[@]} -gt 0 ] || { echo "ERROR: no packages in $DIR" >&2; exit 1; }
+[ ${#pkgs[@]} -gt 0 ] || { echo "ERROR: no packages in $*" >&2; exit 1; }
 echo "installed: $names"
 
 nightly=$(grep -e '^openmodelica-nightly' <<<"$names" || true)

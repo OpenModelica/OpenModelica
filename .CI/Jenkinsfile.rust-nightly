@@ -3,11 +3,12 @@
 // The Windows and macOS stages cross-compile in the same ubuntu-26.04-rust image
 // the Rust stages of the main pipeline use: it carries cargo-xwin (clang-cl + a
 // cached MSVC CRT/SDK) and cargo-zigbuild + zig, and the agents bind-mount the
-// macOS SDK. No Windows and no macOS agent takes part. Both Linux targets build
-// on ubuntu-22.04 instead -- x86-64 natively, aarch64 with a GNU cross toolchain
-// -- because a Linux distribution needs the glibc and libstdc++ of its build
-// host; x86-64 pins the few symbols that are newer than EL 9's, the oldest that
-// runs Qt's own binaries. aarch64 ships CLI-only; see nightlyTarget().
+// macOS SDK. No Windows and no macOS agent takes part. The Linux targets build
+// on older distributions instead -- the x86-64 CLI on almalinux-8, the x86-64
+// GUI on ubuntu-22.04, aarch64 with a GNU cross toolchain on ubuntu-22.04 --
+// because a Linux distribution needs the glibc and libstdc++ of its build host.
+// The x86-64 GUI pins the few symbols that are newer than EL 9's, the oldest
+// that runs Qt's own binaries. aarch64 ships CLI-only; see nightlyTarget().
 //
 //   1. 'shared artifacts'  everything that does not depend on the target
 //                          platform, built once: the mmtorust/susan-generated
@@ -226,12 +227,11 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              // 22.04, not the 26.04 image every other stage uses: this target
-              // is native, so the distribution's glibc floor is the agent's.
-              image common.buildDepsImage('ubuntu-22.04-newer-qt')
+              // EL 8, not the 26.04 image every other stage uses: this target
+              // is native, so the CLI needs the glibc and libstdc++ of the agent.
+              image common.buildDepsImage('almalinux-8')
               label 'linux'
-              // CARGO_HOME is /usr/local/cargo in this image, not /opt/rust/cargo:
-              // it carries `full`'s stable rustup, not the `rust` add-on's.
+              // CARGO_HOME is /usr/local/cargo in this image, not /opt/rust/cargo.
               args "--mount type=volume,source=rust-cargo-registry,target=/usr/local/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -254,7 +254,7 @@ pipeline {
               alwaysPull true
               // The 22.04 add-on with the aarch64 cross toolchain and the arm64
               // multiarch libraries, so both Linux targets share one floor.
-              image common.buildDepsImage('ubuntu-22.04-qt-aarch64-linux')
+              image common.buildDepsImage('ubuntu-22.04-rust-nightly-aarch64')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/usr/local/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -277,7 +277,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-wasm')
+              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
               label 'linux'
               // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
               // and the ASYNCIFY/memory-growth variants) is built once, not per run.
@@ -304,7 +304,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-wasm')
+              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
               label 'linux&&!slow'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -338,7 +338,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-win-x86_64')
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -362,7 +362,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-mac')
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -386,7 +386,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-mac')
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -410,7 +410,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-22.04-newer-qt')
+              image common.buildDepsImage('ubuntu-22.04-rust-nightly')
               label 'linux'
               // CARGO_HOME is /usr/local/cargo in this image, not /opt/rust/cargo:
               // it carries `full`'s stable rustup, not the `rust` add-on's.
@@ -487,10 +487,8 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              // -rust-qt-mac, not plain -rust: this stage builds the app bundle,
-              // which deploys Qt out of the macOS kit, and the .dmg, whose
-              // xorriso + libdmg-hfsplus live on that image too.
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-mac')
+              // xorriso + libdmg-hfsplus for the .dmg are on this image.
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -511,26 +509,48 @@ pipeline {
             }
           }
         }
-        stage('linux tarball') {
-          agent {
-            docker {
-              alwaysPull true
-              image common.buildDepsImage('ubuntu-22.04-newer-qt')
-              label 'linux'
-              args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
+        // The CLI half bundles the libraries of EL 8, the GUI half adds the GUI
+        // clients and Qt to that tree with the libraries of 22.04.
+        stage('linux tarballs') {
           when {
             beforeAgent true
             expression { params.BUILD_LINUX }
           }
-          steps {
-            script { common.checkoutSCM() }
-            script {
-              common.packageRustNightlyLinux('linux64', ['nightly-omc-linux64'],
-                params.BUILD_GUI_CLIENTS ? ['nightly-gui-linux64'] : [])
+          stages {
+            stage('linux tarball') {
+              agent {
+                docker {
+                  alwaysPull true
+                  image common.buildDepsImage('almalinux-8')
+                  label 'linux'
+                  args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+                  customWorkspace 'ws/OpenModelica'
+                }
+              }
+              steps {
+                script { common.checkoutSCM() }
+                script { common.packageRustNightlyLinux('linux64', ['nightly-omc-linux64']) }
+              }
+            }
+            stage('linux gui tarball') {
+              agent {
+                docker {
+                  alwaysPull true
+                  image common.buildDepsImage('ubuntu-22.04-rust-nightly')
+                  label 'linux'
+                  args "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
+                       "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
+                  customWorkspace 'ws/OpenModelica'
+                }
+              }
+              when {
+                beforeAgent true
+                expression { params.BUILD_GUI_CLIENTS }
+              }
+              steps {
+                script { common.checkoutSCM() }
+                script { common.packageRustNightlyLinuxGUI('linux64', ['nightly-gui-linux64']) }
+              }
             }
           }
         }
@@ -540,7 +560,7 @@ pipeline {
               alwaysPull true
               // The cross image again: the deploy resolves the tree's ELF closure
               // out of the agent's arm64 multiarch directories.
-              image common.buildDepsImage('ubuntu-22.04-qt-aarch64-linux')
+              image common.buildDepsImage('ubuntu-22.04-rust-nightly-aarch64')
               label 'linux'
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
@@ -554,7 +574,7 @@ pipeline {
             script { common.checkoutSCM() }
             script {
               // No GUI stashes: no Qt kit, so only the CLI distribution.
-              common.packageRustNightlyLinux('linux-aarch64', ['nightly-omc-linux-aarch64'], [])
+              common.packageRustNightlyLinux('linux-aarch64', ['nightly-omc-linux-aarch64'])
             }
           }
         }
@@ -678,7 +698,7 @@ pipeline {
             skipDefaultCheckout false
           }
           steps {
-            script { common.checkRustNightlyLinux('linux64') }
+            script { common.checkRustNightlyLinux('linux64', params.BUILD_GUI_CLIENTS) }
           }
         }
         stage('fedora 44') {
@@ -699,10 +719,31 @@ pipeline {
             skipDefaultCheckout false
           }
           steps {
-            script { common.checkRustNightlyLinuxRpm('linux64') }
+            script { common.checkRustNightlyLinuxRpm('linux64', params.BUILD_GUI_CLIENTS) }
           }
         }
-        // The oldest distribution of the floor of linux64.
+        // The oldest distributions of the CLI and of the GUI of linux64.
+        stage('almalinux 8') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'almalinux:8'
+              label 'linux'
+              args '-u root'
+              customWorkspace 'ws/OpenModelica-check-el8'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_LINUX }
+          }
+          options {
+            skipDefaultCheckout false
+          }
+          steps {
+            script { common.checkRustNightlyLinuxRpm('linux64', false) }
+          }
+        }
         stage('almalinux 9') {
           agent {
             docker {
@@ -721,7 +762,7 @@ pipeline {
             skipDefaultCheckout false
           }
           steps {
-            script { common.checkRustNightlyLinuxRpm('linux64') }
+            script { common.checkRustNightlyLinuxRpm('linux64', params.BUILD_GUI_CLIENTS) }
           }
         }
       }
@@ -743,7 +784,9 @@ pipeline {
           steps {
             script {
               common.publishRustNightlyLinuxPackages(
-                (params.BUILD_LINUX ? ['linux64'] : []) + (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []))
+                (params.BUILD_LINUX ? ['linux64'] : []) +
+                (params.BUILD_LINUX && params.BUILD_GUI_CLIENTS ? ['linux64-gui'] : []) +
+                (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []))
             }
           }
         }
