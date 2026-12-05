@@ -204,6 +204,15 @@ algorithm
   sets := union(set1, set2, sets);
 end merge;
 
+function contains
+  "Returns whether an entry already exists in the forest or not."
+  input Entry entry;
+  input Sets sets;
+  output Boolean found;
+algorithm
+  found := isSome(UnorderedMap.get(entry, sets.elements));
+end contains;
+
 function getEntry
   input Entry entry;
   input Sets sets;
@@ -342,6 +351,31 @@ algorithm
 
   assignedSets := Sets.DISJOINT_SETS(nodes, sets.elements, sets.nodeCount);
 end extractSets;
+
+function printSets
+  "Print out the sets for debugging."
+  input Sets sets;
+protected
+  array<Integer> nodes;
+  list<tuple<Entry, Integer>> entries;
+  Entry e;
+  Integer i;
+algorithm
+  print(intString(sets.nodeCount) + " sets:\n");
+  nodes := sets.nodes;
+  entries := UnorderedMap.toList(sets.elements);
+
+  for p in entries loop
+    (e, i) := p;
+    print("[");
+    print(String(i));
+    print("]");
+    print(EntryString(e));
+    print(" -> ");
+    print(String(nodes[i]));
+    print("\n");
+  end for;
+end printSets;
 
 annotation(__OpenModelica_Interface="util", __OpenModelica_isBaseClass=true);
 end DisjointSets;

@@ -391,6 +391,35 @@ public
     end if;
   end reserve;
 
+  function map<OT>
+    "Applies a function to each element of the given Vector and creates a new
+     Vector from the results. If shrink is set to true then the new Vector will
+     only allocate enough capacity to hold the new elements, if shrink is set to
+     false it will keep the same capacity as the old Vector."
+    input Vector<T> v;
+    input MapFn fn;
+    input Boolean shrink = true;
+    output Vector<OT> outV;
+
+    partial function MapFn
+      input T value;
+      output OT res;
+    end MapFn;
+  protected
+    array<T> data = Mutable.access(v.data);
+    Integer sz = Mutable.access(v.size);
+    array<OT> new_data;
+    OT dummy = dummy;
+  algorithm
+    new_data := arrayCreateNoInit(if shrink then sz else arrayLength(data), dummy);
+
+    for i in 1:sz loop
+      arrayUpdateNoBoundsChecking(new_data, i, fn(arrayGetNoBoundsChecking(data, i)));
+    end for;
+
+    outV := VECTOR(Mutable.create(new_data), Mutable.create(sz));
+  end map;
+
   function mapToList<OT>
     "Applies a function to each element of the given Vector and creates a new
      list from the results."
@@ -429,6 +458,26 @@ public
         fn(arrayGetNoBoundsChecking(data, i)));
     end for;
   end apply;
+
+  function fold<FT>
+    "Applies the given function to each element in the Vector, updating the
+     given argument as it goes along."
+    input Vector<T> v;
+    input FoldFn fn;
+    input output FT arg;
+
+    partial function FoldFn
+      input T value;
+      input output FT arg;
+    end FoldFn;
+  protected
+    array<T> data = Mutable.access(v.data);
+    Integer sz = Mutable.access(v.size);
+  algorithm
+    for i in 1:sz loop
+      arg := fn(arrayGetNoBoundsChecking(data, i), arg);
+    end for;
+  end fold;
 
   function find
     "Returns the first element and the index of that element for which the given
@@ -516,6 +565,30 @@ public
     res := true;
   end all;
 
+  function any
+    "Returns true if the given function returns true for any element in the
+     Vector, otherwise false."
+    input Vector<T> v;
+    input PredFn fn;
+    output Boolean res;
+
+    partial function PredFn
+      input T e;
+      output Boolean res;
+    end PredFn;
+  protected
+    array<T> data = Mutable.access(v.data);
+  algorithm
+    for i in 1:Mutable.access(v.size) loop
+      if fn(arrayGetNoBoundsChecking(data, i)) then
+        res := true;
+        return;
+      end if;
+    end for;
+
+    res := false;
+  end any;
+
   function none
     "Returns true if the given function returns true for none of the elements in
      the Vector, otherwise false."
@@ -566,6 +639,22 @@ public
     Mutable.update(v1.size, sz2);
     Mutable.update(v2.size, sz1);
   end swap;
+
+  function toString
+    input Vector<T> v;
+    input StringFn stringFn;
+    input String strBegin = "[";
+    input String delim = ", ";
+    input String strEnd = "]";
+    output String str;
+
+    partial function StringFn
+      input T e;
+      output String str;
+    end StringFn;
+  algorithm
+    str := strBegin + stringDelimitList(list(stringFn(e) for e in toArray(v)), delim) + strEnd;
+  end toString;
 
 protected
   function resizeArray

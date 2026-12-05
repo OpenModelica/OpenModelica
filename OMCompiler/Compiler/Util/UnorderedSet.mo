@@ -352,6 +352,23 @@ public
     end for;
   end selfMap;
 
+  function apply
+    "Applies function fn to all elements in set.
+     fn is expected to have side effects."
+    input UnorderedSet<T> set;
+    input ApplyFn fn;
+
+    partial function ApplyFn
+      input T key;
+    end ApplyFn;
+  algorithm
+    for b in Mutable.access(set.buckets) loop
+      for k in b loop
+        fn(k);
+      end for;
+    end for;
+  end apply;
+
   function all
     "Returns true if the given function returns true for all elements in the set,
      otherwise false."
@@ -409,6 +426,35 @@ public
 
     res := false;
   end any;
+
+  function none
+    "Returns true if the given function returns true for none of the elements in
+     the set, otherwise false."
+    input UnorderedSet<T> set;
+    input PredFn fn;
+    output Boolean res;
+
+    partial function PredFn
+      input T key;
+      output Boolean res;
+    end PredFn;
+  algorithm
+    if isEmpty(set) then
+      res := true;
+      return;
+    end if;
+
+    for b in Mutable.access(set.buckets) loop
+      for k in b loop
+        if fn(k) then
+          res := false;
+          return;
+        end if;
+      end for;
+    end for;
+
+    res := true;
+  end none;
 
   function filterOnFalse
     "Returns new set containing elements for which fn returns false"
