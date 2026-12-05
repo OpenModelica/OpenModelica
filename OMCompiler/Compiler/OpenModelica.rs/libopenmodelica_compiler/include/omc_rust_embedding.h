@@ -104,17 +104,18 @@ static inline void *mmc_mk_scon(const char *s)
 static inline void printStacktraceMessages(void) {}
 
 /* djb2 string hash, like the builtin `stringHashDjb2`, over the replacement
- * box. The exact value only
- * needs to be deterministic within a run (OMEdit uses it for a temp filename). */
+ * box. Must match `metamodelica::stringHashDjb2` (32-bit wrapping accumulator
+ * masked with 0x7fffffff): the FMU export hashes the model name to find the
+ * `<hash>.fmutmp` directory written by omc's `Util.hashFileNamePrefix`. */
 static inline long stringHashDjb2(void *boxed)
 {
   const char *str = MMC_STRINGDATA(boxed);
-  unsigned long hash = 5381;
+  unsigned int hash = 5381;
   int c;
   while ((c = (unsigned char) *str++)) {
-    hash = ((hash << 5) + hash) + (unsigned long) c; /* hash * 33 + c */
+    hash = hash * 33u + (unsigned int) c;
   }
-  return (long) hash;
+  return (long) (hash & 0x7fffffffu);
 }
 
 /* ───────────────────── thread data / callbacks ────────────────────────────
