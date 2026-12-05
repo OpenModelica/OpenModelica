@@ -498,7 +498,10 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
   # relocations away in a non-PIC link, so the wasip1 runtime that links these
   # statically gets a byte-identical module -- while an FMU's `--experimental-pic
   # --shared` SUNDIALS side module can only be linked from PIC objects at all.
-  set(_sundials_cflags "-O2 -fPIC -I${_suitesparse_sources}/AMD/Include -I${_suitesparse_sources}/COLAMD/Include -I${_suitesparse_sources}/BTF/Include -I${_suitesparse_sources}/SuiteSparse_config")
+  #
+  # `-ffile-prefix-map`: the `__FILE__` of SUNDIALS' and Lis' error messages ends
+  # up in the wasm blobs, which the blob store shares between checkouts.
+  set(_sundials_cflags "-O2 -fPIC -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -I${_suitesparse_sources}/AMD/Include -I${_suitesparse_sources}/COLAMD/Include -I${_suitesparse_sources}/BTF/Include -I${_suitesparse_sources}/SuiteSparse_config")
   set(_sundials_toolchain ${CMAKE_CURRENT_BINARY_DIR}/sundials-wasi-toolchain.cmake)
   file(WRITE ${_sundials_toolchain}
     "set(CMAKE_SYSTEM_NAME WASI)\n"
