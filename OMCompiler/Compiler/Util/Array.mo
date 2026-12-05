@@ -129,25 +129,6 @@ algorithm
   end for;
 end heapSort;
 
-function findFirstOnTrue<T>
-  input array<T> inArray;
-  input FuncType inPredicate;
-  output Option<T> outElement;
-
-  partial function FuncType
-    input T inElement;
-    output Boolean outMatch;
-  end FuncType;
-algorithm
-  outElement := NONE();
-  for e in inArray loop
-    if inPredicate(e) then
-      outElement := SOME(e);
-      break;
-    end if;
-  end for;
-end findFirstOnTrue;
-
 function findFirstOnTrueWithIdx<T>
   input array<T> inArray;
   input FuncType inPredicate;
@@ -552,25 +533,6 @@ algorithm
   end if;
 end appendList;
 
-function join<T>
-  "Returns a new array consisting of the elements from both the given arrays."
-  input array<T> arr1;
-  input array<T> arr2;
-  output array<T> outArray;
-protected
-  Integer len1 = arrayLength(arr1), len2 = arrayLength(arr2);
-algorithm
-  if len1 == 0 then
-    outArray := arrayCopy(arr2);
-  elseif len2 == 0 then
-    outArray := arrayCopy(arr1);
-  else
-    outArray := arrayCreateNoInit(len1 + len2, arr1[1]);
-    copyRange(arr1, outArray, 1, len1, 1);
-    copyRange(arr2, outArray, 1, len2, len1 + 1);
-  end if;
-end join;
-
 function copy<T>
   "Copies all values from inArraySrc to inArrayDest. Fails if inArraySrc is
    larger than inArrayDest.
@@ -918,43 +880,6 @@ algorithm
   // to the corresponding elements in arr2.
   res := len1 < len2;
 end isLess;
-
-function insertList<T>
-  input output array<T> arr;
-  input list<T> lst;
-  input Integer startPos;
-protected
-  Integer i = startPos;
-algorithm
-  for e in lst loop
-    arr[i] := e;
-    i := i + 1;
-  end for;
-end insertList;
-
-function remove<T>
-  "Returns a new array without the element at the given index."
-  input array<T> arr;
-  input Integer index;
-  output array<T> outArr;
-protected
-  Integer len = arrayLength(arr);
-algorithm
-  true := index <= len and index >= 1;
-  if len <= 1 then
-    outArr := listArray({});
-  else
-    outArr := arrayCreateNoInit(len - 1, arr[1]);
-
-    for i in 1:index-1 loop
-      arrayUpdateNoBoundsChecking(outArr, i, arrayGetNoBoundsChecking(arr, i));
-    end for;
-
-    for i in index+1:len loop
-      arrayUpdateNoBoundsChecking(outArr, i - 1, arrayGetNoBoundsChecking(arr, i));
-    end for;
-  end if;
-end remove;
 
 function all<T>
   "Returns true if the given predicate function returns true for all elements in

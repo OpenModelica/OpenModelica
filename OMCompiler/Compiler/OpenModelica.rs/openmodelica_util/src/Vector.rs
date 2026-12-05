@@ -21,9 +21,8 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
-use arcstr::ArcStr;
 use metamodelica::Result;
-use metamodelica::{Array, List, cons, listHead, listRest, nil, stringDelimitList};
+use metamodelica::{Array, List, cons, nil};
 use std::sync::Arc;
 
 /// `Vector<T>` aliases `Array<T>`; the `Vec`'s length is the logical size.
@@ -107,24 +106,6 @@ pub fn insert<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, value: T, ind
     Ok(())
 }
 
-pub fn append<T: Clone + 'static>(v1: metamodelica::Ref<Vector<T>>, v2: metamodelica::Ref<Vector<T>>) {
-    // Snapshot v2 first in case v1 == v2 (same Rc) — we still want
-    // documented "append v2 to end of v1" semantics rather than
-    // a RefCell borrow conflict.
-    let extension: Vec<T> = v2.borrow().clone();
-    v1.borrow_mut().extend(extension);
-}
-
-pub fn appendList<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, l: List<T>) -> Result<()> {
-    let mut data = v.borrow_mut();
-    let mut rest = l;
-    while !rest.is_empty() {
-        data.push(listHead(rest.clone())?);
-        rest = listRest(rest)?;
-    }
-    Ok(())
-}
-
 pub fn appendArray<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, arr: Array<T>) {
     let extension: Vec<T> = arr.borrow().clone();
     v.borrow_mut().extend(extension);
@@ -204,20 +185,8 @@ pub fn getNoBounds<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, index: i
     v.borrow()[idx(index)].clone()
 }
 
-pub fn last<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>) -> Result<T> {
-    let data = v.borrow();
-    match data.last() {
-        Some(e) => Ok(e.clone()),
-        None => return Err("Vector.last: empty vector"),
-    }
-}
-
 pub fn size<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>) -> i32 {
     v.borrow().len() as i32
-}
-
-pub fn capacity<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>) -> i32 {
-    v.borrow().capacity() as i32
 }
 
 pub fn isEmpty<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>) -> bool {
@@ -234,22 +203,6 @@ pub fn reserve<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, newCapacity:
     }
 }
 
-pub fn trim<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>) {
-    v.borrow_mut().shrink_to_fit();
-}
-
-pub fn fill<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, value: T, from: i32, to: i32) -> Result<()> {
-    let mut data = v.borrow_mut();
-    let sz = data.len() as i32;
-    if from < 1 || to < 1 || from > sz || to > sz {
-        return Err("Vector.fill: range [{}, {}] out of bounds (size {})");
-    }
-    for i in from..=to {
-        data[idx(i)] = value.clone();
-    }
-    Ok(())
-}
-
 // NOTE on the callback-taking functions below: the user callback may
 // itself read (or even mutate) the same vector — `Vector.apply(v, fn)`
 // where `fn` calls `Vector.getNoBounds(v, i)` is legal MetaModelica.
@@ -263,24 +216,6 @@ pub fn fill<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>, value: T, from:
 /// only for the duration of the clone.
 fn elem_at<T: Clone + 'static>(v: &metamodelica::Ref<Vector<T>>, i: usize) -> Option<T> {
     v.borrow().get(i).cloned()
-}
-
-pub fn map<OT: Clone + 'static, T: Clone + 'static>(
-    v: metamodelica::Ref<Vector<T>>,
-    r#fn: Arc<dyn ::std::ops::Fn(T) -> Result<OT> + 'static>,
-    shrink: bool,
-) -> Result<metamodelica::Ref<Vector<OT>>> {
-    let (len, cap) = {
-        let d = v.borrow();
-        (d.len(), d.capacity())
-    };
-    let mut new_vec: Vec<OT> = Vec::with_capacity(if shrink { len } else { cap });
-    let mut i = 0;
-    while let Some(e) = elem_at(&v, i) {
-        new_vec.push(r#fn(e)?);
-        i += 1;
-    }
-    Ok(metamodelica::Ref::new(metamodelica::arrayFromVec(new_vec)))
 }
 
 pub fn mapToList<OT: Clone + 'static, T: Clone + 'static>(
@@ -313,20 +248,6 @@ pub fn apply<T: Clone + 'static>(
     Ok(())
 }
 
-pub fn fold<FT: Clone + 'static, T: Clone + 'static>(
-    v: metamodelica::Ref<Vector<T>>,
-    r#fn: Arc<dyn ::std::ops::Fn(T, FT) -> Result<FT> + 'static>,
-    arg: FT,
-) -> Result<FT> {
-    let mut acc = arg;
-    let mut i = 0;
-    while let Some(e) = elem_at(&v, i) {
-        acc = r#fn(e, acc)?;
-        i += 1;
-    }
-    Ok(acc)
-}
-
 pub fn find<T: Clone + 'static>(
     v: metamodelica::Ref<Vector<T>>,
     r#fn: Arc<dyn ::std::ops::Fn(T) -> Result<bool> + 'static>,
@@ -355,27 +276,6 @@ pub fn findLast<T: Clone + 'static>(
     Ok((None, -1))
 }
 
-pub fn findFold<FT: Clone + 'static, T: Clone + 'static>(
-    v: metamodelica::Ref<Vector<T>>,
-    r#fn: Arc<dyn ::std::ops::Fn(T, FT) -> Result<(bool, FT)> + 'static>,
-    arg: FT,
-) -> Result<(Option<T>, i32, FT)> {
-    let mut oe: Option<T> = None;
-    let mut index: i32 = -1;
-    let mut acc = arg;
-    let mut i = 0;
-    while let Some(e) = elem_at(&v, i) {
-        let (res, new_acc) = r#fn(e.clone(), acc)?;
-        acc = new_acc;
-        if res {
-            oe = Some(e);
-            index = (i + 1) as i32;
-        }
-        i += 1;
-    }
-    Ok((oe, index, acc))
-}
-
 pub fn all<T: Clone + 'static>(
     v: metamodelica::Ref<Vector<T>>,
     r#fn: Arc<dyn ::std::ops::Fn(T) -> Result<bool> + 'static>,
@@ -390,42 +290,22 @@ pub fn all<T: Clone + 'static>(
     Ok(true)
 }
 
-pub fn any<T: Clone + 'static>(
+pub fn none<T: Clone + 'static>(
     v: metamodelica::Ref<Vector<T>>,
     r#fn: Arc<dyn ::std::ops::Fn(T) -> Result<bool> + 'static>,
 ) -> Result<bool> {
     let mut i = 0;
     while let Some(e) = elem_at(&v, i) {
         if r#fn(e)? {
-            return Ok(true);
+            return Ok(false);
         }
         i += 1;
     }
-    Ok(false)
-}
-
-pub fn none<T: Clone + 'static>(
-    v: metamodelica::Ref<Vector<T>>,
-    r#fn: Arc<dyn ::std::ops::Fn(T) -> Result<bool> + 'static>,
-) -> Result<bool> {
-    Ok(!any(v, r#fn)?)
+    Ok(true)
 }
 
 pub fn copy<T: Clone + 'static>(v: metamodelica::Ref<Vector<T>>) -> metamodelica::Ref<Vector<T>> {
     metamodelica::Ref::new(metamodelica::arrayFromVec(v.borrow().clone()))
-}
-
-pub fn deepCopy<T: Clone + 'static>(
-    v: metamodelica::Ref<Vector<T>>,
-    r#fn: Arc<dyn ::std::ops::Fn(T) -> Result<T> + 'static>,
-) -> Result<metamodelica::Ref<Vector<T>>> {
-    let mut new_vec: Vec<T> = Vec::with_capacity(v.borrow().len());
-    let mut i = 0;
-    while let Some(e) = elem_at(&v, i) {
-        new_vec.push(r#fn(e)?);
-        i += 1;
-    }
-    Ok(metamodelica::Ref::new(metamodelica::arrayFromVec(new_vec)))
 }
 
 pub fn swap<T: Clone + 'static>(v1: metamodelica::Ref<Vector<T>>, v2: metamodelica::Ref<Vector<T>>) {
@@ -437,25 +317,4 @@ pub fn swap<T: Clone + 'static>(v1: metamodelica::Ref<Vector<T>>, v2: metamodeli
     let mut b1 = v1.borrow_mut();
     let mut b2 = v2.borrow_mut();
     std::mem::swap(&mut *b1, &mut *b2);
-}
-
-pub fn toString<T: Clone + 'static>(
-    v: metamodelica::Ref<Vector<T>>,
-    stringFn: Arc<dyn ::std::ops::Fn(T) -> Result<ArcStr> + 'static>,
-    strBegin: ArcStr,
-    delim: ArcStr,
-    strEnd: ArcStr,
-) -> Result<ArcStr> {
-    let mut acc: List<ArcStr> = nil();
-    let len = v.borrow().len();
-    for i in (0..len).rev() {
-        let Some(e) = elem_at(&v, i) else { continue };
-        acc = cons(stringFn(e)?, acc);
-    }
-    let middle = stringDelimitList(acc, delim);
-    let mut s = String::with_capacity(strBegin.len() + middle.len() + strEnd.len());
-    s.push_str(&strBegin);
-    s.push_str(&middle);
-    s.push_str(&strEnd);
-    Ok(ArcStr::from(s))
 }

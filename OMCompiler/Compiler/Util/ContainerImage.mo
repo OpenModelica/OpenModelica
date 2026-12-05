@@ -338,67 +338,6 @@ public
     end if;
   end isAvailableLocally;
 
-  function isCosignAvailable
-    "Check if `cosign` from sigstore is available in PATH.
-     Adds a compiler warning if it isn't."
-    input String logFilePrefix;
-    output Boolean hasCosign;
-  protected
-    String cosignLogFile = logFilePrefix + ".cosign_version.log";
-  algorithm
-    if System.regularFileExists(cosignLogFile) then
-      System.removeFile(cosignLogFile);
-    end if;
-
-    hasCosign := System.systemCall("cosign version", outFile=cosignLogFile) == 0;
-    if not hasCosign then
-      Error.addCompilerWarning("Can't find `cosign` from sigstore in PATH. Signatures of container images can't be verified.");
-      Error.addCompilerNotification("Install cosign from https://github.com/sigstore/cosign to verify and automatically download container images.");
-    end if;
-
-    if System.regularFileExists(cosignLogFile) then
-      System.removeFile(cosignLogFile);
-    end if;
-  end isCosignAvailable;
-
-  function assertSignature
-    "Assert that the signature of the container image is valid.
-     The image is identified by its digest, so this can be checked before the
-     image is downloaded. Fails if the signature can't be verified.
-     Needs `cosign` from sigstore to be in PATH."
-    input ContainerImage image;
-    input String logFilePrefix;
-  protected
-    String cosignLogFile;
-    String cmd;
-    String imageName = toString(image);
-    String imageReference = toString(image, useDigest = true);
-  algorithm
-    cosignLogFile := logFilePrefix + "." + image.repository + "_signature.log";
-    if System.regularFileExists(cosignLogFile) then
-      System.removeFile(cosignLogFile);
-    end if;
-    if not isCosignAvailable(logFilePrefix) then
-      Error.addCompilerError("Can't verify signature of container image '" + imageName + "' without `cosign` from sigstore.");
-      fail();
-    end if;
-
-    // Verification using cosign
-    cmd := "cosign verify " + imageReference +
-           " --certificate-identity=https://github.com/OpenModelica/openmodelica-crossbuild/.github/workflows/publish.yml@refs/tags/v1.28.0" +
-           " --certificate-oidc-issuer=https://token.actions.githubusercontent.com";
-
-    System.appendFile(cosignLogFile, cmd + "\n");
-    if System.systemCall(cmd, outFile=cosignLogFile) <> 0 then
-      Error.addCompilerError("Failed to verify signature of container image '" + imageName + "'.");
-      Error.addCompilerNotification(System.readFile(cosignLogFile) + "\n");
-      System.removeFile(cosignLogFile);
-      fail();
-    end if;
-
-    System.removeFile(cosignLogFile);
-  end assertSignature;
-
   function toString
     "Return container image as string in format
      [[HOST[:PORT]/]NAMESPACE/]REPOSITORY[:TAG], or

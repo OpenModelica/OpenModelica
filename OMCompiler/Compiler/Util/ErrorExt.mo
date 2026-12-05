@@ -132,11 +132,6 @@ function rollbackNumCheckpoints "Used to rollback/delete checkpoints without con
   external "C" ErrorImpl__rollbackNumCheckpoints(OpenModelica.threadData(), n);
 end rollbackNumCheckpoints;
 
-function deleteNumCheckpoints "Used to rollback/delete checkpoints without considering the identifier. Used to reset the error messages after a stack overflow exception."
-  input Integer n;
-  external "C" ErrorImpl__deleteNumCheckpoints(OpenModelica.threadData(), n);
-end deleteNumCheckpoints;
-
 function setCheckpoint "sets a checkpoint for the error messages, so error messages can be rolled back (i.e. deleted) up to this point
 A unique identifier for this checkpoint must be provided. It is checked when doing rollback or deletion"
   input String id "uniqe identifier for the checkpoint (up to the programmer to guarantee uniqueness)";
@@ -151,11 +146,6 @@ If the checkpoint id doesn't match, the application exits with -1.
   input String id "unique identifier";
   external "C" ErrorImpl__delCheckpoint(OpenModelica.threadData(),id);
 end delCheckpoint;
-
-function printErrorsNoWarning
-  output String outString;
-  external "C" outString=Error_printErrorsNoWarning(OpenModelica.threadData());
-end printErrorsNoWarning;
 
 function rollBack "rolls back error messages until the latest checkpoint,
 deleting all error messages added since that point in time. A unique identifier for the checkpoint must be provided
@@ -176,21 +166,6 @@ function pushMessages "Pushes stored pointers back to the error stack."
   input list<Integer> handles "opaque pointers from popCheckPoint";
   external "C" ErrorImpl__pushMessages(OpenModelica.threadData(),handles);
 end pushMessages;
-
-function freeMessages "Pushes stored pointers back to the error stack."
-  input list<Integer> handles "opaque pointers from popCheckPoint";
-  external "C" ErrorImpl__freeMessages(OpenModelica.threadData(),handles);
-end freeMessages;
-
-function isTopCheckpoint
-"@author: adrpo
-  This function checks if the specified checkpoint exists AT THE TOP OF THE STACK!.
-  You can use it to rollBack/delete a checkpoint, but you're
-  not sure that it exists (due to MetaModelica backtracking)."
-  input String id "unique identifier";
-  output Boolean isThere "tells us if the checkpoint exists (true) or doesn't (false)";
-  external "C" isThere=ErrorImpl__isTopCheckpoint(OpenModelica.threadData(),id);
-end isTopCheckpoint;
 
 function setShowErrorMessages
   input Boolean inShow;

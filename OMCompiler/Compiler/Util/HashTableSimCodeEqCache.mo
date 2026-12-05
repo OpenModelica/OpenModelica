@@ -86,16 +86,6 @@ partial function FuncExpStr
   output String res;
 end FuncExpStr;
 
-function emptyHashTable
-"
-  Returns an empty HashTable.
-  Using the default bucketsize..
-"
-  output HashTable hashTable;
-algorithm
-  hashTable := emptyHashTableSized(BaseHashTable.defaultBucketSize);
-end emptyHashTable;
-
 function emptyHashTableSized
 "
   Returns an empty HashTable.

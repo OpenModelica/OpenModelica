@@ -1557,33 +1557,6 @@ algorithm
   end match;
 end addMultiSourceMessage;
 
-public function addMessageOrSourceMessage
-"@author:adrpo
-  Adds a message or a source message depending on the OPTIONAL source file info.
-  If the source file info is not present a normal message is added.
-  If the source file info is present a source message is added"
-  input ErrorTypes.Message inErrorMsg;
-  input ErrorTypes.MessageTokens inMessageTokens;
-  input Option<SourceInfo> inInfoOpt;
-algorithm
-  () := match inInfoOpt
-    local
-      SourceInfo info;
-
-    // we DON'T have an info, add message
-    case NONE()
-      algorithm
-        addMessage(inErrorMsg, inMessageTokens);
-      then ();
-
-    // we have an info, add source message
-    case SOME(info)
-      algorithm
-        addSourceMessage(inErrorMsg, inMessageTokens, info);
-      then ();
-  end match;
-end addMessageOrSourceMessage;
-
 function addTotalMessage
   input ErrorTypes.TotalMessage message;
 protected
@@ -1610,42 +1583,6 @@ public function printMessagesStr "Relations for pretty printing.
 algorithm
   res := ErrorExt.printMessagesStr(warningsAsErrors);
 end printMessagesStr;
-
-public function printErrorsNoWarning "
-  Prints errors only to a string.
-"
-  output String res;
-algorithm
-  res := ErrorExt.printErrorsNoWarning();
-end printErrorsNoWarning;
-
-public function printMessagesStrLst "Returns all messages as a list of strings, one for each message."
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match ()
-    case () then {"Not impl. yet"};
-  end match;
-end printMessagesStrLst;
-
-public function printMessagesStrLstType " Returns all messages as a list of strings, one for each message.
-   Filters out messages of certain type."
-  input ErrorTypes.MessageType inMessageType;
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match inMessageType
-    case _ then {"Not impl. yet"};
-  end match;
-end printMessagesStrLstType;
-
-public function printMessagesStrLstSeverity "Returns all messages as a list of strings, one for each message.
-  Filters out messages of certain severity"
-  input ErrorTypes.Severity inSeverity;
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match inSeverity
-    case _ then {"Not impl. yet"};
-  end match;
-end printMessagesStrLstSeverity;
 
 public function clearMessages "clears the message buffer"
 algorithm
@@ -1674,54 +1611,6 @@ public function getMessages "
 algorithm
   res := ErrorExt.getMessages();
 end getMessages;
-
-public function getMessagesStrType "
-  Return all messages in a matrix format, vector of strings for each
-  message, written out as a string.
-  Filtered by a specific MessageType."
-  input ErrorTypes.MessageType inMessageType;
-  output String outString;
-algorithm
-  outString := "not impl yet.";
-end getMessagesStrType;
-
-public function getMessagesStrSeverity "
-  Return all messages in a matrix format, vector of strings for each
-  message, written out as a string.
-  Filtered by a specific MessageType."
-  input ErrorTypes.Severity inSeverity;
-  output String outString;
-algorithm
-  outString := "not impl yet.";
-end getMessagesStrSeverity;
-
-public function messageTypeStr "
-  Converts a MessageType to a string."
-  input ErrorTypes.MessageType inMessageType;
-  output String outString;
-algorithm
-  outString := match inMessageType
-    case ErrorTypes.SYNTAX() then "SYNTAX";
-    case ErrorTypes.GRAMMAR() then "GRAMMAR";
-    case ErrorTypes.TRANSLATION() then "TRANSLATION";
-    case ErrorTypes.SYMBOLIC() then "SYMBOLIC";
-    case ErrorTypes.SIMULATION() then "SIMULATION";
-    case ErrorTypes.SCRIPTING() then "SCRIPTING";
-  end match;
-end messageTypeStr;
-
-public function severityStr "
-  Converts a Severity to a string."
-  input ErrorTypes.Severity inSeverity;
-  output String outString;
-algorithm
-  outString := match inSeverity
-    case ErrorTypes.INTERNAL() then "Internal error";
-    case ErrorTypes.ERROR() then "Error";
-    case ErrorTypes.WARNING() then "Warning";
-    case ErrorTypes.NOTIFICATION() then "Notification";
-  end match;
-end severityStr;
 
 public function infoStr "
   Converts an SourceInfo into a string ready to be used in error messages.

@@ -77,12 +77,6 @@ public
     output Boolean empty = SBMultiInterval.isEmpty(set.aset);
   end isEmpty;
 
-  function contains
-    input array<Integer> vals;
-    input SBAtomicSet set;
-    output Boolean res = SBMultiInterval.contains(vals, set.aset);
-  end contains;
-
   function intersection
     input SBAtomicSet set1;
     input SBAtomicSet set2;
@@ -107,21 +101,6 @@ public
       end for;
     end if;
   end complement;
-
-  function crossProd
-    input SBAtomicSet set1;
-    input SBAtomicSet set2;
-    output SBAtomicSet res;
-  algorithm
-    res := new(SBMultiInterval.crossProd(set1.aset, set2.aset));
-  end crossProd;
-
-  function cardinality
-    input SBAtomicSet set;
-    input output Integer card = 0;
-  algorithm
-    card := card + SBMultiInterval.cardinality(set.aset);
-  end cardinality;
 
   function aset
     input SBAtomicSet set;

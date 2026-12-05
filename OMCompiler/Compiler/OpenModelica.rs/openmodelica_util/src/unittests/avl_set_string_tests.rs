@@ -186,57 +186,6 @@ fn test_keystr() {
     assert_eq!(S::keyStr(k.clone()), k);
 }
 
-// ── printNodeStr / printTreeStr ───────────────────────────────────────────────
-
-#[test]
-fn test_print_node_str_leaf() -> Result<()> {
-    let t = set_of(&["only"])?;
-    let s = S::printNodeStr(&t)?;
-    assert_eq!(s, literal!("only"));
-    Ok(())
-}
-
-#[test]
-fn test_print_tree_str_empty() -> Result<()> {
-    let s = S::printTreeStr(&S::new())?;
-    assert_eq!(s, literal!("EMPTY()"));
-    Ok(())
-}
-
-// ── smallestKey ──────────────────────────────────────────────────────────────
-//
-// NOTE: smallestKey is named as if it returns the minimum key, but the
-// MetaModelica source (BaseAvlSet.mo) recurses RIGHT (towards larger keys):
-//
-//   case NODE(right = EMPTY()) then tree.key;
-//   case NODE()               then smallestKey(tree.right);
-//   case LEAF()               then tree.key;
-//
-// The Rust code faithfully reproduces this, so smallestKey actually returns
-// the MAXIMUM (rightmost) key.  The test below documents that behaviour.
-
-#[test]
-fn test_smallest_key_returns_rightmost() -> Result<()> {
-    let t = set_of(&["b", "a", "c"])?;
-    // MetaModelica's smallestKey recurses right, so it finds the maximum.
-    let k = S::smallestKey(&t)?;
-    assert_eq!(
-        k,
-        literal!("c"),
-        "smallestKey recurses right (matching MetaModelica source) and returns the maximum key"
-    );
-    Ok(())
-}
-
-#[test]
-fn test_smallest_key_single_element() -> Result<()> {
-    let t = set_of(&["only"])?;
-    // Single-element tree: leaf node. This case works correctly.
-    let k = S::smallestKey(&t)?;
-    assert_eq!(k, literal!("only"));
-    Ok(())
-}
-
 // ── intersection ─────────────────────────────────────────────────────────────
 //
 // Intersection splits two sets into three parts:

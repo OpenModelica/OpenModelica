@@ -583,14 +583,6 @@ algorithm
   saveFlags(Flags.FLAGS(debug_flags, config_flags));
 end set;
 
-public function enableDebug
-  "Enables a debug flag."
-  input Flags.DebugFlag inFlag;
-  output Boolean outOldValue;
-algorithm
-  outOldValue := set(inFlag, true);
-end enableDebug;
-
 public function disableDebug
   "Disables a debug flag."
   input Flags.DebugFlag inFlag;
@@ -1302,14 +1294,6 @@ algorithm
   setConfigValue(inFlag, Flags.INT_FLAG(inValue));
 end setConfigInt;
 
-public function setConfigReal
-  "Sets the value of a real configuration flag."
-  input Flags.ConfigFlag inFlag;
-  input Real inValue;
-algorithm
-  setConfigValue(inFlag, Flags.REAL_FLAG(inValue));
-end setConfigReal;
-
 public function setConfigString
   "Sets the value of a string configuration flag."
   input Flags.ConfigFlag inFlag;
@@ -1919,21 +1903,6 @@ algorithm
       end match;
   end match;
 end printFlagValidOptionsDesc;
-
-protected function sphinxMathMode
-  input String s;
-  output String o = s;
-protected
-  Integer i;
-  list<String> strs;
-  String s1,s2,s3;
-algorithm
-  (i,strs) := System.regex(o, "^(.*)[$]([^$]*)[$](.*)$", 4, extended=true);
-  if i==4 then
-    _::s1::s2::s3::_ := strs;
-    o := s1 + " :math:`" + s2 + "` " + s3;
-  end if;
-end sphinxMathMode;
 
 protected function removeSphinxMathMode
   input String s;

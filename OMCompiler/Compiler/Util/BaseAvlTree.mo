@@ -65,16 +65,6 @@ replaceable partial function valueStr
   output String outString;
 end valueStr;
 
-redeclare function printNodeStr
-  input Tree inNode;
-  output String outString;
-algorithm
-  outString := match inNode
-    case NODE() then "(" + keyStr(inNode.key) + ", " + valueStr(inNode.value) + ")";
-    case LEAF() then "(" + keyStr(inNode.key) + ", " + valueStr(inNode.value) + ")";
-  end match;
-end printNodeStr;
-
 partial function ConflictFunc
   input Value newValue "The value given by the caller.";
   input Value oldValue "The value already in the tree.";
@@ -428,36 +418,6 @@ algorithm
   end match;
 end join;
 
-function forEach
-  "Traverses the tree in depth-first pre-order and applies the given function to
-   each node, but without constructing a new tree like with map."
-  input Tree tree;
-  input EachFunc func;
-
-  partial function EachFunc
-    input Key key;
-    input Value value;
-  end EachFunc;
-algorithm
-  () := match tree
-    case NODE()
-      algorithm
-        forEach(tree.left, func);
-        func(tree.key, tree.value);
-        forEach(tree.right, func);
-      then
-        ();
-
-    case LEAF()
-      algorithm
-        func(tree.key, tree.value);
-      then
-        ();
-
-    case EMPTY() then ();
-  end match;
-end forEach;
-
 redeclare function intersection
 algorithm
   fail();
@@ -574,45 +534,6 @@ algorithm
     else ();
   end match;
 end fold_2;
-
-function foldCond<FT>
-  "Like fold, but if the fold function returns false it will not continue down
-   into the tree (but will still continue with other branches)."
-  input Tree tree;
-  input FoldFunc foldFunc;
-  input output FT value;
-
-  partial function FoldFunc
-    input Key key;
-    input Value value;
-    input output FT foldArg;
-          output Boolean cont;
-  end FoldFunc;
-algorithm
-  value := match tree
-    local
-      Boolean c;
-
-    case NODE()
-      algorithm
-        (value, c) := foldFunc(tree.key, tree.value, value);
-
-        if c then
-          value := foldCond(tree.left, foldFunc, value);
-          value := foldCond(tree.right, foldFunc, value);
-        end if;
-      then
-        value;
-
-    case LEAF()
-      algorithm
-        (value, c) := foldFunc(tree.key, tree.value, value);
-      then
-        value;
-
-    else value;
-  end match;
-end foldCond;
 
 function mapFold<FT>
   "Traverses the tree in depth-first pre-order and applies the given function to

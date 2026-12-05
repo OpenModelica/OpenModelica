@@ -72,22 +72,6 @@ public function trimChar
   external "C" outString=System_trimChar(inString1,inString2);
 end trimChar;
 
-public function strcmp
-"This function returns:
-  0 if inString1 == inString2
-  1 if inString1 >  inString2
- -1 if inString1 <  inString2
- This is different from what C strcmp
- returns (negative values if <, positive values if >).
- We fix negative values to -1 and positive to +1 so
- we can pattern match on them directly in MetaModelica!"
-  input String inString1;
-  input String inString2;
-  output Integer outInteger;
-
-  external "C" outInteger=System_strcmp(inString1,inString2);
-end strcmp;
-
 public function strcmp_offset
 "Like strcmp, but also takes offset and lengths of the strings in order to avoid building them through substring"
   input String string1;
@@ -108,14 +92,6 @@ public function stringFind "locates substring searchStr in str. If succeeds retu
 
   external "C" outInteger=System_stringFind(str,searchStr);
 end stringFind;
-
-public function stringFindString "locates substring searchStr in str. If succeeds return the string, otherwise fail"
-  input String str;
-  input String searchStr;
-  output String outString;
-
-  external "C" outString=System_stringFindString(str,searchStr);
-end stringFindString;
 
 public function regex "Fails and sets Error.mo if the regex does not compile.
 
@@ -426,13 +402,6 @@ public function systemCall
   external "C" outInteger=SystemImpl__systemCall(command,outFile);
 end systemCall;
 
-public function popen "Run the command and return the stdout as a string"
-  input String command;
-  output String contents;
-  output Integer status;
-  external "C" contents=System_popen(OpenModelica.threadData(), command, status);
-end popen;
-
 public function systemCallParallel
   input list<String> inStrings;
   input Integer numThreads;
@@ -474,12 +443,6 @@ public function plotCallBack
   input String variables;
   external "C" SystemImpl__plotCallBack(OpenModelica.threadData(), externalWindow, filename, title, grid, plotType, logX, logY, xLabel, yLabel, x1, x2, y1, y2, curveWidth, curveStyle, legendPosition, footer, autoScale, variables);
 end plotCallBack;
-
-public function loadModelCallBackDefined
-  output Boolean isDefined;
-  external "C"
-  isDefined=SystemImpl__loadModelCallBackDefined(OpenModelica.threadData());
-end loadModelCallBackDefined;
 
 public function loadModelCallBack
   input String modelName;
@@ -558,12 +521,6 @@ public function regularFileReadable
   external "C" outBool = SystemImpl__regularFileReadable(inString);
 end regularFileReadable;
 
-public function regularFileWritable
-  input String inString;
-  output Boolean outBool;
-  external "C" outBool = SystemImpl__regularFileWritable(inString);
-end regularFileWritable;
-
 public function removeFile "Removes a file, returns 0 if suceeds, implemented using remove() in stdio.h"
   input String fileName;
   output Integer res;
@@ -611,24 +568,6 @@ protected function removeDirectory_dispatch
   external "C" outBool=SystemImpl__removeDirectory(inString);
 end removeDirectory_dispatch;
 
-public function getClassnamesForSimulation
-  output String outString;
-  external "C" outString=System_getClassnamesForSimulation();
-end getClassnamesForSimulation;
-
-public function setClassnamesForSimulation
-  input String inString;
-  external "C" System_setClassnamesForSimulation(inString);
-end setClassnamesForSimulation;
-
-public function getVariableValue
-  input Real timeStamp;
-  input list<Real> timeValues;
-  input list<Real> varValues;
-  output Real outValue;
-  external "C" outValue=System_getVariableValue(timeStamp,timeValues,varValues);
-end getVariableValue;
-
 public function getFileModificationTime
 "@author adrpo
  this system function returns the modification time of a file as a
@@ -641,14 +580,6 @@ public function getFileModificationTime
   output Option<Real> outValue;
   external "C" outValue=System_getFileModificationTime(fileName);
 end getFileModificationTime;
-
-public function getCurrentTime
-"@author adrpo
- this system function returns current time elapsed
- since the Epoch (00:00:00 UTC, January 1, 1970)."
-  output Real outValue;
-  external "C" outValue=SystemImpl__getCurrentTime();
-end getCurrentTime;
 
 public function getCurrentDateTime
 "@author Frenkel TUD
@@ -702,22 +633,6 @@ public function getHasOverconstrainedConnectors
   output Boolean hasOverconstrained;
   external "C" hasOverconstrained = System_getHasOverconstrainedConnectors();
 end getHasOverconstrainedConnectors;
-
-public function setPartialInstantiation
-"@author: adrpo
- sets the external flag that signals the
- presence of expandable connectors in a model"
-  input Boolean isPartialInstantiation;
-  external "C" System_setPartialInstantiation(isPartialInstantiation);
-end setPartialInstantiation;
-
-public function getPartialInstantiation
-"@author: adrpo
- retrieves the external flag that signals the
- presence of expandable connectors in a model"
-  output Boolean isPartialInstantiation;
-  external "C" isPartialInstantiation=System_getPartialInstantiation();
-end getPartialInstantiation;
 
 public function setHasStreamConnectors
 "@author: adrpo
@@ -883,91 +798,6 @@ The clock index is 0-31. The function fails if the number is out of range."
   output Integer n;
   external "C" n = System_realtimeNtick(clockIndex);
 end realtimeNtick;
-
-function resetTimer
-"@autor: adrpo
-  this function will reset the timer to 0."
-  external "C" System_resetTimer();
-end resetTimer;
-
-function startTimer
-"@autor: adrpo
-  this function will start counting the time
-  that should be aggregated."
-  external "C" System_startTimer();
-end startTimer;
-
-function stopTimer
-"@autor: adrpo
-  this function will stop counting the time
-  that should be aggregated."
-  external "C" System_stopTimer();
-end stopTimer;
-
-function getTimerIntervalTime
-"@autor: adrpo
-  this function will return the time that
-  passed between the last [startTimer,stopTimer] interval.
-  Notice that if start/stop are called recursively this
-  function will return the time passed between the
-  corresponding intervals.
-  Example:
-  (start1,
-    (start2,
-      (start3, stop3) call getTimerIntervalTime -> (stop3-start3)
-     stop2) call getTimerIntervalTime -> (stop2-start2)
-   stop1)  call getTimerIntervalTime -> (stop1-start1)"
-  output Real timerIntervalTime;
-  external "C" timerIntervalTime=System_getTimerIntervalTime();
-end getTimerIntervalTime;
-
-function getTimerCummulatedTime
-"@autor: adrpo
-  this function will return the cummulated time
-  by adding all the interval times [startTimer,stopTimer].
-  Note that if you have recursive calls to start/stop
-  this function will not return the *correct* time.
-  Example:
-   Recursive:
-     (start1, (start2, (start3, stop3) stop2) stop1)
-     getTimerCummulatedTime =
-       stop3-start3 + stop2-start2 + stop1-start1.
-   Serial:
-     (start1, stop1) (start2, stop2) (start3, stop3)
-     getTimerCummulatedTime =
-       stop3-start3 + stop2-start2 + stop1-start1."
-  output Real timerCummulatedTime;
-  external "C" timerCummulatedTime=System_getTimerCummulatedTime();
-end getTimerCummulatedTime;
-
-function getTimerElapsedTime
-"@autor: adrpo
-  this function will return the time
-  passed since the first call to startTimeer
-  Example:
-    (start1, (start2, (start3, stop3), stop2) ...
-    getTimerSinceFirstStartTime = timeNow-start1."
-  output Real timerElapsedTime;
-  external "C" timerElapsedTime=System_getTimerElapsedTime();
-end getTimerElapsedTime;
-
-function getTimerStackIndex
-"@autor: adrpo
-  this function will return number of
-  times start/stop was called recursively.
-  You can use this function for pretty printing.
-  Example:
-     index 0
-    (start1, index 1
-       (start2, index 2
-          (start3, index 3
-           stop3), index 2
-        stop2) index 1
-     stop1) index 0"
-  output Integer stackIndex;
-  external "C" stackIndex=System_getTimerStackIndex();
-end getTimerStackIndex;
-
 
 public function getUUIDStr "creates the Globally Unique IDentifier and return it as String"
   output String uuidStr;
@@ -1249,13 +1079,6 @@ public function getTerminalWidth
   external "C" width = System_getTerminalWidth();
 end getTerminalWidth;
 
-public function fileIsNewerThan
-  input String file1;
-  input String file2;
-  output Boolean result;
-  external "C" result = System_fileIsNewerThan(file1,file2);
-end fileIsNewerThan;
-
 public function fileContentsEqual
   input String file1;
   input String file2;
@@ -1307,10 +1130,6 @@ public function exit "Exits the compiler at this point with the given exit statu
   input Integer status;
 external "C" exit(status) annotation(Include = "#include <stdlib.h>");
 end exit;
-
-public function threadWorkFailed "Exits the current thread with a failure."
-  external "C" System_threadFail(OpenModelica.threadData());
-end threadWorkFailed;
 
 public function isCancelled "True if the user has requested cancellation of the running operation."
   output Boolean cancelled;
@@ -1366,14 +1185,6 @@ external "C" previousAlarm=SystemImpl__alarm(seconds) annotation(Documentation(i
 <p>Like <a href=\"http://linux.die.net/man/2/alarm\">alarm(2)</a>.</p>
 </html>"));
 end alarm;
-
-public function covertTextFileToCLiteral
-  input String textFile;
-  input String outFile;
-  input String target "this would be what is set for +target=msvc|gcc";
-  output Boolean success;
-external "C" success=SystemImpl__covertTextFileToCLiteral(textFile, outFile, target);
-end covertTextFileToCLiteral;
 
 public function dladdr<T>
   input T symbol "Function pointer";
@@ -1509,12 +1320,6 @@ function fputs
 Outputs a string using the C function fputs.
 </html>"));
 end fputs;
-
-function waitForInput
-  external "C" SystemImpl__waitForInput() annotation(Documentation(info="<html>
-Waits for input, useful for e.g. pausing the compiler in order to turn valgrind instrumentation on/off.
-</html>"));
-end waitForInput;
 
 annotation(__OpenModelica_Interface="util");
 end System;
