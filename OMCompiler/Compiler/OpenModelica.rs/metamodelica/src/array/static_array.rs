@@ -25,10 +25,10 @@ use std::sync::Arc;
 /// * The inherent [`StaticArray::clone`] returns an `Array<T>`, **not**
 ///   `Self`. Generated code occasionally does `TABLE.clone()` and passes
 ///   the result to a function whose MM-level parameter type is
-///   `array<T>` (e.g. `checkArrayModelica`). To keep those call sites
-///   working without a codegen-side rewrite, `.clone()` materialises a
-///   fresh mutable `Array<T>` (deep copy). Use [`StaticArray::share`] to
-///   get a cheap aliasing copy of the `StaticArray` itself.
+///   `array<T>`. To keep those call sites working without a codegen-side
+///   rewrite, `.clone()` materialises a fresh mutable `Array<T>` (deep
+///   copy). Use [`StaticArray::share`] to get a cheap aliasing copy of the
+///   `StaticArray` itself.
 #[derive(Debug)]
 pub struct StaticArray<T> {
     inner: Arc<Vec<T>>,

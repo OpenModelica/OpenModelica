@@ -1258,24 +1258,6 @@ algorithm
   end matchcontinue;
 end getBasePathFromUri;
 
-public function findModelicaPath "Handle modelica:// URIs"
-  input list<String> imps;
-  input list<String> names;
-  input String version;
-  output String basePath;
-algorithm
-  basePath := matchcontinue imps
-    local
-      String mp;
-      list<String> mps;
-
-    case mp::_
-      then findModelicaPath2(mp,names,version,false);
-    case _::mps
-      then findModelicaPath(mps,names,version);
-  end matchcontinue;
-end findModelicaPath;
-
 public function findModelicaPath2 "Handle modelica:// URIs"
   input String mp;
   input list<String> inames;

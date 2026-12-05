@@ -1738,19 +1738,6 @@ algorithm
   end for;
 end getElementsInfo;
 
-public function keywordReplaceable
-"Returns true if RedeclareKeywords contains replaceable."
-  input Option<Absyn.RedeclareKeywords> inAbsynRedeclareKeywordsOption;
-  output Boolean outBoolean;
-algorithm
-  outBoolean:=
-  match inAbsynRedeclareKeywordsOption
-    case SOME(Absyn.REPLACEABLE()) then true;
-    case SOME(Absyn.REDECLARE_REPLACEABLE()) then true;
-    else false;
-  end match;
-end keywordReplaceable;
-
 public function innerOuterStr
 "Helper function to getElementInfo, retrieve the inner outer string."
   input Absyn.InnerOuter inInnerOuter;

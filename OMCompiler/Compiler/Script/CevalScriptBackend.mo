@@ -289,40 +289,6 @@ algorithm
   end match;
 end convertSimulationOptionsToSimCode;
 
-public function buildSimulationOptions
-"@author: adrpo
-  builds a SimulationOptions record from the given input"
-  input DAE.Exp startTime "start time, default 0.0";
-  input DAE.Exp stopTime "stop time, default 1.0";
-  input DAE.Exp numberOfIntervals "number of intervals, default 500";
-  input DAE.Exp stepSize "stepSize, default (stopTime-startTime)/numberOfIntervals";
-  input DAE.Exp tolerance "tolerance, default 1e-6";
-  input DAE.Exp method "method, default 'auto'";
-  input DAE.Exp fileNamePrefix "file name prefix, default ''";
-  input DAE.Exp options "options, default ''";
-  input DAE.Exp outputFormat "output format, default 'plt'";
-  input DAE.Exp variableFilter;
-  input DAE.Exp cflags;
-  input DAE.Exp simflags;
-  output InteractiveTypes.SimulationOptions outSimulationOptions;
-algorithm
-  outSimulationOptions :=
-    InteractiveTypes.SIMULATION_OPTIONS(
-    startTime,
-    stopTime,
-    numberOfIntervals,
-    stepSize,
-    tolerance,
-    method,
-    fileNamePrefix,
-    options,
-    outputFormat,
-    variableFilter,
-    cflags,
-    simflags
-  );
-end buildSimulationOptions;
-
 public function getSimulationOption
 "@author: adrpo
   get the value from simulation option"
@@ -493,19 +459,6 @@ algorithm
   end if;
 end simulationArguments;
 
-public function declaredSimulationArguments
-  "Returns the arguments of simulate and the other simulation calls in the
-   order they are declared, with a sentinel for each argument not given."
-  input Absyn.Path className;
-  input list<tuple<String, Values.Value>> namedArgs;
-  input String callName;
-  output list<Values.Value> args;
-algorithm
-  args := ValuesMake.makeCodeTypeName(className) ::
-    list(simulationArgumentOrDefault(name, namedArgs, unsetSimulationArgument(name))
-         for name in simulationArgumentNames(callName));
-end declaredSimulationArguments;
-
 protected function simulationCallArguments
   "Converts the declared arguments of a simulation call to the arguments it is
    evaluated with. Other calls, and argument lists that do not match the
@@ -556,21 +509,6 @@ algorithm
     names := List.appendElt("resimulateExecutable", names);
   end if;
 end simulationArgumentNames;
-
-protected function unsetSimulationArgument
-  input String name;
-  output Values.Value value;
-algorithm
-  value := match name
-    case "numberOfIntervals" then Values.INTEGER(-1);
-    case "resimulateExecutable" then Values.STRING("");
-    case "startTime" then Values.REAL(System.realNaN());
-    case "stopTime" then Values.REAL(System.realNaN());
-    case "stepSize" then Values.REAL(System.realNaN());
-    case "tolerance" then Values.REAL(System.realNaN());
-    else Values.STRING("<default>");
-  end match;
-end unsetSimulationArgument;
 
 protected function isUnsetSimulationArgument
   input Values.Value value;

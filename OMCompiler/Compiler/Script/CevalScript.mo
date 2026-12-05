@@ -2215,16 +2215,6 @@ algorithm
   end match;
 end isCevaluableFunction2;
 
-protected function dependencyString
-  input tuple<String,list<String>> deps;
-  output String str;
-protected
-  list<String> strs;
-algorithm
-  (str,strs) := deps;
-  str := str + " (" + intString(listLength(strs)) + "): " + stringDelimitList(strs, ",");
-end dependencyString;
-
 protected function reloadClass
   input String filename;
   input String encoding;
