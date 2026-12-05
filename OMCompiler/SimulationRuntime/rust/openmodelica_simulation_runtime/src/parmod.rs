@@ -356,6 +356,7 @@ fn worker(pool: Arc<Pool>, flags: openmodelica_solvers::simflags::SimFlags, main
     // The run's simflags and `-lv` mask live in a thread-local under `std`, so a
     // worker that did not copy them would solve its tasks under the defaults.
     openmodelica_solvers::simflags::set_flags(flags);
+    openmodelica_solvers::counters::use_thread_counters();
     let td = thread_data_for(main_td);
     let mut seen = 0u64;
     loop {

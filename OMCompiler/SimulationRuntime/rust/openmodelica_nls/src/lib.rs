@@ -915,6 +915,9 @@ pub fn lu_solve(a: &[f64], b: &mut [f64], n: usize) -> bool {
 /// [`lu_solve`] also reporting C's `detJac`: `dgesv` leaves the factors in `A`, and
 /// `linearSolverWrapper` reads their diagonal, so the permutation's sign is not in it.
 pub fn lu_solve_det(a: &[f64], b: &mut [f64], n: usize) -> Option<f64> {
+    if n == 1 {
+        return solve_1x1(a[0], &mut b[0]);
+    }
     let mut lu = a[..n * n].to_vec();
     let mut ipiv = alloc::vec![0i32; n];
     if dense_lu::getrf(n, &mut lu, &mut ipiv) != 0 {
@@ -924,8 +927,22 @@ pub fn lu_solve_det(a: &[f64], b: &mut [f64], n: usize) -> Option<f64> {
     Some((0..n).map(|k| lu[k * n + k]).product())
 }
 
+/// What `dgetrf`/`dgetrs` compute for 1×1: `b ← b/a` and the determinant `a`, or
+/// `None` for a zero pivot. Not through LAPACK: a threaded BLAS takes a lock in
+/// every call, and the scalar systems of `--parmodauto` tasks would wait on it.
+fn solve_1x1(a: f64, b: &mut f64) -> Option<f64> {
+    if a == 0.0 {
+        return None;
+    }
+    *b /= a;
+    Some(a)
+}
+
 /// [`lu_solve_det`] factoring `a` in place.
 fn lu_solve_det_in_place(a: &mut [f64], b: &mut [f64], n: usize) -> Option<f64> {
+    if n == 1 {
+        return solve_1x1(a[0], &mut b[0]);
+    }
     let (mut stack, mut heap) = ([0i32; 64], alloc::vec::Vec::new());
     let ipiv = if n <= stack.len() {
         &mut stack[..n]
@@ -945,13 +962,11 @@ fn lu_solve_det_in_place(a: &mut [f64], b: &mut [f64], n: usize) -> Option<f64> 
 /// index of the first zero pivot, straight from `dgetrf`. `A` is copied because
 /// `dgetrf` factors in place and the caller keeps it for the total-pivot fallback.
 pub fn lu_solve_singular_pivot(a: &[f64], b: &mut [f64], n: usize) -> Option<usize> {
-    // What `dgetrf`/`dgetrs` compute for 1×1, without the triangular-solve dispatch.
     if n == 1 {
-        if a[0] == 0.0 {
-            return Some(0);
-        }
-        b[0] /= a[0];
-        return None;
+        return match solve_1x1(a[0], &mut b[0]) {
+            Some(_) => None,
+            None => Some(0),
+        };
     }
     let mut lu = a[..n * n].to_vec();
     let mut ipiv = alloc::vec![0i32; n];
@@ -2680,6 +2695,9 @@ fn log_local_homotopy_start(sys_num: u32, wanted: bool) {
 #[derive(Default)]
 pub struct History {
     entries: alloc::collections::VecDeque<(f64, alloc::vec::Vec<f64>)>,
+    /// Buffers of dropped entries, for the next ones: a solve must not allocate,
+    /// as `--parmodauto` tasks on other threads then wait for the allocator.
+    spare: alloc::vec::Vec<alloc::vec::Vec<f64>>,
 }
 
 impl History {
@@ -2691,6 +2709,14 @@ impl History {
     }
     pub fn value(&self, k: usize, i: usize) -> f64 {
         self.entries[k].1[i]
+    }
+    /// Drop the entries from `from` on, keeping their buffers.
+    fn cut(&mut self, from: usize) {
+        while self.entries.len() > from {
+            if let Some((_, values)) = self.entries.pop_back() {
+                self.spare.push(values);
+            }
+        }
     }
 }
 
@@ -2772,12 +2798,18 @@ pub fn history_guess(h: &History, pick: &Pick, time: f64, guess: &mut [f64]) {
 /// match. A replace cuts a list of more than 10 entries to 5.
 pub fn history_store(h: &mut History, time: f64, x: &[f64]) {
     if h.len() > 0 && same_time(h.time(0), time) {
-        h.entries[0] = (time, x.to_vec());
+        let front = &mut h.entries[0];
+        front.0 = time;
+        front.1.clear();
+        front.1.extend_from_slice(x);
         if h.len() > 10 {
-            h.entries.truncate(5);
+            h.cut(5);
         }
     } else {
-        h.entries.push_front((time, x.to_vec()));
+        let mut values = h.spare.pop().unwrap_or_default();
+        values.clear();
+        values.extend_from_slice(x);
+        h.entries.push_front((time, values));
     }
 }
 
@@ -2785,10 +2817,10 @@ pub fn history_store(h: &mut History, time: f64, x: &[f64]) {
 pub fn history_clean(h: &mut History, time: f64) {
     match h.entries.iter().position(|e| e.0 <= time) {
         Some(k) => {
-            h.entries.drain(..k);
-            h.entries.truncate(1);
+            h.entries.rotate_left(k);
+            h.cut(1);
         }
-        None => h.entries.clear(),
+        None => h.cut(0),
     }
 }
 
@@ -5172,6 +5204,39 @@ mod tests {
         }
         history_store(&mut h, 9.0, &[-1.0]);
         assert_eq!(h.len(), 10);
+    }
+
+    #[test]
+    fn history_reuses_the_buffers_of_dropped_entries() {
+        let mut h = History::default();
+        for k in 0..4 {
+            history_store(&mut h, k as f64, &[k as f64, 0.0]);
+        }
+        let dropped = h.entries[3].1.as_ptr();
+        history_clean(&mut h, 2.5);
+        assert_eq!((h.len(), h.time(0), h.value(0, 0)), (1, 2.0, 2.0));
+        assert_eq!(h.spare.len(), 3);
+        history_store(&mut h, 3.0, &[7.0, 8.0]);
+        assert_eq!(
+            (h.len(), h.value(0, 0), h.value(0, 1), h.value(1, 0)),
+            (2, 7.0, 8.0, 2.0)
+        );
+        assert_eq!(h.spare.len(), 2);
+        assert!(h.entries[0].1.as_ptr() == dropped || h.spare.iter().any(|v| v.as_ptr() == dropped));
+    }
+
+    #[test]
+    fn a_scalar_system_is_a_division() {
+        let mut b = [6.0];
+        assert_eq!(lu_solve_det(&[3.0], &mut b, 1), Some(3.0));
+        assert_eq!(b, [2.0]);
+        let (mut a, mut b) = ([-4.0], [6.0]);
+        assert_eq!(lu_solve_det_in_place(&mut a, &mut b, 1), Some(-4.0));
+        assert_eq!((a, b), ([-4.0], [-1.5]));
+        let mut b = [6.0];
+        assert_eq!(lu_solve_det(&[0.0], &mut b, 1), None);
+        assert_eq!(lu_solve_singular_pivot(&[0.0], &mut b, 1), Some(0));
+        assert_eq!(b, [6.0]);
     }
 
     // `addListElement` replaces the front when the times match and pushes otherwise,
