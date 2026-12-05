@@ -1,6 +1,8 @@
 //! C ABI of omcruntime's Rust part; see include/omcruntime_rust.h.
 
-use std::ffi::{CStr, CString, c_char, c_int};
+#[cfg(feature = "omc")]
+use std::ffi::c_int;
+use std::ffi::{CStr, CString, c_char};
 
 /// # Safety
 /// Every pointer is a NUL-terminated string.
@@ -104,6 +106,7 @@ pub unsafe extern "C" fn omcrs_zip_paths(
 ///
 /// # Safety
 /// `request` is a NUL-terminated string.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_package_manager(request: *const c_char) -> *mut c_char {
     let response = openmodelica_package_manager::call(&unsafe { arg(request) });
@@ -124,6 +127,7 @@ pub unsafe extern "C" fn omcrs_fmi_guide(request: *const c_char) -> *mut c_char 
 ///
 /// # Safety
 /// `a` and `b` are NUL-terminated strings.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_version_compare(a: *const c_char, b: *const c_char, pre: c_int, build: c_int) -> c_int {
     use openmodelica_version::{Version, compare_parts};
@@ -135,6 +139,7 @@ pub unsafe extern "C" fn omcrs_version_compare(a: *const c_char, b: *const c_cha
 ///
 /// # Safety
 /// `s` is a NUL-terminated string.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_version_canonical(s: *const c_char) -> *mut c_char {
     let text = openmodelica_version::canonical(&unsafe { arg(s) });
@@ -145,6 +150,7 @@ pub unsafe extern "C" fn omcrs_version_canonical(s: *const c_char) -> *mut c_cha
 ///
 /// # Safety
 /// `s` is a NUL-terminated string.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_version_is_numbered(s: *const c_char) -> c_int {
     let v = openmodelica_version::Version::parse(&unsafe { arg(s) });
@@ -153,10 +159,12 @@ pub unsafe extern "C" fn omcrs_version_is_numbered(s: *const c_char) -> c_int {
 
 /// # Safety
 /// `p` is a NUL-terminated string.
+#[cfg(feature = "omc")]
 unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
     unsafe { CStr::from_ptr(p) }.to_bytes()
 }
 
+#[cfg(feature = "omc")]
 fn c_bytes(text: Vec<u8>) -> *mut c_char {
     CString::new(text).unwrap_or_default().into_raw()
 }
@@ -165,6 +173,7 @@ fn c_bytes(text: Vec<u8>) -> *mut c_char {
 ///
 /// # Safety
 /// Every pointer is a NUL-terminated string.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_modelica_diff(
     before: *const c_char,
@@ -180,6 +189,7 @@ pub unsafe extern "C" fn omcrs_modelica_diff(
 ///
 /// # Safety
 /// Every pointer is a NUL-terminated string.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_modelica_render(before: *const c_char, merged: *const c_char, format: c_int) -> *mut c_char {
     use openmodelica_modelica_diff::{Format, render_bytes};
@@ -195,6 +205,7 @@ pub unsafe extern "C" fn omcrs_modelica_render(before: *const c_char, merged: *c
 ///
 /// # Safety
 /// `a` and `b` are NUL-terminated strings.
+#[cfg(feature = "omc")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn omcrs_modelica_code_equal(a: *const c_char, b: *const c_char) -> c_int {
     unsafe { openmodelica_modelica_diff::code_equal_bytes(bytes(a), bytes(b)) as c_int }
