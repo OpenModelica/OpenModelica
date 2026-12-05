@@ -12,8 +12,14 @@ openmodelica_wasi = { path = "../openmodelica_wasi" }
 # Without curl-rust's default `ssl` feature the crate only links the system
 # libcurl, whose own TLS backend serves https; that feature would drag
 # openssl-sys in on unix.
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "windows")))'.dependencies]
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "windows", target_os = "linux")))'.dependencies]
 curl = { version = "0.4", default-features = false, optional = true }
+
+# Linux binaries run on other distributions than the one they were built on:
+# curl is built from source with rustls and linked in, and it verifies with the
+# CA certificates of the distribution it runs on (see lib.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+curl = { version = "0.4", default-features = false, features = ["static-curl", "rustls"], optional = true }
 
 # curl-sys never uses a system libcurl on Windows except through vcpkg (MSVC):
 # build it from source, with the OS TLS backend and certificate store

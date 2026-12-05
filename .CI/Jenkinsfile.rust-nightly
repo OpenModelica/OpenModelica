@@ -5,8 +5,9 @@
 // cached MSVC CRT/SDK) and cargo-zigbuild + zig, and the agents bind-mount the
 // macOS SDK. No Windows and no macOS agent takes part. Both Linux targets build
 // on ubuntu-22.04 instead -- x86-64 natively, aarch64 with a GNU cross toolchain
-// -- because a Linux distribution's glibc floor is its build host's and Qt's own
-// binaries need 2.34. aarch64 ships CLI-only; see nightlyTarget().
+// -- because a Linux distribution needs the glibc and libstdc++ of its build
+// host; x86-64 pins the few symbols that are newer than EL 9's, the oldest that
+// runs Qt's own binaries. aarch64 ships CLI-only; see nightlyTarget().
 //
 //   1. 'shared artifacts'  everything that does not depend on the target
 //                          platform, built once: the mmtorust/susan-generated
@@ -688,6 +689,28 @@ pipeline {
               label 'linux'
               args '-u root'
               customWorkspace 'ws/OpenModelica-check-rpm'
+            }
+          }
+          when {
+            beforeAgent true
+            expression { params.BUILD_LINUX }
+          }
+          options {
+            skipDefaultCheckout false
+          }
+          steps {
+            script { common.checkRustNightlyLinuxRpm('linux64') }
+          }
+        }
+        // The oldest distribution of the floor of linux64.
+        stage('almalinux 9') {
+          agent {
+            docker {
+              alwaysPull true
+              image 'almalinux:9'
+              label 'linux'
+              args '-u root'
+              customWorkspace 'ws/OpenModelica-check-el9'
             }
           }
           when {
