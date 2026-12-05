@@ -45,6 +45,7 @@
 
 #include <QGridLayout>
 #include <QMessageBox>
+#include <QFileInfo>
 
 /*!
  * \class CrashReportDialog
