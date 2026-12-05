@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wrap a macOS .app in a compressed .dmg from Linux, where there is no hdiutil:
 # `xorrisofs -hfsplus` writes the HFS+ filesystem, libdmg-hfsplus' `dmg`
-# compresses it. Both are in the rust-qt-mac build-deps image.
+# compresses it. Both are in the rust build-deps image.
 #
 #   mac-dmg.sh <app> <out.dmg> [volume-name]
 
