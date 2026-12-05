@@ -73,7 +73,7 @@ public
 
   record SLICE
     T t;
-    IntLst indices;
+    list<Integer> indices;
   end SLICE;
 
   // ############################################################
@@ -158,24 +158,24 @@ public
   function addToSliceMap
     input T t;
     input Integer i;
-    input UnorderedMap<T, IntLst> map;
+    input UnorderedMap<T, list<Integer>> map;
   algorithm
     UnorderedMap.add(t, i :: UnorderedMap.getOrDefault(t, map, {}), map);
   end addToSliceMap;
 
   function fromTpl
-    input tuple<T, IntLst> tpl;
+    input tuple<T, list<Integer>> tpl;
     output Slice<T> slice;
   protected
     T t;
-    IntLst lst;
+    list<Integer> lst;
   algorithm
     (t, lst) := tpl;
     slice := SLICE(t, lst);
   end fromTpl;
 
   function fromMap
-    input UnorderedMap<T, IntLst> map;
+    input UnorderedMap<T, list<Integer>> map;
     output list<Slice<T>> slices = list(fromTpl(tpl) for tpl in UnorderedMap.toList(map));
   end fromMap;
 
@@ -1899,9 +1899,9 @@ protected
     The key is created from the dimensions and the additional boolean to look up the cref occurence in the map."
     input list<tuple<Dimension, Boolean>> lst   "equation dimension and cref regularity tuple list";
     input UnorderedMap<Key, Val2> map           "map to look up occurence";
-    input Array<Integer> key                    "mutable key";
-    input IntMatrix.Builder m         "adjacency matrix builder";
-    input Integer mode                "index into the mode table";
+    input array<Integer> key                    "mutable key";
+    input IntMatrix.Builder m                   "adjacency matrix builder";
+    input Integer mode                          "index into the mode table";
     input Pointer<Integer> eqn_idx_ptr          "mutable equation index";
     input Integer index = 1                     "dimension index for the key";
   algorithm
@@ -1956,7 +1956,7 @@ protected
   function resolveReductions
     input list<tuple<Subscript, Dimension, Boolean>> lst;
     input UnorderedMap<Key, Val1> map;
-    input Array<Integer> key;
+    input array<Integer> key;
     input ComponentRef stripped;
     input list<Subscript> acc = {};
     input Integer index = 1;
@@ -2391,7 +2391,7 @@ protected
       // build list from range
       case Expression.RANGE() algorithm
         (start, step, stop) := Expression.getIntegerRange(rep, resize);
-      then List.intRange3(start,step, stop);
+      then List.intRange3(start, step, stop);
 
       // resolve individual array elements
       case Expression.ARRAY()

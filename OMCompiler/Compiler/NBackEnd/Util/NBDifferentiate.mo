@@ -4013,8 +4013,8 @@ public
     input Operator operator;
   protected
     Expression diff_arg, current_grad = diffArguments.current_grad, localUp, restProd;
-    Array<List<Expression>> diff_lists = listArray({});
-    List<Expression> arg_products = {}, restArgs;
+    array<list<Expression>> diff_lists = listArray({});
+    list<Expression> arg_products = {}, restArgs;
     Integer idx = 1;
     Boolean isReverse = isSome(diffArguments.adjoint_map);
     Operator mulEWOp = Operator.fromClassification(

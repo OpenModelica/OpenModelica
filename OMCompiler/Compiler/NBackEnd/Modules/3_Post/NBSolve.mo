@@ -875,7 +875,7 @@ public
       // handle records
       else algorithm
         // check if all belong to the same record
-        record_crefs := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+        record_crefs := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual, listLength(var_slices));
         for var_slice in var_slices loop
           var_cref := BVariable.getVarName(Slice.getT(var_slice));
           (var_cref, status) := getVarSlice(var_cref, SOME(var_cref), eqn);
