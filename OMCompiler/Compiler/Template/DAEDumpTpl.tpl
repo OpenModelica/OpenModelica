@@ -227,14 +227,6 @@ match binding
   case DAE.EQBOUND(__) then ' = <%dumpExp(exp)%>'
 end dumpRecordConstructorBinding;
 
-template dumpRecordVarBinding(Binding binding)
-::=
-match binding
-  case UNBOUND(__) then ''
-  case EQBOUND(__) then ' = <%dumpExp(exp)%>'
-  case VALBOUND(__) then 'value bound***** check what to display'
-end dumpRecordVarBinding;
-
 template dumpFunctionBody(list<Element> dAElist)
 ::=
   (dAElist |> lst => dumpFunctionElement(lst) ;separator="\n")+
@@ -1135,10 +1127,6 @@ end dumpComment;
 template dumpCommentStr(Option<String> comment)
 ::= match comment case SOME(cmt) then '<%\ %>"<%System.escapedString(cmt,false)%>"'
 end dumpCommentStr;
-
-template dumpAnnotationOpt(Option<SCode.Annotation> annotation)
-::= match annotation case SOME(ann) then dumpAnnotation(ann)
-end dumpAnnotationOpt;
 
 template dumpAnnotation(SCode.Annotation annotation)
 ::=

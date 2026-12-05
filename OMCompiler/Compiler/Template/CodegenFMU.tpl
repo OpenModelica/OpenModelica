@@ -450,13 +450,6 @@ let numberOfRealInputs = varInfo.numRealInputVars
   >>
 end ModelDefineData;
 
-template dervativeNameCStyle(ComponentRef cr)
- "Generates the name of a derivative in c style, replaces ( with _"
-::=
-  match cr
-  case CREF_QUAL(ident = "$DER") then 'der_<%CodegenUtil.crefStr(componentRef)%>_'
-end dervativeNameCStyle;
-
 template defineExternalFunction(SimCodeFunction.Function fn)
  "Generates external function definitions."
 ::=
@@ -2104,13 +2097,6 @@ template dumpFMIModelVariableCausalityAndBaseType(String causality, String baseT
   else if boolAnd(generateOutputConnectors, boolAnd(stringEq(causality, "output"),stringEq(baseType, "Boolean"))) then "Modelica.Blocks.Interfaces.BooleanOutput"
   else if stringEq(causality, "") then baseType else causality+" "+baseType
 end dumpFMIModelVariableCausalityAndBaseType;
-
-template dumpFMIModelVariableCausality(String causality)
-::=
-  <<
-  <%if stringEq(causality, "") then "" else causality+" "%>
-  >>
-end dumpFMIModelVariableCausality;
 
 template dumpFMI3RealModelVariableStartValue(String causality, list<Real> startValue, Boolean isFixed)
  "The start value part of an FMI 3.0 Real variable declaration.

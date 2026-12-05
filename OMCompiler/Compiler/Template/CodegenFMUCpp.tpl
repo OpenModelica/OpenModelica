@@ -399,22 +399,6 @@ case MODELINFO(varInfo=VARINFO(__), vars=SIMVARS(stateVars = listStates)) then
   >>
 end ModelDefineData;
 
-template DefineVariables(SimVar simVar, Boolean useFlatArrayNotation)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  if stringEq(CodegenUtil.crefStr(name),"$dummy") then
-  <<>>
-  else if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then
-  <<>>
-  else
-  <<
-  #define <%cref(name,useFlatArrayNotation)%>_ <%System.tmpTick()%> <%description%>
-  >>
-end DefineVariables;
-
 template defineExternalFunction(SimCodeFunction.Function fn)
  "Generates external function definitions."
 ::=
@@ -426,56 +410,6 @@ template defineExternalFunction(SimCodeFunction.Function fn)
       >>
 end defineExternalFunction;
 
-
-template setDefaultStartValues(ModelInfo modelInfo)
- "Generates code in c file for function setStartValues() which will set start values for all variables."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars),vars=SIMVARS(__)) then
-  <<
-  // Set values for all variables that define a start value
-  void setDefaultStartValues(ModelInstance *comp) {
-  /*
-  <%vars.stateVars |> var => initValsDefault(var,"realVars",0) ;separator="\n"%>
-  <%vars.derivativeVars |> var => initValsDefault(var,"realVars",numStateVars) ;separator="\n"%>
-  <%vars.algVars |> var => initValsDefault(var,"realVars",intMul(2,numStateVars)) ;separator="\n"%>
-  <%vars.discreteAlgVars |> var => initValsDefault(var, "realVars", intAdd(intMul(2,numStateVars), numAlgVars)) ;separator="\n"%>
-  <%vars.intAlgVars |> var => initValsDefault(var,"integerVars",0) ;separator="\n"%>
-  <%vars.boolAlgVars |> var => initValsDefault(var,"booleanVars",0) ;separator="\n"%>
-  <%vars.stringAlgVars |> var => initValsDefault(var,"stringVars",0) ;separator="\n"%>
-  <%vars.paramVars |> var => initParamsDefault(var,"realParameter") ;separator="\n"%>
-  <%vars.intParamVars |> var => initParamsDefault(var,"integerParameter") ;separator="\n"%>
-  <%vars.boolParamVars |> var => initParamsDefault(var,"booleanParameter") ;separator="\n"%>
-  <%vars.stringParamVars |> var => initParamsDefault(var,"stringParameter") ;separator="\n"%>
-  */
-  }
-  >>
-end setDefaultStartValues;
-
-template setStartValues(ModelInfo modelInfo)
- "Generates code in c file for function setStartValues() which will set start values for all variables."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars),vars=SIMVARS(__)) then
-  <<
-  // Set values for all variables that define a start value
-  void setStartValues(ModelInstance *comp) {
-  /*
-  <%vars.stateVars |> var => initVals(var,"realVars",0) ;separator="\n"%>
-  <%vars.derivativeVars |> var => initVals(var,"realVars",numStateVars) ;separator="\n"%>
-  <%vars.algVars |> var => initVals(var,"realVars",intMul(2,numStateVars)) ;separator="\n"%>
-  <%vars.discreteAlgVars |> var => initVals(var, "realVars", intAdd(intMul(2,numStateVars), numAlgVars)) ;separator="\n"%>
-  <%vars.intAlgVars |> var => initVals(var,"integerVars",0) ;separator="\n"%>
-  <%vars.boolAlgVars |> var => initVals(var,"booleanVars",0) ;separator="\n"%>
-  <%vars.stringAlgVars |> var => initVals(var,"stringVars",0) ;separator="\n"%>
-  <%vars.paramVars |> var => initParams(var,"realParameter") ;separator="\n"%>
-  <%vars.intParamVars |> var => initParams(var,"integerParameter") ;separator="\n"%>
-  <%vars.boolParamVars |> var => initParams(var,"booleanParameter") ;separator="\n"%>
-  <%vars.stringParamVars |> var => initParams(var,"stringParameter") ;separator="\n"%>
-  */
-  }
-  >>
-end setStartValues;
 
 template initVals(SimVar var, String arrayName, Integer offset) ::=
   match var
@@ -490,90 +424,6 @@ template initVals(SimVar var, String arrayName, Integer offset) ::=
       <%str%> =  comp->fmuData->localData[0]-><%arrayName%>[<%intAdd(index,offset)%>];
     >>
 end initVals;
-
-template initParams(SimVar var, String arrayName) ::=
-  match var
-    case SIMVAR(__) then
-    let str = 'comp->fmuData->modelData.<%arrayName%>Data[<%index%>].attribute.start'
-      '<%str%> = comp->fmuData->simulationInfo.<%arrayName%>[<%index%>];'
-end initParams;
-
-
-template initValsDefault(SimVar var, String arrayName, Integer offset) ::=
-  match var
-    case SIMVAR(index=index, type_=type_) then
-    let str = 'comp->fmuData->modelData.<%arrayName%>Data[<%intAdd(index,offset)%>].attribute.start'
-    match initialValue
-      case SOME(v) then
-      '<%str%> = <%initVal(v)%>;'
-      case NONE() then
-        match type_
-          case T_INTEGER(__)
-          case T_REAL(__)
-          case T_ENUMERATION(__)
-          case T_BOOL(__) then '<%str%> = 0;'
-          case T_STRING(__) then '<%str%> = "";'
-          else 'UNKOWN_TYPE'
-end initValsDefault;
-
-template initParamsDefault(SimVar var, String arrayName) ::=
-  match var
-    case SIMVAR(__) then
-    let str = 'comp->fmuData->modelData.<%arrayName%>Data[<%index%>].attribute.start'
-    match initialValue
-      case SOME(v) then
-      '<%str%> = <%initVal(v)%>;'
-end initParamsDefault;
-
-template initVal(Exp initialValue)
-::=
-  match initialValue
-  case ICONST(__) then integer
-  case RCONST(__) then real
-  case SCONST(__) then '"<%Util.escapeModelicaStringToXmlString(string)%>"'
-  case BCONST(__) then if bool then "1" else "0"
-  case ENUM_LITERAL(__) then '<%index%>/*ENUM:<%CodegenUtil.dotPath(name)%>*/'
-  else "*ERROR* initial value of unknown type"
-end initVal;
-
-
-template setExternalFunction(ModelInfo modelInfo)
- "Generates setString function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  let externalFuncs = setExternalFunctionsSwitch(functions)
-  <<
-  fmiStatus setExternalFunction(ModelInstance* c, const fmiValueReference vr, const void* value){
-    switch (vr) {
-    /*
-        <%externalFuncs%>
-    */
-        default:
-            return fmiError;
-    }
-    return fmiOK;
-  }
-
-  >>
-end setExternalFunction;
-
-template setExternalFunctionsSwitch(list<SimCodeFunction.Function> functions)
- "Generates external function definitions."
-::=
-  (functions |> fn => setExternalFunctionSwitch(fn) ; separator="\n")
-end setExternalFunctionsSwitch;
-
-template setExternalFunctionSwitch(SimCodeFunction.Function fn)
- "Generates external function definitions."
-::=
-  match fn
-    case EXTERNAL_FUNCTION(dynamicLoad=true) then
-      let fname = CodegenUtil.extFunctionName(extName, language)
-      <<
-      case $P<%fname%> : ptr_<%fname%>=(ptrT_<%fname%>)value; break;
-      >>
-end setExternalFunctionSwitch;
 
 template accessFunctions(SimCode simCode, String direction, String modelShortName, ModelInfo modelInfo)
  "Generates getters or setters for Real, Integer, Boolean, and String."
