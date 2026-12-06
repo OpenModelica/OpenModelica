@@ -1232,7 +1232,7 @@ void zipRustNightlyWindows(String name, String prefix) {
 
 // openmodelicaup (https://github.com/OpenModelica/openmodelicaup) keeps an
 // install in sync with the zips of the nightly, and writes their manifests.
-String openmodelicaupVersion() { return '0.1.0' }
+String openmodelicaupVersion() { return '0.3.0' }
 
 String openmodelicaup() {
   String exe = ".openmodelicaup/${openmodelicaupVersion()}/openmodelicaup"
