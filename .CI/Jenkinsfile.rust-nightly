@@ -675,8 +675,7 @@ pipeline {
         }
         // Stage 6. The linux64 CLI zip and packages in bare images of newer
         // distributions: a simulation and an FMU of a model that links HDF5
-        // through ModelicaStandardTables. Each uploads what it checked if that
-        // works.
+        // through ModelicaStandardTables.
         stage('ubuntu 26.04') {
           agent {
             docker {
@@ -786,6 +785,31 @@ pipeline {
               common.publishRustNightlyLinuxPackages(
                 (params.BUILD_LINUX ? ['linux64'] : []) +
                 (params.BUILD_LINUX && params.BUILD_GUI_CLIENTS ? ['linux64-gui'] : []) +
+                (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []))
+            }
+          }
+        }
+        // On the build server itself, for master and the maintenance branches
+        // only: the stages that make the zips upload those of a pull request
+        // to pr-testing.
+        stage('nightly zips') {
+          agent {
+            label 'r630-2'
+          }
+          when {
+            beforeAgent true
+            expression {
+              common.nightlyDir() &&
+                (params.BUILD_WINDOWS || params.BUILD_MACOS || params.BUILD_LINUX || params.BUILD_LINUX_AARCH64)
+            }
+          }
+          steps {
+            script {
+              boolean gui = params.BUILD_GUI_CLIENTS
+              common.publishRustNightlyZips(
+                (params.BUILD_WINDOWS ? ['win64'] + (gui ? ['win64-gui'] : []) : []) +
+                (params.BUILD_MACOS ? ['mac-universal'] + (gui ? ['mac-universal-gui'] : []) : []) +
+                (params.BUILD_LINUX ? ['linux64'] + (gui ? ['linux64-gui'] : []) : []) +
                 (params.BUILD_LINUX_AARCH64 ? ['linux-aarch64'] : []))
             }
           }
