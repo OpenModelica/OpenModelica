@@ -84,7 +84,9 @@ set(_xwin_inc
 /imsvc${XWIN_CACHE_DIR}/sdk/include/shared \
 /imsvc${XWIN_CACHE_DIR}/sdk/include/winrt")
 # WIN32_LEAN_AND_MEAN: drop winsock1 from windows.h (OM uses winsock2 directly).
-set(_xwin_flags "--target=${_xwin_arch}-pc-windows-msvc -fuse-ld=lld-link -Wno-unused-command-line-argument /DWIN32_LEAN_AND_MEAN ${_xwin_inc}")
+# /Brepro: no time stamps in the objects and binaries, so that the same sources
+# give the same bytes.
+set(_xwin_flags "--target=${_xwin_arch}-pc-windows-msvc -fuse-ld=lld-link -Wno-unused-command-line-argument /Brepro /DWIN32_LEAN_AND_MEAN ${_xwin_inc}")
 set(CMAKE_C_FLAGS_INIT "${_xwin_flags}")
 set(CMAKE_CXX_FLAGS_INIT "${_xwin_flags}")
 set(CMAKE_ASM_FLAGS_INIT "${_xwin_flags}")
@@ -103,9 +105,9 @@ set(_xwin_libpath
   "-libpath:${XWIN_CACHE_DIR}/crt/lib/${_xwin_arch} \
 -libpath:${XWIN_CACHE_DIR}/sdk/lib/um/${_xwin_arch} \
 -libpath:${XWIN_CACHE_DIR}/sdk/lib/ucrt/${_xwin_arch}")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "${_xwin_libpath}")
-set(CMAKE_SHARED_LINKER_FLAGS_INIT "${_xwin_libpath}")
-set(CMAKE_MODULE_LINKER_FLAGS_INIT "${_xwin_libpath}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "/Brepro ${_xwin_libpath}")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "/Brepro ${_xwin_libpath}")
+set(CMAKE_MODULE_LINKER_FLAGS_INIT "/Brepro ${_xwin_libpath}")
 
 # Programs from the host; libs/headers/packages from BOTH sysroot and prefixes
 # (vcpkg installs under CMAKE_PREFIX_PATH, not the sysroot).

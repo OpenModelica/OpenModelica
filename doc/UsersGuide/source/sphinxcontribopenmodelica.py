@@ -138,6 +138,28 @@ setModelicaPath()
 sendExpression('mkdir("tmp/source")')
 dochome = sendExpression('cd("tmp")')
 
+# What the output shows in place of the paths, the version and the times of
+# this build, so that a page changes only when its examples do. omc gives its
+# home through a symbolic link in CI, and cd() and loadFile() the real path;
+# command-output runs in the source directory.
+_paths = {omhome: u"«OPENMODELICAHOME»", os.path.normpath(omhome): u"«OPENMODELICAHOME»",
+          os.path.realpath(omhome): u"«OPENMODELICAHOME»", dochome: u"«DOCHOME»",
+          os.path.abspath("source"): u"«DOCHOME»"}
+if len(os.path.expanduser("~")) > 1:
+  _paths[os.path.expanduser("~")] = u"«HOME»"
+_paths = sorted(_paths.items(), key=lambda p: -len(p[0]))
+_version = sendExpression("getVersion()")
+# Without the commits after the tag, like release in conf.py.
+_shortversion = re.sub(r"\.[0-9]+\+g[0-9a-f]+", "", _version)
+_times = re.compile(r"""(\btime(?:Frontend|Backend|SimCode|Templates|Compile|Simulation|Total)['"]?\s*[=:]\s*)[0-9.eE+-]+""")
+
+def stable(s):
+  for path, name in _paths:
+    s = s.replace(path, name)
+  if _version:
+    s = s.replace(_version, _shortversion)
+  return _times.sub(u"\\1«seconds»", s)
+
 class ExecDirective(Directive):
   """Execute the specified python code and insert the output into the document"""
   has_content = True
@@ -153,7 +175,17 @@ class ExecDirective(Directive):
       sys.stdout = oldStdout
 
 def fixPaths(s):
-  return str(s).replace(omhome, u"«OPENMODELICAHOME»").replace(dochome, u"«DOCHOME»").strip()
+  return stable(str(s)).strip()
+
+def fixProgramOutput(app, doctree):
+  """The same for the literal blocks of command-output."""
+  for node in doctree.findall(nodes.literal_block):
+    text = node.astext()
+    fixed = stable(text)
+    if fixed != text:
+      # The HTML writer highlights rawsource, and only when it equals the text.
+      node.rawsource = fixed
+      node[:] = [nodes.Text(fixed)]
 
 def onlyNotifications():
   (nm,ne,nw) = messages.counts()
@@ -350,3 +382,5 @@ def setup(app):
     app.add_directive('omc-plot', OMCPlotDirective)
     app.add_directive('omc-loadstring', OMCLoadStringDirective)
     app.add_directive('omc-reset', OMCResetDirective)
+    # After sphinxcontrib.programoutput has run the commands.
+    app.connect('doctree-read', fixProgramOutput, priority=600)
