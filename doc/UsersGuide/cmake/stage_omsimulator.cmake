@@ -33,3 +33,17 @@ file(GLOB includes "${SOURCE}/omsimulator/*.inc")
 if(includes)
   file(COPY ${includes} DESTINATION "${SOURCE}")
 endif()
+
+# The version of OMSimulator itself. Its conf.py gives the one of the
+# OpenModelica checkout around our copy, which names the commit and would
+# change the page with each commit.
+execute_process(
+  COMMAND "${OMSIMULATOR}" --version
+  OUTPUT_VARIABLE version
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "'${OMSIMULATOR} --version' failed (${result})")
+endif()
+string(REGEX REPLACE "^OMSimulator " "" version "${version}")
+file(WRITE "${SOURCE}/releaselink.inc" "Version: ${version}\n")
