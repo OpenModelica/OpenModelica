@@ -654,7 +654,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.ADD, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       case Type.STRING() then ();
@@ -668,7 +668,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       else algorithm
@@ -681,7 +681,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       else algorithm
@@ -710,7 +710,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.ADD_EW, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       case Type.STRING() then ();
@@ -724,7 +724,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB_EW, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       else algorithm
@@ -737,7 +737,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL_EW, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       else algorithm
@@ -760,7 +760,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.AND, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
@@ -772,7 +772,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.OR, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
@@ -784,7 +784,7 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.NOT, false);
   algorithm
-    () := match Type.arrayElementType(resultType)
+    () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
