@@ -553,6 +553,32 @@ uniontype InstNode
     end match;
   end isComponent;
 
+  function isRootElement
+    "true for an element of the root class, also if it is inherited"
+    input InstNode node;
+    output Boolean b;
+  protected
+    InstNode p = borrowParent(node);
+    ScopeRef ext;
+  algorithm
+    while isBaseClass(p) loop
+      CLASS_NODE(nodeType = InstNodeType.BASE_CLASS(parent = ext)) := p;
+      p := borrow(ext);
+    end while;
+    b := isRootClass(p);
+  end isRootElement;
+
+  function isDeclaredConstant
+    "true for a component declared constant, also if its variability changed later"
+    input InstNode node;
+    output Boolean b;
+  algorithm
+    b := match node
+      case COMPONENT_NODE(definition = SOME(SCode.COMPONENT(attributes = SCode.ATTR(variability = SCode.CONST())))) then true;
+      else false;
+    end match;
+  end isDeclaredConstant;
+
   function isIterator
     input InstNode node;
     output Boolean iterator;

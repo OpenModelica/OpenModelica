@@ -58,6 +58,7 @@ resizableOverride.mos \
 resizableSizeDimension.mos \
 resizableDiffIteratorArray.mos \
 resizableOverrideDerived.mos \
+resizableFixedSize.mos \
 resizableAliasStart.mos \
 resizableStartSize.mos \
 resizablePartialLoops.mos \

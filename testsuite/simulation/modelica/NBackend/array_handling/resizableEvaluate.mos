@@ -1,11 +1,14 @@
 // name: resizableEvaluate
-// keywords: NewBackend resizable Evaluate annotation
+// keywords: NewBackend resizable Evaluate annotation constant
 // status: correct
 // cflags: --newBackend --resizableArrays -d=dumpResizable
 // suite: cSources
-// teardown_command: rm -f resizableEvaluate_*
+// teardown_command: rm -f resizableEvaluate_* resizableConstant_* resizableClassConstant_*
 //
-// A parameter with annotation(Evaluate = true) is not resizable.
+// Sizes given by a parameter with annotation(Evaluate = true) or by a constant
+// of the model are resizable, but keep their value: an override is rejected.
+// Constants of other classes stay constant, since they can also be accessed
+// through the class (GasModel.nx).
 
 loadString("
 model resizableEvaluate
@@ -17,10 +20,47 @@ equation
     der(x[i, j]) = -j*x[i, j];
   end for;
 end resizableEvaluate;
+
+model resizableConstant
+  constant Integer N = 6;
+  constant Real c[N] = fill(2, N);
+  Real x[N](each start = 1, each fixed = true);
+equation
+  for i in 1:N loop
+    der(x[i]) = -c[i]*x[i];
+  end for;
+end resizableConstant;
+
+model resizableClassConstant
+  model BaseGas
+    constant Integer nx = 2;
+    constant Real ynom[nx];
+    Real y[nx];
+  equation
+    y = ynom*time;
+  end BaseGas;
+  model Gas
+    extends BaseGas(nx = 2, ynom = {0.4, 0.6});
+  end Gas;
+  model Source
+    replaceable model GasModel = Gas constrainedby BaseGas;
+    GasModel gas;
+    parameter Real y0[GasModel.nx] = GasModel.ynom;
+    Real z[GasModel.nx];
+  equation
+    z = gas.y + y0;
+  end Source;
+  replaceable model GasA = Gas(ynom = {0.3, 0.7}) constrainedby BaseGas;
+  Source s(redeclare model GasModel = GasA);
+end resizableClassConstant;
 "); getErrorString();
 
-simulate(resizableEvaluate, stopTime = 1); getErrorString();
+simulate(resizableEvaluate, stopTime = 1, simflags = "-override=n=5"); getErrorString();
 val(x[4, 3], 1);
+simulate(resizableConstant, stopTime = 1, simflags = "-override=N=8"); getErrorString();
+val(x[6], 1);
+simulate(resizableClassConstant, stopTime = 1); getErrorString();
+val(s.z[2], 1);
 // Result:
 // true
 // ""
@@ -28,15 +68,47 @@ val(x[4, 3], 1);
 //   [dumpResizable] Evaluated Optimal Resizable Parameter Values:
 // =================================================================
 //
+//   n ..... OPTIMAL: 3 (ORIGINAL: 3)
 //   N ..... OPTIMAL: 3 (ORIGINAL: 4)
 //
 // record SimulationResult
 //     resultFile = "resizableEvaluate_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableEvaluate', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableEvaluate', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=n=5'",
+//     messages = "LOG_STDOUT        | warning | It is not possible to override the following quantity: n
+// |                 | |       | It seems to be structural, final, protected or evaluated or has a non-constant binding.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.049786928359307384
+// =================================================================
+//   [dumpResizable] Evaluated Optimal Resizable Parameter Values:
+// =================================================================
+//
+//   N ..... OPTIMAL: 3 (ORIGINAL: 6)
+//
+// record SimulationResult
+//     resultFile = "resizableConstant_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableConstant', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=N=8'",
+//     messages = "LOG_STDOUT        | warning | It is not possible to override the following quantity: N
+// |                 | |       | It seems to be structural, final, protected or evaluated or has a non-constant binding.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.13533257406721527
+// =======================================================================
+//   [dumpResizable] No resizable parameters were detected in the model.
+// =======================================================================
+// record SimulationResult
+//     resultFile = "resizableClassConstant_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableClassConstant', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
 //     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "
 // end SimulationResult;
 // ""
-// 0.04978810534858747
+// 1.4
 // endResult
