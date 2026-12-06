@@ -30,17 +30,17 @@
 //                          the .exe and .dll files of the Windows distribution
 //                          and the Windows FMU loaders of every distribution.
 //                          The packaging stages put the signed files in.
-//   5. 'package'           the Windows zip, installer and MSI, the Linux tar.gz,
+//   5. 'package'           the Windows zip, installer and MSI, the Linux zips,
 //                          .deb and .rpm packages, and `lipo` over the two macOS
 //                          trees into one universal distribution. The full
 //                          distributions carry the User's Guide. Beside them, a
 //                          source tarball that builds without network access.
 //                          The command-line tools ship on their own as
 //                          OpenModelica-CLI-* whether or not the GUI clients
-//                          were built. The linux64 tarballs are uploaded by
+//                          were built. The linux64 zips are published by
 //                          stage 6 instead, and only if it passes; the .deb and
 //                          .rpm packages by stage 7.
-//   6. 'linux64 checks'    the linux64 CLI tarball and the .deb packages on a
+//   6. 'linux64 checks'    the linux64 CLI zip and the .deb packages on a
 //                          bare newer Ubuntu, the .rpm packages on a bare
 //                          Fedora: a simulation and an FMU export must link and
 //                          load, and the packages must install and remove.
@@ -563,7 +563,7 @@ pipeline {
       }
     }
 
-    // Stage 6. The linux64 CLI tarball and packages in bare images of newer
+    // Stage 6. The linux64 CLI zip and packages in bare images of newer
     // distributions: a simulation and an FMU of a model that links HDF5 through
     // ModelicaStandardTables. Each uploads what it checked if that works.
     stage('linux64 checks') {
