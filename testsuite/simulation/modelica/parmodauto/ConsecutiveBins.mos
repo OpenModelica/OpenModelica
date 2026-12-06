@@ -1,0 +1,56 @@
+// name:      ConsecutiveBins
+// keywords:  parmodauto clustering level bins
+// status:    correct
+// cflags:
+//
+// The six equations are on one level of the task graph, and the default
+// clustering puts them into one cluster for each thread. A cluster has to be
+// a run of equations that follow each other in the model, so that the
+// equations of one component stay together: with two threads the first
+// cluster is 13 up to some equation and the second one the rest up to 18.
+// Where the cut is depends on the measured costs. The clusters were picked by
+// cost before, which gave any mix of the six.
+//
+
+loadString("
+model ConsecutiveBins
+  parameter Integer n = 6;
+  Real x[n](each start = 1, each fixed = true);
+equation
+  for i in 1:n loop
+    der(x[i]) = -i*x[i];
+  end for;
+end ConsecutiveBins;
+");
+getErrorString();
+
+echo(false);
+
+setCommandLineOptions("--parmodauto --simCodeTarget=C");
+res := simulate(ConsecutiveBins, stopTime=1, simflags="-parmodNumThreads=2 -parmodClustersPerLevel=2 -parmodExportTaskGraph=ConsecutiveBins_tg.json");
+values := abs(val(x[6], 1.0) - exp(-6)) < 1e-4;
+graph := stringReplace(stringReplace(readFile("ConsecutiveBins_tg.json"), "\n", ""), " ", "");
+first := "\"clusters\":[[][{]\"eqs\":[[]";
+between := "[]],\"lane\":-1[}],[{]\"eqs\":[[]";
+last := "[]],\"lane\":-1[}][]]";
+consecutive := regexBool(graph, first + "13" + between + "14,15,16,17,18" + last)
+            or regexBool(graph, first + "13,14" + between + "15,16,17,18" + last)
+            or regexBool(graph, first + "13,14,15" + between + "16,17,18" + last)
+            or regexBool(graph, first + "13,14,15,16" + between + "17,18" + last)
+            or regexBool(graph, first + "13,14,15,16,17" + between + "18" + last);
+err := getErrorString();
+
+echo(true);
+
+values;
+consecutive;
+err;
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// ""
+// endResult
