@@ -747,8 +747,6 @@ String qtLinuxPrefix() { return qtDir('gcc_64') }
 //   cdylib    the file name cargo gives libOpenModelicaCompiler for it
 //   multiarch the Linux targets' <triple> under lib/; absent elsewhere
 //   arch      the Linux targets' archive-name architecture
-//   checked   the Linux zips are tried on another distribution before they
-//             are uploaded (checkRustNightlyLinux)
 //   floor     the Linux targets' newest glibc and libstdc++ symbol versions the
 //             CLI tree may need: those of the oldest distribution it is for
 //   guiFloor  the same for the tree with the GUI clients and Qt
@@ -813,7 +811,6 @@ Map nightlyTarget(String name) {
       cdylib: 'libOpenModelicaCompiler.so',
       arch: 'x86_64',
       multiarch: 'x86_64-linux-gnu',
-      checked: true,
       floor: [GLIBC: '2.28', GLIBCXX: '3.4.25', CXXABI: '1.3.11'],
       guiFloor: [GLIBC: '2.34', GLIBCXX: '3.4.29', CXXABI: '1.3.13'],
       compat: true,
@@ -1205,7 +1202,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   if (linux) {
     sh "python3 .CI/installer/add-wsl-runtime.py ${nightlyInstallDir('win64')} ${linux}"
   }
-  zipRustNightlyWindows('OpenModelica-CLI')
+  zipRustNightlyWindows('win64', 'OpenModelica-CLI')
   if (!guiStashes) {
     return
   }
@@ -1214,7 +1211,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   addNightlyUsersGuide(nightlyInstallDir('win64'))
-  zipRustNightlyWindows('OpenModelica')
+  zipRustNightlyWindows('win64-gui', 'OpenModelica')
 }
 
 // Stage 6, the installer and the MSI of the full Windows distribution
@@ -1280,8 +1277,8 @@ String restoreNightlyWslRuntime() {
   }
 }
 
-void zipRustNightlyWindows(String prefix) {
-  publishRustNightlyZips('windows', [zipRustNightly(nightlyInstallDir('win64'), prefix, 'x86_64-windows')])
+void zipRustNightlyWindows(String name, String prefix) {
+  stashRustNightlyZip(name, nightlyZipsDir('windows'), zipRustNightly(nightlyInstallDir('win64'), prefix, 'x86_64-windows'))
 }
 
 // openmodelicaup (https://github.com/OpenModelica/openmodelicaup) keeps an
@@ -1323,43 +1320,51 @@ Map zipRustNightly(String tree, String prefix, String platform) {
   return z
 }
 
-// Puts zips of zipRustNightly into omc/builds/<platform>/<nightlyDir()>/, on
-// the build server itself: the zip, then a hard link of it under the usual
-// name, then the manifest, each through a rename. The zips of the two newest
-// versions stay, as a client may still be reading the previous manifest. A
-// build of the same version again replaces its zip; a client in the middle of
-// reading it fails the SHA-256 check and gets the new one at its next update.
-void publishRustNightlyZips(String platform, List zips) {
-  List files = []
-  for (z in zips) {
-    files << z.zip
-    files << z.manifest
+// The directory under omc/builds/ of the zips of a platform; the other files of
+// the build are in <platform>/<nightlyDir()>/.
+String nightlyZipsDir(String platform) { return "${platform}/openmodelicaup" }
+
+// Stashes a zip of zipRustNightly as nightly-zip-<name>, with the directory
+// under omc/builds/ that it goes to, for the checks and for
+// publishRustNightlyZips. Elsewhere than on master and the maintenance
+// branches it is uploaded at once.
+void stashRustNightlyZip(String name, String platform, Map z) {
+  writeFile file: "nightly-zip-${name}.txt", text: "${platform} ${z.zip} ${z.link} ${z.manifest} ${z.versions}"
+  stash name: "nightly-zip-${name}", includes: "${z.zip},${z.manifest},nightly-zip-${name}.txt"
+  if (!nightlyDir()) {
+    uploadRustNightly(z.zip)
+    uploadRustNightly(z.manifest)
   }
-  if (isPR() || !nightlyDir()) {
-    for (f in files) {
-      uploadRustNightly(f)
+}
+
+// Stage 7, on the build server itself, after every other stage passed: puts
+// the zips of stashRustNightlyZip into omc/builds/<platform>/<nightlyDir()>/.
+// All of them are unstashed first. Then for each, the zip, a hard link of it
+// under the usual name and the manifest go into place, each through a rename.
+// The zips of the two newest versions stay, as a client may still be reading
+// the previous manifest. A build of the same version again replaces its zip;
+// a client in the middle of reading it fails the SHA-256 check and gets the
+// new one at its next update.
+void publishRustNightlyZips(List names) {
+  dir('nightly-zips') {
+    deleteDir()
+    for (n in names) {
+      unstash "nightly-zip-${n}"
     }
-    return
-  }
-  String name = "nightly-zips-${files[0]}"
-  stash name: name, includes: files.join(',')
-  node('r630-2') {
-    dir('nightly-zips') {
-      deleteDir()
-      unstash name
-      String path = "${buildServerRoot()}/omc/builds/${platform}/${nightlyDir()}"
-      for (z in zips) {
-        sh """
-          set -e
-          mkdir -p ${path}
-          cp ${z.zip} ${path}/.${z.zip}.tmp && mv -f ${path}/.${z.zip}.tmp ${path}/${z.zip}
-          ln -f ${path}/${z.zip} ${path}/.${z.link}.tmp && mv -f ${path}/.${z.link}.tmp ${path}/${z.link}
-          cp ${z.manifest} ${path}/.${z.manifest}.tmp && mv -f ${path}/.${z.manifest}.tmp ${path}/${z.manifest}
-          ls -t ${path}/${z.versions} | tail -n +3 | xargs -r rm -f
-        """
-      }
-      deleteDir()
+    for (n in names) {
+      List f = readFile("nightly-zip-${n}.txt").trim().tokenize(' ')
+      Map z = [zip: f[1], link: f[2], manifest: f[3], versions: f[4]]
+      String path = "${buildServerRoot()}/omc/builds/${f[0]}/${nightlyDir()}"
+      sh """
+        set -e
+        mkdir -p ${path}
+        cp ${z.zip} ${path}/.${z.zip}.tmp && mv -f ${path}/.${z.zip}.tmp ${path}/${z.zip}
+        ln -f ${path}/${z.zip} ${path}/.${z.link}.tmp && mv -f ${path}/.${z.link}.tmp ${path}/${z.link}
+        cp ${z.manifest} ${path}/.${z.manifest}.tmp && mv -f ${path}/.${z.manifest}.tmp ${path}/${z.manifest}
+        ls -t ${path}/${z.versions} | tail -n +3 | xargs -r rm -f
+      """
     }
+    deleteDir()
   }
 }
 
@@ -1399,7 +1404,7 @@ void packageRustNightlyLinux(String name, List omcStashes) {
   }
   sh "ls -l ${pkgs}"
   stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
-  stashOrPublishNightlyZip(t, "nightly-zip-${name}", zip)
+  stashRustNightlyZip(name, nightlyZipsDir('linux'), zip)
 }
 
 // Stage 5, Linux, on the image of the GUI stage, after packageRustNightlyLinux:
@@ -1425,22 +1430,12 @@ void packageRustNightlyLinuxGUI(String name, List guiStashes) {
   sh ".CI/scripts/linux-packages.py gui ${nightlyLinuxPackagesArgs(t, pkgs)} --qt-version ${qtVersion()} --published ${nightlyLinuxPackagesUrl()}"
   sh "ls -l ${pkgs}"
   stash name: "nightly-packages-${name}-gui", includes: "${pkgs}/**"
-  stashOrPublishNightlyZip(t, "nightly-zip-${name}-gui", zip)
+  stashRustNightlyZip("${name}-gui", nightlyZipsDir('linux'), zip)
 }
 
 String nightlyLinuxPackagesArgs(Map t, String out) {
   return "--tree ${nightlyInstallDir(t.name)} --out ${out} --files cli-files-${t.name}.txt " +
          "--describe ${nightlyDescribe()} --triple ${t.multiarch}" + (nightlyTag() == 'latest' ? ' --nightly' : '')
-}
-
-// A checked target's zips are published by checkRustNightlyLinux, once it has
-// passed.
-void stashOrPublishNightlyZip(Map t, String stashName, Map zip) {
-  if (t.checked) {
-    stash name: stashName, includes: "${zip.zip},${zip.manifest}"
-  } else {
-    publishRustNightlyZips('linux', [zip])
-  }
 }
 
 String nightlyLinuxPackagesDir(String name) { return "linux-packages-${name}" }
@@ -1484,28 +1479,23 @@ void deployRustNightlyLinux(Map t, String qtPrefix, Map floor) {
 // than the one they were built on, with only the C toolchain a user is told to
 // install. The build agents have every -dev package, so a build-host path on a
 // generated link line only fails here. Runs as root for apt-get, so nothing is
-// written into the workspace. The zips are published only if the check
-// passes. gui adds the packages and the zip of packageRustNightlyLinuxGUI.
+// written into the workspace. gui adds the packages of
+// packageRustNightlyLinuxGUI.
 void checkRustNightlyLinux(String name, boolean gui) {
   Map t = nightlyTarget(name)
   List dirs = unstashNightlyLinuxPackages(name, gui)
-  List zips = [nightlyZip('OpenModelica-CLI', "${t.arch}-linux")]
+  String zip = nightlyZip('OpenModelica-CLI', "${t.arch}-linux").zip
   unstash "nightly-zip-${name}"
-  if (gui) {
-    zips << nightlyZip('OpenModelica', "${t.arch}-linux")
-    unstash "nightly-zip-${name}-gui"
-  }
   sh """#!/bin/bash
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends clang make cmake ca-certificates unzip >/dev/null
     tree=\$(mktemp -d)
-    unzip -q ${zips[0].zip} -d "\$tree"
+    unzip -q ${zip} -d "\$tree"
     .CI/scripts/linux-tarball-check.sh "\$tree"
     .CI/scripts/linux-packages-check.sh ${dirs.join(' ')}
   """
-  publishRustNightlyZips('linux', zips)
 }
 
 // Stage 6, the .rpm packages: the same check on a bare Fedora or EL. gui is
@@ -1541,7 +1531,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String cli = 'install/mac-universal-cli'
   macUniversalTree(cli)
-  publishRustNightlyZips('mac/binaries', [zipRustNightly(cli, 'OpenModelica-CLI', 'macos-universal')])
+  stashRustNightlyZip('mac-universal', 'mac/binaries', zipRustNightly(cli, 'OpenModelica-CLI', 'macos-universal'))
   if (!guiStashes) {
     return
   }
@@ -1557,7 +1547,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   sh ".CI/scripts/mac-dmg.sh install/OMEdit.app ${dmg} OpenModelica"
   uploadRustNightlyBuild('mac/binaries', [dmg])
   sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/OMEdit.app install/mac-app/"
-  publishRustNightlyZips('mac/binaries', [zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal')])
+  stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal'))
 }
 
 void macUniversalTree(String out) {
