@@ -16,6 +16,7 @@ AssertFunction.mos \
 AssertEqualityConstraint.mos \
 AssertSolverFailure.mos \
 AssertValues.mos \
+WasmWarnRollback.mos \
 testAssertSolve.mos \
 TestAssert.mos \
 powAssert1.mos \
