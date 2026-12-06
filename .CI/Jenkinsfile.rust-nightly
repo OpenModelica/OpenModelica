@@ -65,6 +65,22 @@
 // The stage bodies are in .CI/common.groovy (buildRustNightly*).
 def common
 
+// 1 January of the year the build started, 00:00 UTC, in seconds since 1970.
+long startOfYear() {
+  long days = (long) (currentBuild.startTimeInMillis / 86400000)
+  long year = 1970 + (long) (days / 365)
+  if (daysToJanuary1(year) > days) {
+    year -= 1
+  }
+  return daysToJanuary1(year) * 86400
+}
+
+// 477 leap years come before 1970.
+long daysToJanuary1(long year) {
+  long n = year - 1
+  return 365 * (year - 1970) + (long) (n / 4) - (long) (n / 100) + (long) (n / 400) - 477
+}
+
 pipeline {
   agent none
   options {
@@ -77,6 +93,16 @@ pipeline {
   }
   environment {
     LC_ALL = 'C.UTF-8'
+    // The same sources give the same bytes, so that windows-sign.ps1 can reuse
+    // a signature and clients skip the file: no link time (/Brepro, also in
+    // xwin-toolchain.cmake) and no PDB, which names a random temporary
+    // directory of rustc.
+    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Clink-arg=/Brepro -Clink-arg=/DEBUG:NONE'
+    CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Clink-arg=/Brepro -Clink-arg=/DEBUG:NONE'
+    // For __DATE__ and __TIME__ (OMShell, open62541), the file times in the Qt
+    // resources (rcc) and CMake's string(TIMESTAMP) (sundials): they change
+    // once a year, not every night.
+    SOURCE_DATE_EPOCH = "${startOfYear()}"
   }
   triggers {
     // Nightly on master and the maintenance branches when they have new commits;
