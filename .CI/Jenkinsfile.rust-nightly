@@ -32,7 +32,7 @@
 //                          the .exe and .dll files of the Windows distribution
 //                          and the Windows FMU loaders of every distribution.
 //                          The packaging stages put the signed files in.
-//   5. 'package'           the Linux tar.gz, .deb and .rpm packages, and `lipo`
+//   5. 'package'           the Linux zips, .deb and .rpm packages, and `lipo`
 //                          over the two macOS trees into one universal
 //                          distribution. The full distributions carry the
 //                          User's Guide. Beside them, a source tarball that
@@ -40,15 +40,15 @@
 //                          playground.
 //                          The command-line tools ship on their own as
 //                          OpenModelica-CLI-* whether or not the GUI clients
-//                          were built. The linux64 tarballs are uploaded by
+//                          were built. The linux64 zips are published by
 //                          stage 6 instead, and only if it passes; the .deb and
 //                          .rpm packages by stage 7.
 //   6. 'installer and checks'
 //                          the Windows zips, the installer and the MSI, with the
-//                          Linux runtime of the linux64 tarball for
+//                          Linux runtime of the linux64 distribution for
 //                          --target=wsl: in the zips, and as the WSL component
 //                          of the installer and the MSI. Beside them,
-//                          the linux64 CLI tarball and the .deb packages on a
+//                          the linux64 CLI zip and the .deb packages on a
 //                          bare newer Ubuntu, the .rpm packages on a bare
 //                          Fedora: a simulation and an FMU export must link and
 //                          load, and the packages must install and remove.
@@ -673,7 +673,7 @@ pipeline {
             script { common.buildRustNightlyWindowsInstaller(['nightly-omc-win64'], ['nightly-gui-win64']) }
           }
         }
-        // Stage 6. The linux64 CLI tarball and packages in bare images of newer
+        // Stage 6. The linux64 CLI zip and packages in bare images of newer
         // distributions: a simulation and an FMU of a model that links HDF5
         // through ModelicaStandardTables. Each uploads what it checked if that
         // works.
