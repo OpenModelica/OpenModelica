@@ -4587,7 +4587,11 @@ public
       input Boolean invert;
     algorithm
       if invert then
-        condition := Expression.logicNegate(condition);
+        if Type.isClock(Expression.typeOf(condition)) then
+          condition := Expression.END();  // FIXME what to do with clocks?
+        else
+          condition := Expression.logicNegate(condition);
+        end if;
       end if;
       if not Expression.isEmpty(acc_condition) then
         condition := Expression.LBINARY(acc_condition, Operator.makeAnd(Type.BOOLEAN()), condition);
