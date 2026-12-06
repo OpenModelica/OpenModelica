@@ -658,6 +658,7 @@ public
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       case Type.STRING() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -671,6 +672,7 @@ public
     () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -684,6 +686,7 @@ public
     () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -714,6 +717,7 @@ public
       case Type.INTEGER() then ();
       case Type.REAL() then ();
       case Type.STRING() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -727,6 +731,7 @@ public
     () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -740,6 +745,7 @@ public
     () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
       case Type.REAL() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -762,6 +768,7 @@ public
   algorithm
     () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -774,6 +781,7 @@ public
   algorithm
     () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
       then fail();
@@ -786,6 +794,7 @@ public
   algorithm
     () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
+      case Type.UNKNOWN() then ();
       else algorithm
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
       then fail();
