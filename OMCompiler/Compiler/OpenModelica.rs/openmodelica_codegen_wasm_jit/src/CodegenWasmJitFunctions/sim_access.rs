@@ -682,6 +682,9 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
         && c.is_pointer(plain_off(slot.off)?)
     {
         if slot.negate != Neg::None || slot.heap {
+            if slot.heap && slot.negate == Neg::None {
+                return compile_sim_string_assign(ctx, slot.off, rhs);
+            }
             return Err("CodegenNative: external object of this kind not lowered");
         }
         let value = ctx.alloc_temp(VTy::Ptr);
@@ -1293,7 +1296,7 @@ fn emit_sim_array_box(
     Ok(())
 }
 
-fn cref_leaf(cr: &DAE::ComponentRef) -> Option<(&DAE::Type, &List<metamodelica::Ref<DAE::Subscript>>)> {
+pub(super) fn cref_leaf(cr: &DAE::ComponentRef) -> Option<(&DAE::Type, &List<metamodelica::Ref<DAE::Subscript>>)> {
     use DAE::ComponentRef as C;
     match cr {
         C::CREF_QUAL { componentRef, .. } => cref_leaf(componentRef),
@@ -1306,7 +1309,7 @@ fn cref_leaf(cr: &DAE::ComponentRef) -> Option<(&DAE::Type, &List<metamodelica::
     }
 }
 
-fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
+pub(super) fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
     match ty {
         DAE::Type::T_ARRAY { ty, .. } => array_elem_type(ty),
         other => other,
@@ -1314,7 +1317,7 @@ fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
 }
 
 /// `cr` with its leaf subscripts replaced by the constant element index.
-fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::Ref<DAE::ComponentRef> {
+pub(super) fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::Ref<DAE::ComponentRef> {
     use DAE::ComponentRef as C;
     match cr {
         C::CREF_IDENT { ident, identType, .. } => metamodelica::Ref::new(C::CREF_IDENT {
@@ -1662,4 +1665,33 @@ fn emit_sim_dyn_start_gather(ctx: &mut FnCtx, group: &ArrayGroup, key: &str) -> 
             Ok(())
         }
     }
+}
+
+/// `omc_string_store` into the String variable at `off` of a C model.
+fn compile_sim_string_assign(ctx: &mut FnCtx, off: SimOff, rhs: RhsSource) -> Result<bool> {
+    let RhsSource::Exp(e) = &rhs else {
+        return Err("CodegenNative: String assignment of this form not lowered");
+    };
+    let e: &DAE::Exp = e;
+    let value = c_runtime::emit_string(ctx, e)?;
+    let old = ctx.alloc_temp(VTy::Ptr);
+    let rel = ctx.emit_sim_base(off)?;
+    ctx.emit(Op::PtrLoad(rel));
+    ctx.emit(we::Instruction::LocalSet(old));
+    let rel = ctx.emit_sim_base(off)?;
+    ctx.emit(we::Instruction::LocalGet(value));
+    ctx.emit(Op::PtrStore(rel));
+    c_runtime::release_string(ctx, old);
+    Ok(true)
+}
+
+/// The String variable of a C model that `cref` names.
+pub(super) fn sim_string_slot(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<Option<SimOff>> {
+    let sim = ctx.sim()?;
+    let Some(c) = sim.c_data.as_ref() else { return Ok(None) };
+    let Some(slot) = sim_var_key(sim, cref).ok().and_then(|k| sim.vars.get(&k)) else {
+        return Ok(None);
+    };
+    let pointer = plain_off(slot.off).is_ok_and(|off| c.is_pointer(off));
+    Ok((pointer && slot.heap && slot.negate == Neg::None).then_some(slot.off))
 }

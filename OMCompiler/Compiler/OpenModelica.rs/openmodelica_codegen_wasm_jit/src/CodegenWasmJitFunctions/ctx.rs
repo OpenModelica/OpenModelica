@@ -113,6 +113,11 @@ pub(crate) struct FnCtx<'a> {
     pub(crate) thread_data: u32,
     /// Set for a Modelica function with the ABI of `_functions.c`.
     pub(crate) native_fn: Option<c_functions::NativeFn>,
+    /// The locals that point at the `base_array_t`s of native code, zeroed at
+    /// the start of the function.
+    pub(crate) c_slots: Vec<u32>,
+    /// The level of the block whose end is `_return:` of a native equation.
+    pub(crate) c_return: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -855,7 +860,7 @@ impl<'a> FnCtx<'a> {
         self.instrs.push(we::Instruction::I32Store(mem_arg(off, 2)).into());
         true
     }
-    pub(super) fn ctrl_depth(&self) -> u32 {
+    pub(crate) fn ctrl_depth(&self) -> u32 {
         self.ctrl_depth
     }
 
@@ -968,6 +973,8 @@ impl<'a> FnCtx<'a> {
             size_locals: Default::default(),
             thread_data: 1,
             native_fn: None,
+            c_slots: Vec::new(),
+            c_return: None,
         }
     }
 
@@ -1694,7 +1701,8 @@ impl<'a> FnCtx<'a> {
     /// [`Self::finish_sim`] for a function over a C `DATA`, as `Op`s.
     pub(crate) fn finish_native(mut self) -> (Vec<VTy>, Vec<Op>) {
         self.emit(we::Instruction::End);
-        let prologue = self.c_prologue();
+        let mut prologue = c_arrays::slot_prologue(&self.c_slots);
+        prologue.extend(self.c_prologue());
         self.instrs.splice(0..0, prologue);
         (self.extra_locals, self.instrs)
     }

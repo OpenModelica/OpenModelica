@@ -251,7 +251,7 @@ impl FnCtx<'_> {
         use we::Instruction as I;
         self.emit_thread_data();
         self.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
-        match self.native_fn.as_ref().map(|f| f.return_level) {
+        match self.native_fn.as_ref().map(|f| f.return_level).or(self.c_return) {
             Some(level) => self.emit(I::BrIf(self.ctrl_depth - level)),
             None => {
                 self.emit(I::If(we::BlockType::Empty));

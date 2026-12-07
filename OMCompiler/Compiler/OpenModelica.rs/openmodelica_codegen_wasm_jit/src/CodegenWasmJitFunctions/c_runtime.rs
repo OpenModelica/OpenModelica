@@ -600,6 +600,13 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(I::LocalGet(local));
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
+        // A String variable of a C model.
+        DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.c_mode() => {
+            let off = sim_string_slot(ctx, componentRef)?.ok_or(NOT_LOWERED)?;
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(Op::PtrLoad(rel));
+            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
         DAE::Exp::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;
             let functions = ctx.c_function(&mangled).ok_or(NOT_LOWERED)?;

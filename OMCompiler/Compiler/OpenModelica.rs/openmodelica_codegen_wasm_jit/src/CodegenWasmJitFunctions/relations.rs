@@ -23,7 +23,7 @@ pub(super) fn compile_relation(
         Ok(s) => s,
         Err(_) => operand_sigty(e1, e2)?,
     };
-    if sig == SigTy::Str && ctx.native_fn.is_some() {
+    if sig == SigTy::Str && ctx.c_mode() {
         return c_runtime::emit_string_relation(ctx, e1, op, e2);
     }
     if sig == SigTy::Str {

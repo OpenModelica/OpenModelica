@@ -30,6 +30,13 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
     };
     // Simulation mode: assigning to a model variable writes into the shared
     // `SimData` block. Returns false for an ordinary wasm local handled below.
+    if ctx.native_fn.is_none()
+        && ctx.c_mode()
+        && matches!(lhs, DAE::Exp::CREF { ty, .. } if matches!(&**ty, DAE::Type::T_ARRAY { .. }))
+        && c_arrays::sim_assign(ctx, componentRef, rhs)?
+    {
+        return Ok(());
+    }
     if compile_sim_cref_assign(ctx, componentRef, RhsSource::Exp(rhs))? {
         return Ok(());
     }

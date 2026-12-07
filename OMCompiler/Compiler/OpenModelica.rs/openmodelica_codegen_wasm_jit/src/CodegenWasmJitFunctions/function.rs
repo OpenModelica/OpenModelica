@@ -265,6 +265,8 @@ fn compile_function_body(
         size_locals: Default::default(),
         thread_data: 1,
         native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     };
     borrow_record_params(&mut ctx, functionArguments, Some(body))?;
     // In declaration order, like C's `varInit` loop: a declaration's dimensions
@@ -401,6 +403,8 @@ fn compile_external_function(
         size_locals: Default::default(),
         thread_data: 1,
         native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     };
     borrow_record_params(&mut ctx, funArgs, None)?;
     for v in &**variableDeclarations {

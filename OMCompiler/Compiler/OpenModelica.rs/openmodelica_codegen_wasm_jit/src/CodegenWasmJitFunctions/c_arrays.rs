@@ -99,12 +99,11 @@ fn elem_of(t: &SigTy) -> Result<SigTy> {
 /// A zeroed `base_array_t` that `_return:` releases: C's `tempDecl` of an
 /// array type.
 pub(super) fn array_slot(ctx: &mut FnCtx) -> Result<u32> {
+    if ctx.native_fn.is_none() && ctx.c_return.is_none() {
+        return Err("CodegenNative: array outside a function or an equation not lowered");
+    }
     let local = ctx.alloc_temp(VTy::Ptr);
-    ctx.native_fn
-        .as_mut()
-        .ok_or("CodegenNative: array outside a function not lowered")?
-        .arrays
-        .push(local);
+    ctx.c_slots.push(local);
     Ok(local)
 }
 
@@ -115,7 +114,7 @@ fn release(ctx: &mut FnCtx, slot: u32) {
 }
 
 /// The ops that make the array slots, at the start of the function.
-pub(super) fn slot_prologue(slots: &[u32]) -> Vec<Op> {
+pub(crate) fn slot_prologue(slots: &[u32]) -> Vec<Op> {
     use we::Instruction as I;
     let mut ops = Vec::new();
     for slot in slots {
@@ -131,7 +130,7 @@ pub(super) fn slot_prologue(slots: &[u32]) -> Vec<Op> {
 }
 
 /// The releases of `_return:`.
-pub(super) fn release_slots(ctx: &mut FnCtx, slots: &[u32]) {
+pub(crate) fn release_slots(ctx: &mut FnCtx, slots: &[u32]) {
     for slot in slots {
         release(ctx, *slot);
     }
@@ -256,7 +255,10 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
     use DAE::Exp as E;
     use DAE::Operator as O;
     match e {
-        E::SHARED_LITERAL { exp, .. } => compile_array(ctx, exp),
+        E::SHARED_LITERAL { exp, .. } => match literal_array(ctx, exp)? {
+            Some(dst) => Ok(dst),
+            None => compile_array(ctx, exp),
+        },
         E::CREF { componentRef, .. } => {
             let DAE::ComponentRef::CREF_IDENT {
                 ident, subscriptLst, ..
@@ -266,6 +268,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             };
             match ctx.locals.get(ident.as_str()) {
                 Some((local, t)) if subscriptLst.is_empty() && scalar_array(t).is_some() => Ok(*local),
+                None if ctx.native_fn.is_none() && ctx.sim.is_some() => compile_sim_array(ctx, componentRef),
                 _ => Err(NOT_LOWERED),
             }
         }
@@ -762,4 +765,184 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
         }
         _ => Err(NOT_LOWERED),
     }
+}
+
+/// The elements of the model array `cref` in row-major order, its sizes and
+/// its element type, if `cref` has no subscripts and the sizes are known.
+fn sim_elements(cref: &DAE::ComponentRef) -> Option<(Vec<metamodelica::Ref<DAE::ComponentRef>>, Vec<u32>, SigTy)> {
+    let (leaf_ty, subs) = cref_leaf(cref)?;
+    if !subs.is_empty() || !matches!(leaf_ty, DAE::Type::T_ARRAY { .. }) {
+        return None;
+    }
+    let dims = const_dims(leaf_ty).ok()?;
+    let elem = sig_ty_quiet(array_elem_type(leaf_ty)).ok()?;
+    if dims.is_empty() || !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+        return None;
+    }
+    let total: u32 = dims.iter().product();
+    let mut elems = Vec::with_capacity(total as usize);
+    for k in 0..total {
+        let mut rem = k;
+        let mut index = vec![0i32; dims.len()];
+        for (axis, d) in dims.iter().enumerate().rev() {
+            index[axis] = (rem % d) as i32 + 1;
+            rem /= d;
+        }
+        elems.push(cref_with_leaf_subs(cref, &index));
+    }
+    Some((elems, dims, elem))
+}
+
+/// Where the elements are in `DATA`, if one after the other in one region:
+/// the region and the byte offset of the first past its base.
+fn sim_contiguous(
+    ctx: &FnCtx,
+    elems: &[metamodelica::Ref<DAE::ComponentRef>],
+    elem: &SigTy,
+) -> Result<Option<(c_data::CRegion, u32)>> {
+    let sim = ctx.sim()?;
+    let c = sim.c_data.clone().ok_or(NOT_LOWERED)?;
+    let mut first = None;
+    for (k, e) in elems.iter().enumerate() {
+        let Some(slot) = sim_var_key(sim, e).ok().and_then(|key| sim.vars.get(&key)) else {
+            return Ok(None);
+        };
+        if slot.negate != Neg::None || slot.heap {
+            return Ok(None);
+        }
+        let Ok(off) = plain_off(slot.off) else { return Ok(None) };
+        let Ok((region, rel)) = c.resolve(off) else {
+            return Ok(None);
+        };
+        match first {
+            None => first = Some((region, rel)),
+            Some((r0, rel0)) if r0 == region && rel == rel0 + k as u32 * elem_size(elem) => {}
+            Some(_) => return Ok(None),
+        }
+    }
+    Ok(first)
+}
+
+/// `<t>_array_create(&a, data, n, dims...)` over the contiguous elements.
+fn wrap_sim(ctx: &mut FnCtx, dst: u32, region: c_data::CRegion, rel: u32, dims: &[u32]) -> Result<()> {
+    ctx.emit(we::Instruction::LocalGet(dst));
+    ctx.emit_c_base(region)?;
+    ctx.emit(we::Instruction::I32Const(rel as i32));
+    ctx.emit(we::Instruction::I32Add);
+    ctx.emit(we::Instruction::I32Const(dims.len() as i32));
+    ctx.emit(Op::CInts(dims.iter().map(|d| *d as i32).collect::<Vec<_>>().into()));
+    ctx.emit(call("omc_array_wrap", &[A::P, A::P, A::I, A::P], None));
+    Ok(())
+}
+
+/// A model array as `daeExpCrefRhsSimContext` passes it: an array over its
+/// data when the elements are one after the other, else a copy of them.
+fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
+    let (elems, dims, elem) = sim_elements(cref).ok_or(NOT_LOWERED)?;
+    let dst = array_slot(ctx)?;
+    release(ctx, dst);
+    if let Some((region, rel)) = sim_contiguous(ctx, &elems, &elem)? {
+        wrap_sim(ctx, dst, region, rel, &dims)?;
+        return Ok(dst);
+    }
+    let name = match dims.len() {
+        1 => "1d",
+        2 => "2d",
+        _ => return Err(NOT_LOWERED),
+    };
+    ctx.emit(we::Instruction::LocalGet(dst));
+    for d in &dims {
+        ctx.emit(we::Instruction::I32Const(*d as i32));
+    }
+    let params = [A::P, A::I, A::I];
+    ctx.emit(call(
+        format!("simple_alloc_{name}_{}_array", short(&elem)?),
+        &params[..1 + dims.len()],
+        None,
+    ));
+    for (k, e) in elems.iter().enumerate() {
+        ctx.emit(we::Instruction::LocalGet(dst));
+        ctx.emit(Op::PtrLoad(DATA));
+        let w = compile_sim_cref_read(ctx, e)?.ok_or(NOT_LOWERED)?;
+        coerce(ctx, w, elem.wty());
+        ctx.emit(c_runtime::scalar_store(elem.vty(), k as u32 * elem_size(&elem)));
+    }
+    Ok(dst)
+}
+
+/// `cref = exp` for a model array of a C model, as `equationArrayCallAssign`
+/// writes it: the data copied into the elements, which must be one after the
+/// other; `false` if `cref` is not such an array.
+pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
+    use we::Instruction as I;
+    let Some((elems, dims, elem)) = sim_elements(cref) else {
+        return Ok(false);
+    };
+    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or(NOT_LOWERED)?;
+    let src = compile_array(ctx, rhs)?;
+    let dst = array_slot(ctx)?;
+    release(ctx, dst);
+    wrap_sim(ctx, dst, region, rel, &dims)?;
+    // `if (!OMC_ERROR_RAISED())`
+    ctx.emit_thread_data();
+    ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    copy_data(ctx, src, dst, &elem);
+    ctx.emit(I::End);
+    Ok(true)
+}
+
+/// The value of a constant scalar, as the bytes of its C type.
+fn constant_bytes(e: &DAE::Exp, elem: &SigTy, out: &mut Vec<u8>) -> bool {
+    use DAE::Exp as E;
+    match (e, elem) {
+        (E::RCONST { real }, SigTy::Real) => out.extend_from_slice(&real.into_inner().to_ne_bytes()),
+        (E::ICONST { integer }, SigTy::Real) => out.extend_from_slice(&(*integer as f64).to_ne_bytes()),
+        (E::ICONST { integer } | E::ENUM_LITERAL { index: integer, .. }, SigTy::Int) => {
+            out.extend_from_slice(&integer.to_ne_bytes())
+        }
+        (E::BCONST { bool }, SigTy::Bool) => out.extend_from_slice(&(*bool as i32).to_ne_bytes()),
+        (E::SHARED_LITERAL { exp, .. }, _) => return constant_bytes(exp, elem, out),
+        _ => return false,
+    }
+    true
+}
+
+/// The elements of a constant array in row-major order, and its sizes.
+fn constant_elements(e: &DAE::Exp, elem: &SigTy, out: &mut Vec<u8>, dims: &mut Vec<u32>, depth: usize) -> bool {
+    use DAE::Exp as E;
+    let items: Vec<&metamodelica::Ref<DAE::Exp>> = match e {
+        E::ARRAY { array, .. } => (&**array).into_iter().collect(),
+        E::SHARED_LITERAL { exp, .. } => return constant_elements(exp, elem, out, dims, depth),
+        _ => return constant_bytes(e, elem, out),
+    };
+    match dims.get(depth) {
+        Some(n) if *n as usize != items.len() => return false,
+        Some(_) => {}
+        None => dims.push(items.len() as u32),
+    }
+    items.iter().all(|i| constant_elements(i, elem, out, dims, depth + 1))
+}
+
+/// A constant array (C's `_OMC_LIT`): its elements in constant data, which an
+/// array borrows.
+fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
+    let Ok(t) = exp_sigty(e) else { return Ok(None) };
+    let Some((elem, rank)) = scalar_array(&t) else {
+        return Ok(None);
+    };
+    let elem = elem.clone();
+    let (mut bytes, mut dims) = (Vec::new(), Vec::new());
+    if !constant_elements(e, &elem, &mut bytes, &mut dims, 0) || dims.len() as u32 != rank || bytes.is_empty() {
+        return Ok(None);
+    }
+    let dst = array_slot(ctx)?;
+    release(ctx, dst);
+    ctx.emit(we::Instruction::LocalGet(dst));
+    ctx.emit(Op::CConst(bytes.into()));
+    ctx.emit(we::Instruction::I32Const(dims.len() as i32));
+    ctx.emit(Op::CInts(dims.iter().map(|d| *d as i32).collect::<Vec<_>>().into()));
+    ctx.emit(call("omc_array_wrap", &[A::P, A::P, A::I, A::P], None));
+    Ok(Some(dst))
 }

@@ -345,6 +345,8 @@ pub(crate) fn variant_wrapper(
         size_locals: Default::default(),
         thread_data: 1,
         native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     };
     let mut boxed_args = Vec::new();
     let mut idx = 0u32;

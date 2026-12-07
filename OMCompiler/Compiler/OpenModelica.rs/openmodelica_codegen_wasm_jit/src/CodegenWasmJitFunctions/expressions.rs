@@ -6,7 +6,9 @@ use super::*;
 pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
     use DAE::Exp as E;
     // A heap-valued constant is one module-wide object (C's `_OMC_LIT`).
-    if let Some(w) = shared_lits::compile(ctx, exp)? {
+    if !ctx.c_mode()
+        && let Some(w) = shared_lits::compile(ctx, exp)?
+    {
         return Ok(w);
     }
     match exp {
@@ -220,7 +222,11 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             Ok(WTy::I32)
         }
         // Array subscription `a[i]` (single index into a 1-D array).
-        E::ASUB { exp, sub } if ctx.native_fn.is_some() => c_arrays::compile_asub(ctx, exp, sub),
+        E::ASUB { exp, sub }
+            if ctx.native_fn.is_some() || (ctx.c_mode() && !matches!(&**exp, DAE::Exp::CREF { .. })) =>
+        {
+            c_arrays::compile_asub(ctx, exp, sub)
+        }
         E::ASUB { exp, sub } => compile_index(ctx, exp, sub),
         // `size(a)` / `size(a, d)`.
         E::SIZE { exp, sz } if ctx.native_fn.is_some() => {

@@ -129,9 +129,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
                     .or_default() += 1;
                 return None;
             }
-            E::SES_SIMPLE_ASSIGN { index, .. } | E::SES_WHEN { index, .. } | E::SES_INVERSE_ALGORITHM { index, .. } => {
-                *index
-            }
+            E::SES_SIMPLE_ASSIGN { index, .. }
+            | E::SES_ARRAY_CALL_ASSIGN { index, .. }
+            | E::SES_WHEN { index, .. }
+            | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
             // The C templates emit nothing for an empty algorithm.
             E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
             E::SES_NONLINEAR {
@@ -341,9 +342,13 @@ thread_local! {
 
 /// One equation in an equation function: its body, then C's
 /// `threadData->lastEquationSolved = index`.
+/// The `base_array_t`s of the equation are released at `_return:`, where an
+/// error goes too.
 pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, index: i32) -> Result<()> {
     let nested: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
     ctx.eq = index;
+    ctx.emit(we::Instruction::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
     lower_equation_inner(ctx, eq, &nested)?;
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(we::Instruction::I32Const(index));
@@ -351,6 +356,10 @@ pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSy
         core::mem::offset_of!(abi::threadData_t, lastEquationSolved) as u32,
         2,
     )));
+    ctx.emit(we::Instruction::End);
+    ctx.c_return = outer;
+    let slots = ctx.c_slots.clone();
+    crate::CodegenWasmJitFunctions::c_arrays::release_slots(ctx, &slots);
     Ok(())
 }
 
@@ -953,6 +962,8 @@ fn check_positions(vars: &SimCodeVar::SimVars, map: &SimVarMap, l: &openmodelica
         (&vars.boolAlgVars, l.bool_off, 4),
         (&vars.boolParamVars, l.bparam_off, 4),
         (&vars.extObjVars, l.eobj_off, 4),
+        (&vars.stringAlgVars, l.str_off, 4),
+        (&vars.stringParamVars, l.sparam_off, 4),
     ] {
         for sv in svs(list) {
             let slot = map.vars.get(&sim_cref_key(&sv.name)?);

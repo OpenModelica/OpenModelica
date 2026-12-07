@@ -7198,6 +7198,7 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
     case JACOBIAN_CONTEXT(__) then ""
     else (match eq
       case SES_SIMPLE_ASSIGN(__)
+      case SES_ARRAY_CALL_ASSIGN(__)
       case SES_WHEN(__)
       case SES_INVERSE_ALGORITHM(__)
       case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")

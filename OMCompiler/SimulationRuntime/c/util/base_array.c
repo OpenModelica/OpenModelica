@@ -835,6 +835,20 @@ size_t calc_base_index_va(const base_array_t *source, int ndims, va_list ap)
     return index;
 }
 
+void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *dims)
+{
+    int i;
+
+    dest->data = data;
+    dest->ndims = ndims;
+    dest->dim_size = size_alloc(ndims);
+    for (i = 0; i < ndims; ++i) {
+        dest->dim_size[i] = dims[i];
+    }
+    dest->flexible = 0;
+    dest->owns_data = 0;
+}
+
 void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
 {
     int i;

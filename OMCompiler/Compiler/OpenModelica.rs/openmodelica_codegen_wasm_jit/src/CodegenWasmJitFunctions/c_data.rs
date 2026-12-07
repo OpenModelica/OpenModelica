@@ -41,6 +41,8 @@ pub(crate) enum CRegion {
     JacResult,
     /// `simulationInfo->extObjs`.
     ExtObjs,
+    StringVars,
+    StringParameter,
 }
 
 /// The context of the C templates that the code stands in for.
@@ -99,6 +101,8 @@ impl CRegion {
             CRegion::JacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
             CRegion::JacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
             CRegion::ExtObjs => info(offset_of!(SIMULATION_INFO, extObjs)),
+            CRegion::StringVars => local(offset_of!(SIMULATION_DATA, stringVars)),
+            CRegion::StringParameter => info(offset_of!(SIMULATION_INFO, stringParameter)),
         };
         chain.into_iter().map(|o| o as u32).collect()
     }
@@ -238,7 +242,11 @@ impl CData {
             regions,
             functions: Default::default(),
             other,
-            pointers: vec![(l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs)],
+            pointers: vec![
+                (l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs),
+                (l.str_off, l.str_off + 4 * c.n_str_alg, CRegion::StringVars),
+                (l.sparam_off, l.sparam_off + 4 * c.n_str_param, CRegion::StringParameter),
+            ],
         }
     }
 

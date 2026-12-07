@@ -131,6 +131,8 @@ pub(crate) fn build_init_fns(
             size_locals: Default::default(),
             thread_data: 1,
             native_fn: None,
+            c_slots: Vec::new(),
+            c_return: None,
         };
         while ctx.instr_len() < 4096 {
             let Some((i, e)) = todo.next() else { break };

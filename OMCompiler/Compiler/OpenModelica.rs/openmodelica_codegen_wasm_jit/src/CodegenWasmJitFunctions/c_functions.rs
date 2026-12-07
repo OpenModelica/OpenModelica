@@ -9,8 +9,6 @@ pub(crate) struct NativeFn {
     pub(super) return_level: u32,
     /// The generated functions a call can reach.
     pub(super) functions: Arc<HashMap<String, c_runtime::CFunction>>,
-    /// The locals that point at the `base_array_t`s of the function.
-    pub(super) arrays: Vec<u32>,
 }
 
 pub(crate) struct NativeFunction {
@@ -227,8 +225,8 @@ pub(crate) fn compile_native_function(
     ctx.native_fn = Some(NativeFn {
         return_level: ctx.ctrl_depth,
         functions: functions.clone(),
-        arrays,
     });
+    ctx.c_slots = arrays;
     // C's `varInitLocal`, in the order of the declarations.
     let mut array_allocs = Vec::new();
     let mut done = Vec::new();
@@ -274,13 +272,12 @@ pub(crate) fn compile_native_function(
         }
         (None, _) => {}
     }
-    let slots = ctx.native_fn.as_ref().map(|f| f.arrays.clone()).unwrap_or_default();
+    let slots = ctx.c_slots.clone();
     c_arrays::release_slots(&mut ctx, &slots);
     for s in &strings {
         c_runtime::release_string(&mut ctx, *s);
     }
-    let (locals, mut ops) = ctx.finish_native();
-    ops.splice(0..0, c_arrays::slot_prologue(&slots));
+    let (locals, ops) = ctx.finish_native();
     Ok(NativeFunction {
         name: c_name,
         params: sig.params.to_vec(),
@@ -326,6 +323,8 @@ pub(super) fn native_ctx<'a>(
         size_locals: Default::default(),
         thread_data,
         native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     }
 }
 

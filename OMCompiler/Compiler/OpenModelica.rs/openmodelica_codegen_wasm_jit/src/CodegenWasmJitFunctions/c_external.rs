@@ -117,8 +117,8 @@ pub(crate) fn compile_native_external(
         ctx.native_fn = Some(c_functions::NativeFn {
             return_level: 0,
             functions: functions.clone(),
-            arrays: arrays.clone(),
         });
+        ctx.c_slots = arrays.clone();
         let frame = ctx.alloc_temp(VTy::Ptr);
         ctx.emit(Op::CScratch(frame_size.max(8)));
         ctx.emit(I::LocalSet(frame));
@@ -183,13 +183,12 @@ pub(crate) fn compile_native_external(
                 ctx.emit(I::End);
             }
         }
-        let slots = ctx.native_fn.as_ref().map(|f| f.arrays.clone()).unwrap_or_default();
+        let slots = ctx.c_slots.clone();
         c_arrays::release_slots(&mut ctx, &slots);
         if let Some(local) = result {
             ctx.emit(I::LocalGet(local));
         }
-        let (locals, mut ops) = ctx.finish_native();
-        ops.splice(0..0, c_arrays::slot_prologue(&slots));
+        let (locals, ops) = ctx.finish_native();
         c_functions::NativeFunction {
             name: c_name.clone(),
             params: sig.params.to_vec(),
@@ -232,7 +231,6 @@ pub(crate) fn compile_native_external(
         ctx.native_fn = Some(c_functions::NativeFn {
             return_level: ctx.ctrl_depth,
             functions: functions.clone(),
-            arrays: Vec::new(),
         });
         // `outputAlloc`: the variables in initialization order.
         let mut array_allocs = Vec::new();
@@ -457,10 +455,9 @@ pub(crate) fn compile_native_external(
             ctx.emit(I::LocalGet(local));
             ctx.emit(c_runtime::scalar_store(t.vty(), frame_off(n)));
         }
-        let slots = ctx.native_fn.as_ref().map(|f| f.arrays.clone()).unwrap_or_default();
+        let slots = ctx.c_slots.clone();
         c_arrays::release_slots(&mut ctx, &slots);
-        let (locals, mut ops) = ctx.finish_native();
-        ops.splice(0..0, c_arrays::slot_prologue(&slots));
+        let (locals, ops) = ctx.finish_native();
         c_functions::NativeFunction {
             name: body_name,
             params: vec![VTy::Ptr, VTy::Ptr],
