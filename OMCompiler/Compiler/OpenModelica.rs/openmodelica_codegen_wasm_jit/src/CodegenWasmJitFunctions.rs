@@ -128,6 +128,7 @@ pub(crate) mod c_data;
 
 // The calls and macros of the C simulation runtime.
 pub(crate) mod c_arrays;
+pub(crate) mod c_clocks;
 pub(crate) mod c_events;
 pub(crate) mod c_external;
 pub(crate) mod c_functions;
@@ -170,6 +171,7 @@ use statements::*;
 // Ranges, reductions, thread iterators and array comprehensions.
 #[path = "CodegenWasmJitFunctions/loops.rs"]
 mod loops;
+pub(crate) use loops::pre_cref;
 use loops::*;
 
 // Model-variable keys: pre/der/clkpre crefs, `sim_cref_key`, array-ref

@@ -779,7 +779,7 @@ fn compile_array_comprehension_flat(
 /// `der(x)` (cref `$DER.x`) keys distinctly from `x`.
 /// The `pre(cr)` component reference: `cr` wrapped in a `$PRE` qualifier, as the
 /// backend emits it. Reused for reading a variable's pre-value.
-pub(super) fn pre_cref(cr: &DAE::ComponentRef) -> metamodelica::Ref<DAE::ComponentRef> {
+pub(crate) fn pre_cref(cr: &DAE::ComponentRef) -> metamodelica::Ref<DAE::ComponentRef> {
     use DAE::ComponentRef as C;
     let identType = match cr {
         C::CREF_IDENT { identType, .. } | C::CREF_QUAL { identType, .. } => identType.clone(),

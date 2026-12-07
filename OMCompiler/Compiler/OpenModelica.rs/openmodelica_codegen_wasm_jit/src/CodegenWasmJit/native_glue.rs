@@ -197,11 +197,9 @@ pub(super) fn glue(
         files.push("_10asr.c");
     }
 
-    // `functionStoreDelayed` of a model without `delay`.
-    if sim_code.delayedExps.delayedExps.is_empty() && sim_code.delayedExps.delayedLoops.is_empty() {
-        let mut b = Body::model();
-        b.op(I::I32Const(0));
-        work.push(b.job(format!("{prefix}_function_storeDelayed"), Some(VTy::I32)));
+    // `functionStoreDelayed`.
+    if let Some(job) = store_delayed(sim_code, prefix, state, by_name, literals) {
+        work.push(job);
         files.push("_07dly.c");
     }
 
@@ -460,49 +458,9 @@ pub(super) fn glue(
         files.push("_14lnz.c");
     }
 
-    // `simulationFile_syn` of a model without clocks.
-    if sim_code.clockedPartitions.is_empty() {
-        let long = match core::mem::size_of::<core::ffi::c_long>() {
-            8 => VTy::Ptr,
-            _ => VTy::I32,
-        };
-        let mut b = Body::model();
-        let zero = b.local(long);
-        b.op(I::LocalGet(1));
-        b.op(I::LocalGet(0));
-        b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
-        let clocks = offset_of!(abi::MODEL_DATA, nBaseClocks) as u32;
-        b.op(match long {
-            VTy::Ptr => Op::PtrLoad(clocks),
-            _ => I::I32Load(mem_arg(clocks, 2)).into(),
-        });
-        b.op(I::LocalGet(zero));
-        b.call("omc_assert_base_clocks", &[VTy::Ptr, long, long], None);
-        let info = b.simulation_info();
-        // `calloc(0, sizeof(BASECLOCK_DATA))`, with `size_t` zeros.
-        let none = b.local(VTy::Ptr);
-        b.op(I::LocalGet(info));
-        b.op(I::LocalGet(none));
-        b.op(I::LocalGet(none));
-        b.call("calloc", &[VTy::Ptr, VTy::Ptr], Some(VTy::Ptr));
-        b.op(Op::PtrStore(offset_of!(abi::SIMULATION_INFO, baseClocks) as u32));
-        work.push(b.job(format!("{prefix}_function_initSynchronous"), None));
-
-        let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, long]);
-        b.op(I::I32Const(0));
-        b.op(I::LocalGet(2));
-        b.call("omc_unknown_base_partition", &[VTy::I32, long], None);
-        work.push(b.job(format!("{prefix}_function_updateSynchronous"), None));
-
-        let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, long, long]);
-        b.op(I::I32Const(1));
-        b.op(I::LocalGet(2));
-        b.call("omc_unknown_base_partition", &[VTy::I32, long], None);
-        b.op(I::I32Const(1));
-        work.push(b.job(format!("{prefix}_function_equationsSynchronous"), Some(VTy::I32)));
-
-        let b = Body::model();
-        work.push(b.job(format!("{prefix}_function_savePreSynchronous"), None));
+    // `simulationFile_syn`.
+    if let Some(syn) = synchronous(sim_code, prefix, state, done, by_name, literals) {
+        work.extend(syn);
         files.push("_15syn.c");
     }
 
@@ -678,6 +636,193 @@ fn bound_parameters(
         agg: None,
     }));
     Some(work)
+}
+
+/// The functions of `simulationFile_syn`, or `None` when an equation of a
+/// clocked partition is not native.
+fn synchronous(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
+    use crate::CodegenWasmJitFunctions::c_clocks::{self, LONG};
+    let partitions: Vec<&SimCode::ClockedPartition> = lst(&sim_code.clockedPartitions).collect();
+    let mut work = Vec::new();
+    let mut systems: Vec<Vec<String>> = Vec::new();
+    let mut save_pre = Vec::new();
+    for (b, partition) in partitions.iter().enumerate() {
+        let mut subs = Vec::new();
+        for (s, sub) in lst(&partition.subPartitions).enumerate() {
+            let eqs: Vec<_> = lst(&sub.equations).chain(lst(&sub.removedEquations)).collect();
+            if !eqs.iter().all(|eq| is_native(eq, done)) {
+                return None;
+            }
+            let indices: Vec<i32> = eqs
+                .iter()
+                .filter(|eq| !matches!(&****eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()))
+                .filter_map(|eq| general_index(eq))
+                .collect();
+            let name = format!("{prefix}_nativeSynchronous_{b}_{s}");
+            for spec in list_specs(prefix, name.clone(), &indices, false, false) {
+                work.push(spec_work(state, by_name, literals, prefix, spec));
+            }
+            subs.push(name);
+            for (var, _) in lst(&sub.vars) {
+                if var.arrayCref.is_some() {
+                    return None;
+                }
+                if matches!(
+                    var.aliasvar,
+                    openmodelica_simcode_types::SimCodeVar::AliasVariable::NOALIAS
+                ) {
+                    save_pre.push(var.clone());
+                }
+            }
+        }
+        systems.push(subs);
+    }
+
+    let other = || SimCtx {
+        c_context: CContext::Other,
+        ..state.sim.clone()
+    };
+    let mut ctx = FnCtx::new_native(other(), by_name, literals);
+    c_clocks::emit_init_synchronous(&mut ctx, &partitions).ok()?;
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: format!("{prefix}_function_initSynchronous"),
+        params: vec![VTy::Ptr; 2],
+        result: None,
+        locals,
+        ops,
+        agg: None,
+    }));
+
+    let mut ctx = FnCtx::new_native_params(other(), by_name, literals, 3);
+    for (b, partition) in partitions.iter().enumerate() {
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::CLong(b as i32));
+        ctx.emit(I::I32Eq);
+        ctx.emit(I::If(we::BlockType::Empty));
+        c_clocks::emit_update_partition(&mut ctx, b as u32, &partition.baseClock).ok()?;
+        ctx.emit(I::Return);
+        ctx.emit(I::End);
+    }
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalGet(2));
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+        "omc_unknown_base_partition",
+        &[VTy::I32, LONG],
+        None,
+    ))));
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: format!("{prefix}_function_updateSynchronous"),
+        params: vec![VTy::Ptr, VTy::Ptr, LONG],
+        result: None,
+        locals,
+        ops,
+        agg: None,
+    }));
+
+    let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, LONG, LONG]);
+    let unknown = |b: &mut Body, kind: i32, idx: u32| {
+        b.op(I::I32Const(kind));
+        b.op(I::LocalGet(idx));
+        b.call("omc_unknown_base_partition", &[VTy::I32, LONG], None);
+        b.op(I::I32Const(1));
+        b.op(I::Return);
+    };
+    for (base, subs) in systems.iter().enumerate() {
+        // `functionSystemsSynchronous` gives a partition without sub-partitions
+        // the case 0 of the base clocks.
+        let (base, subs) = match subs.is_empty() {
+            true => (0, &[][..]),
+            false => (base, &subs[..]),
+        };
+        b.op(I::LocalGet(2));
+        b.op(Op::CLong(base as i32));
+        b.op(I::I32Eq);
+        b.op(I::If(we::BlockType::Empty));
+        for (s, name) in subs.iter().enumerate() {
+            b.op(I::LocalGet(3));
+            b.op(Op::CLong(s as i32));
+            b.op(I::I32Eq);
+            b.op(I::If(we::BlockType::Empty));
+            b.call_model(name.clone());
+            b.op(I::I32Const(0));
+            b.op(I::Return);
+            b.op(I::End);
+        }
+        if subs.is_empty() {
+            b.op(I::I32Const(0));
+            b.op(I::Return);
+        } else {
+            unknown(&mut b, 2, 3);
+        }
+        b.op(I::End);
+    }
+    unknown(&mut b, 1, 2);
+    b.op(I::I32Const(1));
+    work.push(b.job(format!("{prefix}_function_equationsSynchronous"), Some(VTy::I32)));
+
+    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    for var in &save_pre {
+        let ty = var.type_.clone();
+        let lhs = DAE::Exp::CREF {
+            componentRef: var.name.clone(),
+            ty: ty.clone(),
+        };
+        let rhs = DAE::Exp::CREF {
+            componentRef: crate::CodegenWasmJitFunctions::pre_cref(&var.name),
+            ty,
+        };
+        ctx.sim_assign(&lhs, &rhs).ok()?;
+    }
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: format!("{prefix}_function_savePreSynchronous"),
+        params: vec![VTy::Ptr; 2],
+        result: None,
+        locals,
+        ops,
+        agg: None,
+    }));
+    Some(work)
+}
+
+/// `storeDelayedExpression(data, threadData, index, e, delay, delayMax)` for
+/// each `delay(...)`.
+fn store_delayed(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Work> {
+    use crate::CodegenWasmJitFunctions::c_arrays;
+    let delayed = super::aux_fns::delayed_exps(sim_code).ok()?;
+    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.c_return = Some(ctx.ctrl_depth());
+    ctx.emit_store_delayed(&delayed).ok()?;
+    ctx.emit(I::End);
+    ctx.c_return = None;
+    let slots = ctx.c_slots.clone();
+    c_arrays::release_slots(&mut ctx, &slots);
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    Some(Work::Function(Job {
+        name: format!("{prefix}_function_storeDelayed"),
+        params: vec![VTy::Ptr; 2],
+        result: Some(VTy::I32),
+        locals,
+        ops,
+        agg: None,
+    }))
 }
 
 /// The external objects of the model: the index in `extObjs` and the C name

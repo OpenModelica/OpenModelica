@@ -476,12 +476,22 @@ pub(super) fn build_store_delayed_fn(
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
 ) -> Result<we::Function> {
-    let mut delayed: Vec<(
-        i32,
-        metamodelica::Ref<DAE::Exp>,
-        metamodelica::Ref<DAE::Exp>,
-        metamodelica::Ref<DAE::Exp>,
-    )> = lst(&sim_code.delayedExps.delayedExps)
+    let delayed = delayed_exps(sim_code)?;
+    let sim = sim_ctx(var_map);
+    let mut ctx = FnCtx::new_sim(sim, by_name, literals);
+    ctx.emit_store_delayed(&delayed)?;
+    let (locals, instrs) = ctx.finish_sim();
+    let mut func = we::Function::new(locals.into_iter().map(|t| (1u32, t)));
+    for i in &instrs {
+        func.instruction(i);
+    }
+    Ok(func)
+}
+
+/// The `delay(...)` expressions as `(index, expression, delay, delayMax)`, the
+/// delays of for-loops unrolled.
+pub(super) fn delayed_exps(sim_code: &SimCode::SimCode) -> Result<Vec<DelayedExp>> {
+    let mut delayed: Vec<DelayedExp> = lst(&sim_code.delayedExps.delayedExps)
         .map(|(i, (e, d, dmax))| (*i, e.clone(), d.clone(), dmax.clone()))
         .collect();
     for (idx, (e, d, dmax), iters) in lst(&sim_code.delayedExps.delayedLoops) {
@@ -518,16 +528,15 @@ pub(super) fn build_store_delayed_fn(
             delayed.push((i, bind(e)?, bind(d)?, bind(dmax)?));
         }
     }
-    let sim = sim_ctx(var_map);
-    let mut ctx = FnCtx::new_sim(sim, by_name, literals);
-    ctx.emit_store_delayed(&delayed)?;
-    let (locals, instrs) = ctx.finish_sim();
-    let mut func = we::Function::new(locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(delayed)
 }
+
+pub(super) type DelayedExp = (
+    i32,
+    metamodelica::Ref<DAE::Exp>,
+    metamodelica::Ref<DAE::Exp>,
+    metamodelica::Ref<DAE::Exp>,
+);
 
 /// Build `functionInitDelay(SimData*)`: `rt_delay_init(n_delays, time)`, called at
 /// init with `time == startTime`.

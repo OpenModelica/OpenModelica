@@ -960,13 +960,16 @@ void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long ini
   assertStreamPrint(threadData, nBaseClocks == initialized, "Number of base clocks doesn't match number of clocks that are initialized! Code generation error!");
 }
 
-void omc_unknown_base_partition(int clock, long base_idx)
+/* kind: 0 base partition, 1 base-clock partition, 2 sub-clock partition */
+void omc_unknown_base_partition(int kind, long idx)
 {
-  if (clock) {
-    throwStreamPrint(NULL, "Internal Error: unknown base-clock partition %ld", base_idx);
-  } else {
-    throwStreamPrint(NULL, "Internal Error: unknown base partition %ld", base_idx);
-  }
+  static const char *names[] = {"base", "base-clock", "sub-clock"};
+  throwStreamPrint(NULL, "Internal Error: unknown %s partition %ld", names[kind], idx);
+}
+
+void omc_inferred_clock_warning(void)
+{
+  warningStreamPrint(OMC_LOG_STDOUT, 0, "Inferred clock, using default clock 'Clock(intervalCounter=1, resolution=1)'");
 }
 
 void omc_ls_solving_message(int index, double time)

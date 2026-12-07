@@ -106,10 +106,20 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     for eq in lists.into_iter().flat_map(lst) {
         with_nested(eq, &mut nested);
     }
+    // `functionEquationsSynchronous` emits the equations of the clocked
+    // partitions with `contextOther`.
+    let clocked = lst(&sim_code.clockedPartitions).enumerate().flat_map(|(b, partition)| {
+        lst(&partition.subPartitions).enumerate().flat_map(move |(s, sub)| {
+            lst(&sub.equations)
+                .chain(lst(&sub.removedEquations))
+                .map(move |eq| (eq, CContext::Other, Some((b as u32, s as u32))))
+        })
+    });
     let candidates = nested
         .into_iter()
-        .map(|eq| (eq, CContext::Simulation))
-        .chain(lst(&sim_code.startValueEquations).map(|eq| (eq, CContext::Other)));
+        .map(|eq| (eq, CContext::Simulation, None))
+        .chain(lst(&sim_code.startValueEquations).map(|eq| (eq, CContext::Other, None)))
+        .chain(clocked);
     let by_name: HashMap<String, FnInfo> = HashMap::default();
     let mut literals = Literals::default();
     let mut seen: HashSet<i32> = HashSet::default();
@@ -119,80 +129,83 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
-    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>, context: CContext| -> Option<Work> {
-        use SimCode::SimEqSystem as E;
-        let index = match &**eq {
-            // In another context only the assignments are lowered.
-            other if context != CContext::Simulation && !matches!(other, E::SES_SIMPLE_ASSIGN { .. }) => {
-                *declined
-                    .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
-                    .or_default() += 1;
-                return None;
-            }
-            E::SES_SIMPLE_ASSIGN { index, .. }
-            | E::SES_ARRAY_CALL_ASSIGN { index, .. }
-            | E::SES_WHEN { index, .. }
-            | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
-            // The C templates emit nothing for an empty algorithm.
-            E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
-            E::SES_NONLINEAR {
-                nlSystem,
-                alternativeTearing: None,
-                ..
-            } => nlSystem.index,
-            E::SES_LINEAR {
-                lSystem,
-                alternativeTearing: None,
-                ..
-            } => lSystem.index,
-            // Parts of a system, and other names of an equation.
-            E::SES_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
-            other => {
-                *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
-                return None;
-            }
-        };
-        if !seen.insert(index) {
-            return None;
-        }
-        let t = std::time::Instant::now();
-        let made = match &**eq {
-            E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
-                .map(|jobs| Work::Group(index, jobs)),
-            E::SES_LINEAR { lSystem, .. } => {
-                lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem).map(|jobs| Work::Group(index, jobs))
-            }
-            _ => {
-                let sim = SimCtx {
-                    c_context: context,
-                    ..state.sim.clone()
-                };
-                let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
-                lower_one(&mut ctx, eq, index).map(|()| {
-                    let (locals, ops) = ctx.finish_native();
-                    Work::Group(
-                        index,
-                        vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)],
-                    )
-                })
-            }
-        };
-        lowering += t.elapsed();
-        match made {
-            Ok(work) => {
-                // A run is in the simulation context.
-                if context == CContext::Simulation {
-                    lowered.insert(index, eq.clone());
+    let mut lower =
+        |eq: &metamodelica::Ref<SimCode::SimEqSystem>, context: CContext, clock: Option<(u32, u32)>| -> Option<Work> {
+            use SimCode::SimEqSystem as E;
+            let index = match &**eq {
+                // In another context only the assignments are lowered.
+                other if context != CContext::Simulation && !matches!(other, E::SES_SIMPLE_ASSIGN { .. }) => {
+                    *declined
+                        .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
+                        .or_default() += 1;
+                    return None;
                 }
-                Some(work)
+                E::SES_SIMPLE_ASSIGN { index, .. }
+                | E::SES_ARRAY_CALL_ASSIGN { index, .. }
+                | E::SES_WHEN { index, .. }
+                | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
+                // The C templates emit nothing for an empty algorithm.
+                E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
+                E::SES_NONLINEAR {
+                    nlSystem,
+                    alternativeTearing: None,
+                    ..
+                } => nlSystem.index,
+                E::SES_LINEAR {
+                    lSystem,
+                    alternativeTearing: None,
+                    ..
+                } => lSystem.index,
+                // Parts of a system, and other names of an equation.
+                E::SES_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
+                other => {
+                    *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
+                    return None;
+                }
+            };
+            if !seen.insert(index) {
+                return None;
             }
-            Err(why) => {
-                *declined.entry(decline_key(why)).or_default() += 1;
-                None
+            let t = std::time::Instant::now();
+            let made = match &**eq {
+                E::SES_NONLINEAR { nlSystem, .. } => {
+                    lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
+                        .map(|jobs| Work::Group(index, jobs))
+                }
+                E::SES_LINEAR { lSystem, .. } => lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem)
+                    .map(|jobs| Work::Group(index, jobs)),
+                _ => {
+                    let sim = SimCtx {
+                        c_context: context,
+                        c_clock: clock,
+                        ..state.sim.clone()
+                    };
+                    let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
+                    lower_one(&mut ctx, eq, index).map(|()| {
+                        let (locals, ops) = ctx.finish_native();
+                        Work::Group(
+                            index,
+                            vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)],
+                        )
+                    })
+                }
+            };
+            lowering += t.elapsed();
+            match made {
+                Ok(work) => {
+                    // A run is in the simulation context.
+                    if context == CContext::Simulation {
+                        lowered.insert(index, eq.clone());
+                    }
+                    Some(work)
+                }
+                Err(why) => {
+                    *declined.entry(decline_key(why)).or_default() += 1;
+                    None
+                }
             }
-        }
-    };
-    let jobs = candidates.filter_map(|(eq, context)| lower(eq, context));
+        };
+    let jobs = candidates.filter_map(|(eq, context, clock)| lower(eq, context, clock));
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
         *declined.entry(why).or_default() += n;

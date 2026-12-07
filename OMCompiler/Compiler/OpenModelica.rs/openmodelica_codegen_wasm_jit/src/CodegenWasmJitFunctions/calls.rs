@@ -721,6 +721,37 @@ pub(super) fn compile_math_builtin(
             ctx.emit(we::Instruction::Call(rt_index("rt_delay_eval")?));
             Ok(SigTy::Real)
         }
+        "$delayZeroCrossing" | "$spatialDistributionZeroCrossing" if ctx.c_mode() => {
+            let spatial = name == "$spatialDistributionZeroCrossing";
+            need_args(&argv, if spatial { 4 } else { 3 }, name)?;
+            ctx.sim()?;
+            ctx.emit(we::Instruction::LocalGet(0));
+            ctx.emit_thread_data();
+            for a in &argv[..2] {
+                let w = compile_exp(ctx, a)?;
+                coerce(ctx, w, WTy::I32);
+            }
+            let w = compile_exp(ctx, argv[2])?;
+            coerce(ctx, w, WTy::F64);
+            const P: VTy = VTy::Ptr;
+            let f = if spatial {
+                let w = compile_exp(ctx, argv[3])?;
+                coerce(ctx, w, WTy::I32);
+                CFn::runtime(
+                    "spatialDistributionZeroCrossing",
+                    &[P, P, VTy::I32, VTy::I32, VTy::F64, VTy::I32],
+                    Some(VTy::F64),
+                )
+            } else {
+                CFn::runtime(
+                    "delayZeroCrossing",
+                    &[P, P, VTy::I32, VTy::I32, VTy::F64],
+                    Some(VTy::F64),
+                )
+            };
+            ctx.emit(Op::CCall(Arc::new(f)));
+            Ok(SigTy::Real)
+        }
         // delayZeroCrossing(index, rindex, d): zeroCrossingsPre[rindex], sign-
         // flipped when a buffered event lies in the (time - d) window.
         "$delayZeroCrossing" => {
@@ -805,6 +836,25 @@ pub(super) fn compile_math_builtin(
             let off = ctx.sim()?.sample_active_off + SimOff::from(k * 4);
             let rel = ctx.emit_sim_base(off)?;
             ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
+            Ok(SigTy::Bool)
+        }
+        "interval" | "firstTick" if ctx.c_mode() && argv.len() <= 1 => {
+            super::c_clocks::emit_sub_clock_builtin(ctx, name == "firstTick")
+        }
+        "$_clkfire" if ctx.c_mode() => {
+            need_args(&argv, 1, name)?;
+            let DAE::Exp::ICONST { integer } = &**argv[0] else {
+                return Err("CodegenWasmJit: `$_clkfire` index must be an integer literal");
+            };
+            ctx.emit(we::Instruction::LocalGet(0));
+            ctx.emit_thread_data();
+            ctx.emit(Op::CLong(*integer - 1));
+            emit_sim_time(ctx)?;
+            ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+                "handleBaseClock",
+                &[VTy::Ptr, VTy::Ptr, super::c_clocks::LONG, VTy::F64],
+                Some(VTy::I32),
+            ))));
             Ok(SigTy::Bool)
         }
         // `interval()` and `interval(clk)` alike read the active sub-clock, as C's

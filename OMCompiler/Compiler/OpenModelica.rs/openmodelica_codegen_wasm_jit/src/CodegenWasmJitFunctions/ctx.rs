@@ -166,6 +166,8 @@ pub(crate) struct SimCtx {
     /// The locals that hold the base of each `DATA` region this function reads.
     pub(crate) c_bases: Vec<(c_data::CRegion, u32)>,
     pub(crate) c_context: c_data::CContext,
+    /// The base and sub-clock of the clocked partition being lowered.
+    pub(crate) c_clock: Option<(u32, u32)>,
     pub(crate) data_local: u32,
     /// Canonical cref key (`super::sim_cref_key`) -> slot in `SimData`.
     pub(crate) vars: SlotMap,
@@ -1488,13 +1490,29 @@ impl<'a> FnCtx<'a> {
         )],
     ) -> Result<()> {
         for (idx, e, d, dmax) in delayed {
-            self.emit(we::Instruction::I32Const(*idx));
-            emit_sim_time(self)?;
+            if self.c_mode() {
+                self.eq = *idx;
+                self.emit(we::Instruction::LocalGet(0));
+                self.emit_thread_data();
+                self.emit(we::Instruction::I32Const(*idx));
+            } else {
+                self.emit(we::Instruction::I32Const(*idx));
+                emit_sim_time(self)?;
+            }
             for exp in [e, d, dmax] {
                 let w = compile_exp(self, exp)?;
                 coerce(self, w, WTy::F64);
             }
-            self.emit(we::Instruction::Call(rt_index("rt_delay_store")?));
+            if self.c_mode() {
+                const P: VTy = VTy::Ptr;
+                self.emit(Op::CCall(Arc::new(CFn::runtime(
+                    "storeDelayedExpression",
+                    &[P, P, VTy::I32, VTy::F64, VTy::F64, VTy::F64],
+                    None,
+                ))));
+            } else {
+                self.emit(we::Instruction::Call(rt_index("rt_delay_store")?));
+            }
         }
         Ok(())
     }

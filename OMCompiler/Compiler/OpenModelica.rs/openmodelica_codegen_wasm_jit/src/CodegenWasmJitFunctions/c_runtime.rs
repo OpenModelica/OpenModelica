@@ -1432,6 +1432,11 @@ pub(super) fn emit_start_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Resu
 /// The `DIVISION` macro (util/division.h) of the contexts other than the
 /// simulation context, with `a` and `b` on the stack.
 pub(super) fn emit_division(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
+    emit_division_msg(ctx, dumped_exp(e2)?.as_str())
+}
+
+/// [`emit_division`] with the message `msg`.
+pub(super) fn emit_division_msg(ctx: &mut FnCtx, msg: &str) -> Result<WTy> {
     use we::Instruction as I;
     let (ta, tb) = (ctx.alloc_temp(WTy::F64), ctx.alloc_temp(WTy::F64));
     ctx.emit(I::LocalSet(tb));
@@ -1450,7 +1455,7 @@ pub(super) fn emit_division(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     };
     ctx.emit_thread_data();
     ctx.emit(I::LocalGet(tb));
-    ctx.emit(Op::CStr(dumped_exp(e2)?.as_str().into()));
+    ctx.emit(Op::CStr(msg.into()));
     emit_sim_time(ctx)?;
     ctx.emit(Op::CStr(file.as_str().into()));
     ctx.emit(Op::CLong(line));
