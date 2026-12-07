@@ -479,6 +479,23 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
     if ctx.sim.is_none() {
         return Ok(false);
     }
+    // In a C model `__HOM_LAMBDA` is `simulationInfo->lambda`, also where it is
+    // assigned: a nonlinear system has it as an iteration variable.
+    if ctx.c_mode() {
+        if let DAE::ComponentRef::CREF_IDENT {
+            ident, subscriptLst, ..
+        } = cref
+        {
+            if subscriptLst.is_empty() && ident.as_str() == openmodelica_backend_types::BackendDAE::homotopyLambda {
+                let lambda_off = ctx.sim()?.lambda_off;
+                let rel = ctx.emit_sim_base(lambda_off)?;
+                let w = rhs.push(ctx)?;
+                coerce(ctx, w, WTy::F64);
+                ctx.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
+                return Ok(true);
+            }
+        }
+    }
     // `$START.x := expr` in the initial system: the C target sets `x`'s start
     // attribute *and* the live value `realVars[x] = start` (see the
     // `$START.<cref>`-LHS pattern in `_06inz`), so write both: the slot is what a
