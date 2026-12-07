@@ -1,3 +1,5 @@
+.. _ommatlab:
+
 OMMatlab - OpenModelica Matlab Interface
 ========================================
 
@@ -54,6 +56,11 @@ To get started, create a OMMatlab session object:
 .. figure :: media/sineplot.png
   :name: sineplot
 
+If several OpenModelica versions are installed, see :ref:`multiple-installations`, select the one
+to use with the second argument of the constructor; the first one is the path to an omc executable:
+
+>>> omc= OMMatlab('', '1.27.0')
+
 
 Advanced OMMatlab Features
 --------------------------
@@ -82,11 +89,11 @@ The object constructor requires a minimum of 2 input arguments which are strings
 
 -  The fourth input argument (optional), which is used to set the command line options e.g.,
 
->>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",["Modelica", "SystemDynamics", "dcmotor.mo"],"-d=newInst")
+>>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",["Modelica", "SystemDynamics", "dcmotor.mo"],"-d=initialization")
 
 Matlab does not support keyword arguments, and hence inorder to skip an argument, empty list should be used "[]" e.g.,
 
->>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",[],"-d=newInst")
+>>> omc.ModelicaSystem("BouncingBall.mo","BouncingBall",[],"-d=initialization")
 
 
 WorkDirectory

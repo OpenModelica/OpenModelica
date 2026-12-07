@@ -1,15 +1,14 @@
 // Manually written file.
 //
-// Rust port of the `external "C"` bodies declared in
-// `OMCompiler/Compiler/NBackEnd/Util/NBASSC.mo`, whose C side lives in
-// `OMCompiler/Compiler/runtime/ASSCEXT_omc.cpp`. These are wired in via
+// The `external "C"` bodies declared in
+// `OMCompiler/Compiler/NBackEnd/Util/NBASSC.mo`. They are wired in via
 // `external_c_calls::external_c_impl_path` (`ASSC_setMatrix` →
 // `crate::NBASSCExt::ASSC_setMatrix`, etc.), so the generated `NBASSC.rs`
 // calls into this hand-written module rather than emitting `todo!()`.
 
 use metamodelica::{Array, List, Result};
 
-/// Operation recorded during Bareiss elimination, matching `ASSC_OPERATION` in ASSCEXT.h.
+/// Operation recorded during Bareiss elimination.
 enum AsscOp {
     // mode 0: pivot-update (normal Bareiss step)
     PivotUpdate {
@@ -31,7 +30,7 @@ enum AsscOp {
 }
 
 /// Sparse matrix store: CSR triplets plus sorted per-row `(index, value)` pairs,
-/// row permutation, and Bareiss operation log. Mirrors the C globals in ASSCEXT.cpp.
+/// row permutation, and Bareiss operation log.
 #[derive(Default)]
 struct AsscMatrix {
     nv: i32,
@@ -158,8 +157,8 @@ pub fn ASSC_getNumberOfOperations(nop: Array<i32>) -> i32 {
 }
 
 /// `ASSC_getOperations(op_modes, op_val1..4)`: fill five pre-allocated arrays with
-/// the operation log from the last `ASSC_bareiss()` call. Mirrors the MMC_THROW
-/// paths in `ASSCEXT_omc.cpp`.
+/// the operation log from the last `ASSC_bareiss()` call. Fails without an
+/// operation log or when the array sizes do not match.
 pub fn ASSC_getOperations(
     op_modes: Array<i32>,
     op_val1: Array<i32>,
@@ -229,18 +228,18 @@ pub fn ASSC_getOperations(
     })
 }
 
-/// GCD of two integers (Euclidean algorithm, always returns non-negative).
-fn gcd(a: i32, b: i32) -> i32 {
-    let (mut a, mut b) = (a.abs(), b.abs());
+/// GCD of two integers (Euclidean algorithm). Signed: the result keeps the sign
+/// the truncating remainders leave, so a row can be divided by a negative GCD.
+fn gcd(mut a: i32, mut b: i32) -> i32 {
     while b != 0 {
         let t = b;
-        b = a % b;
+        b = a.wrapping_rem(b);
         a = t;
     }
     a
 }
 
-/// Faithful Rust port of `bareiss()` from `ASSCEXT.cpp`.
+/// Fraction-free Bareiss elimination.
 ///
 /// Operates on `m.rows` (sorted sparse rows), updating `m.mapping` to track row
 /// swaps and appending to `m.operations`. The algorithm is an integer-preserving
@@ -315,7 +314,7 @@ fn bareiss_impl(m: &mut AsscMatrix) {
             // divide the whole row by the GCD to keep values bounded.
             let row = &m.rows[m.mapping[i]];
             if !row.is_empty() && row.iter().all(|&(_, v)| v.abs() >= 1000) {
-                let gcd_val = row.iter().map(|&(_, v)| v.abs()).reduce(gcd).unwrap_or(0);
+                let gcd_val = row.iter().fold(row[0].1, |acc, &(_, v)| gcd(acc, v));
                 if gcd_val != 0 {
                     m.operations.push(AsscOp::Gcd {
                         index: i as i32,
@@ -339,7 +338,7 @@ fn bareiss_impl(m: &mut AsscMatrix) {
 /// - j only pivot:   new = -(m_ik * pivot[j])  (insert)
 /// Zero results are dropped (integer sparsification).
 ///
-/// Direct translation of the three-case sorted-merge loop in `ASSCEXT.cpp`.
+/// The three-case sorted merge of two sparse rows.
 fn bareiss_merge(
     rows: &mut Vec<Vec<(i32, i32)>>,
     pivot_phys: usize,
@@ -390,4 +389,409 @@ fn bareiss_merge(
     }
 
     rows[update_phys] = result;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AsscMatrix, bareiss_impl};
+
+    fn rows_from_dense(dense: &[i32], nv: usize, ne: usize) -> Vec<Vec<(i32, i32)>> {
+        (0..ne)
+            .map(|i| {
+                (0..nv)
+                    .filter(|&j| dense[i * nv + j] != 0)
+                    .map(|j| (j as i32, dense[i * nv + j]))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Eliminates `start` and compares physical row `mapping[i]` with row `i` of `reference`.
+    fn check(nv: usize, ne: usize, start: &[i32], reference: &[i32], mapping: &[usize]) {
+        let mut m = AsscMatrix {
+            nv: nv as i32,
+            ne: ne as i32,
+            rows: rows_from_dense(start, nv, ne),
+            mapping: (0..ne).collect(),
+            ..Default::default()
+        };
+        bareiss_impl(&mut m);
+        for (i, expected) in rows_from_dense(reference, nv, ne).iter().enumerate() {
+            assert_eq!(&m.rows[mapping[i]], expected, "row {i}");
+        }
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t01_test_3x3() {
+        check(
+            3,
+            3,
+            &[
+            1, 0, 1,
+            2, 1, 0,
+            0, 1, 1,
+            ],
+            &[
+             1,  0,  1,
+             0,  1, -2,
+             0,  0,  3,
+            ],
+            &[0, 1, 2],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t02_singular_4x4() {
+        check(
+            4,
+            4,
+            &[
+            1, 0, 0, 1,
+            1, 1, 0, 0,
+            0, 1, 1, 0,
+            0, 0, 1, 1,
+            ],
+            &[
+             1,  0,  0,  1,
+             0,  1,  0, -1,
+             0,  0,  1,  1,
+             0,  0,  0,  0,
+            ],
+            &[0, 1, 2, 3],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t03_test_4x4() {
+        check(
+            4,
+            4,
+            &[
+             0, -1, -1,  0,
+             1,  1,  0,  0,
+             0,  2,  0,  2,
+             0,  0,  1,  1,
+            ],
+            &[
+             1,  1,  0,  0,
+             0, -1, -1,  0,
+             0,  0,  2, -2,
+             0,  0,  0,  4,
+            ],
+            &[1, 0, 2, 3],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t04_test_10x10() {
+        check(
+            10,
+            10,
+            &[
+            3, 0, 0, 0, 0, 0, 0, 0, 7, 0,
+            0, 5, 0, 0, 0, 0, 0, 9, 0, 0,
+            0, 0, 4, 0, 0, 0, 6, 0, 0, 0,
+            0, 0, 0, 8, 0, 1, 0, 0, 0, 0,
+            2, 0, 0, 0, 5, 0, 0, 0, 0, 0,
+            0, 0, 3, 0, 0, 0, 0, 0, 0, 2,
+            0, 7, 0, 0, 0, 9, 0, 0, 0, 0,
+            0, 0, 0, 0, 4, 0, 0, 1, 0, 0,
+            0, 0, 0, 5, 0, 0, 0, 0, 0, 8,
+            0, 0, 0, 0, 0, 0, 3, 0, 6, 0,
+            ],
+            &[
+              3,   0,   0,   0,   0,   0,   0,   0,   7,   0,
+              0,   5,   0,   0,   0,   0,   0,   9,   0,   0,
+              0,   0,   4,   0,   0,   0,   6,   0,   0,   0,
+              0,   0,   0,   8,   0,   1,   0,   0,   0,   0,
+              0,   0,   0,   0,  15,   0,   0,   0, -14,   0,
+              0,   0,   0,   0,   0,  45,   0, -63,   0,   0,
+              0,   0,   0,   0,   0,   0, -18,   0,   0,   8,
+              0,   0,   0,   0,   0,   0,   0,  15,  56,   0,
+              0,   0,   0,   0,   0,   0,   0,   0,  49, 120,
+              0,   0,   0,   0,   0,   0,   0,   0,   0,   1,
+            ],
+            &[0, 1, 2, 3, 4, 6, 5, 7, 8, 9],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t05_singular_10x10() {
+        check(
+            10,
+            10,
+            &[
+            1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 1, 1, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 1, 1, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 1, 1, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 1, 1, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1, 1, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+            1, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            ],
+            &[
+            1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 1, 1, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 1, 1, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 1, 1, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 1, 1, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 1, 1, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1, 1, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t06_test_10x10() {
+        check(
+            10,
+            10,
+            &[
+             0,  4,  0,  0,  7,  0,  0,  0,  2,  0,
+             9,  0,  5,  0,  0,  0,  8,  0,  0,  6,
+             0,  0,  0,  3,  0,  4,  0, 10,  0,  0,
+             1,  0,  7,  0,  0,  0,  0,  0,  9,  0,
+             0,  6,  0,  0,  2,  0, 10,  0,  0,  5,
+             8,  0,  0,  0,  0,  9,  0,  0,  3,  0,
+             0,  0,  4,  0,  6,  0,  0,  1,  0,  0,
+             3,  0,  0,  8,  0,  0,  0,  0,  7,  0,
+             0, 10,  0,  0,  0,  2,  0,  5,  0,  0,
+             7,  0,  0,  6,  0,  0,  0,  0,  0,  4,
+            ],
+            &[
+                    9,         0,         5,         0,         0,         0,         8,         0,         0,         6,
+                    0,         4,         0,         0,         7,         0,         0,         0,         2,         0,
+                    0,         0,        58,         0,         0,         0,        -8,         0,        81,        -6,
+                    0,         0,         0,         3,         0,         4,         0,        10,         0,         0,
+                    0,         0,         0,         0,       -34,         0,        40,         0,       -12,        20,
+                    0,         0,         0,         0,         0,       261,      -224,         0,       267,      -168,
+                    0,         0,         0,         0,         0,         0,      3752,       493,     -3798,      1944,
+                    0,         0,         0,         0,         0,         0,         0,     90751,    -29091,     10110,
+                    0,         0,         0,         0,         0,         0,         0,         0, 447959353, -13597650,
+                    0,         0,         0,         0,         0,         0,         0,         0,         0,         1,
+            ],
+            &[1, 0, 3, 2, 4, 5, 6, 7, 8, 9],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t07_test_4x4() {
+        check(
+            4,
+            4,
+            &[
+             1,  2,  1, -2,
+             2,  3,  0,  1,
+             3,  1,  5,  0,
+             0,  4,  3,  1,
+            ],
+            &[
+              1,   2,   1,  -2,
+              0,  -1,  -2,   5,
+              0,   0, -12,  19,
+              0,   0,   0, 157,
+            ],
+            &[0, 1, 2, 3],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t08_initial_singular_4x4() {
+        check(
+            4,
+            4,
+            &[
+             1,  2,  1, -2,
+             0,  0,  0,  0,
+             3,  1,  5,  0,
+             0,  4,  3,  1,
+            ],
+            &[
+             1,  2,  1, -2,
+             0,  0,  0,  0,
+             3,  1,  5,  0,
+             0,  4,  3,  1,
+            ],
+            &[0, 1, 2, 3],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t09_singular_5x5() {
+        check(
+            5,
+            5,
+            &[
+            1, 1, 0, 0, 0,
+            2, 2, 1, 0, 0,
+            0, 0, 1, 1, 0,
+            0, 0, 2, 2, 1,
+            0, 0, 0, 0, 1,
+            ],
+            &[
+            1, 1, 0, 0, 0,
+            0, 0, 1, 0, 0,
+            0, 0, 0, 1, 0,
+            0, 0, 0, 0, 1,
+            0, 0, 0, 0, 0,
+            ],
+            &[0, 1, 2, 3, 4],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t10_test_5x5() {
+        check(
+            5,
+            5,
+            &[
+            1, 2, 0, 0, 0,
+            3, 0, 1, 0, 0,
+            0, 1, 0, 0, 4,
+            0, 0, 2, 2, 0,
+            0, 0, 0, 5, 1,
+            ],
+            &[
+               1,    2,    0,    0,    0,
+               0,   -6,    1,    0,    0,
+               0,    0,   -1,    0,  -24,
+               0,    0,    0,   -2,   48,
+               0,    0,    0,    0, -242,
+            ],
+            &[0, 1, 2, 3, 4],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t11_test_6x6() {
+        check(
+            6,
+            6,
+            &[
+            2, 0, 3, 0, 0, 0,
+            0, 1, 0, 2, 0, 0,
+            0, 0, 4, 0, 1, 0,
+            0, 0, 0, 3, 0, 2,
+            1, 0, 0, 0, 2, 0,
+            0, 2, 0, 0, 0, 3,
+            ],
+            &[
+             2,  0,  3,  0,  0,  0,
+             0,  1,  0,  2,  0,  0,
+             0,  0,  4,  0,  1,  0,
+             0,  0,  0,  3,  0,  2,
+             0,  0,  0,  0, 19,  0,
+             0,  0,  0,  0,  0, 17,
+            ],
+            &[0, 1, 2, 3, 4, 5],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t12_test_7x7() {
+        check(
+            7,
+            7,
+            &[
+            2, 0, 3, 0, 0, 0, 0,
+            0, 1, 0, 2, 0, 0, 0,
+            0, 0, 4, 0, 0, 0, 1,
+            0, 0, 0, 3, 0, 5, 0,
+            1, 0, 0, 0, 2, 0, 0,
+            0, 2, 0, 0, 0, 3, 0,
+            0, 0, 0, 0, 4, 0, 2,
+            ],
+            &[
+             2,  0,  3,  0,  0,  0,  0,
+             0,  1,  0,  2,  0,  0,  0,
+             0,  0,  4,  0,  0,  0,  1,
+             0,  0,  0,  3,  0,  5,  0,
+             0,  0,  0,  0, 16,  0,  3,
+             0,  0,  0,  0,  0, 29,  0,
+             0,  0,  0,  0,  0,  0, 20,
+            ],
+            &[0, 1, 2, 3, 4, 5, 6],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t13_test_8x8() {
+        check(
+            8,
+            8,
+            &[
+            1, 0, 0, 2, 0, 0, 0, 0,
+            0, 1, 0, 0, 3, 0, 0, 0,
+            0, 0, 3, 0, 1, 0, 0, 0,
+            0, 0, 0, 1, 0, 0, 5, 0,
+            2, 0, 0, 0, 0, 0, 3, 0,
+            0, 3, 0, 0, 0, 0, 0, 4,
+            0, 0, 0, 0, 0, 1, 0, 2,
+            0, 0, 1, 0, 0, 6, 0, 0,
+            ],
+            &[
+              1,   0,   0,   2,   0,   0,   0,   0,
+              0,   1,   0,   0,   3,   0,   0,   0,
+              0,   0,   3,   0,   1,   0,   0,   0,
+              0,   0,   0,   1,   0,   0,   5,   0,
+              0,   0,   0,   0,  -9,   0,   0,   4,
+              0,   0,   0,   0,   0,   1,   0,   2,
+              0,   0,   0,   0,   0,   0,  23,   0,
+              0,   0,   0,   0,   0,   0,   0, 328,
+            ],
+            &[0, 1, 2, 3, 5, 6, 4, 7],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t14_test_9x9() {
+        check(
+            9,
+            9,
+            &[
+            2, 0, 0, 0, 0, 0, 0, 0, 1,
+            0, 1, 0, 0, 3, 0, 0, 0, 0,
+            0, 0, 3, 0, 1, 0, 0, 0, 0,
+            0, 0, 0, 1, 0, 0, 5, 0, 0,
+            0, 0, 0, 0, 0, 0, 3, 0, 2,
+            0, 3, 0, 0, 0, 0, 0, 4, 0,
+            0, 0, 0, 0, 0, 1, 0, 2, 0,
+            0, 0, 1, 0, 0, 6, 0, 0, 0,
+            4, 0, 0, 1, 0, 0, 0, 0, 0,
+            ],
+            &[
+              2,   0,   0,   0,   0,   0,   0,   0,   1,
+              0,   1,   0,   0,   3,   0,   0,   0,   0,
+              0,   0,   3,   0,   1,   0,   0,   0,   0,
+              0,   0,   0,   1,   0,   0,   5,   0,   0,
+              0,   0,   0,   0,  -9,   0,   0,   4,   0,
+              0,   0,   0,   0,   0,   1,   0,   2,   0,
+              0,   0,   0,   0,   0,   0,   3,   0,   2,
+              0,   0,   0,   0,   0,   0,   0, 328,   0,
+              0,   0,   0,   0,   0,   0,   0,   0,   8,
+            ],
+            &[0, 1, 2, 3, 5, 6, 4, 7, 8],
+        );
+    }
 }

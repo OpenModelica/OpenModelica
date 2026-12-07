@@ -54,6 +54,8 @@ pub(crate) struct SimVarMap {
     pub(super) nls_jobs: Arc<HashMap<i32, NlsJob>>,
     /// `SimGenericCall` index -> the shared for-loop body (`generic_loop_calls`).
     pub(super) generic_calls: Arc<HashMap<i32, SimCode::SimGenericCall>>,
+    /// `SimCode.checkedDivisors`, as `dumped_exp` keys.
+    pub(super) checked_divisors: Arc<HashSet<String>>,
     /// Number of `sample(...)` time events (see [`SampleInfo`]).
     pub(super) n_samples: u32,
     /// `SimData` byte offset of the per-sample `active` flags (`SimLayout`).
@@ -66,6 +68,12 @@ pub(crate) struct SimVarMap {
     pub(super) stored_rel_off: SimOff,
     /// `SimData` byte offset of `relationsPre` (`SimLayout::relations_pre_off`).
     pub(super) relations_pre_off: SimOff,
+    /// `SimData` byte offset of `relationsSettled` (`SimLayout::rel_settled_off`).
+    pub(super) rel_settled_off: SimOff,
+    /// `SimData` byte offset of `relationsOutside` (`SimLayout::rel_outside_off`).
+    pub(super) rel_outside_off: SimOff,
+    /// `SimData` byte offset of the mark flag (`SimLayout::mark_rel_outside_off`).
+    pub(super) mark_rel_outside_off: SimOff,
     /// Number of indexed relations (bounds the `relations[]` region).
     pub(super) n_relations: u32,
     /// `SimData` byte offset of the held math-event values (`mathEventsValuePre`).
@@ -92,6 +100,8 @@ pub(crate) struct SimVarMap {
     pub(super) n_spatial: u32,
     /// `+profiling`'s clock plan (`SimCtx::prof`).
     pub(super) prof: Option<Arc<ProfPlan>>,
+    /// `SimCtx::jacobian`.
+    pub(super) jacobian: bool,
 }
 
 /// The result variables; an array's elements may be one entry ([`VarArray`]).
@@ -1054,12 +1064,16 @@ pub(super) fn build_var_map(
         nls_fail_off: layout.nls_fail_off,
         nls_jobs: Arc::new(HashMap::default()),
         generic_calls: Arc::new(HashMap::default()),
+        checked_divisors: Arc::default(),
         n_samples: 0,
         sample_active_off: layout.sample_active_off,
         relations_off: layout.relations_off,
         rel_fresh_off: layout.rel_fresh_off,
         stored_rel_off: layout.stored_rel_off,
         relations_pre_off: layout.relations_pre_off,
+        rel_settled_off: layout.rel_settled_off,
+        rel_outside_off: layout.rel_outside_off,
+        mark_rel_outside_off: layout.mark_rel_outside_off,
         n_relations: layout.n_rel as u32,
         mathevents_off: layout.mathevents_off,
         n_mathevents: layout.n_math as u32,
@@ -1075,6 +1089,7 @@ pub(super) fn build_var_map(
         n_delays: 0,
         n_spatial: 0,
         prof: None,
+        jacobian: false,
     };
     let mut results = ResultList::default();
     // User-settable parameters (isValueChangeable), collected as they are laid out.
@@ -1305,6 +1320,25 @@ pub(super) fn build_var_map(
             }
             if editable_param && sv.isValueChangeable && is_result_output(sv) {
                 push_editable(sv, &cref_display(&sv.name)?, off, wty)?;
+            }
+            // A discrete or String variable's `start` is metadata; `off` is its live slot.
+            let discrete_alg = [&lz.int_off, &lz.bool_off, &lz.str_off]
+                .iter()
+                .any(|b| std::ptr::eq(*b, base_sz));
+            if discrete_alg && sv.isValueChangeable && is_result_output(sv) {
+                start_editable.push(EditableParam {
+                    name: cref_display(&sv.name)?,
+                    comment: sv.comment.to_string(),
+                    unit: sv.unit.to_string(),
+                    display_unit: sv.displayUnit.to_string(),
+                    relative_quantity: sv.relativeQuantity,
+                    off: meta_off(off)?,
+                    wty,
+                    is_start: true,
+                    is_bool: is_boolean_type(&sv.type_),
+                    is_string: heap,
+                    enum_names: enumeration_type(&sv.type_).map(|e| e.literals).unwrap_or_default(),
+                });
             }
             // Not a result signal, but `_init.xml` lists it and C's `-override` reaches it.
             if heap && std::ptr::eq(base_sz, &lz.sparam_off) && sv.isValueChangeable && is_result_output(sv) {

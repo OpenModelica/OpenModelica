@@ -36,7 +36,7 @@
 encapsulated package UnitParserExt
 
 public function initSIUnits "initialize the UnitParser with the SI units"
-  external "C" UnitParserExtImpl__initSIUnits() annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__initSIUnits();
 end initSIUnits;
 
 public function unit2str"Translate a unit to a string"
@@ -48,7 +48,7 @@ public function unit2str"Translate a unit to a string"
   input Real scaleFactor;
   input Real offset;
   output String res;
-  external "C" res=UnitParserExt_unit2str(noms,denoms,tpnoms,tpdenoms,tpstrs,scaleFactor,offset) annotation(Library = "omcruntime");
+  external "C" res=UnitParserExt_unit2str(noms,denoms,tpnoms,tpdenoms,tpstrs,scaleFactor,offset);
 end unit2str;
 
 public function str2unit "Translate a unit string to a unit"
@@ -60,61 +60,61 @@ public function str2unit "Translate a unit string to a unit"
   output list<String> tpstrs;
   output Real scaleFactor;
   output Real offset;
-  external "C" UnitParserExt_str2unit(res,noms,denoms,tpnoms,tpdenoms,tpstrs,scaleFactor,offset) annotation(Library = "omcruntime");
+  external "C" UnitParserExt_str2unit(res,noms,denoms,tpnoms,tpdenoms,tpstrs,scaleFactor,offset);
 end str2unit;
 
 public function angleExponents "The exponents of rad and Hz in a unit, which str2unit counts as 1 and s-1"
   input String unit;
   output Integer rad;
   output Integer hz;
-  external "C" UnitParserExt_angleExponents(unit,rad,hz) annotation(Library = "omcruntime");
+  external "C" UnitParserExt_angleExponents(unit,rad,hz);
 end angleExponents;
 
 public function allUnitSymbols
   output list<String> unitSymbols;
-  external "C" unitSymbols = UnitParserExtImpl__allUnitSymbols() annotation(Library = "omcruntime");
+  external "C" unitSymbols = UnitParserExtImpl__allUnitSymbols();
 end allUnitSymbols;
 
 public function addBase "adds a base unit without weight"
   input String name;
-  external "C" UnitParserExtImpl__addBase(name) annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__addBase(name);
 end addBase;
 
 public function registerWeight "registers a weight to be multiplied with the weigth factor of a derived unit"
   input String name;
   input Real weight;
-  external "C" UnitParserExtImpl__registerWeight(name,weight) annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__registerWeight(name,weight);
 end registerWeight;
 
 
 public function addDerived "adds a derived unit without weight"
   input String name;
   input String exp;
-  external "C" UnitParserExtImpl__addDerived(name,exp) annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__addDerived(name,exp);
 end addDerived;
 
 public function addDerivedWeight "adds a derived unit with weight"
   input String name;
   input String exp;
   input Real weight;
-  external "C" UnitParserExtImpl__addDerivedWeight(name,exp,weight) annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__addDerivedWeight(name,exp,weight);
 end addDerivedWeight;
 
 public function checkpoint "copies all unitparser information to allow changing unit weights locally for a component"
-   external "C" UnitParserExtImpl__checkpoint() annotation(Library = "omcruntime");
+   external "C" UnitParserExtImpl__checkpoint();
 end checkpoint;
 
 public function rollback "rollback the copy made in checkPoint call"
-  external "C" UnitParserExtImpl__rollback() annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__rollback();
 end rollback;
 
 public function clear "clears the unitparser from stored units"
-  external "C" UnitParserExtImpl__clear() annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__clear();
 end clear;
 
 public function commit "commits all units, must be run before doing unit checking and after last unit has been added
 with addBase or addDerived."
-  external "C" UnitParserExtImpl__commit() annotation(Library = "omcruntime");
+  external "C" UnitParserExtImpl__commit();
 end commit;
 
 annotation(__OpenModelica_Interface="script_util");

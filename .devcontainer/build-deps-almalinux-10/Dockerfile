@@ -1,4 +1,4 @@
-FROM docker.openmodelica.org/build-deps:almalinux-10
+FROM docker.openmodelica.org/build-deps:almalinux-10-2.0.0
 
 ENV SHELL=/bin/bash
 

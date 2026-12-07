@@ -797,11 +797,9 @@ INPUT                 = @SOURCE_ROOT_DIR@/Include/Core/ \
                          @SOURCE_ROOT_DIR@/Include/SimCoreFactory/ \
                          @SOURCE_ROOT_DIR@/Include/SimCoreFactory/BodasFactory \
                          @SOURCE_ROOT_DIR@/Include/SimCoreFactory/OMCFactory \
-                         @SOURCE_ROOT_DIR@/Include/SimCoreFactory/VxWorksFactory \
                          @SOURCE_ROOT_DIR@/Include/Policies \
                          @SOURCE_ROOT_DIR@/SimCoreFactory/BodasFactory \
                          @SOURCE_ROOT_DIR@/SimCoreFactory/OMCFactory \
-                         @SOURCE_ROOT_DIR@/SimCoreFactory/VxWorksFactory \
                          @SOURCE_ROOT_DIR@/Include/Solver/CVode \
                          @SOURCE_ROOT_DIR@/Include/Solver/Euler \
                          @SOURCE_ROOT_DIR@/Include/Solver/Hybrj \

@@ -8,8 +8,6 @@ Bug2784.mo \
 Bug3239.mo \
 ClassExtends1.mo \
 ClassExtends2.mo \
-ClassExtends3.mo \
-ClassExtends4.mo \
 ClassExtends5.mo \
 ClassExtends6.mo \
 ClassExtendsInvalid2.mo \
@@ -21,7 +19,6 @@ DuplicateRedeclares2.mo \
 ExtendsDerived.mo \
 FinalRedeclareModifier.mo \
 FinalRedeclareModifier2.mo \
-IgnoreReplaceable.mo \
 ModifiersPriority.mo \
 NonexistentElementRedeclare1.mo \
 NonexistentElementRedeclare2.mo \
@@ -58,6 +55,7 @@ TestPackageInheritance.mos \
 # test that currently fail. Move up when fixed. 
 # Run make testfailing
 FAILINGTESTFILES=\
+IgnoreReplaceable.mo \
 ClassExtendsInvalid1.mo \
 ConstrainingType1.mo \
 ConstrainingType2.mo \

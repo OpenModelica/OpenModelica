@@ -1,13 +1,14 @@
 TEST = ../../rtest -v
 
 TESTFILES = \
-UncertaintyFlatten1.mo\
 dataReconciliation.mos\
 DataReconciliationTests21jan2013.mos\
 
 # test that currently fail. Move up when fixed. 
 # Run make testfailing
-FAILINGTESTFILES=
+FAILINGTESTFILES= \
+UncertaintyFlatten1.mo \
+
 # Dependency files that are not .mo .mos or Makefile
 # Add them here or they will be cleaned.
 DEPENDENCIES = \

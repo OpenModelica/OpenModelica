@@ -45,7 +45,7 @@ function merge
   input String beforeCanonical "unparse(parse(before))";
   input String after;
   output String result;
-  external "C" result = om_modelica_diff(before, beforeCanonical, after) annotation(Library = "omcruntime");
+  external "C" result = om_modelica_diff(before, beforeCanonical, after);
 end merge;
 
 type Format = enumeration(Plain, Color "Terminal colors", Xml);
@@ -56,7 +56,7 @@ function render
   input String merged;
   input Format format;
   output String result;
-  external "C" result = om_modelica_render(before, merged, format) annotation(Library = "omcruntime");
+  external "C" result = om_modelica_render(before, merged, format);
 end render;
 
 function codeEqual
@@ -66,7 +66,7 @@ function codeEqual
   input String a;
   input String b;
   output Boolean equal;
-  external "C" equal = om_modelica_code_equal(a, b) annotation(Library = "omcruntime");
+  external "C" equal = om_modelica_code_equal(a, b);
 end codeEqual;
 
 annotation(__OpenModelica_Interface="util");

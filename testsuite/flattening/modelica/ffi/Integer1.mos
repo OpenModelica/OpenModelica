@@ -1,7 +1,6 @@
 // name:     Integer1
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 // suite: smoke
 //
 //

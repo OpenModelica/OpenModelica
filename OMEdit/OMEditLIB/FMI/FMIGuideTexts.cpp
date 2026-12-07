@@ -39,8 +39,6 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "Which FMI versions can the importing tool read?"),
   //: question importerVersions, help
   QT_TRANSLATE_NOOP("FMIGuide", "Select none if you do not know."),
-  //: question importerVersions, answer 1.0
-  QT_TRANSLATE_NOOP("FMIGuide", "FMI 1.0"),
   //: question importerVersions, answer 2.0
   QT_TRANSLATE_NOOP("FMIGuide", "FMI 2.0"),
   //: question importerVersions, answer 3.0
@@ -237,14 +235,10 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "Who integrates: the importing tool (Model Exchange) or the FMU (Co-Simulation)."),
   //: setting fmiVersion
   QT_TRANSLATE_NOOP("FMIGuide", "FMI version"),
-  //: setting fmiVersion, option 1.0, support
-  QT_TRANSLATE_NOOP("FMIGuide", "Deprecated. Model Exchange only."),
   //: setting fmiType
   QT_TRANSLATE_NOOP("FMIGuide", "Interfaces in the FMU"),
   //: setting fmiType, option me_cs
   QT_TRANSLATE_NOOP("FMIGuide", "Model Exchange and Co-Simulation"),
-  //: setting fmiType, option me_cs, why it is impossible
-  QT_TRANSLATE_NOOP("FMIGuide", "OpenModelica exports FMI 1.0 as Model Exchange only."),
   //: setting fmiType, option se, why it is impossible
   QT_TRANSLATE_NOOP("FMIGuide", "FMI 3.0 only."),
   //: setting daeMode
@@ -379,8 +373,6 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "Not needed"),
   //: setting fmuState, option getset
   QT_TRANSLATE_NOOP("FMIGuide", "Get and set"),
-  //: setting fmuState, option getset, why it is impossible
-  QT_TRANSLATE_NOOP("FMIGuide", "Not in FMI 1.0."),
   //: setting fmuState, option getset, how to select it
   QT_TRANSLATE_NOOP("FMIGuide", "Always exported. Nothing to set."),
   //: setting fmuState, option serialize
@@ -415,8 +407,6 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "OpenModelica does not zip the FMU in this case. Pack it with the create_fmu target of the CMake project in sources/."),
   //: setting platforms, option wasm
   QT_TRANSLATE_NOOP("FMIGuide", "WebAssembly"),
-  //: setting platforms, option wasm, why it is impossible
-  QT_TRANSLATE_NOOP("FMIGuide", "Not for FMI 1.0."),
   //: setting platforms, option wasm, support
   QT_TRANSLATE_NOOP("FMIGuide", "Needs the omc built from the Rust port."),
   //: setting fmiSources
@@ -509,14 +499,10 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "With Scheduled Execution the real-time scheduler runs each clocked part of the model as its own task."),
   //: rule derivative-tools-use-me, reason
   QT_TRANSLATE_NOOP("FMIGuide", "Tools that linearise or optimise work on the state derivatives, which only Model Exchange exposes."),
-  //: rule importer-lacks-fmi1, reason
-  QT_TRANSLATE_NOOP("FMIGuide", "The importing tool does not read FMI 1.0."),
   //: rule importer-lacks-fmi2, reason
   QT_TRANSLATE_NOOP("FMIGuide", "The importing tool does not read FMI 2.0."),
   //: rule importer-lacks-fmi3, reason
   QT_TRANSLATE_NOOP("FMIGuide", "The importing tool does not read FMI 3.0."),
-  //: rule fmi1-deprecated, reason
-  QT_TRANSLATE_NOOP("FMIGuide", "FMI 1.0 export is deprecated in OpenModelica."),
   //: rule fmi3-experimental, reason
   QT_TRANSLATE_NOOP("FMIGuide", "FMI 3.0 export is experimental in OpenModelica."),
   //: rule synchronised-events-in-cs-need-fmi3, reason
@@ -529,8 +515,6 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "With FMI 3.0 Intermediate Update the master exchanges values inside a communication step."),
   //: rule coupled-samplers-fmi3, reason
   QT_TRANSLATE_NOOP("FMIGuide", "FMI 3.0 clocks let the importing tool keep sampled parts in step."),
-  //: rule wasm-not-fmi1, reason
-  QT_TRANSLATE_NOOP("FMIGuide", "A WebAssembly FMU cannot be FMI 1.0."),
   //: rule type-follows-me, reason
   QT_TRANSLATE_NOOP("FMIGuide", "The importing tool uses the Model Exchange part."),
   //: rule type-follows-cs, reason

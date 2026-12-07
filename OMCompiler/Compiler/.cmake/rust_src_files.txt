@@ -67,15 +67,18 @@ mmtorust/src/fix.rs
 mmtorust/src/hierarchy.rs
 mmtorust/src/main.rs
 mmtorust/src/mutfix.rs
-mmtorust/src/overrides.rs
 mmtorust/src/mc_disjoint.rs
 mmtorust/src/mutable_cycles.rs
 mmtorust/src/rustfmt.rs
 mmtorust/src/scripting_api_qt.rs
+mmtorust/src/tidy.rs
 mmtorust/src/typedexp.rs
 mmtorust/src/unused_functions.rs
 mmtorust/src/validate.rs
 mmtorust/src/visibility.rs
+omc_capi/Cargo.toml
+omc_capi/build.rs
+omc_capi/src/lib.rs
 omshell_core/Cargo.toml
 omshell_core/src/backend.rs
 omshell_core/src/completion.rs
@@ -97,6 +100,7 @@ omshell_wgpu/src/gyroid.wgsl
 omshell_wgpu/src/lib.rs
 openmodelica/Cargo.toml
 openmodelica/build.rs
+openmodelica/src/bin/openmodelica-gendoc.rs
 openmodelica/src/lib.rs
 openmodelica/src/main.rs
 openmodelica_animation/Cargo.toml
@@ -121,12 +125,13 @@ openmodelica_ast/tests/parse_cache.rs
 openmodelica_ast_collections/Cargo.toml
 openmodelica_backend/Cargo.toml
 openmodelica_backend/src/Globals.rs
-openmodelica_backend/src/HpcOmBenchmarkExt.rs
 openmodelica_backend_main/Cargo.toml
 openmodelica_backend_main/src/Globals.rs
 openmodelica_backend_main/src/capi.rs
 openmodelica_backend_main/src/unittests/mod.rs
 openmodelica_backend_main/src/unittests/scripting_eval_tests.rs
+openmodelica_backend_opt/Cargo.toml
+openmodelica_backend_pipeline/Cargo.toml
 openmodelica_backend_tools/Cargo.toml
 openmodelica_backend_tools/src/CevalScriptOMSimulator_wasm.rs
 openmodelica_backend_tools/src/SerializeSparsityPattern.rs
@@ -206,11 +211,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/math_builtins.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/module.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/records.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/relations.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/runtime_stub.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/runtime_wasmer.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/runtime_wasmtime.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/shared_lits.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sidecar.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/signatures.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sim_access.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sim_keys.rs
@@ -301,7 +302,6 @@ openmodelica_fmi/src/lib.rs
 openmodelica_fmi/src/lsdae.rs
 openmodelica_fmi/src/lswasm.rs
 openmodelica_fmi/src/parse/mod.rs
-openmodelica_fmi/src/parse/v1.rs
 openmodelica_fmi/src/parse/v2.rs
 openmodelica_fmi/src/parse/v3.rs
 openmodelica_fmi/src/platform.rs
@@ -364,6 +364,7 @@ openmodelica_gendoc/src/heap.rs
 openmodelica_gendoc/src/html.rs
 openmodelica_gendoc/src/icons.rs
 openmodelica_gendoc/src/index.rs
+openmodelica_gendoc/src/lib.rs
 openmodelica_gendoc/src/links.rs
 openmodelica_gendoc/src/main.rs
 openmodelica_gendoc/src/packages.rs
@@ -373,6 +374,8 @@ openmodelica_frontend/Cargo.toml
 openmodelica_frontend/src/Globals.rs
 openmodelica_frontend_base/Cargo.toml
 openmodelica_frontend_base/src/Globals.rs
+openmodelica_frontend_base/src/unittests/expression_simplify_tests.rs
+openmodelica_frontend_base/src/unittests/mod.rs
 openmodelica_frontend_dump/Cargo.toml
 openmodelica_frontend_dump/src/Globals.rs
 openmodelica_frontend_dump/src/unittests/component_reference_basics_tests.rs
@@ -383,6 +386,8 @@ openmodelica_frontend_dump/src/unittests/path_string_tests.rs
 openmodelica_frontend_dump/src/unittests/unparse_str_tests.rs
 openmodelica_frontend_inst/Cargo.toml
 openmodelica_frontend_types/Cargo.toml
+openmodelica_hpcom/Cargo.toml
+openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
 openmodelica_lapack/Cargo.lock
 openmodelica_lapack/Cargo.toml
 openmodelica_lapack/LICENSE-FAER
@@ -656,7 +661,6 @@ openmodelica_revision/Cargo.toml
 openmodelica_revision/build.rs
 openmodelica_revision/src/lib.rs
 openmodelica_script_util/Cargo.toml
-openmodelica_script_util/src/DynLoadExt.rs
 openmodelica_script_util/src/SimulationResults.rs
 openmodelica_script_util/src/UnitParserExt.rs
 openmodelica_script_util/src/PackageManagerExt.rs
@@ -666,6 +670,7 @@ openmodelica_scripting_api_gen/src/main.rs
 openmodelica_scripting_qt/.gitignore
 openmodelica_scripting_qt/Cargo.toml
 openmodelica_scripting_qt/src/lib.rs
+openmodelica_simcode/Cargo.toml
 openmodelica_simcode_types/Cargo.toml
 openmodelica_simcode_util/Cargo.toml
 openmodelica_susan/Cargo.toml
@@ -705,7 +710,6 @@ openmodelica_util/src/runtime_error_shim.c
 openmodelica_util/src/unittests/avl_set_string_tests.rs
 openmodelica_util/src/unittests/avl_tree_string_tests.rs
 openmodelica_util/src/unittests/flags_util_tests.rs
-openmodelica_util/src/unittests/hash_set_string_tests.rs
 openmodelica_util/src/unittests/json_ext_tests.rs
 openmodelica_util/src/unittests/mod.rs
 openmodelica_util/src/unittests/sb_tests.rs
@@ -715,7 +719,7 @@ openmodelica_util/src/unittests/unordered_map_tests.rs
 openmodelica_util/src/unittests/unordered_set_tests.rs
 openmodelica_util/src/unittests/util_tests.rs
 openmodelica_util_datatypes_basic/Cargo.toml
-openmodelica_util_datatypes_basic/src/GCExt.rs
+openmodelica_util_datatypes_basic/src/Memory.rs
 openmodelica_util_datatypes_basic/src/Mutable.rs
 openmodelica_util_datatypes_basic/src/MutableWeak.rs
 openmodelica_util_datatypes_basic/src/PointerWeak.rs
@@ -753,6 +757,7 @@ openmodelica_wasm_jit/src/isolate.rs
 openmodelica_wasm_jit/src/lib.rs
 openmodelica_wasm_jit/src/model.rs
 openmodelica_wasm_jit/src/result_sink.rs
+openmodelica_wasm_jit/src/runtime_abi_tests.rs
 openmodelica_wasm_jit/src/sig.rs
 openmodelica_wasm_jit/src/sim_driver.rs
 openmodelica_wasm_jit/src/sim_runtime_stub.rs
@@ -770,6 +775,9 @@ wasm/anim/anim-core.js
 wasm/anim/anim-view.js
 wasm/anim/animation.js
 wasm/coi_server.py
+wasm/files/index.html
+wasm/files/worker.js
+wasm/files/zip.js
 wasm/fmi-guide/dialog.js
 wasm/fmi-simulator/.gitignore
 wasm/fmi-simulator/README.md
@@ -783,7 +791,9 @@ wasm/fmi-simulator/session.js
 wasm/fmi-simulator/wasi.js
 wasm/fmu-aot-worker.js
 wasm/fmu-aot.js
+wasm/fonts.css
 wasm/home/index.html
+wasm/icons/files.svg
 wasm/icons/fmi.svg
 wasm/icons/om.svg
 wasm/icons/omedit.png
@@ -813,7 +823,9 @@ wasm/storage/upload.js
 wasm/storage/worker.js
 wasm/symbolize.html
 wasm/theme.css
+wasm/theme.js
 wasm/units.js
 wasm/ui.js
 wasm/wasm-blobs.js
 wasm/wasm-stack.js
+wasm/web-simulate-test.mjs

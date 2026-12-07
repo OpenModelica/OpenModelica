@@ -81,6 +81,8 @@ import TypeCheck = NFTypeCheck;
 import Typing = NFTyping;
 import Util;
 import InstContext = NFInstContext;
+import System;
+import Global;
 import ComplexType = NFComplexType;
 
 import Call = NFCall;
@@ -184,6 +186,10 @@ public
             checkNotPartial(cref, context, info);
             ty_call := typeMatchNormalCall(call, context, info);
             (outExp, ty, var, pur)  := typeCallExp(ty_call);
+
+            if InstContext.inFunction(context) and isVectorized(ty_call) then
+              outExp := bindUnsubscriptedArguments(outExp, info);
+            end if;
           end if;
         then
           outExp;
@@ -304,6 +310,10 @@ public
         algorithm
           // Strip any contexts that don't apply inside the function itself.
           fn_context := NFInstContext.FUNCTION;
+
+          if InstContext.inAnnotation(context) then
+            fn_context := InstContext.set(fn_context, NFInstContext.ANNOTATION);
+          end if;
 
           if InstContext.inRelaxed(context) then
             fn_context := InstContext.set(fn_context, NFInstContext.RELAXED);
@@ -437,12 +447,7 @@ public
     // using the vectorization dim. This means going through each argument
     // and subscripting it with an iterator for each dim and creating a map call.
     if MatchedFunction.isVectorized(matchedFunc) then
-      call := vectorizeCall(call, matchedFunc.mk, info);
-    end if;
-
-    if Function.isExternal(func) then
-      updateExternalRecordArgs(args);
-      updateExternalRecordArgsInType(ty);
+      call := vectorizeCall(call, matchedFunc.mk, context, info);
     end if;
   end matchTypedNormalCall;
 
@@ -472,6 +477,10 @@ public
         ty := resolvePolymorphicReturnType(call.fn, typed_args, ty);
 
         ty := evaluateCallType(ty, call.fn, args);
+        // keep the Real type that typeCast gave the call, e.g. identity(n) cast to Real
+        if Type.isReal(Type.arrayElementType(call.ty)) and Type.isInteger(Type.arrayElementType(ty)) then
+          ty := Type.setArrayElementType(ty, Type.REAL());
+        end if;
         ty_call := makeTypedCall(call.fn, args, call.var, call.purity, ty);
       then ty_call;
 
@@ -1304,8 +1313,122 @@ public
     // multiple iterators so we need to convert them to nested calls with one
     // iterator each. But the frontend can handle multiple iterators more
     // efficiently so we do it only just before passing them to the backend.
-    daeCall := toDAE_work(expandReduction(call));
+    daeCall := toDAE_work(expandReduction(removeFillSubscripts(call)));
   end toDAE;
+
+  function removeFillSubscripts
+    "Replaces fill(e, n)[i] with e when the range of the iterator i is 1:n. Not
+     done earlier, since the flat output of a vectorized call needs the subscript."
+    input output NFCall call;
+  protected
+    list<tuple<InstNode, list<Expression>>> iter_sizes;
+  algorithm
+    () := match call
+      case TYPED_ARRAY_CONSTRUCTOR()
+        algorithm
+          iter_sizes := list(iteratorSizes(i) for i in call.iters);
+          call.exp := Expression.map(call.exp, function removeFillSubscript(iterSizes = iter_sizes));
+        then
+          ();
+
+      case TYPED_REDUCTION()
+        algorithm
+          iter_sizes := list(iteratorSizes(i) for i in call.iters);
+          call.exp := Expression.map(call.exp, function removeFillSubscript(iterSizes = iter_sizes));
+        then
+          ();
+
+      else ();
+    end match;
+  end removeFillSubscripts;
+
+  function iteratorSizes
+    "Returns the sizes that the range 1:n of an iterator is known to have: n,
+     and the sizes that OpenModelica.Internal.checkedSize checks n against."
+    input tuple<InstNode, Expression> iter;
+    output tuple<InstNode, list<Expression>> iterSizes;
+  protected
+    InstNode node;
+    Expression range, range_end, size1, size2;
+    list<Expression> sizes = {};
+  algorithm
+    (node, range) := iter;
+
+    () := match range
+      case Expression.RANGE(start = Expression.INTEGER(1), step = NONE(), stop = range_end)
+        algorithm
+          while isCheckedSizeCall(range_end) loop
+            Expression.CALL(call = TYPED_CALL(arguments = {size1, size2, _})) := range_end;
+            sizes := range_end :: size2 :: sizes;
+            range_end := size1;
+          end while;
+
+          sizes := range_end :: sizes;
+        then
+          ();
+
+      else ();
+    end match;
+
+    iterSizes := (node, sizes);
+  end iteratorSizes;
+
+  function isCheckedSizeCall
+    input Expression exp;
+    output Boolean res;
+  protected
+    Function fn;
+  algorithm
+    res := match exp
+      case Expression.CALL(call = TYPED_CALL(fn = fn))
+        then AbsynUtil.pathString(Function.name(fn)) == "OpenModelica.Internal.checkedSize";
+      else false;
+    end match;
+  end isCheckedSizeCall;
+
+  function removeFillSubscript
+    input Expression exp;
+    input list<tuple<InstNode, list<Expression>>> iterSizes;
+    output Expression outExp;
+  protected
+    Expression fill_exp, dim;
+    list<Expression> dims;
+    Boolean in_range = true;
+  algorithm
+    outExp := match exp
+      case Expression.SUBSCRIPTED_EXP(exp = Expression.CALL(call = TYPED_CALL(arguments = fill_exp :: dims)))
+        guard Expression.isCallNamed(exp.exp, "fill") and listLength(exp.subscripts) == listLength(dims)
+        algorithm
+          for sub in exp.subscripts loop
+            dim :: dims := dims;
+            in_range := in_range and isIteratorInRange(sub, dim, iterSizes);
+          end for;
+        then
+          if in_range then fill_exp else exp;
+
+      else exp;
+    end match;
+  end removeFillSubscript;
+
+  function isIteratorInRange
+    "Returns true if sub is an iterator whose range is known to be 1:size."
+    input Subscript sub;
+    input Expression size;
+    input list<tuple<InstNode, list<Expression>>> iterSizes;
+    output Boolean res = false;
+  protected
+    InstNode iter;
+    list<Expression> sizes;
+  algorithm
+    for it in iterSizes loop
+      (iter, sizes) := it;
+
+      if Subscript.equalsIterator(sub, iter) then
+        res := List.any(sizes, function Expression.isEqual(exp2 = size));
+        return;
+      end if;
+    end for;
+  end isIteratorInRange;
 
   function toDAE_work
     input NFCall call;
@@ -1474,6 +1597,8 @@ public
             // For diagonal we can type cast the argument rather than the
             // matrix that diagonal constructs.
             case "diagonal" then typeCastArgs(call, ty, cast_ty);
+            // identity has no argument to cast, it constructs a Real matrix if cast to Real.
+            case "identity" then if Type.isReal(ty) then Expression.CALL(setType(call, cast_ty)) else Expression.CAST(cast_ty, callExp);
             // For DynamicSelect we type cast both of the arguments.
             case "DynamicSelect" then typeCastArgs(call, ty, cast_ty);
             // Cast the argument of matrix unless it's more expensive than casting the result.
@@ -2413,30 +2538,6 @@ public
     outIters := listReverseInPlace(outIters);
   end mapFoldIteratorsExpShallow;
 
-  function updateExternalRecordArgs
-    input list<Expression> args;
-  algorithm
-    for arg in args loop
-      updateExternalRecordArgsInType(Expression.typeOf(arg));
-    end for;
-  end updateExternalRecordArgs;
-
-  function updateExternalRecordArgsInType
-    input Type ty;
-  protected
-    InstNode node;
-    Class cls;
-    Restriction res;
-  algorithm
-    if Type.isRecord(ty) then
-      node := Type.complexNode(ty);
-      cls := InstNode.getClass(node);
-      res := Restriction.setExternalRecord(Class.restriction(cls));
-      cls := Class.setRestriction(res, cls);
-      InstNode.updateClass(cls, node);
-    end if;
-  end updateExternalRecordArgsInType;
-
   function toArrayConstructor
     "tries to make an array constructor from any call"
     input Call iCall;
@@ -3103,7 +3204,9 @@ protected
     output Option<Expression> defaultValue;
   algorithm
     if Type.isArray(ty) then
-      defaultValue := NONE();
+      // only sum allows array elements, an empty sum of arrays is an array of zeros
+      defaultValue := if Type.hasKnownSize(ty) and AbsynUtil.pathFirstIdent(Function.name(fn)) == "sum"
+        then SOME(Expression.makeZero(ty)) else NONE();
     else
       defaultValue := match AbsynUtil.pathFirstIdent(Function.name(fn))
         case "sum" then SOME(Expression.makeZero(ty));
@@ -3323,6 +3426,7 @@ protected
   function vectorizeCall
     input NFCall base_call;
     input FunctionMatchKind mk;
+    input InstContext.Type context;
     input SourceInfo info;
     output NFCall vectorized_call;
   protected
@@ -3331,7 +3435,7 @@ protected
     list<tuple<InstNode, Expression>> iters;
     InstNode iter;
     Integer i;
-    list<Expression> call_args;
+    list<Expression> call_args, vect_args;
     Subscript sub;
   algorithm
     vectorized_call := match (base_call, mk)
@@ -3339,6 +3443,7 @@ protected
         algorithm
           iters := {};
           i := 1;
+          vect_args := list(listGet(call_args, idx) for idx in mk.vectorizedArgs);
 
           for dim in mk.vectDims loop
             Error.assertion(Dimension.isKnown(dim, allowExp = true), getInstanceName() +
@@ -3346,7 +3451,13 @@ protected
 
             // Create the range on which we will iterate to vectorize.
             ty := Type.ARRAY(Type.INTEGER(), {dim});
-            exp := Expression.RANGE(ty, Expression.INTEGER(1), NONE(), Dimension.sizeExp(dim));
+            exp := Dimension.sizeExp(dim);
+
+            if InstContext.inFunction(context) then
+              exp := checkVectorizedSize(exp, dim, vect_args, i, base_call, context, info);
+            end if;
+
+            exp := Expression.RANGE(ty, Expression.INTEGER(1), NONE(), exp);
 
             // Create the iterator.
             iter := InstNode.newUniqueIterator(info);
@@ -3379,6 +3490,300 @@ protected
 
      end match;
   end vectorizeCall;
+
+  function checkVectorizedSize
+    "Moving the iterators of a vectorized call into the operands of element-wise
+     operations removes the check that the operands have the same size, so the
+     end of the range is checked against the sizes of the operands instead."
+    input Expression rangeEnd;
+    input Dimension rangeDim;
+    input list<Expression> args;
+    input Integer index;
+    input NFCall call;
+    input InstContext.Type context;
+    input SourceInfo info;
+    output Expression outRangeEnd = rangeEnd;
+  protected
+    list<tuple<Expression, Integer>> operands = {};
+    list<Expression> checked_sizes;
+    Expression e, size_exp;
+    Integer i;
+  algorithm
+    if listLength(args) > 1 then
+      operands := list((arg, index) for arg in args);
+    end if;
+
+    for arg in args loop
+      operands := collectOperands(arg, index, operands);
+    end for;
+
+    checked_sizes := {SimplifyExp.simplify(rangeEnd)};
+
+    for operand in listReverse(operands) loop
+      (e, i) := operand;
+
+      if not Dimension.isEqualKnown(Type.nthDimension(Expression.typeOf(e), i), rangeDim) then
+        size_exp := SimplifyExp.simplify(Expression.SIZE(e, SOME(Expression.INTEGER(i))));
+
+        if not List.any(checked_sizes, function Expression.isEqual(exp2 = size_exp)) then
+          outRangeEnd := makeCheckedSize(outRangeEnd, size_exp,
+            Error.infoStr(info) + " Dimension " + String(index) + " of " + toString(call),
+            typedFunction(call), context, info);
+          checked_sizes := size_exp :: checked_sizes;
+        end if;
+      end if;
+    end for;
+  end checkVectorizedSize;
+
+  function collectOperands
+    "Adds the operands of the element-wise operations in exp that
+     Expression.applySubscript moves subscripts into, with the index of their
+     dimension that dimension index of exp comes from."
+    input Expression exp;
+    input Integer index;
+    input output list<tuple<Expression, Integer>> operands;
+  protected
+    import NFOperator.Op;
+  algorithm
+    operands := match exp
+      local
+        Expression e1, e2;
+        Operator op;
+        Boolean sub1, sub2;
+        list<Expression> args;
+
+      case Expression.BINARY(exp1 = e1, operator = op, exp2 = e2)
+        algorithm
+          if op.op == Op.MATRIX_PRODUCT or op.op == Op.MUL_MATRIX_VECTOR or op.op == Op.MUL_VECTOR_MATRIX then
+            if index == 1 and Type.dimensionCount(Expression.typeOf(e1)) == 2 then
+              operands := collectOperands(e1, 1, operands);
+            elseif Type.dimensionCount(Expression.typeOf(e2)) == 2 then
+              operands := collectOperands(e2, 2, operands);
+            end if;
+          else
+            (sub1, sub2) := Expression.subscriptedOperands(op);
+
+            if sub1 and sub2 then
+              operands := (e1, index) :: (e2, index) :: operands;
+            end if;
+
+            if sub1 then
+              operands := collectOperands(e1, index, operands);
+            end if;
+
+            if sub2 then
+              operands := collectOperands(e2, index, operands);
+            end if;
+          end if;
+        then
+          operands;
+
+      case Expression.MULTARY()
+        guard Type.isArray(exp.operator.ty) and
+              (exp.operator.op == Op.ADD or exp.operator.op == Op.ADD_EW or exp.operator.op == Op.MUL_EW)
+        algorithm
+          args := listAppend(exp.arguments, exp.inv_arguments);
+
+          if not List.any(args, Expression.isScalar) then
+            for arg in args loop
+              operands := collectOperands(arg, index, (arg, index) :: operands);
+            end for;
+          end if;
+        then
+          operands;
+
+      case Expression.UNARY() then collectOperands(exp.exp, index, operands);
+      case Expression.CAST() then collectOperands(exp.exp, index, operands);
+      else operands;
+    end match;
+  end collectOperands;
+
+  function makeCheckedSize
+    input Expression size;
+    input Expression otherSize;
+    input String description;
+    input Function fn "The vectorized function, to find the top scope.";
+    input InstContext.Type context;
+    input SourceInfo info;
+    output Expression checkedSize;
+  protected
+    ComponentRef fn_ref;
+  algorithm
+    fn_ref := Lookup.lookupFunctionNameSilent(
+      Absyn.CREF_QUAL("OpenModelica", {}, Absyn.CREF_QUAL("Internal", {}, Absyn.CREF_IDENT("checkedSize", {}))),
+      InstNode.topScope(Function.instance(fn)), context);
+    fn_ref := Function.instFunctionRef(fn_ref, context, info);
+    checkedSize := Expression.CALL(UNTYPED_CALL(fn_ref, {size, otherSize, Expression.STRING(description)}, {}));
+    checkedSize := Typing.typeExp(checkedSize, context, info);
+  end makeCheckedSize;
+
+  function bindUnsubscriptedArguments
+    "A vectorized call moves its iterators into its arguments. A part of an
+     argument that cannot take the subscript, e.g. g(x) in abs(g(x)[i]), would
+     be evaluated for each element; it is bound with a let expression instead,
+     so that it is evaluated one time."
+    input Expression exp;
+    input SourceInfo info;
+    output Expression outExp = exp;
+  protected
+    list<InstNode> iters;
+    list<tuple<InstNode, Expression>> ctor_iters, lets = {};
+    list<Expression> remaining;
+    InstNode node;
+    Type ty;
+    Expression body, e, cref_exp;
+  algorithm
+    () := match exp
+      case Expression.CALL(call = TYPED_ARRAY_CONSTRUCTOR(exp = body, iters = ctor_iters))
+        algorithm
+          iters := list(Util.tuple21(i) for i in ctor_iters);
+          remaining := listReverse(collectUnsubscripted(body, iters, {}, {}));
+
+          while not listEmpty(remaining) loop
+            e :: remaining := remaining;
+
+            if not Expression.isCref(e) then
+              ty := Expression.typeOf(e);
+              node := InstNode.newIterator("$let" + String(System.tmpTickIndex(Global.iteratorIndex)), ty, info);
+              cref_exp := Expression.fromCref(ComponentRef.makeIterator(node, ty));
+              outExp := Expression.map(outExp, function replaceEqualExp(target = e, replacement = cref_exp));
+              remaining := list(Expression.map(r, function replaceEqualExp(target = e, replacement = cref_exp)) for r in remaining);
+              lets := (node, e) :: lets;
+            end if;
+          end while;
+
+          // A later binding can use an earlier one, so the first one is outermost.
+          for l in lets loop
+            (node, e) := l;
+            outExp := Expression.LET(node, e, outExp);
+          end for;
+        then
+          ();
+
+      else ();
+    end match;
+  end bindUnsubscriptedArguments;
+
+  function collectUnsubscripted
+    "Collects the parts of exp that cannot take the subscripts of the iterators
+     iters. A part in a branch of an if-expression is not collected, since it
+     is evaluated only if the branch is selected."
+    input Expression exp;
+    input list<InstNode> iters;
+    input list<InstNode> innerNodes "Iterators and lets bound inside the argument.";
+    input output list<Expression> bound;
+  protected
+    Expression e;
+    list<tuple<InstNode, Expression>> exp_iters;
+  algorithm
+    () := match exp
+      case Expression.SUBSCRIPTED_EXP(exp = e)
+        guard isUnsubscripted(e, exp.subscripts, iters, innerNodes)
+        algorithm
+          if not List.any(bound, function Expression.isEqual(exp2 = e)) then
+            bound := e :: bound;
+          end if;
+        then
+          ();
+
+      case Expression.IF()
+        algorithm
+          bound := collectUnsubscripted(exp.condition, iters, innerNodes, bound);
+        then
+          ();
+
+      case Expression.LET()
+        algorithm
+          bound := collectUnsubscripted(exp.binding, iters, innerNodes, bound);
+          bound := collectUnsubscripted(exp.body, iters, exp.node :: innerNodes, bound);
+        then
+          ();
+
+      case Expression.CALL(call = TYPED_ARRAY_CONSTRUCTOR(exp = e, iters = exp_iters))
+        algorithm
+          bound := collectUnsubscriptedIters(e, exp_iters, iters, innerNodes, bound);
+        then
+          ();
+
+      case Expression.CALL(call = TYPED_REDUCTION(exp = e, iters = exp_iters))
+        algorithm
+          bound := collectUnsubscriptedIters(e, exp_iters, iters, innerNodes, bound);
+        then
+          ();
+
+      else
+        algorithm
+          (_, bound) := Expression.mapFoldShallow(exp,
+            function collectUnsubscriptedShallow(iters = iters, innerNodes = innerNodes), bound);
+        then
+          ();
+    end match;
+  end collectUnsubscripted;
+
+  function collectUnsubscriptedShallow
+    input output Expression exp;
+    input output list<Expression> bound;
+    input list<InstNode> iters;
+    input list<InstNode> innerNodes;
+  algorithm
+    bound := collectUnsubscripted(exp, iters, innerNodes, bound);
+  end collectUnsubscriptedShallow;
+
+  function collectUnsubscriptedIters
+    input Expression exp;
+    input list<tuple<InstNode, Expression>> expIters;
+    input list<InstNode> iters;
+    input list<InstNode> innerNodes;
+    input output list<Expression> bound;
+  algorithm
+    for i in expIters loop
+      bound := collectUnsubscripted(Util.tuple22(i), iters, innerNodes, bound);
+    end for;
+
+    bound := collectUnsubscripted(exp, iters,
+      listAppend(list(Util.tuple21(i) for i in expIters), innerNodes), bound);
+  end collectUnsubscriptedIters;
+
+  function isUnsubscripted
+    "Returns true if exp[subs] is a part that cannot take a subscript with one
+     of the iterators iters, and exp can be evaluated outside the argument."
+    input Expression exp;
+    input list<Subscript> subs;
+    input list<InstNode> iters;
+    input list<InstNode> innerNodes;
+    output Boolean res;
+  algorithm
+    if not Subscript.listContainsExp(subs, function isIteratorCrefOf(iters = iters)) then
+      res := false;
+    elseif Expression.isLiteral(exp) or Expression.isCref(exp) or Expression.isCallNamed(exp, "fill") then
+      res := false;
+    else
+      res := not (List.any(iters, function Expression.containsIterator(exp = exp)) or
+                  List.any(innerNodes, function Expression.containsIterator(exp = exp)));
+    end if;
+  end isUnsubscripted;
+
+  function isIteratorCrefOf
+    input Expression exp;
+    input list<InstNode> iters;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF(cref = ComponentRef.CREF())
+        then List.any(iters, function InstNode.refEqual(node2 = ComponentRef.node(exp.cref)));
+      else false;
+    end match;
+  end isIteratorCrefOf;
+
+  function replaceEqualExp
+    input output Expression exp;
+    input Expression target;
+    input Expression replacement;
+  algorithm
+    if Expression.isEqual(exp, target) then
+      exp := replacement;
+    end if;
+  end replaceEqualExp;
 
   function isVectorized
     input NFCall call;
@@ -3506,12 +3911,37 @@ protected
             ErrorExt.rollBack(getInstanceName());
             new_dim := Dimension.fromExp(exp, Variability.CONSTANT);
           end if;
+
+          if Expression.contains(exp, function isNonInputCref(fn = fn)) then
+            new_dim := Dimension.UNKNOWN();
+          end if;
         then
           new_dim;
 
       else dim;
     end match;
   end evaluateCallTypeDim;
+
+  function isNonInputCref
+    "Returns true if exp is a reference to a local variable or an output of fn,
+     which cannot be replaced with an argument of the call."
+    input Expression exp;
+    input Function fn;
+    output Boolean res;
+  protected
+    InstNode node;
+  algorithm
+    res := match exp
+      case Expression.CREF(cref = ComponentRef.CREF())
+        algorithm
+          node := ComponentRef.node(listHead(ComponentRef.toListReverse(exp.cref)));
+        then
+          List.any(fn.locals, function InstNode.refEqual(node2 = node)) or
+          List.any(list(InstNode.fromHandle(o) for o in fn.outputs), function InstNode.refEqual(node2 = node));
+
+      else false;
+    end match;
+  end isNonInputCref;
 
   function resizableSizeExp
     "size(x, i) -> the expression of dimension i of x if it is resizable"

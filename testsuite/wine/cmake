@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cmake for the FMU builds of an msvc omc under wine: the NMake Makefiles
-# generator becomes Unix Makefiles with the xwin toolchain.
+# generator becomes Unix Makefiles with the xwin toolchain, which sets the compiler.
 here=$(dirname "$(readlink -f "$0")")
 source "$here/unix-path.sh"
 args=() configure=
@@ -13,7 +13,7 @@ for a; do
     # The toolchain's flags carry the MSVC headers that INCLUDE provides on
     # Windows; CMake adds CFLAGS to them, while CMAKE_C_FLAGS replaces them.
     export CFLAGS="${a#-DCMAKE_C_FLAGS=}"
-  else
+  elif [[ $a != -DCMAKE_C_COMPILER=* ]]; then
     args+=("$(unix_path "$a")")
   fi
 done

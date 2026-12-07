@@ -11,7 +11,7 @@ model Tuple1
   Real x;
 equation
   x = f(time);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Tuple1;
 
 // Result:

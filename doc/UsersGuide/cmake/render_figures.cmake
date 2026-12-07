@@ -6,7 +6,7 @@
 # SVG is rasterised to PNG for HTML and converted to PDF for LaTeX.
 #
 # Usage: cmake -DINKSCAPE=<inkscape> -DSOURCE=<staged source dir>
-#              -DOMEDIT_ICONS_DIR=<dir> -DOMOPTIM_ICONS_DIR=<dir>
+#              -DOMEDIT_ICONS_DIR=<dir>
 #              "-DOMEDIT_ICONS=<name;name;...>" -P render_figures.cmake
 
 function(convert input output)
@@ -21,7 +21,6 @@ function(convert input output)
 endfunction()
 
 file(MAKE_DIRECTORY "${SOURCE}/media/omedit-icons")
-file(MAKE_DIRECTORY "${SOURCE}/media/omoptim-icons")
 
 foreach(icon IN LISTS OMEDIT_ICONS)
   set(svg "${SOURCE}/media/omedit-icons/${icon}.svg")
@@ -33,11 +32,7 @@ endforeach()
 # Icons that OMEdit ships as PNG have nothing to convert.
 file(COPY "${OMEDIT_ICONS_DIR}/modeling.png" DESTINATION "${SOURCE}/media/omedit-icons")
 
-file(COPY "${OMOPTIM_ICONS_DIR}/Add.png" DESTINATION "${SOURCE}/media/omoptim-icons")
-
-foreach(figure systemoverview mdt-create-project mdt-build-prompt)
-  convert("${SOURCE}/media/${figure}.svg" "${SOURCE}/media/${figure}.png")
-endforeach()
+convert("${SOURCE}/media/systemoverview.svg" "${SOURCE}/media/systemoverview.png")
 
 foreach(figure mathematica-notebooks lsp-sequence)
   convert("${SOURCE}/media/${figure}.svg" "${SOURCE}/media/${figure}.pdf")

@@ -1,8 +1,7 @@
 // name: TimeKeyword
 // keywords: Modelica 3.7 time keyword
 // status: incorrect
-// cflags: -d=newInst --std=3.7 --strict
-// suite: antlr
+// cflags: --std=3.7 --strict
 //
 // time is a keyword since Modelica 3.7.
 //
@@ -15,7 +14,7 @@ end TimeKeyword;
 // Error processing file: TimeKeyword.mo
 // Failed to parse file: TimeKeyword.mo!
 //
-// [openmodelica/parser/TimeKeyword.mo:11:3-11:7:writable] Error: No viable alternative near token: Real
+// [openmodelica/parser/TimeKeyword.mo:10:8-10:11:writable] Error: No viable alternative near token: time
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

@@ -87,6 +87,22 @@ static inline modelica_real modelica_div(modelica_real x, modelica_real y)
   return (modelica_real)((modelica_integer)(x/y));
 }
 
+/* A Real outside the Integer range saturates, and NaN gives 0, as in the Rust
+   runtime and wasm-jit. */
+static inline modelica_integer modelica_integer_from_real(modelica_real x)
+{
+  if(x != x) {
+    return 0;
+  }
+  if(x >= (modelica_real) MODELICA_INT_MAX) {
+    return MODELICA_INT_MAX;
+  }
+  if(x <= (modelica_real) MODELICA_INT_MIN) {
+    return MODELICA_INT_MIN;
+  }
+  return (modelica_integer) x;
+}
+
 static inline modelica_integer modelica_integer_min(modelica_integer x,modelica_integer y)
 {
   return (x < y) ? x : y;
@@ -113,6 +129,8 @@ static inline modelica_real modelica_real_max(modelica_real x,modelica_real y)
 
 /* pow(), but for integer exponents (faster implementation) */
 extern modelica_real real_int_pow(threadData_t *threadData, modelica_real base,modelica_integer n);
+/* pow(), but an odd root of a negative base is real: (-8)^(1/3) = -2 */
+extern modelica_real real_real_pow(modelica_real base, modelica_real exponent);
 
 #if !defined(OMC_MINIMAL_RUNTIME)
 /* Returns 0 on failure. The first element in nmatches contains the error-message. */

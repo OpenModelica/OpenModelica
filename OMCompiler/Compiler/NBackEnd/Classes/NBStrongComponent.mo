@@ -151,8 +151,8 @@ public
     "component for entwined equations that have to be called in a specific interleaved order
     but do not form an algebraic loop. Slices can be SLICED_COMPONENT, GENERIC_COMPONENT,
     RESIZABLE_COMPONENT, SINGLE_COMPONENT or MULTI_COMPONENT."
-    list<StrongComponent> entwined_slices                     "one entry per distinct equation (for-loop or scalar)";
-    list<tuple<Pointer<Equation>, Integer>> entwined_tpl_lst  "equation with scalar idx (0 based) - fallback scalarization";
+    list<StrongComponent> entwined_slices                     "one entry per bucket of an equation (for-loop or scalar)";
+    list<Integer> call_order                                  "the slice (0 based) of each scalar call - fallback scalarization";
     Option<PeriodicOrder> periodic_order                      "the call order for every size of the ranges";
   end ENTWINED_COMPONENT;
 
@@ -199,12 +199,11 @@ public
       are periodic in their iterators"
       input list<Integer> eqn_indices "scalar equations in call order";
       input list<StrongComponent> slices;
-      input list<Integer> slice_eqns  "the equation of each slice";
+      input UnorderedMap<Integer, Integer> pos_map "the slice of each scalar equation";
       input Mapping mapping;
       output Option<PeriodicOrder> order = NONE();
     protected
       Integer n = listLength(slices);
-      UnorderedMap<Integer, Integer> pos_map = UnorderedMap.new<Integer>(Util.id, intEq);
       array<Integer> starts = arrayCreate(n, 0), stops = arrayCreate(n, 0), offsets = arrayCreate(n, 0);
       array<Integer> first_i = arrayCreate(n, 0), last = arrayCreate(n, 0), rank = arrayCreate(n, -1);
       array<Boolean> seen = arrayCreate(n, false), called = arrayCreate(n, false), is_loop = arrayCreate(n, false);
@@ -215,8 +214,8 @@ public
       Option<tuple<Integer, Integer>> last_loop = NONE() "slice and iterator value of the last loop call";
       Option<tuple<Integer, Integer>> o_range;
     algorithm
-      for tpl in List.zip(slices, slice_eqns) loop
-        o_range := match Util.tuple21(tpl)
+      for s in slices loop
+        o_range := match s
           local
             StrongComponent slice;
           case slice as RESIZABLE_COMPONENT() then range(slice.eqn);
@@ -231,7 +230,6 @@ public
           is_loop[pos + 1] := true;
           loops := loops + 1;
         end if;
-        UnorderedMap.add(Util.tuple22(tpl), pos, pos_map);
         pos := pos + 1;
       end for;
       if loops == 0 then return; end if;
@@ -239,7 +237,7 @@ public
       // a new period starts with the second call of a loop slice, a scalar slice is called once
       // right after the previous loop call or before the first one
       for idx in eqn_indices loop
-        p := UnorderedMap.getSafe(mapping.eqn_StA[idx], pos_map, sourceInfo());
+        p := UnorderedMap.getSafe(idx, pos_map, sourceInfo());
         if not is_loop[p + 1] then
           if called[p + 1] then return; end if;
           called[p + 1] := true;
@@ -379,6 +377,7 @@ public
   protected
     Integer s = StrongComponent.size(comp, true);
     String indexStr = if index > 0 then " " + intString(index) else "";
+    array<ComponentRef> names;
   algorithm
     str := match comp
 
@@ -409,7 +408,8 @@ public
 
       case ENTWINED_COMPONENT() algorithm
         str := StringUtil.headline_3("BLOCK" + indexStr + ": Entwined Component (status = Solve.EXPLICIT, size = " + intString(s) + ")");
-        str := str + "call order: " + List.toString(list(Equation.getEqnName(Util.tuple21(e)) for e in comp.entwined_tpl_lst), ComponentRef.toString, List.Style.FLAT_CURLY_SHORT) + "\n";
+        names := listArray(list(Equation.getEqnName(listHead(getEquations(slice))) for slice in comp.entwined_slices));
+        str := str + "call order: " + List.toString(list(names[i + 1] for i in comp.call_order), ComponentRef.toString, List.Style.FLAT_CURLY_SHORT) + "\n";
         if isSome(comp.periodic_order) then
           str := str + "periodic order: " + PeriodicOrder.toString(Util.getOption(comp.periodic_order)) + "\n";
         end if;
@@ -641,7 +641,8 @@ public
   end createPseudoSlice;
 
   function createPseudoEntwined
-    input list<Integer> eqn_indices;
+    "uses the first call order with a periodic order, otherwise the last one"
+    input list<list<Integer>> candidates "valid call orders of the same scalar equations";
     input array<Integer> eqn_to_var;
     input Mapping mapping;
     input VariablePointers vars;
@@ -649,19 +650,27 @@ public
     input list<SuperNode> nodes;
     output StrongComponent entwined;
   protected
+    UnorderedMap<Integer, Integer> bucket_map = UnorderedMap.new<Integer>(Util.id, intEq);
     UnorderedMap<Integer, ComponentRef> cref_map = UnorderedMap.new<ComponentRef>(Util.id, intEq);
-    Option<StrongComponent> opt_entwined;
+    Option<StrongComponent> opt_entwined = NONE();
+    list<Integer> eqn_indices = listHead(candidates);
   algorithm
-    // collect crefs to solve for
+    // collect the buckets and their crefs to solve for, one equation can have buckets for different crefs
     for node in nodes loop
       () := match node
         case SuperNode.ARRAY_BUCKET() algorithm
-          UnorderedMap.add(node.arr_idx, node.cref_to_solve, cref_map);
+          UnorderedMap.add(node.index, node.cref_to_solve, cref_map);
+          for i in node.eqn_indices loop
+            UnorderedMap.add(i, node.index, bucket_map);
+          end for;
         then ();
         else ();
       end match;
     end for;
-    opt_entwined := tryPseudoEntwined(eqn_indices, eqn_to_var, mapping, vars, eqns, cref_map);
+    for order in candidates loop
+      opt_entwined := tryPseudoEntwined(order, eqn_to_var, mapping, vars, eqns, bucket_map, cref_map);
+      if hasPeriodicOrder(opt_entwined) then break; end if;
+    end for;
     if isNone(opt_entwined) then
       Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed because the order of the entwined equations could not be resolved for every size of the resizable arrays:\n"
         + stringDelimitList(list(Equation.pointerToString(EquationPointers.getEqnAt(eqns, e), "\t") for e in List.unique(list(mapping.eqn_StA[i] for i in eqn_indices))), "\n")});
@@ -669,6 +678,16 @@ public
     end if;
     SOME(entwined) := opt_entwined;
   end createPseudoEntwined;
+
+  function hasPeriodicOrder
+    input Option<StrongComponent> comp;
+    output Boolean b;
+  algorithm
+    b := match comp
+      case SOME(ENTWINED_COMPONENT(periodic_order = SOME(_))) then true;
+      else false;
+    end match;
+  end hasPeriodicOrder;
 
   function tryPseudoEntwined
     "the entwined component for the scalar equations in call order, none if it has resizable
@@ -678,45 +697,67 @@ public
     input Mapping mapping;
     input VariablePointers vars;
     input EquationPointers eqns;
-    input UnorderedMap<Integer, ComponentRef> cref_map;
+    input UnorderedMap<Integer, Integer> bucket_map "the array bucket of a scalar equation";
+    input UnorderedMap<Integer, ComponentRef> cref_map "the cref to solve for of an array bucket";
     output Option<StrongComponent> entwined = NONE();
   protected
     UnorderedMap<Integer, Slice.IntLst> elem_map = UnorderedMap.new<Slice.IntLst>(Util.id, intEq);
-    Integer eqn_arr_idx, var_arr_idx;
+    UnorderedMap<Integer, Slice.IntLst> bucket_elem_map = UnorderedMap.new<Slice.IntLst>(Util.id, intEq);
+    UnorderedMap<Integer, Integer> pos_map = UnorderedMap.new<Integer>(Util.id, intEq);
+    Integer eqn_arr_idx, var_arr_idx, bucket, pos;
     Slice.IntLst scal_indices;
     list<StrongComponent> entwined_slices = {};
     list<Integer> slice_eqns = {};
+    list<Slice.IntLst> slice_indices = {};
     Option<PeriodicOrder> periodic_order;
-    list<tuple<Pointer<Equation>, Integer>> entwined_tpl_lst;
+    list<Integer> call_order;
   algorithm
     // collect individual buckets again
     for idx in eqn_indices loop
-      UnorderedMap.add(mapping.eqn_StA[idx], idx :: UnorderedMap.getOrDefault(mapping.eqn_StA[idx], elem_map, {}), elem_map);
+      if UnorderedMap.contains(idx, bucket_map) then
+        bucket := UnorderedMap.getSafe(idx, bucket_map, sourceInfo());
+        UnorderedMap.add(bucket, idx :: UnorderedMap.getOrDefault(bucket, bucket_elem_map, {}), bucket_elem_map);
+      else
+        UnorderedMap.add(mapping.eqn_StA[idx], idx :: UnorderedMap.getOrDefault(mapping.eqn_StA[idx], elem_map, {}), elem_map);
+      end if;
     end for;
 
     // create individual slices (array bucket → slice component, scalar → scalar component)
+    // the calls of a slice consume its indices in order, see the call order below
     for tpl in UnorderedMap.toList(elem_map) loop
       (eqn_arr_idx, scal_indices) := tpl;
-      // the calls of the slice consume its indices in order, see the call order below
       scal_indices := listReverse(scal_indices);
-      if UnorderedMap.contains(eqn_arr_idx, cref_map) then
-        var_arr_idx := mapping.var_StA[eqn_to_var[listHead(scal_indices)]];
-        entwined_slices := createPseudoSlice(var_arr_idx, eqn_arr_idx, UnorderedMap.getSafe(eqn_arr_idx, cref_map, sourceInfo()), scal_indices, eqn_to_var, eqns, mapping) :: entwined_slices;
-      else
-        entwined_slices := createPseudoScalar(scal_indices, eqn_to_var, mapping, vars, eqns) :: entwined_slices;
-      end if;
+      entwined_slices := createPseudoScalar(scal_indices, eqn_to_var, mapping, vars, eqns) :: entwined_slices;
       slice_eqns := eqn_arr_idx :: slice_eqns;
+      slice_indices := scal_indices :: slice_indices;
+    end for;
+    for tpl in UnorderedMap.toList(bucket_elem_map) loop
+      (bucket, scal_indices) := tpl;
+      scal_indices := listReverse(scal_indices);
+      eqn_arr_idx := mapping.eqn_StA[listHead(scal_indices)];
+      var_arr_idx := mapping.var_StA[eqn_to_var[listHead(scal_indices)]];
+      entwined_slices := createPseudoSlice(var_arr_idx, eqn_arr_idx, UnorderedMap.getSafe(bucket, cref_map, sourceInfo()), scal_indices, eqn_to_var, eqns, mapping) :: entwined_slices;
+      slice_eqns := eqn_arr_idx :: slice_eqns;
+      slice_indices := scal_indices :: slice_indices;
     end for;
 
-    // create scalar list for fallback
-    entwined_tpl_lst := list((EquationPointers.getEqnAt(eqns, mapping.eqn_StA[idx]), idx) for idx in eqn_indices);
+    pos := 0;
+    for indices in slice_indices loop
+      for idx in indices loop
+        UnorderedMap.add(idx, pos, pos_map);
+      end for;
+      pos := pos + 1;
+    end for;
 
-    periodic_order := PeriodicOrder.fromCalls(eqn_indices, entwined_slices, slice_eqns, mapping);
+    // create scalar call order for fallback
+    call_order := list(UnorderedMap.getSafe(idx, pos_map, sourceInfo()) for idx in eqn_indices);
+
+    periodic_order := PeriodicOrder.fromCalls(eqn_indices, entwined_slices, pos_map, mapping);
     // the order of the scalar calls only holds for the analysis sizes of resizable arrays
     if isNone(periodic_order) and List.any(list(EquationPointers.getEqnAt(eqns, e) for e in slice_eqns), Equation.isResizable) then
       return;
     end if;
-    entwined := SOME(ENTWINED_COMPONENT(entwined_slices, entwined_tpl_lst, periodic_order));
+    entwined := SOME(ENTWINED_COMPONENT(entwined_slices, call_order, periodic_order));
   end tryPseudoEntwined;
 
   function createAlias
@@ -966,7 +1007,7 @@ public
     // whole-array component, undercounting rows for the caller's adjacency/
     // sparsity build (e.g. NBJacobian.compJacobian, empty Jacobian columns).
     if not listEmpty(eqn_slice.indices) and Equation.isArrayEquation(eqn_ptr) and List.hasOneElement(eqn_slice.indices) then
-      subs := list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in Slice.indexToLocation(listHead(eqn_slice.indices), Equation.sizes(eqn_ptr)));
+      subs := Slice.indexToSubscripts(listHead(eqn_slice.indices), Equation.sizes(eqn_ptr));
       lhs_cref := ComponentRef.setSubscripts(subs, Expression.toCref(Util.getOption(Equation.getLHS(eqn))));
       comp := SLICED_COMPONENT(lhs_cref, Slice.SLICE(BVariable.getVarPointer(lhs_cref, sourceInfo()), {}), eqn_slice, NBSolve.Status.EXPLICIT);
     else
@@ -1274,6 +1315,22 @@ public
       then fail();
     end match;
   end getVariableCrefs;
+
+  function getSolvedCrefs
+    "Like getVariableCrefs, but the variables of the inner equations of an
+    algebraic loop keep the subscripts of the solved slices."
+    input StrongComponent comp;
+    output list<ComponentRef> crefs;
+  algorithm
+    crefs := match removeAlias(comp)
+      local
+        Tearing strict;
+      case ALGEBRAIC_LOOP(strict = strict) then listAppend(
+        list(BVariable.getVarName(Slice.getT(var)) for var in strict.iteration_vars),
+        List.flatten(list(getSolvedCrefs(c) for c in strict.innerEquations)));
+      else getVariableCrefs(comp);
+    end match;
+  end getSolvedCrefs;
 
   function getVarCref
     input StrongComponent comp;

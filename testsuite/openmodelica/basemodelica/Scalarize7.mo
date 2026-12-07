@@ -11,7 +11,7 @@ model Scalarize7
   Real y;
 equation
   y = f(x);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f --baseModelicaOptions=scalarize");
+  annotation(__OpenModelica_commandLineOptions="-f --baseModelicaOptions=scalarize");
 end Scalarize7;
 
 // Result:

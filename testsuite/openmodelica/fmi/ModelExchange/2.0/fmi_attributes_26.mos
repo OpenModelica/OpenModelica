@@ -4,7 +4,7 @@
 //
 // rad in <BaseUnit>, and Hz as display unit of rad/s (#13298)
 
-setCommandLineOptions("-d=newInst,-disableDirectionalDerivatives,fmuExperimental");
+setCommandLineOptions("-d=-disableDirectionalDerivatives,fmuExperimental");
 getErrorString();
 
 loadString("

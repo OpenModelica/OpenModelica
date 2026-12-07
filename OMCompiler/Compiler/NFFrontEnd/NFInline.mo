@@ -49,6 +49,7 @@ import Dimension = NFDimension;
 import Flags;
 import NFFunction.Function;
 import NFInstNode.InstNode;
+import NFInstNode.NodeHandle;
 import Statement = NFStatement;
 import Subscript = NFSubscript;
 import Type = NFType;
@@ -92,7 +93,7 @@ protected
   Expression arg;
   list<Expression> args;
   list<InstNode> inputs, locals;
-  list<NFInstNode.NodeHandle> outputs;
+  list<NodeHandle> outputs;
   list<Statement> body;
   Statement stmt;
   Binding binding;
@@ -170,6 +171,7 @@ algorithm
           end for;
 
           exp := getOutputExp(stmt, InstNode.fromHandle(listHead(outputs)), call);
+          exp := Expression.expandLets(exp);
           exp := Expression.map(exp, function inlineCallExp(forceInline = forceInline));
           // the body is typed with the unknown input dimensions, e.g. Real[:]
           if Type.hasKnownSize(Call.typeOf(call)) and not Type.hasKnownSize(Expression.typeOf(exp)) then

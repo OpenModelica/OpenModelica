@@ -58,8 +58,6 @@ protected
   import Error;
   import ErrorExt;
   import ErrorTypes;
-  import FCore;
-  import FGraph;
   import Flags;
   import FlagsUtil;
   import List;
@@ -1188,7 +1186,7 @@ protected
     CLASS_DATA(path = path) := node.data;
     ErrorExt.setCheckpoint(getInstanceName());
     try
-      (_, v) := CevalScriptBackend.checkModel(FCore.emptyCache(), FGraph.empty(), path);
+      v := CevalScriptBackend.checkModel(path);
       str := match v
         case Values.STRING() then v.string;
         else "";
@@ -1232,7 +1230,7 @@ protected
     base := Flags.getConfigBool(Flags.BASE_MODELICA);
     FlagsUtil.setConfigBool(Flags.BASE_MODELICA, true);
     try
-      (_, v) := CevalScriptBackend.instantiateModel(FCore.emptyCache(), FGraph.empty(), path);
+      v := CevalScriptBackend.instantiateModel(path);
       str := match v
         case Values.STRING() then v.string;
         else "";
@@ -1331,8 +1329,7 @@ protected
       FlagsUtil.set(Flags.INFO_XML_OPERATIONS, true);
       ErrorExt.setCheckpoint(getInstanceName());
       try
-        (ok, _) := CevalScriptBackend.translateModel(FCore.emptyCache(), FGraph.empty(),
-          AbsynUtil.stringPath(modelName), modelName, true, true, NONE());
+        ok := CevalScriptBackend.translateModel(AbsynUtil.stringPath(modelName), modelName, true, true, NONE());
       else
         ok := false;
       end try;

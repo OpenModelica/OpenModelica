@@ -12,7 +12,7 @@ end f;
 
 model Scalarize3
   M m[2];
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f --baseModelicaOptions=scalarize");
+  annotation(__OpenModelica_commandLineOptions="-f --baseModelicaOptions=scalarize");
 end Scalarize3;
 
 // Result:

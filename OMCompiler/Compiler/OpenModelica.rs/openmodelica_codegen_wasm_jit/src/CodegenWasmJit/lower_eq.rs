@@ -158,11 +158,9 @@ enum DtSystem<'a> {
 }
 
 /// Every `CONSTRAINT_DT` of an equation's constraint list, as `(condition, local)`.
-pub(crate) fn dt_constraints(
-    cons: &List<metamodelica::Ref<DAE::Constraint>>,
-) -> Vec<(metamodelica::Ref<DAE::Exp>, bool)> {
+pub(crate) fn dt_constraints(cons: &List<DAE::Constraint>) -> Vec<(metamodelica::Ref<DAE::Exp>, bool)> {
     lst(cons)
-        .filter_map(|c| match &**c {
+        .filter_map(|c| match c {
             DAE::Constraint::CONSTRAINT_DT { constraint, localCon } => Some((constraint.clone(), *localCon)),
             _ => None,
         })

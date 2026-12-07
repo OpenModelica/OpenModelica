@@ -5,7 +5,7 @@
 
 setCommandLineOptions("--preOptModules+=dataReconciliation");
 getErrorString();
-loadModel(TSP_DataReconciliationSimpleTests, {"4.0.0"});
+loadModel(TSP_DataReconciliationSimpleTests, {"4.0.0-master"});
 getErrorString();
 
 AnnotationNamedModifiers:=getAnnotationNamedModifiers(TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR, "__OpenModelica_simulationFlags");
@@ -31,7 +31,7 @@ getErrorString();
 // {"lv", "s", "sx", "variableFilter"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/resources/SG_DR_OS.csv -variableFilter=.*
+// simFlags: -reconcile  -lv=LOG_JAC -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/SG_DR_OS.csv -variableFilter=.*
 //
 // ModelInfo: TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR
 // ==========================================================================
@@ -1942,29 +1942,29 @@ getErrorString();
 //
 // record SimulationResult
 //     resultFile = "",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/resources/SG_DR_OS.csv -variableFilter=.*'",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/SG_DR_OS.csv -variableFilter=.*'",
 //     messages = "Failed to build model: TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR"
 // end SimulationResult;
-// "[TSP_DataReconciliationSimpleTests 4.0.0/Components/BoundaryConditions/SourcePQ.mo:27:3-28:82:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/BoundaryConditions/Sink.mo:17:3-18:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/PressureLoss/SingularPressureLoss_KDR.mo:30:3-31:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/PressureLoss/SingularPressureLoss_KDR.mo:32:3-33:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:60:3-61:85:writable] Warning: Connector Ce_eva is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:62:3-63:85:writable] Warning: Connector Ce_eco is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:64:3-65:81:writable] Warning: Connector Cs_sup is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:66:3-67:83:writable] Warning: Connector Cs_eva is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:68:3-69:81:writable] Warning: Connector Cs_sur is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:70:3-71:83:writable] Warning: Connector Cs_purg is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:72:3-73:83:writable] Warning: Connector Ce_steam is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/Volumes/StaticDrum.mo:74:3-75:83:writable] Warning: Connector Ce_sup is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/PressureLoss/SingularPressureLoss_KDR.mo:30:3-31:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/PressureLoss/SingularPressureLoss_KDR.mo:32:3-33:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/PressureLoss/SingularPressureLoss_KDR.mo:30:3-31:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/PressureLoss/SingularPressureLoss_KDR.mo:32:3-33:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// "[TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/SourcePQ.mo:27:3-28:82:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/Sink.mo:17:3-18:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss_KDR.mo:30:3-31:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss_KDR.mo:32:3-33:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:60:3-61:85:writable] Warning: Connector Ce_eva is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:62:3-63:85:writable] Warning: Connector Ce_eco is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:64:3-65:81:writable] Warning: Connector Cs_sup is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:66:3-67:83:writable] Warning: Connector Cs_eva is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:68:3-69:81:writable] Warning: Connector Cs_sur is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:70:3-71:83:writable] Warning: Connector Cs_purg is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:72:3-73:83:writable] Warning: Connector Ce_steam is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/Volumes/StaticDrum.mo:74:3-75:83:writable] Warning: Connector Ce_sup is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss_KDR.mo:30:3-31:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss_KDR.mo:32:3-33:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss_KDR.mo:30:3-31:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss_KDR.mo:32:3-33:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
 // [ThermoSysPro 4.2.0/Thermal/BoundaryConditions/HeatSink.mo:7:3-8:80:writable] Warning: Connector C is not balanced: The number of potential variables (0) is not equal to the number of flow variables (1).
-// [TSP_DataReconciliationSimpleTests 4.0.0/Components/BoundaryConditions/SinkQ.mo:22:3-23:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
+// [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/SinkQ.mo:22:3-23:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
 // Error: Jacobian F contains non-linear components. This indicates a singular system or internal generation errors.
-// [BackEnd/BackendDAEOptimize.mo:0:0-0:0:writable] Error: Internal error BackendDAEOptimize.removeUnusedFunctionsSymJacs: Unexpected data reconciliation jacobian structure.
+// [BackEnd/BackendDAEUtil.mo:0:0-0:0:writable] Error: Internal error BackendDAEUtil.removeUnusedFunctionsSymJacs: Unexpected data reconciliation jacobian structure.
 // "
 // ""
 // "Error: Error opening file: TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_Outputs.csv: No such file or directory.

@@ -35,6 +35,7 @@ CheckModelPartial3.mos \
 choicesAllMatching.mos \
 Cmd1.mos \
 Cmd2.mos \
+ConnectionAnnotation.mos \
 ConnectionList.mos \
 ConversionVersions.mos \
 ConvertUnits.mos \
@@ -80,6 +81,7 @@ getClassDiagram1.mos \
 getClassDiagram2.mos \
 getClassDiagram3.mos \
 getClassDiagram4.mos \
+getClassInformationConstrainedby.mos \
 getInstanceDiagram1.mos \
 getInstanceDiagram2.mos \
 getInstanceDiagram3.mos \
@@ -90,7 +92,6 @@ NewBackendFlagsReset.mos \
 getComponentCondition.mos \
 GetComponents.mos \
 getComponentsTestNF.mos \
-getComponentsTestOF.mos \
 getConnectorCount.mos \
 getDefinitionAt1.mos \
 getDependencyGraph1.mos \
@@ -121,6 +122,7 @@ getSimulationOptions1.mos \
 getSimulationOptions2.mos \
 getSimulationOptions3.mos \
 getSimulationOptions4.mos \
+GetUsedClassNames.mos \
 IfStatementIllegal.mos \
 IfStatement.mos\
 IllegalGraphics.mos\
@@ -163,6 +165,7 @@ Obfuscation3.mos \
 Obfuscation4.mos \
 Obfuscation5.mos \
 Obfuscation6.mos \
+OverrideStringValue.mos \
 Promote1.mos \
 ProtectedHandlingBug2917.mos \
 ReadOnlyPkg.mos \
@@ -171,6 +174,8 @@ refactorGraphAnn1.mos \
 refactorGraphAnn2.mos \
 regex.mos \
 Rename.mos \
+RenameComponent.mos \
+RenameClass.mos \
 ReverseLookup1.mos \
 ReverseLookup2.mos \
 ReverseLookup3.mos \
@@ -182,7 +187,6 @@ saveTotalModel2.mos \
 saveTotalModel3.mos \
 saveTotalModel4.mos \
 saveTotalModel5.mos \
-previous_saveTotalModel.mos \
 setComponentComment.mos \
 setComponentModifierValue.mos \
 setElementAnnotation.mos \

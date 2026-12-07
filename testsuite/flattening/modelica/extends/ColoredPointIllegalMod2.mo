@@ -45,6 +45,5 @@ equation
   a = cp.dummy;   //Should NOT work, since dummy becomes proteced in class
                   //ColoredPoint
 
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end A;
 

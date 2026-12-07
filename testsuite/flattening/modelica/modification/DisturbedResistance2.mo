@@ -15,5 +15,4 @@ end Resistor;
 
 model DisturbedResistance2
   extends Resistor(redeclare Real R = 1.0 + 0.1*sin(time));
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end DisturbedResistance2;

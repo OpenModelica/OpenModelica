@@ -50,6 +50,7 @@
 #include "solver_main.h"
 
 #include "dassl.h"
+#include "spatialDistribution.h"
 
 #define UNUSED(x) (void)(x)   /* Surpress compiler warnings for unused function input */
 #define DASSL_FIRST_STEP_RESTARTS 3
@@ -348,16 +349,17 @@ int dassl_initial(DATA* data, threadData_t *threadData,
       data->simulationInfo->jacobianEvals = jacobian->sparsePattern->maxColors;
       dasslData->jacobianFunction = jacA_numColored;
       break;
-    case BICOLOREDSYMJAC:
-      data->simulationInfo->jacobianEvals = jacobian->sparsePattern->maxColors
-          + jacobian->adjointJacobian->sparsePattern->maxColors;
-      dasslData->jacobianFunction = jacA_symColored;
-      break;
     case COLOREDSYMJAC:
     case COLOREDSYMJACADJ:
       data->simulationInfo->jacobianEvals = jacobian->sparsePattern->maxColors;
       dasslData->jacobianFunction = jacA_symColored;
       break;
+    case BICOLOREDSYMJAC: {
+      JACOBIAN* jac_A = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A]);
+      data->simulationInfo->jacobianEvals = jac_A->sparsePattern->maxColors + jac_A->sparsePatternT->maxColors;
+      dasslData->jacobianFunction = jacA_symColored;
+      break;
+    }
     case SYMJAC:
       dasslData->jacobianFunction = jacA_sym;
       break;
@@ -481,6 +483,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
   int return_from_small_step = 0;
   int firstStepRestarts = 0;
   int workRetries = 0;
+  const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
 
   DASSL_DATA *dasslData = (DASSL_DATA*) solverInfo->solverData;
 
@@ -539,11 +542,11 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 
   /* Never step past the next time event: what the model computes beyond it
    * continues the left limit and is no part of the solution. */
-  if (data->simulationInfo->nextSampleEvent < DBL_MAX &&
-      (0 == dasslData->info[0] || data->simulationInfo->nextSampleEvent >= dasslData->rwork[3]))
+  if (data->modelData->nSpatialDistributions > 0 || (data->simulationInfo->nextSampleEvent < DBL_MAX &&
+      (0 == dasslData->info[0] || data->simulationInfo->nextSampleEvent >= dasslData->rwork[3])))
   {
     dasslData->info[3] = 1;
-    dasslData->rwork[0] = fmax(data->simulationInfo->nextSampleEvent, tout);
+    dasslData->rwork[0] = data->modelData->nSpatialDistributions > 0 ? tout : fmax(data->simulationInfo->nextSampleEvent, tout);
   }
   else
   {
@@ -609,6 +612,13 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 
       /* set ringbuffer time to current time */
       sData->timeValue = solverInfo->currentTime;
+
+      const modelica_boolean intermediateStep = dasslData->idid == 1 && solverInfo->currentTime < tout;
+      if (spatialDistributionAfterSolverCall(data, threadData, storeSolverSteps, intermediateStep) != SPATIAL_DISTRIBUTION_STEP_OK)
+      {
+        retVal = -1;
+        break;
+      }
 
       /* rhs final flag is TRUE during for output evaluation */
       RHSFinalFlag = 1;
@@ -679,7 +689,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
   }
   /* After a failed root function, DDASKR searches on stale values and its root
    * is none: the step fails and performSimulation retries it. */
-  if (OMC_ERROR_RAISED() && !dasslData->rootFailed) { OMC_ERROR_CLEAR(); }
+  if (OMC_ERROR_RAISED() && !dasslData->rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
 
   OMC_CATCH_INTERNAL(simulationJumpBuffer)
   threadData->currentErrorStage = saveJumpState;
@@ -993,8 +1003,8 @@ int jacA_sym(double *t, double *y, double *yprime, double *delta,
   unsigned int i, j;
 
   /* Evaluate constant equations if available */
-  if (jac->constantEqns != NULL) {
-      jac->constantEqns(data, threadData, jac, NULL);
+  if (jac->constColEqns) {
+      jac->constColEqns(data, threadData, jac, NULL);
   }
 
   for(i=0; i < columns; i++)

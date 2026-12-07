@@ -55,7 +55,7 @@ public uniontype FunctionCode
   generate C functions for Modelica/MetaModelica functions."
   record FUNCTIONCODE
     String name;
-    Option<Function> mainFunction "This function is special; the 'in'-function should be generated for it";
+    Option<Function> mainFunction "The external function getExternalFunctions describes";
     list<Function> functions;
     list<DAE.Exp> literals "shared literals";
     list<String> externalFunctionIncludes;
@@ -105,6 +105,7 @@ public uniontype Function
     list<Variable> inVars;
     list<Variable> outVars;
     list<Variable> biVars;
+    list<Variable> variableDeclarations "outVars and biVars in initialization order";
     list<String> includes "this one is needed so that we know if we should generate the external function prototype or not";
     list<String> libs "need this one for C#";
     String language "C or Fortran";
@@ -154,6 +155,8 @@ public uniontype Function
         tmp := tmp + "  outVars: {" + stringDelimitList(ls, ", ") + "},\n";
         ls := List.map(func.biVars, Variable.toString);
         tmp := tmp + "  biVars: {" + stringDelimitList(ls, ", ") + "},\n";
+        ls := List.map(func.variableDeclarations, Variable.toString);
+        tmp := tmp + "  variableDeclarations: {" + stringDelimitList(ls, ", ") + "},\n";
         tmp := tmp + "  includes: {" + stringDelimitList(func.includes, ", ") + "},\n";
         tmp := tmp + "  libs: {" + stringDelimitList(func.libs, ", ") + "},\n";
         tmp := tmp + "  language: " + func.language + "\n";
@@ -168,6 +171,16 @@ public uniontype Function
   end toString;
 end Function;
 
+public uniontype ExternalStruct
+  "The C struct of a record that an external function takes, MLS 3.7, section 12.9.1.3."
+  record EXTERNAL_STRUCT
+    String tag "The CStructTag, else the name of the record class; empty if the record has neither an Include nor a CStructTag annotation";
+    list<String> memberNames "The C names of the record's variables, in the same order";
+    list<String> includes "The record's Include annotation, which defines the struct";
+    Boolean define "The code generator defines the struct: no record with the tag has an Include, and this is the first record with it";
+  end EXTERNAL_STRUCT;
+end ExternalStruct;
+
 public uniontype RecordDeclaration
 
   record RECORD_DECL_FULL
@@ -175,7 +188,7 @@ public uniontype RecordDeclaration
     Option<String> aliasName "alias of struct (record) name ? encoded. Code generators can generate an aliasing typedef using this, and avoid problems when casting a record from one type to another (*(othertype*)(&var)), which only works if you have a lhs value.";
     Absyn.Path defPath "definition path";
     list<Variable> variables "only name and type";
-    Boolean usedExternally "If the record is passed to an external function at any point, we need to generate conversion functions for it (for instance to convert 'modelica_integer' to 'int')";
+    Option<ExternalStruct> externalStruct "Set if an external function takes the record; the code generators then add conversion functions (for instance to convert 'modelica_integer' to 'int')";
   end RECORD_DECL_FULL;
 
   record RECORD_DECL_ADD_CONSTRCTOR
@@ -183,7 +196,6 @@ public uniontype RecordDeclaration
     String name "The record's name";
     list<Variable> variables "The members with the ones that need outisde binding marked. e.g 1st and 3rd elements will have bind_from_outside=true ";
     Absyn.Path defPath "definition path";
-    Boolean usedExternally;
   end RECORD_DECL_ADD_CONSTRCTOR;
 
   record RECORD_DECL_DEF
@@ -329,6 +341,8 @@ public uniontype Context
   record FUNCTION_CONTEXT
     String cref_prefix;
     Boolean is_parallel;
+    String assert_function "The function a failed assertion names; empty outside a function body";
+    list<DAE.Exp> assert_inputs "The inputs a failed assertion gives the values of";
   end FUNCTION_CONTEXT;
 
   record ALGLOOP_CONTEXT
@@ -360,13 +374,13 @@ end Context;
 public constant Context contextSimulationNonDiscrete  = SIMULATION_CONTEXT(false, false);
 public constant Context contextSimulationDiscrete     = SIMULATION_CONTEXT(true, false);
 public constant Context contextSimulationWhenBody     = SIMULATION_CONTEXT(true, true);
-public constant Context contextFunction               = FUNCTION_CONTEXT("", false);
+public constant Context contextFunction               = FUNCTION_CONTEXT("", false, "", {});
 public constant Context contextJacobian               = JACOBIAN_CONTEXT("", NONE());
 public constant Context contextAlgloopJacobian        = ALGLOOP_CONTEXT(false,true);
 public constant Context contextAlgloopInitialisation  = ALGLOOP_CONTEXT(true,false);
 public constant Context contextAlgloop                = ALGLOOP_CONTEXT(false,false);
 public constant Context contextOther                  = OTHER_CONTEXT();
-public constant Context contextParallelFunction       = FUNCTION_CONTEXT("", true);
+public constant Context contextParallelFunction       = FUNCTION_CONTEXT("", true, "", {});
 public constant Context contextZeroCross              = ZEROCROSSINGS_CONTEXT();
 public constant Context contextOptimization           = OPTIMIZATION_CONTEXT();
 public constant Context contextFMI                    = FMI_CONTEXT();

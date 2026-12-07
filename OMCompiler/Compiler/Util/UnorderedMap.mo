@@ -147,26 +147,6 @@ public
     );
   end copy;
 
-  function deepCopy
-    "Returns a deep copy of the map using the given copy function for values."
-    input UnorderedMap<K, V> map;
-    input CopyFn fn;
-    output UnorderedMap<K, V> outMap;
-
-    partial function CopyFn
-      input output V value;
-    end CopyFn;
-  algorithm
-    outMap := UNORDERED_MAP(
-      Vector.copy(map.buckets),
-      Vector.copy(map.keys),
-      Vector.copy(map.hashes),
-      Vector.deepCopy(map.values, fn),
-      map.hashFn,
-      map.eqFn
-    );
-  end deepCopy;
-
   function add
     "Adds a key and associated value to the map, or updates the value if the key
      already exists in the map. Might trigger a rehash."
@@ -448,23 +428,6 @@ public
     value := if index > 0 then Vector.getNoBounds(map.values, index) else default;
   end getOrDefault;
 
-  function getList
-    "Returns all values associated with the given keys, omits values for missing keys."
-    input list<K> keys;
-    input UnorderedMap<K, V> map;
-    output list<V> values = {};
-  protected
-    Integer index;
-  algorithm
-    for key in keys loop
-      index := find(key, map);
-      if index > 0 then
-        values := Vector.getNoBounds(map.values, index) :: values;
-      end if;
-    end for;
-    values := listReverseInPlace(values);
-  end getList;
-
   function getKey
     "Returns SOME(key) if the key exists in the map, otherwise NONE()."
     input K key;
@@ -564,36 +527,6 @@ public
     input UnorderedMap<K, V> map;
     output array<V> values = Vector.toArray(map.values);
   end valueArray;
-
-  function toVector
-    "Returns a Vector with the (key, value) pairs."
-    input UnorderedMap<K, V> map;
-    output Vector<tuple<K, V>> entries;
-  protected
-    Vector<K> keys = map.keys;
-    Vector<V> values = map.values;
-    Integer sz = Vector.size(keys);
-    type EntryT = tuple<K, V>;
-  algorithm
-    entries := Vector.new<EntryT>(sz);
-
-    for i in 1:sz loop
-      Vector.updateNoBounds(entries, i,
-        (Vector.getNoBounds(keys, i), Vector.getNoBounds(values, i)));
-    end for;
-  end toVector;
-
-  function keyVector
-    "Returns the keys as a Vector."
-    input UnorderedMap<K, V> map;
-    output Vector<K> keys = Vector.copy(map.keys);
-  end keyVector;
-
-  function valueVector
-    "Returns the values as a Vector."
-    input UnorderedMap<K, V> map;
-    output Vector<V> values = Vector.copy(map.values);
-  end valueVector;
 
   function keySet
     "Returns the keys as an UnorderedSet"
@@ -773,12 +706,6 @@ public
     input UnorderedMap<K, V> map;
     output Boolean empty = Vector.isEmpty(map.keys);
   end isEmpty;
-
-  function bucketCount
-    "Returns the number of buckets in the map."
-    input UnorderedMap<K, V> map;
-    output Integer count = Vector.size(map.buckets);
-  end bucketCount;
 
   function loadFactor
     "Returns the load factor, defined as the number of entries divided by the

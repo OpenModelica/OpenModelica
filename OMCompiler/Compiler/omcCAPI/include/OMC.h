@@ -36,7 +36,7 @@
  * \code
  *   InitMetaOMC();
  *   OMCData *omc = NULL;
- *   InitOMC(&omc, "gcc", openModelicaHome);
+ *   InitOMC(&omc, "clang", openModelicaHome);
  *   char *reply = NULL;
  *   SendCommand(omc, "loadModel(Modelica)", &reply);
  *   SendCommand(omc, "getVersion()", &reply);
@@ -73,7 +73,7 @@ void OMC_DLL InitMetaOMC(void);
 /**
  * \brief Allocate and initialize an omc instance.
  * \param [out] omcDataPtr      receives the new instance
- * \param [in]  compiler        target compiler for generated code, e.g. "gcc"
+ * \param [in]  compiler        target compiler for generated code, e.g. "clang"
  * \param [in]  openModelicaHome OpenModelica installation directory (used on
  *                               Windows to locate the standard library; may be
  *                               "" to let omc locate itself)
@@ -85,7 +85,7 @@ int OMC_DLL InitOMC(OMCData **omcDataPtr, const char *compiler, const char *open
  * \brief Like InitOMC(), but also configures the generated simulation to stream
  *        results over ZeroMQ (interactive simulation with the C++ runtime).
  * \param [out] omcDataPtr      receives the new instance
- * \param [in]  compiler        target compiler for generated code, e.g. "gcc"
+ * \param [in]  compiler        target compiler for generated code, e.g. "clang"
  * \param [in]  codetarget      simCodeTarget, e.g. "Cpp"
  * \param [in]  openModelicaHome OpenModelica installation directory
  * \param [in]  zeromqOptions   extra flags, e.g.
@@ -145,7 +145,7 @@ int OMC_DLL LoadFile(OMCData *omcData, const char *fileName);
 int OMC_DLL SendCommand(OMCData *omcData, const char *expression, char **result);
 
 /**
- * \brief Apply a command-line option string, e.g. "-d=newInst" / "--simCodeTarget=Cpp".
+ * \brief Apply a command-line option string, e.g. "-d=failtrace" / "--simCodeTarget=Cpp".
  * \param [in] omcData    omc instance
  * \param [in] expression option string
  * \return status flag

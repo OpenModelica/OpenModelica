@@ -1,7 +1,5 @@
 // name: ParseString
 // status: correct
-// cflags: -d=-newInst
-// suite: antlr
 
 parseString("class A end A;");getErrorString();
 parseString("within D.C; class A end A;");getErrorString();
@@ -18,7 +16,7 @@ list();
 // {}
 // ""
 // {}
-// "[x.mo:1:0-1:0:writable] Error: Lexer failed to recognize '#'
+// "[x.mo:1:1-1:1:writable] Error: unexpected character: '#'
 // "
 // true
 // ""

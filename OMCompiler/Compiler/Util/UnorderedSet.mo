@@ -126,6 +126,17 @@ public
     end if;
   end add;
 
+  function addList
+    "Adds a list of keys to the set, with the same result as calling add on
+     each element in the list."
+    input list<T> keys;
+    input UnorderedSet<T> set;
+  algorithm
+    for key in keys loop
+      add(key, set);
+    end for;
+  end addList;
+
   function addNew
     "Adds a key to the set without checking if it already exists. Faster than
      add since it doesn't need to check if the key exists, but will lead to
@@ -191,18 +202,6 @@ public
   algorithm
     outKey := find(key, set);
   end get;
-
-  function getOrFail
-    "Returns a key if it exists in the set, otherwise fails."
-    input T key;
-    input UnorderedSet<T> set;
-    output T outKey;
-  protected
-    Option<T> okey;
-  algorithm
-    okey := find(key, set);
-    SOME(outKey) := okey;
-  end getOrFail;
 
   function contains
     "Returns whether the given key exists in the set or not."
@@ -561,20 +560,6 @@ public
     str := stringDelimitList(list(stringFn(k) for k in toArray(set)), delimiter);
   end toString;
 
-  function dump
-    "Prints the set to standard output using the given string function."
-    input UnorderedSet<T> set;
-    input StringFn stringFn;
-
-    partial function StringFn
-      input T key;
-      output String str;
-    end StringFn;
-  algorithm
-    print(toString(set, stringFn));
-    print("\n");
-  end dump;
-
   function unique_list<T>
     "Takes a list of elements and returns a list with duplicates removed, so that
      each element in the new list is unique."
@@ -652,62 +637,6 @@ public
       end for;
     end for;
   end merge;
-
-  function intersection
-    "set1 n set2"
-    input UnorderedSet<T> set1;
-    input UnorderedSet<T> set2;
-    output UnorderedSet<T> set;
-  protected
-    UnorderedSet<T> set_small, set_big;
-    list<T> acc = {};
-  algorithm
-    if Mutable.access(set1.size) > Mutable.access(set2.size) then
-      set_small := set2;
-      set_big   := set1;
-    else
-      set_small := set1;
-      set_big   := set2;
-    end if;
-
-    if not isEmpty(set_small) then
-      for b in Mutable.access(set_small.buckets) loop
-        for k in b loop
-          if contains(k, set_big) then
-            acc := k :: acc;
-          end if;
-        end for;
-      end for;
-    end if;
-
-    set := fromList(acc, set1.hashFn, set1.eqFn);
-  end intersection;
-
-  function intersection_list
-    "set1 n set2 n set3 ... n setn
-    pass the hash and equality function to create an empty list"
-    input list<UnorderedSet<T>> set_lst;
-    input Hash hashFunc;
-    input KeyEq keyEqFunc;
-    output UnorderedSet<T> set;
-  protected
-    UnorderedSet<T> set_small;
-    list<UnorderedSet<T>> rest;
-    list<T> acc = {};
-  algorithm
-    if not listEmpty(set_lst) then
-      // determine the smallest set to make sure we traverse the fewest elements
-      (set_small, rest) := extractFromLst(set_lst, intLt);
-      for b in Mutable.access(set_small.buckets) loop
-        for k in b loop
-          if List.all(rest, function contains(key = k)) then
-            acc := k :: acc;
-          end if;
-        end for;
-      end for;
-    end if;
-    set := fromList(acc, hashFunc, keyEqFunc);
-  end intersection_list;
 
   function difference_list
     "lst1 / lst2, assuming unique lists"

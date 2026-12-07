@@ -59,11 +59,6 @@ package builtin
     output Boolean nb;
   end boolNot;
 
-  function stringEmpty
-    input String s;
-    output Boolean b;
-  end stringEmpty;
-
   uniontype SourceInfo
     record SOURCEINFO
       String fileName;
@@ -952,12 +947,6 @@ function escapeModelicaStringToJLString
 end escapeModelicaStringToJLString;
 
 end Util;
-
-package Config
-  function acceptMetaModelicaGrammar
-    output Boolean outBoolean;
-  end acceptMetaModelicaGrammar;
-end Config;
 
 package Dump
   function shouldParenthesize

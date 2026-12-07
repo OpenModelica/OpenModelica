@@ -1,10 +1,10 @@
 // name: GenStringArrayOutput
-// keywords: function, -d=gen, String
+// keywords: function, String
 // status: correct
 //
-// A compiled function with String and String[:] inputs and outputs.
+// A function with String and String[:] inputs and outputs.
 
-setCommandLineOptions("-d=noevalfunc,gen"); getErrorString();
+setCommandLineOptions("-d=noevalfunc"); getErrorString();
 loadString("
 function GenStringArrayOutput
   input String s;

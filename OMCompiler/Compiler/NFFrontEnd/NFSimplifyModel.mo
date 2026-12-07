@@ -54,6 +54,7 @@ import Dimension = NFDimension;
 import Subscript = NFSubscript;
 
 protected
+import Call = NFCall;
 import Ceval = NFCeval;
 import DAE;
 import ExecStat.execStat;
@@ -157,7 +158,7 @@ algorithm
       algorithm
         dim := Type.nthDimension(Expression.typeOf(e), 1);
 
-        if Dimension.isZero(dim) then
+        if Dimension.isAlwaysZero(dim) then
           // Discard the for-loop if the iteration range is empty.
         elseif Dimension.isOne(dim) and Flags.getConfigBool(Flags.NEW_BACKEND) then
           // Unroll the loop if the iteration range is size 1.
@@ -231,11 +232,18 @@ protected
   DAE.ElementSource src;
   NFInstNode.ScopeRef scope;
   Equation.ScalarizeMode scalarize_mode;
+  DAE.EquationOrigin origin;
 algorithm
-  Equation.EQUALITY(lhs = lhs, rhs = rhs, ty = ty, scope = scope, source = src, scalarizeMode = scalarize_mode) := eq;
+  Equation.EQUALITY(lhs = lhs, rhs = rhs, ty = ty, scope = scope, source = src, scalarizeMode = scalarize_mode, origin = origin) := eq;
   ty := Type.mapDims(ty, simplifyDimension);
 
-  if Type.isEmptyArray(ty) then
+  if Type.isAlwaysEmptyArray(ty) then
+    if Expression.contains(lhs, isSideEffectCall) or Expression.contains(rhs, isSideEffectCall) then
+      (_, equations) := sideEffects(lhs, equations,
+        function makeNoRetCallEq(scope = scope, source = src), function makeIfEq(scope = scope, source = src));
+      (_, equations) := sideEffects(rhs, equations,
+        function makeNoRetCallEq(scope = scope, source = src), function makeIfEq(scope = scope, source = src));
+    end if;
     return;
   end if;
 
@@ -247,9 +255,9 @@ algorithm
   equations := match (lhs, rhs)
     case (Expression.TUPLE(), Expression.TUPLE())
       then simplifyTupleElement(lhs.elements, rhs.elements, ty, src,
-        function Equation.makeEquality(scope = InstNode.fromCell(scope), scalarizeMode = scalarize_mode), equations);
+        function Equation.makeEquality(scope = InstNode.fromCell(scope), scalarizeMode = scalarize_mode, origin = origin), equations);
 
-    else Equation.EQUALITY(lhs, rhs, ty, scope, src, scalarize_mode) :: equations;
+    else Equation.EQUALITY(lhs, rhs, ty, scope, src, scalarize_mode, origin) :: equations;
   end match;
 end simplifyEqualityEquation;
 
@@ -394,6 +402,12 @@ algorithm
   ty := Type.mapDims(ty, simplifyDimension);
 
   if Type.isEmptyArray(ty) then
+    if Expression.contains(lhs, isSideEffectCall) or Expression.contains(rhs, isSideEffectCall) then
+      (_, statements) := sideEffects(lhs, statements,
+        function makeNoRetCallStmt(source = src), function makeIfStmt(source = src));
+      (_, statements) := sideEffects(rhs, statements,
+        function makeNoRetCallStmt(source = src), function makeIfStmt(source = src));
+    end if;
     return;
   end if;
 
@@ -445,6 +459,126 @@ algorithm
     end if;
   end for;
 end simplifyTupleElement;
+
+function isSideEffectCall
+  input Expression exp;
+  output Boolean res;
+algorithm
+  res := match exp
+    local
+      Function fn;
+    case Expression.CALL(call = Call.TYPED_CALL(fn = fn)) then Function.mayHaveSideEffects(fn);
+    else false;
+  end match;
+end isSideEffectCall;
+
+function sideEffects<ElemT>
+  "Adds elements that make the calls in the expression that may have side
+   effects, without the parts that provably have none. An if-expression
+   becomes an if-element, so that the calls in a branch are only made when the
+   branch is selected. A reduction or array constructor is kept whole, since
+   its calls depend on its iterators."
+  input output Expression exp;
+  input output list<ElemT> elements "In reverse order.";
+  input MakeCall makeCall;
+  input MakeIf makeIf;
+
+  partial function MakeCall
+    input Expression call;
+    output ElemT element;
+  end MakeCall;
+
+  partial function MakeIf
+    input Expression condition;
+    input list<ElemT> trueBody;
+    input list<ElemT> falseBody;
+    output ElemT element;
+  end MakeIf;
+protected
+  Function fn;
+  list<ElemT> true_body, false_body;
+algorithm
+  () := match exp
+    case Expression.CALL(call = Call.TYPED_CALL(fn = fn))
+      algorithm
+        if Function.mayHaveSideEffects(fn) then
+          elements := makeCall(removeEmptyFunctionArguments(SimplifyExp.simplify(exp))) :: elements;
+        else
+          (_, elements) := Expression.mapFoldShallow(exp,
+            function sideEffects(makeCall = makeCall, makeIf = makeIf), elements);
+        end if;
+      then
+        ();
+
+    case Expression.CALL()
+      algorithm
+        if Expression.contains(exp, isSideEffectCall) then
+          elements := makeCall(exp) :: elements;
+        end if;
+      then
+        ();
+
+    case Expression.IF()
+      algorithm
+        (_, true_body) := sideEffects(exp.trueBranch, {}, makeCall, makeIf);
+        (_, false_body) := sideEffects(exp.falseBranch, {}, makeCall, makeIf);
+
+        if listEmpty(true_body) and listEmpty(false_body) then
+          (_, elements) := sideEffects(exp.condition, elements, makeCall, makeIf);
+        else
+          elements := makeIf(exp.condition, listReverseInPlace(true_body), listReverseInPlace(false_body)) :: elements;
+        end if;
+      then
+        ();
+
+    else
+      algorithm
+        (_, elements) := Expression.mapFoldShallow(exp,
+          function sideEffects(makeCall = makeCall, makeIf = makeIf), elements);
+      then
+        ();
+  end match;
+end sideEffects;
+
+function makeNoRetCallEq
+  input Expression call;
+  input NFInstNode.ScopeRef scope;
+  input DAE.ElementSource source;
+  output Equation eq = Equation.NORETCALL(call, scope, source);
+end makeNoRetCallEq;
+
+function makeIfEq
+  input Expression condition;
+  input list<Equation> trueBody;
+  input list<Equation> falseBody;
+  input NFInstNode.ScopeRef scope;
+  input DAE.ElementSource source;
+  output Equation eq;
+protected
+  list<Equation.Branch> branches;
+algorithm
+  branches := if listEmpty(falseBody) then {} else {Equation.makeBranch(Expression.BOOLEAN(true), falseBody)};
+  eq := Equation.makeIf(Equation.makeBranch(condition, trueBody) :: branches, InstNode.fromCell(scope), source);
+end makeIfEq;
+
+function makeNoRetCallStmt
+  input Expression call;
+  input DAE.ElementSource source;
+  output Statement stmt = Statement.NORETCALL(call, source);
+end makeNoRetCallStmt;
+
+function makeIfStmt
+  input Expression condition;
+  input list<Statement> trueBody;
+  input list<Statement> falseBody;
+  input DAE.ElementSource source;
+  output Statement stmt;
+protected
+  list<tuple<Expression, list<Statement>>> branches;
+algorithm
+  branches := if listEmpty(falseBody) then {} else {(Expression.BOOLEAN(true), falseBody)};
+  stmt := Statement.makeIf((condition, trueBody) :: branches, source);
+end makeIfStmt;
 
 function removeEmptyTupleElements
   "Replaces tuple elements that has one or more zero dimension with _."

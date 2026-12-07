@@ -375,10 +375,6 @@ package Absyn
 end Absyn;
 
 package Dump
-  function expPriority
-    input Absyn.Exp inExp;
-    output Integer outInteger;
-  end expPriority;
 end Dump;
 
 package SCode

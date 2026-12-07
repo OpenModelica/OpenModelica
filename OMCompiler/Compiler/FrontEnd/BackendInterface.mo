@@ -52,7 +52,6 @@ uniontype BackendInterfaceFunctions
     partialNoRewriteRulesFrontEnd noRewriteRulesFrontEnd;
     partialRewriteFrontEnd rewriteFrontEnd;
     partialAppendLibrary appendLibrary;
-    partialInitInstHashTable initInstHashTable;
     partialEvalScriptingFunction evalScriptingFunction;
     partialLookupScriptVariable lookupScriptVariable;
   end BACKEND_INTERFACE_FUNCTIONS;
@@ -66,15 +65,14 @@ end initializeBackendInterface;
 
 public function initializeWithoutBackend
   "A table for a host that has no backend: no rewrite rules, no library
-   loading, and nothing to prepare for the old instantiation, which such a host
-   never runs. AbsynToSCode.translateAbsyn2SCode reaches initInstHashTable
-   through this table, so anything that translates a program at all has to
-   install one; the compiler does it from BackendInterfaceImplementation and a
-   frontend-only tool -- the documentation generator -- from here, which is why
-   this lives beside the table rather than in the frontend."
+   loading, no scripting functions and no script variables. The new frontend
+   reaches the table, e.g. to load a library that it does not find, so a host
+   that instantiates without the compiler -- the documentation generator --
+   installs this one; the compiler installs its own from
+   BackendInterfaceImplementation."
 algorithm
   initializeBackendInterface(BACKEND_INTERFACE_FUNCTIONS(
-    noBackendRewriteRules, keepExpression, noBackendLibrary, doNothing, noScriptingFunctions,
+    noBackendRewriteRules, keepExpression, noBackendLibrary, noScriptingFunctions,
     noScriptVariables));
 end initializeWithoutBackend;
 
@@ -94,9 +92,6 @@ protected function noBackendLibrary
   output Absyn.Program program = Absyn.Program.PROGRAM({}, Absyn.Within.TOP());
   output Boolean success = false;
 end noBackendLibrary;
-
-protected function doNothing
-end doNothing;
 
 protected function noScriptingFunctions
   input String name;
@@ -155,16 +150,6 @@ algorithm
   (program, success) := func(modelName, modelicaPath);
 end appendLibrary;
 
-function initInstHashTable
-protected
-  BackendInterfaceFunctions functions;
-  partialInitInstHashTable func;
-algorithm
-  functions := getGlobalRoot(Global.backendInterface);
-  func := functions.initInstHashTable;
-  func();
-end initInstHashTable;
-
 function evalScriptingFunction
   "Evaluates a call to an OpenModelica.Scripting function, named as the old
    frontend names it (the external name of the builtin, if it has one)."
@@ -211,9 +196,6 @@ partial function partialAppendLibrary
   output Absyn.Program program;
   output Boolean success;
 end partialAppendLibrary;
-
-partial function partialInitInstHashTable
-end partialInitInstHashTable;
 
 partial function partialLookupScriptVariable
   input Absyn.ComponentRef cref;

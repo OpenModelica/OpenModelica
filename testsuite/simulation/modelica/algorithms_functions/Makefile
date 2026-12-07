@@ -7,6 +7,7 @@ AlgorithmCondAssign1.mos \
 AlgorithmCondAssign2.mos \
 AlgorithmForInClass.mos \
 AlgorithmForSubscript.mos \
+ArrayConstructorDerivative.mos \
 algorithms.mos \
 AlgorithmSection.mos \
 AlgorithmSize.mos \
@@ -26,6 +27,8 @@ DoubleWhenSequential.mos \
 ForIterator1.mos \
 ForIterator2.mos \
 FuncDer.mos  \
+FunctionDerivativeOuterProduct.mos \
+FunctionDerivativeStatementOrder.mos \
 FunctionDerivativeZeroInput.mos \
 FunctionOutputBindingOrder.mos \
 FunctionIndirectRecursion.mos \
@@ -47,6 +50,7 @@ Issue16192.mos \
 Issue16198.mos \
 LocalVariableInit.mos \
 ModelicaTest.Fluid.Dissipation.Verifications.HeatTransfer.Channel.kc_evenGapLaminar.mos \
+NonexistentFunctionDerivative.mos \
 SimplePeriodicSampler.mos \
 SumSeriesWhile.mos \
 TestCrossFunction.mos \

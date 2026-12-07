@@ -1,7 +1,6 @@
 // name: GetAllSubtypeOf5
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the getAllSubtypeOf API function.
 //

@@ -2,7 +2,6 @@
 // keywords: xml, dump
 // status: correct
 // teardown_command: rm -f BB.BouncingBall.xml
-// cflags: -d=newInst
 // 
 // Tests that reinit works
 //
@@ -37,9 +36,7 @@ readFile("BB.BouncingBall.xml"); getErrorString();
 // ""
 // "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 // <dae xmlns:p1=\"http://www.w3.org/1998/Math/MathML\"
-//                                                 xmlns:xlink=\"http://www.w3.org/1999/xlink\"
-//                                                 xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"
-//                                                 xsi:noNamespaceSchemaLocation=\"http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd\">
+//                                                 xmlns:xlink=\"http://www.w3.org/1999/xlink\">
 // <variables dimension=\"6\">
 // <orderedVariables dimension=\"4\">
 // <variablesList>

@@ -44,9 +44,6 @@ pipeline {
         }
       }
       environment {
-        RUNTESTDB = '/Users/hudson/jenkins-cache/runtest/'
-        LIBRARIES = '/Users/hudson/jenkins-cache/omlibrary'
-        GMAKE = 'gmake'
         LC_ALL = 'C'
       }
       options {
@@ -56,8 +53,7 @@ pipeline {
         script { common.checkoutSCM() }
         script {
           env.PATH="${env.MACPORTS}/bin:${env.PATH}"
-          // Builds the GUI clients too.
-          common.buildOMC([
+          common.buildRuntime([
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_INSTALL_PREFIX=build",
             // Look in MacPorts first, to prefer its libraries over the system ones.
@@ -65,9 +61,7 @@ pipeline {
             // Always specify the compilers explicitly on macOS.
             "-DCMAKE_C_COMPILER=gcc",
             "-DCMAKE_CXX_COMPILER=g++",
-            "-DCMAKE_Fortran_COMPILER=gfortran"], 'cmake', false)
-          common.makeLibsAndCache()
-          common.partest()
+            "-DCMAKE_Fortran_COMPILER=gfortran"])
         }
       }
     }

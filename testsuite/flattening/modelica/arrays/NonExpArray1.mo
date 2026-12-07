@@ -10,7 +10,7 @@ model Array1
   parameter Integer p;
   Real x[5] = {1,2,3,4,5};
   Real y[p];
-  annotation(__OpenModelica_commandLineOptions="+a -d=-newInst");
+  annotation(__OpenModelica_commandLineOptions="+a");
 end Array1;
 
 // Result:

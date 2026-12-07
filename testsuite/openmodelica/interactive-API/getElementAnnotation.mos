@@ -1,7 +1,6 @@
 // name: getElementAnnotation
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   package P

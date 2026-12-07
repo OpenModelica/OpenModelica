@@ -38,6 +38,7 @@
  */
 
 #include "LibraryTreeWidget.h"
+#include "LibraryFileWatcher.h"
 #include "ItemDelegate.h"
 #include "MainWindow.h"
 #include "ModelWidgetContainer.h"
@@ -56,8 +57,6 @@
 #include "OMS/OMSCalibrationDialog.h"
 #endif
 #include "OMUQ/OMUQDialog.h"
-#include "Git/GitCommands.h"
-#include "Git/CommitChangesDialog.h"
 #include "Util/ResourceCache.h"
 #include "Search/FindUsageWidget.h"
 #include "Cloud/CloudMount.h"
@@ -65,9 +64,12 @@
 #include "OMEditGUI/wasm/WasmLocalFiles.h"
 #endif
 
+#include <QApplication>
 #include <QClipboard>
 #include <QDockWidget>
 #include <QDrag>
+#include <QEvent>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QMenu>
 #include <QPushButton>
@@ -1470,6 +1472,90 @@ void LibraryTreeModel::updateChildLibraryTreeItemClassText(LibraryTreeItem *pLib
 }
 
 /*!
+ * \brief LibraryTreeModel::updateChildClasses
+ * Removes the child LibraryTreeItems of classes that omc no longer has and
+ * creates the ones for new classes.
+ * \param pLibraryTreeItem
+ * \param isSaved the saved state of the new LibraryTreeItems
+ */
+void LibraryTreeModel::updateChildClasses(LibraryTreeItem *pLibraryTreeItem, bool isSaved)
+{
+  QStringList classNames = MainWindow::instance()->getOMCProxy()->getClassNames(pLibraryTreeItem->getNameStructure());
+  // first remove the classes that are removed by the user
+  int i = 0;
+  while(i != pLibraryTreeItem->childrenSize()) {
+    LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeItem->child(i);
+    if (!classNames.contains(pChildLibraryTreeItem->getName())) {
+      removeLibraryTreeItem(pChildLibraryTreeItem, false);
+      i = 0;  //Restart iteration if list has changed
+    } else {
+      i++;
+    }
+  }
+  // update and create any new classes
+  int index = 0;
+  foreach (QString className, classNames) {
+    QString classNameStructure = QString("%1.%2").arg(pLibraryTreeItem->getNameStructure()).arg(className);
+    LibraryTreeItem *pChildLibraryTreeItem = findLibraryTreeItem(classNameStructure);
+    // if the class already exists then we update it if needed.
+    if (pChildLibraryTreeItem) {
+      if (pChildLibraryTreeItem->isInPackageOneFile()) {
+        // update the class information
+        pChildLibraryTreeItem->updateClassInformation();
+        if (pLibraryTreeItem->isExpanded()) {
+          if (pChildLibraryTreeItem->getModelWidget()) {
+            pChildLibraryTreeItem->getModelWidget()->reDrawModelWidget();
+            readLibraryTreeItemClassText(pChildLibraryTreeItem);
+          }
+          updateChildClasses(pChildLibraryTreeItem, isSaved);
+        }
+      }
+    } else if (!pChildLibraryTreeItem) {  // if the class doesn't exists then create one.
+      createLibraryTreeItem(className, pLibraryTreeItem, isSaved, false, true, index);
+    }
+    index++;
+  }
+}
+
+/*!
+ * \brief LibraryTreeModel::loadClassText
+ * Loads the class text in omc as it is, without formatting it again, and
+ * updates the classes stored in the same file.
+ * \param pLibraryTreeItem
+ * \param classText the text in the format of LibraryTreeItem::getClassText().
+ * \param isSaved true if the text is the contents of the file on disk.
+ * \return false if omc could not load the text.
+ */
+bool LibraryTreeModel::loadClassText(LibraryTreeItem *pLibraryTreeItem, const QString &classText, bool isSaved)
+{
+  LibraryTreeItem *pFileLibraryTreeItem = getContainingFileParentLibraryTreeItem(pLibraryTreeItem);
+  QString fileText = classText;
+  if (pFileLibraryTreeItem != pLibraryTreeItem) {
+    fileText = pLibraryTreeItem->getClassTextBefore() + StringHandler::trimmedEnd(classText) + "\n" + pLibraryTreeItem->getClassTextAfter();
+  }
+  if (!MainWindow::instance()->getOMCProxy()->loadString(fileText, pFileLibraryTreeItem->getFileName(), Helper::utf8,
+                                                         pFileLibraryTreeItem->isSaveFolderStructure())) {
+    return false;
+  }
+  pFileLibraryTreeItem->updateClassInformation();
+  pFileLibraryTreeItem->setClassText(fileText);
+  updateChildClasses(pLibraryTreeItem, isSaved);
+  updateChildLibraryTreeItemClassText(pFileLibraryTreeItem, fileText, pFileLibraryTreeItem->getFileName());
+  for (LibraryTreeItem *pItem : getLibraryTreeItemsInFile(pFileLibraryTreeItem)) {
+    if (!isSaved && (pItem == pLibraryTreeItem || pItem == pFileLibraryTreeItem)) {
+      pItem->setIsSaved(false);
+      updateLibraryTreeItem(pItem);
+    }
+    if (pItem->getModelWidget()) {
+      pItem->getModelWidget()->setWindowTitle(pItem->getName() + (pItem->isSaved() ? "" : "*"));
+      pItem->getModelWidget()->reDrawModelWidget();
+    }
+  }
+  emitModelStateChanged(pLibraryTreeItem->getNameStructure(), false);
+  return true;
+}
+
+/*!
  * \brief LibraryTreeModel::readLibraryTreeItemClassText
  * Reads the LibraryTreeItem class text from file/OMC.
  * \param pLibraryTreeItem
@@ -1520,6 +1606,27 @@ LibraryTreeItem* LibraryTreeModel::getContainingFileParentLibraryTreeItem(Librar
     pLibraryTreeItem = getContainingFileParentLibraryTreeItem(pLibraryTreeItem->parent());
   }
   return pLibraryTreeItem;
+}
+
+/*!
+ * \brief LibraryTreeModel::getLibraryTreeItemsInFile
+ * Returns the LibraryTreeItem and its descendants that are stored in its file.
+ * \param pLibraryTreeItem
+ * \return
+ */
+QList<LibraryTreeItem*> LibraryTreeModel::getLibraryTreeItemsInFile(LibraryTreeItem *pLibraryTreeItem)
+{
+  QList<LibraryTreeItem*> items = {pLibraryTreeItem};
+  for (int i = 0; i < items.size(); ++i) {
+    LibraryTreeItem *pItem = items.at(i);
+    for (int j = 0; j < pItem->childrenSize(); ++j) {
+      LibraryTreeItem *pChildLibraryTreeItem = pItem->child(j);
+      if (pChildLibraryTreeItem->getFileName().compare(pLibraryTreeItem->getFileName()) == 0) {
+        items.append(pChildLibraryTreeItem);
+      }
+    }
+  }
+  return items;
 }
 
 /*!
@@ -2071,6 +2178,7 @@ void LibraryTreeModel::removeLibraryTreeItem(LibraryTreeItem *pLibraryTreeItem, 
   }
   /* Update the model switcher toolbar button. */
   MainWindow::instance()->updateModelSwitcherMenu(0);
+  mpLibraryWidget->refreshLibraryFileWatcher();
 }
 
 /*!
@@ -2712,8 +2820,8 @@ void LibraryTreeModel::unloadClassHelper(LibraryTreeItem *pLibraryTreeItem, bool
       pLibraryTreeItem->getModelWidget()->setIconGraphicsView(0);
     }
     pLibraryTreeItem->getModelWidget()->clearDependsOnModels();
-    QObject::disconnect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), SIGNAL(modelStateChanged(QString,bool)),
-                        pLibraryTreeItem->getModelWidget(), SLOT(updateModelIfDependsOn(QString,bool)));
+    QObject::disconnect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), &LibraryTreeModel::modelStateChanged,
+                        pLibraryTreeItem->getModelWidget(), &ModelWidget::updateModelIfDependsOn);
     pLibraryTreeItem->getModelWidget()->deleteLater();
     pLibraryTreeItem->setModelWidget(0);
   }
@@ -2729,6 +2837,8 @@ void LibraryTreeModel::unloadClassHelper(LibraryTreeItem *pLibraryTreeItem, bool
     if (fail) {
       MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::UNABLE_TO_DELETE_FILE)
                                                             .arg(fileInfo.absoluteFilePath()), Helper::scriptingKind, Helper::errorLevel));
+    } else {
+      mpLibraryWidget->ignoreFileChange(fileInfo.absoluteFilePath());
     }
   }
 }
@@ -2760,9 +2870,9 @@ LibraryTreeView::LibraryTreeView(LibraryWidget *pLibraryWidget)
   setUniformRowHeights(true);
   setHeaderHidden(true);
   createActions();
-  connect(this, SIGNAL(expanded(QModelIndex)), SLOT(libraryTreeItemExpanded(QModelIndex)));
-  connect(this, SIGNAL(doubleClicked(QModelIndex)), SLOT(libraryTreeItemDoubleClicked(QModelIndex)));
-  connect(this, SIGNAL(customContextMenuRequested(QPoint)), SLOT(showContextMenu(QPoint)));
+  connect(this, &QTreeView::expanded, this, QOverload<const QModelIndex &>::of(&LibraryTreeView::libraryTreeItemExpanded));
+  connect(this, &QTreeView::doubleClicked, this, &LibraryTreeView::libraryTreeItemDoubleClicked);
+  connect(this, &QTreeView::customContextMenuRequested, this, &LibraryTreeView::showContextMenu);
 }
 
 /*!
@@ -2774,52 +2884,52 @@ void LibraryTreeView::createActions()
   // open class action
   mpOpenClassAction = new QAction(QIcon(":/Resources/icons/modeling.png"), Helper::openClass, this);
   mpOpenClassAction->setStatusTip(Helper::openClassTip);
-  connect(mpOpenClassAction, SIGNAL(triggered()), SLOT(openClass()));
+  connect(mpOpenClassAction, &QAction::triggered, this, &LibraryTreeView::openClass);
   // information Action
   mpInformationAction = new QAction(Helper::information, this);
   mpInformationAction->setStatusTip(tr("Opens the class information dialog"));
-  connect(mpInformationAction, SIGNAL(triggered()), SLOT(openInformationDialog()));
+  connect(mpInformationAction, &QAction::triggered, this, &LibraryTreeView::openInformationDialog);
   // new Modelica Class Action
   mpNewModelicaClassAction = new QAction(QIcon(":/Resources/icons/new.svg"), Helper::newModelicaClassLibraryBrowser, this);
   mpNewModelicaClassAction->setStatusTip(Helper::createNewModelicaClass);
-  connect(mpNewModelicaClassAction, SIGNAL(triggered()), SLOT(createNewModelicaClass()));
+  connect(mpNewModelicaClassAction, &QAction::triggered, this, &LibraryTreeView::createNewModelicaClass);
   // save Action
   mpSaveAction = new QAction(QIcon(":/Resources/icons/save.svg"), Helper::save, this);
   mpSaveAction->setStatusTip(Helper::saveTip);
-  connect(mpSaveAction, SIGNAL(triggered()), SLOT(saveClass()));
+  connect(mpSaveAction, &QAction::triggered, this, &LibraryTreeView::saveClass);
   // save as file action
   mpSaveAsAction = new QAction(QIcon(":/Resources/icons/saveas.svg"), Helper::saveAs, this);
   mpSaveAsAction->setStatusTip(Helper::saveAsTip);
-  connect(mpSaveAsAction, SIGNAL(triggered()), SLOT(saveAsClass()));
+  connect(mpSaveAsAction, &QAction::triggered, this, &LibraryTreeView::saveAsClass);
   // Save Total action
   mpSaveTotalAction = new QAction(Helper::saveTotal, this);
   mpSaveTotalAction->setStatusTip(Helper::saveTotalTip);
-  connect(mpSaveTotalAction, SIGNAL(triggered()), SLOT(saveTotalClass()));
+  connect(mpSaveTotalAction, &QAction::triggered, this, &LibraryTreeView::saveTotalClass);
   // Copy path action
   mpCopyPathAction = new QAction(tr("Copy Path"), this);
   mpCopyPathAction->setShortcut(QKeySequence("Ctrl+C"));
   mpCopyPathAction->setStatusTip(tr("Copy the class path"));
-  connect(mpCopyPathAction, SIGNAL(triggered()), SLOT(copyClassPath()));
+  connect(mpCopyPathAction, &QAction::triggered, this, &LibraryTreeView::copyClassPath);
   // Move class up action
   mpMoveUpAction = new QAction(QIcon(":/Resources/icons/up.svg"), Helper::moveUp, this);
   mpMoveUpAction->setShortcut(QKeySequence("Ctrl+Up"));
   mpMoveUpAction->setStatusTip(tr("Moves the class one level up"));
-  connect(mpMoveUpAction, SIGNAL(triggered()), SLOT(moveClassUp()));
+  connect(mpMoveUpAction, &QAction::triggered, this, &LibraryTreeView::moveClassUp);
   // Move class down action
   mpMoveDownAction = new QAction(QIcon(":/Resources/icons/down.svg"), Helper::moveDown, this);
   mpMoveDownAction->setShortcut(QKeySequence("Ctrl+Down"));
   mpMoveDownAction->setStatusTip(tr("Moves the class one level down"));
-  connect(mpMoveDownAction, SIGNAL(triggered()), SLOT(moveClassDown()));
+  connect(mpMoveDownAction, &QAction::triggered, this, &LibraryTreeView::moveClassDown);
   // Move class top action
   mpMoveTopAction = new QAction(QIcon(":/Resources/icons/top.svg"), tr("Move to Top"), this);
   mpMoveTopAction->setShortcut(QKeySequence("Ctrl+PgUp"));
   mpMoveTopAction->setStatusTip(tr("Moves the class to top"));
-  connect(mpMoveTopAction, SIGNAL(triggered()), SLOT(moveClassTop()));
+  connect(mpMoveTopAction, &QAction::triggered, this, &LibraryTreeView::moveClassTop);
   // Move class bottom action
   mpMoveBottomAction = new QAction(QIcon(":/Resources/icons/bottom.svg"), tr("Move to Bottom"), this);
   mpMoveBottomAction->setShortcut(QKeySequence("Ctrl+PgDown"));
   mpMoveBottomAction->setStatusTip(tr("Moves the class to bottom"));
-  connect(mpMoveBottomAction, SIGNAL(triggered()), SLOT(moveClassBottom()));
+  connect(mpMoveBottomAction, &QAction::triggered, this, &LibraryTreeView::moveClassBottom);
   // Order Menu
   mpOrderMenu = new QMenu(tr("Order"), this);
   mpOrderMenu->setIcon(QIcon(":/Resources/icons/order.svg"));
@@ -2832,28 +2942,28 @@ void LibraryTreeView::createActions()
   // instantiate Model Action
   mpInstantiateModelAction = new QAction(QIcon(":/Resources/icons/flatmodel.svg"), Helper::instantiateModel, this);
   mpInstantiateModelAction->setStatusTip(Helper::instantiateModelTip);
-  connect(mpInstantiateModelAction, SIGNAL(triggered()), SLOT(instantiateModel()));
+  connect(mpInstantiateModelAction, &QAction::triggered, this, &LibraryTreeView::instantiateModel);
   // check Model Action
   mpCheckModelAction = new QAction(QIcon(":/Resources/icons/check.svg"), Helper::checkModel, this);
   mpCheckModelAction->setStatusTip(Helper::checkModelTip);
-  connect(mpCheckModelAction, SIGNAL(triggered()), SLOT(checkModel()));
+  connect(mpCheckModelAction, &QAction::triggered, this, &LibraryTreeView::checkModel);
   // check all Models Action
   mpCheckAllModelsAction = new QAction(QIcon(":/Resources/icons/check-all.svg"), Helper::checkAllModels, this);
   mpCheckAllModelsAction->setStatusTip(Helper::checkAllModelsTip);
-  connect(mpCheckAllModelsAction, SIGNAL(triggered()), SLOT(checkAllModels()));
+  connect(mpCheckAllModelsAction, &QAction::triggered, this, &LibraryTreeView::checkAllModels);
   // simulate Action
   mpSimulateAction = new QAction(QIcon(":/Resources/icons/simulate.svg"), Helper::simulate, this);
   mpSimulateAction->setStatusTip(Helper::simulateTip);
-  connect(mpSimulateAction, SIGNAL(triggered()), SLOT(simulate()));
+  connect(mpSimulateAction, &QAction::triggered, this, &LibraryTreeView::simulate);
   if (MainWindow::instance()->isCRMLEnabled()) {
     // translate CRML Action
     mpTranslateCRMLAction = new QAction(QIcon(":/Resources/icons/translate.svg"), Helper::translateCRML, this);
     mpTranslateCRMLAction->setStatusTip(Helper::translateCRMLTip);
-    connect(mpTranslateCRMLAction, SIGNAL(triggered()), SLOT(translateCRML()));
+    connect(mpTranslateCRMLAction, &QAction::triggered, this, &LibraryTreeView::translateCRML);
     // translateAs CRML Action
     mpTranslateAsCRMLAction = new QAction(QIcon(":/Resources/icons/translateAs.svg"), Helper::translateAsCRML, this);
     mpTranslateAsCRMLAction->setStatusTip(Helper::translateAsCRMLTip);
-    connect(mpTranslateAsCRMLAction, SIGNAL(triggered()), SLOT(translateAsCRML()));
+    connect(mpTranslateAsCRMLAction, &QAction::triggered, this, &LibraryTreeView::translateAsCRML);
     // CRML Diagram Action
     mpCRMLDiagramAction = new QAction(Helper::crmlDiagram, this);
     mpCRMLDiagramAction->setStatusTip(Helper::crmlDiagramTip);
@@ -2862,126 +2972,126 @@ void LibraryTreeView::createActions()
   // run Script Action
   mpRunScriptAction = new QAction(QIcon(":/Resources/icons/runScript.svg"), Helper::runScript, this);
   mpRunScriptAction->setStatusTip(Helper::runScriptTip);
-  connect(mpRunScriptAction, SIGNAL(triggered()), SLOT(runScript()));
+  connect(mpRunScriptAction, &QAction::triggered, this, &LibraryTreeView::runScript);
   // call function Action
   mpCallFunctionAction = new QAction(QIcon(":/Resources/icons/simulate.svg"), Helper::callFunction, this);
   mpCallFunctionAction->setStatusTip(Helper::callFunctionTip);
-  connect(mpCallFunctionAction, SIGNAL(triggered()), SLOT(callFunction()));
+  connect(mpCallFunctionAction, &QAction::triggered, this, &LibraryTreeView::callFunction);
   // simulate with transformational debugger Action
   mpSimulateWithTransformationalDebuggerAction = new QAction(QIcon(":/Resources/icons/simulate-equation.svg"), Helper::simulateWithTransformationalDebugger, this);
   mpSimulateWithTransformationalDebuggerAction->setStatusTip(Helper::simulateWithTransformationalDebuggerTip);
-  connect(mpSimulateWithTransformationalDebuggerAction, SIGNAL(triggered()), SLOT(simulateWithTransformationalDebugger()));
+  connect(mpSimulateWithTransformationalDebuggerAction, &QAction::triggered, this, &LibraryTreeView::simulateWithTransformationalDebugger);
   // simulate with algorithmic debugger Action
   mpSimulateWithAlgorithmicDebuggerAction = new QAction(QIcon(":/Resources/icons/simulate-debug.svg"), Helper::simulateWithAlgorithmicDebugger, this);
   mpSimulateWithAlgorithmicDebuggerAction->setStatusTip(Helper::simulateWithAlgorithmicDebuggerTip);
-  connect(mpSimulateWithAlgorithmicDebuggerAction, SIGNAL(triggered()), SLOT(simulateWithAlgorithmicDebugger()));
+  connect(mpSimulateWithAlgorithmicDebuggerAction, &QAction::triggered, this, &LibraryTreeView::simulateWithAlgorithmicDebugger);
 #if !defined(WITHOUT_ANIMATION)
   // simulate with animation Action
   mpSimulateWithAnimationAction = new QAction(QIcon(":/Resources/icons/simulate-animation.svg"), Helper::simulateWithAnimation, this);
   mpSimulateWithAnimationAction->setStatusTip(Helper::simulateWithAnimationTip);
-  connect(mpSimulateWithAnimationAction, SIGNAL(triggered()), SLOT(simulateWithAnimation()));
+  connect(mpSimulateWithAnimationAction, &QAction::triggered, this, &LibraryTreeView::simulateWithAnimation);
 #endif
   // simulation setup Action
   mpSimulationSetupAction = new QAction(QIcon(":/Resources/icons/simulation-center.svg"), Helper::simulationSetup, this);
   mpSimulationSetupAction->setStatusTip(Helper::simulationSetupTip);
-  connect(mpSimulationSetupAction, SIGNAL(triggered()), SLOT(simulationSetup()));
+  connect(mpSimulationSetupAction, &QAction::triggered, this, &LibraryTreeView::simulationSetup);
   // find usage Action
   mpFindUsageAction = new QAction(Helper::findUsage, this);
   mpFindUsageAction->setStatusTip(Helper::findUsageTip);
-  connect(mpFindUsageAction, SIGNAL(triggered()), SLOT(findUsageOfClass()));
+  connect(mpFindUsageAction, &QAction::triggered, this, &LibraryTreeView::findUsageOfClass);
   // class diagram action
   mpClassDiagramAction = new QAction(Helper::classDiagram, this);
   mpClassDiagramAction->setStatusTip(Helper::classDiagramTip);
-  connect(mpClassDiagramAction, SIGNAL(triggered()), SLOT(showClassDiagram()));
+  connect(mpClassDiagramAction, &QAction::triggered, this, &LibraryTreeView::showClassDiagram);
   // Duplicate action
   /* Ticket #3265
    * Changed the name from Copy to Duplicate.
    */
   mpDuplicateClassAction = new QAction(QIcon(":/Resources/icons/duplicate.svg"), Helper::duplicate, this);
   mpDuplicateClassAction->setStatusTip(Helper::duplicateTip);
-  connect(mpDuplicateClassAction, SIGNAL(triggered()), SLOT(duplicateClass()));
+  connect(mpDuplicateClassAction, &QAction::triggered, this, &LibraryTreeView::duplicateClass);
   // unload Action
   mpUnloadClassAction = new QAction(QIcon(":/Resources/icons/delete.svg"), Helper::unloadClass, this);
   mpUnloadClassAction->setShortcut(QKeySequence::Delete);
   mpUnloadClassAction->setStatusTip(Helper::unloadClassTip);
-  connect(mpUnloadClassAction, SIGNAL(triggered()), SLOT(unloadClass()));
+  connect(mpUnloadClassAction, &QAction::triggered, this, &LibraryTreeView::unloadClass);
   // reload Action
   mpReloadClassAction = new QAction(QIcon(":/Resources/icons/refresh.svg"), Helper::reloadClass, this);
   mpReloadClassAction->setStatusTip(Helper::reloadClassTip);
-  connect(mpReloadClassAction, SIGNAL(triggered()), SLOT(reloadClass()));
+  connect(mpReloadClassAction, &QAction::triggered, this, &LibraryTreeView::reloadClass);
   // unload Text file Action
   mpUnloadTextFileAction = new QAction(QIcon(":/Resources/icons/delete.svg"), Helper::unloadClass, this);
   mpUnloadTextFileAction->setShortcut(QKeySequence::Delete);
   mpUnloadTextFileAction->setStatusTip(Helper::unloadTextFileTip);
-  connect(mpUnloadTextFileAction, SIGNAL(triggered()), SLOT(unloadTextFile()));
+  connect(mpUnloadTextFileAction, &QAction::triggered, this, &LibraryTreeView::unloadTextFile);
   // new file Action
   mpNewFileAction = new QAction(QIcon(":/Resources/icons/new.svg"), tr("New File"), this);
   mpNewFileAction->setStatusTip(tr("Creates a new file"));
-  connect(mpNewFileAction, SIGNAL(triggered()), SLOT(createNewFile()));
+  connect(mpNewFileAction, &QAction::triggered, this, &LibraryTreeView::createNewFile);
   // new file empty Action
   mpNewFileEmptyAction = new QAction(QIcon(":/Resources/icons/new.svg"), tr("New File"), this);
   mpNewFileEmptyAction->setStatusTip(tr("Creates a new file"));
-  connect(mpNewFileEmptyAction, SIGNAL(triggered()), SLOT(createNewFileEmpty()));
+  connect(mpNewFileEmptyAction, &QAction::triggered, this, &LibraryTreeView::createNewFileEmpty);
   // new file Action
   mpNewFolderAction = new QAction(tr("New Folder"), this);
   mpNewFolderAction->setStatusTip(tr("Creates a new folder"));
-  connect(mpNewFolderAction, SIGNAL(triggered()), SLOT(createNewFolder()));
+  connect(mpNewFolderAction, &QAction::triggered, this, &LibraryTreeView::createNewFolder);
   // new file empty Action
   mpNewFolderEmptyAction = new QAction(tr("New Folder"), this);
   mpNewFolderEmptyAction->setStatusTip(tr("Creates a new folder"));
-  connect(mpNewFolderEmptyAction, SIGNAL(triggered()), SLOT(createNewFolderEmpty()));
+  connect(mpNewFolderEmptyAction, &QAction::triggered, this, &LibraryTreeView::createNewFolderEmpty);
   // rename Action
   mpRenameAction = new QAction(Helper::rename, this);
   mpRenameAction->setStatusTip(Helper::renameTip);
-  connect(mpRenameAction, SIGNAL(triggered()), SLOT(renameLibraryTreeItem()));
+  connect(mpRenameAction, &QAction::triggered, this, &LibraryTreeView::renameLibraryTreeItem);
   // Delete Action
   mpDeleteAction = new QAction(QIcon(":/Resources/icons/delete.svg"), Helper::deleteStr, this);
   mpDeleteAction->setStatusTip(tr("Deletes the file"));
-  connect(mpDeleteAction, SIGNAL(triggered()), SLOT(deleteTextFile()));
+  connect(mpDeleteAction, &QAction::triggered, this, &LibraryTreeView::deleteTextFile);
   // convert class to use newer uses libraries
   mpConvertClassUsesLibrariesAction = new QAction(tr("Convert to newer versions of used libraries"), this);
   mpConvertClassUsesLibrariesAction->setStatusTip(tr("Updates the class to use the newer versions of the uses annotation libraries"));
-  connect(mpConvertClassUsesLibrariesAction, SIGNAL(triggered()), SLOT(convertClassUsesLibraries()));
+  connect(mpConvertClassUsesLibrariesAction, &QAction::triggered, this, &LibraryTreeView::convertClassUsesLibraries);
   // Export FMU Action
   mpExportFMUAction = new QAction(QIcon(":/Resources/icons/export-fmu.svg"), Helper::FMU, this);
   mpExportFMUAction->setStatusTip(Helper::exportFMUTip);
-  connect(mpExportFMUAction, SIGNAL(triggered()), SLOT(exportModelFMU()));
+  connect(mpExportFMUAction, &QAction::triggered, this, &LibraryTreeView::exportModelFMU);
   mpExportFMUWithSetupAction = new QAction(QIcon(":/Resources/icons/export-fmu.svg"), Helper::FMUWithSetup, this);
   mpExportFMUWithSetupAction->setStatusTip(Helper::exportFMUWithSetupTip);
   connect(mpExportFMUWithSetupAction, &QAction::triggered, this, &LibraryTreeView::exportModelFMUWithSetup);
   // Export encrypted package Action
   mpExportEncryptedPackageAction = new QAction(Helper::exportEncryptedPackage, this);
   mpExportEncryptedPackageAction->setStatusTip(Helper::exportEncryptedPackageTip);
-  connect(mpExportEncryptedPackageAction, SIGNAL(triggered()), SLOT(exportEncryptedPackage()));
+  connect(mpExportEncryptedPackageAction, &QAction::triggered, this, &LibraryTreeView::exportEncryptedPackage);
   // Export read-only package action
   mpExportReadonlyPackageAction = new QAction(Helper::exportReadonlyPackage, this);
   mpExportReadonlyPackageAction->setStatusTip(Helper::exportReadonlyPackageTip);
-  connect(mpExportReadonlyPackageAction, SIGNAL(triggered()), SLOT(exportReadonlyPackage()));
+  connect(mpExportReadonlyPackageAction, &QAction::triggered, this, &LibraryTreeView::exportReadonlyPackage);
   // Export XML Action
   mpExportXMLAction = new QAction(QIcon(":/Resources/icons/export-xml.svg"), Helper::exportXML, this);
   mpExportXMLAction->setStatusTip(Helper::exportXMLTip);
-  connect(mpExportXMLAction, SIGNAL(triggered()), SLOT(exportModelXML()));
+  connect(mpExportXMLAction, &QAction::triggered, this, &LibraryTreeView::exportModelXML);
   // Export Figaro Action
   mpExportFigaroAction = new QAction(QIcon(":/Resources/icons/console.svg"), tr("Figaro"), this);
   mpExportFigaroAction->setStatusTip(Helper::exportFigaroTip);
-  connect(mpExportFigaroAction, SIGNAL(triggered()), SLOT(exportModelFigaro()));
+  connect(mpExportFigaroAction, &QAction::triggered, this, &LibraryTreeView::exportModelFigaro);
   // Update Bindings Action
   mpUpdateBindingsAction = new QAction(tr("Update Bindings"), this);
   mpUpdateBindingsAction->setStatusTip(tr("Updates the bindings"));
-  connect(mpUpdateBindingsAction, SIGNAL(triggered()), SLOT(updateBindings()));
+  connect(mpUpdateBindingsAction, &QAction::triggered, this, &LibraryTreeView::updateBindings);
   // Generate Verification Scenarios Action
   mpGenerateVerificationScenariosAction = new QAction(tr("Generate Verification Scenarios"), this);
   mpGenerateVerificationScenariosAction->setStatusTip(tr("Generates the verification scenarios"));
-  connect(mpGenerateVerificationScenariosAction, SIGNAL(triggered()), SLOT(generateVerificationScenarios()));
+  connect(mpGenerateVerificationScenariosAction, &QAction::triggered, this, &LibraryTreeView::generateVerificationScenarios);
   // OMSimulator rename Action
   mpOMSRenameAction = new QAction(Helper::rename, this);
   mpOMSRenameAction->setStatusTip(Helper::OMSRenameTip);
-  connect(mpOMSRenameAction, SIGNAL(triggered()), SLOT(OMSRename()));
+  connect(mpOMSRenameAction, &QAction::triggered, this, &LibraryTreeView::OMSRename);
   // unload OMSimulator model Action
   mpUnloadOMSModelAction = new QAction(QIcon(":/Resources/icons/delete.svg"), Helper::unloadClass, this);
   mpUnloadOMSModelAction->setShortcut(QKeySequence::Delete);
   mpUnloadOMSModelAction->setStatusTip(Helper::unloadOMSModelTip);
-  connect(mpUnloadOMSModelAction, SIGNAL(triggered()), SLOT(unloadOMSModel()));
+  connect(mpUnloadOMSModelAction, &QAction::triggered, this, &LibraryTreeView::unloadOMSModel);
 #if !defined(__EMSCRIPTEN__)
   // calibrate OMSimulator model action
   mpOMSCalibrateAction = new QAction(tr("Calibrate..."), this);
@@ -4050,30 +4160,42 @@ void LibraryTreeView::keyPressEvent(QKeyEvent *event)
  * \param pParent
  */
 LibraryWidget::LibraryWidget(QWidget *pParent)
-  : QWidget(pParent)
+  : QWidget(pParent), mpLibraryTreeModel(nullptr), mpLibraryFileWatcher(nullptr)
 {
   setLoadingLibraries(false);
   mAutoLoadedLibrariesTimer.setSingleShot(true);
-  connect(&mAutoLoadedLibrariesTimer, SIGNAL(timeout()), SLOT(handleAutoLoadedLibrary()));
+  connect(&mAutoLoadedLibrariesTimer, &QTimer::timeout, this, &LibraryWidget::handleAutoLoadedLibrary);
   mAutoLoadedLibrariesList.clear();
   // tree search filters
   mpTreeSearchFilters = new TreeSearchFilters(this);
   mpTreeSearchFilters->getFilterTextBox()->setPlaceholderText(Helper::filterClasses);
-  connect(mpTreeSearchFilters->getFilterTextBox(), SIGNAL(returnPressed()), SLOT(searchClasses()));
-  connect(mpTreeSearchFilters->getFilterTextBox(), SIGNAL(textEdited(QString)), SLOT(searchClasses()));
-  connect(mpTreeSearchFilters->getCaseSensitiveCheckBox(), SIGNAL(toggled(bool)), SLOT(searchClasses()));
-  connect(mpTreeSearchFilters->getSyntaxComboBox(), SIGNAL(currentIndexChanged(int)), SLOT(searchClasses()));
+  connect(mpTreeSearchFilters->getFilterTextBox(), &QLineEdit::returnPressed, this, &LibraryWidget::searchClasses);
+  connect(mpTreeSearchFilters->getFilterTextBox(), &QLineEdit::textEdited, this, &LibraryWidget::searchClasses);
+  connect(mpTreeSearchFilters->getCaseSensitiveCheckBox(), &QCheckBox::toggled, this, &LibraryWidget::searchClasses);
+  connect(mpTreeSearchFilters->getSyntaxComboBox(), QOverload<int>::of(&QComboBox::currentIndexChanged), this, &LibraryWidget::searchClasses);
   mpTreeSearchFilters->getScrollToActiveButton()->setVisible(!OptionsDialog::instance()->getGeneralSettingsPage()->getSynchronizeWithModelWidgetCheckBox()->isChecked());
-  connect(mpTreeSearchFilters->getScrollToActiveButton(), SIGNAL(clicked()), SLOT(scrollToActiveLibraryTreeItem()));
+  connect(mpTreeSearchFilters->getScrollToActiveButton(), &QToolButton::clicked, this, &LibraryWidget::scrollToActiveLibraryTreeItem);
   // create tree view
   mpLibraryTreeModel = new LibraryTreeModel(this);
+  mpLibraryFileWatcher = new LibraryFileWatcher(this);
+  connect(mpLibraryTreeModel, &LibraryTreeModel::modelStateChanged, this, &LibraryWidget::refreshLibraryFileWatcher);
+  connect(mpLibraryFileWatcher, &RecursiveFileWatcher::filesChanged, this, &LibraryWidget::handleLibraryFileWatcherChanges);
   mpLibraryTreeProxyModel = new LibraryTreeProxyModel(this, false);
   mpLibraryTreeProxyModel->setDynamicSortFilter(true);
   mpLibraryTreeProxyModel->setSourceModel(mpLibraryTreeModel);
   mpLibraryTreeView = new LibraryTreeView(this);
   mpLibraryTreeView->setModel(mpLibraryTreeProxyModel);
-  connect(mpTreeSearchFilters->getExpandAllButton(), SIGNAL(clicked()), mpLibraryTreeView, SLOT(expandAll()));
-  connect(mpTreeSearchFilters->getCollapseAllButton(), SIGNAL(clicked()), mpLibraryTreeView, SLOT(collapseAll()));
+  connect(mpTreeSearchFilters->getExpandAllButton(), &QToolButton::clicked, mpLibraryTreeView, &QTreeView::expandAll);
+  connect(mpTreeSearchFilters->getCollapseAllButton(), &QToolButton::clicked, mpLibraryTreeView, &QTreeView::collapseAll);
+  // Defer the file change dialogs until the main window is active again.
+  if (pParent) {
+    pParent->installEventFilter(this);
+  }
+  connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+    if (state == Qt::ApplicationActive) {
+      QTimer::singleShot(0, this, [this]() { processPendingLibraryFileWatcherChanges(); });
+    }
+  });
   // create the layout
   QGridLayout *pMainLayout = new QGridLayout;
   pMainLayout->setContentsMargins(0, 0, 0, 0);
@@ -4081,6 +4203,24 @@ LibraryWidget::LibraryWidget(QWidget *pParent)
   pMainLayout->addWidget(mpTreeSearchFilters, 0, 0);
   pMainLayout->addWidget(mpLibraryTreeView, 2, 0);
   setLayout(pMainLayout);
+}
+
+/*!
+ * \brief LibraryWidget::eventFilter
+ * Processes the deferred library file changes when the main window becomes
+ * active again.
+ * \param pObject
+ * \param pEvent
+ * \return
+ */
+bool LibraryWidget::eventFilter(QObject *pObject, QEvent *pEvent)
+{
+  if (pObject == parent()
+      && (pEvent->type() == QEvent::Show || pEvent->type() == QEvent::WindowActivate || pEvent->type() == QEvent::WindowStateChange)) {
+    // Let the window finish changing its state before asking the user.
+    QTimer::singleShot(0, this, [this]() { processPendingLibraryFileWatcherChanges(); });
+  }
+  return QWidget::eventFilter(pObject, pEvent);
 }
 
 /*!
@@ -4195,7 +4335,7 @@ void LibraryWidget::openModelicaFile(QString fileName, QString encoding, bool sh
        * Same as parseFile above, call loadFile with printErrors = false to skip printing errors in the MessagesWidget
        */
       if (MainWindow::instance()->getOMCProxy()->loadFile(fileName, encoding, true, true, false, false, false)) {
-        if (MainWindow::instance()->getOMCProxy()->isLoadModelError()) {
+        if (isConflictWithLoadedLibraries(classes)) {
           if (secondAttempt) {
             // clear loadModelCallback classes
             mAutoLoadedLibrariesList.clear();
@@ -4238,6 +4378,7 @@ void LibraryWidget::openModelicaFile(QString fileName, QString encoding, bool sh
   if (showProgress) {
     MainWindow::instance()->getStatusBar()->clearMessage();
   }
+  refreshLibraryFileWatcher();
 }
 
 /*!
@@ -4367,6 +4508,7 @@ void LibraryWidget::openTextFile(QFileInfo fileInfo, bool showProgress, bool ski
                                                                                   fileInfo.absoluteFilePath(), true, false, mpLibraryTreeModel->getRootLibraryTreeItem(), row);
     if (pLibraryTreeItem) {
       mpLibraryTreeModel->readLibraryTreeItemClassText(pLibraryTreeItem);
+      refreshLibraryFileWatcher();
       if (!skipAddRecentFile) {
         MainWindow::instance()->addRecentFile(fileInfo.absoluteFilePath(), Helper::utf8);
       }
@@ -4470,6 +4612,7 @@ void LibraryWidget::openDirectory(QFileInfo fileInfo, bool showProgress, bool sk
   }
   // create a LibraryTreeItem for new loaded file.
   mpLibraryTreeModel->createLibraryTreeItems(fileInfo, mpLibraryTreeModel->getRootLibraryTreeItem(), row);
+  refreshLibraryFileWatcher();
   if (!skipAddRecentFile) {
     MainWindow::instance()->addRecentFile(fileInfo.absoluteFilePath(), Helper::utf8);
   }
@@ -4537,6 +4680,30 @@ void LibraryWidget::parseAndLoadModelicaText(QString modelText)
  */
 bool LibraryWidget::saveFile(QString fileName, QString contents)
 {
+  const QString absoluteFilePath = QDir::cleanPath(QFileInfo(fileName).absoluteFilePath());
+  if (mpLibraryFileWatcher && mpLibraryFileWatcher->hasChangedSinceSnapshot(fileName)) {
+    mExternallyChangedFiles.insert(absoluteFilePath);
+  }
+  if (mExternallyChangedFiles.contains(absoluteFilePath)) {
+    // Do not interrupt another application with an auto save prompt. The auto save timer tries again.
+    if (mAutoSaving
+        && (QApplication::applicationState() != Qt::ApplicationActive
+            || !MainWindow::instance()->isActiveWindow() || MainWindow::instance()->isMinimized())) {
+      return false;
+    }
+    QMessageBox *pMessageBox = new QMessageBox(MainWindow::instance());
+    pMessageBox->setWindowTitle(QString("%1 - %2").arg(Helper::applicationName, tr("Warning")));
+    pMessageBox->setIcon(QMessageBox::Warning);
+    pMessageBox->setAttribute(Qt::WA_DeleteOnClose);
+    pMessageBox->setText(tr("The file <b>%1</b> changed or was deleted on disk after OMEdit loaded it.").arg(Utilities::escapeForHtmlNonSecure(fileName)));
+    pMessageBox->setInformativeText(tr("Saving now overwrites the changes made outside OMEdit. Do you want to overwrite the file?"));
+    pMessageBox->setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+    pMessageBox->setDefaultButton(QMessageBox::No);
+    if (pMessageBox->exec() != QMessageBox::Yes) {
+      return false;
+    }
+  }
+
   // set the BOM settings
   QComboBox *pBOMComboBox = OptionsDialog::instance()->getTextEditorPage()->getBOMComboBox();
   Utilities::BomMode bomMode = (Utilities::BomMode)pBOMComboBox->itemData(pBOMComboBox->currentIndex()).toInt();
@@ -4588,6 +4755,8 @@ bool LibraryWidget::saveFile(QString fileName, QString contents)
     textStream.setGenerateByteOrderMark(bom);
     textStream << newContents;
     file.close();
+    ignoreFileChange(fileName);
+    emit fileSaved(fileName);
     return true;
   } else {
     QString msg = GUIMessages::getMessage(GUIMessages::ERROR_OCCURRED)
@@ -4596,6 +4765,33 @@ bool LibraryWidget::saveFile(QString fileName, QString contents)
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, msg, Helper::scriptingKind, Helper::errorLevel));
     return false;
   }
+}
+
+/*!
+ * \brief LibraryWidget::ignoreFileChange
+ * Records the current state of a file that OMEdit has just written or renamed.
+ * \param filePath
+ */
+void LibraryWidget::ignoreFileChange(const QString &filePath)
+{
+  if (mpLibraryFileWatcher) {
+    mpLibraryFileWatcher->ignorePath(filePath);
+  }
+  mExternallyChangedFiles.remove(QDir::cleanPath(QFileInfo(filePath).absoluteFilePath()));
+}
+
+/*!
+ * \brief LibraryWidget::resyncLibraryFileWatcher
+ * Reads the watched files again after OMEdit changed the tree on disk in a way
+ * that does not map to a single file, so the change is not reported back.
+ */
+void LibraryWidget::resyncLibraryFileWatcher()
+{
+  if (!mpLibraryFileWatcher) {
+    return;
+  }
+  refreshLibraryFileWatcher();
+  mpLibraryFileWatcher->resync();
 }
 
 /*!
@@ -4639,6 +4835,8 @@ bool LibraryWidget::saveLibraryTreeItem(LibraryTreeItem *pLibraryTreeItem, bool 
   }
   /* Ticket #4788. Add the file to the recent files list. */
   if (result) {
+    // A new class has no file name until it is saved.
+    refreshLibraryFileWatcher();
     QString topLevelLibraryTreeItemName = StringHandler::getFirstWordBeforeDot(pLibraryTreeItem->getNameStructure());
     LibraryTreeItem *pTopLevelLibraryTreeItem = mpLibraryTreeModel->findLibraryTreeItem(topLevelLibraryTreeItemName);
     // Ticket #4987. Only add the top level model/package to recent files list.
@@ -4690,6 +4888,7 @@ void LibraryWidget::saveAsLibraryTreeItem(LibraryTreeItem *pLibraryTreeItem)
     QMessageBox::information(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error), GUIMessages::getMessage(GUIMessages::ERROR_OCCURRED)
                              .arg(tr("Unable to save the file, unknown library type.")), QMessageBox::Ok);
   }
+  refreshLibraryFileWatcher();
 }
 
 /*!
@@ -4748,6 +4947,8 @@ void LibraryWidget::setLoadingLibraries(bool loadingLibraries)
   // if we finish loading libraries then see if any model needs update because of it.
   if (!loadingLibraries) {
     reDrawModelsToUpdate();
+    refreshLibraryFileWatcher();
+    processPendingLibraryFileWatcherChanges();
   }
 }
 
@@ -4762,6 +4963,8 @@ void LibraryWidget::setCreatingAutoLoadedLibrary(bool creatingAutoLoadedLibrary)
   mCreatingAutoLoadedLibrary = creatingAutoLoadedLibrary;
   if (!creatingAutoLoadedLibrary) {
     reDrawModelsToUpdate();
+    refreshLibraryFileWatcher();
+    processPendingLibraryFileWatcherChanges();
   }
 }
 
@@ -4932,12 +5135,6 @@ bool LibraryWidget::saveModelicaLibraryTreeItemOneFile(LibraryTreeItem *pLibrary
         WasmLocalFiles::download(fileName);
       }
 #endif
-      /* Save the traceabiliy information and send to Daemon. */
-#if !defined(__EMSCRIPTEN__)
-      if(GitCommands::instance()->isSavedUnderGitRepository(pLibraryTreeItem->getFileName()) && OptionsDialog::instance()->getTraceabilityPage()->getTraceabilityGroupBox()->isChecked() ){
-        MainWindow::instance()->getCommitChangesDialog()->commitAndGenerateTraceabilityURI(pLibraryTreeItem->getFileName());
-      }
-#endif
     } else {
       return false;
     }
@@ -5063,20 +5260,23 @@ bool LibraryWidget::saveModelicaLibraryTreeItemFolder(LibraryTreeItem *pLibraryT
             }
           }
           if (!classExists) {
-            if (QDir().exists(QString("%1/%2").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine))) {
-              if (OptionsDialog::instance()->getGeneralSettingsPage()->getCreateBackupFileCheckbox()->isChecked()) {
-                QFile::rename(QString("%1/%2/package.mo").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine),
-                              QString("%1/%2/package.bak-mo").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine));
-              } else {
-                Utilities::removeDirectoryRecursively(QString("%1/%2").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine));
-              }
+            const QString basePath = QString("%1/%2").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine);
+            const bool isClassDirectory = QDir(basePath).exists();
+            const QString classPath = isClassDirectory ? basePath + QStringLiteral("/package.mo") : basePath + QStringLiteral(".mo");
+            const QString backupPath = classPath.left(classPath.length() - 3) + QStringLiteral(".bak-mo");
+            const bool createBackup = OptionsDialog::instance()->getGeneralSettingsPage()->getCreateBackupFileCheckbox()->isChecked();
+            if (createBackup) {
+              QFile::rename(classPath, backupPath);
+            } else if (isClassDirectory) {
+              Utilities::removeDirectoryRecursively(basePath);
             } else {
-              if (OptionsDialog::instance()->getGeneralSettingsPage()->getCreateBackupFileCheckbox()->isChecked()) {
-                QFile::rename(QString("%1/%2.mo").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine),
-                              QString("%1/%2.bak-mo").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine));
-              } else {
-                QFile::remove(QString("%1/%2.mo").arg(fileInfo.absoluteDir().absolutePath()).arg(currentLine));
-              }
+              QFile::remove(classPath);
+            }
+            // Both paths are OMEdit's own doing, not an external change.
+            ignoreFileChange(classPath);
+            ignoreFileChange(backupPath);
+            if (isClassDirectory && !createBackup) {
+              ignoreFileChange(basePath);
             }
           }
         }
@@ -5243,6 +5443,31 @@ void LibraryWidget::saveTotalLibraryTreeItemHelper(LibraryTreeItem *pLibraryTree
 }
 
 /*!
+ * \brief LibraryWidget::isConflictWithLoadedLibraries
+ * Checks if there was a version warning and a newly loaded class uses another version of one of the already loaded classes.
+ * A version warning between classes loaded in the same operation is not resolved by unloading all classes, see #18423.
+ * \param classes - the classes loaded before the operation.
+ * \return
+ */
+bool LibraryWidget::isConflictWithLoadedLibraries(const QStringList &classes)
+{
+  if (!MainWindow::instance()->getOMCProxy()->isLoadModelError()) {
+    return false;
+  }
+  foreach (const QString &loadedClass, MainWindow::instance()->getOMCProxy()->getClassNames()) {
+    if (!classes.contains(loadedClass)) {
+      foreach (const QList<QString> &usedLibrary, MainWindow::instance()->getOMCProxy()->getUses(loadedClass)) {
+        if (usedLibrary.size() > 1 && !usedLibrary.at(1).isEmpty() && classes.contains(usedLibrary.at(0))
+            && usedLibrary.at(1).compare(MainWindow::instance()->getOMCProxy()->getVersion(usedLibrary.at(0))) != 0) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/*!
  * \brief LibraryWidget::resolveConflictWithLoadedLibraries
  * Check if the library loaded is compatiable with the already loaded libraries.
  * \param library
@@ -5320,6 +5545,440 @@ void LibraryWidget::reDrawModelsToUpdate()
 }
 
 /*!
+ * \brief LibraryWidget::libraryFileWatcherRootForItem
+ * Returns the file or directory that LibraryFileWatcher should watch for a top
+ * level library item. A package stored as a directory hierarchy is watched as
+ * a directory so that files added to or removed from it are seen. A relative
+ * path is a class name assigned to an unsaved item and is not watched.
+ * \param pLibraryTreeItem
+ * \return watched path
+ */
+QString LibraryWidget::libraryFileWatcherRootForItem(LibraryTreeItem *pLibraryTreeItem) const
+{
+  if (!pLibraryTreeItem || pLibraryTreeItem->isSystemLibrary() || pLibraryTreeItem->isSSP()
+      || pLibraryTreeItem->isEncryptedClass() || pLibraryTreeItem->getFileName().isEmpty()) {
+    return QString();
+  }
+  const QFileInfo fileInfo(pLibraryTreeItem->getFileName());
+  // Absolute paths that no longer exist stay watched so deletions are detected.
+  if (fileInfo.isRelative()) {
+    return QString();
+  }
+  if (pLibraryTreeItem->isModelica()) {
+    if (fileInfo.fileName().compare(QStringLiteral("package.mo")) == 0) {
+      return fileInfo.absolutePath();
+    }
+    return fileInfo.absoluteFilePath();
+  }
+  /* A Text item that is a directory has no Modelica semantics and reloadClass()
+   * assumes that every text directory contains a package.mo. Reloading also runs
+   * the Modelica parser, which only makes sense for .mo files. */
+  if (pLibraryTreeItem->isText() && !fileInfo.isDir()
+      && fileInfo.suffix().compare(QStringLiteral("mo"), Qt::CaseInsensitive) == 0) {
+    return fileInfo.absoluteFilePath();
+  }
+  return QString();
+}
+
+/*!
+ * \brief LibraryWidget::topLevelLibraryTreeItemForFile
+ * Finds the loaded top level library that contains the file.
+ * \param filePath
+ * \return top level LibraryTreeItem or 0
+ */
+LibraryTreeItem* LibraryWidget::topLevelLibraryTreeItemForFile(const QString &filePath) const
+{
+  const QString absoluteFilePath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+  LibraryTreeItem *pRootLibraryTreeItem = mpLibraryTreeModel->getRootLibraryTreeItem();
+  if (!pRootLibraryTreeItem) {
+    return 0;
+  }
+  for (int i = 0; i < pRootLibraryTreeItem->childrenSize(); ++i) {
+    LibraryTreeItem *pLibraryTreeItem = pRootLibraryTreeItem->child(i);
+    const QString root = libraryFileWatcherRootForItem(pLibraryTreeItem);
+    if (root.isEmpty()) {
+      continue;
+    }
+    if (absoluteFilePath.compare(root) == 0) {
+      return pLibraryTreeItem;
+    }
+    // A package.mo is the root of a directory hierarchy even when the
+    // directory has just been removed and isDir() is false.
+    const bool rootIsDirectory = pLibraryTreeItem->isModelica()
+        && QFileInfo(pLibraryTreeItem->getFileName()).fileName().compare(QStringLiteral("package.mo")) == 0;
+    if ((rootIsDirectory || QFileInfo(root).isDir()) && absoluteFilePath.startsWith(root + QLatin1Char('/'))) {
+      return pLibraryTreeItem;
+    }
+  }
+  return 0;
+}
+
+/*!
+ * \brief LibraryWidget::libraryHasUnsavedChanges
+ * Checks the whole subtree of a library for unsaved changes.
+ * \param pLibraryTreeItem
+ * \return true if an item in the subtree is unsaved
+ */
+bool LibraryWidget::libraryHasUnsavedChanges(LibraryTreeItem *pLibraryTreeItem)
+{
+  if (!pLibraryTreeItem) {
+    return false;
+  }
+  if (!pLibraryTreeItem->isSaved()) {
+    return true;
+  }
+  for (int i = 0; i < pLibraryTreeItem->childrenSize(); ++i) {
+    if (libraryHasUnsavedChanges(pLibraryTreeItem->child(i))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/*!
+ * \brief LibraryWidget::clearExternallyChangedFilesForLibrary
+ * Forgets the files of a library that changed outside OMEdit.
+ * \param pLibraryTreeItem
+ */
+void LibraryWidget::clearExternallyChangedFilesForLibrary(LibraryTreeItem *pLibraryTreeItem)
+{
+  for (auto it = mExternallyChangedFiles.begin(); it != mExternallyChangedFiles.end();) {
+    if (topLevelLibraryTreeItemForFile(*it) == pLibraryTreeItem) {
+      it = mExternallyChangedFiles.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+/*!
+ * \brief LibraryWidget::reloadLibraryTreeItem
+ * Reloads a top level library from disk, keeping the expanded tree items and
+ * the open model tabs.
+ * \param pLibraryTreeItem
+ */
+void LibraryWidget::reloadLibraryTreeItem(LibraryTreeItem *pLibraryTreeItem)
+{
+  if (pLibraryTreeItem) {
+    mpLibraryTreeModel->reloadClass(pLibraryTreeItem, false);
+  }
+}
+
+/*!
+ * \brief LibraryWidget::refreshLibraryFileWatcher
+ * Updates the files watched for external changes from the loaded libraries.
+ */
+void LibraryWidget::refreshLibraryFileWatcher()
+{
+  if (!mpLibraryTreeModel || !mpLibraryFileWatcher) {
+    return;
+  }
+  // Every class creation emits modelStateChanged; wait until the load ends.
+  if (isLoadingLibraries() || isCreatingAutoLoadedLibrary()) {
+    return;
+  }
+  QStringList roots;
+  LibraryTreeItem *pRootLibraryTreeItem = mpLibraryTreeModel->getRootLibraryTreeItem();
+  if (pRootLibraryTreeItem) {
+    for (int i = 0; i < pRootLibraryTreeItem->childrenSize(); ++i) {
+      const QString root = libraryFileWatcherRootForItem(pRootLibraryTreeItem->child(i));
+      if (!root.isEmpty() && !roots.contains(root)) {
+        roots.append(root);
+      }
+    }
+  }
+  mpLibraryFileWatcher->setRoots(roots);
+  // Changes to a library that is no longer loaded are not interesting.
+  for (auto it = mExternallyChangedFiles.begin(); it != mExternallyChangedFiles.end();) {
+    if (!topLevelLibraryTreeItemForFile(*it)) {
+      it = mExternallyChangedFiles.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+/*!
+ * \brief LibraryWidget::handleLibraryFileWatcherChanges
+ * Queues the files that LibraryFileWatcher reported and processes them.
+ * \param changedFiles
+ * \param createdFiles
+ * \param deletedFiles
+ */
+void LibraryWidget::handleLibraryFileWatcherChanges(const QStringList &changedFiles, const QStringList &createdFiles, const QStringList &deletedFiles)
+{
+  // Created files need the same handling as changed files; only deletions
+  // affect whether the library root disappeared.
+  mPendingChangedFiles.append(changedFiles);
+  mPendingChangedFiles.append(createdFiles);
+  mPendingDeletedFiles.append(deletedFiles);
+  /* The dialog below waits until OMEdit is active again. Remember the files now
+   * so that an auto save cannot overwrite them in the meantime. */
+  for (const QString &filePath : changedFiles) {
+    mExternallyChangedFiles.insert(QDir::cleanPath(QFileInfo(filePath).absoluteFilePath()));
+  }
+  for (const QString &filePath : createdFiles) {
+    mExternallyChangedFiles.insert(QDir::cleanPath(QFileInfo(filePath).absoluteFilePath()));
+  }
+  for (const QString &filePath : deletedFiles) {
+    mExternallyChangedFiles.insert(QDir::cleanPath(QFileInfo(filePath).absoluteFilePath()));
+  }
+  processPendingLibraryFileWatcherChanges();
+}
+
+/*!
+ * \brief LibraryWidget::collectLibraryFileChanges
+ * Groups the changed and deleted files by their loaded top level library.
+ * \param changedFiles
+ * \param deletedFiles
+ * \param pLibraryChanges the changes of each library.
+ * \return the libraries with changes, in the order of the files.
+ */
+QList<LibraryTreeItem*> LibraryWidget::collectLibraryFileChanges(const QStringList &changedFiles, const QStringList &deletedFiles,
+                                                                 QHash<LibraryTreeItem*, LibraryFileChanges> *pLibraryChanges)
+{
+  QList<LibraryTreeItem*> libraries;
+  const auto noteFile = [&](const QString &filePath, QStringList LibraryFileChanges::*pFiles) {
+    LibraryTreeItem *pLibraryTreeItem = topLevelLibraryTreeItemForFile(filePath);
+    if (!pLibraryTreeItem) {
+      return;
+    }
+    if (!pLibraryChanges->contains(pLibraryTreeItem)) {
+      libraries.append(pLibraryTreeItem);
+      pLibraryChanges->insert(pLibraryTreeItem, LibraryFileChanges());
+    }
+    const QString absoluteFilePath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+    QStringList &files = (*pLibraryChanges)[pLibraryTreeItem].*pFiles;
+    if (!files.contains(absoluteFilePath)) {
+      files.append(absoluteFilePath);
+    }
+  };
+  for (const QString &filePath : changedFiles) {
+    noteFile(filePath, &LibraryFileChanges::changedFiles);
+  }
+  for (const QString &filePath : deletedFiles) {
+    noteFile(filePath, &LibraryFileChanges::deletedFiles);
+  }
+
+  for (int i = libraries.size() - 1; i >= 0; --i) {
+    LibraryTreeItem *pLibraryTreeItem = libraries.at(i);
+    LibraryFileChanges &libraryChange = (*pLibraryChanges)[pLibraryTreeItem];
+    // An atomic save removes and recreates a file. Do not treat it as deleted
+    // if it is back by the time the batch is handled.
+    for (int j = libraryChange.deletedFiles.size() - 1; j >= 0; --j) {
+      if (QFileInfo(libraryChange.deletedFiles.at(j)).isFile()) {
+        libraryChange.changedFiles.append(libraryChange.deletedFiles.takeAt(j));
+      }
+    }
+    if (libraryChange.changedFiles.isEmpty() && libraryChange.deletedFiles.isEmpty()) {
+      pLibraryChanges->remove(pLibraryTreeItem);
+      libraries.removeAt(i);
+      continue;
+    }
+    const QString libraryFileName = QDir::cleanPath(QFileInfo(pLibraryTreeItem->getFileName()).absoluteFilePath());
+    libraryChange.rootFileDeleted = libraryChange.deletedFiles.contains(libraryFileName);
+    libraryChange.hasUnsavedChanges = libraryHasUnsavedChanges(pLibraryTreeItem);
+  }
+  return libraries;
+}
+
+/*!
+ * \brief findFileLibraryTreeItem
+ * Finds the outermost Modelica class stored in a file.
+ * \param pLibraryTreeItem the item to search from.
+ * \param fileName absolute and clean file path.
+ * \return
+ */
+static LibraryTreeItem* findFileLibraryTreeItem(LibraryTreeItem *pLibraryTreeItem, const QString &fileName)
+{
+  if (pLibraryTreeItem->isModelica() && QDir::cleanPath(QFileInfo(pLibraryTreeItem->getFileName()).absoluteFilePath()).compare(fileName) == 0) {
+    return pLibraryTreeItem;
+  }
+  for (int i = 0; i < pLibraryTreeItem->childrenSize(); ++i) {
+    if (LibraryTreeItem *pFileLibraryTreeItem = findFileLibraryTreeItem(pLibraryTreeItem->child(i), fileName)) {
+      return pFileLibraryTreeItem;
+    }
+  }
+  return nullptr;
+}
+
+/*!
+ * \brief LibraryWidget::reloadChangedLibraryFiles
+ * Loads the library files that changed on disk now, without a question, if the
+ * option to reload libraries when files change is on. A file of a known class
+ * is loaded on its own, other changes reload the library. A library with
+ * unsaved changes or with a file that does not parse is kept.
+ * \return the libraries that were kept and why.
+ */
+QList<QPair<QString, LibraryWidget::FileReloadProblem>> LibraryWidget::reloadChangedLibraryFiles()
+{
+  QList<QPair<QString, FileReloadProblem>> problems;
+  if (!mpLibraryFileWatcher || mHandlingLibraryFileChanges || isLoadingLibraries() || isCreatingAutoLoadedLibrary()) {
+    return problems;
+  }
+  mHandlingLibraryFileChanges = true;
+  // handleLibraryFileWatcherChanges only queues the files while mHandlingLibraryFileChanges is set.
+  mpLibraryFileWatcher->rescan();
+  const QStringList changed = mPendingChangedFiles;
+  const QStringList deleted = mPendingDeletedFiles;
+  mPendingChangedFiles.clear();
+  mPendingDeletedFiles.clear();
+
+  QHash<LibraryTreeItem*, LibraryFileChanges> libraryChanges;
+  const QList<LibraryTreeItem*> libraries = collectLibraryFileChanges(changed, deleted, &libraryChanges);
+  OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
+  const bool autoReload = OptionsDialog::instance()->getGeneralSettingsPage()->getReloadLibraryOnFileChangeCheckBox()->isChecked();
+  bool reloaded = false;
+  for (LibraryTreeItem *pLibraryTreeItem : libraries) {
+    const LibraryFileChanges &libraryChange = libraryChanges[pLibraryTreeItem];
+    const auto keep = [&](FileReloadProblem problem) {
+      mPendingChangedFiles.append(libraryChange.changedFiles);
+      mPendingDeletedFiles.append(libraryChange.deletedFiles);
+      problems.append(qMakePair(pLibraryTreeItem->isModelica() ? pLibraryTreeItem->getNameStructure() : pLibraryTreeItem->getName(), problem));
+    };
+    if (libraryChange.hasUnsavedChanges) {
+      keep(UnsavedChanges);
+      continue;
+    }
+    if (!autoReload) {
+      keep(ReloadOptionOff);
+      continue;
+    }
+    if (libraryChange.rootFileDeleted) {
+      keep(LibraryFileDeleted);
+      continue;
+    }
+    bool reloadLibrary = !pLibraryTreeItem->isModelica() || !libraryChange.deletedFiles.isEmpty();
+    bool fileErrors = false;
+    QList<QPair<LibraryTreeItem*, QString>> fileTexts;
+    for (const QString &fileName : libraryChange.changedFiles) {
+      if (QFileInfo(fileName).suffix().compare(QStringLiteral("mo"), Qt::CaseInsensitive) != 0) {
+        reloadLibrary = true;
+        continue;
+      }
+      QFile file(fileName);
+      if (!file.open(QIODevice::ReadOnly)) {
+        fileErrors = true;
+        continue;
+      }
+      const QString contents = QString::fromUtf8(file.readAll());
+      file.close();
+      const QStringList classNames = pOMCProxy->parseString(contents, fileName);
+      if (classNames.isEmpty()) {
+        fileErrors = true;
+        continue;
+      }
+      LibraryTreeItem *pFileLibraryTreeItem = findFileLibraryTreeItem(pLibraryTreeItem, fileName);
+      if (pFileLibraryTreeItem && classNames == QStringList(pFileLibraryTreeItem->getNameStructure())) {
+        fileTexts.append(qMakePair(pFileLibraryTreeItem, contents));
+      } else {
+        reloadLibrary = true;
+      }
+    }
+    if (fileErrors) {
+      keep(FileErrors);
+      continue;
+    }
+    for (int i = 0; i < fileTexts.size() && !reloadLibrary; ++i) {
+      reloadLibrary = !mpLibraryTreeModel->loadClassText(fileTexts.at(i).first, fileTexts.at(i).second, true);
+    }
+    clearExternallyChangedFilesForLibrary(pLibraryTreeItem);
+    if (reloadLibrary) {
+      reloadLibraryTreeItem(pLibraryTreeItem);
+    }
+    reloaded = true;
+  }
+  mHandlingLibraryFileChanges = false;
+  if (reloaded) {
+    refreshLibraryFileWatcher();
+  }
+  return problems;
+}
+
+/*!
+ * \brief LibraryWidget::processPendingLibraryFileWatcherChanges
+ * Reloads the libraries whose files were changed outside OMEdit. All libraries
+ * that need a decision are shown in one message box.
+ */
+void LibraryWidget::processPendingLibraryFileWatcherChanges()
+{
+  if (mHandlingLibraryFileChanges) {
+    return;
+  }
+  // Waiting for the load keeps the tree consistent while it is built.
+  if (isLoadingLibraries() || isCreatingAutoLoadedLibrary()) {
+    return;
+  }
+  if (mPendingChangedFiles.isEmpty() && mPendingDeletedFiles.isEmpty()) {
+    return;
+  }
+  // Collect changes in the background and process them when OMEdit becomes active.
+  if (QApplication::applicationState() != Qt::ApplicationActive
+      || !MainWindow::instance()->isActiveWindow() || MainWindow::instance()->isMinimized()) {
+    return;
+  }
+
+  mHandlingLibraryFileChanges = true;
+  while (!mPendingChangedFiles.isEmpty() || !mPendingDeletedFiles.isEmpty()) {
+    const QStringList changed = mPendingChangedFiles;
+    const QStringList deleted = mPendingDeletedFiles;
+    mPendingChangedFiles.clear();
+    mPendingDeletedFiles.clear();
+
+    QHash<LibraryTreeItem*, LibraryFileChanges> libraryChanges;
+    const QList<LibraryTreeItem*> libraries = collectLibraryFileChanges(changed, deleted, &libraryChanges);
+    QList<LibraryTreeItem*> promptLibraries;
+    const bool autoReload = OptionsDialog::instance()->getGeneralSettingsPage()->getReloadLibraryOnFileChangeCheckBox()->isChecked();
+    for (LibraryTreeItem *pLibraryTreeItem : libraries) {
+      const LibraryFileChanges &libraryChange = libraryChanges[pLibraryTreeItem];
+      // A removed library is always shown in the message box so that it does
+      // not disappear from the Libraries Browser unexpectedly.
+      if (autoReload && !libraryChange.rootFileDeleted && !libraryChange.hasUnsavedChanges) {
+        clearExternallyChangedFilesForLibrary(pLibraryTreeItem);
+        reloadLibraryTreeItem(pLibraryTreeItem);
+      } else {
+        promptLibraries.append(pLibraryTreeItem);
+      }
+    }
+
+    if (!promptLibraries.isEmpty()) {
+      bool anyUnsavedChanges = false;
+      QStringList libraryNames;
+      for (LibraryTreeItem *pLibraryTreeItem : promptLibraries) {
+        const LibraryFileChanges &libraryChange = libraryChanges[pLibraryTreeItem];
+        anyUnsavedChanges |= libraryChange.hasUnsavedChanges;
+        libraryNames.append(pLibraryTreeItem->isModelica() ? pLibraryTreeItem->getNameStructure() : pLibraryTreeItem->getName());
+      }
+
+      LibraryFileChangeDialog libraryFileChangeDialog(MainWindow::instance());
+      libraryFileChangeDialog.listChangedLibraries(libraryNames, anyUnsavedChanges);
+      if (libraryFileChangeDialog.exec() == QDialog::Accepted) {
+        const QList<int> selectedRows = libraryFileChangeDialog.getSelectedRows();
+        for (int i = 0; i < promptLibraries.size(); ++i) {
+          if (!selectedRows.contains(i)) {
+            continue;
+          }
+          LibraryTreeItem *pLibraryTreeItem = promptLibraries.at(i);
+          const bool rootFileDeleted = libraryChanges[pLibraryTreeItem].rootFileDeleted;
+          clearExternallyChangedFilesForLibrary(pLibraryTreeItem);
+          if (rootFileDeleted) {
+            if (pLibraryTreeItem->isText()) {
+              mpLibraryTreeModel->unloadTextFile(pLibraryTreeItem, false);
+            } else {
+              mpLibraryTreeModel->unloadClass(pLibraryTreeItem, false, true);
+            }
+          } else {
+            reloadLibraryTreeItem(pLibraryTreeItem);
+          }
+        }
+      }
+    }
+  }
+  mHandlingLibraryFileChanges = false;
+  refreshLibraryFileWatcher();
+}
+
+/*!
  * \brief LibraryWidget::handleAutoLoadedLibrary
  * Slot activated when auto load library timer is timeout.
  */
@@ -5382,7 +6041,7 @@ void LibraryWidget::loadSystemLibrary(const QString &library, QString version, b
     setLoadingLibraries(true);
     QStringList classes = MainWindow::instance()->getOMCProxy()->getClassNames();
     if (MainWindow::instance()->getOMCProxy()->loadModel(library, version, true, "", true)) {
-      if (MainWindow::instance()->getOMCProxy()->isLoadModelError()) {
+      if (isConflictWithLoadedLibraries(classes)) {
         if (secondAttempt) {
           // clear loadModelCallback classes
           mAutoLoadedLibrariesList.clear();

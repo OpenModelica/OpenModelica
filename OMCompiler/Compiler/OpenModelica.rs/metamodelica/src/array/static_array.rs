@@ -1,8 +1,8 @@
 //! `StaticArray<T>` — `Sync` read-only storage for module-level tables.
 
-use std::sync::Arc;
 use crate::Array;
 use crate::array::arrayFromVec;
+use std::sync::Arc;
 
 /// Storage for module-level immutable arrays (lexer/parser tables built from
 /// `MetaModelica.Dangerous.listArrayLiteral` and similar constant
@@ -25,10 +25,10 @@ use crate::array::arrayFromVec;
 /// * The inherent [`StaticArray::clone`] returns an `Array<T>`, **not**
 ///   `Self`. Generated code occasionally does `TABLE.clone()` and passes
 ///   the result to a function whose MM-level parameter type is
-///   `array<T>` (e.g. `checkArrayModelica`). To keep those call sites
-///   working without a codegen-side rewrite, `.clone()` materialises a
-///   fresh mutable `Array<T>` (deep copy). Use [`StaticArray::share`] to
-///   get a cheap aliasing copy of the `StaticArray` itself.
+///   `array<T>`. To keep those call sites working without a codegen-side
+///   rewrite, `.clone()` materialises a fresh mutable `Array<T>` (deep
+///   copy). Use [`StaticArray::share`] to get a cheap aliasing copy of the
+///   `StaticArray` itself.
 #[derive(Debug)]
 pub struct StaticArray<T> {
     inner: Arc<Vec<T>>,
@@ -65,7 +65,9 @@ impl<T> StaticArray<T> {
     /// mutable `Array<T>`.
     #[inline]
     pub fn share(&self) -> StaticArray<T> {
-        StaticArray { inner: Arc::clone(&self.inner) }
+        StaticArray {
+            inner: Arc::clone(&self.inner),
+        }
     }
 }
 

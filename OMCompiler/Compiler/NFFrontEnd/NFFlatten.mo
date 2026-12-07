@@ -37,9 +37,6 @@ encapsulated package NFFlatten
 " file:        NFFlatten.mo
   package:     NFFlatten
   description: Flattening
-
-
-  New instantiation, enable with -d=newInst.
 "
 
 import Binding = NFBinding;
@@ -63,6 +60,7 @@ import ExecStat.execStat;
 import ExpressionIterator = NFExpressionIterator;
 import Expression = NFExpression;
 import Flags;
+import InstContext = NFInstContext;
 import List;
 import Call = NFCall;
 import Class = NFClass;
@@ -345,11 +343,11 @@ algorithm
     Flags.isSet(Flags.NF_SCALARIZE),
     // connections in for equations over resizable parameters can only be resolved with the array handler
     Flags.isSet(Flags.ARRAY_CONNECT) or Flags.getConfigBool(Flags.RESIZABLE_ARRAYS),
-    Flags.isSet(Flags.NF_API),
-    Flags.isSet(Flags.NF_API) or Flags.getConfigBool(Flags.CHECK_MODEL),
+    InstContext.inApiMode(),
+    InstContext.inApiMode() or Flags.getConfigBool(Flags.CHECK_MODEL),
     Flags.getConfigBool(Flags.NEW_BACKEND),
     Flags.isSet(Flags.VECTORIZE_BINDINGS),
-    Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "implicitParameterStartAttribute"),
+    Error.nonStandardAccepted("implicitParameterStartAttribute"),
     Flags.getConfigString(Flags.EVALUATE_STRUCTURAL_PARAMETERS) <> "all"
   );
 
@@ -726,7 +724,8 @@ algorithm
        or fillVectorizedBindingFails then
       name := ComponentRef.prefixCref(comp_node, ty, {}, Prefix.prefix(prefix));
       eq := Equation.makeEquality(Expression.CREF(ty, name), Binding.getTypedExp(binding), ty,
-        ElementSource.createElementSource(info), scalarizeMode = NFEquation.ScalarizeMode.DONT_SCALARIZE);
+        ElementSource.createElementSource(info), scalarizeMode = NFEquation.ScalarizeMode.DONT_SCALARIZE,
+        origin = DAE.EquationOrigin.BINDING);
       sections := Sections.prependEquation(eq, sections);
       binding := NFBinding.EMPTY_BINDING;
 
@@ -873,12 +872,13 @@ algorithm
 
       if Binding.isUnbound(start_binding) then
         // Fixed parameters must have a binding equation or a start attribute.
-        Error.addSourceMessage(Error.UNBOUND_PARAMETER_ERROR,
+        Error.addNonStandardMessage("implicitParameterStartAttribute", Error.UNBOUND_PARAMETER_ERROR,
           {ComponentRef.toString(var.name)}, var.info);
 
         if settings.implicitStartAttribute then
           // Create a start attribute if it's missing and
-          // --allowNonStandardModelica=implicitParameterStartAttribute is used
+          // --allowNonStandardModelica=implicitParameterStartAttribute or
+          // --warnNonStandardModelica is used
           min_exp_opt := eval_binding(Variable.lookupTypeAttribute("min", var));
           max_exp_opt := eval_binding(Variable.lookupTypeAttribute("max", var));
           start_exp := Expression.makeDefaultValue(var.ty, min_exp_opt, max_exp_opt);
@@ -1023,7 +1023,7 @@ algorithm
       if not settings.newBackend then
         name := ComponentRef.prefixCref(node, ty, {}, Prefix.prefix(prefix));
         eq := Equation.makeEquality(Expression.CREF(ty, name),  binding_exp, ty,
-          ElementSource.createElementSource(info));
+          ElementSource.createElementSource(info), origin = DAE.EquationOrigin.BINDING);
         sections := Sections.prependEquation(eq, sections, isInitial = comp_var <= Variability.NON_STRUCTURAL_PARAMETER);
       end if;
       opt_binding := SOME(NFBinding.EMPTY_BINDING);
@@ -1395,7 +1395,7 @@ algorithm
           ty := Type.liftArrayLeftList(eq.ty, dimensions);
           lhs := Expression.CREF(ty, lhs.cref);
           rhs := Expression.CREF(ty, rhs.cref);
-        then Equation.EQUALITY(lhs, rhs, ty, eq.scope, eq.source, eq.scalarizeMode) :: equations;
+        then Equation.EQUALITY(lhs, rhs, ty, eq.scope, eq.source, eq.scalarizeMode, eq.origin) :: equations;
 
       // Pass Connections.* operators as they are and let the connection
       // handling deal with them.
@@ -1975,7 +1975,7 @@ protected
   Expression bexp;
 algorithm
   () := match exp
-    // ComponentRef.node, the Rust port stores a handle in the record field
+    // ComponentRef.node: the record field holds a handle, not the node.
     case Expression.CREF(cref = ComponentRef.CREF())
       guard InstNode.isComponent(ComponentRef.node(exp.cref)) and ComponentRef.variability(exp.cref) <= Variability.NON_STRUCTURAL_PARAMETER
       algorithm
@@ -1986,7 +1986,7 @@ algorithm
             bexp := Binding.getTypedExp(flattenBinding(binding, prefix));
             if isInComponentArray(exp.cref) then
               // a parameter of an array of components, e.g. s.N or s[$s1].N for s[M]
-              bexp := uniformArrayElement(bexp);
+              bexp := Util.getOptionOrDefault(Expression.uniformArrayElement(bexp), bexp);
               if not Type.isArray(Expression.typeOf(bexp)) then
                 outExp := bexp;
               end if;
@@ -2004,26 +2004,6 @@ algorithm
   end match;
 end resizableDimensionAlias;
 
-function uniformArrayElement
-  "The value of all elements of an array expression if they are all the same:
-   the body of an array constructor that does not depend on its iterators, or
-   the expression itself if it is no array. Fails otherwise."
-  input Expression exp;
-  output Expression elem;
-algorithm
-  elem := match exp
-    local
-      Expression body;
-      list<tuple<InstNode, Expression>> iters;
-    case Expression.CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = body, iters = iters))
-      guard not List.any(iters, function iteratorOccursIn(exp = body))
-      then uniformArrayElement(body);
-    case Expression.CALL() guard Call.isNamed(exp.call, "fill")
-      then uniformArrayElement(listHead(Call.arguments(exp.call)));
-    case _ guard not Type.isArray(Expression.typeOf(exp)) then exp;
-  end match;
-end uniformArrayElement;
-
 function isInComponentArray
   "true if a cref is a component of an array of components, e.g. s.N for s[M]"
   input ComponentRef cref;
@@ -2034,12 +2014,6 @@ algorithm
   rest := ComponentRef.rest(cref);
   b := not ComponentRef.isEmpty(rest) and Type.isArray(ComponentRef.nodeType(ComponentRef.stripSubscripts(rest)));
 end isInComponentArray;
-
-function iteratorOccursIn
-  input tuple<InstNode, Expression> iter;
-  input Expression exp;
-  output Boolean b = Expression.containsIterator(exp, Util.tuple21(iter));
-end iteratorOccursIn;
 
 function flattenSections
   input Sections sections;
@@ -2098,7 +2072,7 @@ algorithm
         ty := flattenType(eq.ty, prefix, info);
         checkEqualityEquation(e1, e2, eq.source);
       then
-        Equation.EQUALITY(e1, e2, ty, eq.scope, eq.source, eq.scalarizeMode) :: equations;
+        Equation.EQUALITY(e1, e2, ty, eq.scope, eq.source, eq.scalarizeMode, eq.origin) :: equations;
 
     case Equation.FOR()
       algorithm
@@ -3696,7 +3670,7 @@ algorithm
       fn := Function.mapBody(fn, function Algorithm.map(fn = updateParForType));
     end if;
 
-    if not (Flags.isSet(Flags.NF_API) or Flags.getConfigBool(Flags.CHECK_MODEL)) then
+    if not (InstContext.inApiMode() or Flags.getConfigBool(Flags.CHECK_MODEL)) then
       Function.checkUseBeforeAssign(fn);
     end if;
 
@@ -4041,10 +4015,9 @@ algorithm
     case Expression.CREF()
       guard isDeletedCref(exp.cref, deletedVars)
       algorithm
-        Error.addSourceMessage(Error.INVALID_DELETED_COMPONENT_CONTEXT,
-          {ComponentRef.toString(exp.cref)}, info);
-
-        if not settings.relaxedErrorChecking then
+        if not Error.addNonStandardMessage("illegalConditionalContext",
+                 Error.INVALID_DELETED_COMPONENT_CONTEXT, {ComponentRef.toString(exp.cref)}, info) and
+           not settings.relaxedErrorChecking then
           fail();
         end if;
       then

@@ -62,16 +62,15 @@ protected
   import Error;
   import Expression;
   import Flags;
-  import GCExt;
   import List;
   import MetaModelica.Dangerous;
   import Sorting;
-  import SymbolicJacobian;
   import System;
   import Types;
   import UnorderedSet;
   import Util;
   import ExpressionBasics;
+import SymbolicJacobianUtil;
 
 // =============================================================================
 // strongComponents and stuff
@@ -106,7 +105,6 @@ algorithm
 
       markarray := arrayCreate(BackendEquation.getNumberOfEquations(inSystem.orderedEqs), -1);
       comps := analyseStrongComponentsScalar(comps_m, inSystem, inShared, ass1, ass2, mapEqnIncRow, mapIncRowEqn, 1, markarray);
-      GCExt.free(markarray);
       ass1 := varAssignmentNonScalar(ass1, mapIncRowEqn);
 
       // Frenkel TUD: Do not hand over the scalar adjacency Matrix because following modules does not check if scalar or not
@@ -257,12 +255,6 @@ algorithm
     end for;
     outComps := Dangerous.listReverseInPlace(outComps);
   end if;
-
-  GCExt.free(compOfEqn);
-  GCExt.free(compOfVar);
-  GCExt.free(newAss1);
-  GCExt.free(newAss2);
-  GCExt.free(visited);
 end splitStartValueCycles;
 
 protected function isStartValueOf
@@ -510,7 +502,7 @@ algorithm
       true := BackendVariable.hasContinuousVar(var_lst);   //lochel: pure discrete equation systems are not supported
       eqn_lst1 := BackendEquation.replaceDerOpInEquationList(eqn_lst);
       // States are solved for der(x) not x.
-      var_lst_1 := List.map(var_lst, transformXToXd);
+      var_lst_1 := List.map(var_lst, BackendVariable.transformXToXd);
       vars_1 := BackendVariable.listVar1(var_lst_1);
       eqns_1 := BackendEquation.listEquation(eqn_lst1);
       (mixedSystem, _) := BackendEquation.iterationVarsinRelations(eqn_lst1, vars_1);
@@ -518,13 +510,13 @@ algorithm
         syst := BackendDAEUtil.createEqSystem(vars_1, eqns_1);
         (m, mt) := BackendDAEUtil.adjacencyMatrix(syst, BackendDAE.ABSOLUTE(), NONE(), BackendDAEUtil.isInitializationDAE(ishared));
         // calculate jacobian. If constant, linear system of equations. Otherwise nonlinear
-        (jac, shared) := SymbolicJacobian.calculateJacobian(vars_1, eqns_1, m, true, ishared);
+        (jac, shared) := SymbolicJacobianUtil.calculateJacobian(vars_1, eqns_1, m, true, ishared);
         // Jacobian of a Linear System is always linear
-        (jac_tp, jacConstant) := SymbolicJacobian.analyzeJacobian(vars_1, eqns_1, jac);
+        (jac_tp, jacConstant) := SymbolicJacobianUtil.analyzeJacobian(vars_1, eqns_1, jac);
 
         // if Jacobian is constant, then check if it is singular
         if jacConstant and isSome(jac) then
-          true := analyzeConstantJacobian(Util.getOption(jac), arrayLength(mt), var_lst, eqn_lst, shared);
+          analyzeConstantJacobian(Util.getOption(jac), arrayLength(mt), var_lst, eqn_lst, shared);
         end if;
       else
         jac := NONE();
@@ -611,69 +603,32 @@ protected function analyzeConstantJacobian
   input list<BackendDAE.Var> inVars;
   input list<BackendDAE.Equation> inEqns;
   input BackendDAE.Shared inShared;
-  output Boolean outValid = true;
 protected
   BackendDAE.EquationArray eqns;
   BackendDAE.Variables vars;
-  AvlTreePathFunction.Tree funcs;
   Integer info;
   String infoStr, syst, varnames, varname, rhsStr, jacStr, eqnstr;
   list<DAE.Exp> beqs;
-  list<Real> rhsVals;
   list<list<Real>> jacVals;
 algorithm
-  jacVals := SymbolicJacobian.evaluateConstantJacobian(inSize, inJac);
-  rhsVals := List.fill(0.0, inSize);
-  (_, info) := System.dgesv(jacVals, rhsVals);
+  info := SymbolicJacobianUtil.constantJacobianZeroPivot(inSize, inJac);
 
-  if info < 0 then
-    // info < 0:  if INFO = -i, the i-th argument had an illegal value
-    // this case should never happen
-    varnames := stringDelimitList(List.mapMap(inVars, BackendVariable.varCref, ComponentReferenceBasics.printComponentRefStr), " ;\n  ");
-    eqns := BackendEquation.listEquation(inEqns);
-    vars := BackendVariable.listVar1(inVars);
-    funcs := BackendDAEUtil.getFunctions(inShared);
-    (beqs, _) := BackendDAEUtil.getEqnSysRhs(eqns, vars, SOME(funcs));
-    beqs := listReverse(beqs);
-    rhsStr := stringDelimitList(List.map(beqs, ExpressionBasics.printExpStr), " ;\n  ");
-    jacStr := stringDelimitList(List.map1(List.mapList(jacVals, realString), stringDelimitList, " , "), " ;\n  ");
-    eqnstr := BackendDump.dumpEqnsStr(inEqns);
-    syst := eqnstr + "\n[" + jacStr + "] * [" + varnames + "] = [" + rhsStr + "]";
-    Error.addMessage(Error.LINEAR_SYSTEM_INVALID, {"LAPACK/dgesv", syst});
-    outValid := false;
-  elseif info > 0 then
-    // info > 0:  if INFO = i, U(i,i) is exactly zero. The factorization
-    //            has been completed, but the factor U is exactly
-    //            singular, so the solution could not be computed.
+  if info > 0 then
+    jacVals := SymbolicJacobianUtil.evaluateConstantJacobian(inSize, inJac);
     varname := ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(listGet(inVars, info)));
     infoStr := intString(info);
     varnames := stringDelimitList(List.mapMap(inVars, BackendVariable.varCref, ComponentReferenceBasics.printComponentRefStr), " ;\n  ");
     eqns := BackendEquation.listEquation(inEqns);
     vars := BackendVariable.listVar1(inVars);
-    funcs := BackendDAEUtil.getFunctions(inShared);
-    (beqs, _) := BackendDAEUtil.getEqnSysRhs(eqns, vars, SOME(funcs));
+    (beqs, _) := BackendDAEUtil.getEqnSysRhs(eqns, vars, SOME(BackendDAEUtil.getFunctions(inShared)));
     beqs := listReverse(beqs);
     rhsStr := stringDelimitList(List.map(beqs, ExpressionBasics.printExpStr), " ;\n  ");
     jacStr := stringDelimitList(List.map1(List.mapList(jacVals, realString), stringDelimitList, " , "), " ;\n  ");
     eqnstr := BackendDump.dumpEqnsStr(inEqns);
     syst := eqnstr + "\n[\n  " + jacStr + "\n]\n  *\n[\n  " + varnames + "\n]\n  =\n[\n  " + rhsStr + "\n]";
     Error.addMessage(Error.LINEAR_SYSTEM_SINGULAR, {syst, infoStr, varname});
-    //outValid := false;
   end if;
 end analyzeConstantJacobian;
-
-protected function transformXToXd "author: PA
-  this function transforms x variables (in the state vector)
-  to corresponding xd variable (in the derivatives vector)"
-  input BackendDAE.Var inVar;
-  output BackendDAE.Var outVar = inVar;
-algorithm
-  if BackendVariable.isStateVar(inVar) then
-    outVar.varName := ComponentReference.crefPrefixDer(inVar.varName);
-    outVar.varKind := BackendDAE.STATE_DER();
-    outVar.unreplaceable := false;
-  end if;
-end transformXToXd;
 
 public function getEquationAndSolvedVar "author: PA
   Retrieves the equation and the variable solved in that equation

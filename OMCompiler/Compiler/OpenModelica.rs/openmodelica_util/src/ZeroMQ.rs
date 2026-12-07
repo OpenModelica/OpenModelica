@@ -33,8 +33,7 @@
  *
  */
 
-//! Hand-written port of the `ZeroMQ` package (`Compiler/Util/ZeroMQ.mo`),
-//! whose bodies are `external "C"` wrappers over `runtime/zeromqimpl.c`.
+//! The `external "C"` bodies of the `ZeroMQ` package (`Compiler/Util/ZeroMQ.mo`).
 //!
 //! Used by the interactive server loop (`Main.interactivemodeZMQ`, enabled by
 //! `--interactive=zmq`) to talk to clients such as OMEdit: omc creates a
@@ -54,8 +53,7 @@
 //! ever treats the value opaquely (it checks for the failure sentinel `SOME(0)`
 //! and threads the handle back to the other calls), so we keep the real socket
 //! objects in a process-global registry keyed by a small non-zero `i32` handle
-//! and return that handle instead. `Some(0)` is reserved for the failure case,
-//! matching `mmc_mk_some(0)` in the C code.
+//! and return that handle instead. `Some(0)` is reserved for the failure case.
 #![allow(non_snake_case)] // keep the MetaModelica interface parameter names
 
 use arcstr::ArcStr;
@@ -67,8 +65,7 @@ mod imp {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
 
-    /// Per-socket state, mirroring the process-globals of `zeromqimpl.c` (the
-    /// socket plus the global `zeroMQFilePath` removed on close). Dropping the
+    /// Per-socket state (the socket plus the port file removed on close). Dropping the
     /// `Socket`/`Context` closes and terminates them.
     struct ZmqState {
         // The context must outlive the socket; both are dropped together when
@@ -91,7 +88,7 @@ mod imp {
         })
     });
 
-    /// Port of `ZeroMQ_initialize` / `zeromqimpl.c:ZeroMQ_initialize`.
+    /// `ZeroMQ_initialize`.
     pub fn initialize(fileSuffix: ArcStr, listenToAll: bool, port: i32) -> Option<i32> {
         let context = zmq::Context::new();
         let socket = match context.socket(zmq::REP) {
@@ -119,7 +116,7 @@ mod imp {
             Err(_) => return Some(0),
         };
 
-        // Build the port-file path. Matches the POSIX branch of the C code:
+        // Build the port-file path:
         //   <tempPath>/openmodelica.<USER or "nobody">.port<suffix>
         let temp_path = Settings::getTempDirectoryPath();
         let user = std::env::var("USER").unwrap_or_else(|_| "nobody".to_string());
@@ -168,10 +165,8 @@ mod imp {
         }
     }
 
-    /// Port of `ZeroMQ_sendReply` / `zeromqimpl.c:ZeroMQ_sendReply`.
-    ///
-    /// The C code runs the reply through `iconv("UTF-8","UTF-8")` to validate;
-    /// an `ArcStr` is already valid UTF-8, so we send its bytes directly.
+    /// `ZeroMQ_sendReply`. An `ArcStr` is already valid UTF-8, so its bytes
+    /// go out directly.
     pub fn sendReply(zmqSocket: Option<i32>, reply: ArcStr) {
         let Some(handle) = zmqSocket else {
             return;
@@ -183,7 +178,7 @@ mod imp {
         let _ = state.socket.send(reply.as_bytes(), 0);
     }
 
-    /// Port of `ZeroMQ_close` / `zeromqimpl.c:ZeroMQ_close`.
+    /// `ZeroMQ_close`.
     ///
     /// Removes the port file and drops the socket and context (closing them).
     pub fn close(zmqSocket: Option<i32>) {

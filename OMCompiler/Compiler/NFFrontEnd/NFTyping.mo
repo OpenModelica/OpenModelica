@@ -122,7 +122,7 @@ end TypingError;
 
 // Used by typeDimension for catching cyclic dimension involving :
 constant Expression WHOLEDIM_CREF = Expression.CREF(Type.UNKNOWN(),
-  ComponentRef.CREF(InstNode.NAME_NODE(":"), {}, Type.UNKNOWN(), NFComponentRef.Origin.CREF, ComponentRef.EMPTY()));
+  ComponentRef.CREF(NFInstNode.NodeHandle.VALUE(InstNode.NAME_NODE(":")), {}, Type.UNKNOWN(), NFComponentRef.Origin.CREF, ComponentRef.EMPTY()));
 
 public
 function typeClass
@@ -170,7 +170,7 @@ algorithm
         () := match c.ty
           case Type.COMPLEX(complexTy = ComplexType.RECORD(constructor = rec_con))
             algorithm
-              typeStructor(InstNode.borrow(rec_con));
+              typeStructor(InstNode.borrow(rec_con), context);
             then
               ();
 
@@ -206,8 +206,8 @@ algorithm
     case Class.INSTANCED_BUILTIN(ty = Type.COMPLEX(complexTy =
         ComplexType.EXTERNAL_OBJECT(constructor = con, destructor = de)))
       algorithm
-        typeStructor(InstNode.borrow(con));
-        typeStructor(InstNode.borrow(de));
+        typeStructor(InstNode.borrow(con), context);
+        typeStructor(InstNode.borrow(de), context);
       then
         ();
 
@@ -224,18 +224,20 @@ end typeComponents;
 
 function typeStructor
   input InstNode node;
+  input InstContext.Type context;
 protected
   CachedData cache;
   list<Function> fnl;
-  InstContext.Type context;
+  InstContext.Type next_context;
 algorithm
   cache := InstNode.getFuncCache(node);
 
   () := match cache
     case CachedData.FUNCTION(funcs = fnl, typed = false)
       algorithm
-        context := InstContext.set(NFInstContext.FUNCTION, NFInstContext.RELAXED);
-        fnl := list(Function.typeFunction(fn, context) for fn in fnl);
+        next_context := InstContext.set(context, NFInstContext.FUNCTION);
+        next_context := InstContext.set(next_context, NFInstContext.RELAXED);
+        fnl := list(Function.typeFunction(fn, next_context) for fn in fnl);
         fnl := list(OperatorOverloading.patchOperatorRecordConstructorBinding(fn) for fn in fnl);
         InstNode.setFuncCache(node, CachedData.FUNCTION(fnl, true, cache.specialBuiltin));
       then
@@ -406,8 +408,13 @@ algorithm
   // be equal to the number of variables that are neither parameter, constant,
   // input, output, stream nor flow.
   if pots <> flows and not Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "unbalancedModel") then
-    Error.addStrictMessage(Error.UNBALANCED_CONNECTOR,
-      {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
+    if Flags.getConfigBool(Flags.WARN_NON_STANDARD_MODELICA) then
+      Error.addNonStandardWarning("unbalancedModel", Error.UNBALANCED_CONNECTOR,
+        {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
+    else
+      Error.addStrictMessage(Error.UNBALANCED_CONNECTOR,
+        {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
+    end if;
   end if;
 
   // Modelica 3.2 section 15.1:
@@ -513,28 +520,20 @@ function makeRecordType
   input NFInstNode.ScopeRef constructor;
   output ComplexType recordTy;
 protected
-  CachedData cache;
+  list<Function> funcs;
   Function fn;
   array<Record.Field> fields;
   UnorderedMap<String, Integer> indexMap;
 algorithm
-  cache := InstNode.getFuncCache(InstNode.borrow(constructor));
-
-  recordTy := matchcontinue cache
-    case CachedData.FUNCTION()
-      algorithm
-        fn := List.find(cache.funcs, Function.isDefaultRecordConstructor);
-        (fields, indexMap) := Record.collectRecordFields(InstNode.fromHandle(fn.node));
-      then
-        ComplexType.RECORD(constructor, fields, indexMap);
-
-    else
-      algorithm
-        Error.terminate(getInstanceName() +
-          " got record type without constructor", sourceInfo());
-      then
-        fail();
-  end matchcontinue;
+  try
+    CachedData.FUNCTION(funcs = funcs) := InstNode.getFuncCache(InstNode.borrow(constructor));
+    fn := List.find(funcs, Function.isDefaultRecordConstructor);
+    (fields, indexMap) := Record.collectRecordFields(InstNode.fromHandle(fn.node));
+    recordTy := ComplexType.RECORD(constructor, fields, indexMap);
+  else
+    Error.terminate(getInstanceName() +
+      " got record type without constructor", sourceInfo());
+  end try;
 end makeRecordType;
 
 function typeComponent
@@ -781,7 +780,7 @@ algorithm
               exp := Ceval.tryEvalExp(exp);
             else
               target := Ceval.EvalTarget.new(info, context,
-                SOME(Ceval.EvalTargetData.DIMENSION_DATA(component, index, exp)));
+                extra = SOME(Ceval.EvalTargetData.DIMENSION_DATA(component, index, exp)));
               exp := Ceval.tryEvalExpResizable(exp, target);
             end if;
           elseif not var == Variability.NON_STRUCTURAL_PARAMETER then
@@ -884,7 +883,7 @@ algorithm
                 exp := Ceval.tryEvalExp(exp);
               else
                 target := Ceval.EvalTarget.new(info, context,
-                  SOME(Ceval.EvalTargetData.DIMENSION_DATA(component, index, exp)));
+                  extra = SOME(Ceval.EvalTargetData.DIMENSION_DATA(component, index, exp)));
                 exp := Ceval.evalExp(exp, target);
               end if;
 
@@ -960,7 +959,7 @@ algorithm
       e := Ceval.tryEvalExp(e);
     else
       e := Ceval.evalExp(e, Ceval.EvalTarget.new(info, context,
-        SOME(Ceval.EvalTargetData.DIMENSION_DATA(component, index, e))));
+        extra = SOME(Ceval.EvalTargetData.DIMENSION_DATA(component, index, e))));
     end if;
 
     (dim, error) := nthDimensionBoundsChecked(Expression.typeOf(e), dim_index);
@@ -1276,7 +1275,8 @@ algorithm
   bind_var := Binding.variability(binding);
   bind_eff_var := Prefixes.effectiveVariability(bind_var);
 
-  if bind_eff_var > comp_eff_var and not InstContext.inFunction(context) then
+  if bind_eff_var > comp_eff_var and not InstContext.inFunction(context) and
+     not (comp_eff_var == Variability.CONSTANT and dependsOnConstantSizesOnly(binding)) then
     Error.addSourceMessage(Error.HIGHER_VARIABILITY_BINDING, {
         InstNode.name(node),
         Prefixes.variabilityString(comp_eff_var),
@@ -1301,6 +1301,32 @@ algorithm
     end if;
   end if;
 end checkComponentBindingVariability;
+
+function dependsOnConstantSizesOnly
+  "true if the binding is above constant only because of resizable sizes that
+  are declared constant (--resizableArrays)"
+  input Binding binding;
+  output Boolean b;
+algorithm
+  b := match binding
+    case Binding.TYPED_BINDING()
+      then Expression.contains(binding.bindingExp, Expression.isResizableCref) and
+           not Expression.contains(binding.bindingExp, isNonConstantCref);
+    else false;
+  end match;
+end dependsOnConstantSizesOnly;
+
+function isNonConstantCref
+  input Expression exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case Expression.CREF(cref = ComponentRef.CREF())
+      then not (ComponentRef.isResizable(exp.cref) and InstNode.isDeclaredConstant(ComponentRef.node(exp.cref)))
+           and ComponentRef.nodeVariability(exp.cref) > Variability.CONSTANT;
+    else false;
+  end match;
+end isNonConstantCref;
 
 function typeBinding
   input output Binding binding;
@@ -1505,8 +1531,8 @@ algorithm
     case Expression.BINARY()
       algorithm
         next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
-        (e1, ty1, var1, pur1) := typeExp(exp.exp1, next_context, info);
-        (e2, ty2, var2, pur2) := typeExp(exp.exp2, next_context, info);
+        (e1, ty1, var1, pur1) := typeExp(exp.exp1, next_context, info, retype);
+        (e2, ty2, var2, pur2) := typeExp(exp.exp2, next_context, info, retype);
         (exp, ty) := TypeCheck.checkBinaryOperation(e1, ty1, var1, exp.operator, e2, ty2, var2, context, info, retype);
       then
         (exp, ty, Prefixes.variabilityMax(var1, var2), Prefixes.purityMin(pur1, pur2));
@@ -1514,7 +1540,7 @@ algorithm
     case Expression.UNARY()
       algorithm
         next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
-        (e1, ty1, var1, pur1) := typeExp(exp.exp, next_context, info);
+        (e1, ty1, var1, pur1) := typeExp(exp.exp, next_context, info, retype);
         (exp, ty) := TypeCheck.checkUnaryOperation(e1, ty1, var1, exp.operator, context, info);
       then
         (exp, ty, var1, pur1);
@@ -1522,8 +1548,8 @@ algorithm
     case Expression.LBINARY()
       algorithm
         next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
-        (e1, ty1, var1, pur1) := typeExp(exp.exp1, next_context, info);
-        (e2, ty2, var2, pur2) := typeExp(exp.exp2, next_context, info);
+        (e1, ty1, var1, pur1) := typeExp(exp.exp1, next_context, info, retype);
+        (e2, ty2, var2, pur2) := typeExp(exp.exp2, next_context, info, retype);
         (exp, ty) := TypeCheck.checkLogicalBinaryOperation(e1, ty1, var1, exp.operator, e2, ty2, var2, context, info);
       then
         (exp, ty, Prefixes.variabilityMax(var1, var2), Prefixes.purityMin(pur1, pur2));
@@ -1531,7 +1557,7 @@ algorithm
     case Expression.LUNARY()
       algorithm
         next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
-        (e1, ty1, var1, pur1) := typeExp(exp.exp, next_context, info);
+        (e1, ty1, var1, pur1) := typeExp(exp.exp, next_context, info, retype);
         (exp, ty) := TypeCheck.checkLogicalUnaryOperation(e1, ty1, var1, exp.operator, context, info);
       then
         (exp, ty, var1, pur1);
@@ -1539,8 +1565,8 @@ algorithm
     case Expression.RELATION()
       algorithm
         next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
-        (e1, ty1, var1, pur1) := typeExp(exp.exp1, next_context, info);
-        (e2, ty2, var2, pur2) := typeExp(exp.exp2, next_context, info);
+        (e1, ty1, var1, pur1) := typeExp(exp.exp1, next_context, info, retype);
+        (e2, ty2, var2, pur2) := typeExp(exp.exp2, next_context, info, retype);
         (exp, ty) := TypeCheck.checkRelationOperation(e1, ty1, var1, exp.operator, e2, ty2, var2, exp.index, context, info);
         variability := Prefixes.variabilityMax(var1, var2);
         purity := Prefixes.purityMin(pur1, pur2);
@@ -2173,7 +2199,7 @@ algorithm
   // Check that time isn't used in a function context.
   // TODO: Fix NFBuiltin.TIME_CREF so that the compiler treats it like an actual
   //       constant, then maybe we can use referenceEq here instead.
-  if InstContext.inFunction(context) and
+  if (InstContext.inFunction(context) and not InstContext.inAnnotation(context)) and
      ComponentRef.isTime(cref) then
     Error.addSourceMessage(Error.EXP_INVALID_IN_FUNCTION, {"time"}, info);
     fail();
@@ -2181,9 +2207,10 @@ algorithm
 
   (cref, subsVariability) := typeCref2(cref, context, info);
 
-  // Fill all implicit array subscripts with explicit `:`
+  // Fill all implicit array subscripts with explicit `:`, the scope refers to
+  // the current instance of a component array
   if ComponentRef.hasImplicitTrailingIndex(cref) then
-    cref := ComponentRef.fillSubscripts(cref);
+    cref := ComponentRef.fillSubscripts(cref, includeScope = false);
   end if;
 
   ty := ComponentRef.getSubscriptedType(cref);
@@ -3027,6 +3054,8 @@ algorithm
           else sections;
         end match;
 
+        sections := typeExternalRecords(sections);
+
         typed_cls := Class.setSections(sections, cls);
         InstNode.updateClass(typed_cls, classNode);
       then
@@ -3074,7 +3103,6 @@ algorithm
     else
       algorithm
         (outArg, ty, var) := typeExp(arg, NFInstContext.FUNCTION, info);
-        Call.updateExternalRecordArgsInType(ty);
       then
         match arg
           // All kinds of crefs are allowed.
@@ -3198,6 +3226,29 @@ algorithm
     fail();
   end if;
 end checkExternalCallResult;
+
+function typeExternalRecords
+  "Sets the C structs of the records an external function takes."
+  input output Sections extDecl;
+algorithm
+  () := match extDecl
+    case Sections.EXTERNAL() guard extDecl.language <> "builtin"
+      algorithm
+        for arg in extDecl.args loop
+          extDecl.structs := Record.collectExternalStructs(Expression.typeOf(arg),
+            extDecl.language, extDecl.info, extDecl.structs);
+        end for;
+
+        if ComponentRef.isCref(extDecl.outputRef) then
+          extDecl.structs := Record.collectExternalStructs(ComponentRef.nodeType(extDecl.outputRef),
+            extDecl.language, extDecl.info, extDecl.structs);
+        end if;
+      then
+        ();
+
+    else ();
+  end match;
+end typeExternalRecords;
 
 function typeComponentSections
   input InstNode component;
@@ -3497,10 +3548,6 @@ algorithm
         end if;
 
         checkAssignment(e1, e2, var, context, info);
-
-        if Expression.isExternalCall(e2) then
-          Call.updateExternalRecordArgs(Expression.tupleElements(e1));
-        end if;
       then
         Statement.ASSIGNMENT(e1, e2, ty1, st.source);
 
@@ -3696,11 +3743,7 @@ algorithm
     fail();
   end if;
 
-  eq := Equation.EQUALITY(e1, e2, ty, scope, source, NFEquation.ScalarizeMode.NO_PREFERENCE);
-
-  if Expression.isExternalCall(e2) then
-    Call.updateExternalRecordArgs(Expression.tupleElements(e1));
-  end if;
+  eq := Equation.EQUALITY(e1, e2, ty, scope, source, NFEquation.ScalarizeMode.NO_PREFERENCE, DAE.EquationOrigin.EQUATION);
 end typeEqualityEquation;
 
 function typeCondition

@@ -9,11 +9,7 @@
 //!
 //! MetaModelica uses `setGlobalRoot(Global.INDEX, value)` /
 //! `getGlobalRoot(Global.INDEX)` to store and retrieve global state.
-//! The original C MMC runtime backs this with two arrays:
-//!   * thread-local (indices 0–8):  `threadData->localRoots`
-//!   * process-global (indices 9+): `mmc_GC_state->global_roots`
-//!
-//! In Rust, every named slot is exposed as a typed `thread_local!` variable.
+//! Every named slot is exposed as a typed `thread_local!` variable.
 //!
 //! # Why `thread_local!` for everything (including "global" slots)?
 //!
@@ -63,13 +59,6 @@ thread_local! {
     pub static instOnlyForcedFunctions: RefCell<Option<bool>> =
         const { RefCell::new(None) };
 
-    /// Index 1 — Codegen try/throw list.
-    ///
-    /// Stores the list of active try/throw levels during code generation.
-    /// Source: `SimCodeFunctionUtil.mo`.
-    pub static codegenTryThrowIndex: RefCell<metamodelica::List<i32>> =
-        RefCell::new(metamodelica::nil());
-
     /// Index 2 — Codegen function list.
     ///
     /// A double-ended mutable list of function names accumulated during
@@ -93,10 +82,6 @@ thread_local! {
 // See the module-level doc comment for the upgrade path.
 
 thread_local! {
-    // Index 9  — instHashIndex
-    // Declared in openmodelica_frontend::Globals.
-    // Type: crate::InstHashTable::HashTable (from openmodelica_frontend).
-
     // Index 10 — instNFInstCacheIndex
     // Declared in openmodelica_frontend::Globals.
     // Type: List<((Absyn::Program, metamodelica::Ref<Absyn::Path>),
@@ -112,7 +97,7 @@ thread_local! {
 
     // Index 13 — builtinIndex
     // Declared in openmodelica_frontend::Globals.
-    // Type: List<((i32, bool), (Absyn::Program, List<metamodelica::Ref<SCode::Element>>))>
+    // Type: List<(i32, (Absyn::Program, List<metamodelica::Ref<SCode::Element>>))>
 
     // Index 14 — builtinEnvIndex
     // Type: unknown; not used in generated code seen so far.
@@ -148,10 +133,6 @@ thread_local! {
         }
     );
 
-    // Index 18 — builtinGraphIndex
-    // Declared in openmodelica_frontend::Globals.
-    // Type: List<(i32, FCore::Graph)> — from openmodelica_frontend::Builtin.
-
     // Index 19 — rewriteRulesIndex
     // Declared in openmodelica_backend::Globals.
     // Type: Option<List<RewriteRules::Rule>> — from openmodelica_backend::RewriteRules.
@@ -160,7 +141,7 @@ thread_local! {
     ///
     /// Set to `None` before code that may overflow; set to `Some(1)` as a
     /// marker when stack-overflow handling has been armed for the current
-    /// evaluation (see `CevalScript.cevalCallFunctionEvaluateOrGenerate`,
+    /// evaluation (see `CevalScript.cevalCallFunctionEvaluate`,
     /// which does `setGlobalRoot(Global.stackoverFlowIndex, SOME(1))` and tests
     /// it with `isNone(getGlobalRoot(...))`).
     /// Source: `CevalScript.mo` (`SOME(1)` store), plus `NONE()` clears in
@@ -176,8 +157,8 @@ thread_local! {
     ///
     /// Stores the GC stats snapshot at the last call to `execStatReset`.
     /// Set and read by `ExecStat.mo`.
-    pub static gcProfilingIndex: RefCell<openmodelica_util_datatypes_basic::GCExt::ProfStats> =
-        RefCell::new(openmodelica_util_datatypes_basic::GCExt::getProfStats());
+    pub static gcProfilingIndex: RefCell<openmodelica_util_datatypes_basic::Memory::ProfStats> =
+        RefCell::new(openmodelica_util_datatypes_basic::Memory::getProfStats());
 
     // Index 22 — inlineHashTable
     // Declared in openmodelica_frontend::Globals.
@@ -205,18 +186,9 @@ thread_local! {
         )>
     > = RefCell::new(None);
 
-    // Index 24 — operatorOverloadingCache
-    // Declared in openmodelica_frontend::Globals.
-    // Type: (metamodelica::Ref<OperatorOverloading::AvlTreePathPathEnv::Tree>,
-    //        metamodelica::Ref<OperatorOverloading::AvlTreePathOperatorTypes::Tree>)
-
     // Index 25 — optionSimCode
     // Declared in openmodelica_codegen_util::Globals.
     // Type: Option<SimCode::SimCode> — from openmodelica_simcode_types::SimCode.
-
-    // Index 26 — interactiveCache
-    // Declared in openmodelica_backend::Globals.
-    // Type: Option<List<(Absyn::Program, metamodelica::Ref<Absyn::Path>, Interactive::GraphicEnvCache)>>
 
     /// Index 27 — Whether currently processing stream connectors.
     ///
@@ -270,4 +242,12 @@ thread_local! {
     /// Source: `ExpressionSolve.checkSolveCoefficient`, read by `NFInst`.
     pub static structuralParameters: RefCell<metamodelica::List<ArcStr>> =
         RefCell::new(metamodelica::nil());
+
+    /// Index 47 — Whether a scripting API function runs.
+    ///
+    /// `Some(true)` while `CevalScript.cevalInteractiveFunctions2` runs;
+    /// `Some(false)` while a script statement or a translation runs inside it.
+    /// Source: `NFInstContext.setApiMode`, read by `NFInstContext.inApiMode`.
+    pub static nfApiMode: RefCell<Option<bool>> =
+        const { RefCell::new(None) };
 }

@@ -1,20 +1,17 @@
-//! Registry of external C runtime calls used by MetaModelica sources.
+//! Registry of the `external "C"` functions that MetaModelica sources call.
 //!
 //! Every `external "C"` function referenced from the MetaModelica source must
 //! be listed here together with its fallibility classification. The classifier
 //! is consulted by [`crate::fallibility`] when building the call-graph: an
-//! external function that *can* fail (e.g. throws via `MMC_THROW()` in the
-//! OpenModelica runtime, returns a status code, or otherwise reports errors)
-//! propagates `Result<_>` to its callers; an infallible one does not.
+//! external function that *can* fail (returns `Err`, returns a status code
+//! the caller checks, or otherwise reports errors) propagates `Result<_>` to
+//! its callers; an infallible one does not.
 //!
 //! ## Why a hand-curated table?
 //!
-//! The OpenModelica C runtime expresses errors through several mechanisms
-//! (`MMC_THROW()`, `c_add_message(...)`, return codes, `errno`), and the
-//! MetaModelica binding signature alone does not say which mechanism applies.
-//! There is no machine-readable manifest on the C side either. So the only
-//! safe approach is to enumerate the externals manually after inspecting the
-//! corresponding `.c` source under `OMCompiler/Compiler/runtime/`.
+//! The MetaModelica binding signature alone does not say whether a function
+//! can fail, and there is no machine-readable manifest. So the externals are
+//! listed by hand after reading their implementations.
 //!
 //! ## Strict mode
 //!
@@ -26,12 +23,13 @@
 //!
 //! ## Adding entries
 //!
-//! For each new external, read the C implementation under
-//! `OMCompiler/Compiler/runtime/` and check whether it:
-//!   * calls `MMC_THROW()` / `MMC_THROW_INTERNAL()` / similar long-jump exits,
-//!   * calls `c_add_message(..., ErrorLevel_error, ...)` followed by `MMC_THROW`,
+//! For each new external, read its hand-written Rust implementation (in the
+//! crate of the declaring package, or the path in [`external_c_impl_path`])
+//! and check whether it:
+//!   * returns `Err`,
+//!   * adds an error message and then fails,
 //!   * returns a status code that the MM wrapper checks,
-//!   * may set `errno` / abort.
+//!   * may abort.
 //! Any of those → `Fallibility::Fallible`. Otherwise → `Fallibility::Infallible`.
 
 use std::collections::BTreeMap;
@@ -41,12 +39,12 @@ use std::sync::OnceLock;
 /// in our lowering) or is provably infallible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fallibility {
-    /// Function never fails: it has no `MMC_THROW`, no error reporting,
+    /// Function never fails: it returns no `Err`, reports no error and has
     /// no error-returning side channel. The Rust lowering returns the
     /// raw output type without a `Result` wrapper.
     Infallible,
-    /// Function can fail: it propagates errors back to the MetaModelica
-    /// runtime via `MMC_THROW` / `c_add_message` / status return. The
+    /// Function can fail: it returns `Err`, adds an error message and
+    /// fails, or returns a status. The
     /// Rust lowering wraps the output in `Result<T>`.
     Fallible,
     /// The function is not used in MetaModelica. It is an error if this
@@ -57,48 +55,32 @@ pub enum Fallibility {
 /// Static registry of known external "C" calls.
 ///
 /// Built lazily on first use; the table is intentionally append-only — once
-/// a classification is committed it should only change if the underlying C
-/// behavior changes. Each entry must be justified by an inspection of the
-/// matching C source.
+/// a classification is committed it should only change if the implementation
+/// changes. Each entry must be justified by reading the implementation.
 fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
     static REGISTRY: OnceLock<BTreeMap<&'static str, Fallibility>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
         use Fallibility::*;
         let mut m: BTreeMap<&'static str, Fallibility> = BTreeMap::new();
 
-        // ── ASSCEXT.cpp / ASSCEXT_omc.cpp ─────────────────────────────────
+        // ── NBASSC.mo ──────────────────────────────────────────────────────
         // Sparse integer matrix store for the Bareiss alias-elimination pass.
         // setMatrix/freeMatrix/printMatrix/getMatrix/bareiss/getNumberOfOperations
-        // are pure data operations with no MMC_THROW path.
-        // getOperations throws when the operation log is absent or array
-        // sizes mismatch (see ASSCEXT_omc.cpp).
+        // are pure data operations that cannot fail.
+        // getOperations fails when the operation log is absent or array
+        // sizes mismatch (see openmodelica_nbackend/src/NBASSCExt.rs).
         m.insert("ASSC_setMatrix", Infallible);
         m.insert("ASSC_freeMatrix", Infallible);
         m.insert("ASSC_printMatrix", Infallible);
         m.insert("ASSC_getMatrix", Infallible);
         m.insert("ASSC_bareiss", Infallible);
         m.insert("ASSC_getNumberOfOperations", Infallible);
-        m.insert("ASSC_getOperations", Fallible); // MMC_THROW on NULL ops or size mismatch
+        m.insert("ASSC_getOperations", Fallible); // no operation log or size mismatch
 
-        // ── BackendDAEEXT_omc.cpp ──────────────────────────────────────────
+        // ── BackendDAEEXT.mo ───────────────────────────────────────────────
         // Bipartite-matching state machine. Only getAssignment throws (when
         // the caller passes mismatched array dimensions).
-        m.insert("BackendDAEEXT_initMarks", Infallible);
-        m.insert("BackendDAEEXT_eMark", Infallible);
         m.insert("BackendDAEEXT_getEMark", Infallible);
-        m.insert("BackendDAEEXT_vMark", Infallible);
-        m.insert("BackendDAEEXT_getVMark", Infallible);
-        m.insert("BackendDAEEXT_getMarkedEqns", Infallible);
-        m.insert("BackendDAEEXT_getDifferentiatedEqns", Infallible);
-        m.insert("BackendDAEEXT_clearDifferentiated", Infallible);
-        m.insert("BackendDAEEXT_markDifferentiated", Infallible);
-        m.insert("BackendDAEEXT_getMarkedVariables", Infallible);
-        m.insert("BackendDAEEXT_initLowLink", Infallible);
-        m.insert("BackendDAEEXT_initNumber", Infallible);
-        m.insert("BackendDAEEXT_setLowLink", Infallible);
-        m.insert("BackendDAEEXT_getLowLink", Infallible);
-        m.insert("BackendDAEEXT_setNumber", Infallible);
-        m.insert("BackendDAEEXT_getNumber", Infallible);
         m.insert("BackendDAEEXT_dumpMarkedEquations", Infallible);
         m.insert("BackendDAEEXT_dumpMarkedVariables", Infallible);
         m.insert("BackendDAEEXT_initV", Infallible);
@@ -108,72 +90,54 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("BackendDAEEXT_setF", Infallible);
         m.insert("BackendDAEEXT_getF", Infallible);
         m.insert("BackendDAEEXT_setAdjacencyMatrix", Infallible);
-        m.insert("BackendDAEEXT_setAdjacencyMatrixFlat", Infallible);
         m.insert("BackendDAEEXT_setAdjacencyMatrixPieces", Infallible);
         m.insert("BackendDAEEXT_cheapmatching", Infallible);
         m.insert("BackendDAEEXT_matching", Infallible);
         m.insert("BackendDAEEXT_setAssignment", Infallible);
         m.insert("BackendDAEEXT_getAssignment", Fallible); // length mismatch throws
 
-        // ── ColPackBicoloring_omc.cpp ──────────────────────────────────────
+        // ── ColPack star bicoloring ────────────────────────────────────────
         // Star bicoloring wrapper: builds arrays and calls ColPack. No
-        // MMC_THROW / c_add_message / status return to MetaModelica.
+        // error path.
         m.insert("ColPackBicoloring_starBicolor", Infallible);
 
-        // ── Dynload_omc.cpp ────────────────────────────────────────────────
-        m.insert("DynLoad_executeFunction", Fallible); // throws on lookup/call failure
-
-        // ── errorext.cpp / Error_omc.cpp ──────────────────────────────────
+        // ── ErrorExt.mo ────────────────────────────────────────────────────
         // Message-stack accounting; none of these throw on their own.
         m.insert("ErrorImpl__setCheckpoint", Infallible);
         m.insert("ErrorImpl__rollBack", Infallible);
         m.insert("ErrorImpl__delCheckpoint", Infallible);
-        m.insert("ErrorImpl__deleteNumCheckpoints", Infallible);
         m.insert("ErrorImpl__rollbackNumCheckpoints", Infallible);
         m.insert("ErrorImpl__getNumCheckpoints", Infallible);
-        m.insert("ErrorImpl__isTopCheckpoint", Infallible);
         m.insert("ErrorImpl__getNumErrorMessages", Infallible);
         m.insert("ErrorImpl__getNumWarningMessages", Infallible);
         m.insert("ErrorImpl__clearMessages", Infallible);
         m.insert("ErrorImpl__getCheckpointMessages", Infallible);
         m.insert("ErrorImpl__pop", Infallible);
         m.insert("ErrorImpl__pushMessages", Infallible);
-        m.insert("ErrorImpl__freeMessages", Infallible);
         m.insert("Error_addSourceMessage", Infallible);
         m.insert("Error_getMessages", Infallible);
         m.insert("Error_getNumMessages", Infallible);
         m.insert("Error_initAssertionFunctions", Infallible);
         m.insert("Error_moveMessagesToParentThread", Infallible);
         m.insert("Error_printCheckpointMessagesStr", Infallible);
-        m.insert("Error_printErrorsNoWarning", Infallible);
         m.insert("Error_printMessagesStr", Infallible);
         m.insert("Error_registerModelicaFormatError", Infallible);
         m.insert("Error_setShowErrorMessages", Infallible);
 
-        // ── ffi_omc.cpp ────────────────────────────────────────────────────
+        // ── FFI.mo ─────────────────────────────────────────────────────────
         m.insert("FFI_callFunction", Fallible); // arg packing + dlsym lookup may throw
 
-        // ── FMIImpl.c ──────────────────────────────────────────────────────
-        m.insert("FMIImpl__initializeFMIImport", Fallible); // wrapper throws on stub builds
+        // ── FMIExt.mo ──────────────────────────────────────────────────────
+        m.insert("FMIImpl__initializeFMIImport", Fallible);
         m.insert("FMIImpl__releaseFMIImport", Fallible);
 
-        // ── boehm-gc library (omcgc) ───────────────────────────────────────
-        // These are direct calls into libgc; the GC primitives have well-
-        // defined return-value semantics and never propagate failure back.
-        m.insert("GC_disable", Infallible);
-        m.insert("GC_enable", Infallible);
-        m.insert("GC_expand_hp_dbl", Infallible);
-        m.insert("GC_gcollect", Infallible);
-        m.insert("GC_gcollect_and_unmap", Infallible);
-        m.insert("GC_get_force_unmap_on_gcollect", Infallible);
-        m.insert("GC_set_force_unmap_on_gcollect", Infallible);
-        m.insert("GC_set_free_space_divisor", Infallible);
-        m.insert("GC_set_max_heap_size_dbl", Infallible);
-        m.insert("GC_get_prof_stats_modelica", Infallible);
+        // ── Memory.mo ──────────────────────────────────────────────────────
+        m.insert("Memory_collect", Infallible);
+        m.insert("Memory_setMaxHeapSize", Infallible);
+        m.insert("Memory_getProfStats", Infallible);
 
-        // ── HpcOmBenchmarkExt_omc.cpp / HpcOmSchedulerExt_omc.cpp ──────────
-        // The Visual-Studio stub throws unconditionally; the real impl may
-        // also throw on parse failures. Conservative: Fallible.
+        // ── HpcOmBenchmarkExt.mo / HpcOmSchedulerExt.mo ────────────────────
+        // Reading the profiling files can fail. Conservative: Fallible.
         m.insert("HpcOmBenchmarkExt_readCalcTimesFromJson", Fallible);
         m.insert("HpcOmBenchmarkExt_readCalcTimesFromXml", Fallible);
         m.insert("HpcOmBenchmarkExt_requiredTimeForComm", Fallible);
@@ -182,19 +146,16 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("HpcOmSchedulerExt_scheduleMetis", Fallible);
         m.insert("HpcOmSchedulerExt_schedulehMetis", Fallible);
 
-        // ── IOStreamExt_omc.cpp ────────────────────────────────────────────
-        // All File/Buffer ops are NYI stubs that throw; appendReversedList
+        // ── IOStreamExt.mo ─────────────────────────────────────────────────
+        // All File/Buffer ops are NYI stubs that fail; appendReversedList
         // is the only fully-implemented one.
         m.insert("IOStreamExt_createFile", Fallible);
-        m.insert("IOStreamExt_closeFile", Fallible);
         m.insert("IOStreamExt_deleteFile", Fallible);
-        m.insert("IOStreamExt_clearFile", Fallible);
         m.insert("IOStreamExt_printFile", Fallible);
         m.insert("IOStreamExt_readFile", Fallible);
         m.insert("IOStreamExt_appendFile", Fallible);
         m.insert("IOStreamExt_createBuffer", Fallible);
         m.insert("IOStreamExt_deleteBuffer", Fallible);
-        m.insert("IOStreamExt_clearBuffer", Fallible);
         m.insert("IOStreamExt_readBuffer", Fallible);
         m.insert("IOStreamExt_appendBuffer", Fallible);
         m.insert("IOStreamExt_printBuffer", Fallible);
@@ -202,11 +163,10 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("IOStreamExt_printReversedList", Fallible); // default case throws
 
         // ── NFInst.mo inline external ──────────────────────────────────────
-        m.insert("Inst_makeTopNode", Infallible); // TODO: not found in runtime/; inline helper
+        m.insert("Inst_makeTopNode", Infallible); // inline helper
 
-        // ── lapackimpl.c ───────────────────────────────────────────────────
-        // LAPACK wrappers return *INFO via output args; only the
-        // no-LAPACK build throws. Conservative on success path: Infallible.
+        // ── Lapack.mo ──────────────────────────────────────────────────────
+        // LAPACK reports errors through the INFO output.
         m.insert("LapackImpl__dgbsv", Infallible);
         m.insert("LapackImpl__dgeev", Infallible);
         m.insert("LapackImpl__dgegv", Infallible);
@@ -224,9 +184,9 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("LapackImpl__dhseqr", Infallible);
         m.insert("LapackImpl__dorgqr", Infallible);
 
-        // ── OMSimulator_omc.c ──────────────────────────────────────────────
-        // All OMSimulator entry points return an int oms_status_t; none
-        // call MMC_THROW. Errors flow back via the integer status code.
+        // ── OMSimulatorExt.mo ──────────────────────────────────────────────
+        // All OMSimulator entry points return an oms_status_t; errors flow
+        // back through it.
         m.insert("OMSimulator_loadDLL", Infallible);
         m.insert("OMSimulator_unloadDLL", Infallible);
         m.insert("OMSimulator_oms_getVersion", Infallible);
@@ -305,13 +265,13 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("OMSimulator_oms_terminate", Infallible);
 
         // ── ModelicaBuiltin.mo runtime helpers ─────────────────────────────
-        // Declared as `external "C"` from ModelicaBuiltin.mo but backed by
-        // genuine C entry points under runtime/.
+        // Declared as `external "C"` in ModelicaBuiltin.mo and implemented
+        // in Rust.
         m.insert("OpenModelicaInternal_stat", Fallible); // syscall, throws on EACCES etc.
         m.insert("OpenModelica_regex", Fallible); // throws on bad pattern
         m.insert("OpenModelica_updateUriMapping", Infallible);
 
-        // ── Parser_omc.c ───────────────────────────────────────────────────
+        // ── ParserExt.mo ───────────────────────────────────────────────────
         // All parse_* throw on parse failure; the LVE side returns int.
         m.insert("ParserExt_parse", Fallible);
         m.insert("ParserExt_parseexp", Fallible);
@@ -326,7 +286,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("ParserExt_checkLVEToolFeature", Infallible);
         m.insert("ParserExt_stopLibraryVendorExecutable", Infallible);
 
-        // ── Print_omc.c ────────────────────────────────────────────────────
+        // ── Print.mo ───────────────────────────────────────────────────────
         // Wrappers that touch the per-thread print buffer; throw if the
         // PrintImpl side returns NULL / out-of-bounds.
         m.insert("Print_saveAndClearBuf", Fallible);
@@ -344,13 +304,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Print_writeBuf", Fallible);
         m.insert("Print_writeBufConvertLines", Fallible);
 
-        // ── serializer.cpp ─────────────────────────────────────────────────
-        m.insert("Serializer_outputFile", Infallible);
-        m.insert("Serializer_bypass", Infallible);
-
-        // ── settingsimpl.c / Settings_omc.cpp ──────────────────────────────
-        // Settings_omc.cpp wrappers for the installation/Modelica path can
-        // throw if the underlying impl returns NULL.
+        // ── Settings.mo ────────────────────────────────────────────────────
         m.insert("SettingsImpl__setInstallationDirectoryPath", Infallible);
         m.insert("SettingsImpl__setModelicaPath", Infallible);
         m.insert("SettingsImpl__setTempDirectoryPath", Infallible);
@@ -363,7 +317,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Settings_getVersionNr", Infallible);
         m.insert("Settings_setEcho", Infallible);
 
-        // ── SimulationResults_omc.c ────────────────────────────────────────
+        // ── SimulationResults.mo ───────────────────────────────────────────
         // The reader chain can fail (missing file, missing variable, parse
         // error). Closing the cache is infallible.
         m.insert("SimulationResults_close", Infallible);
@@ -372,12 +326,13 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SimulationResults_diffSimulationResults", Fallible);
         m.insert("SimulationResults_diffSimulationResultsHtml", Fallible);
         m.insert("SimulationResults_filterSimulationResults", Fallible);
+        m.insert("SimulationResults_plotFigure", Fallible);
         m.insert("SimulationResults_readDataset", Fallible);
         m.insert("SimulationResults_readSimulationResultSize", Fallible);
         m.insert("SimulationResults_readVariables", Fallible);
         m.insert("SimulationResults_val", Fallible);
 
-        // ── socketimpl.c / Socket_omc.c ────────────────────────────────────
+        // ── Socket.mo ──────────────────────────────────────────────────────
         m.insert("Socket_waitforconnect", Infallible);
         m.insert("Socket_handlerequest", Infallible);
         m.insert("Socket_close", Infallible);
@@ -387,12 +342,11 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── System.mo inline external (StringAllocator) ────────────────────
         m.insert("StringAllocator_constructor", Fallible); // negative size throws
 
-        // ── systemimpl.c (SystemImpl_*) ────────────────────────────────────
+        // ── System.mo (SystemImpl_*) ───────────────────────────────────────
         m.insert("SystemImpl__alarm", Infallible);
         m.insert("SystemImpl__chdir", Infallible); // returns int status
         m.insert("SystemImpl__copyFile", Infallible); // returns int status
         m.insert("SystemImpl__copyPath", Infallible); // returns int status
-        m.insert("SystemImpl__covertTextFileToCLiteral", Infallible);
         m.insert("SystemImpl__createDirectory", Infallible);
         m.insert("SystemImpl__createTemporaryDirectory", Fallible); // mkdtemp failure throws
         m.insert("SystemImpl__ctime", Infallible);
@@ -402,11 +356,10 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__fflush", Infallible);
         m.insert("SystemImpl__fileContentsEqual", Infallible);
         m.insert("SystemImpl__fputs", Infallible);
-        m.insert("SystemImpl__getCurrentTime", Infallible);
         m.insert("SystemImpl__getSizeOfData", Infallible);
         m.insert("SystemImpl__gettext", Infallible);
         m.insert("SystemImpl__gettextInit", Infallible);
-        m.insert("SystemImpl__iconv", Infallible); // returns "" on failure, not MMC_THROW
+        m.insert("SystemImpl__iconv", Infallible); // returns "" on failure
         m.insert("SystemImpl__loadModelCallBack", Infallible);
         m.insert("SystemImpl__loadModelCallBackDefined", Infallible);
         m.insert("SystemImpl__plotCallBack", Infallible);
@@ -415,7 +368,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__realRand", Infallible);
         m.insert("SystemImpl__regularFileExists", Infallible);
         m.insert("SystemImpl__regularFileReadable", Infallible);
-        m.insert("SystemImpl__regularFileWritable", Infallible);
         m.insert("SystemImpl__relocateFunctions", Infallible);
         m.insert("SystemImpl__removeDirectory", Infallible);
         m.insert("SystemImpl__removeFile", Infallible);
@@ -432,8 +384,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl__systemCallParallel", Infallible);
         m.insert("SystemImpl__time", Infallible);
         m.insert("SystemImpl__unescapedStringLength", Infallible);
-        m.insert("SystemImpl__waitForInput", Infallible);
-        m.insert("SystemImpl__winGetSystemDirectoryA", Infallible); // c_add_message but no MMC_THROW
+        m.insert("SystemImpl__winGetSystemDirectoryA", Infallible); // reports an error, does not fail
         m.insert("SystemImpl_tmpTickIndex", Infallible);
         m.insert("SystemImpl_tmpTickIndexReserve", Infallible);
         m.insert("SystemImpl_tmpTickMaximum", Infallible);
@@ -441,15 +392,13 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SystemImpl_tmpTickResetIndex", Infallible);
         m.insert("SystemImpl_tmpTickSetIndex", Infallible);
 
-        // ── System_omc.c (System_* wrappers) ───────────────────────────────
-        // The wrappers in System_omc.c that throw on NULL/-1 return: any of
-        // the file/library/realtime functions whose preconditions are
-        // checked at the wrapper.
+        // ── System.mo (System_*) ───────────────────────────────────────────
+        // Fallible: the file, library and realtime functions that check
+        // their preconditions.
         m.insert("System_appendFile", Fallible);
         m.insert("System_basename", Infallible);
         m.insert("System_dirname", Infallible);
         m.insert("System_escapedString", Infallible);
-        m.insert("System_fileIsNewerThan", Fallible); // returns -1 → MMC_THROW
         m.insert("System_freeFunction", Fallible);
         m.insert("System_freeLibrary", Fallible);
         m.insert("System_gccDumpMachine", Infallible);
@@ -457,7 +406,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getCCompiler", Infallible);
         m.insert("System_getCFlags", Infallible);
         m.insert("System_getCXXCompiler", Infallible);
-        m.insert("System_getClassnamesForSimulation", Infallible);
         m.insert("System_getCurrentDateTime", Infallible);
         m.insert("System_getCurrentTimeStr", Fallible); // localtime failure throws
         m.insert("System_getFileModificationTime", Infallible);
@@ -470,23 +418,16 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getLinker", Infallible);
         m.insert("System_getMemorySize", Infallible);
         m.insert("System_getOMPCCompiler", Infallible);
-        m.insert("System_getPartialInstantiation", Infallible);
         m.insert("System_getSimulationHelpTextSphinx", Infallible);
         m.insert("System_getTerminalWidth", Infallible);
-        m.insert("System_getTimerCummulatedTime", Infallible);
-        m.insert("System_getTimerElapsedTime", Infallible);
-        m.insert("System_getTimerIntervalTime", Infallible);
-        m.insert("System_getTimerStackIndex", Infallible);
         m.insert("System_getUUIDStr", Infallible);
         m.insert("System_getUsesCardinality", Infallible);
-        m.insert("System_getVariableValue", Fallible); // throws on lookup failure
         m.insert("System_getuid", Infallible);
         m.insert("System_isCancelled", Infallible); // pure read of the cancel flag
         m.insert("System_alarmExpired", Infallible); // pure read of the alarm flag
         m.insert("System_reportProgress", Infallible); // one-way progress store
         m.insert("System_reportProgressMessage", Infallible); // one-way progress store
-        m.insert("System_initGarbageCollector", Infallible);
-        m.insert("System_launchParallelTasks", Fallible); // MMC_THROW_INTERNAL on pthread error
+        m.insert("System_launchParallelTasks", Fallible); // fails when a task fails
         m.insert("System_loadLibrary", Fallible); // throws on dlopen failure
         m.insert("System_loadLibraryLazy", Fallible); // throws on dlopen failure
         m.insert("System_getLoadLibraryError", Infallible); // pure read of the last message
@@ -498,7 +439,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_numProcessors", Infallible);
         m.insert("System_openModelicaPlatform", Infallible);
         m.insert("System_openModelicaPlatformAlternative", Infallible);
-        m.insert("System_popen", Infallible); // returns status via output arg
         m.insert("System_readEnv", Fallible); // throws on missing var
         m.insert("System_readFile", Fallible);
         m.insert("System_realIsNaN", Infallible);
@@ -511,30 +451,22 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_realtimeTick", Fallible);
         m.insert("System_realtimeTock", Fallible);
         m.insert("System_regex", Infallible); // numMatches returned as 0 on bad regex
-        m.insert("System_resetTimer", Infallible);
-        m.insert("System_setClassnamesForSimulation", Infallible);
         m.insert("System_setHasExpandableConnectors", Infallible);
         m.insert("System_setHasInnerOuterDefinitions", Infallible);
         m.insert("System_setHasOverconstrainedConnectors", Infallible);
         m.insert("System_setHasPartialInstances", Infallible);
         m.insert("System_setHasStreamConnectors", Infallible);
-        m.insert("System_setPartialInstantiation", Infallible);
         m.insert("System_setUsesCardinality", Infallible);
         m.insert("System_snprintff", Fallible); // format-arg validation throws
         m.insert("System_splitOnNewline", Fallible); // allocation failure throws
         m.insert("System_sprintff", Fallible);
-        m.insert("System_startTimer", Infallible);
-        m.insert("System_stopTimer", Infallible);
-        m.insert("System_strcmp", Infallible);
         m.insert("System_strcmp_offset", Infallible);
-        m.insert("System_stringFind", Fallible); // returns -1 → MMC_THROW
-        m.insert("System_stringFindString", Infallible);
+        m.insert("System_stringFind", Fallible); // fails when not found
         m.insert("System_stringReplace", Fallible); // NULL on alloc fail throws
         m.insert("System_strncmp", Infallible);
         m.insert("System_strtok", Infallible);
         m.insert("System_strtokIncludingDelimiters", Infallible);
         m.insert("System_subDirectories", Infallible);
-        m.insert("System_threadFail", Infallible); // direct MMC_THROW is the entire body — but it is the *callee*'s purpose to throw; treat as Fallible? See below.
         m.insert("System_tolower", Infallible);
         m.insert("System_toupper", Infallible);
         m.insert("System_trim", Infallible);
@@ -545,11 +477,11 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_userIsRoot", Infallible);
         m.insert("System_writeFile", Fallible);
 
-        // ── TaskGraphResults_omc.cpp ───────────────────────────────────────
+        // ── TaskGraphResults.mo ────────────────────────────────────────────
         m.insert("TaskGraphResults_checkCodeGraph", Fallible);
         m.insert("TaskGraphResults_checkTaskGraph", Fallible);
 
-        // ── unitparserext.cpp / UnitParserExt_omc.cpp ─────────────────────
+        // ── UnitParserExt.mo ───────────────────────────────────────────────
         m.insert("UnitParserExtImpl__addBase", Infallible);
         m.insert("UnitParserExtImpl__addDerived", Infallible);
         m.insert("UnitParserExtImpl__addDerivedWeight", Infallible);
@@ -564,7 +496,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("UnitParserExt_str2unit", Fallible);
         m.insert("UnitParserExt_unit2str", Infallible);
 
-        // ── zeromqimpl.c / ZeroMQ_omc.c ────────────────────────────────────
+        // ── ZeroMQ.mo ──────────────────────────────────────────────────────
         m.insert("ZeroMQ_initialize", Infallible);
         m.insert("ZeroMQ_handleRequest", Infallible);
         m.insert("ZeroMQ_sendReply", Infallible);
@@ -593,9 +525,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("mutableWeakDowngrade", Infallible);
         m.insert("mutableWeakOfValue", Infallible);
         m.insert("mutableWeakValue", Infallible);
-        // Root bookkeeping: a no-op in C, a Vec push/clear in the Rust port.
-        // Fails when the referent is already gone. Identity in the C runtime,
-        // where Boehm keeps the cell alive and it can never fail.
+        // Fails when the referent is already gone.
         m.insert("mutableWeakUpgrade", Fallible);
         m.insert("pointerWeakUpgrade", Fallible);
         m.insert("mutableUpdate", Infallible);
@@ -604,8 +534,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("pointerUpdate", Infallible);
         m.insert("pointerAccess", Infallible);
 
-        // ── om_zip.c / PackageManagerExt_omc.c ─────────────────────────────
-        m.insert("om_unzip", Infallible);
+        // ── Unzip.mo / PackageManagerExt.mo / SemanticVersion.mo ───────────
         m.insert("om_unzip_all", Infallible);
         m.insert("om_zip", Infallible);
         m.insert("om_zip_paths", Infallible);
@@ -617,7 +546,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("om_modelica_render", Infallible);
         m.insert("om_modelica_code_equal", Infallible);
 
-        // ── omc_file_ext.h inline file API ─────────────────────────────────
+        // ── File.mo ────────────────────────────────────────────────────────
         // open/write* fail through ModelicaFormatError.
         m.insert("om_file_new", Infallible);
         m.insert("om_file_free", Infallible);
@@ -628,9 +557,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("om_file_write_binary_integer", Fallible);
         m.insert("om_file_write_binary_real", Fallible);
         m.insert("om_file_write_escape", Fallible);
-        m.insert("om_file_seek", Infallible);
         m.insert("om_file_tell", Infallible);
-        m.insert("om_file_get_filename", Infallible);
         m.insert("om_file_no_reference", Infallible);
         m.insert("om_file_get_reference", Infallible);
         m.insert("om_file_release_reference", Infallible);
@@ -638,9 +565,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── System.mo inline StringAllocator helpers ───────────────────────
         m.insert("om_stringAllocatorResult", Infallible);
         m.insert("om_stringAllocatorStringCopy", Infallible);
-
-        // ── GCExt.mo inline GC_free wrapper ────────────────────────────────
-        m.insert("omc_GC_free_ext", Infallible);
 
         // ── JSONExt.mo inline cast/inspector helpers ───────────────────────
         m.insert("omc_cast_int", Infallible);
@@ -664,7 +588,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("omc_is_tuple", Infallible);
 
         // ── SerializeSparsityPattern.mo writers ────────────────────────────
-        // Inline C snippets in the .mo's Include annotation (not in runtime/);
+        // Inline C snippets in the .mo's Include annotation;
         // they throwStreamPrint on open/write failure. Hand-written as
         // Result-returning functions in
         // `openmodelica_backend/src/SerializeSparsityPattern.rs`.
@@ -674,7 +598,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("intMaxLit", Infallible);
         m.insert("realMaxLit", Infallible);
 
-        // JSON.rust.mo: serde_json in openmodelica_util/src/JSONExt.rs.
+        // JSON.mo: serde_json in openmodelica_util/src/JSONExt.rs.
         m.insert("JSON_parseFile", Fallible);
         m.insert("JSON_parse", Fallible);
 
@@ -744,8 +668,8 @@ pub fn lookup_or_panic(c_name: &str, mm_qname: &str) -> Fallibility {
     panic!(
         "external_c_calls: no fallibility entry for external \"C\" function `{c_name}` \
          (used by MetaModelica function `{mm_qname}`).\n\
-         Add an entry to mmtorust/src/external_c_calls.rs after inspecting the \
-         corresponding C source under OMCompiler/Compiler/runtime/.\n\
+         Add an entry to mmtorust/src/external_c_calls.rs after reading its \
+         implementation.\n\
          To bypass during bulk registry population, set MMTORUST_LENIENT_EXTERNALS=1 \
          — but only as a temporary measure; missing entries default to `Fallible` \
          and silently bloat the generated code."
@@ -795,7 +719,7 @@ pub fn registered_count() -> usize {
 /// not part of the MM side, so it is dropped here too).
 pub fn external_c_impl_path(c_name: &str) -> Option<&'static str> {
     match c_name {
-        // NBASSC matrix store (runtime/ASSCEXT_omc.cpp): an upstream stub —
+        // NBASSC matrix store: an upstream stub —
         // setMatrix stores a CSR matrix that nothing reads back yet.
         // Hand-written in `openmodelica_nbackend/src/NBASSCExt.rs`; `NBASSC` is
         // the only package that declares these externals, so the generated
@@ -807,12 +731,7 @@ pub fn external_c_impl_path(c_name: &str) -> Option<&'static str> {
         "ASSC_bareiss" => Some("crate::NBASSCExt::ASSC_bareiss"),
         "ASSC_getNumberOfOperations" => Some("crate::NBASSCExt::ASSC_getNumberOfOperations"),
         "ASSC_getOperations" => Some("crate::NBASSCExt::ASSC_getOperations"),
-        // `-d=gen` dynamic-load pipeline: marshal the argument/result `Values`
-        // through the dynamically loaded `in_*` entry point. Only called from
-        // `DynLoad.executeFunction` (same crate), hence the `crate::` path.
-        "DynLoad_executeFunction" => Some("crate::DynLoadExt::executeFunction"),
-        // In-memory model-instance reference store (runtime/
-        // ModelInstanceReference_omc.c, issue #15219). Hand-written in
+        // In-memory model-instance reference store (issue #15219). Hand-written in
         // `openmodelica_util/src/ModelInstanceReference.rs`.
         "ModelInstanceReference_store" => Some("openmodelica_util::ModelInstanceReference::store"),
         "ModelInstanceReference_release" => Some("openmodelica_util::ModelInstanceReference::release"),

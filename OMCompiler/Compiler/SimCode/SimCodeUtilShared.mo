@@ -98,15 +98,18 @@ public function createFunctions
 protected
   list<DAE.Function> funcelems;
   list<DAE.Exp> lits;
+  Integer num_errors = Error.getNumErrorMessages();
 algorithm
   try
     // get all the used functions from the function tree
     funcelems := DAEUtil.getFunctionList(functionTree);
     funcelems := Inline.inlineCallsInFunctions(funcelems, (NONE(), {DAE.NORM_INLINE(), DAE.AFTER_INDEX_RED_INLINE()}));
     (funcelems, outLiterals as (_, _, lits)) := simulationFindLiterals(funcelems);
-    (outFunctions, outRecordDecls, outIncludes, outIncludeDirs, outLibs, outLibPaths) := SimCodeFunctionUtil.elaborateFunctions(inProgram, funcelems, {}, lits, {}); // Do we need metarecords here as well?
+    (outFunctions, outRecordDecls, outIncludes, outIncludeDirs, outLibs, outLibPaths) := SimCodeFunctionUtil.elaborateFunctions(inProgram, funcelems, lits, {});
   else
-    Error.addInternalError("Creation of Modelica functions failed.", sourceInfo());
+    if Error.getNumErrorMessages() == num_errors then
+      Error.addInternalError("Creation of Modelica functions failed.", sourceInfo());
+    end if;
     fail();
   end try;
 end createFunctions;
@@ -479,6 +482,16 @@ algorithm
     else false;
   end match;
 end isArrayVar;
+
+public function replaceSimVarName "updates the name of simVarIn.
+author:Waurich TUD 2014-05"
+  input DAE.ComponentRef cref;
+  input SimCodeVar.SimVar simVarIn;
+  output SimCodeVar.SimVar simVarOut = simVarIn;
+algorithm
+  simVarOut.name := cref;
+  simVarOut.arrayCref := ComponentReference.getArrayCref(cref);
+end replaceSimVarName;
 
 annotation(__OpenModelica_Interface="simcode_util");
 end SimCodeUtilShared;

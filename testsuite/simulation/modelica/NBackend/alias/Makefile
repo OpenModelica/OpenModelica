@@ -1,10 +1,15 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+ArrayAliasFunctionCall.mos \
+booleanArrayNot.mos \
 aliasAttributeLookup.mos \
+AliasParameterFixedFalse.mos \
 AliasIntegerNonTrivial.mos \
 AliasBoundsNegated.mos \
+AliasBoundsNegatedOneSided.mos \
 AliasBoundsThree.mos \
+ArrayAliasBoundsNegated.mos \
 Alias.mos \
 Alias2.mos \
 Alias_test1.mos \
@@ -17,6 +22,7 @@ ArrayAlias2.mos \
 ArrayAliasSizeOne.mos \
 ForEquationAlias.mos \
 LiteralArrayAlias.mos \
+LiteralMatrixRowAlias.mos \
 Alias_pre.mos \
 AliasCyclic.mos \
 AliasCyclic1.mos \
@@ -33,6 +39,7 @@ AliasArrayStartParameter.mos \
 RecordFieldConstantAlias.mos \
 AliasWhenInitial.mos \
 AliasZeroProduct.mos \
+AliasIntegerToReal.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

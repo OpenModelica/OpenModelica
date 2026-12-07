@@ -1,7 +1,7 @@
 //! `SourceInfo` and the `sourceInfo!` builtin macro.
 
-use arcstr::ArcStr;
 use crate::Real;
+use arcstr::ArcStr;
 
 /// MetaModelica's `sourceInfo()` built-in: returns a `SourceInfo` populated from
 /// the *compiler* call-site, not from any runtime value. We mirror that here by
@@ -40,7 +40,7 @@ macro_rules! sourceInfo {
 }
 
 /// The Info attribute provides location information for elements and classes.
-/// Mapped from the SOURCEINFO record in MetaModelicaBuiltin.mo.
+/// Mapped from the builtin MetaModelica record SOURCEINFO.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct SourceInfo {
     /// File name where the class is defined in.

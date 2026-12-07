@@ -278,6 +278,14 @@ public
     InstNode scope;
   end INSTANCE_NAME;
 
+  record LET
+    "let node = binding in body. The binding is evaluated one time, and
+     references to node in body have its value."
+    InstNode node "Made like an iterator.";
+    Expression binding;
+    Expression body;
+  end LET;
+
   function isArray
     input Expression exp;
     output Boolean isArray;
@@ -891,6 +899,16 @@ public
         then
           comp;
 
+      case LET()
+        algorithm
+          LET(binding = e1, body = e2) := exp2;
+          comp := compare(exp1.binding, e1);
+          if comp == 0 then
+            comp := compare(exp1.body, e2);
+          end if;
+        then
+          comp;
+
       case UNARY()
         algorithm
           UNARY(operator = op, exp = e1) := exp2;
@@ -1106,6 +1124,7 @@ public
       case CAST()            then exp.ty;
       case BOX()             then Type.METABOXED(typeOf(exp.exp));
       case UNBOX()           then exp.ty;
+      case LET()             then typeOf(exp.body);
       case SUBSCRIPTED_EXP() then exp.ty;
       case TUPLE_ELEMENT()   then exp.ty;
       case RECORD_ELEMENT()  then exp.ty;
@@ -1174,6 +1193,7 @@ public
       case IF()              algorithm exp.ty := ty; then exp;
       case CAST()            algorithm exp.ty := ty; then exp;
       case UNBOX()           algorithm exp.ty := ty; then exp;
+      case LET() algorithm exp.body := setType(ty, exp.body); then exp;
       case SUBSCRIPTED_EXP() algorithm exp.ty := ty; then exp;
       case TUPLE_ELEMENT()   algorithm exp.ty := ty; then exp;
       case RECORD_ELEMENT()  algorithm exp.ty := ty; then exp;
@@ -1250,18 +1270,18 @@ public
       // Integer can be cast to Real.
       case INTEGER()
         then if Type.isReal(ety) then REAL(intReal(exp.value))
-             elseif Type.isEnumeration(ety) and Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "nonStdIntegersAsEnumeration") // Integer can be cast to Enumeration with non-standard Modelica
+             elseif Type.isEnumeration(ety) and Error.nonStandardAccepted("nonStdIntegersAsEnumeration") // Integer can be cast to Enumeration with non-standard Modelica
              then ENUM_LITERAL(ety, Type.nthEnumLiteral(ety, exp.value), exp.value)
              else typeCastGeneric(exp, ety);
 
       // Enumeration can be cast to Integer with non-standard Modelica
-      case ENUM_LITERAL() guard Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "nonStdEnumerationAsIntegers")
+      case ENUM_LITERAL() guard Error.nonStandardAccepted("nonStdEnumerationAsIntegers")
         then if Type.isInteger(ety) then INTEGER(toInteger(exp)) else typeCastGeneric(exp, ety);
 
-      // Boolean can be cast to Real (only if -d=nfAPI is on)
+      // Boolean can be cast to Real in an API call,
       // as there are annotations having expressions such as Boolean x > 0.5
       case BOOLEAN()
-        then if Type.isReal(ety) and Flags.isSet(Flags.NF_API) then
+        then if Type.isReal(ety) and InstContext.inApiMode() then
           REAL(if exp.value then 1.0 else 0.0) else typeCastGeneric(exp, ety);
 
       // Real doesn't need to be cast to Real, since we convert e.g. array with
@@ -1630,6 +1650,23 @@ public
     output Boolean b = (not contains(range, isResizableCref)) and 0 >= Dimension.size(Type.nthDimension(typeOf(range), 1), false);
   end emptyRange;
 
+  function isFullRange
+    "true if the range is 1:size(dim) with step 1."
+    input Expression range;
+    input Dimension dim;
+    output Boolean b;
+  algorithm
+    b := match (range, dim)
+      case (RANGE(start = INTEGER(1)), Dimension.INTEGER())
+        then (isNone(range.step) or isOne(Util.getOption(range.step))) and isEqual(range.stop, INTEGER(dim.size));
+      case (RANGE(start = INTEGER(1)), Dimension.RESIZABLE())
+        then (isNone(range.step) or isOne(Util.getOption(range.step))) and Dimension.isEqualResizableExp(range.stop, dim.exp);
+      case (RANGE(start = INTEGER(1)), Dimension.EXP())
+        then (isNone(range.step) or isOne(Util.getOption(range.step))) and isEqual(range.stop, dim.exp);
+      else false;
+    end match;
+  end isFullRange;
+
   function rangeSize
     input Expression range "has to be RANGE()!";
     input Boolean resize = false;
@@ -1663,6 +1700,8 @@ public
     input list<Subscript> restSubscripts = {};
     input Boolean applyToScope = false;
     output Expression outExp;
+  protected
+    Expression e1;
   algorithm
     outExp := match exp
       case CREF() then applySubscriptCref(subscript, exp.cref, restSubscripts, applyToScope);
@@ -1683,11 +1722,27 @@ public
       case BINARY() guard List.all(subscript :: restSubscripts, isCheapSubscript)
         then applySubscriptBinary(subscript, exp, restSubscripts, applyToScope);
 
-      case UNARY() guard Type.isArray(Operator.typeOf(exp.operator))
+      case MULTARY() guard List.all(subscript :: restSubscripts, isCheapSubscript)
+        then applySubscriptMultary(subscript, exp, restSubscripts, applyToScope);
+
+      case UNARY()
         algorithm
           outExp := applySubscript(subscript, exp.exp, restSubscripts, applyToScope);
         then
           UNARY(Operator.setType(typeOf(outExp), exp.operator), outExp);
+
+      case LUNARY()
+        algorithm
+          outExp := applySubscript(subscript, exp.exp, restSubscripts, applyToScope);
+        then
+          LUNARY(Operator.setType(typeOf(outExp), exp.operator), outExp);
+
+      case LBINARY() guard List.all(subscript :: restSubscripts, isCheapSubscript)
+        algorithm
+          e1 := applySubscript(subscript, exp.exp1, restSubscripts, applyToScope);
+          outExp := applySubscript(subscript, exp.exp2, restSubscripts, applyToScope);
+        then
+          LBINARY(e1, Operator.setType(typeOf(e1), exp.operator), outExp);
 
       case UNBOX()
         algorithm
@@ -2123,6 +2178,39 @@ public
     end match;
   end isCheapSubscript;
 
+  function applySubscriptMultary
+    "Moves the subscripts into the arguments of an element-wise sum or product:
+     (a + b - c)[i] = a[i] + b[i] - c[i]."
+    input Subscript subscript;
+    input Expression exp;
+    input list<Subscript> restSubscripts;
+    input Boolean applyToScope;
+    output Expression outExp;
+  protected
+    import NFOperator.Op;
+    list<Expression> args, inv_args, all_args;
+    Operator op;
+  algorithm
+    MULTARY(args, inv_args, op) := exp;
+    all_args := listAppend(args, inv_args);
+
+    if not (Type.isArray(op.ty) and (op.op == Op.ADD or op.op == Op.ADD_EW or op.op == Op.MUL_EW))
+       or listEmpty(all_args) or List.any(all_args, isScalar) then
+      outExp := makeSubscriptedExp(subscript :: restSubscripts, exp);
+      return;
+    end if;
+
+    args := list(applySubscript(subscript, e, restSubscripts, applyToScope) for e in args);
+    inv_args := list(applySubscript(subscript, e, restSubscripts, applyToScope) for e in inv_args);
+    op.ty := typeOf(listHead(if listEmpty(args) then inv_args else args));
+
+    if Type.isScalar(op.ty) then
+      op.op := if op.op == Op.MUL_EW then Op.MUL else Op.ADD;
+    end if;
+
+    outExp := MULTARY(args, inv_args, op);
+  end applySubscriptMultary;
+
   function applySubscriptBinary
     "Moves the subscripts into the operands of an element-wise operator:
      (a .* b)[i] = a[i] * b[i], (a * s)[i] = a[i] * s."
@@ -2135,11 +2223,51 @@ public
     import NFOperator.Op;
     Expression e1, e2;
     Operator op;
-    Op scalar_op;
+    Operator scalar_op;
     Boolean sub1, sub2;
   algorithm
     BINARY(e1, op, e2) := exp;
 
+    if op.op == Op.MATRIX_PRODUCT or op.op == Op.MUL_MATRIX_VECTOR or op.op == Op.MUL_VECTOR_MATRIX then
+      outExp := applySubscriptProduct(subscript, exp, restSubscripts, applyToScope);
+      return;
+    end if;
+
+    (sub1, sub2, scalar_op) := subscriptedOperands(op);
+
+    if not (sub1 or sub2) then
+      outExp := makeSubscriptedExp(subscript :: restSubscripts, exp);
+      return;
+    end if;
+
+    if sub1 then
+      e1 := applySubscript(subscript, e1, restSubscripts, applyToScope);
+    end if;
+
+    if sub2 then
+      e2 := applySubscript(subscript, e2, restSubscripts, applyToScope);
+    end if;
+
+    op.ty := typeOf(if sub1 then e1 else e2);
+
+    if Type.isScalar(op.ty) then
+      op.op := scalar_op.op;
+    end if;
+
+    outExp := BINARY(e1, op, e2);
+  end applySubscriptBinary;
+
+  function subscriptedOperands
+    "Returns which operands of an element-wise operator a subscript of the
+     operation is moved into, and the operator for the subscripted operands."
+    input Operator op;
+    output Boolean sub1;
+    output Boolean sub2;
+    output Operator scalarOp = op;
+  protected
+    import NFOperator.Op;
+    Op scalar_op;
+  algorithm
     (sub1, sub2, scalar_op) := match op.op
       case Op.ADD guard Type.isArray(op.ty) then (true, true, Op.ADD);
       case Op.SUB guard Type.isArray(op.ty) then (true, true, Op.SUB);
@@ -2161,27 +2289,61 @@ public
       else (false, false, op.op);
     end match;
 
-    if not (sub1 or sub2) then
+    scalarOp.op := scalar_op;
+  end subscriptedOperands;
+
+  function applySubscriptProduct
+    "Moves index subscripts into the operands of a matrix product, so that only
+     the needed elements are calculated: (A * B)[i, j] = A[i] * B[:, j],
+     (A * B)[i] = A[i] * B, (A * x)[i] = A[i] * x and (x * B)[j] = x * B[:, j]."
+    input Subscript subscript;
+    input Expression exp;
+    input list<Subscript> restSubscripts;
+    input Boolean applyToScope;
+    output Expression outExp;
+  protected
+    import NFOperator.Op;
+    Expression e1, e2;
+    Operator op;
+    Subscript sub2;
+  algorithm
+    BINARY(e1, op, e2) := exp;
+
+    if not (Subscript.isIndex(subscript) and List.all(restSubscripts, Subscript.isIndex)) then
       outExp := makeSubscriptedExp(subscript :: restSubscripts, exp);
       return;
     end if;
 
-    if sub1 then
-      e1 := applySubscript(subscript, e1, restSubscripts, applyToScope);
-    end if;
+    outExp := match (op.op, restSubscripts)
+      case (Op.MATRIX_PRODUCT, {})
+        algorithm
+          e1 := applySubscript(subscript, e1, {}, applyToScope);
+          op := Operator.OPERATOR(Type.unliftArray(op.ty), Op.MUL_VECTOR_MATRIX, false);
+        then
+          BINARY(e1, op, e2);
 
-    if sub2 then
-      e2 := applySubscript(subscript, e2, restSubscripts, applyToScope);
-    end if;
+      case (Op.MATRIX_PRODUCT, {sub2})
+        algorithm
+          e1 := applySubscript(subscript, e1, {}, applyToScope);
+          e2 := applySubscript(Subscript.WHOLE(), e2, {sub2}, applyToScope);
+        then
+          BINARY(e1, Operator.makeScalarProduct(Type.arrayElementType(op.ty)), e2);
 
-    op.ty := typeOf(if sub1 then e1 else e2);
+      case (Op.MUL_MATRIX_VECTOR, {})
+        algorithm
+          e1 := applySubscript(subscript, e1, {}, applyToScope);
+        then
+          BINARY(e1, Operator.makeScalarProduct(Type.arrayElementType(op.ty)), e2);
 
-    if Type.isScalar(op.ty) then
-      op.op := scalar_op;
-    end if;
+      case (Op.MUL_VECTOR_MATRIX, {})
+        algorithm
+          e2 := applySubscript(Subscript.WHOLE(), e2, {subscript}, applyToScope);
+        then
+          BINARY(e1, Operator.makeScalarProduct(Type.arrayElementType(op.ty)), e2);
 
-    outExp := BINARY(e1, op, e2);
-  end applySubscriptBinary;
+      else makeSubscriptedExp(subscript :: restSubscripts, exp);
+    end match;
+  end applySubscriptProduct;
 
   function makeSubscriptedExp
     input list<Subscript> subscripts;
@@ -2219,6 +2381,23 @@ public
     outExp := SUBSCRIPTED_EXP(e, subs, ty, split);
   end makeSubscriptedExp;
 
+  function expandLets
+    "Replaces each let expression with its body, where the references to the
+     bound variable are replaced with the binding."
+    input output Expression exp;
+  algorithm
+    exp := map(exp, expandLet);
+  end expandLets;
+
+  function expandLet
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      case LET() then replaceIterator(exp.body, exp.node, exp.binding);
+      else exp;
+    end match;
+  end expandLet;
+
   function replaceIterator
     "Replaces the given iterator with the given value in an expression."
     input output Expression exp;
@@ -2238,12 +2417,13 @@ public
       local
         InstNode node;
         ComponentRef cref;
-        list<String> fields;
+        list<ComponentRef> parts;
 
       // Cref is simple identifier, i
       case CREF(cref = ComponentRef.CREF())
         guard ComponentRef.isSimple(exp.cref)
-        then if InstNode.refEqual(iterator, ComponentRef.node(exp.cref)) then iteratorValue else exp;
+        then if InstNode.refEqual(iterator, ComponentRef.node(exp.cref)) then
+          applySubscripts(ComponentRef.getSubscripts(exp.cref), iteratorValue) else exp;
 
       // Cref is qualified identifier, i.x
       case CREF(cref = ComponentRef.CREF())
@@ -2252,14 +2432,13 @@ public
           node := ComponentRef.node(ComponentRef.last(exp.cref));
 
           if InstNode.refEqual(iterator, node) then
-            // Start with the given value.
-            outExp := iteratorValue;
+            cref :: parts := ComponentRef.toListReverse(exp.cref);
+            outExp := applySubscripts(ComponentRef.getSubscripts(cref), iteratorValue);
 
             // Go down into the record fields using the rest of the cref.
-            fields := list(InstNode.name(n) for n in listRest(ComponentRef.nodes(exp.cref)));
-
-            for f in fields loop
-              outExp := recordElement(f, outExp);
+            for cr in parts loop
+              outExp := recordElement(InstNode.name(ComponentRef.node(cr)), outExp);
+              outExp := applySubscripts(ComponentRef.getSubscripts(cr), outExp);
             end for;
           else
             outExp := exp;
@@ -2291,6 +2470,31 @@ public
   algorithm
     res := contains(exp, function containsIterator2(iterator = iterator));
   end containsIterator;
+
+  function uniformArrayElement
+    "The value of all elements of an array expression if they are all the same."
+    input Expression exp;
+    output Option<Expression> elem;
+  protected
+    function iteratorOccursIn
+      input tuple<InstNode, Expression> iter;
+      input Expression exp;
+      output Boolean b = containsIterator(exp, Util.tuple21(iter));
+    end iteratorOccursIn;
+  algorithm
+    elem := match exp
+      local
+        Expression body;
+        list<tuple<InstNode, Expression>> iters;
+      case CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = body, iters = iters))
+        guard not List.any(iters, function iteratorOccursIn(exp = body))
+        then uniformArrayElement(body);
+      case CALL() guard Call.isNamed(exp.call, "fill")
+        then uniformArrayElement(listHead(Call.arguments(exp.call)));
+      case _ guard not Type.isArray(typeOf(exp)) then SOME(exp);
+      else NONE();
+    end match;
+  end uniformArrayElement;
 
   function isIteratorNamed
     input Expression exp;
@@ -2493,13 +2697,14 @@ public
 
       case IF() then "if " + toString(exp.condition) + " then " + toString(exp.trueBranch) + " else " + toString(exp.falseBranch);
 
-      case CAST() then if Flags.isSet(Flags.NF_API) then
+      case CAST() then if InstContext.inApiMode() then
                          toString(exp.exp)
                        else
                          "CAST(" + Type.toString(exp.ty) + ", " + toString(exp.exp) + ")";
 
       case BOX() then "BOX(" + toString(exp.exp) + ")";
       case UNBOX() then "UNBOX(" + toString(exp.exp) + ")";
+      case LET() then "let " + InstNode.name(exp.node) + " = " + toString(exp.binding) + " in " + toString(exp.body);
       case SUBSCRIPTED_EXP() then "(" + toString(exp.exp) + ")" + Subscript.toStringList(exp.subscripts);
       case TUPLE_ELEMENT() then toString(exp.tupleExp) + "[" + intString(exp.index) + "]";
       case RECORD_ELEMENT() then "(" + toString(exp.recordExp) + ")." + exp.fieldName;
@@ -2602,6 +2807,7 @@ public
       case UNBOX() then toFlatString(exp.exp, format);
       case BOX() then toFlatString(exp.exp, format);
 
+      case LET() then toFlatString(replaceIterator(exp.body, exp.node, exp.binding), format);
       case SUBSCRIPTED_EXP() then "(" + toFlatString(exp.exp, format) + ")" + Subscript.toFlatStringList(exp.subscripts, format, escapeQuotes = false);
       case TUPLE_ELEMENT() then toFlatString(exp.tupleExp, format);
       case RECORD_ELEMENT() then "(" + toFlatString(exp.recordExp, format) + ")." + exp.fieldName;
@@ -2725,6 +2931,7 @@ public
       case RELATION() then 6;
       case RANGE() then 10;
       case IF() then 11;
+      case LET() then 11;
       case CAST() then priority(exp.exp, lhs);
       case BOX() then priority(exp.exp, lhs);
       case UNBOX() then priority(exp.exp, lhs);
@@ -2960,6 +3167,8 @@ public
       case BOX() then DAE.BOX(toDAE(exp.exp));
       case UNBOX() then DAE.UNBOX(toDAE(exp.exp), Type.toDAE(exp.ty));
 
+      case LET() then DAE.LET(InstNode.name(exp.node), toDAE(exp.binding), toDAE(exp.body));
+
       case SUBSCRIPTED_EXP()
         then DAE.ASUB(toDAE(exp.exp), list(Subscript.toDAE(s) for s in exp.subscripts));
 
@@ -2994,7 +3203,6 @@ public
           DAE.EMPTY("", DAE.CREF_IDENT("$dummy", dty, {}), dty, Type.toString(exp.ty));
 
       case SHARED_LITERAL() then DAE.SHARED_LITERAL(exp.index, toDAE(exp.exp));
-      case CODE() then DAE.CODE(exp.code, DAE.T_UNKNOWN_DEFAULT);
       case FILENAME()
         then if Flags.getConfigBool(Flags.BUILDING_FMU) then
                DAE.CALL(Absyn.Path.IDENT("OpenModelica_fmuLoadResource"),
@@ -3190,10 +3398,10 @@ public
   end fromDAEValueRecord;
 
   function quoteCode
-    "Quotes an argument or binding of a $Code type, as Static.elabCodeExp does:
-     a TypeName is a path, a VariableName a component reference or der of
-     one, VariableNames an array of those, and an Expression or
-     ExpressionOrModification is kept as written."
+    "Quotes an argument or binding of a $Code type: a TypeName is a path, a
+     VariableName a component reference or der of one, VariableNames an array
+     of those, and an Expression or ExpressionOrModification is kept as
+     written."
     input Absyn.Exp exp;
     input Type ty;
     input SourceInfo info;
@@ -3491,6 +3699,14 @@ public
         then
           if referenceEq(exp.exp, e1) then exp else unbox(e1);
 
+      case LET()
+        algorithm
+          e1 := map(exp.binding, func);
+          e2 := map(exp.body, func);
+        then
+          if referenceEq(exp.binding, e1) and referenceEq(exp.body, e2)
+            then exp else LET(exp.node, e1, e2);
+
       case SUBSCRIPTED_EXP()
         algorithm
           e1 := map(exp.exp, func);
@@ -3703,6 +3919,14 @@ public
         then
           if referenceEq(exp.exp, e1) then exp else unbox(e1);
 
+      case LET()
+        algorithm
+          e1 := mapReverse(exp.binding, func);
+          e2 := mapReverse(exp.body, func);
+        then
+          if referenceEq(exp.binding, e1) and referenceEq(exp.body, e2)
+            then exp else LET(exp.node, e1, e2);
+
       case SUBSCRIPTED_EXP()
         then SUBSCRIPTED_EXP(mapReverse(exp.exp, func),
           list(Subscript.mapExp(s, func) for s in exp.subscripts), exp.ty, exp.split);
@@ -3869,6 +4093,14 @@ public
           e1 := func(exp.exp);
         then
           if referenceEq(exp.exp, e1) then exp else unbox(e1);
+
+      case LET()
+        algorithm
+          e1 := func(exp.binding);
+          e2 := func(exp.body);
+        then
+          if referenceEq(exp.binding, e1) and referenceEq(exp.body, e2)
+            then exp else LET(exp.node, e1, e2);
 
       case SUBSCRIPTED_EXP()
         then SUBSCRIPTED_EXP(func(exp.exp),
@@ -4091,6 +4323,12 @@ public
       case BOX() then fold(exp.exp, func, arg);
       case UNBOX() then fold(exp.exp, func, arg);
 
+      case LET()
+        algorithm
+          result := fold(exp.binding, func, arg);
+        then
+          fold(exp.body, func, result);
+
       case SUBSCRIPTED_EXP()
         algorithm
           result := fold(exp.exp, func, arg);
@@ -4239,6 +4477,13 @@ public
       case BOX() algorithm apply(exp.exp, func); then ();
       case UNBOX() algorithm apply(exp.exp, func); then ();
 
+      case LET()
+        algorithm
+          apply(exp.binding, func);
+          apply(exp.body, func);
+        then
+          ();
+
       case SUBSCRIPTED_EXP()
         algorithm
           apply(exp.exp, func);
@@ -4374,6 +4619,13 @@ public
       case CAST() algorithm func(exp.exp); then ();
       case BOX() algorithm func(exp.exp); then ();
       case UNBOX() algorithm func(exp.exp); then ();
+
+      case LET()
+        algorithm
+          func(exp.binding);
+          func(exp.body);
+        then
+          ();
 
       case SUBSCRIPTED_EXP()
         algorithm
@@ -4583,6 +4835,14 @@ public
           (e1, arg) := mapFold(exp.exp, func, arg);
         then
           if referenceEq(exp.exp, e1) then exp else unbox(e1);
+
+      case LET()
+        algorithm
+          (e1, arg) := mapFold(exp.binding, func, arg);
+          (e2, arg) := mapFold(exp.body, func, arg);
+        then
+          if referenceEq(exp.binding, e1) and referenceEq(exp.body, e2)
+            then exp else LET(exp.node, e1, e2);
 
       case SUBSCRIPTED_EXP()
         algorithm
@@ -4816,6 +5076,14 @@ public
         then
           if referenceEq(exp.exp, e1) then exp else unbox(e1);
 
+      case LET()
+        algorithm
+          (e1, arg) := func(exp.binding, arg);
+          (e2, arg) := func(exp.body, arg);
+        then
+          if referenceEq(exp.binding, e1) and referenceEq(exp.body, e2)
+            then exp else LET(exp.node, e1, e2);
+
       case SUBSCRIPTED_EXP()
         algorithm
           (e1, arg) := func(exp.exp, arg);
@@ -4977,6 +5245,7 @@ public
       case BOX() then contains(exp.exp, func);
       case UNBOX() then contains(exp.exp, func);
 
+      case LET() then contains(exp.binding, func) or contains(exp.body, func);
       case SUBSCRIPTED_EXP()
         then contains(exp.exp, func) or Subscript.listContainsExp(exp.subscripts, func);
 
@@ -5092,6 +5361,7 @@ public
       case BOX() then func(exp.exp);
       case UNBOX() then func(exp.exp);
 
+      case LET() then func(exp.binding) or func(exp.body);
       case SUBSCRIPTED_EXP()
         then func(exp.exp) or Subscript.listContainsExpShallow(exp.subscripts, func);
 
@@ -5120,10 +5390,11 @@ public
     input Expression arrayExp;
     output Boolean allEqual;
   algorithm
-    allEqual := matchcontinue arrayExp
-      case ARRAY() then arrayAllEqual2(arrayExp, arrayFirstScalar(arrayExp));
-      else true;
-    end matchcontinue;
+    try
+      allEqual := arrayAllEqual2(arrayExp, arrayFirstScalar(arrayExp));
+    else
+      allEqual := false;
+    end try;
   end arrayAllEqual;
 
   function arrayAllEqual2
@@ -6202,6 +6473,7 @@ public
       case CAST() then variability(exp.exp);
       case BOX() then variability(exp.exp);
       case UNBOX() then variability(exp.exp);
+      case LET() then Prefixes.variabilityMax(variability(exp.binding), variability(exp.body));
       case SUBSCRIPTED_EXP()
         then Prefixes.variabilityMax(variability(exp.exp), Subscript.variabilityList(exp.subscripts));
       case TUPLE_ELEMENT() then variability(exp.tupleExp);
@@ -6284,6 +6556,7 @@ public
       case CAST() then purity(exp.exp);
       case BOX() then purity(exp.exp);
       case UNBOX() then purity(exp.exp);
+      case LET() then Prefixes.purityMin(purity(exp.binding), purity(exp.body));
       case SUBSCRIPTED_EXP()
         then Prefixes.purityMin(purity(exp.exp), Subscript.purityList(exp.subscripts));
       case TUPLE_ELEMENT() then purity(exp.tupleExp);
@@ -7390,6 +7663,8 @@ public
       case CAST() then toJSON(exp.exp);
       case BOX() then toJSON(exp.exp);
       case UNBOX() then toJSON(exp.exp);
+
+      case LET() then toJSON(replaceIterator(exp.body, exp.node, exp.binding));
 
       case SUBSCRIPTED_EXP()
         algorithm

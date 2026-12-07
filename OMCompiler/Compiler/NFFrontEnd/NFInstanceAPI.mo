@@ -122,7 +122,7 @@ algorithm
               "/lib/omc/AnnotationsBuiltin_" +
               Util.stringReplaceChar(annotationVersion, ".", "_") +
               ".mo";
-  program := Parser.parse(filename, "UTF-8");
+  program := Parser.parse(filename, "UTF-8", acceptedGram = Flags.METAMODELICA);
 end annotationProgram;
 
 public function mkTop
@@ -643,13 +643,13 @@ public function storeModelInstanceReference
   "Stores a boxed JSON value and returns a 1-based handle (0 on failure)."
   input JSON json;
   output Integer handle;
-  external "C" handle = ModelInstanceReference_store(json) annotation(Library = "omcruntime");
+  external "C" handle = ModelInstanceReference_store(json);
 end storeModelInstanceReference;
 
 public function releaseModelInstanceReferenceImpl
   input Integer handle;
   output Boolean success;
-  external "C" success = ModelInstanceReference_release(handle) annotation(Library = "omcruntime");
+  external "C" success = ModelInstanceReference_release(handle);
 end releaseModelInstanceReferenceImpl;
 
 function parseModifier
@@ -2080,29 +2080,6 @@ algorithm
     else ();
   end match;
 end dumpJSONSCodeMod_impl;
-
-function dumpJSONRedeclareType
-  input SCode.Element element;
-  input InstNode scope;
-  input output JSON json;
-protected
-  Absyn.Path path;
-  InstContext.Type context;
-  InstNode cls;
-algorithm
-  () := matchcontinue element
-    case SCode.Element.COMPONENT()
-      algorithm
-        path := AbsynUtil.typeSpecPath(element.typeSpec);
-        context := InstContext.set(NFInstContext.RELAXED, NFInstContext.FAST_LOOKUP);
-        cls := Lookup.lookupName(path, scope, context, checkAccessViolations = false);
-        json := JSON.addPair("$type", dumpJSONNodePath(cls), json);
-      then
-        ();
-
-    else ();
-  end matchcontinue;
-end dumpJSONRedeclareType;
 
 function dumpJSONSCodeElement
   input SCode.Element element;

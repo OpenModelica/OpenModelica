@@ -44,9 +44,7 @@
 #include "Util/Helper.h"
 #include "MainWindow.h"
 #include "Modeling/LibraryTreeWidget.h"
-//! @todo Remove this once new frontend is used as default and old frontend is removed.
 #include "Options/OptionsDialog.h"
-#include "Simulation/TranslationFlagsWidget.h"
 #include "PlotTranslator.h"
 
 #include <locale.h>
@@ -63,8 +61,6 @@
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 #include <QStyleHints>
 #endif // #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-
-#include "../../OMCompiler/Compiler/runtime/settingsimpl.h"
 
 #define QT_LIBRRY_INFO_PATH_OR_LOCATION QLibraryInfo::path
 #define QT_LIBRRY_INFO_QMLIP QLibraryInfo::QmlImportsPath
@@ -218,14 +214,29 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
   // light before that. The --DarkMode command line option overrides the
   // setting. The testsuite always runs in light mode.
   bool darkMode = false;
+  int colorScheme = GeneralSettingsPage::SystemColorScheme;
   if (!testsuiteRunning) {
-    const int colorScheme = Utilities::getApplicationSettings()->value("colorScheme", GeneralSettingsPage::SystemColorScheme).toInt();
+    colorScheme = Utilities::getApplicationSettings()->value("colorScheme", GeneralSettingsPage::SystemColorScheme).toInt();
     if (colorScheme == GeneralSettingsPage::DarkColorScheme) {
       darkMode = true;
     } else if (colorScheme == GeneralSettingsPage::SystemColorScheme) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
       darkMode = styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 #endif // #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+#if defined(__EMSCRIPTEN__)
+      // The scheme selected in the launcher of the web clients, if any.
+      const int webColorScheme = EM_ASM_INT({
+        try {
+          const theme = localStorage.getItem('om-theme');
+          return theme === 'dark' ? 2 : theme === 'light' ? 1 : 0;
+        } catch (e) {
+          return 0;
+        }
+      });
+      if (webColorScheme != GeneralSettingsPage::SystemColorScheme) {
+        darkMode = webColorScheme == GeneralSettingsPage::DarkColorScheme;
+      }
+#endif
     }
     for (int i = 1; i < arguments().size(); i++) {
       bool argumentDarkMode = false;
@@ -237,11 +248,15 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
   setProperty("omeditDarkMode", darkMode);
 #if defined(__EMSCRIPTEN__)
   // The page around the application (OMEdit-qt.html) takes the same scheme.
+  // It reads omedit-theme before the next start, when OMEdit sets the scheme.
   EM_ASM({
     const theme = $0 ? 'dark' : 'light';
     document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('omedit-theme', theme); } catch (e) {}
-  }, darkMode);
+    try {
+      if ($1) localStorage.setItem('omedit-theme', theme);
+      else localStorage.removeItem('omedit-theme');
+    } catch (e) {}
+  }, darkMode, colorScheme != GeneralSettingsPage::SystemColorScheme);
 #endif
 
 /* Qt 6.8 defaults to the system color scheme. Pin the scheme to the mode
@@ -494,27 +509,6 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
 #else
     WasmSplash::finish();
 #endif
-    //! @todo Remove this once new frontend is used as default and old frontend is removed.
-    //! Fixes issue #7456
-    if (OptionsDialog::instance()->getSimulationPage()->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->isChecked()) {
-      QMessageBox *pMessageBox = new QMessageBox;
-      pMessageBox->setWindowTitle(QString("%1 - %2").arg(Helper::applicationName, Helper::question));
-      pMessageBox->setIcon(QMessageBox::Question);
-      pMessageBox->setAttribute(Qt::WA_DeleteOnClose);
-      pMessageBox->setText(tr("You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?"));
-      pMessageBox->addButton(tr("Switch to new frontend"), QMessageBox::AcceptRole);
-      pMessageBox->addButton(tr("Keep using old frontend"), QMessageBox::RejectRole);
-      int answer = pMessageBox->exec();
-      switch (answer) {
-        case QMessageBox::AcceptRole:
-          OptionsDialog::instance()->getSimulationPage()->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->setChecked(false);
-          OptionsDialog::instance()->saveSimulationSettings();
-          break;
-        case QMessageBox::RejectRole:
-        default:
-          break;
-      }
-    }
   }
   }; // initMainWindow
 #if defined(__EMSCRIPTEN__)

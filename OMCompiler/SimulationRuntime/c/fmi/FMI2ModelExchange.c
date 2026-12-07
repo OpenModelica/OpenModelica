@@ -29,6 +29,8 @@
 extern "C" {
 #endif
 
+#include <float.h>
+
 #include "FMICommon.h"
 #include "FMI2Common.h"
 
@@ -47,7 +49,7 @@ void* FMI2ModelExchangeConstructor_OMC(int fmi_log_level, char* working_director
   FMI2ME->JMCallbacks.calloc = calloc;
   FMI2ME->JMCallbacks.realloc = realloc;
   FMI2ME->JMCallbacks.free = free;
-  FMI2ME->JMCallbacks.logger = importlogger;
+  FMI2ME->JMCallbacks.logger = fmi2importlogger;
   FMI2ME->JMCallbacks.log_level = FMI2ME->FMILogLevel;
   FMI2ME->JMCallbacks.context = 0;
   FMI2ME->FMIImportContext = fmi_import_allocate_context(&FMI2ME->JMCallbacks);
@@ -281,12 +283,15 @@ int fmi2EndEventUpdate_OMC(void* in_fmi2me)
 
 /*
  * parameter flowStates is dummy and is only used to run the equations in sequence.
- * Returns FMI EventInfo nextEventTime
+ * Returns FMI EventInfo nextEventTime, or DBL_MAX if the FMU has no time event.
  */
 double fmi2nextEventTime_OMC(void* in_fmi2me, double flowStates)
 {
   FMI2ModelExchange* FMI2ME = (FMI2ModelExchange*)in_fmi2me;
-  return FMI2ME->FMIEventInfo->nextEventTime;
+  if (FMI2ME->FMIEventInfo->nextEventTimeDefined) {
+    return FMI2ME->FMIEventInfo->nextEventTime;
+  }
+  return DBL_MAX;
 }
 
 /*

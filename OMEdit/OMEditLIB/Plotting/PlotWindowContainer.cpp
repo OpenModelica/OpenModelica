@@ -51,12 +51,15 @@
 #include "Util/StringHandler.h"
 #include "qwt_text.h"
 
+#include <QFileInfo>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QMenu>
 #include <QMap>
+#include <QRegularExpression>
 #include <QVariant>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace OMPlot;
@@ -105,6 +108,31 @@ QString PlotWindowContainer::getUniqueName(QString name, int number)
     }
   }
   return newName;
+}
+
+/*!
+ * \brief PlotWindowContainer::getNextName
+ * Returns the next free "<name>:N" for name, e.g., "Plot:2" for "Plot:1" or "Plot : 1".
+ * \param name
+ * \param pWindow - the window that gets the name. Its own name is not taken.
+ * \param usedNames - names that are taken in addition to the window names.
+ * \return
+ */
+QString PlotWindowContainer::getNextName(const QString &name, QWidget *pWindow, const QSet<QString> &usedNames)
+{
+  QSet<QString> takenNames = usedNames;
+  foreach (QMdiSubWindow *pSubWindow, subWindowList()) {
+    if (pSubWindow->widget() != pWindow) {
+      takenNames.insert(pSubWindow->widget()->windowTitle());
+    }
+  }
+  const QRegularExpressionMatch match = QRegularExpression("^(.*\\S)\\s*:\\s*\\d+$").match(name);
+  const QString prefix = (match.hasMatch() ? match.captured(1) : name) + ":";
+  int number = 1;
+  while (takenNames.contains(prefix + QString::number(number))) {
+    number++;
+  }
+  return prefix + QString::number(number);
 }
 
 bool PlotWindowContainer::isUniqueName(QString name)
@@ -192,6 +220,26 @@ AnimationWindow* PlotWindowContainer::getCurrentAnimationWindow()
       return 0;
     }
   }
+}
+
+/*!
+ * \brief PlotWindowContainer::getAnimationWindow
+ * Returns the most recently active animation window showing fileName, or null if there is none.
+ * \param fileName
+ * \return
+ */
+AnimationWindow* PlotWindowContainer::getAnimationWindow(const QString &fileName)
+{
+  QList<QMdiSubWindow*> subWindowsList = subWindowList(QMdiArea::ActivationHistoryOrder);
+  for (int i = subWindowsList.size() - 1 ; i >= 0 ; i--) {
+    if (isAnimationWindow(subWindowsList.at(i)->widget())) {
+      AnimationWindow *pAnimationWindow = qobject_cast<AnimationWindow*>(subWindowsList.at(i)->widget());
+      if (pAnimationWindow && QFileInfo(pAnimationWindow->getFilePath()) == QFileInfo(fileName)) {
+        return pAnimationWindow;
+      }
+    }
+  }
+  return 0;
 }
 #endif
 
@@ -320,7 +368,7 @@ PlotWindow* PlotWindowContainer::addPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOT);
-    pPlotWindow->setWindowTitle(getUniqueName("Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -363,7 +411,7 @@ void PlotWindowContainer::addParametricPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOTPARAMETRIC);
-    pPlotWindow->setWindowTitle(getUniqueName("Parametric Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Parametric Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -403,7 +451,7 @@ void PlotWindowContainer::addArrayPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOTARRAY);
-    pPlotWindow->setWindowTitle(getUniqueName("Array Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Array Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -452,7 +500,7 @@ PlotWindow* PlotWindowContainer::addInteractivePlotWindow(QString owner, int por
     pPlotWindow->setPlotType(PlotWindow::PLOTINTERACTIVE);
     pPlotWindow->setInteractiveOwner(owner);
     pPlotWindow->setInteractivePort(port);
-    connect(pPlotWindow, SIGNAL(closingDown()), SLOT(removeInteractivePlotWindow()));
+    connect(pPlotWindow, &PlotWindow::closingDown, this, &PlotWindowContainer::removeInteractivePlotWindow);
     pPlotWindow->setWindowTitle(tr("Interactive Plot: %1").arg(owner));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
@@ -497,7 +545,7 @@ void PlotWindowContainer::addArrayParametricPlotWindow()
   try {
     PlotWindow *pPlotWindow = new PlotWindow(QStringList(), this, false, OptionsDialog::instance()->getGeneralSettingsPage()->getToolbarIconSizeSpinBox()->value());
     pPlotWindow->setPlotType(PlotWindow::PLOTARRAYPARAMETRIC);
-    pPlotWindow->setWindowTitle(getUniqueName("Array Parametric Plot : "));
+    pPlotWindow->setWindowTitle(getUniqueName("Array Parametric Plot:"));
     pPlotWindow->setTitle("");
     pPlotWindow->setLegendPosition("top");
     pPlotWindow->setAutoScale(OptionsDialog::instance()->getPlottingPage()->getAutoScaleCheckBox()->isChecked());
@@ -543,7 +591,7 @@ void PlotWindowContainer::addAnimationWindow()
 {
 #if !defined(WITHOUT_ANIMATION)
   AnimationWindow *pAnimationWindow = new AnimationWindow(this);
-  pAnimationWindow->setWindowTitle(getUniqueName("Animation : "));
+  pAnimationWindow->setWindowTitle(getUniqueName("Animation:"));
   bool maximize = subWindowList().isEmpty();
   QMdiSubWindow *pSubWindow = addSubWindow(pAnimationWindow);
   addCloseActionsToSubWindowSystemMenu(pSubWindow);
@@ -610,7 +658,7 @@ void PlotWindowContainer::renamePlotWindow()
                                        tr("Name:"),
                                        QLineEdit::Normal,
                                        pMdiSubWindow->windowTitle(), &okPressed);
-  if (okPressed && !text.isEmpty()) {
+  if (okPressed && !text.isEmpty() && text != pMdiSubWindow->windowTitle()) {
     if (isUniqueName(text)) {
       pMdiSubWindow->widget()->setWindowTitle(text);
     }
@@ -764,25 +812,21 @@ void PlotWindowContainer::saveFigureInModel()
     return;
   }
 
-  auto makeAxisAnnotation = [](const QString &label, const QString &min, const QString &max, bool logarithmic) {
-    QStringList fields;
-    bool minOk = false;
-    bool maxOk = false;
-    min.toDouble(&minOk);
-    max.toDouble(&maxOk);
-    if (minOk) {
-      fields.append(QString("min=%1").arg(min));
+  auto makeAxis = [](const QString &label, bool hasRange, double min, double max, bool logarithmic) {
+    auto pAxis = std::make_unique<ModelInstance::Axis>();
+    if (hasRange && std::isfinite(min)) {
+      pAxis->setMin(FlatModelica::Expression(min));
     }
-    if (maxOk) {
-      fields.append(QString("max=%1").arg(max));
+    if (hasRange && std::isfinite(max)) {
+      pAxis->setMax(FlatModelica::Expression(max));
     }
-    if (!label.isEmpty()) {
-      fields.append(QString("label=\"%1\"").arg(StringHandler::escapeString(label)));
-    }
+    pAxis->setLabel(label);
     if (logarithmic) {
-      fields.append("scale=AxisScale(\"Log\",10)");
+      auto pScale = std::make_unique<ModelInstance::AxisScale>();
+      pScale->setScaleType("Log");
+      pAxis->setScale(std::move(pScale));
     }
-    return fields.isEmpty() ? QString() : QString("Axis(%1)").arg(fields.join(","));
+    return pAxis;
   };
 
   const QwtScaleDiv &xScale = pPlotWindow->getPlot()->axisScaleDiv(QwtPlot::xBottom);
@@ -794,13 +838,38 @@ void PlotWindowContainer::saveFigureInModel()
   const double yMinimum = isZoomed ? qMin(zoomRect.top(), zoomRect.bottom()) : yScale.lowerBound();
   const double yMaximum = isZoomed ? qMax(zoomRect.top(), zoomRect.bottom()) : yScale.upperBound();
   const bool yAxisAutoScale = pPlotWindow->getPlot()->axisAutoScale(QwtPlot::yLeft);
+  const QwtScaleDiv &yRightScale = pPlotWindow->getPlot()->axisScaleDiv(QwtPlot::yRight);
+  const bool yRightAxisAutoScale = pPlotWindow->getPlot()->axisAutoScale(QwtPlot::yRight);
   const QString plotTitle = pPlotWindow->getPlot()->title().text();
   const QVariant figureTitleProperty = pPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str());
-  const QString figureTitle = figureTitleProperty.isValid() ? figureTitleProperty.toString() : pPlotWindow->windowTitle();
+  // The figure gets the title of the window and replaces the figure that the window is linked to, if any.
+  const QString oldFigureTitle = figureTitleProperty.toString();
+  QString figureTitle = pPlotWindow->windowTitle();
+  if (figureTitle != oldFigureTitle) {
+    // Do not replace another figure with the same title.
+    QSet<QString> figureTitles;
+    foreach (const QString &className, curvesByModel.keys()) {
+      LibraryTreeItem *pLibraryTreeItem = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->findLibraryTreeItem(className);
+      if (pLibraryTreeItem && pLibraryTreeItem->getModelWidget() && pLibraryTreeItem->getModelWidget()->getModelInstance()) {
+        const ModelInstance::DocumentationAnnotation *pDocumentationAnnotation = pLibraryTreeItem->getModelWidget()->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
+        if (pDocumentationAnnotation) {
+          for (const auto &pFigure : pDocumentationAnnotation->getFigures()) {
+            figureTitles.insert(pFigure->getTitle());
+          }
+        }
+      }
+    }
+    if (figureTitles.contains(figureTitle)) {
+      figureTitle = getNextName(figureTitle, pPlotWindow, figureTitles);
+    }
+  }
   bool savedAnyFigure = false;
   foreach (const QString &className, curvesByModel.keys()) {
-    QStringList curveAnnotations;
+    auto pPlot = std::make_unique<ModelInstance::Plot>();
     const QList<PlotCurve*> modelCurves = curvesByModel.value(className);
+    const bool usesRightYAxis = std::any_of(modelCurves.cbegin(), modelCurves.cend(), [](PlotCurve *pPlotCurve) {
+      return pPlotCurve->isYAxisRight();
+    });
     bool timeXAxis = pPlotWindow->isPlot();
     bool hasTimeValues = false;
     double timeStart = 0.0;
@@ -824,30 +893,39 @@ void PlotWindowContainer::saveFigureInModel()
           }
         }
       }
-      QStringList curveFields;
-      if (xVariable != QStringLiteral("time")) {
-        curveFields.append(QString("x=\"%1\"").arg(StringHandler::escapeString(xVariable)));
+      auto pCurve = std::make_unique<ModelInstance::Curve>();
+      try {
+        pCurve->setX(FlatModelica::Expression::parse(xVariable));
+        pCurve->setY(FlatModelica::Expression::parse(pPlotCurve->getYVariable()));
+      } catch (const std::exception &) {
+        MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica,
+                                                              tr("Cannot save curve %1 in figure %2 because it is not a valid expression.").arg(pPlotCurve->getYVariable(), figureTitle),
+                                                              Helper::scriptingKind, Helper::errorLevel));
+        continue;
       }
-      curveFields.append(QString("y=%1").arg(pPlotCurve->getYVariable()));
-      if (!pPlotCurve->getCustomTitle().isEmpty()) {
-        curveFields.append(QString("legend=\"%1\"").arg(StringHandler::escapeString(pPlotCurve->getCustomTitle())));
+      pCurve->setLegend(pPlotCurve->getCustomTitle());
+      if (pPlotCurve->isYAxisRight()) {
+        pCurve->setYAxis(ModelInstance::Curve::YAxis::Right);
       }
-      if (i != 0) {
-        curveFields.append(QString("zOrder=%1").arg(i));
-      }
-      curveAnnotations.append(QString("Curve(%1)").arg(curveFields.join(",")));
+      pCurve->setZOrder(i);
+      pPlot->addCurve(std::move(pCurve));
     }
     const bool showsFullTimeRange = timeXAxis && hasTimeValues
         && xMinimum <= timeStart && xMaximum >= timeStop;
     const double timeUnitFactor = timeXAxis && !showsFullTimeRange ? pPlotWindow->getTimeUnitFactor() : 1.0;
-    const QString xMin = showsFullTimeRange ? QString() : StringHandler::number(xMinimum / timeUnitFactor);
-    const QString xMax = showsFullTimeRange ? QString() : StringHandler::number(xMaximum / timeUnitFactor);
-    const QString xAxis = makeAxisAnnotation(pPlotWindow->getXCustomLabel(), xMin, xMax,
-                                             pPlotWindow->getLogXCheckBox()->isChecked());
-    const QString yMin = yAxisAutoScale ? QString() : StringHandler::number(yMinimum);
-    const QString yMax = yAxisAutoScale ? QString() : StringHandler::number(yMaximum);
-    const QString yAxis = makeAxisAnnotation(pPlotWindow->getYCustomLabel(), yMin, yMax,
-                                             pPlotWindow->getLogYCheckBox()->isChecked());
+    pPlot->setTitle(plotTitle);
+    pPlot->setXAxis(makeAxis(pPlotWindow->getXCustomLabel(), !showsFullTimeRange, xMinimum / timeUnitFactor,
+                             xMaximum / timeUnitFactor, pPlotWindow->getLogXCheckBox()->isChecked()));
+    pPlot->setYAxis(makeAxis(pPlotWindow->getYCustomLabel(), !yAxisAutoScale, yMinimum, yMaximum,
+                             pPlotWindow->getLogYCheckBox()->isChecked()));
+    if (usesRightYAxis) {
+      pPlot->setYRightAxis(makeAxis(pPlotWindow->getYRightCustomLabel(), !yRightAxisAutoScale, yRightScale.lowerBound(),
+                                    yRightScale.upperBound(), pPlotWindow->getLogYCheckBox()->isChecked()));
+    }
+    auto pFigure = std::make_unique<ModelInstance::Figure>();
+    pFigure->setTitle(figureTitle);
+    pFigure->setPreferred(true);
+    pFigure->addPlot(std::move(pPlot));
 
     LibraryTreeItem *pLibraryTreeItem = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->findLibraryTreeItem(className);
     if (!pLibraryTreeItem || !pLibraryTreeItem->isModelica() || pLibraryTreeItem->isSystemLibrary()) {
@@ -857,19 +935,6 @@ void PlotWindowContainer::saveFigureInModel()
       continue;
     }
 
-    QStringList plotFields;
-    if (!plotTitle.isEmpty()) {
-      plotFields.append(QString("title=\"%1\"").arg(StringHandler::escapeString(plotTitle)));
-    }
-    plotFields.append(QString("curves={%1}").arg(curveAnnotations.join(",")));
-    if (!xAxis.isEmpty()) {
-      plotFields.append(QString("x=%1").arg(xAxis));
-    }
-    if (!yAxis.isEmpty()) {
-      plotFields.append(QString("y=%1").arg(yAxis));
-    }
-    const QString figureAnnotation = QString("Figure(title=\"%1\",preferred=true,plots={Plot(%2)})")
-                                     .arg(StringHandler::escapeString(figureTitle), plotFields.join(","));
     ModelWidget *pModelWidget = pLibraryTreeItem->getModelWidget();
     if (!pModelWidget) {
       MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica,
@@ -887,14 +952,16 @@ void PlotWindowContainer::saveFigureInModel()
     const ModelInstance::DocumentationAnnotation *pDocumentationAnnotation = pModelInstance->getAnnotation()->getDocumentationAnnotation();
     const ModelInstance::DocumentationAnnotation emptyDocumentation;
     const ModelInstance::DocumentationAnnotation &documentation = pDocumentationAnnotation ? *pDocumentationAnnotation : emptyDocumentation;
-    const QString oldAnnotation = QString("annotate=%1").arg(documentation.toString());
-    const QString newAnnotation = QString("annotate=%1").arg(documentation.toString(figureTitle, figureAnnotation));
+    const QString newAnnotation = QString("annotate=%1").arg(documentation.toString(*pFigure, oldFigureTitle));
 
-    pModelWidget->beginMacro(tr("Save Figure in model %1").arg(className));
-    pModelWidget->getUndoStack()->push(new UpdateClassAnnotationCommand(pLibraryTreeItem, oldAnnotation, newAnnotation));
-    pModelWidget->endMacro();
-    // Keep the loaded model-instance data in sync for later saves without reloading it from OMC.
-    pModelInstance->getOrCreateAnnotation()->getOrCreateDocumentationAnnotation()->setFigureAnnotation(figureTitle, figureAnnotation);
+    ModelInfo oldModelInfo = pModelWidget->createModelInfo();
+    if (!MainWindow::instance()->getOMCProxy()->addClassAnnotation(className, newAnnotation)) {
+      continue;
+    }
+    // Keep the loaded model-instance data in sync without reloading it from OMC.
+    pModelInstance->getOrCreateAnnotation()->getOrCreateDocumentationAnnotation()->setFigure(std::move(pFigure), oldFigureTitle);
+    ModelInfo newModelInfo = pModelWidget->createModelInfo();
+    pModelWidget->getUndoStack()->push(new OMCUndoCommand(pLibraryTreeItem, oldModelInfo, newModelInfo, tr("Save Figure in model %1").arg(className), true));
     pModelWidget->updateModelText();
     savedAnyFigure = true;
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Saved figure %1 in model %2.").arg(figureTitle, className),
@@ -902,6 +969,9 @@ void PlotWindowContainer::saveFigureInModel()
   }
   if (!savedAnyFigure) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Could not save the figure in any model."), Helper::scriptingKind, Helper::errorLevel));
+  } else {
+    pPlotWindow->setProperty(Helper::modelicaFigureTitle.toStdString().c_str(), figureTitle);
+    pPlotWindow->setWindowTitle(figureTitle);
   }
 }
 
@@ -934,7 +1004,7 @@ void PlotWindowContainer::addRenameTabToSubWindowSystemMenu(QMdiSubWindow *pMdiS
 {
   QAction *pRenamePlotWindowAction = new QAction(tr("Rename"), pMdiSubWindow);
   pRenamePlotWindowAction->setStatusTip(tr("Renames the plot tab"));
-  connect(pRenamePlotWindowAction, SIGNAL(triggered()), SLOT(renamePlotWindow()));
+  connect(pRenamePlotWindowAction, &QAction::triggered, this, &PlotWindowContainer::renamePlotWindow);
   QMenu *pMenu = pMdiSubWindow->systemMenu();
   pMenu->addAction(pRenamePlotWindowAction);
 }

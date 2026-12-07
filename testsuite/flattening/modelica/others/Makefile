@@ -56,8 +56,6 @@ OverrideFinalTest.mo \
 Partial1.mo \
 PDEModelicaTest.mos \
 PEXPipeTotal.mo \
-Philosopher2.mo \
-Philosopher.mo \
 Protected1.mo \
 ProtectedAccess2.mo \
 ProtectedAccess.mo \
@@ -97,6 +95,7 @@ WillowForest.mo \
 Homotopy.mos \
 TestEnumAsInteger.mos \
 TestTopLevelOuter.mos \
+WarnNonStandardModelica.mos \
 
 
 # test that currently fail. Move up when fixed. 

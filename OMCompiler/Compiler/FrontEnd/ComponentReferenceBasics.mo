@@ -49,7 +49,6 @@ public import DAE;
 protected import Config;
 protected import ExpressionBasics;
 protected import List;
-protected import System;
 protected import TypesDump;
 
 public function crefDims "
@@ -129,20 +128,6 @@ algorithm
   pcr2 := crefFirstCref(cr2);
   equal := crefEqual(pcr1,pcr2);
 end crefFirstCrefEqual;
-
-public function crefFirstCrefLastCrefEqual
-"author: Frenkel TUD
-  Returns true if the ComponentRefs have the same first Cref."
-  input DAE.ComponentRef cr1 "First Cref";
-  input DAE.ComponentRef cr2 "Last Cref";
-  output Boolean equal;
-protected
-  DAE.ComponentRef pcr1,pcr2;
-algorithm
-  pcr1 := crefFirstCref(cr1);
-  pcr2 := crefLastCref(cr2);
-  equal := crefEqual(pcr1,pcr2);
-end crefFirstCrefLastCrefEqual;
 
 public function crefFirstCref
 "Returns the first part of a component reference, i.e the identifier"
@@ -433,42 +418,6 @@ algorithm
   end for;
 end crefLexicalCompareSubsAtEnd2;
 
-public function crefContainedIn
-"author: PA
-  Returns true if second arg is a sub component ref of first arg.
-  For instance, b.c. is a sub_component of a.b.c."
-  input DAE.ComponentRef containerCref "the cref that might contain";
-  input DAE.ComponentRef containedCref "cref that might be contained";
-  output Boolean outBoolean;
-algorithm
-  outBoolean := matchcontinue (containerCref, containedCref)
-    local
-      DAE.ComponentRef full,partOf,cr2;
-      Boolean res;
-
-    // a qualified cref cannot be contained in an ident cref.
-    case (DAE.CREF_IDENT(), DAE.CREF_QUAL()) then false;
-
-    // see if they are equal
-    case (full, partOf)
-      algorithm
-        true := crefEqualNoStringCompare(full, partOf);
-      then
-        true;
-
-    // dive into
-    case (full as DAE.CREF_QUAL(componentRef = cr2), partOf)
-      algorithm
-        false := crefEqualNoStringCompare(full, partOf);
-        res := crefContainedIn(cr2,partOf);
-      then
-        res;
-
-    // anything else is false
-    else false;
-  end matchcontinue;
-end crefContainedIn;
-
 public function crefPrefixOf
 "author: PA
   Returns true if prefixCref is a prefix of fullCref
@@ -575,110 +524,6 @@ algorithm
   b := not List.isMemberOnTrue(cref,lst,crefEqual);
 end crefNotInLst;
 
-public function crefEqualVerySlowStringCompareDoNotUse
-"Returns true if two component references are equal,
-  comparing strings if no other solution is found"
-  input DAE.ComponentRef inComponentRef1;
-  input DAE.ComponentRef inComponentRef2;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := matchcontinue (inComponentRef1,inComponentRef2)
-    local
-      DAE.Ident n1,n2,s1,s2;
-      list<DAE.Subscript> idx1,idx2;
-      DAE.ComponentRef cr1,cr2;
-
-    // check for pointer equality first, if they point to the same thing, they are equal
-    case (_,_)
-      algorithm
-        true := referenceEq(inComponentRef1,inComponentRef2);
-      then
-        true;
-
-    // simple identifiers
-    case (DAE.CREF_IDENT(ident = n1,subscriptLst = {}),DAE.CREF_IDENT(ident = n2,subscriptLst = {}))
-      algorithm
-        true := stringEq(n1, n2);
-      then
-        true;
-    case (DAE.CREF_IDENT(ident = n1,subscriptLst = (idx1 as _::_)),DAE.CREF_IDENT(ident = n2,subscriptLst = (idx2 as _::_)))
-      algorithm
-        true := stringEq(n1, n2);
-        true := ExpressionBasics.subscriptEqual(idx1, idx2);
-      then
-        true;
-        // BZ 2009-12
-        // For some reason in some examples we get crefs on different forms.
-        // the compare can be crefEqual(CREF_IDENT("mycref",_,{1,2,3}),CREF_IDENT("mycref[1,2,3]",_,{}))
-        // I do belive this has something to do with variable replacement and BackendDAE.
-        // TODO: investigate reason, until then keep as is.
-        // I do believe that this is the same bug as adrians qual-ident bug below.
-    case (DAE.CREF_IDENT(ident = n1,subscriptLst = {}),DAE.CREF_IDENT(ident = n2,subscriptLst = (idx2 as _::_)))
-      algorithm
-        0 := System.stringFind(n1, n2); // n2 should be first in n1!
-        s1 := n2 + "[" + ExpressionBasics.printListStr(idx2, ExpressionBasics.printSubscriptStr, ",") + "]";
-        true := stringEq(s1,n1);
-      then
-        true;
-    case (DAE.CREF_IDENT(ident = n1,subscriptLst = (idx2 as _::_)),DAE.CREF_IDENT(ident = n2,subscriptLst = {}))
-      algorithm
-        0 := System.stringFind(n2, n1); // n1 should be first in n2!
-        s1 := n1 + "[" + ExpressionBasics.printListStr(idx2, ExpressionBasics.printSubscriptStr, ",") + "]";
-        true := stringEq(s1,n2);
-      then
-        true;
-    // qualified crefs
-    case (DAE.CREF_QUAL(ident = n1,subscriptLst = idx1,componentRef = cr1),DAE.CREF_QUAL(ident = n2,subscriptLst = idx2,componentRef = cr2))
-      algorithm
-        true := stringEq(n1, n2);
-        true := crefEqualVerySlowStringCompareDoNotUse(cr1, cr2);
-        true := ExpressionBasics.subscriptEqual(idx1, idx2);
-      then
-        true;
-    // this is a VERY expensive case! Do we NEED IT??!!
-    // There is a bug here somewhere or in MetaModelica Compiler (MMC).
-    // Therefore as a last resort, print the strings and compare.
-    // adrpo: this is really not needed BUT unfortunately IT IS as
-    //        QUAL(x, IDENT(y)) == IDENT(x.y)
-    //        somewhere in the compiler the lhs is replaced by the rhs
-    //        and makes this case needed! THIS SHOULD BE FIXED!! TODO! FIXME!
-    //        NOTE: THIS IS NOT A BUG IN MMC!
-    /* adrpo: comment this and try to make it work faster with the two cases below!
-    case (cr1 as DAE.CREF_QUAL(ident = n1),cr2 as DAE.CREF_IDENT)
-      algorithm
-        s1 = printComponentRefStr(cr1);
-        s2 = printComponentRefStr(cr2);
-        true = stringEq(s1, s2);
-        // debug_print("cr1", cr1);
-        // debug_print("cr2", cr2);
-        // enableTrace();
-      then
-        true;
-    */
-    // the following two cases replaces the one below
-    // right cref is stringified!
-    case (cr1 as DAE.CREF_QUAL(ident = n1),cr2 as DAE.CREF_IDENT(ident = n2))
-      algorithm
-        0 := System.stringFind(n2, n1); // n1 should be first in n2!
-        s1 := printComponentRefStr(cr1);
-        s2 := printComponentRefStr(cr2);
-        true := stringEq(s1, s2);
-      then
-        true;
-    // left cref is stringified!
-    case (cr1 as DAE.CREF_IDENT(ident = n1),cr2 as DAE.CREF_QUAL(ident = n2))
-      algorithm
-        0 := System.stringFind(n1, n2); // n2 should be first in n1!
-        s1 := printComponentRefStr(cr1);
-        s2 := printComponentRefStr(cr2);
-        true := stringEq(s1, s2);
-      then
-        true;
-    // the crefs are not equal!
-    else false;
-  end matchcontinue;
-end crefEqualVerySlowStringCompareDoNotUse;
-
 public function crefEqualNoStringCompare
 "Returns true if two component references are equal!
   IMPORTANT! do not use this function if you have
@@ -706,18 +551,6 @@ algorithm
     else false;
   end match;
 end crefEqualNoStringCompare;
-
-public function crefEqualReturn
-"author: PA
-  Checks if two crefs are equal and if
-  so returns the cref, otherwise fail."
-  input DAE.ComponentRef cr;
-  input DAE.ComponentRef cr2;
-  output DAE.ComponentRef ocr;
-algorithm
-  true := crefEqualNoStringCompare(cr, cr2);
-  ocr := cr;
-end crefEqualReturn;
 
 public function crefEqualWithoutLastSubs
   "Checks if two crefs are equal, without considering their last subscripts."

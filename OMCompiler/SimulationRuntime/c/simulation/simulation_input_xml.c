@@ -106,12 +106,17 @@ static inline const char* findHashStringString(hash_string_string *ht, const cha
   return res;
 }
 
+/* the entry, its key and its value are one allocation */
 static inline void addHashStringString(hash_string_string **ht, const char *key, const char *val)
 {
-  hash_string_string *v = (hash_string_string*) calloc(1, sizeof(hash_string_string)); /* FIXME this isn't always freed correctly */
-  v->id=omc_strdup(key);
-  v->val=omc_strdup(val);
-  HASH_ADD_KEYPTR( hh, *ht, v->id, strlen(v->id), v );
+  size_t keyLen = strlen(key), valLen = strlen(val);
+  hash_string_string *v = (hash_string_string*) calloc(1, sizeof(hash_string_string) + keyLen + valLen + 2);
+  char *buf = (char*) (v + 1);
+  memcpy(buf, key, keyLen + 1);
+  memcpy(buf + keyLen + 1, val, valLen + 1);
+  v->id = buf;
+  v->val = buf + keyLen + 1;
+  HASH_ADD_KEYPTR( hh, *ht, v->id, keyLen, v );
 }
 
 static inline long findHashStringLongOrZero(hash_string_long *ht, const char *key)
@@ -169,8 +174,6 @@ static inline void freeHashStringString(hash_string_string *ht)
   hash_string_string *c, *tmp;
   HASH_ITER(hh, ht, c, tmp) {
     HASH_DEL(ht, c);
-    free((void*)c->id);
-    free((void*)c->val);
     free(c);
   }
 }
@@ -975,6 +978,12 @@ int shouldFilterOutput(omc_ModelVariable *variable, const char *name)
   return shouldFilter;
 }
 
+static modelica_boolean read_start_from_equation(omc_ModelVariable *v)
+{
+  const char *s = findHashStringStringNull(v, "startFromEquation");
+  return s != NULL && 0 == strcmp(s, "true");
+}
+
 /**
  * @brief Read all static data from File for every variable
  *
@@ -1027,6 +1036,7 @@ static void read_variables(SIMULATION_INFO* simulationInfo,
           read_var_attribute_real(v, attribute, dimension->numberOfDimensions == 0);
           read_var_info(v, info);
           *filterOutput = shouldFilterOutput(v, info->name);
+          realVarsData[j].startFromEquation = read_start_from_equation(v);
         }
         break;
       case VAR_TYPE_INTEGER:
@@ -1040,6 +1050,7 @@ static void read_variables(SIMULATION_INFO* simulationInfo,
           read_var_attribute_int(v, attribute, dimension->numberOfDimensions == 0);
           read_var_info(v, info);
           *filterOutput = shouldFilterOutput(v, info->name);
+          intVarsData[j].startFromEquation = read_start_from_equation(v);
         }
         break;
       case VAR_TYPE_BOOLEAN:
@@ -1053,6 +1064,7 @@ static void read_variables(SIMULATION_INFO* simulationInfo,
           read_var_attribute_bool(v, attribute, dimension->numberOfDimensions == 0);
           read_var_info(v, info);
           *filterOutput = shouldFilterOutput(v, info->name);
+          boolVarsData[j].startFromEquation = read_start_from_equation(v);
         }
         break;
       case VAR_TYPE_STRING:
@@ -1066,6 +1078,7 @@ static void read_variables(SIMULATION_INFO* simulationInfo,
           read_var_attribute_string(v, attribute, dimension->numberOfDimensions == 0);
           read_var_info(v, info);
           *filterOutput = shouldFilterOutput(v, info->name);
+          stringVarsData[j].startFromEquation = read_start_from_equation(v);
         }
         break;
       default:
@@ -1386,8 +1399,6 @@ void read_alias_var(DATA_ALIAS* alias,
 /**
  * @brief Reads initial values from init XML file.
  *
- * Can be FMI 1.0 modelDescription.xml or in a similar style.
- *
  *   - Parse init XML file or content written in C with Expat.
  *   - Checks GUID.
  *   - Read number of variables / parameters from XML.
@@ -1687,6 +1698,104 @@ static void singleOverride(omc_CommandLineOverrides *mOverrides,
 }
 
 /**
+ * @brief Unescape a value in double quotes in place, as a Modelica string literal.
+ *
+ * @param value   The value, starting with the opening quote.
+ */
+static void unquoteOverrideValue(char *value)
+{
+  char *end, *from, *to = value;
+  for (end = value + 1; *end && *end != '"'; end++) {
+    if (*end == '\\' && end[1]) {
+      end++;
+    }
+  }
+  if (*end != '"' || end[1] != '\0') {
+    throwStreamPrint(NULL, "Invalid string value in override flag: %s", value);
+  }
+  for (from = value + 1; from < end; from++) {
+    if (*from == '\\') {
+      switch (*++from) {
+        case 'a': *to++ = '\a'; break;
+        case 'b': *to++ = '\b'; break;
+        case 'f': *to++ = '\f'; break;
+        case 'n': *to++ = '\n'; break;
+        case 'r': *to++ = '\r'; break;
+        case 't': *to++ = '\t'; break;
+        case 'v': *to++ = '\v'; break;
+        default: *to++ = *from;
+      }
+    } else {
+      *to++ = *from;
+    }
+  }
+  *to = '\0';
+}
+
+/**
+ * @brief Add the name=value pairs of an override string to the overrides.
+ *
+ * Commas separate the pairs, except in subscripts and in a value in double
+ * quotes, which is a Modelica string literal.
+ *
+ * @param mOverrides      Overrides by name.
+ * @param mOverridesUses  Use of each override.
+ * @param str             The pairs. Changed in place.
+ * @param flag            Flag value for the error message.
+ */
+static void addOverrides(omc_CommandLineOverrides **mOverrides, omc_CommandLineOverridesUses **mOverridesUses, char *str, const char *flag)
+{
+  char *p = str, *end, *value, *ov;
+  int depth, quoted;
+
+  while (*p) {
+    depth = 0;
+    quoted = 0;
+    value = NULL;
+    for (end = p; *end; end++) {
+      if (quoted) {
+        if (*end == '\\' && end[1]) {
+          end++;
+        } else if (*end == '"') {
+          quoted = 0;
+        }
+      } else if (*end == '"') {
+        quoted = 1;
+      } else if (*end == '[') {
+        depth++;
+      } else if (*end == ']') {
+        depth--;
+      } else if (*end == '=' && !value) {
+        value = end;
+      } else if (*end == ',' && depth == 0) {
+        break;
+      }
+    }
+    if (end == p) {
+      p++;
+      continue;
+    }
+    if (*end) {
+      *end++ = '\0';
+    }
+    if (!value) {
+      throwStreamPrint(NULL, "Invalid format for value of override flag: %s", flag);
+    }
+    *value++ = '\0';
+    if (*value == '"') {
+      unquoteOverrideValue(value);
+    }
+    ov = (char*)findHashStringStringNull(*mOverrides, p);
+    if (ov) {
+      warningStreamPrint(OMC_LOG_STDOUT, 0, "You are overriding variable: %s=%s again with %s=%s.", p, ov, p, value);
+    }
+    addHashStringString(mOverrides, p, value);
+    addHashStringLong(mOverridesUses, p, OMC_OVERRIDE_UNUSED);
+    p = end;
+  }
+}
+
+/**
  * @brief Read override values from simulation flags `-override` and `-overrideFile` and update variables.
  *
  * Return if step sizes needs to be re-calculated because start or stop time was changed, but step size wasn't changed.
@@ -1759,77 +1868,15 @@ void doOverride(omc_ModelInput *mi, MODEL_DATA *modelData, const char *override,
   }
 
   if (overrideStr1 != NULL || overrideStr2 != NULL) {
-    char *value, *p, *ov;
     /* read override values */
     infoStreamPrint(OMC_LOG_SOLVER, 0, "-override=%s", overrideStr1 ? overrideStr1 : "[not given]");
     infoStreamPrint(OMC_LOG_SOLVER, 0, "-overrideFile=%s", overrideStr2 ? overrideStr2 : "[not given]");
-    /* fix overrideStr to contain | instead of , for splitting */
-    if (overrideStr1)
-    {
-      parseVariableStr(overrideStr1);
-      p = strtok(overrideStr1, "!");
-
-      while (p) {
-        // split it key = value => map[key]=value
-        value = strchr(p, '=');
-
-        if (!value) {
-          throwStreamPrint(NULL, "Invalid format for value of override flag: %s", override);
-        }
-
-        if (*value == '\0') {
-          warningStreamPrint(OMC_LOG_SOLVER, 0, "failed to parse override string %s", p);
-          p = strtok(NULL, "!");
-        }
-        *value = '\0';
-        value++;
-        // map[key]=value
-        // check if we already overrided this variable
-        ov = (char*)findHashStringStringNull(mOverrides, p);
-        if (ov)
-        {
-          warningStreamPrint(OMC_LOG_STDOUT, 0, "You are overriding variable: %s=%s again with %s=%s.", p, ov, p, value);
-        }
-        addHashStringString(&mOverrides, p, value);
-        addHashStringLong(&mOverridesUses, p, OMC_OVERRIDE_UNUSED);
-
-        // move to next
-        p = strtok(NULL, "!");
-      }
+    if (overrideStr1) {
+      addOverrides(&mOverrides, &mOverridesUses, overrideStr1, override);
       free(overrideStr1);
     }
-
-    if (overrideStr2)
-    {
-      parseVariableStr(overrideStr2);
-      p = strtok(overrideStr2, "!");
-
-      while (p) {
-        // split it key = value => map[key]=value
-        value = strchr(p, '=');
-
-        if (!value) {
-          throwStreamPrint(NULL, "Invalid format for value of override flag: %s", override);
-        }
-
-        if (*value == '\0') {
-          warningStreamPrint(OMC_LOG_SOLVER, 0, "failed to parse override string %s", p);
-          p = strtok(NULL, "!");
-        }
-        *value = '\0';
-        value++;
-        // map[key]=value
-        ov = (char*)findHashStringStringNull(mOverrides, p);
-        if (ov)
-        {
-          warningStreamPrint(OMC_LOG_STDOUT, 0, "You are overriding variable: %s=%s again with %s=%s.", p, ov, p, value);
-        }
-        addHashStringString(&mOverrides, p, value);
-        addHashStringLong(&mOverridesUses, p, OMC_OVERRIDE_UNUSED);
-
-        // move to next
-        p = strtok(NULL, "!");
-      }
+    if (overrideStr2) {
+      addOverrides(&mOverrides, &mOverridesUses, overrideStr2, overrideFile);
       free(overrideStr2);
     }
 

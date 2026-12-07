@@ -19,7 +19,7 @@ FMI Standards
    * - Version
      - Support in OpenModelica
    * - `1.0.1 <https://fmi-standard.org/assets/releases/FMI_for_ModelExchange_v1.0.1.pdf>`_
-     - Deprecated, will be removed after OpenModelica 1.28.0 is released
+     - Not supported
    * - `2.0.5 <https://github.com/modelica/fmi-standard/releases/download/v2.0.5/FMI-Specification-2.0.5.pdf>`_
      - Supported
    * - `3.0.2 <https://fmi-standard.org/docs/3.0.2/>`_
@@ -143,7 +143,7 @@ FMI Export
 ----------
 
 To export a FMU use the OpenModelica command :ref:`buildModelFMU()<buildModelFMU>` from
-the command line interface, OMShell, OMNotebook or MDT.
+the command line interface, OMShell or OMNotebook.
 The FMU export command is also integrated in OMEdit.
 Select `File > Export > FMU`. Or alternatively, right click a model to obtain the export
 command.
@@ -158,8 +158,14 @@ You can set which version of FMI to export through OMEdit settings, see section
 
 `File > Export > FMU` exports with these settings. `File > Export > FMU with Setup`
 shows the settings first: the FMI version, the interfaces, the solver for
-Co-Simulation, DAE mode, the model description filter, the source code and the
-platforms. They apply to this export only, unless `Save as default` is selected.
+Co-Simulation, DAE mode, the model description filter, the source code, the
+default experiment and the platforms. They apply to this export only, unless
+`Save as default` is selected. The default experiment (start time, stop time,
+interval and tolerance) goes into the ``DefaultExperiment`` element of
+``modelDescription.xml``. It starts with the values of the ``experiment``
+annotation of the model and is never saved as default. The arguments
+``startTime``, ``stopTime``, ``stepSize`` and ``tolerance`` of
+:ref:`buildModelFMU()<buildModelFMU>` do the same.
 `Recommend Settings` asks how the FMU will be used and proposes values for the
 settings. The export dialog of the simulator in the web browser has the same
 function, see :ref:`webbrowser`.
@@ -197,8 +203,6 @@ window and logged in this log file as well.
 By default an FMU that can be used for both Model Exchange and Co-Simulation is generated.
 We support FMI 2.0 for Model Exchange and Co-Simulation FMUs,
 with experimental support for FMI 3.0 (see the version table above).
-FMI 1.0 export and import are deprecated and give a warning; they will be
-removed after OpenModelica 1.28.0 is released.
 
 For the Co-Simulation FMU two integrator methods are available:
 
@@ -363,7 +367,8 @@ The ``platforms`` setting specifies for what target system the FMU is compiled:
     * ``x86_64-w64-mingw32``
 
   OpenModelica will add a matching ``CMAKE_TOOLCHAIN_FILE`` to the compilation
-  process.
+  process. If the image is not available locally, OpenModelica downloads it by
+  the digest that this version of OpenModelica knows.
 
   If your model depends on external C libraries the library has to be available
   for the target platform, e.g. in ``Resources/Library/win64`` when compiling for
@@ -374,10 +379,10 @@ The ``platforms`` setting specifies for what target system the FMU is compiled:
 
 * ``<cpu>-<vendor>-<os> docker run <image>`` Host triple with Docker image:
   OpenModelica will use the specified Docker image to cross compile for given host triple.
-  Because privilege escalation is very easy to achieve with Docker OMEdit adds
-  ``--pull=never`` to the Docker calls for the ``multiarch/crossbuild`` images. Only use
+  Because privilege escalation is very easy to achieve with Docker, only use
   this option if you understand the security risks associated with Docker images from
-  unknown sources.
+  unknown sources. Add ``--pull=never`` to only use images that are already available
+  locally.
   E.g. ``x86_64-linux-gnu docker run --pull=never multiarch/crossbuild`` to cross compile
   for a 64 bit Linux OS.
   Because system libraries can be different for different versions of the same operating
@@ -494,8 +499,8 @@ flag, to import the FMU package use the OpenModelica command importFMU,
 
   list(OpenModelica.Scripting.importFMU, interfaceOnly=true);
 
-The command could be used from command line interface, OMShell,
-OMNotebook or MDT. The importFMU command is also integrated with OMEdit
+The command could be used from command line interface, OMShell or
+OMNotebook. The importFMU command is also integrated with OMEdit
 through the `File > Import > FMU` dialog: the FMU package is extracted in the directory
 specified by workdir, or in the current directory of omc if not specified, see
 `Tools > Open Working Directory`.

@@ -19,10 +19,6 @@ encapsulated package Autoconf
   // this; the Rust port's hand-written Autoconf.rs sets it from the target arch.
   constant Boolean isWasm = dllExt == ".wasm";
 
-  // Whether a MetaModelica function compiled to C can be loaded: this omc links
-  // their runtime. The Rust port's Autoconf.rs sets it to false.
-  constant Boolean haveMetaModelicaRuntime = true;
-
   constant Boolean haveBStatic = @BSTATIC@;
   constant String bstatic = if haveBStatic then "-Wl,-Bstatic" else "";
   constant String bdynamic = if haveBStatic then "-Wl,-Bdynamic" else "";
@@ -31,7 +27,6 @@ encapsulated package Autoconf
   constant String pathDelimiter = "/";
 
   constant String ldflags_runtime = "@RT_LDFLAGS_GENERATED_CODE@";
-  constant String ldflags_runtime_mmc = "@RT_LDFLAGS_GENERATED_CODE_MMC@";
   constant String ldflags_runtime_sim = "@RT_LDFLAGS_GENERATED_CODE_SIM@";
   constant String ldflags_runtime_sim_rust = "@RT_LDFLAGS_GENERATED_CODE_SIM_RUST@";
   constant String ldflags_runtime_fmu = "@RT_LDFLAGS_GENERATED_CODE_SOURCE_FMU@";
@@ -42,9 +37,6 @@ encapsulated package Autoconf
 
   // Libraries linked into generated simulation code when --parmodauto (ParModelica auto) is enabled.
   constant String parModelicaAutoLibs = "@PARMODELICAAUTO_LDFLAGS@";
-
-  constant String hwloc = if @WITH_HWLOC@ == 1 then "-lhwloc" else "";
-  constant list<String> systemLibs = {"-lomcruntime", "-lexpat", "-lsqlite3", "-lomcgc", hwloc};
 
   constant String triple = "@host_short@";
 

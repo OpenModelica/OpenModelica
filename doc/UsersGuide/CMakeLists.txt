@@ -6,10 +6,11 @@ cmake_minimum_required(VERSION 3.14)
 # the text and prints their real output, OMSimulator prints its own help, and the
 # scripting API chapter is generated from the compiler's builtin definitions. So
 # this needs a complete, installed OpenModelica, which CMake cannot express as a
-# target dependency. The scripting API chapter needs omgendoc from the Rust port.
+# target dependency. The scripting API chapter needs omgendoc from the Rust port
+# (Linux).
 # Build and install the project first, then build the guide:
 #
-#   cmake -S . -B build -DOM_ENABLE_DOCS=ON -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_OMGENDOC=ON
+#   cmake -S . -B build -DOM_ENABLE_DOCS=ON
 #   cmake --build build && cmake --install build
 #   cmake --build build --target usersguide
 #
@@ -52,18 +53,17 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 # sphinx-build renders the guide; pandoc converts the HTML documentation
 # annotations of the scripting API and the GitHub release notes to reST;
-# inkscape rasterises the icons and diagrams; gnuplot draws the simulation
-# results of the examples.
+# inkscape rasterises the icons and diagrams, and converts the plots to PDF for
+# the LaTeX build.
 find_program(SPHINX_BUILD_EXECUTABLE NAMES sphinx-build sphinx-build3)
 find_program(PANDOC_EXECUTABLE NAMES pandoc)
 find_program(INKSCAPE_EXECUTABLE NAMES inkscape)
-find_program(GNUPLOT_EXECUTABLE NAMES gnuplot)
 
 set(OM_USERSGUIDE_OMC "${OM_USERSGUIDE_OMHOME}/${CMAKE_INSTALL_BINDIR}/omc")
 set(OM_USERSGUIDE_OMSIMULATOR "${OM_USERSGUIDE_OMHOME}/${CMAKE_INSTALL_BINDIR}/OMSimulator")
 set(OM_USERSGUIDE_OMGENDOC "${OM_USERSGUIDE_OMHOME}/${CMAKE_INSTALL_BINDIR}/omgendoc")
 
-foreach(tool SPHINX_BUILD_EXECUTABLE PANDOC_EXECUTABLE INKSCAPE_EXECUTABLE GNUPLOT_EXECUTABLE)
+foreach(tool SPHINX_BUILD_EXECUTABLE PANDOC_EXECUTABLE INKSCAPE_EXECUTABLE)
   if(NOT ${tool})
     message(FATAL_ERROR
       "${tool} not found, which the User's Guide needs. Install the tools listed in "
@@ -72,10 +72,11 @@ foreach(tool SPHINX_BUILD_EXECUTABLE PANDOC_EXECUTABLE INKSCAPE_EXECUTABLE GNUPL
 endforeach()
 
 # In a build of the whole project, omgendoc is not installed yet.
-if(NOT OM_USERSGUIDE_SCRIPTING_API AND NOT RUST_OMC_OMGENDOC AND NOT EXISTS "${OM_USERSGUIDE_OMGENDOC}")
+if(NOT OM_USERSGUIDE_SCRIPTING_API AND NOT (OM_OMC_ENABLE_COMPILER AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+   AND NOT EXISTS "${OM_USERSGUIDE_OMGENDOC}")
   message(FATAL_ERROR
     "${OM_USERSGUIDE_OMGENDOC} not found, which the User's Guide needs for the scripting "
-    "API chapter. Build OpenModelica with -DOM_OMC_ENABLE_RUST=ON -DRUST_OMC_OMGENDOC=ON, "
+    "API chapter. Build OpenModelica on Linux, "
     "or set OM_USERSGUIDE_SCRIPTING_API to the output of omgendoc --scripting-api.")
 endif()
 
@@ -155,6 +156,7 @@ set(UG_ENV
   "OPENMODELICAHOME=${OM_USERSGUIDE_OMHOME}"
   "OPENMODELICA_SOURCE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.."
   "OPENMODELICA_PLAYGROUND=${OM_USERSGUIDE_PLAYGROUND}"
+  "INKSCAPE=${INKSCAPE_EXECUTABLE}"
   "GCOV_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/gcov-discarded")
 
 if(OM_USERSGUIDE_SCRIPTING_API)
@@ -193,11 +195,11 @@ add_custom_target(usersguide-prepare
   # script already keeps out of these two pages; the complaints that reached the
   # guide came from the omc and simulation output sphinx-build embeds.
   COMMAND ${CMAKE_COMMAND} -E env ${UG_ENV}
-          ${CMAKE_COMMAND} -DOMC=${OM_USERSGUIDE_OMC} -DFLAG=+help=simulation-sphinxoutput
+          ${CMAKE_COMMAND} -DOMC=${OM_USERSGUIDE_OMC} -DFLAG=--help=simulation-sphinxoutput
           -DOUTPUT=${UG_SOURCE}/simoptions.inc
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/omc_help_to_file.cmake"
   COMMAND ${CMAKE_COMMAND} -E env ${UG_ENV}
-          ${CMAKE_COMMAND} -DOMC=${OM_USERSGUIDE_OMC} -DFLAG=+help=omcall-sphinxoutput
+          ${CMAKE_COMMAND} -DOMC=${OM_USERSGUIDE_OMC} -DFLAG=--help=omcall-sphinxoutput
           -DOUTPUT=${UG_SOURCE}/omchelptext.rst
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/omc_help_to_file.cmake"
 
@@ -237,7 +239,7 @@ add_custom_target(usersguide-releases DEPENDS "${UG_SOURCE}/githubreleases.rst")
 
 ## Figures ##########################################################################################
 
-# The icons OMEdit and OMOptim ship, and the diagrams that are kept as SVG.
+# The icons OMEdit ships, and the diagrams that are kept as SVG.
 set(UG_OMEDIT_ICONS
   connect-mode transition-mode parametric-plot-window plot-window
   array-parametric-plot-window array-plot-window re-simulate interface-data
@@ -248,7 +250,6 @@ add_custom_target(usersguide-figures
           -DINKSCAPE=${INKSCAPE_EXECUTABLE}
           -DSOURCE=${UG_SOURCE}
           -DOMEDIT_ICONS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../../OMEdit/OMEditLIB/Resources/icons
-          -DOMOPTIM_ICONS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../../OMOptim/OMOptim/GUI/Resources/icons
           "-DOMEDIT_ICONS=${UG_OMEDIT_ICONS}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/render_figures.cmake"
   COMMENT "Rendering the User's Guide figures"

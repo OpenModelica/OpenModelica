@@ -2,8 +2,8 @@
 //! tool. It turns a `*.tpl` template into the corresponding `*.mo`
 //! MetaModelica file — exactly what `omc -d=failtrace <file>.tpl` did in the C
 //! build (see `template_compilation.cmake`). Building this as a native Rust
-//! binary lets the build compile the code-generation templates without a C
-//! `omc`/`bomc`.
+//! binary lets the build compile the code-generation templates without an
+//! `omc`.
 //!
 //! Usage:  `susan [flags] <file.tpl>`  (run with the template's directory as the
 //! working directory). `--tplOutputDir=<dir>` writes the `<file>.mo` there —
@@ -25,11 +25,10 @@ use std::io::Write;
 
 use openmodelica_susan::TplMain;
 
-/// The Susan template parser (`TplParser`) is deeply recursive — the C build
-/// links `bomc` with a 32 MiB stack specifically so the `*CPP.tpl` files, which
-/// have very long lines, do not overflow it while parsing. The Rust port's
-/// frames are larger again, so reserve generously. The reservation is virtual
-/// address space only (committed lazily), so the headroom is effectively free.
+/// The Susan template parser (`TplParser`) is deeply recursive, and the
+/// `*CPP.tpl` files have very long lines, so reserve a large stack. The
+/// reservation is virtual address space only (committed lazily), so the
+/// headroom is effectively free.
 const DEFAULT_STACK_SIZE: usize = 64 * 1024 * 1024;
 
 const OUTPUT_DIR_FLAG: &str = "--tplOutputDir=";

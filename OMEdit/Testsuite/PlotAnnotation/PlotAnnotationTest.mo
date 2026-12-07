@@ -8,7 +8,8 @@ equation
       title = "Annotated decay",
       preferred = true,
       plots = {Plot(
-        curves = {Curve(y = x, legend = "State")}
+        curves = {Curve(y = x, legend = "State")},
+        y = Axis(scale = AxisScale(scaleType = "Log"))
       )}
     )}
   ));

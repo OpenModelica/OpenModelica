@@ -261,6 +261,7 @@ pub(super) fn build_sim_model(
         // `delay(...)` / `spatialDistribution(...)`: the driver has to store their
         // accepted points, which costs an extra evaluation, so it asks first.
         has_history_ops: sim_code.delayedExps.maxDelayedIndex >= 0 || sim_code.spatialInfo.maxIndex >= 0,
+        has_spatial_distribution: lst(&sim_code.spatialInfo.spatialDistributions).next().is_some(),
         // Mirroring the last accepted step's reals costs a copy per step, so only
         // a model with a method-1 linear system to read them asks for it.
         has_old_real: has_method1_linear(sim_code),
@@ -383,10 +384,14 @@ pub(super) fn build_sim_model(
         // What the `Library` annotations did not provide may come from an `Include`
         // carrying the C source, though most carry only the declarations.
         let mp = &sim_code.makefileParams;
-        let sources: Vec<String> = lst(&sim_code.externalFunctionIncludes)
-            .map(|s| s.to_string())
+        let structs = crate::CodegenWasmJitFunctions::external_struct_sources(&sim_code.recordDecls, &ext_imports)?;
+        let sources: Vec<String> = std::iter::once(structs.prelude)
+            .chain(lst(&sim_code.externalFunctionIncludes).map(|s| s.to_string()))
             .chain(std::mem::take(&mut ext_libs.sources))
+            .chain(std::iter::once(structs.wrappers))
+            .filter(|s| !s.is_empty())
             .collect();
+        let record_wrapped = structs.wrapped;
         let dirs: Vec<String> = lst(&mp.includes).map(|s| s.to_string()).collect();
         let prefix = sim_code.fileNamePrefix.to_string();
         if !sources.is_empty() {
@@ -396,7 +401,7 @@ pub(super) fn build_sim_model(
             // implementation, so there the same decision is made off the exports.
             let hook = ext_builtin && include_overrides_builtin(&sources);
             let missing = missing_ext_symbols(&ext_imports, &ext_libs.wasm);
-            if hook || !missing.is_empty() {
+            if hook || !missing.is_empty() || !record_wrapped.is_empty() {
                 let carried = match ext_builtin {
                     true => openmodelica_wasm_jit::dylink::carried_libraries(
                         ext_imports.iter().map(|s| s.name.as_str()),
@@ -427,7 +432,7 @@ pub(super) fn build_sim_model(
                     ext_lib_notes.extend(notes);
                 } else if (hook && !used_prebuilt) || ext_host == ExtHost::Wasm {
                     let missing = missing_ext_symbols(&ext_imports, &ext_libs.wasm);
-                    if (hook && !used_prebuilt) || !missing.is_empty() {
+                    if (hook && !used_prebuilt) || !missing.is_empty() || !record_wrapped.is_empty() {
                         if let Some(l) =
                             compile_include_library(&prefix, &sources, &dirs, &mp.cflags, &missing, &mut ext_lib_notes)?
                         {
@@ -476,6 +481,7 @@ pub(super) fn build_sim_model(
                 cflags: mp.cflags.to_string(),
                 dllext: mp.dllext.to_string(),
                 prefix: prefix.clone(),
+                record_wrapped,
             });
         }
         if !ext_libs.archives.is_empty() && want_native {
@@ -626,6 +632,8 @@ pub(super) fn build_sim_model(
         &assert_eqs,
         &removed_init_eqs,
         &clocked,
+        // `SimCode.timeInvariantEquations`: only `functionDAE` solves them.
+        &all_eqs,
     ]
     .iter()
     .map(|l| eqs_with_nested(l.as_slice()))
@@ -696,6 +704,13 @@ pub(super) fn build_sim_model(
             .map(|c| (generic_call_index(c), c.clone()))
             .collect(),
     );
+    if let Some(divisors) = &sim_code.checkedDivisors {
+        var_map.checked_divisors = Arc::new(
+            lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
+                .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
+                .collect::<Result<_>>()?,
+        );
+    }
 
     // --- Type section: one type per import, per model function, per equation
     // function (all take one i32 `SimData` ptr, no result), then `simulate`
@@ -1305,7 +1320,8 @@ pub(super) fn build_sim_model(
     };
     // C's `inputNames` / `nInputVars`. No slot ⇒ no column to receive.
     let mut input_vars: Vec<openmodelica_sim_meta::InputVar> = Vec::new();
-    for sv in lst(&vars.inputVars) {
+    let numeric_inputs = openmodelica_codegen_util::SimCodeCodegenUtil::numericInputVars(vars.inputVars.clone());
+    for sv in lst(&numeric_inputs) {
         let key = sim_cref_key(&sv.name)?;
         let name = cref_display(&sv.name)?;
         match all_reals
@@ -1671,7 +1687,7 @@ pub(super) fn build_sim_model(
     };
     let next_time_event_idx = {
         let idx = import_base + bodies.len() as u32;
-        let triggers: Vec<metamodelica::Ref<DAE::Exp>> = lst(&sim_code.relations)
+        let triggers: Vec<(metamodelica::Ref<DAE::Exp>, bool)> = lst(&sim_code.relations)
             .filter(|zc| zc.iter.is_none())
             .filter_map(|zc| match &*zc.relation_ {
                 DAE::Exp::RELATION {
@@ -2058,8 +2074,13 @@ pub(super) fn build_sim_model(
         meta: chunk_meta,
     } = pool;
     bodies.extend(chunk_fns);
+    let spatial_history = if layout.has_spatial_distribution {
+        Some(rt_index("rt_spatial_history")?)
+    } else {
+        None
+    };
     for s in &splits {
-        bodies[s.slot] = s.thunk(chunk_base);
+        bodies[s.slot] = s.thunk(chunk_base, spatial_history);
     }
     let parmod_tasks: Option<Vec<u32>> = parmod_fns.map(|_| {
         splits[ode_split]
@@ -2778,6 +2799,7 @@ fn nls_homotopy_support(sim_code: &SimCode::SimCode) -> bool {
         || has(flatten_eqs(&sim_code.initialEquations))
         || has(flatten_eqs_ll(&sim_code.odeEquations))
         || has(flatten_eqs_ll(&sim_code.algebraicEquations))
+        || has(flatten_eqs(&sim_code.allEquations))
 }
 
 /// C's `homotopyMethod` model-callback entry, from the same `Config` predicates.
@@ -2850,12 +2872,17 @@ pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
         nls_fail_off: var_map.nls_fail_off,
         nls_jobs: var_map.nls_jobs.clone(),
         generic_calls: var_map.generic_calls.clone(),
+        checked_divisors: var_map.checked_divisors.clone(),
         n_samples: var_map.n_samples,
         sample_active_off: var_map.sample_active_off,
         relations_off: var_map.relations_off,
         rel_fresh_off: var_map.rel_fresh_off,
         stored_rel_off: var_map.stored_rel_off,
         relations_pre_off: var_map.relations_pre_off,
+        rel_settled_off: var_map.rel_settled_off,
+        rel_outside_off: var_map.rel_outside_off,
+        mark_rel_outside_off: var_map.mark_rel_outside_off,
+        rel_state_tmp: None,
         n_relations: var_map.n_relations,
         mathevents_off: var_map.mathevents_off,
         n_mathevents: var_map.n_mathevents,
@@ -2867,6 +2894,7 @@ pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
         zc_pre_off: var_map.zc_pre_off,
         zc_context: false,
         when_body: false,
+        jacobian: var_map.jacobian,
         clock_fire_off: var_map.clock_fire_off,
         sub_clock_off: None,
         prof: var_map.prof.clone(),

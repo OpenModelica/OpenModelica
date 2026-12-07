@@ -31,8 +31,6 @@
 
 #include "../openmodelica_types.h"
 #include "../gc/omc_rc.h"
-/* meta/meta_modelica_string.h defines the same names for MetaModelica. */
-#if !defined(OMC_METAMODELICA_RUNTIME)
 
 #if defined(__cplusplus)
 extern "C" {
@@ -124,5 +122,4 @@ DLLDataDirection extern modelica_string omc_strings_len1[256];
 } /* end extern "C" */
 #endif
 
-#endif /* !OMC_METAMODELICA_RUNTIME */
 #endif /* OMC_STRING_H_ */

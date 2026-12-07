@@ -839,8 +839,8 @@ static enum SOLVER_METHOD resolveAutoSolver(DATA* data, enum SOLVER_METHOD solve
     infoStreamPrint(OMC_LOG_SOLVER, 0, "-s=auto chooses solver method ida, because the model was compiled with --daeMode.");
     return S_IDA;
   }
-  infoStreamPrint(OMC_LOG_SOLVER, 0, "-s=auto chooses solver method dassl, the default ODE solver.");
-  return S_DASSL;
+  infoStreamPrint(OMC_LOG_SOLVER, 0, "-s=auto chooses solver method cvode, the default ODE solver.");
+  return S_CVODE;
 }
 
 /**
@@ -869,6 +869,9 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   simData->real_time_sync.scaling = getFlagReal(FLAG_RT, 0.0);
 
   solverID = readSolverMethod(simData->simulationInfo->solverMethod, threadData);
+  if (solverID == S_DASSL) {
+    warningStreamPrint(OMC_LOG_STDOUT, 0, "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.");
+  }
   solverID = resolveAutoSolver(simData, solverID);
   solverID = resolveGbodeShorthand(solverID);
 

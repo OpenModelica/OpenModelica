@@ -1,10 +1,9 @@
 // name: Ticket5565.mos
 // keywords: test fix for but 5565
 // status: correct
-// cflags: -d=newInst
 //
 
-setCommandLineOptions("-d=nfAPI,showStatement");
+setCommandLineOptions("-d=showStatement");
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 

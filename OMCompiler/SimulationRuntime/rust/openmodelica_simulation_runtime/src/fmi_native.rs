@@ -31,7 +31,7 @@ unsafe extern "C" {
     static omc_fmu3_arrayLengths: [u32; 1];
     fn omc_fmu_setupDataStruc(data: *mut DATA, thread_data: *mut threadData_t);
 
-    // util/omc_fmu_init.h: resources/<prefix>_init.bin of an FMU 2.0 or 3.0.
+    // util/omc_fmu_init.h: resources/<prefix>_init.bin of the FMU.
     fn omc_fmu_init_load(model_data: *const MODEL_DATA) -> *mut c_void;
     fn omc_fmu_init_error(init: *const c_void) -> *const c_char;
     fn omc_fmu_init_free(init: *mut c_void);
@@ -371,12 +371,9 @@ fn library_path() -> Option<std::path::PathBuf> {
 
 fn release(data: *mut DATA, thread_data: *mut threadData_t) {
     crate::fmi::deInitializeDataStruc(data);
-    // `_init.bin` (FMI 2.0, 3.0) allocates the variable infos; the generated
-    // `read_input_fmu` of FMI 1.0 points them at literals.
+    // `_init.bin` allocates the variable infos.
     unsafe {
-        if (*(*data).callback).read_input_fmu.is_none() {
-            crate::data::free_var_infos(&mut *(*data).modelData);
-        }
+        crate::data::free_var_infos(&mut *(*data).modelData);
     }
     crate::data::free_data_struc(data, thread_data);
 }
@@ -470,28 +467,15 @@ fn setup(
             return Err(format!("Wrong GUID {token}. Expected {}.", cstr(md.modelGUID)));
         }
         let cb = &*(*data).callback;
-        // FMI 1.0 has the generated `read_input_fmu`, the others `_init.bin`.
-        let init = match cb.read_input_fmu {
-            Some(_) => core::ptr::null_mut(),
-            None => {
-                let init = omc_fmu_init_load((*data).modelData);
-                let error = omc_fmu_init_error(init);
-                if !error.is_null() {
-                    let msg = cstr(error);
-                    omc_fmu_init_free(init);
-                    return Err(msg);
-                }
-                init
-            }
-        };
-        let fill = |start_only: c_int| match cb.read_input_fmu {
-            Some(f) => f((*data).modelData),
-            None => omc_fmu_init_variables(init, (*data).modelData, start_only),
-        };
-        match cb.read_simulation_info {
-            Some(f) => f((*data).simulationInfo),
-            None => omc_fmu_init_experiment(init, (*data).simulationInfo),
+        let init = omc_fmu_init_load((*data).modelData);
+        let error = omc_fmu_init_error(init);
+        if !error.is_null() {
+            let msg = cstr(error);
+            omc_fmu_init_free(init);
+            return Err(msg);
         }
+        let fill = |start_only: c_int| omc_fmu_init_variables(init, (*data).modelData, start_only);
+        omc_fmu_init_experiment(init, (*data).simulationInfo);
         crate::fmi::allocModelDataVars((*data).modelData, 0, td);
         crate::fmi::scalarAllocArrayAttributes((*data).modelData);
         if let Some(f) = cb.updateStructuralParameters {
@@ -503,9 +487,7 @@ fn setup(
         crate::fmi::setAllParamsToStart((*data).simulationInfo, (*data).modelData);
         crate::fmi::setAllVarsToStart(*(*data).localData, (*data).simulationInfo, (*data).modelData);
         fill(0);
-        if !init.is_null() {
-            omc_fmu_init_free(init);
-        }
+        omc_fmu_init_free(init);
         crate::fmi::initializeNonlinearSystems(data, td);
         crate::fmi::initializeLinearSystems(data, td);
         crate::fmi::initializeMixedSystems(data, td);
@@ -516,11 +498,9 @@ fn setup(
     if fmi3 {
         fmi3_arrays(&mut meta.fmi_vrs);
     }
-    if unsafe { (*(*data).callback).read_input_fmu.is_none() } {
-        let md = unsafe { &*(*data).modelData };
-        let path = format!("{}/{}_paramdeps.bin", cstr(md.resourcesDir), cstr(md.modelFilePrefix));
-        meta.param_deps = std::fs::read(&path).map_err(|_| format!("Cannot read {path}."))?;
-    }
+    let md = unsafe { &*(*data).modelData };
+    let path = format!("{}/{}_paramdeps.bin", cstr(md.resourcesDir), cstr(md.modelFilePrefix));
+    meta.param_deps = std::fs::read(&path).map_err(|_| format!("Cannot read {path}."))?;
     let inst = match kind {
         Kind::CoSimulation {
             event_mode_used,

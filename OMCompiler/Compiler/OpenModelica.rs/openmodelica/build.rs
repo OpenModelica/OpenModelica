@@ -1,12 +1,10 @@
-// Mirror the reference omc binary's RUNPATH (`$ORIGIN/../lib/<triple>/omc:$ORIGIN`).
+// The omc binary's RUNPATH (`$ORIGIN/../lib/<triple>/omc:$ORIGIN`).
 //
 // External-function shared objects (e.g. ffi/libModelicaExternalC.so) have a
-// DT_NEEDED on `libOpenModelicaRuntimeC.so`, which the reference resolves
-// because omc links that library and ld.so finds it through this RUNPATH at
-// process start, registering it under its basename. The Rust port doesn't
-// link the C runtime; instead `openmodelica_util::dynload` dlopen()s it by
-// basename before loading user libraries — and that basename lookup resolves
-// through this same RUNPATH when the binary is installed as `<prefix>/bin/omc`.
+// DT_NEEDED on `libOpenModelicaRuntimeC.so`. omc doesn't link the C runtime;
+// `openmodelica_util::dynload` dlopen()s it by basename before loading user
+// libraries — and that basename lookup resolves through this RUNPATH when the
+// binary is installed as `<prefix>/bin/omc`.
 //
 // Windows note: DLL dependencies resolve via the executable's directory and
 // PATH, so no equivalent is needed (and rpath args would not be accepted).
@@ -42,9 +40,11 @@ fn main() {
     // spells `lib/{Autoconf::triple}/omc`), and the loader's word for "the
     // directory this binary is in": ELF writes $ORIGIN, Mach-O @loader_path.
     let (libdir, origin, lib) = match target_os.as_str() {
-        "linux" => {
-            (format!("lib/{target_arch}-linux-gnu/omc"), "$ORIGIN", "libOpenModelicaCompiler.so")
-        }
+        "linux" => (
+            format!("lib/{target_arch}-linux-gnu/omc"),
+            "$ORIGIN",
+            "libOpenModelicaCompiler.so",
+        ),
         // Must match Autoconf::triple and OM_LIBRARY_ARCH.
         "macos" => (
             "lib/universal-apple-darwin/omc".to_owned(),
@@ -82,18 +82,4 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=-lOpenModelicaCompiler");
     println!("cargo:rerun-if-changed={dir}/{lib}");
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{origin}");
-    // libomcruntime.so (dlopened by the `-d=gen` pipeline) resolves the
-    // compiler callback `omc_Error_getCurrentComponent`. In the static build it
-    // came from the binary's own Error module (DynLoadExt.rs); now that the
-    // compiler lives in libOpenModelicaCompiler.so, the .so exports it and ld.so
-    // resolves it from there (the .so is a DT_NEEDED, so its dynamic symbols are
-    // in the global scope for later dlopen()s). The `-u`/--export-dynamic-symbol
-    // are kept as a harmless safety net; ld64 spells neither, and a Mach-O
-    // dylib's exports are already visible to a later dlopen().
-    if target_os != "macos" {
-        println!("cargo:rustc-link-arg-bins=-Wl,-u,omc_Error_getCurrentComponent");
-        println!(
-            "cargo:rustc-link-arg-bins=-Wl,--export-dynamic-symbol=omc_Error_getCurrentComponent"
-        );
-    }
 }

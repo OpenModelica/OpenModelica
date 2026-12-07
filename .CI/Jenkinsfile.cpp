@@ -59,17 +59,12 @@ pipeline {
       steps {
         script { common.checkoutSCM() }
         script {
-          common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+          common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                  "--mount type=volume,source=runtest-cpp-test-cache,target=/cache/runtest " +
-                                 "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary") {
-            common.buildOMC([
-              '-DCMAKE_BUILD_TYPE=Release',
-              '-DOM_USE_CCACHE=OFF',
-              '-DCMAKE_INSTALL_PREFIX=build',
-              '-DCMAKE_C_COMPILER=clang',
-              '-DCMAKE_CXX_COMPILER=clang++',
-              '-DOM_ENABLE_GUI_CLIENTS=OFF',
-              '-DOM_OMC_ENABLE_CPP_RUNTIME=ON'], 'cmake', false)
+                                 "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                                 "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                                 "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty") {
+            common.buildRustOMCForTests()
             common.makeLibsAndCache()
             common.partest(1, 1, true, '-cppruntime')
           }

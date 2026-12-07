@@ -44,9 +44,6 @@ end Tpl;
 protected package Absyn
   type Ident = String;
 
-  uniontype CodeNode
-  end CodeNode;
-
   uniontype Path
     record QUALIFIED
       Ident name;
@@ -152,30 +149,6 @@ package ClassInf
     record EXTERNAL_OBJ
       Absyn.Path path;
     end EXTERNAL_OBJ;
-
-    record META_TUPLE
-      Absyn.Path path;
-    end META_TUPLE;
-
-    record META_LIST
-      Absyn.Path path;
-    end META_LIST;
-
-    record META_OPTION
-      Absyn.Path path;
-    end META_OPTION;
-
-    record META_RECORD
-      Absyn.Path path;
-    end META_RECORD;
-
-    record META_UNIONTYPE
-      Absyn.Path path;
-    end META_UNIONTYPE;
-
-    record META_ARRAY
-      Absyn.Path path;
-    end META_ARRAY;
 
     record META_POLYMORPHIC
       Absyn.Path path;
@@ -390,11 +363,6 @@ package DAE
       Option<Exp> sz;
     end SIZE;
 
-    record CODE
-      Absyn.CodeNode code;
-      Type ty;
-    end CODE;
-
     record EMPTY
       String scope;
       ComponentRef name;
@@ -408,37 +376,12 @@ package DAE
       ReductionIterators iterators;
     end REDUCTION;
 
-    record LIST
-      list<Exp> valList;
-    end LIST;
-
-    record CONS
-      Exp car;
-      Exp cdr;
-    end CONS;
-
-    record META_TUPLE
-      list<Exp> listExp;
-    end META_TUPLE;
-
-    record META_OPTION
-      Option<Exp> exp;
-    end META_OPTION;
-
     record METARECORDCALL
       Absyn.Path path;
       list<Exp> args;
       list<String> fieldNames;
       Integer index;
     end METARECORDCALL;
-
-    record MATCHEXPRESSION
-      MatchType matchType;
-      list<Exp> inputs;
-      list<Element> localDecls;
-      list<MatchCase> cases;
-      Type et;
-    end MATCHEXPRESSION;
 
     record BOX
       Exp exp;
@@ -454,9 +397,11 @@ package DAE
       Exp exp;
     end SHARED_LITERAL;
 
-    record PATTERN
-      Pattern pattern;
-    end PATTERN;
+    record LET
+      String name;
+      Exp binding;
+      Exp body;
+    end LET;
 
     record SUM
       Type ty;
@@ -477,21 +422,6 @@ package DAE
       Boolean structural;
     end FUNCARG;
   end FuncArg;
-
-  uniontype MatchCase
-    record CASE
-      list<Pattern> patterns;
-      list<Statement> body;
-      Option<Exp> result;
-    end CASE;
-  end MatchCase;
-
-  uniontype MatchType
-    record MATCHCONTINUE end MATCHCONTINUE;
-    record MATCH
-      Option<tuple<Integer,Type,Integer>> switch;
-    end MATCH;
-  end MatchType;
 
   uniontype Operator
     record ADD
@@ -623,56 +553,6 @@ package DAE
     end USERDEFINED;
   end Operator;
 
-  uniontype Pattern
-    record PAT_WILD
-    end PAT_WILD;
-
-    record PAT_CONSTANT
-      Option<Type> ty;
-      Exp exp;
-    end PAT_CONSTANT;
-
-    record PAT_AS
-      String id;
-      Option<Type> ty;
-      Pattern pat;
-    end PAT_AS;
-
-    record PAT_AS_FUNC_PTR
-      String id;
-      Pattern pat;
-    end PAT_AS_FUNC_PTR;
-
-    record PAT_META_TUPLE
-      list<Pattern> patterns;
-    end PAT_META_TUPLE;
-
-    record PAT_CALL_TUPLE
-      list<Pattern> patterns;
-    end PAT_CALL_TUPLE;
-
-    record PAT_CONS
-      Pattern head;
-      Pattern tail;
-    end PAT_CONS;
-
-    record PAT_CALL
-      Absyn.Path name;
-      Integer index;
-      list<Pattern> patterns;
-      Boolean knownSingleton;
-    end PAT_CALL;
-
-    record PAT_CALL_NAMED
-      Absyn.Path name;
-      list<tuple<Pattern, String, Type>> patterns;
-    end PAT_CALL_NAMED;
-
-    record PAT_SOME
-      Pattern pat;
-    end PAT_SOME;
-  end Pattern;
-
   uniontype CallAttributes
     record CALL_ATTR
       Type ty;
@@ -785,36 +665,6 @@ package DAE
       Option<ClassInf.State> anyClassType;
     end T_ANYTYPE;
 
-    record T_METALIST
-      Type ty;
-    end T_METALIST;
-
-    record T_METATUPLE
-      list<Type> types;
-    end T_METATUPLE;
-
-    record T_METAOPTION
-      Type ty;
-    end T_METAOPTION;
-
-    record T_METAUNIONTYPE
-      list<Absyn.Path> paths;
-      Boolean knownSingleton;
-      Absyn.Path path;
-    end T_METAUNIONTYPE;
-
-    record T_METARECORD
-      Absyn.Path path;
-      Absyn.Path utPath;
-      Integer index;
-      list<Var> fields;
-      Boolean knownSingleton;
-    end T_METARECORD;
-
-    record T_METAARRAY
-      Type ty;
-    end T_METAARRAY;
-
     record T_METABOXED
       Type ty;
     end T_METABOXED;
@@ -823,9 +673,6 @@ package DAE
       String name;
     end T_METAPOLYMORPHIC;
 
-    record T_METATYPE
-      Type ty;
-    end T_METATYPE;
   end Type;
 
   type TypeSource = list<Absyn.Path> "the class(es) where the type originated";
@@ -848,13 +695,6 @@ package DAE
     end CONSTRAINT_DT;
   end Constraint;
 end DAE;
-
-protected package Dump
-  function printCodeStr
-    input Absyn.CodeNode inCode;
-    output String outString;
-  end printCodeStr;
-end Dump;
 
 package ExpressionBasics
   function shouldParenthesize

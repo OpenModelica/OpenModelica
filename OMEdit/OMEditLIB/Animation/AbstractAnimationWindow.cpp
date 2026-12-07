@@ -48,6 +48,7 @@
 #include "VisualizationCSV.h"
 
 #include <QDockWidget>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QFrame>
 
@@ -117,6 +118,9 @@ void AbstractAnimationWindow::openAnimationFile(QString fileName)
 {
   std::string file = fileName.toStdString();
   if (file.compare("")) {
+    // keep the camera of the user when the same file is loaded again, e.g., after a re-simulation.
+    const bool reload = mpVisualization && QFileInfo(getFilePath()) == QFileInfo(fileName);
+    const Quick3DViewerWidget::CameraState cameraState = mpViewerWidget->getCameraState();
     std::size_t pos = file.find_last_of("/\\");
     mPathName = file.substr(0, pos + 1);
     mFileName = file.substr(pos + 1, file.length());
@@ -134,14 +138,18 @@ void AbstractAnimationWindow::openAnimationFile(QString fileName)
       mpSpeedComboBox->setEnabled(true);
       mpTimeTextBox->setEnabled(true);
       mpTimeTextBox->setText(QString::number(mpVisualization->getTimeManager()->getVisTime()));
+      setSpeedSlotFunction();
+      mpVisualization->getTimeManager()->setRepeat(mpAnimationRepeatAction->isChecked());
       /* Only use isometric view as default for csv file type.
        * Otherwise use side view as default which suits better for Modelica models.
        */
-      if (isCSV(mFileName)) {
-        mpPerspectiveDropDownBox->setCurrentIndex(0);
+      if (reload) {
+        mpViewerWidget->setCameraState(cameraState);
+      } else if (isCSV(mFileName)) {
+        mpPerspectiveDropDownBox->setCurrentIndex(mpPerspectiveDropDownBox->findData(Quick3DViewerWidget::Isometric));
         cameraPositionIsometric();
       } else {
-        mpPerspectiveDropDownBox->setCurrentIndex(1);
+        mpPerspectiveDropDownBox->setCurrentIndex(mpPerspectiveDropDownBox->findData(Quick3DViewerWidget::Side));
         cameraPositionSide();
       }
       if (isFMU(mFileName)) {
@@ -158,35 +166,35 @@ void AbstractAnimationWindow::createActions()
   // choose file action
   mpAnimationChooseFileAction = new QAction(QIcon(":/Resources/icons/open.svg"), Helper::animationChooseFile, this);
   mpAnimationChooseFileAction->setStatusTip(Helper::animationChooseFileTip);
-  connect(mpAnimationChooseFileAction, SIGNAL(triggered()),this, SLOT(chooseAnimationFileSlotFunction()));
+  connect(mpAnimationChooseFileAction, &QAction::triggered, this, &AbstractAnimationWindow::chooseAnimationFileSlotFunction);
   // initialize action
   mpAnimationInitializeAction = new QAction(QIcon(":/Resources/icons/initialize.svg"), Helper::animationInitialize, this);
   mpAnimationInitializeAction->setStatusTip(Helper::animationInitializeTip);
   mpAnimationInitializeAction->setEnabled(false);
-  connect(mpAnimationInitializeAction, SIGNAL(triggered()),this, SLOT(initSlotFunction()));
+  connect(mpAnimationInitializeAction, &QAction::triggered, this, &AbstractAnimationWindow::initSlotFunction);
   // animation play action
   mpAnimationPlayAction = new QAction(QIcon(":/Resources/icons/play_animation.svg"), Helper::animationPlay, this);
   mpAnimationPlayAction->setStatusTip(Helper::animationPlayTip);
   mpAnimationPlayAction->setEnabled(false);
-  connect(mpAnimationPlayAction, SIGNAL(triggered()),this, SLOT(playSlotFunction()));
+  connect(mpAnimationPlayAction, &QAction::triggered, this, &AbstractAnimationWindow::playSlotFunction);
   // animation pause action
   mpAnimationPauseAction = new QAction(QIcon(":/Resources/icons/pause.svg"), Helper::animationPause, this);
   mpAnimationPauseAction->setStatusTip(Helper::animationPauseTip);
   mpAnimationPauseAction->setEnabled(false);
-  connect(mpAnimationPauseAction, SIGNAL(triggered()),this, SLOT(pauseSlotFunction()));
+  connect(mpAnimationPauseAction, &QAction::triggered, this, &AbstractAnimationWindow::pauseSlotFunction);
   // animation repeat action
   mpAnimationRepeatAction = new QAction(QIcon(":/Resources/icons/refresh.svg"), Helper::animationRepeat, this);
   mpAnimationRepeatAction->setStatusTip(Helper::animationRepeatTip);
   mpAnimationRepeatAction->setEnabled(false);
   mpAnimationRepeatAction->setCheckable(true);
-  connect(mpAnimationRepeatAction, SIGNAL(triggered(bool)),this, SLOT(repeatSlotFunciton(bool)));
+  connect(mpAnimationRepeatAction, &QAction::triggered, this, &AbstractAnimationWindow::repeatSlotFunciton);
   // animation slide
   mpAnimationSlider = new QSlider(Qt::Horizontal);
   mpAnimationSlider->setMinimum(0);
   mpAnimationSlider->setMaximum(mSliderRange);
   mpAnimationSlider->setSliderPosition(0);
   mpAnimationSlider->setEnabled(false);
-  connect(mpAnimationSlider, SIGNAL(valueChanged(int)),this, SLOT(sliderSetTimeSlotFunction(int)));
+  connect(mpAnimationSlider, &QSlider::valueChanged, this, &AbstractAnimationWindow::sliderSetTimeSlotFunction);
   // animation time
   QDoubleValidator *pDoubleValidator = new QDoubleValidator(this);
   pDoubleValidator->setBottom(0);
@@ -196,7 +204,7 @@ void AbstractAnimationWindow::createActions()
   mpTimeTextBox->setMaximumSize(QSize(toolbarIconSize*2, toolbarIconSize));
   mpTimeTextBox->setEnabled(false);
   mpTimeTextBox->setValidator(pDoubleValidator);
-  connect(mpTimeTextBox, SIGNAL(returnPressed()),this, SLOT(jumpToTimeSlotFunction()));
+  connect(mpTimeTextBox, &QLineEdit::returnPressed, this, &AbstractAnimationWindow::jumpToTimeSlotFunction);
   // animation speed
   mpAnimationSpeedLabel = new Label;
   mpAnimationSpeedLabel->setText(tr("Speed:"));
@@ -208,23 +216,23 @@ void AbstractAnimationWindow::createActions()
   mpSpeedComboBox->setEnabled(false);
   mpSpeedComboBox->setValidator(pDoubleValidator);
   mpSpeedComboBox->setCompleter(0);
-  connect(mpSpeedComboBox, SIGNAL(currentIndexChanged(int)),this, SLOT(setSpeedSlotFunction()));
-  connect(mpSpeedComboBox->lineEdit(), SIGNAL(textChanged(QString)),this, SLOT(setSpeedSlotFunction()));
+  connect(mpSpeedComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &AbstractAnimationWindow::setSpeedSlotFunction);
+  connect(mpSpeedComboBox->lineEdit(), &QLineEdit::textChanged, this, &AbstractAnimationWindow::setSpeedSlotFunction);
   // perspective drop down
   mpPerspectiveDropDownBox = new QComboBox;
-  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective0.svg"), QString("Isometric"));
-  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective1.svg"),QString("Side"));
-  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective2.svg"),QString("Front"));
-  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective3.svg"),QString("Top"));
-  connect(mpPerspectiveDropDownBox, SIGNAL(activated(int)), this, SLOT(setPerspective(int)));
+  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective0.svg"), QString("Isometric"), Quick3DViewerWidget::Isometric);
+  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective1.svg"), QString("Side"), Quick3DViewerWidget::Side);
+  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective2.svg"), QString("Front"), Quick3DViewerWidget::Front);
+  mpPerspectiveDropDownBox->addItem(QIcon(":/Resources/icons/perspective3.svg"), QString("Top"), Quick3DViewerWidget::Top);
+  connect(mpPerspectiveDropDownBox, QOverload<int>::of(&QComboBox::activated), this, &AbstractAnimationWindow::setPerspective);
   // rotate camera left action
   mpRotateCameraLeftAction = new QAction(QIcon(":/Resources/icons/rotateCameraLeft.svg"), tr("Rotate Left"), this);
   mpRotateCameraLeftAction->setStatusTip(tr("Rotate the camera left"));
-  connect(mpRotateCameraLeftAction, SIGNAL(triggered()), this, SLOT(rotateCameraLeft()));
+  connect(mpRotateCameraLeftAction, &QAction::triggered, this, &AbstractAnimationWindow::rotateCameraLeft);
   // rotate camera right action
   mpRotateCameraRightAction = new QAction(QIcon(":/Resources/icons/rotateCameraRight.svg"), tr("Rotate Right"), this);
   mpRotateCameraRightAction->setStatusTip(tr("Rotate the camera right"));
-  connect(mpRotateCameraRightAction, SIGNAL(triggered()), this, SLOT(rotateCameraRight()));
+  connect(mpRotateCameraRightAction, &QAction::triggered, this, &AbstractAnimationWindow::rotateCameraRight);
   // interactive control action
   mpInteractiveControlAction = mpAnimationParameterDockerWidget->toggleViewAction();
   mpInteractiveControlAction->setIcon(QIcon(":/Resources/icons/control-panel.svg"));
@@ -290,7 +298,7 @@ void AbstractAnimationWindow::initInteractiveControlPanel()
       layout->addSpacing(12);
       layout->addWidget(new QLabel(QString::fromStdString(FMUvis->getFMU()->getFMUData()->_stateNames.at(stateIdx)),this));
       layout->addWidget(stateValWidget);
-      connect(mSpinBoxVector.at(stateIdx), SIGNAL(valueChangedFrom(double, int)), this, SLOT(setStateSolveSystem(double, int)));
+      connect(mSpinBoxVector.at(stateIdx), &DoubleSpinBoxIndexed::valueChangedFrom, this, &AbstractAnimationWindow::setStateSolveSystem);
     }
 
     //widgets for the inputs
@@ -310,7 +318,7 @@ void AbstractAnimationWindow::initInteractiveControlPanel()
     }
     QPushButton* updateButton = new QPushButton(QIcon(":/Resources/icons/update.svg"), "&update system",this);
     layout->addWidget(updateButton);
-    connect(updateButton, SIGNAL(released()), this, SLOT(setStatesSolveSystem()));
+    connect(updateButton, &QPushButton::released, this, &AbstractAnimationWindow::setStatesSolveSystem);
     */
 
     layout->setSizeConstraint(QLayout::SetMinimumSize);
@@ -403,6 +411,7 @@ bool AbstractAnimationWindow::loadVisualization()
                                                             Helper::errorLevel));
       return false;
     }
+    clearVisualization();
     //init visualization
     if (visType == VisType::MAT) {
       mpVisualization = new VisualizationMAT(mFileName, mPathName);
@@ -419,7 +428,7 @@ bool AbstractAnimationWindow::loadVisualization()
       return false;
     }
     mpVisualization->setScene(mpViewerWidget->getScene());
-    connect(mpVisualization->getTimeManager()->getUpdateSceneTimer(), SIGNAL(timeout()), SLOT(updateScene()));
+    connect(mpVisualization->getTimeManager()->getUpdateSceneTimer(), &QTimer::timeout, this, &AbstractAnimationWindow::updateScene);
     mpVisualization->initData();
     mpVisualization->setUpScene();
     mpVisualization->initVisualization();
@@ -444,6 +453,24 @@ bool AbstractAnimationWindow::loadVisualization()
   }
 
   return true;
+}
+
+/*!
+ * \brief AbstractAnimationWindow::clearVisualization
+ * Removes the current visualization and its scene items, so that the window can load a new file.
+ */
+void AbstractAnimationWindow::clearVisualization()
+{
+  if (mpVisualization) {
+    QTimer *pUpdateSceneTimer = mpVisualization->getTimeManager()->getUpdateSceneTimer();
+    pUpdateSceneTimer->stop();
+    disconnect(pUpdateSceneTimer, nullptr, this, nullptr);
+    delete mpVisualization;
+    mpVisualization = nullptr;
+  }
+  if (mpViewerWidget->getScene()) {
+    mpViewerWidget->getScene()->clear();
+  }
 }
 
 void AbstractAnimationWindow::resetCamera() { if (mpViewerWidget) mpViewerWidget->fitToScene(); }
@@ -623,22 +650,23 @@ void AbstractAnimationWindow::setSpeedSlotFunction()
 
 /*!
  * \brief AbstractAnimationWindow::setPerspective
- * gets the identifier for the chosen perspective and calls the functions
+ * Sets the camera to the view of the chosen perspective item.
+ * \param index
  */
-void AbstractAnimationWindow::setPerspective(int value)
+void AbstractAnimationWindow::setPerspective(int index)
 {
-  switch(value) {
-    case 0:
+  switch (mpPerspectiveDropDownBox->itemData(index).toInt()) {
+    case Quick3DViewerWidget::Isometric:
       cameraPositionIsometric();
       break;
-    case 1:
+    case Quick3DViewerWidget::Side:
       cameraPositionSide();
       break;
-    case 2:
-      cameraPositionTop();
-      break;
-    case 3:
+    case Quick3DViewerWidget::Front:
       cameraPositionFront();
+      break;
+    case Quick3DViewerWidget::Top:
+      cameraPositionTop();
       break;
   }
 }
@@ -653,8 +681,7 @@ DoubleSpinBoxIndexed::DoubleSpinBoxIndexed(QWidget *pParent, int idx)
   : QDoubleSpinBox(pParent)
 {
   mStateIdx = idx;
-  connect( this, SIGNAL(valueChanged(double)),
-           this, SLOT(slotForwardValueChanged(double)));
+  connect(this, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &DoubleSpinBoxIndexed::slotForwardValueChanged);
 }
 
 /*!

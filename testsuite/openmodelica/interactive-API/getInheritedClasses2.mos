@@ -1,7 +1,6 @@
 // name: getInheritedClasses2
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 
 loadString("

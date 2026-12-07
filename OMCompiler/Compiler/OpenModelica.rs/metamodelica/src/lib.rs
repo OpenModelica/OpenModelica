@@ -1,7 +1,5 @@
 #![allow(non_snake_case, dead_code, unused_macros)]
-//! Translation of FrontEnd/MetaModelicaBuiltin.mo
-//!
-//! Built-in MetaModelica declarations translated to Rust.
+//! The MetaModelica builtin functions and types.
 //! All functions are translated even if Rust has built-in alternatives,
 //! since these functions may be referenced by other translated modules.
 //!

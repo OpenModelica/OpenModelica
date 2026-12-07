@@ -29,7 +29,7 @@ docs-internal: generated_pdfs/dyOptInitialGuess.pdf usersguide cppruntime-doc
 	@test ! -z "$(BUILDDIR)"
 	rm -rf ./$(BUILDDIR)
 	mkdir -p ./$(BUILDDIR)/SystemDocumentation "./$(BUILDDIR)/OpenModelicaUsersGuide"
-	cp generated_pdfs/dyOptInitialGuess.pdf OpenModelicaMetaProgramming.pdf OpenModelicaSystem.pdf OpenModelicaTemplateProgramming.pdf "./$(BUILDDIR)/SystemDocumentation"
+	cp generated_pdfs/dyOptInitialGuess.pdf OpenModelicaTemplateProgramming.pdf "./$(BUILDDIR)/SystemDocumentation"
 	cp ModelicaTutorialFritzson.pdf "./$(BUILDDIR)/"
 	cp -a UsersGuide/build/html/* "./$(BUILDDIR)/OpenModelicaUsersGuide"
 	tar cJf "$(BUILDDIR).orig.tar.xz" "./$(BUILDDIR)"

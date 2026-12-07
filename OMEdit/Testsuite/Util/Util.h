@@ -44,13 +44,7 @@
 #include <QtTest/QtTest>
 
 #include "OMEditApplication.h"
-
-#ifndef GC_THREADS
-#define GC_THREADS
-#endif
-extern "C" {
-#include "meta/meta_modelica.h"
-}
+#include "omc_rust_embedding.h"
 
 #define OMEDITTEST_MAIN(TestObject) \
 static int execution_failed() \

@@ -65,7 +65,6 @@ target_compile_definitions(OMCppConfig INTERFACE USE_LOGGER)
 add_subdirectory(SimCoreFactory)
 add_subdirectory(Core)
 add_subdirectory(Solver)
-add_subdirectory(FMU)
 add_subdirectory(FMU2)
 add_subdirectory(FMU3)
 
@@ -98,7 +97,7 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/LibrariesConfig.h.in ${CMAKE_CURRENT_
 
 
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/LibrariesConfig.h
-        TYPE INCLUDE)
+        DESTINATION ${OM_INSTALL_ARCH_INCLUDEDIR}/cpp)
 
 # This folder contains only one file right now. Something should be done about it.
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Include/

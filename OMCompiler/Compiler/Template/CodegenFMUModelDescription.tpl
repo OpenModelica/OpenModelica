@@ -39,7 +39,6 @@ package CodegenFMUModelDescription
 
 import interface SimCodeTV;
 import interface SimCodeBackendTV;
-import CodegenFMU1;
 import CodegenFMU2;
 import CodegenFMU3;
 
@@ -52,8 +51,7 @@ case SIMCODE(__) then
   <?xml version="1.0" encoding="UTF-8"?>
   <%
   if isFMIVersion30(FMUVersion) then CodegenFMU3.fmiModelDescription(simCode, guid, FMUType, sourceFiles)
-  else if isFMIVersion20(FMUVersion) then CodegenFMU2.fmiModelDescription(simCode, guid, FMUType, sourceFiles)
-  else CodegenFMU1.fmiModelDescription(simCode,guid,FMUType)
+  else CodegenFMU2.fmiModelDescription(simCode, guid, FMUType, sourceFiles)
   %>
   >>
 end fmuModelDescriptionFile;

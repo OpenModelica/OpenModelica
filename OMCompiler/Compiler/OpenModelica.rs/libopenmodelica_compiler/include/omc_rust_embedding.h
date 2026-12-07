@@ -35,17 +35,10 @@
 
 /*
  * Self-contained MetaModelica-ABI replacement for embedding the Rust omc port
- * (libOpenModelicaCompiler.so) in OMEdit, used when OMEdit is built with
- * -DOMC_RUST_ABI. It deliberately does NOT include any OpenModelica MMC runtime
- * header: the Rust port has its own runtime and garbage collector, so the real
- * mmc value constructors and MMC_STRINGDATA (which allocate through the OMC
- * Boehm GC) and the setjmp-based MMC_TRY/MMC_INIT machinery must not run.
- * Instead this header provides the small slice of that ABI OMEdit's command path
- * uses, backed by a trivial malloc-boxed value and no-op control-flow macros,
- * plus the C declarations of the Rust embedding entry points.
- *
- * OMEdit's mainstream init/sendCommand bodies therefore compile unchanged; only
- * the includes and the in-memory JSON-walk fast path are gated on OMC_RUST_ABI.
+ * (libOpenModelicaCompiler.so) in the GUI clients. This header provides the
+ * small slice of that ABI OMEdit's command path uses, backed by a trivial
+ * malloc-boxed value and no-op control-flow macros, plus the C declarations of
+ * the Rust embedding entry points.
  */
 #ifndef OMC_RUST_EMBEDDING_H
 #define OMC_RUST_EMBEDDING_H
@@ -55,11 +48,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Benign, MMC-free omc runtime metadata OMEdit pulled in transitively through
- * meta_modelica.h (the umbrella runtime header). These headers have no MMC value
- * representation or GC dependency, so they are included directly rather than
- * replaced: the simulation command-line flag table (FLAG_*, used by OMEdit's
- * simulation dialogs). */
+/* The simulation command-line flag table (FLAG_*, used by OMEdit's simulation
+ * dialogs). */
 #include "util/simulation_options.h"
 
 /* ─────────────────────────── boxed value ──────────────────────────────────
@@ -109,12 +99,12 @@ static inline void *mmc_mk_scon(const char *s)
 #define MMC_STRINGDATA(x) (((OmcRtBox *)(x))->s)
 
 /* Stack-trace dump used by OMEdit's MMC_TRY_STACK overflow handler. With the
- * no-op control-flow macros below that handler is dead code, so a self-contained
- * no-op keeps it compiling/linking without the MMC runtime. */
+ * no-op control-flow macros below that handler is dead code, so a no-op keeps
+ * it compiling and linking. */
 static inline void printStacktraceMessages(void) {}
 
-/* djb2 string hash matching `stringHashDjb2` (meta_modelica_builtin.c), but
- * reading the replacement box instead of an MMC string. The exact value only
+/* djb2 string hash, like the builtin `stringHashDjb2`, over the replacement
+ * box. The exact value only
  * needs to be deterministic within a run (OMEdit uses it for a temp filename). */
 static inline long stringHashDjb2(void *boxed)
 {
@@ -169,10 +159,10 @@ extern "C" {
 #endif
 
 /* ───────────────── simulation log-stream metadata ─────────────────────────
- * Non-MMC declarations OMEdit's getLogStreamNames() needs; normally from
- * omc_error.h (which also pulls in the MMC runtime, hence not included here).
+ * Non-MMC declarations OMEdit's getLogStreamNames() needs, from
+ * util/omc_error.h.
  * The enum must match the runtime's exactly: the OMC_LOG_STREAM_NAME/DESC arrays
- * (defined in libomcruntime, still linked) are indexed by these values. */
+ * (in sim_metadata.rs, generated from the C runtime) are indexed by these values. */
 enum OMC_LOG_STREAM
 {
   OMC_LOG_UNKNOWN = 0,
@@ -248,8 +238,8 @@ DLLDataDirection extern const char *OMC_LOG_STREAM_DETAILED_DESC[OMC_SIM_LOG_MAX
  * init/sendCommand bodies are unchanged. */
 void *omc_Main_init(void *threadData, void *args);
 int   omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
-void  omc_System_initGarbageCollector(void *threadData);
 void  omc_Main_setWindowsPaths(threadData_t *threadData, void *inOMHome);
+const char *SettingsImpl__getInstallationDirectoryPath(void);
 
 /* ───────────── in-memory model-instance JSON walker (issue #15219) ─────────
  * Implemented in Rust (openmodelica_backend_main::ModelInstanceReference).

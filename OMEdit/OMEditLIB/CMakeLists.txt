@@ -22,6 +22,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       LSP/ModelicaLSPClient.cpp
                       Util/Helper.cpp
                       Util/Utilities.cpp
+                      Util/RecursiveFileWatcher.cpp
                       Util/Style.cpp
                       Util/PersistentStorage.cpp
                       Cloud/CloudTypes.cpp
@@ -50,6 +51,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       Modeling/MessagesWidget.cpp
                       Modeling/ItemDelegate.cpp
                       Modeling/LibraryTreeWidget.cpp
+                      Modeling/LibraryFileWatcher.cpp
                       Modeling/ElementTreeWidget.cpp
                       Modeling/Commands.cpp
                       Modeling/ModelWidgetContainer.cpp
@@ -60,6 +62,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       Search/SearchWidget.cpp
                       Options/OptionsDialog.cpp
                       Editors/BaseEditor.cpp
+                      Editors/GitLineChanges.cpp
                       Editors/ModelicaEditor.cpp
                       Editors/TransformationsEditor.cpp
                       Editors/TextEditor.cpp
@@ -67,7 +70,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       Editors/CRMLEditor.cpp
                       Editors/MOSEditor.cpp
                       Editors/OMSimulatorEditor.cpp
-                      Editors/MetaModelicaEditor.cpp
+                      Editors/ModelicaFileEditor.cpp
                       Editors/HTMLEditor.cpp
                       Plotting/PlotWindowContainer.cpp
                       Element/Element.cpp
@@ -137,13 +140,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       CRML/CRMLTranslatorOutputWidget.cpp
                       OMUQ/OMUQDialog.cpp
                       OMUQ/OMUQOutputWidget.cpp
-                      Git/GitCommands.cpp
-                      Git/CommitChangesDialog.cpp
-                      Git/RevertCommitsDialog.cpp
-                      Git/CleanDialog.cpp
                       OMEditApplication.cpp
-                      Traceability/TraceabilityGraphViewWidget.cpp
-                      Traceability/TraceabilityInformationURI.cpp
                       OMS/OMSProxy.cpp
                       OMS/OMSModel.cpp
                       OMS/ModelDialog.cpp
@@ -201,6 +198,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       Cloud/OAuth2Client.h
                       Cloud/OAuth2Redirect.h
                       Util/Utilities.h
+                      Util/RecursiveFileWatcher.h
                       Util/Style.h
                       Util/StringHandler.h
                       Util/OutputPlainTextEdit.h
@@ -214,6 +212,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       Modeling/MessagesWidget.h
                       Modeling/ItemDelegate.h
                       Modeling/LibraryTreeWidget.h
+                      Modeling/LibraryFileWatcher.h
                       Modeling/ElementTreeWidget.h
                       Modeling/Commands.h
                       Modeling/ModelWidgetContainer.h
@@ -225,6 +224,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       Options/OptionsDefaults.h
                       Options/OptionsDialog.h
                       Editors/BaseEditor.h
+                      Editors/GitLineChanges.h
                       Editors/ModelicaEditor.h
                       Editors/TransformationsEditor.h
                       Editors/TextEditor.h
@@ -232,7 +232,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       Editors/CRMLEditor.h
                       Editors/MOSEditor.h
                       Editors/OMSimulatorEditor.h
-                      Editors/MetaModelicaEditor.h
+                      Editors/ModelicaFileEditor.h
                       Editors/HTMLEditor.h
                       Plotting/PlotWindowContainer.h
                       Element/Element.h
@@ -304,13 +304,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       CRML/CRMLTranslatorOutputWidget.h
                       OMUQ/OMUQDialog.h
                       OMUQ/OMUQOutputWidget.h
-                      Git/GitCommands.h
-                      Git/CommitChangesDialog.h
-                      Git/RevertCommitsDialog.h
-                      Git/CleanDialog.h
                       OMEditApplication.h
-                      Traceability/TraceabilityGraphViewWidget.h
-                      Traceability/TraceabilityInformationURI.h
                       OMS/OMSProxy.h
                       OMS/OMSModel.h
                       OMS/ModelDialog.h
@@ -397,12 +391,13 @@ set(OMEDITLIB_LUPDATE_TS_FILES ${TS_FILES})
 list(TRANSFORM OMEDITLIB_LUPDATE_TS_FILES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 omc_add_qt_lupdate(OMEditLib
                    TS_FILES ${OMEDITLIB_LUPDATE_TS_FILES}
-                   SOURCES ${OMEDITLIB_LUPDATE_SOURCES} ${OMEDITGUI_WASM_LUPDATE_SOURCES})
+                   SOURCES ${OMEDITLIB_LUPDATE_SOURCES} ${OMEDITGUI_WASM_LUPDATE_SOURCES}
+                   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Wait for the generated Qt API (rust_codegen); AUTOGEN_TARGET_DEPENDS so AUTOMOC waits too.
 # In the prebuilt GUI-only build (RUST_OMC_PREBUILT_CDYLIB) there is no codegen target —
 # the Qt sources are supplied ready-made — so only wire the dependency when it exists.
-if(OM_OMC_ENABLE_RUST AND TARGET rust_codegen)
+if(TARGET rust_codegen)
   add_dependencies(OMEditLib rust_codegen)
   set_property(TARGET OMEditLib APPEND PROPERTY AUTOGEN_TARGET_DEPENDS rust_codegen)
 endif()
@@ -473,6 +468,10 @@ target_link_libraries(OMEditLib PUBLIC omc::3rd::simdjson)
 target_link_libraries(OMEditLib PUBLIC omc::3rd::libzmq)
 target_link_libraries(OMEditLib PUBLIC OMPlotLib)
 target_link_libraries(OMEditLib PUBLIC OpenModelicaCompiler)
+# CMake 3.28 orders the autogen target only after the direct dependencies.
+if(TARGET rust_libopenmodelica)
+  add_dependencies(OMEditLib rust_libopenmodelica)
+endif()
 # FMUWrapper.h (fmilib.h) and the result file readers (omc_result.h).
 target_link_libraries(OMEditLib PUBLIC omc::3rd::fmilib)
 if(TARGET omc::result)
@@ -533,8 +532,9 @@ install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Resources/nls
 #   OM_OMEDIT_BUNDLE_LANGUAGE_SERVER=OFF   ship no server at all.
 option(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER
        "Install the Modelica language server with OMEdit" ON)
-set(MODELICA_LS_VERSION "0.3.8"
-    CACHE STRING "modelica-language-server release to install, and the one the options page offers to download")
+# Not a cache variable: the hashes below belong to this release, so the version
+# must change with the source tree.
+set(MODELICA_LS_VERSION "0.3.8")
 set(MODELICA_LS_DIR ""
     CACHE PATH "Directory holding an already-built modelica-language-server. Installed instead of downloading a release.")
 
@@ -624,12 +624,6 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
     endif()
   endif()
 
-  # The hashes above belong to one release. Asking for another version still
-  # works, unverified, rather than failing on a hash that cannot match.
-  if(NOT MODELICA_LS_VERSION STREQUAL "0.3.8")
-    set(_ls_sha256 "")
-  endif()
-
   if(NOT _ls_asset)
     message(STATUS "Modelica language server: no standalone build published for "
                    "${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR} "
@@ -654,13 +648,7 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
     foreach(_ls_entry ${_ls_assets})
       string(REPLACE "|" ";" _ls_parts "${_ls_entry}")
       list(GET _ls_parts 0 _ls_name)
-      # An unpinned version leaves the platform asset's hash empty, which makes
-      # the split one element long.
-      set(_ls_hash "")
-      list(LENGTH _ls_parts _ls_nparts)
-      if(_ls_nparts GREATER 1)
-        list(GET _ls_parts 1 _ls_hash)
-      endif()
+      list(GET _ls_parts 1 _ls_hash)
       omc_download("https://github.com/OpenModelica/modelica-language-server/releases/download/v${MODELICA_LS_VERSION}/${_ls_name}"
                    "${_ls_cache}/${_ls_name}" "${_ls_hash}" _ls_dl TIMEOUT 300 SHOW_PROGRESS)
       if(_ls_dl)

@@ -206,7 +206,7 @@ public
     input Pointer<Integer> index;
     output list<Slice<Pointer<Equation>>> slices = {};
   protected
-    Expression lhs, rhs;
+    Expression lhs, rhs, field_lhs;
     EquationAttributes attr;
     Integer recordSize, offset = 0, size;
     list<Pointer<Equation>> field_eqns;
@@ -214,8 +214,9 @@ public
   algorithm
     Equation.RECORD_EQUATION(lhs = lhs, rhs = rhs, attr = attr, recordSize = recordSize) := eqn;
     for i in 1:recordSize loop
-      field_eqns := createInlinedEquation({}, inlineRecordConstructorExp(lhs, i, variables), inlineRecordConstructorExp(rhs, i, variables),
-        attr, Iterator.EMPTY(), variables, set, index);
+      field_lhs := inlineRecordConstructorExp(lhs, i, variables);
+      field_eqns := createInlinedEquation({}, field_lhs, inlineRecordConstructorExp(rhs, i, variables),
+        EquationAttributes.element(attr, Expression.typeOf(field_lhs)), Iterator.EMPTY(), variables, set, index);
       size := sum(Equation.size(e) for e in field_eqns);
       field_indices := list(k - offset for k guard(k >= offset and k < offset + size) in indices);
       if not listEmpty(field_indices) then
@@ -353,7 +354,7 @@ protected
     Expression new_exp;
   algorithm
     exp := match exp
-      case Expression.CREF(ty = Type.COMPLEX()) guard(Type.isRecord(exp.ty) and isVarCref(exp.cref) and BVariable.checkCref(exp.cref, BVariable.isRecord, sourceInfo())) algorithm
+      case Expression.CREF(ty = Type.COMPLEX()) guard(Type.isRecord(exp.ty) and BVariable.isVarCref(exp.cref) and BVariable.checkCref(exp.cref, BVariable.isRecord, sourceInfo())) algorithm
         var_ptr  := BVariable.getVarPointer(exp.cref, sourceInfo());
         children := BVariable.getRecordChildren(var_ptr);
         if List.any(children, BVariable.isConst) and List.compareLength(children, Type.recordFields(exp.ty)) == 0 then
@@ -363,16 +364,11 @@ protected
           new_exp  := exp;
         end if;
       then new_exp;
-      case Expression.CREF() guard(isVarCref(exp.cref) and BVariable.checkCref(exp.cref, BVariable.isConst, sourceInfo()))
+      case Expression.CREF() guard(BVariable.isVarCref(exp.cref) and BVariable.checkCref(exp.cref, BVariable.isConst, sourceInfo()))
       then Replacements.recordChildArg(exp.cref);
       else exp;
     end match;
   end replaceConstantArgument;
-
-  function isVarCref
-    input ComponentRef cref;
-    output Boolean b = ComponentRef.isCref(cref) and InstNode.isVar(ComponentRef.node(cref));
-  end isVarCref;
 
 // =========================================================================
 //          ATTRIBUTE PROPAGATION (min/max/nominal/unit/... see #15947)
@@ -905,7 +901,7 @@ protected
     for i in 1:recordSize loop
       new_lhs := inlineRecordConstructorExp(lhs, i, variables);
       new_rhs := inlineRecordConstructorExp(rhs, i, variables);
-      eqns    := createInlinedEquation(eqns, new_lhs, new_rhs, attr, iter, variables, set, index);
+      eqns    := createInlinedEquation(eqns, new_lhs, new_rhs, EquationAttributes.element(attr, Expression.typeOf(new_lhs)), iter, variables, set, index);
     end for;
     Pointer.update(new_eqns, eqns);
     eqn := Equation.DUMMY_EQUATION();
@@ -942,7 +938,7 @@ protected
         (lhs, rhs) := tpl;
         // skip wild cref assignments
         if not (Expression.isWildCref(lhs) or Expression.isWildCref(rhs)) then
-          eqns := createInlinedEquation(eqns, lhs, rhs, attr, iter, variables, set, index);
+          eqns := createInlinedEquation(eqns, lhs, rhs, EquationAttributes.element(attr, Expression.typeOf(lhs)), iter, variables, set, index);
         end if;
       end for;
       Pointer.update(new_eqns, eqns);

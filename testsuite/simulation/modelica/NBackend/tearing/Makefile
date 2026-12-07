@@ -1,12 +1,14 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+tearingStrictness.mos \
 partialForIfBody.mos \
 duplicatePattern.mos \
 linearSystemForResiduals.mos \
 slicedLinearSystem.mos \
 minimalTearing.mos \
 partialForArrayBody.mos \
+partialMatrixResidual.mos \
 partialForArrayBodyLinear.mos \
 partialNestedFor.mos \
 minimalTearing_simple.mos \
@@ -22,6 +24,8 @@ cellierZeroElementSubscript.mos \
 cellierEntwined.mos \
 cellierParameterCoefficient.mos \
 linearSystemResidualIndex.mos \
+minimalTearingDiscrete.mos \
+recordEquationRhs.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

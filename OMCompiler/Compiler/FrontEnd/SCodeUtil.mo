@@ -52,21 +52,6 @@ public
 replaceable type Argument subtypeof Any;
 constant SourceInfo dummyInfo = SOURCEINFO("", false, 0, 0, 0, 0, 0.0);
 
-function stripSubmod
-  "Removes all submodifiers from the Mod."
-  input output SCode.Mod mod;
-algorithm
-  () := match mod
-    case SCode.MOD()
-      algorithm
-        mod.subModLst := {};
-      then
-        ();
-
-    else ();
-  end match;
-end stripSubmod;
-
 function filterSubMods
   "Removes submods from a modifier based on a filter function."
   input output SCode.Mod mod;
@@ -107,132 +92,6 @@ algorithm
   keep := not listMember(submod.ident, namesToRemove);
 end removeGivenSubModNames;
 
-function getElementNamed
-"Return the Element with the name given as first argument from the Class."
-  input SCode.Ident inIdent;
-  input SCode.Element inClass;
-  output SCode.Element outElement;
-algorithm
-  outElement := match (inIdent,inClass)
-    local
-      SCode.Element elt;
-      String id;
-      list<SCode.Element> elts;
-
-    case (id,SCode.CLASS(classDef = SCode.PARTS(elementLst = elts)))
-      algorithm
-        elt := getElementNamedFromElts(id, elts);
-      then
-        elt;
-
-    /* adrpo: handle also the case model extends X then X; */
-    case (id,SCode.CLASS(classDef = SCode.CLASS_EXTENDS(composition = SCode.PARTS(elementLst = elts))))
-      algorithm
-        elt := getElementNamedFromElts(id, elts);
-      then
-        elt;
-  end match;
-end getElementNamed;
-
-function getElementNamedFromElts
-"Helper function to getElementNamed."
-  input SCode.Ident inIdent;
-  input list<SCode.Element> inElementLst;
-  output SCode.Element outElement;
-algorithm
-  outElement := matchcontinue (inIdent,inElementLst)
-    local
-      SCode.Element elt,comp,cdef;
-      String id2,id1;
-      list<SCode.Element> xs;
-
-    case (id2,((comp as SCode.COMPONENT(name = id1)) :: _))
-      algorithm
-        true := stringEq(id1, id2);
-      then
-        comp;
-
-    case (id2,(SCode.COMPONENT(name = id1) :: xs))
-      algorithm
-        false := stringEq(id1, id2);
-        elt := getElementNamedFromElts(id2, xs);
-      then
-        elt;
-
-    case (id2,(SCode.CLASS(name = id1) :: xs))
-      algorithm
-        false := stringEq(id1, id2);
-        elt := getElementNamedFromElts(id2, xs);
-      then
-        elt;
-
-    case (id2,(SCode.EXTENDS() :: xs))
-      algorithm
-        elt := getElementNamedFromElts(id2, xs);
-      then
-        elt;
-
-    case (id2,((cdef as SCode.CLASS(name = id1)) :: _))
-      algorithm
-        true := stringEq(id1, id2);
-      then
-        cdef;
-
-    // Try next.
-    case (id2, _:: xs)
-      algorithm
-        elt := getElementNamedFromElts(id2, xs);
-      then
-        elt;
-  end matchcontinue;
-end getElementNamedFromElts;
-
-function isElementExtends "
-Author BZ, 2009-01
-check if an element is of type EXTENDS or not."
-  input SCode.Element ele;
-  output Boolean isExtend;
-algorithm
-  isExtend := match ele
-    case SCode.EXTENDS() then true;
-    else false;
-  end match;
-end isElementExtends;
-
-function isElementExtendsOrClassExtends
-  "Check if an element extends another class."
-  input SCode.Element ele;
-  output Boolean isExtend;
-algorithm
-  isExtend := match ele
-    case SCode.EXTENDS() then true;
-    else false;
-  end match;
-end isElementExtendsOrClassExtends;
-
-function isNotElementClassExtends "
-check if an element is not of type CLASS_EXTENDS."
-  input SCode.Element ele;
-  output Boolean isExtend;
-algorithm
-  isExtend := match ele
-    case SCode.CLASS(classDef = SCode.CLASS_EXTENDS()) then false;
-    else true;
-  end match;
-end isNotElementClassExtends;
-
-function isParameterOrConst
-"Returns true if Variability indicates a parameter or constant."
-  input SCode.Variability inVariability;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inVariability
-    case SCode.PARAM() then true;
-    case SCode.CONST() then true;
-    else false;
-  end match;
-end isParameterOrConst;
-
 function isConstant
 "Returns true if Variability is constant, otherwise false"
   input SCode.Variability inVariability;
@@ -243,68 +102,6 @@ algorithm
     else false;
   end match;
 end isConstant;
-
-function countParts
-"Counts the number of ClassParts of a Class."
-  input SCode.Element inClass;
-  output Integer outInteger;
-algorithm
-  outInteger := match inClass
-    local
-      Integer res;
-      list<SCode.Element> elts;
-
-    case SCode.CLASS(classDef = SCode.PARTS(elementLst = elts))
-      algorithm
-        res := listLength(elts);
-      then
-        res;
-
-    /* adrpo: handle also model extends X ... parts ... end X; */
-    case SCode.CLASS(classDef = SCode.CLASS_EXTENDS(composition = SCode.PARTS(elementLst = elts)))
-      algorithm
-        res := listLength(elts);
-      then
-        res;
-
-    else 0;
-
-  end match;
-end countParts;
-
-function componentNames
-  "Return a string list of all component names of a class."
-  input SCode.Element inClass;
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match inClass
-    local list<String> res; list<SCode.Element> elts;
-
-    case SCode.CLASS(classDef = SCode.PARTS(elementLst = elts))
-      algorithm
-        res := componentNamesFromElts(elts);
-      then
-        res;
-
-    /* adrpo: handle also the case model extends X end X;*/
-    case SCode.CLASS(classDef = SCode.CLASS_EXTENDS(composition = SCode.PARTS(elementLst = elts)))
-      algorithm
-        res := componentNamesFromElts(elts);
-      then
-        res;
-
-    else {};
-
-  end match;
-end componentNames;
-
-function componentNamesFromElts
-  "Helper function to componentNames."
-  input list<SCode.Element> inElements;
-  output list<String> outComponentNames;
-algorithm
-  outComponentNames := List.filterMap(inElements, componentName);
-end componentNamesFromElts;
 
 function componentName
   input SCode.Element inComponent;
@@ -352,65 +149,6 @@ algorithm
   end match;
 end elementName;
 
-function elementNameInfo
-  input SCode.Element element;
-  output String name;
-  output SourceInfo info;
-algorithm
-  (name, info) := match element
-    case SCode.COMPONENT(name = name, info = info) then (name, info);
-    case SCode.CLASS(name = name, info = info) then (name, info);
-  end match;
-end elementNameInfo;
-
-function elementNames "Gets all elements that have an element name from the list"
-  input list<SCode.Element> elts;
-  output list<String> names;
-algorithm
-  names := List.fold(elts,elementNamesWork,{});
-end elementNames;
-
-protected function elementNamesWork "Gets all elements that have an element name from the list"
-  input SCode.Element e;
-  input list<String> acc;
-  output list<String> out;
-algorithm
-  out := match e
-    local
-      String s;
-    case SCode.COMPONENT(name = s) then s::acc;
-    case SCode.CLASS(name = s) then s::acc;
-    else acc;
-  end match;
-end elementNamesWork;
-
-public function renameElement
-  input output SCode.Element element;
-  input String name;
-algorithm
-  () := match element
-    case SCode.CLASS()     algorithm element.name := name; then ();
-    case SCode.COMPONENT() algorithm element.name := name; then ();
-  end match;
-end renameElement;
-
-public function elementNameEqual
-  input SCode.Element inElement1;
-  input SCode.Element inElement2;
-  output Boolean outEqual;
-algorithm
-  outEqual := match (inElement1, inElement2)
-    case (SCode.CLASS(), SCode.CLASS()) then inElement1.name == inElement2.name;
-    case (SCode.COMPONENT(), SCode.COMPONENT()) then inElement1.name == inElement2.name;
-    case (SCode.DEFINEUNIT(), SCode.DEFINEUNIT()) then inElement1.name == inElement2.name;
-    case (SCode.EXTENDS(), SCode.EXTENDS())
-      then AbsynUtil.pathEqual(inElement1.baseClassPath, inElement2.baseClassPath);
-    case (SCode.IMPORT(), SCode.IMPORT())
-      then AbsynUtil.importEqual(inElement1.imp, inElement2.imp);
-    else false;
-  end match;
-end elementNameEqual;
-
 public function enumName ""
   input SCode.Enum e;
   output String s;
@@ -430,31 +168,6 @@ algorithm
     else false;
   end match;
 end isRecord;
-
-public function isTypeVar
-"Return true if Class is a type"
-  input SCode.Element inClass;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inClass
-    case SCode.CLASS(restriction = SCode.R_TYPE()) then true;
-    else false;
-  end match;
-end isTypeVar;
-
-public function isPolymorphicTypeVar
-  input SCode.Element cls;
-  output Boolean res;
-algorithm
-  res := match cls
-    case SCode.CLASS(restriction = SCode.R_TYPE(),
-                     classDef = SCode.DERIVED(
-                       typeSpec = Absyn.TCOMPLEX(
-                         path = Absyn.IDENT(name = "polymorphic")))) then true;
-
-    else false;
-  end match;
-end isPolymorphicTypeVar;
 
 public function isOperatorRecord
 "Return true if Class is a operator record."
@@ -478,17 +191,6 @@ algorithm
   end match;
 end isFunction;
 
-public function isUniontype
-"Return true if Class is a uniontype."
-  input SCode.Element inClass;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inClass
-    case SCode.CLASS(restriction = SCode.R_UNIONTYPE()) then true;
-    else false;
-  end match;
-end isUniontype;
-
 public function isFunctionRestriction
 "Return true if restriction is a function."
   input SCode.Restriction inRestriction;
@@ -499,19 +201,6 @@ algorithm
     else false;
   end match;
 end isFunctionRestriction;
-
-public function isFunctionOrExtFunctionRestriction
-"restriction is function or external function.
-  Otherwise false is returned."
-  input SCode.Restriction r;
-  output Boolean res;
-algorithm
-  res := match r
-    case SCode.R_FUNCTION(SCode.FR_NORMAL_FUNCTION()) then true;
-    case SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION()) then true;
-    else false;
-  end match;
-end isFunctionOrExtFunctionRestriction;
 
 public function isOperator
 "restriction is operator or operator function.
@@ -543,20 +232,6 @@ public function className
 algorithm
   SCode.CLASS(name = outName) := inClass;
 end className;
-
-public function classSetPartial
-  "Sets the partial attribute of a class element."
-  input output SCode.Element cls;
-  input SCode.Partial inPartial;
-algorithm
-  () := match cls
-    case SCode.CLASS()
-      algorithm
-        cls.partialPrefix := inPartial;
-      then
-        ();
-  end match;
-end classSetPartial;
 
 public function elementEqual
 "returns true if two elements are equal,
@@ -599,14 +274,6 @@ public function elementEqual
      else false;
    end matchcontinue;
  end elementEqual;
-
-// stefan
-public function annotationEqual
-"returns true if 2 annotations are equal"
-  input SCode.Annotation annotation1;
-  input SCode.Annotation annotation2;
-  output Boolean equal = modEqual(annotation1.modification, annotation2.modification);
-end annotationEqual;
 
 public function restrictionEqual "Returns true if two Restriction's are equal."
   input SCode.Restriction restr1;
@@ -698,21 +365,6 @@ algorithm
     else false;
   end match;
 end classDefEqual;
-
-protected function arraydimOptEqual
-"Returns true if two Option<ArrayDim> are equal"
-   input Option<Absyn.ArrayDim> adopt1;
-   input Option<Absyn.ArrayDim> adopt2;
-   output Boolean equal;
- algorithm
-  equal := match(adopt1,adopt2)
-    local
-      list<Absyn.Subscript> lst1,lst2;
-    case (NONE(), NONE()) then true;
-    case (SOME(lst1), SOME(lst2)) then List.isEqualOnTrue(lst1,lst2,subscriptEqual);
-    else false;
-  end match;
-end arraydimOptEqual;
 
 protected function subscriptEqual
   "Returns true if two Absyn.Subscript are equal"
@@ -976,33 +628,6 @@ algorithm
   end match;
 end subModsEqual;
 
-protected function subscriptsEqual
-"Returns true if two subscript lists are equal"
-  input list<SCode.Subscript> inSs1;
-  input list<SCode.Subscript> inSs2;
-  output Boolean equal;
-algorithm
-  equal := matchcontinue(inSs1,inSs2)
-    local
-      Absyn.Exp e1,e2;
-      list<SCode.Subscript> ss1,ss2;
-
-    case({},{}) then true;
-
-    case(Absyn.NOSUB()::ss1,Absyn.NOSUB()::ss2)
-      then subscriptsEqual(ss1,ss2);
-
-    case(Absyn.SUBSCRIPT(e1)::ss1,Absyn.SUBSCRIPT(e2)::ss2)
-      algorithm
-        true := AbsynUtil.expEqual(e1,e2);
-        true := subscriptsEqual(ss1,ss2);
-      then
-        true;
-
-    else false;
-  end matchcontinue;
-end subscriptsEqual;
-
 public function attributesEqual
 "Returns true if two Atributes are equal"
    input SCode.Attributes attr1;
@@ -1076,19 +701,6 @@ protected function arrayDimEqual
    end matchcontinue;
 end arrayDimEqual;
 
-public function setClassRestriction "Sets the restriction of a SCode Class"
-  input SCode.Restriction r;
-  input output SCode.Element cl;
-algorithm
-  () := match cl
-    case SCode.CLASS()
-      algorithm
-        cl.restriction := r;
-      then
-        ();
-  end match;
-end setClassRestriction;
-
 public function setClassName "Sets the name of a SCode Class"
   input SCode.Ident name;
   input output SCode.Element cl;
@@ -1104,116 +716,6 @@ algorithm
   end match;
 end setClassName;
 
-public function makeClassPartial
-  input SCode.Element inClass;
-  output SCode.Element outClass = inClass;
-algorithm
-  outClass := match outClass
-    case SCode.CLASS(partialPrefix = SCode.NOT_PARTIAL())
-      algorithm
-        outClass.partialPrefix := SCode.PARTIAL();
-      then
-        outClass;
-
-    else outClass;
-  end match;
-end makeClassPartial;
-
-public function setClassPartialPrefix "Sets the partial prefix of a SCode Class"
-  input SCode.Partial partialPrefix;
-  input output SCode.Element cl;
-algorithm
-  () := match cl
-    case SCode.CLASS()
-      algorithm
-        if not valueEq(partialPrefix, cl.partialPrefix) then
-          cl.partialPrefix := partialPrefix;
-        end if;
-      then
-        ();
-  end match;
-end setClassPartialPrefix;
-
-public function findIteratorIndexedCrefsInEquations
-  input list<SCode.Equation> inEqs;
-  input String inIterator;
-  input list<AbsynUtil.IteratorIndexedCref> inCrefs = {};
-  output list<AbsynUtil.IteratorIndexedCref> outCrefs;
-algorithm
-  outCrefs := List.fold1(inEqs, findIteratorIndexedCrefsInEquation, inIterator,
-    inCrefs);
-end findIteratorIndexedCrefsInEquations;
-
-public function findIteratorIndexedCrefsInEquation
-  input SCode.Equation inEq;
-  input String inIterator;
-  input list<AbsynUtil.IteratorIndexedCref> inCrefs = {};
-  output list<AbsynUtil.IteratorIndexedCref> outCrefs;
-algorithm
-  outCrefs := foldEquationsExps(inEq,
-    function AbsynUtil.findIteratorIndexedCrefs(inIterator = inIterator), inCrefs);
-end findIteratorIndexedCrefsInEquation;
-
-public function findIteratorIndexedCrefsInStatements
-  input list<SCode.Statement> inStatements;
-  input String inIterator;
-  input list<AbsynUtil.IteratorIndexedCref> inCrefs = {};
-  output list<AbsynUtil.IteratorIndexedCref> outCrefs;
-algorithm
-  outCrefs := List.fold1(inStatements, findIteratorIndexedCrefsInStatement,
-      inIterator, inCrefs);
-end findIteratorIndexedCrefsInStatements;
-
-public function findIteratorIndexedCrefsInStatement
-  input SCode.Statement inStatement;
-  input String inIterator;
-  input list<AbsynUtil.IteratorIndexedCref> inCrefs = {};
-  output list<AbsynUtil.IteratorIndexedCref> outCrefs;
-algorithm
-  outCrefs := foldStatementsExps(inStatement,
-    function AbsynUtil.findIteratorIndexedCrefs(inIterator = inIterator), inCrefs);
-end findIteratorIndexedCrefsInStatement;
-
-protected function filterComponents
-  "Filters out the components from the given list of elements, as well as their names."
-  input list<SCode.Element> inElements;
-  output list<SCode.Element> outComponents;
-  output list<String> outComponentNames;
-algorithm
-  (outComponents, outComponentNames) := List.map_2(inElements, filterComponents2);
-end filterComponents;
-
-protected function filterComponents2
-  input SCode.Element inElement;
-  output SCode.Element outComponent;
-  output String outName;
-algorithm
-  SCode.COMPONENT(name = outName) := inElement;
-  outComponent := inElement;
-end filterComponents2;
-
-public function getClassComponents
-"This function returns the components from a class"
-  input SCode.Element cl;
-  output list<SCode.Element> compElts;
-  output list<String> compNames;
-algorithm
-  (compElts,compNames) := match cl
-    local
-      list<SCode.Element> elts, comps;
-      list<String> names;
-
-    case SCode.CLASS(classDef = SCode.PARTS(elementLst = elts))
-      algorithm
-        (comps, names) := filterComponents(elts);
-      then (comps,names);
-    case SCode.CLASS(classDef = SCode.CLASS_EXTENDS(composition = SCode.PARTS(elementLst = elts)))
-      algorithm
-        (comps, names) := filterComponents(elts);
-      then (comps,names);
-  end match;
-end getClassComponents;
-
 public function getClassElements
 "This function returns the components from a class"
   input SCode.Element cl;
@@ -1227,42 +729,6 @@ algorithm
     else {};
   end match;
 end getClassElements;
-
-public function makeEnumType
-  "Creates an EnumType element from an enumeration literal and an optional
-  comment."
-  input SCode.Enum inEnum;
-  input SourceInfo inInfo;
-  output SCode.Element outEnumType;
-protected
-  String literal;
-  SCode.Comment comment;
-algorithm
-  SCode.ENUM(literal = literal, comment = comment) := inEnum;
-  checkValidEnumLiteral(literal, inInfo);
-  outEnumType := SCode.COMPONENT(literal, SCode.defaultPrefixes, SCode.defaultConstAttr,
-    Absyn.TPATH(Absyn.IDENT("EnumType"), NONE()),
-    SCode.NOMOD(), comment, NONE(), inInfo);
-end makeEnumType;
-
-public function variabilityOr
-  "Returns the more constant of two Variabilities
-   (considers VAR() < DISCRETE() < PARAM() < CONST()),
-   similarly to Types.constOr."
-  input SCode.Variability inConst1;
-  input SCode.Variability inConst2;
-  output SCode.Variability outConst;
-algorithm
-  outConst := match(inConst1, inConst2)
-    case (SCode.CONST(),_) then SCode.CONST();
-    case (_,SCode.CONST()) then SCode.CONST();
-    case (SCode.PARAM(),_) then SCode.PARAM();
-    case (_,SCode.PARAM()) then SCode.PARAM();
-    case (SCode.DISCRETE(),_) then SCode.DISCRETE();
-    case (_,SCode.DISCRETE()) then SCode.DISCRETE();
-    else SCode.VAR();
-  end match;
-end variabilityOr;
 
 public function statementToAlgorithmItem
 "Transforms SCode.Statement back to Absyn.AlgorithmItem. Discards the comment.
@@ -1369,22 +835,6 @@ algorithm
   end match;
 end emptyModOrEquality;
 
-public function isComponentWithDirection
-  input SCode.Element elt;
-  input Absyn.Direction dir1;
-  output Boolean b;
-algorithm
-  b := match elt
-    local
-      Absyn.Direction dir2;
-
-    case SCode.COMPONENT(attributes = SCode.ATTR(direction = dir2))
-      then AbsynUtil.directionEqual(dir1,dir2);
-
-    else false;
-  end match;
-end isComponentWithDirection;
-
 public function isComponent
   input SCode.Element elt;
   output Boolean b;
@@ -1394,26 +844,6 @@ algorithm
     else false;
   end match;
 end isComponent;
-
-public function isNotComponent
-  input SCode.Element elt;
-  output Boolean b;
-algorithm
-  b := match elt
-    case SCode.COMPONENT() then false;
-    else true;
-  end match;
-end isNotComponent;
-
-public function isClassOrComponent
-  input SCode.Element inElement;
-  output Boolean outIsClassOrComponent;
-algorithm
-  outIsClassOrComponent := match inElement
-    case SCode.CLASS() then true;
-    case SCode.COMPONENT() then true;
-  end match;
-end isClassOrComponent;
 
 public function isClass
   input SCode.Element inElement;
@@ -1434,49 +864,6 @@ algorithm
     else false;
   end match;
 end isImport;
-
-public function foldEquations<ArgT>
-  "Calls the given function on the equation and all its subequations, and
-   updates the argument for each call."
-  input SCode.Equation inEquation;
-  input FoldFunc inFunc;
-  input ArgT inArg;
-  output ArgT outArg;
-
-  partial function FoldFunc
-    input SCode.Equation inEquation;
-    input ArgT inArg;
-    output ArgT outArg;
-  end FoldFunc;
-algorithm
-  outArg := inFunc(inEquation, inArg);
-
-  outArg := match inEquation
-    local
-      list<SCode.Equation> eql;
-
-    case SCode.EQ_IF()
-      algorithm
-        outArg := List.foldList(inEquation.thenBranch, function foldEquations(inFunc = inFunc), outArg);
-      then
-        List.fold1(inEquation.elseBranch, foldEquations, inFunc, outArg);
-
-    case SCode.EQ_FOR()
-      then List.fold1(inEquation.eEquationLst, foldEquations, inFunc, outArg);
-
-    case SCode.EQ_WHEN()
-      algorithm
-        outArg := List.fold1(inEquation.eEquationLst, foldEquations, inFunc, outArg);
-
-        for branch in inEquation.elseBranches loop
-          (_, eql) := branch;
-          outArg := List.fold1(eql, foldEquations, inFunc, outArg);
-        end for;
-      then
-        outArg;
-
-  end match;
-end foldEquations;
 
 public function foldEquationsExps<ArgT>
   "Calls the given function on all expressions inside the equation, and updates
@@ -1682,468 +1069,6 @@ algorithm
   end match;
 end foldStatementsExps;
 
-public function mapFoldEquationsList<ArgT>
-  "Traverses a list of SCode.Equations, calling mapFoldEquations on each SCode.Equation
-  in the list."
-  input output list<SCode.Equation> eql;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output SCode.Equation eq;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (eql, arg) := List.mapFold(eql, function mapFoldEquations(traverser = traverser), arg);
-end mapFoldEquationsList;
-
-public function mapFoldEquations<ArgT>
-  "Traverses an SCode.Equation. For each SCode.Equation it finds it calls the given
-  function with the SCode.Equation and an extra argument which is passed along."
-  input output SCode.Equation eq;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output SCode.Equation eq;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (eq, arg) := traverser(eq, arg);
-
-  (eq, arg) := match eq
-    local
-      Absyn.Exp e1;
-      list<Absyn.Exp> expl1;
-      list<list<SCode.Equation>> then_branch;
-      list<SCode.Equation> else_branch, eql;
-      list<tuple<Absyn.Exp, list<SCode.Equation>>> else_when;
-      SCode.Comment comment;
-      SourceInfo info;
-
-    case SCode.EQ_IF(expl1, then_branch, else_branch, comment, info)
-      algorithm
-        (then_branch, arg) := List.mapFold(then_branch,
-          function mapFoldEquationsList(traverser = traverser), arg);
-        (else_branch, arg) := mapFoldEquationsList(else_branch, traverser, arg);
-      then
-        (SCode.EQ_IF(expl1, then_branch, else_branch, comment, info), arg);
-
-    case SCode.EQ_FOR()
-      algorithm
-        (eql, arg) := mapFoldEquationsList(eq.eEquationLst, traverser, arg);
-        eq.eEquationLst := eql;
-      then
-        (eq, arg);
-
-    case SCode.EQ_WHEN(e1, eql, else_when, comment, info)
-      algorithm
-        (eql, arg) := mapFoldEquationsList(eql, traverser, arg);
-        (else_when, arg) := List.mapFold(else_when,
-           function mapFoldElseWhenEquations(traverser = traverser), arg);
-      then
-        (SCode.EQ_WHEN(e1, eql, else_when, comment, info), arg);
-
-    else (eq, arg);
-  end match;
-end mapFoldEquations;
-
-protected function mapFoldElseWhenEquations<ArgT>
-  "Traverses all SCode.Equations in an else when branch, calling the given function
-  on each SCode.Equation."
-  input output tuple<Absyn.Exp, list<SCode.Equation>> elseWhen;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output SCode.Equation eq;
-    input output ArgT arg;
-  end TraverseFunc;
-
-protected
-  Absyn.Exp exp;
-  list<SCode.Equation> eql;
-algorithm
-  (exp, eql) := elseWhen;
-  (eql, arg) := mapFoldEquationsList(eql, traverser, arg);
-  elseWhen := (exp, eql);
-end mapFoldElseWhenEquations;
-
-public function mapFoldEquationListExps<ArgT>
-  "Traverses a list of SCode.Equations, calling the given function on each Absyn.Exp
-  it encounters."
-  input list<SCode.Equation> inEquations;
-  input TraverseFunc traverser;
-  input ArgT inArg;
-  output list<SCode.Equation> outEquations;
-  output ArgT outArg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (outEquations, outArg) := List.map1Fold(inEquations, mapFoldEquationExps, traverser, inArg);
-end mapFoldEquationListExps;
-
-public function mapFoldEquationExps<ArgT>
-  "Traverses an SCode.Equation, calling the given function on each Absyn.Exp it
-  encounters. This funcion is intended to be used together with
-  mapFoldEquations, and does NOT descend into sub-Equations."
-  input output SCode.Equation eq;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (eq, arg) := match eq
-    local
-      Absyn.Exp e1, e2, e3;
-      list<Absyn.Exp> expl1;
-      list<list<SCode.Equation>> then_branch;
-      list<SCode.Equation> else_branch, eql;
-      list<tuple<Absyn.Exp, list<SCode.Equation>>> else_when;
-      SCode.Comment comment;
-      SourceInfo info;
-      Absyn.ComponentRef cr1, cr2, domain;
-      SCode.Ident index;
-
-    case SCode.EQ_IF(expl1, then_branch, else_branch, comment, info)
-      algorithm
-        (expl1, arg) := AbsynUtil.traverseExpList(expl1, traverser, arg);
-      then
-        (SCode.EQ_IF(expl1, then_branch, else_branch, comment, info), arg);
-
-    case SCode.EQ_EQUALS(e1, e2, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-        (e2, arg) := traverser(e2, arg);
-      then
-        (SCode.EQ_EQUALS(e1, e2, comment, info), arg);
-
-    case SCode.EQ_PDE(e1, e2, domain, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-        (e2, arg) := traverser(e2, arg);
-      then
-        (SCode.EQ_PDE(e1, e2, domain, comment, info), arg);
-
-    case SCode.EQ_CONNECT(cr1, cr2, comment, info)
-      algorithm
-        (cr1, arg) := mapFoldComponentRefExps(cr1, traverser, arg);
-        (cr2, arg) := mapFoldComponentRefExps(cr2, traverser, arg);
-      then
-        (SCode.EQ_CONNECT(cr1, cr2, comment, info), arg);
-
-    case SCode.EQ_FOR(index, SOME(e1), eql, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-      then
-        (SCode.EQ_FOR(index, SOME(e1), eql, comment, info), arg);
-
-    case SCode.EQ_WHEN(e1, eql, else_when, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-        (else_when, arg) := List.map1Fold(else_when, mapFoldElseWhenExps, traverser, arg);
-      then
-        (SCode.EQ_WHEN(e1, eql, else_when, comment, info), arg);
-
-    case SCode.EQ_ASSERT(e1, e2, e3, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-        (e2, arg) := traverser(e2, arg);
-        (e3, arg) := traverser(e3, arg);
-      then
-        (SCode.EQ_ASSERT(e1, e2, e3, comment, info), arg);
-
-    case SCode.EQ_TERMINATE(e1, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-      then
-        (SCode.EQ_TERMINATE(e1, comment, info), arg);
-
-    case SCode.EQ_REINIT(e1, e2, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-        (e2, arg) := traverser(e2, arg);
-      then
-        (SCode.EQ_REINIT(e1, e2, comment, info), arg);
-
-    case SCode.EQ_NORETCALL(e1, comment, info)
-      algorithm
-        (e1, arg) := traverser(e1, arg);
-      then
-        (SCode.EQ_NORETCALL(e1, comment, info), arg);
-
-    else (eq, arg);
-  end match;
-end mapFoldEquationExps;
-
-protected function mapFoldComponentRefExps<ArgT>
-  "Traverses the subscripts of a component reference and calls the given
-  function on the subscript expressions."
-  input Absyn.ComponentRef inCref;
-  input TraverseFunc inFunc;
-  input ArgT inArg;
-  output Absyn.ComponentRef outCref;
-  output ArgT outArg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (outCref, outArg) := match inCref
-    local
-      Absyn.Ident name;
-      list<Absyn.Subscript> subs;
-      Absyn.ComponentRef cr;
-      ArgT arg;
-
-    case Absyn.CREF_FULLYQUALIFIED(componentRef = cr)
-      algorithm
-        (cr, arg) := mapFoldComponentRefExps(cr, inFunc, inArg);
-      then
-        (AbsynUtil.crefMakeFullyQualified(cr), arg);
-
-    case Absyn.CREF_QUAL(name = name, subscripts = subs, componentRef = cr)
-      algorithm
-        (cr, arg) := mapFoldComponentRefExps(cr, inFunc, inArg);
-        (subs, arg) := List.map1Fold(subs, mapFoldSubscriptExps, inFunc, arg);
-      then
-        (Absyn.CREF_QUAL(name, subs, cr), arg);
-
-    case Absyn.CREF_IDENT(name = name, subscripts = subs)
-      algorithm
-        (subs, arg) := List.map1Fold(subs, mapFoldSubscriptExps, inFunc, inArg);
-      then
-        (Absyn.CREF_IDENT(name, subs), arg);
-
-    case Absyn.WILD() then (inCref, inArg);
-  end match;
-end mapFoldComponentRefExps;
-
-protected function mapFoldSubscriptExps<ArgT>
-  "Calls the given function on the subscript expression."
-  input Absyn.Subscript inSubscript;
-  input TraverseFunc inFunc;
-  input ArgT inArg;
-  output Absyn.Subscript outSubscript;
-  output ArgT outArg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (outSubscript, outArg) := match(inSubscript, inFunc, inArg)
-    local
-      Absyn.Exp sub_exp;
-      TraverseFunc traverser;
-      ArgT arg;
-
-    case (Absyn.SUBSCRIPT(subscript = sub_exp), traverser, arg)
-      algorithm
-        (sub_exp, arg) := traverser(sub_exp, arg);
-      then
-        (Absyn.SUBSCRIPT(sub_exp), arg);
-
-    case (Absyn.NOSUB(), _, _) then (inSubscript, inArg);
-  end match;
-end mapFoldSubscriptExps;
-
-protected function mapFoldElseWhenExps<ArgT>
-  "Traverses the expressions in an else when branch, and calls the given
-  function on the expressions."
-  input tuple<Absyn.Exp, list<SCode.Equation>> inElseWhen;
-  input TraverseFunc traverser;
-  input ArgT inArg;
-  output tuple<Absyn.Exp, list<SCode.Equation>> outElseWhen;
-  output ArgT outArg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-protected
-  Absyn.Exp exp;
-  list<SCode.Equation> eql;
-algorithm
-  (exp, eql) := inElseWhen;
-  (exp, outArg) := traverser(exp, inArg);
-  outElseWhen := (exp, eql);
-end mapFoldElseWhenExps;
-
-protected function mapFoldForIteratorExps<ArgT>
-  "Calls the given function on the expression associated with a for iterator."
-  input Absyn.ForIterator inIterator;
-  input TraverseFunc inFunc;
-  input ArgT inArg;
-  output Absyn.ForIterator outIterator;
-  output ArgT outArg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (outIterator, outArg) := match(inIterator, inFunc, inArg)
-    local
-      TraverseFunc traverser;
-      ArgT arg;
-      Absyn.Ident ident;
-      Absyn.Exp guardExp,range;
-
-    case (Absyn.ITERATOR(ident, NONE(), NONE()), _, arg)
-      then
-        (Absyn.ITERATOR(ident, NONE(), NONE()), arg);
-
-    case (Absyn.ITERATOR(ident, NONE(), SOME(range)), traverser, arg)
-      algorithm
-        (range, arg) := traverser(range, arg);
-      then
-        (Absyn.ITERATOR(ident, NONE(), SOME(range)), arg);
-
-    case (Absyn.ITERATOR(ident, SOME(guardExp), SOME(range)), traverser, arg)
-      algorithm
-        (guardExp, arg) := traverser(guardExp, arg);
-        (range, arg) := traverser(range, arg);
-      then
-        (Absyn.ITERATOR(ident, SOME(guardExp), SOME(range)), arg);
-
-    case (Absyn.ITERATOR(ident, SOME(guardExp), NONE()), traverser, arg)
-      algorithm
-        (guardExp, arg) := traverser(guardExp, arg);
-      then
-        (Absyn.ITERATOR(ident, SOME(guardExp), NONE()), arg);
-
-  end match;
-end mapFoldForIteratorExps;
-
-public function mapFoldStatementsList<ArgT>
-  "Calls traverseStatement on each statement in the given list."
-  input output list<SCode.Statement> statements;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output SCode.Statement stmt;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (statements, arg) :=
-    List.mapFold(statements, function mapFoldStatements(traverser = traverser), arg);
-end mapFoldStatementsList;
-
-public function mapFoldStatements<ArgT>
-  "Traverses all statements in the given statement in a top-down approach where
-  the given function is applied to each statement found, beginning with the given
-  statement."
-  input output SCode.Statement stmt;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output SCode.Statement stmt;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (stmt, arg) := traverser(stmt, arg);
-
-  (stmt, arg) := match stmt
-    local
-      Absyn.Exp e;
-      list<SCode.Statement> stmts1, stmts2;
-      list<tuple<Absyn.Exp, list<SCode.Statement>>> branches;
-      SCode.Comment comment;
-      SourceInfo info;
-      String iter;
-      Option<Absyn.Exp> range;
-
-    case SCode.ALG_IF(e, stmts1, branches, stmts2, comment, info)
-      algorithm
-        (stmts1, arg) := mapFoldStatementsList(stmts1, traverser, arg);
-        (branches, arg) := List.mapFold(branches,
-          function mapFoldBranchStatements(traverser = traverser), arg);
-        (stmts2, arg) := mapFoldStatementsList(stmts2, traverser, arg);
-      then
-        (SCode.ALG_IF(e, stmts1, branches, stmts2, comment, info), arg);
-
-    case SCode.ALG_FOR(iter, range, stmts1, comment, info)
-      algorithm
-        (stmts1, arg) := mapFoldStatementsList(stmts1, traverser, arg);
-      then
-        (SCode.ALG_FOR(iter, range, stmts1, comment, info), arg);
-
-    case SCode.ALG_PARFOR(iter, range, stmts1, comment, info)
-      algorithm
-        (stmts1, arg) := mapFoldStatementsList(stmts1, traverser, arg);
-      then
-        (SCode.ALG_PARFOR(iter, range, stmts1, comment, info), arg);
-
-    case SCode.ALG_WHILE(e, stmts1, comment, info)
-      algorithm
-        (stmts1, arg) := mapFoldStatementsList(stmts1, traverser, arg);
-      then
-        (SCode.ALG_WHILE(e, stmts1, comment, info), arg);
-
-    case SCode.ALG_WHEN_A(branches, comment, info)
-      algorithm
-        (branches, arg) := List.mapFold(branches,
-           function mapFoldBranchStatements(traverser = traverser), arg);
-      then
-        (SCode.ALG_WHEN_A(branches, comment, info), arg);
-
-    case SCode.ALG_FAILURE(stmts1, comment, info)
-      algorithm
-        (stmts1, arg) := mapFoldStatementsList(stmts1, traverser, arg);
-      then
-        (SCode.ALG_FAILURE(stmts1, comment, info), arg);
-
-    else (stmt, arg);
-  end match;
-end mapFoldStatements;
-
-protected function mapFoldBranchStatements<ArgT>
-  "Helper function to traverseStatements2. Calls traverseStatement each
-  statement in a given branch."
-  input output tuple<Absyn.Exp, list<SCode.Statement>> branch;
-  input TraverseFunc traverser;
-  input output ArgT arg;
-
-  partial function TraverseFunc
-    input output SCode.Statement stmt;
-    input output ArgT arg;
-  end TraverseFunc;
-protected
-  Absyn.Exp exp;
-  list<SCode.Statement> stmts;
-algorithm
-  (exp, stmts) := branch;
-  (stmts, arg) := mapFoldStatementsList(stmts, traverser, arg);
-  branch := (exp, stmts);
-end mapFoldBranchStatements;
-
-public function mapFoldStatementListExps<ArgT>
-  "Traverses a list of statements and calls the given function on each
-  expression found."
-  input list<SCode.Statement> inStatements;
-  input TraverseFunc inFunc;
-  input ArgT inArg;
-  output list<SCode.Statement> outStatements;
-  output ArgT outArg;
-
-  partial function TraverseFunc
-    input output Absyn.Exp exp;
-    input output ArgT arg;
-  end TraverseFunc;
-algorithm
-  (outStatements, outArg) := List.map1Fold(inStatements, mapFoldStatementExps, inFunc, inArg);
-end mapFoldStatementListExps;
-
 public function mapFoldStatementExps<ArgT>
   "Applies the given function to each expression in the given statement. This
   function is intended to be used together with mapFoldStatements, and does NOT
@@ -2273,80 +1198,70 @@ algorithm
   end match;
 end elementIsClass;
 
-public function elementIsImport
-  input SCode.Element inElement;
-  output Boolean outIsImport;
+public function isKnownExternalCFunction
+  input String name;
+  output Boolean known;
 algorithm
-  outIsImport := match inElement
-    case SCode.IMPORT() then true;
+  known := match name
+    case "sin"   then true;
+    case "cos"   then true;
+    case "tan"   then true;
+    case "asin"  then true;
+    case "acos"  then true;
+    case "atan"  then true;
+    case "atan2" then true;
+    case "sinh"  then true;
+    case "cosh"  then true;
+    case "tanh"  then true;
+    case "exp"   then true;
+    case "log"   then true;
+    case "log10" then true;
+    case "sqrt"  then true;
     else false;
   end match;
-end elementIsImport;
-
-public function elementIsPublicImport
-  input SCode.Element el;
-  output Boolean b;
-algorithm
-  b := match el
-    case SCode.IMPORT(visibility=SCode.PUBLIC()) then true;
-    else false;
-  end match;
-end elementIsPublicImport;
-
-public function elementIsProtectedImport
-  input SCode.Element el;
-  output Boolean b;
-algorithm
-  b := match el
-    case SCode.IMPORT(visibility=SCode.PROTECTED()) then true;
-    else false;
-  end match;
-end elementIsProtectedImport;
-
-public function getElementClass
-  input SCode.Element el;
-  output SCode.Element cl;
-algorithm
-  cl := match el
-    case SCode.CLASS() then el;
-    else fail();
-  end match;
-end getElementClass;
-
-public constant list<String> knownExternalCFunctions = {"sin","cos","tan","asin","acos","atan","atan2","sinh","cosh","tanh","exp","log","log10","sqrt"};
+end isKnownExternalCFunction;
 
 public function isBuiltinFunction
   input SCode.Element cl;
   input list<String> inVars;
   input list<String> outVars;
-  output String name;
+  output Option<String> outName;
+
+  function is_cref_named
+    input Absyn.Exp arg;
+    input String name;
+    output Boolean res;
+  protected
+    String ident;
+  algorithm
+    res := match arg
+      case Absyn.Exp.CREF(componentRef = Absyn.ComponentRef.CREF_IDENT(name = ident, subscripts = {}))
+        then name == ident;
+      else false;
+    end match;
+  end is_cref_named;
 algorithm
-  name := match (cl, outVars)
+  outName := match (cl, outVars)
     local
-      String outVar1,outVar2;
-      list<String> argsStr;
+      String outVar1,outVar2,name;
       list<Absyn.Exp> args;
     case (SCode.CLASS(name=name,restriction=SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION()),classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=NONE(),lang=SOME("builtin"))))), _)
-      then name;
+      then SOME(name);
     case (SCode.CLASS(restriction=SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION()),classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=SOME(name),lang=SOME("builtin"))))), _)
-      then name;
+      then SOME(name);
     case (SCode.CLASS(name=name,restriction=SCode.R_FUNCTION(SCode.FR_PARALLEL_FUNCTION()),classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=NONE(),lang=SOME("builtin"))))), _)
-      then name;
+      then SOME(name);
     case (SCode.CLASS(restriction=SCode.R_FUNCTION(SCode.FR_PARALLEL_FUNCTION()),classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=SOME(name),lang=SOME("builtin"))))), _)
-      then name;
+      then SOME(name);
     case (SCode.CLASS(restriction=SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION()), classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=SOME(name),lang=SOME("C"),output_=SOME(Absyn.CREF_IDENT(outVar2,{})),args=args)))), {outVar1})
-      algorithm
-        true := listMember(name,knownExternalCFunctions);
-        true := outVar2 == outVar1;
-        argsStr := List.mapMap(args, AbsynUtil.expCref, AbsynUtil.crefIdent);
-        true := valueEq(argsStr, inVars);
-      then name;
-    case (SCode.CLASS(name=name,
-      restriction=SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION()),
-      classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=NONE(),lang=SOME("C"))))), _)
-      algorithm
-        true := listMember(name,knownExternalCFunctions);
-      then name;
+      guard outVar2 == outVar1 and isKnownExternalCFunction(name) and List.isEqualOnTrue(args, inVars, is_cref_named)
+      then SOME(name);
+    case (SCode.CLASS(name=name, restriction=SCode.R_FUNCTION(SCode.FR_EXTERNAL_FUNCTION()),
+        classDef=SCode.PARTS(externalDecl=SOME(SCode.EXTERNALDECL(funcName=NONE(),lang=SOME("C"))))), _)
+      guard isKnownExternalCFunction(name)
+      then SOME(name);
+
+    else NONE();
   end match;
 end isBuiltinFunction;
 
@@ -2411,33 +1326,6 @@ algorithm
   end match;
 end prependSubModToMod;
 
-public function addElementToClass
-  "Adds a given element to a class definition. Only implemented for PARTS."
-  input SCode.Element inElement;
-  input SCode.Element inClassDef;
-  output SCode.Element outClassDef;
-protected
-  SCode.ClassDef cdef;
-algorithm
-  SCode.CLASS(classDef = cdef) := inClassDef;
-  cdef := addElementToCompositeClassDef(inElement, cdef);
-  outClassDef := setClassDef(cdef, inClassDef);
-end addElementToClass;
-
-public function addElementToCompositeClassDef
-  "Adds a given element to a PARTS class definition."
-  input SCode.Element element;
-  input output SCode.ClassDef classDef;
-algorithm
-  () := match classDef
-    case SCode.PARTS()
-      algorithm
-        classDef.elementLst := element :: classDef.elementLst;
-      then
-        ();
-  end match;
-end addElementToCompositeClassDef;
-
 public function visibilityBool
   "returns true for PUBLIC and false for PROTECTED"
   input SCode.Visibility inVisibility;
@@ -2449,29 +1337,6 @@ algorithm
   end match;
 end visibilityBool;
 
-public function boolVisibility
-  "returns for PUBLIC true and for PROTECTED false"
-  input Boolean inBoolVisibility;
-  output SCode.Visibility outVisibility;
-algorithm
-  outVisibility := match inBoolVisibility
-    case true then SCode.PUBLIC();
-    case false then SCode.PROTECTED();
-  end match;
-end boolVisibility;
-
-public function visibilityEqual
-  input SCode.Visibility inVisibility1;
-  input SCode.Visibility inVisibility2;
-  output Boolean outEqual;
-algorithm
-  outEqual := match(inVisibility1, inVisibility2)
-    case (SCode.PUBLIC(), SCode.PUBLIC()) then true;
-    case (SCode.PROTECTED(), SCode.PROTECTED()) then true;
-    else false;
-  end match;
-end visibilityEqual;
-
 public function eachBool
   input SCode.Each inEach;
   output Boolean bEach;
@@ -2482,36 +1347,12 @@ algorithm
   end match;
 end eachBool;
 
-public function boolEach
-  input Boolean inBoolEach;
-  output SCode.Each outEach;
-algorithm
-  outEach := match inBoolEach
-    case true then SCode.EACH();
-    case false then SCode.NOT_EACH();
-  end match;
-end boolEach;
-
 public function prefixesRedeclare
   input SCode.Prefixes inPrefixes;
   output SCode.Redeclare outRedeclare;
 algorithm
   SCode.PREFIXES(redeclarePrefix = outRedeclare) := inPrefixes;
 end prefixesRedeclare;
-
-public function prefixesSetRedeclare
-  input output SCode.Prefixes prefixes;
-  input SCode.Redeclare inRedeclare;
-algorithm
-  prefixes.redeclarePrefix := inRedeclare;
-end prefixesSetRedeclare;
-
-public function prefixesSetReplaceable
-  input output SCode.Prefixes prefixes;
-  input SCode.Replaceable inReplaceable;
-algorithm
-  prefixes.replaceablePrefix := inReplaceable;
-end prefixesSetReplaceable;
 
 public function redeclareBool
   input SCode.Redeclare inRedeclare;
@@ -2542,32 +1383,6 @@ algorithm
     case SCode.NOT_REPLACEABLE() then false;
   end match;
 end replaceableBool;
-
-public function replaceableOptConstraint
-  input SCode.Replaceable inReplaceable;
-  output Option<SCode.ConstrainClass> outOptConstrainClass;
-algorithm
-  outOptConstrainClass := match inReplaceable
-    local Option<SCode.ConstrainClass> cc;
-    case SCode.REPLACEABLE(cc) then cc;
-    case SCode.NOT_REPLACEABLE() then NONE();
-  end match;
-end replaceableOptConstraint;
-
-public function boolReplaceable
-  input Boolean inBoolReplaceable;
-  input Option<SCode.ConstrainClass> inOptConstrainClass;
-  output SCode.Replaceable outReplaceable;
-algorithm
-  outReplaceable := match(inBoolReplaceable, inOptConstrainClass)
-    case (true, _) then SCode.REPLACEABLE(inOptConstrainClass);
-    case (false, SOME(_))
-      algorithm
-        print("Ignoring constraint class because replaceable prefix is not present!\n");
-      then SCode.NOT_REPLACEABLE();
-    case (false, _) then SCode.NOT_REPLACEABLE();
-  end match;
-end boolReplaceable;
 
 public function encapsulatedBool
   input SCode.Encapsulated inEncapsulated;
@@ -2626,18 +1441,6 @@ algorithm
   end match;
 end finalBool;
 
-public function finalEqual
-  input SCode.Final inFinal1;
-  input SCode.Final inFinal2;
-  output Boolean bFinal;
-algorithm
-  bFinal := match(inFinal1,inFinal2)
-    case (SCode.FINAL(),SCode.FINAL()) then true;
-    case (SCode.NOT_FINAL(),SCode.NOT_FINAL()) then true;
-    else false;
-  end match;
-end finalEqual;
-
 public function boolFinal
   input Boolean inBoolFinal;
   output SCode.Final outFinal;
@@ -2645,131 +1448,12 @@ algorithm
   outFinal := if inBoolFinal then SCode.FINAL() else SCode.NOT_FINAL();
 end boolFinal;
 
-public function connectorTypeEqual
-  input SCode.ConnectorType inConnectorType1;
-  input SCode.ConnectorType inConnectorType2;
-  output Boolean outEqual;
-algorithm
-  outEqual := match(inConnectorType1, inConnectorType2)
-    case (SCode.POTENTIAL(), SCode.POTENTIAL()) then true;
-    case (SCode.FLOW(), SCode.FLOW()) then true;
-    case (SCode.STREAM(), SCode.STREAM()) then true;
-  end match;
-end connectorTypeEqual;
-
-public function potentialBool
-  input SCode.ConnectorType inConnectorType;
-  output Boolean outPotential;
-algorithm
-  outPotential := match inConnectorType
-    case SCode.POTENTIAL() then true;
-    else false;
-  end match;
-end potentialBool;
-
-public function flowBool
-  input SCode.ConnectorType inConnectorType;
-  output Boolean outFlow;
-algorithm
-  outFlow := match inConnectorType
-    case SCode.FLOW() then true;
-    else false;
-  end match;
-end flowBool;
-
-public function boolFlow
-  input Boolean inBoolFlow;
-  output SCode.ConnectorType outFlow;
-algorithm
-  outFlow := match inBoolFlow
-    case true then SCode.FLOW();
-    else SCode.POTENTIAL();
-  end match;
-end boolFlow;
-
-public function streamBool
-  input SCode.ConnectorType inStream;
-  output Boolean bStream;
-algorithm
-  bStream := match inStream
-    case SCode.STREAM() then true;
-    else false;
-  end match;
-end streamBool;
-
-public function boolStream
-  input Boolean inBoolStream;
-  output SCode.ConnectorType outStream;
-algorithm
-  outStream := match inBoolStream
-    case true then SCode.STREAM();
-    else SCode.POTENTIAL();
-  end match;
-end boolStream;
-
-public function mergeAttributesFromClass
-  input SCode.Attributes inAttributes;
-  input SCode.Element inClass;
-  output SCode.Attributes outAttributes;
-algorithm
-  outAttributes := match inClass
-    local
-      SCode.Attributes cls_attr, attr;
-
-    case SCode.CLASS(classDef = SCode.DERIVED(attributes = cls_attr))
-      algorithm
-        SOME(attr) := mergeAttributes(inAttributes, SOME(cls_attr));
-      then
-        attr;
-
-    else inAttributes;
-  end match;
-end mergeAttributesFromClass;
-
-public function mergeAttributes
-"@author: adrpo
- Function that is used with Derived classes,
- merge the derived Attributes with the optional Attributes returned from ~instClass~."
-  input SCode.Attributes ele;
-  input Option<SCode.Attributes> oEle;
-  output Option<SCode.Attributes> outoEle;
-algorithm
-  outoEle := match(ele, oEle)
-    local
-      SCode.Parallelism p1,p2,p;
-      SCode.Variability v1,v2,v;
-      Absyn.Direction d1,d2,d;
-      Absyn.IsField isf1, isf2, isf;
-      Absyn.ArrayDim ad1,ad;
-      SCode.ConnectorType ct1, ct2, ct;
-
-    case (_,NONE()) then SOME(ele);
-    case(SCode.ATTR(ad1,ct1,p1,v1,d1,isf1), SOME(SCode.ATTR(_,ct2,p2,v2,d2,isf2)))
-      algorithm
-        ct := propagateConnectorType(ct1, ct2);
-        p := propagateParallelism(p1,p2);
-        v := propagateVariability(v1,v2);
-        d := propagateDirection(d1,d2);
-        isf := propagateIsField(isf1,isf2);
-        ad := ad1; // TODO! CHECK if ad1 == ad2!
-      then
-        SOME(SCode.ATTR(ad,ct,p,v,d,isf));
-  end match;
-end mergeAttributes;
-
 public function prefixesVisibility
   input SCode.Prefixes inPrefixes;
   output SCode.Visibility outVisibility;
 algorithm
   SCode.PREFIXES(visibility = outVisibility) := inPrefixes;
 end prefixesVisibility;
-
-public function prefixesSetVisibility
-  input output SCode.Prefixes prefixes;
-  input SCode.Visibility inVisibility;
-algorithm
-  prefixes.visibility := inVisibility;
-end prefixesSetVisibility;
 
 public function eachEqual "Returns true if two each attributes are equal"
   input SCode.Each each1;
@@ -2873,26 +1557,6 @@ algorithm
   SCode.PREFIXES(innerOuter = outInnerOuter) := inPrefixes;
 end prefixesInnerOuter;
 
-public function prefixesSetInnerOuter
-  input output SCode.Prefixes prefixes;
-  input Absyn.InnerOuter innerOuter;
-algorithm
-  prefixes.innerOuter := innerOuter;
-end prefixesSetInnerOuter;
-
-public function removeAttributeDimensions
-  input output SCode.Attributes attributes;
-algorithm
-  attributes.arrayDims := {};
-end removeAttributeDimensions;
-
-public function setAttributesDirection
-  input output SCode.Attributes attributes;
-  input Absyn.Direction direction;
-algorithm
-  attributes.direction := direction;
-end setAttributesDirection;
-
 public function attrVariability
 "Return the variability attribute from Attributes"
   input SCode.Attributes attr;
@@ -2903,23 +1567,6 @@ algorithm
     case  SCode.ATTR(variability = v) then v;
   end match;
 end attrVariability;
-
-public function setAttributesVariability
-  input output SCode.Attributes attributes;
-  input SCode.Variability variability;
-algorithm
-  attributes.variability := variability;
-end setAttributesVariability;
-
-public function isDerivedClassDef
-  input SCode.ClassDef inClassDef;
-  output Boolean isDerived;
-algorithm
-  isDerived := match inClassDef
-    case SCode.DERIVED() then true;
-    else false;
-  end match;
-end isDerivedClassDef;
 
 public function isConnector
   input SCode.Restriction inRestriction;
@@ -3213,20 +1860,6 @@ algorithm
   end match;
 end getEvaluateAnnotation;
 
-public function appendAnnotationToCommentOption
-  input SCode.Annotation inAnnotation;
-  input Option<SCode.Comment> inComment;
-  input Boolean check_replace = false;
-  output Option<SCode.Comment> outComment;
-algorithm
-  outComment := match inComment
-    local
-      SCode.Comment comment;
-    case SOME(comment) then SOME(appendAnnotationToComment(inAnnotation, comment, check_replace));
-    else SOME(SCode.COMMENT(SOME(inAnnotation), NONE()));
-  end match;
-end appendAnnotationToCommentOption;
-
 public function appendAnnotationToComment
   input SCode.Annotation inAnnotation;
   input SCode.Comment inComment;
@@ -3316,36 +1949,6 @@ algorithm
   end match;
 end getComponentCondition;
 
-public function removeComponentCondition
-  input output SCode.Element element;
-algorithm
-  () := match element
-    case SCode.COMPONENT()
-      algorithm
-        element.condition := NONE();
-      then
-        ();
-  end match;
-end removeComponentCondition;
-
-public function isInnerComponent
-  "Returns true if the given element is an element with the inner prefix,
-   otherwise false."
-  input SCode.Element inElement;
-  output Boolean outIsInner;
-algorithm
-  outIsInner := match inElement
-    local
-      Absyn.InnerOuter io;
-
-    case SCode.COMPONENT(prefixes = SCode.PREFIXES(innerOuter = io))
-      then AbsynUtil.isInner(io);
-
-    else false;
-
-  end match;
-end isInnerComponent;
-
 public function makeElementProtected
   input output SCode.Element element;
 protected
@@ -3368,13 +1971,6 @@ algorithm
     else ();
   end match;
 end makeElementProtected;
-
-public function isElementPublic
-  input SCode.Element inElement;
-  output Boolean outIsPublic;
-algorithm
-  outIsPublic := visibilityBool(elementVisibility(inElement));
-end isElementPublic;
 
 public function isElementProtected
   input SCode.Element inElement;
@@ -3508,77 +2104,6 @@ algorithm
   end match;
 end getElementTypePath;
 
-public function setBaseClassPath
-"@auhtor: adrpo
- set the base class path in extends"
-  input output SCode.Element element;
-  input Absyn.Path inBcPath;
-algorithm
-  () := match element
-    case SCode.EXTENDS()
-      algorithm
-        element.baseClassPath := inBcPath;
-      then
-        ();
-  end match;
-end setBaseClassPath;
-
-public function getBaseClassPath
-"@auhtor: adrpo
- return the base class path in extends"
-  input SCode.Element inE;
-  output Absyn.Path outBcPath;
-algorithm
-  SCode.EXTENDS(baseClassPath = outBcPath) := inE;
-end getBaseClassPath;
-
-public function setComponentTypeSpec
-  "Sets the typespec of a component element."
-  input output SCode.Element element;
-  input Absyn.TypeSpec typeSpec;
-algorithm
-  () := match element
-    case SCode.COMPONENT()
-      algorithm
-        element.typeSpec := typeSpec;
-      then
-        ();
-  end match;
-end setComponentTypeSpec;
-
-public function getComponentTypeSpec
-"@auhtor: adrpo
- get the typespec path in component"
-  input SCode.Element inE;
-  output Absyn.TypeSpec outTypeSpec;
-protected
-algorithm
-  SCode.COMPONENT(typeSpec = outTypeSpec) := inE;
-end getComponentTypeSpec;
-
-public function setComponentMod
-  "Sets the modification in a component element."
-  input output SCode.Element element;
-  input SCode.Mod mod;
-algorithm
-  () := match element
-    case SCode.COMPONENT()
-      algorithm
-        element.modifications := mod;
-      then
-        ();
-  end match;
-end setComponentMod;
-
-public function getComponentMod
-"@auhtor: adrpo
- get the modification in component"
-  input SCode.Element inE;
-  output SCode.Mod outMod;
-algorithm
-  SCode.COMPONENT(modifications = outMod) := inE;
-end getComponentMod;
-
 public function isDerivedClass
   input SCode.Element inClass;
   output Boolean isDerived;
@@ -3598,39 +2123,6 @@ algorithm
     else false;
   end match;
 end isClassExtends;
-
-public function getDerivedTypeSpec
-"@auhtor: adrpo
- set the base class path in extends"
-  input SCode.Element inE;
-  output Absyn.TypeSpec outTypeSpec;
-protected
-algorithm
-  SCode.CLASS(classDef=SCode.DERIVED(typeSpec = outTypeSpec)) := inE;
-end getDerivedTypeSpec;
-
-public function getDerivedMod
-"@auhtor: adrpo
- set the base class path in extends"
-  input SCode.Element inE;
-  output SCode.Mod outMod;
-protected
-algorithm
-  SCode.CLASS(classDef=SCode.DERIVED(modifications = outMod)) := inE;
-end getDerivedMod;
-
-public function setClassPrefixes
-  input SCode.Prefixes prefixes;
-  input output SCode.Element cl;
-algorithm
-  () := match cl
-    case SCode.CLASS()
-      algorithm
-        cl.prefixes := prefixes;
-      then
-        ();
-  end match;
-end setClassPrefixes;
 
 public function getClassDef
   input SCode.Element inClass;
@@ -3668,150 +2160,12 @@ algorithm
   end match;
 end getClassBody;
 
-public function equationsContainReinit
-"@author:
- returns true if equations contains reinit"
-  input list<SCode.Equation> inEqs;
-  output Boolean hasReinit;
-algorithm
-  hasReinit := match inEqs
-    local Boolean b;
-    case _
-      algorithm
-        b := List.applyAndFold(inEqs, boolOr, equationContainReinit, false);
-      then
-        b;
-  end match;
-end equationsContainReinit;
-
-public function equationContainReinit
-"@author:
- returns true if equation contains reinit"
-  input SCode.Equation inEq;
-  output Boolean hasReinit;
-algorithm
-  hasReinit := match inEq
-    local
-      Boolean b;
-      list<SCode.Equation> eqs;
-      list<list<SCode.Equation>> eqs_lst;
-      list<tuple<Absyn.Exp, list<SCode.Equation>>> tpl_el;
-
-    case SCode.EQ_REINIT() then true;
-    case SCode.EQ_WHEN(eEquationLst = eqs, elseBranches = tpl_el)
-      algorithm
-        b := equationsContainReinit(eqs);
-        eqs_lst := List.map(tpl_el, Util.tuple22);
-        b := List.applyAndFold(eqs_lst, boolOr, equationsContainReinit, b);
-      then
-        b;
-
-    case SCode.EQ_IF(thenBranch = eqs_lst, elseBranch = eqs)
-      algorithm
-        b := equationsContainReinit(eqs);
-        b := List.applyAndFold(eqs_lst, boolOr, equationsContainReinit, b);
-      then
-        b;
-
-    case SCode.EQ_FOR(eEquationLst = eqs)
-      algorithm
-        b := equationsContainReinit(eqs);
-      then
-        b;
-
-    else false;
-
-  end match;
-end equationContainReinit;
-
-public function algorithmsContainReinit
-"@author:
- returns true if statements contains reinit"
-  input list<SCode.Statement> inAlgs;
-  output Boolean hasReinit;
-algorithm
-  hasReinit := match inAlgs
-    local Boolean b;
-    case _
-      algorithm
-        b := List.applyAndFold(inAlgs, boolOr, algorithmContainReinit, false);
-      then
-        b;
-  end match;
-end algorithmsContainReinit;
-
-public function algorithmContainReinit
-"@author:
- returns true if statement contains reinit"
-  input SCode.Statement inAlg;
-  output Boolean hasReinit;
-algorithm
-  hasReinit := match inAlg
-    local
-      Boolean b, b1, b2, b3;
-      list<SCode.Statement> algs, algs1, algs2;
-      list<list<SCode.Statement>> algs_lst;
-      list<tuple<Absyn.Exp, list<SCode.Statement>>> tpl_alg;
-
-    case SCode.ALG_REINIT() then true;
-
-    case SCode.ALG_WHEN_A(branches = tpl_alg)
-      algorithm
-        algs_lst := List.map(tpl_alg, Util.tuple22);
-        b := List.applyAndFold(algs_lst, boolOr, algorithmsContainReinit, false);
-      then
-        b;
-
-    case SCode.ALG_IF(trueBranch = algs1, elseIfBranch = tpl_alg, elseBranch = algs2)
-      algorithm
-        b1 := algorithmsContainReinit(algs1);
-        algs_lst := List.map(tpl_alg, Util.tuple22);
-        b2 := List.applyAndFold(algs_lst, boolOr, algorithmsContainReinit, b1);
-        b3 := algorithmsContainReinit(algs2);
-        b := boolOr(b1, boolOr(b2, b3));
-      then
-        b;
-
-    case SCode.ALG_FOR(forBody = algs)
-      algorithm
-        b := algorithmsContainReinit(algs);
-      then
-        b;
-
-    case SCode.ALG_WHILE(whileBody = algs)
-      algorithm
-        b := algorithmsContainReinit(algs);
-      then
-        b;
-
-    else false;
-
-  end match;
-end algorithmContainReinit;
-
-public function getClassPartialPrefix
-  input SCode.Element inElement;
-  output SCode.Partial outPartial;
-algorithm
-  SCode.CLASS(partialPrefix = outPartial) := inElement;
-end getClassPartialPrefix;
-
 public function getClassRestriction
   input SCode.Element inElement;
   output SCode.Restriction outRestriction;
 algorithm
   SCode.CLASS(restriction = outRestriction) := inElement;
 end getClassRestriction;
-
-public function isRedeclareSubMod
-  input SCode.SubMod inSubMod;
-  output Boolean outIsRedeclare;
-algorithm
-  outIsRedeclare := match inSubMod
-    case SCode.NAMEMOD(mod = SCode.REDECL()) then true;
-    else false;
-  end match;
-end isRedeclareSubMod;
 
 public function isBreakSubMod
   input SCode.SubMod subMod;
@@ -3833,16 +2187,6 @@ algorithm
     else false;
   end match;
 end isBreakComponentSubMod;
-
-public function isBreakConnectSubMod
-  input SCode.SubMod subMod;
-  output Boolean isBreak;
-algorithm
-  isBreak := match subMod
-    case SCode.NAMEMOD(mod = SCode.Mod.BREAK_CONNECT()) then true;
-    else false;
-  end match;
-end isBreakConnectSubMod;
 
 public function componentMod
   input SCode.Element inElement;
@@ -3874,56 +2218,6 @@ algorithm
 
   end match;
 end elementMod;
-
-public function setElementMod
-  "Sets the modifier of an element, or fails if the element is not capable of
-   having a modifier."
-  input output SCode.Element element;
-  input SCode.Mod mod;
-algorithm
-  () := match element
-    case SCode.COMPONENT() algorithm element.modifications := mod; then ();
-    case SCode.CLASS()     algorithm element.classDef := setClassDefMod(element.classDef, mod); then ();
-    case SCode.EXTENDS()   algorithm element.modifications := mod; then ();
-  end match;
-end setElementMod;
-
-protected function setClassDefMod
-  input output SCode.ClassDef classDef;
-  input SCode.Mod inMod;
-algorithm
-  () := match classDef
-    case SCode.DERIVED()       algorithm classDef.modifications := inMod; then ();
-    case SCode.CLASS_EXTENDS() algorithm classDef.modifications := inMod; then ();
-    else ();
-  end match;
-end setClassDefMod;
-
-public function isBuiltinElement
-  input SCode.Element inElement;
-  output Boolean outIsBuiltin;
-algorithm
-  outIsBuiltin := match inElement
-    local
-      SCode.Annotation ann;
-
-    case SCode.CLASS(classDef = SCode.PARTS(externalDecl =
-      SOME(SCode.EXTERNALDECL(lang = SOME("builtin"))))) then true;
-    case SCode.CLASS(cmt = SCode.COMMENT(annotation_ = SOME(ann)))
-      then hasBooleanNamedAnnotation(ann, "__OpenModelica_builtin");
-    else false;
-  end match;
-end isBuiltinElement;
-
-public function isExternalFunctionRestriction
-  input SCode.FunctionRestriction inRestr;
-  output Boolean isExternal;
-algorithm
-  isExternal := match inRestr
-    case SCode.FR_EXTERNAL_FUNCTION() then true;
-    else false;
-  end match;
-end isExternalFunctionRestriction;
 
 public function isImpureFunctionRestriction
   input SCode.FunctionRestriction inRestr;
@@ -3962,17 +2256,6 @@ algorithm
     else Absyn.FunctionPurity.NO_PURITY();
   end match;
 end getFunctionRestrictionPurity;
-
-public function elementInnerOuter
-  input SCode.Element element;
-  output Absyn.InnerOuter io;
-algorithm
-  io := match element
-    case SCode.Element.CLASS() then prefixesInnerOuter(element.prefixes);
-    case SCode.Element.COMPONENT() then prefixesInnerOuter(element.prefixes);
-    else Absyn.InnerOuter.NOT_INNER_OUTER();
-  end match;
-end elementInnerOuter;
 
 public function elementVisibility
   input SCode.Element element;
@@ -4030,111 +2313,6 @@ algorithm
 
   end match;
 end getElementComment;
-
-public function stripAnnotationFromComment
-  "Removes the annotation from a comment."
-  input Option<SCode.Comment> inComment;
-  output Option<SCode.Comment> outComment;
-algorithm
-  outComment := match inComment
-    local
-      Option<String> str;
-
-    case SOME(SCode.COMMENT(_, str)) then SOME(SCode.COMMENT(NONE(), str));
-    else NONE();
-
-  end match;
-end stripAnnotationFromComment;
-
-public function isOverloadedFunction
-  input SCode.Element inElement;
-  output Boolean isOverloaded;
-algorithm
-  isOverloaded := match inElement
-    case SCode.CLASS(classDef = SCode.OVERLOAD()) then true;
-    else false;
-  end match;
-end isOverloadedFunction;
-
-public function mergeWithOriginal
-"@author: adrpo
- this function merges the original declaration with the redeclared declaration, see 7.3.2 in Spec.
- - modifiers from the constraining class on derived classes are merged into the new declaration
- - modifiers from the original derived classes are merged into the new declaration
- - if the original declaration has no constraining type the derived declaration is used
- - prefixes and attributes are merged
- same with components
- TODO! how about non-short class definitions with constrained by with modifications?"
-  input output SCode.Element newClass;
-  input SCode.Element oldClass;
-algorithm
-  () := matchcontinue(newClass, oldClass)
-    local
-      SCode.Prefixes prefixes1, prefixes2;
-      SCode.ClassDef cd1,cd2;
-      SCode.Mod mCCNew, mCCOld;
-
-    // for functions return the new one!
-    case (_, _)
-      algorithm
-        true := isFunction(newClass);
-      then
-        ();
-
-    case (SCode.CLASS(prefixes = prefixes1, classDef = cd1),
-          SCode.CLASS(prefixes = prefixes2, classDef = cd2))
-      algorithm
-        mCCNew := getConstrainedByModifiers(prefixes1);
-        mCCOld := getConstrainedByModifiers(prefixes2);
-        newClass.classDef := mergeClassDef(cd1, cd2, mCCNew, mCCOld);
-        newClass.prefixes := propagatePrefixes(prefixes1, prefixes2);
-      then
-        ();
-
-    else ();
-  end matchcontinue;
-end mergeWithOriginal;
-
-public function getConstrainedByModifiers
-  input SCode.Prefixes inPrefixes;
-  output SCode.Mod outMod;
-algorithm
-  outMod := match inPrefixes
-    local SCode.Mod m;
-    case SCode.PREFIXES(replaceablePrefix = SCode.REPLACEABLE(SOME(SCode.CONSTRAINCLASS(modifier = m))))
-      then m;
-    else SCode.NOMOD();
-  end match;
-end getConstrainedByModifiers;
-
-public function mergeClassDef
-"@author: adrpo
- see mergeWithOriginal"
-  input SCode.ClassDef inNew;
-  input SCode.ClassDef inOld;
-  input SCode.Mod inCCModNew;
-  input SCode.Mod inCCModOld;
-  output SCode.ClassDef outNew;
-algorithm
-  outNew := match(inNew, inOld)
-    local
-      SCode.ClassDef n;
-      Absyn.TypeSpec ts1;
-      SCode.Mod m1, m2;
-      SCode.Attributes a1, a2;
-
-    case (SCode.DERIVED(ts1,m1,a1), SCode.DERIVED(_,m2,a2))
-      algorithm
-        m2 := mergeModifiers(m2, inCCModOld);
-        m1 := mergeModifiers(m1, inCCModNew);
-        m2 := mergeModifiers(m1, m2);
-        a2 := propagateAttributes(a2, a1);
-        n := SCode.DERIVED(ts1,m2,a2);
-      then
-        n;
-
-  end match;
-end mergeClassDef;
 
 public function mergeModifiers
   input SCode.Mod inNewMod;
@@ -4223,169 +2401,6 @@ algorithm
   end match;
 end removeSub;
 
-public function mergeComponentModifiers
-  input output SCode.Element newComp;
-  input SCode.Element oldComp;
-algorithm
-  () := match (newComp, oldComp)
-    case (SCode.COMPONENT(), SCode.COMPONENT())
-      algorithm
-        newComp.modifications := mergeModifiers(newComp.modifications, oldComp.modifications);
-      then
-        ();
-  end match;
-end mergeComponentModifiers;
-
-public function propagateAttributes
-  input SCode.Attributes inOriginalAttributes;
-  input SCode.Attributes inNewAttributes;
-  input Boolean inNewTypeIsArray = false;
-  output SCode.Attributes outNewAttributes;
-protected
-  Absyn.ArrayDim dims1, dims2;
-  SCode.ConnectorType ct1, ct2;
-  SCode.Parallelism prl1,prl2;
-  SCode.Variability var1, var2;
-  Absyn.Direction dir1, dir2;
-  Absyn.IsField if1, if2;
-algorithm
-  SCode.ATTR(dims1, ct1, prl1, var1, dir1, if1) := inOriginalAttributes;
-  SCode.ATTR(dims2, ct2, prl2, var2, dir2, if2) := inNewAttributes;
-
-  // If the new component has an array type, don't propagate the old dimensions.
-  // E.g. type Real3 = Real[3];
-  //      replaceable Real x[:];
-  //      comp(redeclare Real3 x) => Real[3] x
-  if not inNewTypeIsArray then
-    dims2 := propagateArrayDimensions(dims1, dims2);
-  end if;
-
-  ct2 := propagateConnectorType(ct1, ct2);
-  prl2 := propagateParallelism(prl1,prl2);
-  var2 := propagateVariability(var1, var2);
-  dir2 := propagateDirection(dir1, dir2);
-  if2 := propagateIsField(if1,if2);
-  outNewAttributes := SCode.ATTR(dims2, ct2, prl2, var2, dir2, if2);
-end propagateAttributes;
-
-public function propagateArrayDimensions
-  input Absyn.ArrayDim inOriginalDims;
-  input Absyn.ArrayDim inNewDims;
-  output Absyn.ArrayDim outNewDims;
-algorithm
-  outNewDims := match inNewDims
-    case {} then inOriginalDims;
-    else inNewDims;
-  end match;
-end propagateArrayDimensions;
-
-public function propagateConnectorType
-  input SCode.ConnectorType inOriginalConnectorType;
-  input SCode.ConnectorType inNewConnectorType;
-  output SCode.ConnectorType outNewConnectorType;
-algorithm
-  outNewConnectorType := match inNewConnectorType
-    case SCode.POTENTIAL() then inOriginalConnectorType;
-    else inNewConnectorType;
-  end match;
-end propagateConnectorType;
-
-public function propagateParallelism
-  input SCode.Parallelism inOriginalParallelism;
-  input SCode.Parallelism inNewParallelism;
-  output SCode.Parallelism outNewParallelism;
-algorithm
-  outNewParallelism := match inNewParallelism
-    case SCode.NON_PARALLEL() then inOriginalParallelism;
-    else inNewParallelism;
-  end match;
-end propagateParallelism;
-
-public function propagateVariability
-  input SCode.Variability inOriginalVariability;
-  input SCode.Variability inNewVariability;
-  output SCode.Variability outNewVariability;
-algorithm
-  outNewVariability := match inNewVariability
-    case SCode.VAR() then inOriginalVariability;
-    else inNewVariability;
-  end match;
-end propagateVariability;
-
-public function propagateDirection
-  input Absyn.Direction inOriginalDirection;
-  input Absyn.Direction inNewDirection;
-  output Absyn.Direction outNewDirection;
-algorithm
-  outNewDirection := match inNewDirection
-    case Absyn.BIDIR() then inOriginalDirection;
-    else inNewDirection;
-  end match;
-end propagateDirection;
-
-public function propagateIsField
-  input Absyn.IsField inOriginalIsField;
-  input Absyn.IsField inNewIsField;
-  output Absyn.IsField outNewIsField;
-algorithm
-  outNewIsField := match inNewIsField
-    case Absyn.NONFIELD() then inOriginalIsField;
-    else inNewIsField;
-  end match;
-end propagateIsField;
-
-public function propagateAttributesVar
-  input SCode.Element originalVar;
-  input output SCode.Element newVar;
-  input Boolean isNewTypeArray;
-algorithm
-  () := match (originalVar, newVar)
-    case (SCode.COMPONENT(), SCode.COMPONENT())
-      algorithm
-        newVar.prefixes := propagatePrefixes(originalVar.prefixes, newVar.prefixes);
-        newVar.attributes := propagateAttributes(originalVar.attributes, newVar.attributes, isNewTypeArray);
-      then
-        ();
-  end match;
-end propagateAttributesVar;
-
-public function propagateAttributesClass
-  input SCode.Element originalClass;
-  input output SCode.Element newClass;
-algorithm
-  () := match (originalClass, newClass)
-    case (SCode.CLASS(), SCode.CLASS())
-      algorithm
-        newClass.prefixes := propagatePrefixes(originalClass.prefixes, newClass.prefixes);
-      then
-        ();
-  end match;
-end propagateAttributesClass;
-
-public function propagatePrefixes
-  input SCode.Prefixes originalPrefixes;
-  input output SCode.Prefixes newPrefixes;
-algorithm
-  () := match (originalPrefixes, newPrefixes)
-    case (SCode.PREFIXES(), SCode.PREFIXES())
-      algorithm
-        newPrefixes.innerOuter := propagatePrefixInnerOuter(originalPrefixes.innerOuter, newPrefixes.innerOuter);
-      then
-        ();
-  end match;
-end propagatePrefixes;
-
-public function propagatePrefixInnerOuter
-  input Absyn.InnerOuter inOriginalIO;
-  input Absyn.InnerOuter inIO;
-  output Absyn.InnerOuter outIO;
-algorithm
-  outIO := match inIO
-    case Absyn.NOT_INNER_OUTER() then inOriginalIO;
-    else inIO;
-  end match;
-end propagatePrefixInnerOuter;
-
 public function isPackage
 "Return true if Class is a partial."
   input SCode.Element inClass;
@@ -4407,36 +2422,6 @@ algorithm
     else false;
   end match;
 end isPartial;
-
-public function isValidPackageElement
-  "Return true if the given element is allowed in a package, i.e. if it's a
-   constant or non-component element. Otherwise returns false."
-  input SCode.Element inElement;
-  output Boolean outIsValid;
-algorithm
-  outIsValid := match inElement
-    case SCode.COMPONENT(attributes = SCode.ATTR(variability = SCode.CONST())) then true;
-    case SCode.COMPONENT() then false;
-    else true;
-  end match;
-end isValidPackageElement;
-
-
-public function classIsExternalObject
-"returns true if a Class fulfills the requirements of an external object"
-  input SCode.Element cl;
-  output Boolean res;
-algorithm
-  res := match cl
-    local
-      list<SCode.Element> els;
-
-    case SCode.CLASS(classDef=SCode.PARTS(elementLst=els))
-      then isExternalObject(els);
-
-    else false;
-  end match;
-end classIsExternalObject;
 
 public function isExternalObject
 "Returns true if the element list fulfills the condition of an External Object.
@@ -4495,46 +2480,6 @@ algorithm
   end match;
 end hasExternalObjectConstructor;
 
-public function getExternalObjectDestructor
-"returns the class 'function destructor .. end destructor' from element list"
-  input list<SCode.Element> inEls;
-  output SCode.Element cl;
-algorithm
-  cl:= match inEls
-    local list<SCode.Element> els;
-    case (cl as SCode.CLASS(name="destructor"))::_ then cl;
-    case _::els then getExternalObjectDestructor(els);
-  end match;
-end getExternalObjectDestructor;
-
-public function getExternalObjectConstructor
-"returns the class 'function constructor ... end constructor' from element list"
-input list<SCode.Element> inEls;
-output SCode.Element cl;
-algorithm
-  cl:= match inEls
-    local list<SCode.Element> els;
-    case (cl as SCode.CLASS(name="constructor"))::_ then cl;
-    case _::els then getExternalObjectConstructor(els);
-  end match;
-end getExternalObjectConstructor;
-
-public function isInstantiableClassRestriction
-  input SCode.Restriction inRestriction;
-  output Boolean outIsInstantiable;
-algorithm
-  outIsInstantiable := match inRestriction
-    case SCode.R_CLASS() then true;
-    case SCode.R_MODEL() then true;
-    case SCode.R_RECORD() then true;
-    case SCode.R_BLOCK() then true;
-    case SCode.R_CONNECTOR() then true;
-    case SCode.R_TYPE() then true;
-    case SCode.R_ENUMERATION() then true;
-    else false;
-  end match;
-end isInstantiableClassRestriction;
-
 public function isInitial
   input SCode.Initial inInitial;
   output Boolean isIn;
@@ -4544,48 +2489,6 @@ algorithm
     else false;
   end match;
 end isInitial;
-
-public function checkSameRestriction
-"check if the restrictions are the same for redeclared classes"
-  input SCode.Restriction inResNew;
-  input SCode.Restriction inResOrig;
-  input SourceInfo inInfoNew;
-  input SourceInfo inInfoOrig;
-  output SCode.Restriction outRes;
-  output SourceInfo outInfo;
-algorithm
-  (outRes, outInfo) := match inInfoOrig
-    case _
-      algorithm
-        // todo: check if the restrictions are the same for redeclared classes
-      then
-        (inResNew, inInfoNew);
-  end match;
-end checkSameRestriction;
-
-public function setComponentName
-  "Sets the name of a component element."
-  input output SCode.Element element;
-  input SCode.Ident name;
-algorithm
-  () := match element
-    case SCode.COMPONENT()
-      algorithm
-        element.name := name;
-      then
-        ();
-  end match;
-end setComponentName;
-
-public function isArrayComponent
-  input SCode.Element inElement;
-  output Boolean outIsArray;
-algorithm
-  outIsArray := match inElement
-    case SCode.COMPONENT(attributes = SCode.ATTR(arrayDims = _ :: _)) then true;
-    else false;
-  end match;
-end isArrayComponent;
 
 public function isEmptyMod
   input SCode.Mod mod;
@@ -5004,54 +2907,6 @@ algorithm
   branch := (cond, body);
 end stripCommentsFromStatementBranch;
 
-function checkValidEnumLiteral
-  input String inLiteral;
-  input SourceInfo inInfo;
-algorithm
-  if listMember(inLiteral, {"quantity", "min", "max", "start", "fixed"}) then
-    Error.addSourceMessage(Error.INVALID_ENUM_LITERAL, {inLiteral}, inInfo);
-    fail();
-  end if;
-end checkValidEnumLiteral;
-
-public function isRedeclareElement
-"get the redeclare-as-element elements"
-  input SCode.Element element;
-  output Boolean isElement;
-algorithm
-  isElement := match element
-    // redeclare-as-element component
-    case SCode.COMPONENT(prefixes = SCode.PREFIXES(redeclarePrefix = SCode.REDECLARE()))
-      then true;
-    // not redeclare class extends
-    case SCode.CLASS(classDef = SCode.CLASS_EXTENDS())
-      then false;
-    // redeclare-as-element class!, not class extends
-    case SCode.CLASS(prefixes = SCode.PREFIXES(redeclarePrefix = SCode.REDECLARE()))
-      then true;
-    else false;
-  end match;
-end isRedeclareElement;
-
-
-public function mergeSCodeOptAnn
-  input Option<SCode.Annotation> inModOuter;
-  input Option<SCode.Annotation> inModInner;
-  output Option<SCode.Annotation> outMod;
-algorithm
-  outMod := match (inModOuter, inModInner)
-    local
-      SCode.Mod mod1, mod2, mod;
-
-    case (NONE(),_) then inModInner;
-    case (_,NONE()) then inModOuter;
-    case (SOME(SCode.ANNOTATION(mod1)),SOME(SCode.ANNOTATION(mod2)))
-      algorithm
-        mod := mergeSCodeMods(mod1,mod2);
-      then SOME(SCode.ANNOTATION(mod));
-  end match;
-end mergeSCodeOptAnn;
-
 public function mergeSCodeMods
   input SCode.Mod inModOuter;
   input SCode.Mod inModInner;
@@ -5114,77 +2969,6 @@ algorithm
     else false;
   end match;
 end classDefHasSections;
-
-function mapElements
-  "Applies a function to all elements in a list of elements, and recursively to
-   all elements in those elements."
-  input output list<SCode.Element> elements;
-  input Func func;
-
-  partial function Func
-    input output SCode.Element element;
-  end Func;
-algorithm
-  elements := list(mapElement(e, func) for e in elements);
-end mapElements;
-
-function mapElement
-  input output SCode.Element element;
-  input Func func;
-
-  partial function Func
-    input output SCode.Element element;
-  end Func;
-protected
-  SCode.ClassDef def;
-algorithm
-  () := match element
-    case SCode.Element.CLASS()
-      algorithm
-        def := mapElementsClassDef(element.classDef, func);
-
-        if not referenceEq(def, element.classDef) then
-          element.classDef := def;
-        end if;
-      then
-        ();
-
-    else ();
-  end match;
-
-  element := func(element);
-end mapElement;
-
-function mapElementsClassDef
-  input output SCode.ClassDef classDef;
-  input Func func;
-
-  partial function Func
-    input output SCode.Element element;
-  end Func;
-protected
-  SCode.ClassDef def;
-algorithm
-  () := match classDef
-    case SCode.ClassDef.PARTS()
-      algorithm
-        classDef.elementLst := list(mapElement(e, func) for e in classDef.elementLst);
-      then
-        ();
-
-    case SCode.ClassDef.CLASS_EXTENDS()
-      algorithm
-        def := mapElementsClassDef(classDef.composition, func);
-
-        if not referenceEq(def, classDef.composition) then
-          classDef.composition := def;
-        end if;
-      then
-        ();
-
-    else ();
-  end match;
-end mapElementsClassDef;
 
 function mapEquationsList
   "Applies a function to all equations in a list of equations, and recursively

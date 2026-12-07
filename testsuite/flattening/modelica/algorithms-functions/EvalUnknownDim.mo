@@ -11,7 +11,6 @@ model EvalUnknownDim
     s := size(tmp,1);
   end mySize;
   constant Integer s = mySize({1,2,3});
-  annotation(__OpenModelica_commandLineOptions="+d=-gen");
 end EvalUnknownDim;
 // Result:
 // class EvalUnknownDim

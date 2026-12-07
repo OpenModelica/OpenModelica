@@ -531,25 +531,6 @@
     </message>
 </context>
 <context>
-    <name>CleanDialog</name>
-    <message>
-        <source>Clean Repository</source>
-        <translation>Rensa repository</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>Välj alla</translation>
-    </message>
-    <message>
-        <source>Name</source>
-        <translation>Namn</translation>
-    </message>
-    <message>
-        <source>Clean</source>
-        <translation>Rensa</translation>
-    </message>
-</context>
-<context>
     <name>Cloud</name>
     <message>
         <source>Google Drive</source>
@@ -881,69 +862,6 @@ Den lokala kopian och dess synkroniseringsstatus tas bort. Ingenting i molnet p�
     </message>
 </context>
 <context>
-    <name>CommitChangesDialog</name>
-    <message>
-        <source>Commit</source>
-        <translation>Commit</translation>
-    </message>
-    <message>
-        <source>Repository:</source>
-        <translation>Repository:</translation>
-    </message>
-    <message>
-        <source>Branch:</source>
-        <translation>Branch:</translation>
-    </message>
-    <message>
-        <source>Repository Information:</source>
-        <translation>Information om repository:</translation>
-    </message>
-    <message>
-        <source>Commit Information:</source>
-        <translation>Information om commit:</translation>
-    </message>
-    <message>
-        <source>Author:</source>
-        <translation>Författare:</translation>
-    </message>
-    <message>
-        <source>Email:</source>
-        <translation>E-post:</translation>
-    </message>
-    <message>
-        <source>Description:</source>
-        <translation>Beskrivning:</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>Välj alla</translation>
-    </message>
-    <message>
-        <source>Status</source>
-        <translation>Status</translation>
-    </message>
-    <message>
-        <source>File</source>
-        <translation>Fil</translation>
-    </message>
-    <message>
-        <source>Files:</source>
-        <translation>Filer:</translation>
-    </message>
-    <message>
-        <source>commit</source>
-        <translation>Committa</translation>
-    </message>
-    <message>
-        <source>Commit Message </source>
-        <translation>Commit-meddelande </translation>
-    </message>
-    <message>
-        <source>Commit description:</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>ComponentNameDialog</name>
     <message>
         <source>%1 - Enter Component Name</source>
@@ -1071,6 +989,25 @@ Den lokala kopian och dess synkroniseringsstatus tas bort. Ingenting i molnet p�
     </message>
     <message>
         <source>A top-level class named &lt;b&gt;%1&lt;/b&gt; already exists.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>CreateModelFromSelectionDialog</name>
+    <message>
+        <source>Create New Model from Selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insert in class (optional):</source>
+        <translation type="unfinished">Infoga i klass (frivillig):</translation>
+    </message>
+    <message>
+        <source>Replace the selection with a component of the new model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Component name:</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1850,11 +1787,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>FMI 1.0</source>
-        <extracomment>question importerVersions, answer 1.0</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>FMI 2.0</source>
         <extracomment>question importerVersions, answer 2.0</extracomment>
         <translation type="unfinished"></translation>
@@ -2345,11 +2277,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Deprecated. Model Exchange only.</source>
-        <extracomment>setting fmiVersion, option 1.0, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Interfaces in the FMU</source>
         <extracomment>setting fmiType</extracomment>
         <translation type="unfinished"></translation>
@@ -2358,11 +2285,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <source>Model Exchange and Co-Simulation</source>
         <extracomment>setting fmiType, option me_cs</extracomment>
         <translation type="unfinished">Model Exchange och Co-Simulation</translation>
-    </message>
-    <message>
-        <source>OpenModelica exports FMI 1.0 as Model Exchange only.</source>
-        <extracomment>setting fmiType, option me_cs, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>FMI 3.0 only.</source>
@@ -2700,11 +2622,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Not in FMI 1.0.</source>
-        <extracomment>setting fmuState, option getset, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Always exported. Nothing to set.</source>
         <extracomment>setting fmuState, option getset, how to select it</extracomment>
         <translation type="unfinished"></translation>
@@ -2787,11 +2704,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
     <message>
         <source>WebAssembly</source>
         <extracomment>setting platforms, option wasm</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Not for FMI 1.0.</source>
-        <extracomment>setting platforms, option wasm, why it is impossible</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3025,11 +2937,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The importing tool does not read FMI 1.0.</source>
-        <extracomment>rule importer-lacks-fmi1, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The importing tool does not read FMI 2.0.</source>
         <extracomment>rule importer-lacks-fmi2, reason</extracomment>
         <translation type="unfinished"></translation>
@@ -3037,11 +2944,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
     <message>
         <source>The importing tool does not read FMI 3.0.</source>
         <extracomment>rule importer-lacks-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>FMI 1.0 export is deprecated in OpenModelica.</source>
-        <extracomment>rule fmi1-deprecated, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3072,11 +2974,6 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
     <message>
         <source>FMI 3.0 clocks let the importing tool keep sampled parts in step.</source>
         <extracomment>rule coupled-samplers-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A WebAssembly FMU cannot be FMI 1.0.</source>
-        <extracomment>rule wasm-not-fmi1, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3567,10 +3464,6 @@ En FMU med endast källkod genereras om ingen plattform är vald.</translation>
         <translation>Ta bort FMU-katalogen och den genererade modellen när OMEdit stängs</translation>
     </message>
     <message>
-        <source>1.0 (deprecated)</source>
-        <translation>1.0 (föråldrad)</translation>
-    </message>
-    <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation>Obs! Inga plattformsspecifika binärfiler kan skapas här; FMU:n innehåller bara WebAssembly-binärfilen
@@ -3636,11 +3529,27 @@ Om ingen plattform är vald exporteras FMU:n som FMI 3.0 (fmi-ls-wasm).</transla
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Default Experiment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interval</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save as default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Keep these settings, except the DAE mode, for the next export</source>
+        <source>Keep these settings, except the DAE mode and the default experiment, for the next export</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The interval and the tolerance must be greater than zero.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3673,10 +3582,6 @@ Om ingen plattform är vald exporteras FMU:n som FMI 3.0 (fmi-ls-wasm).</transla
     </message>
     <message>
         <source>%1 with the target language %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>this build of %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4248,6 +4153,10 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>Synkronisera med modellfönstret</translation>
     </message>
     <message>
+        <source>Reload a loaded library when its files are changed outside OMEdit. When unchecked, OMEdit asks before reloading.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Show Latest News &amp;&amp; Events</source>
         <translation>Visa de senaste nyheterna &amp;&amp; evenemang</translation>
     </message>
@@ -4272,6 +4181,10 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>Visa skyddade klasser</translation>
     </message>
     <message>
+        <source>Reload libraries when files change on disk</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Enable Auto Save</source>
         <translation>Slå på autosparning</translation>
     </message>
@@ -4294,6 +4207,18 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
     <message>
         <source>Vertical View</source>
         <translation>Vertikal vy</translation>
+    </message>
+    <message>
+        <source>%1 Change it in &lt;b&gt;%2-&gt;General-&gt;Working Directory&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The working directory %1 is not an absolute path. OMEdit uses %2 instead.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The working directory %1 does not exist. OMEdit uses %2 instead.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>(%1 minute(s))</source>
@@ -4342,13 +4267,6 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
     <message>
         <source>System follows the operating system color scheme. The --DarkMode command line option overrides this setting.</source>
         <translation>System följer operativsystemets färgschema. Kommandoradsflaggan --DarkMode åsidosätter den här inställningen.</translation>
-    </message>
-</context>
-<context>
-    <name>GitCommands</name>
-    <message>
-        <source>Repository Creation Failed</source>
-        <translation>Det gick inte att skapa repository</translation>
     </message>
 </context>
 <context>
@@ -4539,6 +4457,14 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>Avbryter den pågående övergången</translation>
     </message>
     <message>
+        <source>Create New Model from Selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the selected items to a new model and connects it through new connectors</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Error in class annotation %1</source>
         <translation>Fel i klassannoteringen %1</translation>
     </message>
@@ -4551,6 +4477,10 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
 Please check the Messages browser for error messages and possibly undo the latest changes with ctrl-z.</source>
         <translation>Modelicakoden för den här modellen är ogiltig, så grafiken kan inte visas.
 Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ändringarna med Ctrl+Z.</translation>
+    </message>
+    <message>
+        <source>Select at least one component that is not a connector of &lt;b&gt;%1&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rotate Anticlockwise</source>
@@ -5112,10 +5042,6 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
         <translation>Filtrera element</translation>
     </message>
     <message>
-        <source>Committing modified files to the repository</source>
-        <translation>Committar ändrade filer till repositoryt</translation>
-    </message>
-    <message>
         <source>Report Issue</source>
         <translation>Rapportera problem</translation>
     </message>
@@ -5438,42 +5364,6 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
     <message>
         <source>Manage debug configurations</source>
         <translation>Hantera debug-konfigurationer</translation>
-    </message>
-    <message>
-        <source>Create Repository</source>
-        <translation>Skapa repository</translation>
-    </message>
-    <message>
-        <source>Create a Git repository</source>
-        <translation>Skapa ett Git-repository</translation>
-    </message>
-    <message>
-        <source>Log Current File</source>
-        <translation>Logg för aktuell fil</translation>
-    </message>
-    <message>
-        <source>Logging current file</source>
-        <translation>Visar Git-loggen för den aktuella filen</translation>
-    </message>
-    <message>
-        <source>Stage Current File</source>
-        <translation>Stagea aktuell fil</translation>
-    </message>
-    <message>
-        <source>Staging current file for next commit</source>
-        <translation>Stagear den aktuella filen för nästa commit</translation>
-    </message>
-    <message>
-        <source>Unstage Current File</source>
-        <translation>Unstagea aktuell fil</translation>
-    </message>
-    <message>
-        <source>Unstaging current file from next commit</source>
-        <translation>Tar bort den aktuella filen från nästa commit</translation>
-    </message>
-    <message>
-        <source>Commit</source>
-        <translation>Committa</translation>
     </message>
     <message>
         <source>Resume</source>
@@ -6240,6 +6130,37 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     </message>
 </context>
 <context>
+    <name>LibraryFileChangeDialog</name>
+    <message>
+        <source>Files Changed on Disk</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload the following libraries from disk?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload</source>
+        <translation type="unfinished">Ladda om</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reloading from disk discards unsaved changes in the selected libraries.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Libraries deleted on disk are removed from OMEdit when you reload them.&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The default reload behavior can be set in &lt;b&gt;Tools &gt; Options &gt; General &gt; Library Browser &gt; Reload libraries when files change on disk&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>LibraryTreeModel</name>
     <message>
         <source> while deleting </source>
@@ -6388,6 +6309,18 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Kunde inte ladda in %1. Se meddelandena ovan för mer information.</translation>
     </message>
     <message>
+        <source>Warning</source>
+        <translation type="unfinished">Varning</translation>
+    </message>
+    <message>
+        <source>The file &lt;b&gt;%1&lt;/b&gt; changed or was deleted on disk after OMEdit loaded it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saving now overwrites the changes made outside OMEdit. Do you want to overwrite the file?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Saving %1</source>
         <translation>Sparar %1</translation>
     </message>
@@ -6444,13 +6377,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     </message>
 </context>
 <context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;oinitialiserad variabel&gt;</translation>
-    </message>
-</context>
-<context>
     <name>LocalsTreeModel</name>
     <message>
         <source>Name</source>
@@ -6463,25 +6389,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     <message>
         <source>Value</source>
         <translation>Värde</translation>
-    </message>
-</context>
-<context>
-    <name>LogCommitDialog</name>
-    <message>
-        <source>Select Commit</source>
-        <translation>Välj commit</translation>
-    </message>
-    <message>
-        <source>Subject</source>
-        <translation>Ämne</translation>
-    </message>
-    <message>
-        <source>SHA-1</source>
-        <translation>SHA-1</translation>
-    </message>
-    <message>
-        <source>Ok</source>
-        <translation>OK</translation>
     </message>
 </context>
 <context>
@@ -7086,14 +6993,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Kör känslighetsanalysen och optimeringen</translation>
     </message>
     <message>
-        <source>OpenModelica System Documentation</source>
-        <translation>OpenModelicas systemdokumentation</translation>
-    </message>
-    <message>
-        <source>Opens the OpenModelica System Documentation</source>
-        <translation>Öppnar OpenModelicas systemdokumentation</translation>
-    </message>
-    <message>
         <source>OpenModelica Scripting Documentation</source>
         <translation>OpenModelicas skriptdokumentation</translation>
     </message>
@@ -7256,14 +7155,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     <message>
         <source>No active simulation output window. Please select a simulation output window for the re-simulation.</source>
         <translation>Inget fönster för simuleringsutmatning är aktivt. Välj ett fönster för simuleringsutmatning för omsimulering.</translation>
-    </message>
-    <message>
-        <source>&amp;Git</source>
-        <translation>&amp;Git</translation>
-    </message>
-    <message>
-        <source>Traceability</source>
-        <translation>Spårbarhet</translation>
     </message>
     <message>
         <source>&amp;Tools</source>
@@ -7869,21 +7760,6 @@ Vill du fortsätta?</numerusform>
     </message>
 </context>
 <context>
-    <name>OMEditApplication</name>
-    <message>
-        <source>You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?</source>
-        <translation>Du har aktiverat den gamla frontenden för kodgenerering. Den är föråldrad och tas bort efter att OpenModelica 1.28.0 har släppts. Vill du byta till den nya frontenden?</translation>
-    </message>
-    <message>
-        <source>Switch to new frontend</source>
-        <translation>Byt till den nya frontenden</translation>
-    </message>
-    <message>
-        <source>Keep using old frontend</source>
-        <translation>Fortsätt använda den gamla frontenden</translation>
-    </message>
-</context>
-<context>
     <name>OMSCalibrationDialog</name>
     <message>
         <source>Calibrate</source>
@@ -8279,6 +8155,10 @@ Slutpunkt: %2</translation>
         <translation>%1 - %2 - Livevy</translation>
     </message>
     <message>
+        <source>The live view is not available because omuq stopped. The complete output is in the Messages window.</source>
+        <translation>Livevyn är inte tillgänglig eftersom omuq har stoppats. Hela utskriften finns i fönstret Meddelanden.</translation>
+    </message>
+    <message>
         <source>The run is recorded in %1
 </source>
         <translation>Körningen har registrerats i %1
@@ -8393,10 +8273,6 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
         <translation>Redigerare för Modelicaskript</translation>
     </message>
     <message>
-        <source>MetaModelica Editor</source>
-        <translation>MetaModelica-redigerare</translation>
-    </message>
-    <message>
         <source>SSP Editor</source>
         <translation>SSP-redigerare</translation>
     </message>
@@ -8447,10 +8323,6 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
     <message>
         <source>Are you sure that you want to reset OMEdit? This operation cannot be undone. </source>
         <translation>Är du säker på att du vill återställa OMEdit? Det går inte att ångra. </translation>
-    </message>
-    <message>
-        <source>Traceability</source>
-        <translation>Spårbarhet</translation>
     </message>
     <message>
         <source>Language Server</source>
@@ -8564,6 +8436,10 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
     <message>
         <source>There are no valid curves to save in the model annotation.</source>
         <translation>Det finns inga giltiga kurvor att spara i modellannoteringen.</translation>
+    </message>
+    <message>
+        <source>Cannot save curve %1 in figure %2 because it is not a valid expression.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Cannot save figure %1 in model %2 because the model cannot be annotated.</source>
@@ -8760,14 +8636,6 @@ Ange värdet 0 om du inte vill ha någon fördröjning.</translation>
     <message>
         <source>Could not create the DLL loading mechanism(C-API test).</source>
         <translation>Kunde inte skapa mekanismen för att ladda DLL:er (C-API-test).</translation>
-    </message>
-    <message>
-        <source>fmi1_import_get_state_value_references returned failure code %1</source>
-        <translation>fmi1_import_get_state_value_references returnerade felkoden %1</translation>
-    </message>
-    <message>
-        <source>fmi1_import_instantiate_model failed.</source>
-        <translation>fmi1_import_instantiate_model misslyckades.</translation>
     </message>
     <message>
         <source>fmi2_import_instantiate_model failed.</source>
@@ -8991,33 +8859,6 @@ Ange värdet 0 om du inte vill ha någon fördröjning.</translation>
     <message>
         <source>Warning</source>
         <translation>Varning</translation>
-    </message>
-</context>
-<context>
-    <name>RevertCommitsDialog</name>
-    <message>
-        <source>Revert Commit</source>
-        <translation>Reverta commit</translation>
-    </message>
-    <message>
-        <source>Working Directory:</source>
-        <translation>Arbetskatalog:</translation>
-    </message>
-    <message>
-        <source>Browse Directory</source>
-        <translation>Bläddra efter katalog</translation>
-    </message>
-    <message>
-        <source>Commit:</source>
-        <translation>Commit:</translation>
-    </message>
-    <message>
-        <source>Browse Commit</source>
-        <translation>Bläddra efter commit</translation>
-    </message>
-    <message>
-        <source>Revert</source>
-        <translation>Reverta</translation>
     </message>
 </context>
 <context>
@@ -9315,10 +9156,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Anger porten för den inbäddade servern.</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl and ida.</source>
-        <translation>Aktiverar den interna nollställesökningen för metoderna: dassl och ida.</translation>
-    </message>
-    <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation>Aktiverar omstart av integreringsmetoden efter en händelse, används av metoderna: dassl, ida</translation>
     </message>
@@ -9395,10 +9232,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Port &lt;b&gt;%1&lt;/b&gt; används redan för interaktiv simulering av &lt;b&gt;%2&lt;/b&gt;. Kan inte köra den interaktiva simuleringen.</translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>Genererade kod för byggmålet &lt;b&gt;%1&lt;/b&gt; i %2.</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation>Översättningen av &lt;b&gt;%1&lt;/b&gt; misslyckades.</translation>
     </message>
@@ -9437,6 +9270,10 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Root Finding</source>
         <translation>Nollställesökning</translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Restart After Event</source>
@@ -10010,40 +9847,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     </message>
 </context>
 <context>
-    <name>TraceabilityGraphViewWidget</name>
-    <message>
-        <source>Traceability Graph View</source>
-        <translation>Spårbarhetsgraf</translation>
-    </message>
-</context>
-<context>
-    <name>TraceabilityPage</name>
-    <message>
-        <source>Traceability</source>
-        <translation>Spårbarhet</translation>
-    </message>
-    <message>
-        <source>User Name:</source>
-        <translation>Användarnamn:</translation>
-    </message>
-    <message>
-        <source>Email:</source>
-        <translation>E-post:</translation>
-    </message>
-    <message>
-        <source>Git Repository:</source>
-        <translation>Git-repository:</translation>
-    </message>
-    <message>
-        <source>Traceability Daemon IP Address:</source>
-        <translation>IP-adress för spårbarhetsdemonen:</translation>
-    </message>
-    <message>
-        <source>Traceability Daemon Port:</source>
-        <translation>Port för spårbarhetsdemonen:</translation>
-    </message>
-</context>
-<context>
     <name>TransformationsWidget</name>
     <message>
         <source>Defined In Equations</source>
@@ -10119,14 +9922,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Show additional information from the initialization process</source>
         <translation>Visa ytterligare information från initieringen</translation>
-    </message>
-    <message>
-        <source>Enable old frontend for code generation (deprecated)</source>
-        <translation>Aktivera den gamla frontenden för kodgenerering (föråldrad)</translation>
-    </message>
-    <message>
-        <source>The old frontend is deprecated and will be removed after OpenModelica 1.28.0 is released.</source>
-        <translation>Den gamla frontenden är föråldrad och tas bort efter att OpenModelica 1.28.0 har släppts.</translation>
     </message>
     <message>
         <source>Enable FMU Import</source>
@@ -10317,10 +10112,6 @@ Variabilitet: %4</translation>
     <message>
         <source>You cannot re-simulate this class.&lt;br /&gt;This is just a result file loaded via menu &lt;b&gt;File-&gt;Open Result File(s)&lt;/b&gt;.</source>
         <translation>Du kan inte simulera om den här klassen.&lt;br /&gt;Det är bara en resultatfil som har lästs in via menyn &lt;b&gt;Arkiv-&gt;Öppna resultatfil(er)&lt;/b&gt;.</translation>
-    </message>
-    <message>
-        <source>Unable to set the content of QDomDocument from file %1</source>
-        <translation>Kunde inte sätta innehållet i QDomDocument från filen %1</translation>
     </message>
     <message>
         <source>Enabled for %1</source>

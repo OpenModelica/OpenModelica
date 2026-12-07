@@ -173,7 +173,6 @@ public constant Integer FMI_TUNABLE_NONE = 1;
 public constant Integer FMI_TUNABLE_LITERAL = 2;
 
 // FMI version enum flags
-public constant Integer FMI_VERSION_10 = 10;
 public constant Integer FMI_VERSION_20 = 20;
 public constant Integer FMI_VERSION_30 = 30;
 
@@ -195,12 +194,12 @@ constant DebugFlag DUMP_INLINE_SOLVER = DEBUG_FLAG(6, "dumpInlineSolver", EXTERN
   "Dumps the inline solver equation system.");
 constant DebugFlag EVAL_FUNC = DEBUG_FLAG(7, "evalfunc", EXTERNAL(), true,
   "Turns on/off symbolic function evaluation.");
-constant DebugFlag GEN = DEBUG_FLAG(8, "gen", EXTERNAL(), false,
-  "Turns on/off dynamic loading of functions that are compiled during translation. Only enable this if external functions are needed to calculate structural parameters or constants.");
+constant DebugFlag CHECK_USED_ELEMENTS_LOOKUP = DEBUG_FLAG(8, "checkUsedElementsLookup", EXTERNAL(), false,
+  "Checks the classes found by the lookup of getDefUseChains and getClassDiagram against the new frontend's lookup.");
 constant DebugFlag DYN_LOAD = DEBUG_FLAG(9, "dynload", EXTERNAL(), false,
-  "Display debug information about dynamic loading of compiled functions.");
-constant DebugFlag GENERATE_CODE_CHEAT = DEBUG_FLAG(10, "generateCodeCheat", EXTERNAL(), false,
-  "Used to generate code for the bootstrapped compiler.");
+  "Display debug information about function evaluation in the old frontend and the compilation of models.");
+constant DebugFlag OMEDIT = DEBUG_FLAG(10, "omedit", EXTERNAL(), false,
+  "Set by OMEdit, so the compiler can emit output only a GUI consumes.");
 constant DebugFlag CGRAPH_GRAPHVIZ_FILE = DEBUG_FLAG(11, "cgraphGraphVizFile", EXTERNAL(), false,
   "Generates a graphviz file of the connection graph.");
 constant DebugFlag CGRAPH_GRAPHVIZ_SHOW = DEBUG_FLAG(12, "cgraphGraphVizShow", EXTERNAL(), false,
@@ -215,8 +214,8 @@ constant DebugFlag INSTANCE = DEBUG_FLAG(16, "instance", EXTERNAL(), false,
   "Prints extra failtrace from InstanceHierarchy.");
 constant DebugFlag CACHE = DEBUG_FLAG(17, "Cache", EXTERNAL(), true,
   "Turns off the instantiation cache.");
-constant DebugFlag RML = DEBUG_FLAG(18, "rml", EXTERNAL(), false,
-  "Converts Modelica-style arrays to lists.");
+constant DebugFlag TEARING_COST = DEBUG_FLAG(18, "tearingCost", EXTERNAL(), false,
+  "Dumps the estimated cost of every torn system against solving it untorn.");
 constant DebugFlag TAIL = DEBUG_FLAG(19, "tail", EXTERNAL(), false,
   "Prints out a notification if tail recursion optimization has been applied.");
 constant DebugFlag LOOKUP = DEBUG_FLAG(20, "lookup", EXTERNAL(), false,
@@ -309,8 +308,8 @@ constant DebugFlag TPL_PERF_TIMES = DEBUG_FLAG(63, "tplPerfTimes", EXTERNAL(), f
   "Enables output of template performance data for rendering text to file.");
 constant DebugFlag CHECK_SIMPLIFY = DEBUG_FLAG(64, "checkSimplify", EXTERNAL(), false,
   "Enables checks for expression simplification and prints a notification whenever an undesirable transformation has been performed.");
-constant DebugFlag SCODE_INST = DEBUG_FLAG(65, "newInst", EXTERNAL(), true,
-  "Enables new instantiation phase.");
+constant DebugFlag PARAMETER_DIVISORS = DEBUG_FLAG(65, "parameterDivisors", EXTERNAL(), true,
+  "Checks the divisors that only depend on parameters once after the parameter equations, not at each division.");
 constant DebugFlag WRITE_TO_BUFFER = DEBUG_FLAG(66, "writeToBuffer", EXTERNAL(), false,
   "Enables writing simulation results to buffer.");
 constant DebugFlag DUMP_BACKENDDAE_INFO = DEBUG_FLAG(67, "backenddaeinfo", EXTERNAL(), false,
@@ -331,12 +330,12 @@ constant DebugFlag DUMP_SIMCODE = DEBUG_FLAG(74, "dumpSimCode", EXTERNAL(), fals
   "Dumps the simCode model used for code generation.");
 constant DebugFlag DUMP_INITIAL_SYSTEM = DEBUG_FLAG(75, "dumpinitialsystem", EXTERNAL(), false,
   "Dumps the initial equation system.");
-constant DebugFlag GRAPH_INST = DEBUG_FLAG(76, "graphInst", EXTERNAL(), false,
-  "Do graph based instantiation.");
-constant DebugFlag GRAPH_INST_RUN_DEP = DEBUG_FLAG(77, "graphInstRunDep", EXTERNAL(), false,
-  "Run scode dependency analysis. Use with -d=graphInst");
-constant DebugFlag GRAPH_INST_GEN_GRAPH = DEBUG_FLAG(78, "graphInstGenGraph", EXTERNAL(), false,
-  "Dumps a graph of the program. Use with -d=graphInst");
+constant DebugFlag TIME_INVARIANT_BLOCKS = DEBUG_FLAG(76, "timeInvariantBlocks", EXTERNAL(), true,
+  "Solves the blocks whose values cannot change during the simulation in the initialization and at events, not at every step.");
+constant DebugFlag HOMOTOPY_IN_RESIDUALS = DEBUG_FLAG(77, "homotopyInResiduals", EXTERNAL(), false,
+  "Keeps homotopy() in the DAE residuals, the generated code evaluates the branches that lambda selects.");
+constant DebugFlag DUMP_CHECK_MODEL = DEBUG_FLAG(78, "dumpCheckModel", EXTERNAL(), false,
+  "Dumps the variables and equations found by checkModel.");
 constant DebugFlag DUMP_CONST_REPL = DEBUG_FLAG(79, "dumpConstrepl", EXTERNAL(), false,
   "Dump the found replacements for constants.");
 constant DebugFlag SHOW_EQUATION_SOURCE = DEBUG_FLAG(80, "showEquationSource", EXTERNAL(), false,
@@ -467,8 +466,8 @@ constant DebugFlag DUMP_LOOPS_VERBOSE = DEBUG_FLAG(142, "dumpLoopsVerbose", EXTE
   "Dumps loop equation and enhanced adjacency matrix.");
 constant DebugFlag SKIP_INPUT_OUTPUT_SYNTACTIC_SUGAR = DEBUG_FLAG(143, "skipInputOutputSyntacticSugar", EXTERNAL(), false,
   "Used when bootstrapping to preserve the input output parsing of the code output by the list command.");
-constant DebugFlag OMC_RECORD_ALLOC_WORDS = DEBUG_FLAG(144, "metaModelicaRecordAllocWords", EXTERNAL(), false,
-  "Instrument the source code to record memory allocations (requires run-time and generated files compiled with -DOMC_RECORD_ALLOC_WORDS).");
+constant DebugFlag CHECK_DEF_USE = DEBUG_FLAG(144, "checkDefUse", EXTERNAL(), false,
+  "Warns about variables in functions that cannot statically be proven to be defined (given a value) before they are used, e.g. variables only assigned on some control flow paths. Per the Modelica specification using an uninitialized variable is an error.");
 constant DebugFlag TOTAL_TEARING_DUMP = DEBUG_FLAG(145, "totaltearingdump", EXTERNAL(), false,
   "Dumps total tearing information.");
 constant DebugFlag TOTAL_TEARING_DUMPVERBOSE = DEBUG_FLAG(146, "totaltearingdumpV", EXTERNAL(), false,
@@ -477,8 +476,8 @@ constant DebugFlag PARALLEL_CODEGEN = DEBUG_FLAG(147, "parallelCodegen", EXTERNA
   "Enables code generation in parallel (disable this if compiling a model causes you to run out of RAM).");
 constant DebugFlag SERIALIZED_SIZE = DEBUG_FLAG(148, "reportSerializedSize", EXTERNAL(), false,
   "Reports serialized sizes of various data structures used in the compiler.");
-constant DebugFlag BACKEND_KEEP_ENV_GRAPH = DEBUG_FLAG(149, "backendKeepEnv", EXTERNAL(), true,
-  "When enabled, the environment is kept when entering the backend, which enables CevalFunction (function interpretation) to work. This module not essential for the backend to function in most cases, but can improve simulation performance by evaluating functions. The drawback to keeping the environment graph in memory is that it is huge (~80% of the total memory in use when returning the frontend DAE).");
+constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(149, "debugAdjoint", EXTERNAL(), false,
+  "Dumps debug output for the adjoint differentiation process in the new backend.");
 constant DebugFlag DUMPBACKENDINLINE = DEBUG_FLAG(150, "dumpBackendInline", EXTERNAL(), false,
   "Dumps debug output while inline function.");
 constant DebugFlag DUMPBACKENDINLINE_VERBOSE = DEBUG_FLAG(151, "dumpBackendInlineVerbose", EXTERNAL(), false,
@@ -519,8 +518,8 @@ constant DebugFlag NF_EVAL_CONST_ARG_FUNCS = DEBUG_FLAG(168, "nfEvalConstArgFunc
   "Evaluate all functions with constant arguments in the new frontend.");
 constant DebugFlag NF_EXPAND_OPERATIONS = DEBUG_FLAG(169, "nfExpandOperations", EXTERNAL(), true,
   "Expand all unary/binary operations to scalar expressions in the new frontend.");
-constant DebugFlag NF_API = DEBUG_FLAG(170, "nfAPI", EXTERNAL(), true,
-  "Enables experimental new instantiation use in the OMC API.");
+constant DebugFlag FLOW_ALIAS_ELIMINATION = DEBUG_FLAG(170, "flowAliasElimination", EXTERNAL(), false,
+  "Enables simple alias elimination of flow variables in stream connectors.");
 constant DebugFlag NF_API_DYNAMIC_SELECT = DEBUG_FLAG(171, "nfAPIDynamicSelect", EXTERNAL(), false,
   "Show DynamicSelect(static, dynamic) in annotations. Default to false and will select the first (static) expression");
 constant DebugFlag NF_API_NOISE = DEBUG_FLAG(172, "nfAPINoise", EXTERNAL(), false,
@@ -571,24 +570,6 @@ constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
   "Dumps information about equation solving.");
 constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(195, "forceScalarize", EXTERNAL(), false,
   "Forces scalarization to be done when it would normally be automatically disabled.");
-constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(196, "debugAdjoint", EXTERNAL(), false,
-  "Dumps debug output for the adjoint differentiation process in the new backend.");
-constant DebugFlag FLOW_ALIAS_ELIMINATION = DEBUG_FLAG(197, "flowAliasElimination", EXTERNAL(), false,
-  "Enables simple alias elimination of flow variables in stream connectors.");
-constant DebugFlag DUMP_CHECK_MODEL = DEBUG_FLAG(198, "dumpCheckModel", EXTERNAL(), false,
-  "Dumps the variables and equations found by checkModel.");
-constant DebugFlag CHECK_DEF_USE = DEBUG_FLAG(199, "checkDefUse", EXTERNAL(), false,
-  "Warns about variables in functions that cannot statically be proven to be defined (given a value) before they are used, e.g. variables only assigned on some control flow paths. Per the Modelica specification using an uninitialized variable is an error.");
-constant DebugFlag TEARING_COST = DEBUG_FLAG(200, "tearingCost", EXTERNAL(), false,
-  "Dumps the estimated cost of every torn system against solving it untorn.");
-constant DebugFlag OMEDIT = DEBUG_FLAG(201, "omedit", EXTERNAL(), false,
-  "Set by OMEdit, so the compiler can emit output only a GUI consumes.");
-constant DebugFlag CHECK_USED_ELEMENTS_LOOKUP = DEBUG_FLAG(202, "checkUsedElementsLookup", EXTERNAL(), false,
-  "Checks the classes found by the lookup of getDefUseChains and getClassDiagram against the new frontend's lookup.");
-constant DebugFlag NF_SCRIPTING = DEBUG_FLAG(203, "nfScripting", EXTERNAL(), true,
-  "Evaluates scripts with the new frontend.");
-constant DebugFlag HOMOTOPY_IN_RESIDUALS = DEBUG_FLAG(204, "homotopyInResiduals", EXTERNAL(), false,
-  "Keeps homotopy() in the DAE residuals, the generated code evaluates the branches that lambda selects.");
 
 public
 // CONFIGURATION FLAGS
@@ -605,10 +586,10 @@ constant ConfigFlag SHOW_VERSION = CONFIG_FLAG(4, "version",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Print the version and exit.");
 constant ConfigFlag TARGET = CONFIG_FLAG(5, "target", NONE(), EXTERNAL(),
-  STRING_FLAG("gcc"), SOME(STRING_OPTION({"gcc", "msvc","msvc10","msvc12","msvc13","msvc15","msvc19", "vxworks69", "debugrt"})),
-  "Sets the target compiler to use.");
+  STRING_FLAG("clang"), SOME(STRING_OPTION({"clang", "msvc", "wsl"})),
+  "Sets the target compiler to use. wsl builds and runs the simulation in the Windows Subsystem for Linux.");
 constant ConfigFlag GRAMMAR = CONFIG_FLAG(6, "grammar", SOME("g"), EXTERNAL(),
-  ENUM_FLAG(MODELICA, {("Modelica", MODELICA), ("MetaModelica", METAMODELICA), ("ParModelica", PARMODELICA), ("Optimica", OPTIMICA), ("PDEModelica", PDEMODELICA)}),
+  ENUM_FLAG(MODELICA, {("Modelica", MODELICA), ("ParModelica", PARMODELICA), ("Optimica", OPTIMICA), ("PDEModelica", PDEMODELICA)}),
   NONE(),
   "Sets the grammar and semantics to accept.");
 constant ConfigFlag ANNOTATION_VERSION = CONFIG_FLAG(7, "annotationVersion",
@@ -775,8 +756,8 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
     ("reshufflePost", "Reshuffles algebraic loops."),
     ("simplifyAllExpressions", "Does simplifications on all expressions."),
     ("simplifyComplexFunction", "Some simplifications on complex functions (complex refers to the internal data structure)"),
-    ("simplifyConstraints", "Rewrites nonlinear constraints into box constraints if possible. This module requires +gDynOpt."),
-    ("simplifyLoops", "Simplifies algebraic loops. This modules requires +simplifyLoops."),
+    ("simplifyConstraints", "Rewrites nonlinear constraints into box constraints if possible. This module requires --gDynOpt."),
+    ("simplifyLoops", "Simplifies algebraic loops. This module requires --simplifyLoops=1 or --simplifyLoops=2."),
     ("simplifyTimeIndepFuncCalls", "Simplifies time independent built in function calls like pre(param) -> param, der(param) -> 0.0, change(param) -> false, edge(param) -> false."),
     ("simplifysemiLinear", "Simplifies calls to semiLinear."),
     ("solveLinearSystem", "solve linear system with newton step"),
@@ -788,7 +769,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
   "Sets the post optimization modules to use in the back end. See --help=optmodules for more info.");
 constant ConfigFlag SIMCODE_TARGET = CONFIG_FLAG(17, "simCodeTarget",
   NONE(), EXTERNAL(), STRING_FLAG("C"),
-  SOME(STRING_OPTION({"None", "C", "C+Rust", "Cpp", "ExperimentalEmbeddedC", "ESP32", "XML", "MidC", "wasm-jit", "wasm"})),
+  SOME(STRING_OPTION({"None", "C", "C+Rust", "Cpp", "ExperimentalEmbeddedC", "ESP32", "XML", "wasm-jit", "wasm"})),
   "Sets the target language for the code generation.");
 constant ConfigFlag ORDER_CONNECTIONS = CONFIG_FLAG(18, "orderConnections",
   NONE(), EXTERNAL(), BOOL_FLAG(true), NONE(),
@@ -944,7 +925,7 @@ constant ConfigFlag MAX_SIZE_FOR_SOLVE_LINIEAR_SYSTEM = CONFIG_FLAG(55, "maxSize
   "Max size for solveLinearSystem.");
 constant ConfigFlag CPP_FLAGS = CONFIG_FLAG(56, "cppFlags",
   NONE(), EXTERNAL(), STRING_LIST_FLAG({""}), NONE(),
-  "Sets extra flags for compilation with the C++ compiler (e.g. +cppFlags=-O3,-Wall)");
+  "Sets extra flags for compilation with the C++ compiler (e.g. --cppFlags=-O3,-Wall)");
 constant ConfigFlag REMOVE_SIMPLE_EQUATIONS = CONFIG_FLAG(57, "removeSimpleEquations",
   NONE(), EXTERNAL(), STRING_FLAG("default"),
   SOME(STRING_DESC_OPTION({
@@ -1027,8 +1008,8 @@ constant ConfigFlag INIT_OPT_MODULES = CONFIG_FLAG(67, "initOptModules",
     ("replaceHomotopyWithSimplified", "Replaces the homotopy expression homotopy(actual, simplified) with the simplified part."),
     ("simplifyAllExpressions", "Does simplifications on all expressions."),
     ("simplifyComplexFunction", "Some simplifications on complex functions (complex refers to the internal data structure)"),
-    ("simplifyConstraints", "Rewrites nonlinear constraints into box constraints if possible. This module requires +gDynOpt."),
-    ("simplifyLoops", "Simplifies algebraic loops. This modules requires +simplifyLoops."),
+    ("simplifyConstraints", "Rewrites nonlinear constraints into box constraints if possible. This module requires --gDynOpt."),
+    ("simplifyLoops", "Simplifies algebraic loops. This module requires --simplifyLoops=1 or --simplifyLoops=2."),
     ("solveSimpleEquations", "Solves simple equations"),
     ("tearingSystem", "For method selection use flag tearingMethod."),
     ("wrapFunctionCalls", "This module introduces variables for each function call and substitutes all these calls with the newly introduced variables.")
@@ -1456,9 +1437,9 @@ constant ConfigFlag FMU_PLATFORMS = CONFIG_FLAG(166, "fmuPlatforms",
   NONE(), EXTERNAL(), STRING_FLAG("static"), NONE(),
   "Platforms for FMU export, comma-separated (e.g. static,dynamic).");
 constant ConfigFlag FMU_VERSION = CONFIG_FLAG(167, "fmiVersion",
-  NONE(), EXTERNAL(), ENUM_FLAG(FMI_VERSION_20, {("1.0", FMI_VERSION_10), ("2.0", FMI_VERSION_20), ("3.0", FMI_VERSION_30)}),
-  SOME(STRING_OPTION({"1.0", "2.0", "3.0"})),
-  "FMI version for FMU export: 1.0 (deprecated), 2.0, 3.0.");
+  NONE(), EXTERNAL(), ENUM_FLAG(FMI_VERSION_20, {("2.0", FMI_VERSION_20), ("3.0", FMI_VERSION_30)}),
+  SOME(STRING_OPTION({"2.0", "3.0"})),
+  "FMI version for FMU export: 2.0, 3.0.");
 constant ConfigFlag TEARING_COST_MARGIN = CONFIG_FLAG(168, "tearingCostMargin",
   NONE(), EXTERNAL(), REAL_FLAG(2.0), NONE(),
   "How much cheaper solving a linear system untorn has to be estimated before its tearing set is dropped. Raise it to keep tearing systems the estimate would give up on, lower it towards 0 to tear less (default 2).");
@@ -1490,6 +1471,12 @@ constant ConfigFlag FMU_WITH_FMI2 = CONFIG_FLAG(174,
 constant ConfigFlag INSTALL_MISSING_PACKAGES = CONFIG_FLAG(175, "installMissingPackages",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Installs the libraries to load that are not installed, using the package manager.");
+constant ConfigFlag WARN_NON_STANDARD_MODELICA = CONFIG_FLAG(176, "warnNonStandardModelica",
+  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
+  "Reports the non-standard Modelica that --allowNonStandardModelica allows as warnings instead of errors.");
+constant ConfigFlag MAX_ARRAY_EXPANSION = CONFIG_FLAG(177, "maxArrayExpansion",
+  NONE(), EXTERNAL(), INT_FLAG(256), NONE(),
+  "Sets the maximum array size that the new backend expands into elements (default 256).");
 
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."
@@ -1523,14 +1510,6 @@ function isConfigFlagSet
 algorithm
   isMember := listMember(hasMember, Flags.getConfigStringList(inFlag));
 end isConfigFlagSet;
-
-public function getConfigName
-  "Returns name of configuration flag"
-  input ConfigFlag inFlag;
-  output String name;
-algorithm
-  CONFIG_FLAG(name = name) := inFlag;
-end getConfigName;
 
 public function getConfigValue
   "Returns the value of a configuration flag."

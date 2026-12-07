@@ -55,6 +55,7 @@ encapsulated uniontype NFVariable
 protected
   import Absyn;
   import Ceval = NFCeval;
+  import DAE;
   import ExpandExp = NFExpandExp;
   import FlatModelicaUtil = NFFlatModelicaUtil;
   import Inst = NFInst;
@@ -468,18 +469,21 @@ public
 
       if not SCodeUtil.isEmptyMod(mod) then
         if evaluate then
-          () := matchcontinue mod
+          () := match mod
             case SCode.Mod.MOD(binding = SOME(aexp))
               algorithm
-                exp := Inst.instExp(aexp, scope, NFInstContext.ANNOTATION, mod.info);
-                exp := Typing.typeExp(exp, NFInstContext.ANNOTATION, mod.info);
-                exp := Ceval.evalExp(exp);
-                mod.binding := SOME(Expression.toAbsyn(exp));
+                try
+                  exp := Inst.instExp(aexp, scope, NFInstContext.ANNOTATION, mod.info);
+                  exp := Typing.typeExp(exp, NFInstContext.ANNOTATION, mod.info);
+                  exp := Ceval.evalExp(exp);
+                  mod.binding := SOME(Expression.toAbsyn(exp));
+                else
+                end try;
               then
                 ();
 
             else ();
-          end matchcontinue;
+          end match;
         end if;
 
         anno := SCode.ANNOTATION(modification = SCode.MOD(
@@ -779,7 +783,7 @@ public
     if variability(var) >= Variability.DISCRETE and Binding.isBound(var.binding) then
       equations := Equation.makeEquality(Expression.fromCref(var.name),
         Binding.getExp(var.binding), var.ty,
-        ElementSource.createElementSource(var.info)) :: equations;
+        ElementSource.createElementSource(var.info), origin = DAE.EquationOrigin.BINDING) :: equations;
       var.binding := NFBinding.EMPTY_BINDING;
     end if;
   end moveBinding;

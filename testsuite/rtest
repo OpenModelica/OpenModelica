@@ -551,8 +551,6 @@ sub runone
       }
       if ($str =~ /^Unexpected end of \/proc\/mounts line/) {
         # Ignore; sometimes comes from libhwloc when running docker
-      } elsif ($str =~ /^GC Warning:/) {
-        # Ignore; comes from libgc
       } elsif ($str =~ /^wasm-ld[\d.-]*: warning: creating shared libraries, with -shared, is not yet stable/) {
         # Ignore; comes from a setup_command building a wasm external "C" library
       } else {

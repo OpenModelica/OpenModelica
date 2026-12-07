@@ -10,7 +10,7 @@ pub fn stringHash(str: impl AsRef<str>) -> i32 {
     hasher.finish() as i32
 }
 
-/// `meta_modelica_builtin.c`'s `djb2_hash_continue`: a fixed-width recurrence.
+/// djb2: a fixed-width recurrence.
 #[inline]
 fn djb2(bytes: &[u8], mut hash: u32) -> u32 {
     for &byte in bytes {
@@ -106,23 +106,26 @@ pub fn stringHashSdbm(str: impl AsRef<str>) -> i32 {
 mod tests {
     use super::*;
     use crate::*;
-    use std::sync::Arc;
+    use arcstr::{ArcStr, literal};
     use std::rc::Rc;
-    use arcstr::{literal, ArcStr};
+    use std::sync::Arc;
     mod string_hash_tests {
         use super::*;
 
         #[test]
         fn test_string_hash_djb2() {
             // DJB2 of "a" = 5381 * 33 + 97 = 177700 + 97 = 177797
-            assert_eq!(stringHashDjb2(literal!("a")), 5381_i32.wrapping_mul(33).wrapping_add(97));
+            assert_eq!(
+                stringHashDjb2(literal!("a")),
+                5381_i32.wrapping_mul(33).wrapping_add(97)
+            );
             assert_eq!(stringHashDjb2(literal!("")), 5381);
         }
 
         #[test]
         fn test_string_hash_djb2_continue() {
             // Short strings only: the identity holds while no intermediate has
-            // lost its top bit to HASH_MASK, as in the C runtime.
+            // lost its top bit to HASH_MASK.
             let h1 = stringHashDjb2(literal!("ab"));
             let combined = stringHashDjb2Continue(literal!("c"), h1);
             assert_eq!(combined, stringHashDjb2(literal!("abc")));

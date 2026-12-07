@@ -1,0 +1,86 @@
+// name:     AssertFunction
+// keywords: assert
+// status:   correct
+//
+// A failed assert in a function names the function and gives the values of
+// its scalar inputs and of the variables in the condition. A call with an
+// empty result is still made if the function can fail.
+//
+
+loadString("
+package AssertFunction
+  record R
+    Real a;
+  end R;
+
+  function f
+    input Real x;
+    input Integer n;
+    input Boolean b;
+    input Real v[2];
+    input R r;
+    output Real y;
+  protected
+    Real z = 2*x;
+  algorithm
+    assert(z < 0.2 or b, \"z is big\", AssertionLevel.warning);
+    y := z + n + v[1] + r.a;
+    assert(y < 2.5, \"y is too big\");
+  annotation(Inline = false);
+  end f;
+
+  model M
+    Real x = if time < 0.25 then 0 else if time < 0.5 then 0.25 else 1;
+    Real y = f(x, 1, false, {0, 0}, R(0));
+  end M;
+
+  function g
+    input Real x;
+    output Real y[0];
+  algorithm
+    assert(x < 0.5, \"x is too big\");
+  end g;
+
+  function h
+    input Real u[:];
+    output Real y = sum(u);
+  end h;
+
+  model EmptyResult
+    Real x = time + 1;
+    Real y = h(g(x));
+  end EmptyResult;
+end AssertFunction;
+"); getErrorString();
+simulate(AssertFunction.M); getErrorString();
+simulate(AssertFunction.EmptyResult); getErrorString();
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AssertFunction.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: AssertFunction.M
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | warning | [<interactive>:17:5-17:61:writable]
+// |                 | |       | The following assertion has been violated in function AssertFunction.f(x=0.25, n=1, b=false)
+// |                 | |       | ((z < 0.2 or b), z=0.5, b=false) --> \"z is big\"
+// LOG_ASSERT        | error   | [<interactive>:19:5-19:36:writable]
+// |                 | |       | The following assertion has been violated in function AssertFunction.f(x=1, n=1, b=false)
+// |                 | |       | ((y < 2.5), y=3) --> \"y is too big\"
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AssertFunction.EmptyResult', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: AssertFunction.EmptyResult
+// LOG_ASSERT        | error   | [<interactive>:32:5-32:36:writable]
+// |                 | |       | The following assertion has been violated in function AssertFunction.g(x=1)
+// |                 | |       | ((x < 0.5), x=1) --> \"x is too big\"
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// endResult

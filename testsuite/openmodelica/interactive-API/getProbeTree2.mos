@@ -1,7 +1,6 @@
 // name: getProbeTree2
 // keywords: probe tree, CodeProber
 // status: correct
-// suite: antlr
 //
 // Tests the syntax errors getProbeTree returns for a file that doesn't parse.
 
@@ -17,6 +16,6 @@ print(getProbeTree("getProbeTree2.mo")); getErrorString();
 // Result:
 // true
 // ""
-// {"file":"getProbeTree2.mo", "root":null, "errors":[{"severity":"error", "lineStart":3, "columnStart":1, "lineEnd":3, "columnEnd":1, "message":"Missing token: SEMICOLON"}]}
+// {"file":"getProbeTree2.mo", "root":null, "errors":[{"severity":"error", "lineStart":3, "columnStart":1, "lineEnd":4, "columnEnd":2, "message":"No viable alternative near token: equation"}]}
 // ""
 // endResult

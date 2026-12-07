@@ -215,13 +215,6 @@ if(SIMULATION_RUNTIME_FMI_LIBRARY AND EXISTS "${SIMULATION_RUNTIME_FMI_LIBRARY}"
   message(STATUS "C simulation runtime: ${SIMULATION_RUNTIME_FMI_LIBRARY}")
 endif()
 file(GLOB FMU_GENERATED_MODEL_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
-# <Model>_info.c is not a standalone translation unit; it is a bare string literal that gets
-# #included into <Model>_init_fmu.c (used by FMI 1.0). Remove it from the compiled sources so
-# it is not built on its own. See https://github.com/OpenModelica/OpenModelica/issues/15838
-file(GLOB FMU_GENERATED_INCLUDE_ONLY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*_info.c)
-if(FMU_GENERATED_INCLUDE_ONLY_SOURCES)
-  list(REMOVE_ITEM FMU_GENERATED_MODEL_SOURCES ${FMU_GENERATED_INCLUDE_ONLY_SOURCES})
-endif()
 
 # buildModelFMU(version="2.0+3.0"), for OpenModelicaLibraryTesting only: the
 # FMI 3.0 binary also serves FMI 2.0 and is installed where FMI 2.0 looks for
@@ -268,8 +261,8 @@ endif()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isfmi3" AND NOT OM_FMU_WITH_FMI2)
   # FMI 3.0 uses the platform tuple "{architecture}-{os}" for the binaries folder
-  # (e.g. x86_64-linux), unlike FMI 1.0/2.0 which use "{os}{bitness}" (e.g. linux64).
-  # The two schemes do not spell Windows the same way: FMI 1.0/2.0 want "win"
+  # (e.g. x86_64-linux), unlike FMI 2.0 which uses "{os}{bitness}" (e.g. linux64).
+  # The two schemes do not spell Windows the same way: FMI 2.0 wants "win"
   # (win64), FMI 3.0 wants it in full (x86_64-windows). Linux and darwin are the
   # same word in both, so only this one has to be translated.
   set(FMU_TARGET_SYSTEM_TUPLE "${FMU_TARGET_SYSTEM_NAME}")
@@ -278,7 +271,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isfmi3" AND NOT OM_FMU_WITH_FMI2)
   endif()
   set(FMU_TARGET_PLATFORM "${FMU_TARGET_ARCH}-${FMU_TARGET_SYSTEM_TUPLE}")
 elseif(FMU_TARGET_ARCH STREQUAL "arm" AND FMU_TARGET_SYSTEM_NAME STREQUAL "linux")
-  # The FMI 1.0/2.0 spec only defines win/linux/darwin 32/64 as binaries
+  # The FMI 2.0 spec only defines win/linux/darwin 32/64 as binaries
   # folder names, so 32-bit ARM Linux (as cross-compiled by e.g.
   # arm-linux-gnueabihf-gcc, CMAKE_SYSTEM_PROCESSOR "arm") has no bitness-only
   # name to fall back on; it would otherwise collide with the 32-bit x86
@@ -355,10 +348,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
   # simulation runtime an FMU carries: the archive holds Model Exchange and
   # Co-Simulation both, and an ME FMU, naming no `fmi3DoStep`, drops the
   # Co-Simulation driver and with it every integrator. One archive serves both.
-  # FMI 1.0 is excluded: it spells its entry points `<modelIdentifier>_fmiXxx`,
-  # which no fixed pattern matches.
   if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE
-     AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isfmi1"
      AND (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"))
     set(OM_FMU_VERSION_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/fmu-exports.map")
     file(WRITE "${OM_FMU_VERSION_SCRIPT}" "{ global: fmi2*; fmi3*; local: *; };\n")
@@ -375,7 +365,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
     endif()
     set_target_properties(${FMU_NAME_HASH} PROPERTIES
                           C_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-  elseif(APPLE AND BUILD_SHARED_LIBS AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isfmi1")
+  elseif(APPLE AND BUILD_SHARED_LIBS)
     set(OM_FMU_EXPORT_LIST "${CMAKE_CURRENT_BINARY_DIR}/fmu-exports.txt")
     file(WRITE "${OM_FMU_EXPORT_LIST}" "_fmi2*\n_fmi3*\n")
     target_link_options(${FMU_NAME_HASH} PRIVATE
@@ -385,10 +375,10 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
       target_link_options(${FMU_NAME_HASH} PRIVATE "LINKER:-S")
     endif()
   endif()
-  # A cross compiled Windows FMU cannot collect the MinGW runtime DLLs (libgcc,
-  # libwinpthread) the way install(TARGETS ... RUNTIME_DEPENDENCIES) would, so link
-  # them statically. Otherwise the FMU only loads on machines that have MinGW installed.
-  if(MINGW AND CMAKE_CROSSCOMPILING)
+  # The MinGW runtime (libgcc, libwinpthread) is linked statically: CMake does not
+  # resolve its DLLs for install(TARGETS ... RUNTIME_DEPENDENCIES), and without them
+  # the FMU only loads on machines that have MinGW installed.
+  if(MINGW)
     target_link_options(${FMU_NAME_HASH} PRIVATE "-static-libgcc" "-static")
   endif()
 endif()
@@ -651,6 +641,11 @@ target_include_directories(${FMU_NAME_HASH} PRIVATE ${FMI_INTERFACE_HEADER_FILES
 
 # Set compiler definitions
 target_compile_definitions(${FMU_NAME_HASH} PRIVATE OMC_MINIMAL_RUNTIME=1;OMC_FMI_RUNTIME=1;CMINPACK_NO_DLL${OMC_FMI_SOLVER_DEFINITIONS})
+
+# An Integer overflow wraps around (two's complement).
+if(NOT MSVC)
+  target_compile_options(${FMU_NAME_HASH} PRIVATE -fwrapv)
+endif()
 
 if(BUILD_SHARED_LIBS)
   # Override FMI2_FUNCTION_PREFIX if FMU compiled dynamically (shared-library FMUs

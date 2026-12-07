@@ -1,0 +1,58 @@
+// name:      tearingStrictness
+// keywords:  NewBackend, tearing, strictness
+// status:    correct
+//
+// Strict tearing (the default) divides only by parameters that are not zero.
+
+loadString("
+package TearingStrictness
+  model ParameterZero \"p is zero after initialization\"
+    parameter Real p(fixed = false);
+    Real x(start = 1), y(start = 0);
+  initial equation
+    p = 0;
+  equation
+    p*x + y = 1;
+    y = 0.1*x^3 + 0.5*sin(y) + time;
+  end ParameterZero;
+
+  model LoopCoefficient \"each coefficient is a loop variable\"
+    Real x(start = 1), y(start = 1), z(start = 1);
+  equation
+    x*y = 1 + time;
+    y*z = 2 + time;
+    z*x = 3 + time;
+  end LoopCoefficient;
+end TearingStrictness;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(TearingStrictness.ParameterZero); getErrorString();
+val(x, 1.0);
+simulate(TearingStrictness.LoopCoefficient); getErrorString();
+val(x, 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "TearingStrictness.ParameterZero_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TearingStrictness.ParameterZero', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// -1.6143698940418942
+// record SimulationResult
+//     resultFile = "TearingStrictness.LoopCoefficient_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TearingStrictness.LoopCoefficient', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.632993161855452
+// endResult

@@ -42,63 +42,58 @@ encapsulated package Settings
 
 public function getVersionNr "Returns the version number of this release"
   output String outString;
-external "C" outString=Settings_getVersionNr() annotation(Library = "omcruntime");
+external "C" outString=Settings_getVersionNr();
 end getVersionNr;
 
 public function setTempDirectoryPath
   input String inString;
 
-  external "C" SettingsImpl__setTempDirectoryPath(inString) annotation(Library = "omcruntime");
+  external "C" SettingsImpl__setTempDirectoryPath(inString);
 end setTempDirectoryPath;
 
 public function getTempDirectoryPath
   output String outString;
 
-  external "C" outString=Settings_getTempDirectoryPath() annotation(Library = "omcruntime");
+  external "C" outString=Settings_getTempDirectoryPath();
 end getTempDirectoryPath;
 
 public function setInstallationDirectoryPath "set it to empty string to clear it"
   input String inString;
 
-  external "C" SettingsImpl__setInstallationDirectoryPath(inString) annotation(Library = "omcruntime");
+  external "C" SettingsImpl__setInstallationDirectoryPath(inString);
 end setInstallationDirectoryPath;
 
 public function getInstallationDirectoryPath
   output String outString;
-  external "C"  outString=Settings_getInstallationDirectoryPath() annotation(Library = "omcruntime");
+  external "C"  outString=Settings_getInstallationDirectoryPath();
 end getInstallationDirectoryPath;
 
 public function setModelicaPath "set it to empty string to clear it"
   input String inString;
-  external "C" SettingsImpl__setModelicaPath(inString) annotation(Library = "omcruntime");
+  external "C" SettingsImpl__setModelicaPath(inString);
 end setModelicaPath;
 
 public function getModelicaPath
   input Boolean runningTestsuite;
   output String outString;
-  external "C" outString=Settings_getModelicaPath(runningTestsuite) annotation(Library = "omcruntime");
+  external "C" outString=Settings_getModelicaPath(runningTestsuite);
 end getModelicaPath;
 
 public function getHomeDir
   input Boolean runningTestsuite;
   output String outString;
-  external "C" outString=Settings_getHomeDir(runningTestsuite) annotation(Library = "omcruntime");
+  external "C" outString=Settings_getHomeDir(runningTestsuite);
 end getHomeDir;
 
 public function getEcho
   output Integer echo;
-  external "C" echo=Settings_getEcho() annotation(Library = "omcruntime");
+  external "C" echo=Settings_getEcho();
 end getEcho;
 
 public function setEcho
   input Integer echo;
-  external "C" Settings_setEcho(echo) annotation(Library = "omcruntime");
+  external "C" Settings_setEcho(echo);
 end setEcho;
-
-/* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
-public function dumpSettings
-  external "C" Settings_dumpSettings() annotation(Library = "omcruntime");
-end dumpSettings;*/
 
 annotation(__OpenModelica_Interface="util");
 end Settings;

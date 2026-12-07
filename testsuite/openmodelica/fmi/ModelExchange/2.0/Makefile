@@ -3,6 +3,9 @@ TEST = ../../../../rtest -v
 TESTFILES = \
 EnumerationTest.mos \
 ExportFMUCLI.mos \
+FmuDefaultExperiment.mos \
+FmuContainerDigestMismatch.mos \
+FmuContainerReferenceInvalid.mos \
 FmuFileNamePrefixDash.mos \
 Fmi2ImportIndependent.mos \
 Fmi2NoVariables.mos \
@@ -10,7 +13,9 @@ FmuSparseSolvers.mos \
 FmuLinkLibraries.mos \
 FmuUserCFlags.mos \
 FmuUserTab.mos \
+FmuStringInputs.mos \
 FmuValueAccess.mos \
+fmi2_import_initial_event.mos \
 StateDerivativeAliases.mos \
 derivativeUnits.mos \
 fmi_attributes_01.mos \
@@ -48,8 +53,11 @@ fmi_import_boolean.mos \
 fmi_import_enum_names.mos \
 fmi2_array_nonscalarized.mos \
 fmi2_arrays_initial_unknowns.mos \
+fmi2_model_png.mos \
+fmi2_terminals_and_icons.mos \
 fmi2_fmustate_bounds.mos \
 fmi2_fmustate_recover.mos \
+fmi2_newdiscretestates_eventinfo.mos \
 fmi2_reset_heap.mos \
 fmi2_string_variability.mos \
 fmi_export_derivative_annotation.mos \

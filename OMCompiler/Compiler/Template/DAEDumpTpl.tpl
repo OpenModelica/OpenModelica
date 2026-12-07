@@ -227,14 +227,6 @@ match binding
   case DAE.EQBOUND(__) then ' = <%dumpExp(exp)%>'
 end dumpRecordConstructorBinding;
 
-template dumpRecordVarBinding(Binding binding)
-::=
-match binding
-  case UNBOUND(__) then ''
-  case EQBOUND(__) then ' = <%dumpExp(exp)%>'
-  case VALBOUND(__) then 'value bound***** check what to display'
-end dumpRecordVarBinding;
-
 template dumpFunctionBody(list<Element> dAElist)
 ::=
   (dAElist |> lst => dumpFunctionElement(lst) ;separator="\n")+
@@ -370,16 +362,8 @@ template dumpType(Type ty, Text &attributes)
     case T_SUBTYPE_BASIC(__) then dumpType(complexType, &attributes)
     case T_FUNCTION(__) then dumpFunctionType(ty)
     case T_TUPLE(__) then dumpTupleType(types, "(", ")")
-    case T_METATUPLE(__) then dumpTupleType(types, "tuple<", ">")
-    case T_METALIST(__) then 'list<<%dumpType(ty, attributes)%>>'
-    case T_METAARRAY(__) then 'array<<%dumpType(ty, attributes)%>>'
     case T_METAPOLYMORPHIC(__) then 'polymorphic<<%name%>>'
-    case T_METAUNIONTYPE(__) then AbsynDumpTpl.dumpPathNoQual(path)
-    case T_METARECORD(__) then AbsynDumpTpl.dumpPathNoQual(path)
     case T_METABOXED(__) then '#<%dumpType(ty, attributes)%>'
-    case T_METAOPTION(ty = DAE.T_UNKNOWN(__)) then 'Option<Any>'
-    case T_METAOPTION(__) then 'Option<<%dumpType(ty, &attributes)%>>'
-    case T_METATYPE(__) then dumpType(ty, &attributes)
     case T_NORETCALL(__) then '#T_NORETCALL#'
     case T_UNKNOWN(__) then '#T_UNKNOWN#'
     case T_ANYTYPE(__) then '#T_ANYTYPE#'
@@ -931,7 +915,6 @@ match stmt
   case STMT_RETURN(__) then 'return;'
   case STMT_BREAK(__) then 'break;'
   case STMT_CONTINUE(__) then 'continue;'
-  case STMT_FAILURE(__) then 'fail();'
   else errorMsg("DAEDumpTypes.dumpStatement: Unknown statement.")
 
 end dumpStatement;
@@ -1144,10 +1127,6 @@ end dumpComment;
 template dumpCommentStr(Option<String> comment)
 ::= match comment case SOME(cmt) then '<%\ %>"<%System.escapedString(cmt,false)%>"'
 end dumpCommentStr;
-
-template dumpAnnotationOpt(Option<SCode.Annotation> annotation)
-::= match annotation case SOME(ann) then dumpAnnotation(ann)
-end dumpAnnotationOpt;
 
 template dumpAnnotation(SCode.Annotation annotation)
 ::=

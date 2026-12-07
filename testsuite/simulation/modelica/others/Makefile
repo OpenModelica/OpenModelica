@@ -2,16 +2,17 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 world.mos \
+InfoJsonNotParsed.mos \
 noemit.mos \
 resultFileFlag.mos \
 resultFileFlagRealTime.mos \
 resultFileMissingDir.mos \
-Bug1687.mos \
 Bug1728.mos \
 Bug1987.mos \
 Bug2432.mos \
 Bug2536.mos \
 Bug2633.mos \
+parameterDivisors.mos \
 Bug2704.mos \
 FuncViaCompArray.mos \
 FuncViaCompArrayRecord.mos \
@@ -83,6 +84,7 @@ TestSolve16.mos \
 TestSolve17.mos \
 TestSolve18.mos \
 TestSolve19.mos \
+TestSolve20.mos \
 Ticket5129.mos \
 ResultFileArrow.mos \
 ResultFileArrowTimeAlias.mos \
@@ -90,11 +92,13 @@ StateDerivativeAliases.mos \
 FilterSimulationResultsCsvTime.mos \
 DiffSimulationResultsAlgorithm.mos \
 DiffSimulationResultsOneRow.mos \
+PlotFigure.mos \
 FilterSimulationResultsRemoveDescription.mos \
 ResultFileEnumeration.mos \
 ResultFileEnumerationInitXml.mos \
 VariableFilter.mos \
 CsvParameterAlias.mos \
+ValResultFormats.mos \
 WhenReinitAlgorithm.mos \
 WhenStatement4.mos \
 localKnownVars.mos \

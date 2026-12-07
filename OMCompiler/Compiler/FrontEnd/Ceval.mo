@@ -46,7 +46,7 @@ encapsulated package Ceval
   in the Values module.
 
   Input:
-    Env: Environment with bindings
+    Variables: The variables that the expression can refer to
     Exp: Expression to check for constant evaluation
     Bool flag determines whether the current instantiation is implicit
     InteractiveSymbolTable is optional, and used in interactive mode, e.g. from OMShell
@@ -59,11 +59,9 @@ encapsulated package Ceval
 public import Absyn;
 public import AbsynUtil;
 public import DAE;
-public import FCore;
-public import FGraph;
-public import InstTypes;
+public import UnorderedMap;
 public import Values;
-public import Lookup;
+public import AvlTreePathFunction;
 
 // protected imports
 protected
@@ -78,21 +76,88 @@ protected import ExpressionBasics;
 protected import ExpressionDump;
 protected import ExpressionSimplify;
 protected import Flags;
-protected import InstBinding;
-protected import InstUtil;
 protected import List;
 protected import Print;
-protected import SCode;
-import SCodeUtil;
-protected import Static;
 protected import System;
 protected import Types;
 protected import Util;
 protected import ValuesDump;
 protected import ValuesUtil;
-protected import ClassInf;
 protected import Global;
 protected import MetaModelica.Dangerous.listReverseInPlace;
+
+public uniontype Variable
+  record VARIABLE
+    DAE.Type ty;
+    Option<Values.Value> value "NONE() until the variable has a value.";
+  end VARIABLE;
+end Variable;
+
+public uniontype Variables
+  "The variables that an expression can refer to: the variables of the
+   function that CevalFunction evaluates and the iterators of reductions.
+   Calls are evaluated with the functions in the function tree."
+  record VARIABLES
+    String scope "For messages.";
+    UnorderedMap<String, Variable> variables;
+    AvlTreePathFunction.Tree functions;
+  end VARIABLES;
+end Variables;
+
+public function noVariables
+  input AvlTreePathFunction.Tree functions = AvlTreePathFunction.Tree.EMPTY();
+  output Variables variables = newVariables("<global scope>", functions);
+end noVariables;
+
+public function newVariables
+  input String scope;
+  input AvlTreePathFunction.Tree functions;
+  output Variables variables =
+    VARIABLES(scope, UnorderedMap.new<Variable>(stringHashDjb2, stringEq), functions);
+end newVariables;
+
+public function addVariable
+  "Adds a variable, or replaces the variable with the same name."
+  input String name;
+  input DAE.Type ty;
+  input Option<Values.Value> value;
+  input Variables variables;
+algorithm
+  UnorderedMap.add(name, VARIABLE(ty, value), variables.variables);
+end addVariable;
+
+public function lookupVariable
+  "Fails if there is no variable with the name."
+  input String name;
+  input Variables variables;
+  output Variable variable = UnorderedMap.getOrFail(name, variables.variables);
+end lookupVariable;
+
+public function saveVariables
+  "Returns the variables with the given names, for restoreVariables."
+  input list<String> names;
+  input Variables variables;
+  output list<tuple<String, Option<Variable>>> saved =
+    list((name, UnorderedMap.get(name, variables.variables)) for name in names);
+end saveVariables;
+
+public function restoreVariables
+  "Undoes the changes to the variables that saveVariables saved."
+  input list<tuple<String, Option<Variable>>> saved;
+  input Variables variables;
+protected
+  String name;
+  Option<Variable> var;
+algorithm
+  for s in listReverse(saved) loop
+    (name, var) := s;
+    if isSome(var) then
+      UnorderedMap.add(name, Util.getOption(var), variables.variables);
+    else
+      UnorderedMap.remove(name, variables.variables);
+    end if;
+  end for;
+end restoreVariables;
 
 public function ceval "
   This function is used when the value of a constant expression is
@@ -102,42 +167,38 @@ public function ceval "
   interactive environment (implicit instantiation), in which case function
   calls are evaluated.
   The last argument is an optional dimension."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input DAE.Exp inExp;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg = Absyn.MSG(Absyn.dummyInfo);
   input Integer numIter = 0 "Maximum recursion depth";
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := cevalWork1(inCache,inEnv,inExp,inBoolean,inMsg,numIter,numIter > Global.recursionDepthLimit);
+  outValue := cevalWork1(inEnv,inExp,inBoolean,inMsg,numIter,numIter > Global.recursionDepthLimit);
 end ceval;
 
 protected function cevalWork1
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input DAE.Exp inExp;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter "Maximum recursion depth";
   input Boolean iterReached;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := match (inMsg, iterReached)
+  outValue := match (inMsg, iterReached)
     local
       SourceInfo info;
       String str1,str2;
     case (_, false)
       algorithm
-        (outCache,outValue) := cevalWork2(inCache,inEnv,inExp,inBoolean,inMsg,numIter);
-      then (outCache,outValue);
+        outValue := cevalWork2(inEnv,inExp,inBoolean,inMsg,numIter);
+      then outValue;
     case (Absyn.MSG(info=info), true)
       algorithm
         str1 := intString(Global.recursionDepthLimit);
         str2 := ExpressionBasics.printExpStr(inExp);
-        Error.addSourceMessage(Error.RECURSION_DEPTH_WARNING, {str1,str2,FGraph.printGraphPathStr(inEnv)}, info);
+        Error.addSourceMessage(Error.RECURSION_DEPTH_WARNING, {str1,str2,inEnv.scope}, info);
       then fail();
   end match;
 end cevalWork1;
@@ -150,13 +211,11 @@ protected function cevalWork2 "
   interactive environment (implicit instantiation), in which case function
   calls are evaluated.
   The last argument is an optional dimension."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input DAE.Exp inExp;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 
   partial function ReductionOperator
@@ -165,18 +224,15 @@ protected function cevalWork2 "
     output Values.Value res;
   end ReductionOperator;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExp, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExp, inBoolean, inMsg)
     local
       Integer i,indx,index;
       Real lhvReal,rhvReal,sum,r;
       String str,lhvStr,rhvStr,s,foldName,resultName;
       Boolean impl,b,b_1,lhvBool,rhvBool,resBool;
-      Absyn.Exp exp_1,exp;
-      FCore.Graph env;
+      Variables env;
       Absyn.Msg msg;
-      Absyn.Element elt_1,elt;
-      Absyn.CodeNode c;
       list<Values.Value> es_1,elts,vallst,vlst1,vlst2,reslst,aval,rhvals,lhvals,arr,arr_1,ivals,rvals,vals;
       list<DAE.Exp> es,expl;
       list<list<DAE.Exp>> expll;
@@ -184,7 +240,6 @@ algorithm
       DAE.Exp lh,rh,e,lhs,rhs,e1,e2,cond;
       Absyn.Path funcpath, name;
       DAE.Operator relop;
-      FCore.Cache cache;
       DAE.Exp expExp;
       list<Integer> dims;
       DAE.Dimensions arrayDims;
@@ -202,40 +257,22 @@ algorithm
       list<String> comp;
       Absyn.ReductionIterType iterType;
       list<DAE.Subscript> subs;
+      list<tuple<String, Option<Variable>>> saved;
 
-    // uncomment for debugging
-    // case (cache,env,inExp,_,_,_)
-    //   equation print("Ceval.ceval: " + ExpressionBasics.printExpStr(inExp) + " in env: " + FGraph.printGraphPathStr(env) + "\n");
-    //   then fail();
+    case (_, DAE.ICONST(integer = i), _, _) then Values.INTEGER(i);
 
-    case (cache, _, DAE.ICONST(integer = i), _, _) then (cache,Values.INTEGER(i));
+    case (_, DAE.RCONST(real = r), _, _) then Values.REAL(r);
 
-    case (cache, _, DAE.RCONST(real = r), _, _) then (cache,Values.REAL(r));
+    case (_, DAE.SCONST(string = s), _, _) then Values.STRING(s);
 
-    case (cache, _, DAE.SCONST(string = s), _, _) then (cache,Values.STRING(s));
+    case (_, DAE.BCONST(bool = b), _, _) then Values.BOOL(b);
 
-    case (cache, _, DAE.BCONST(bool = b), _, _) then (cache,Values.BOOL(b));
+    case (_, DAE.ENUM_LITERAL(name = name, index = i), _, _)
+      then Values.ENUM_LITERAL(name, i);
 
-    case (cache, _, DAE.ENUM_LITERAL(name = name, index = i), _, _)
-      then (cache, Values.ENUM_LITERAL(name, i));
-
-    case (cache, env, DAE.CODE(code = Absyn.C_EXPRESSION(exp = exp)), impl, msg)
+    case (env, DAE.ARRAY(array = es, ty = DAE.T_ARRAY(dims = arrayDims)), impl, msg)
       algorithm
-        (cache, exp_1) := cevalAstExp(cache, env, exp, impl, msg, Absyn.dummyInfo);
-      then
-        (cache,Values.CODE(Absyn.C_EXPRESSION(exp_1)));
-
-    case (cache, env, DAE.CODE(code = Absyn.C_ELEMENT(element = elt)), impl, msg)
-      algorithm
-        (cache,elt_1) := cevalAstElt(cache,env, elt, impl, msg);
-      then
-        (cache,Values.CODE(Absyn.C_ELEMENT(elt_1)));
-
-    case (cache, _, DAE.CODE(code = c), _, _) then (cache,Values.CODE(c));
-
-    case (cache, env, DAE.ARRAY(array = es, ty = DAE.T_ARRAY(dims = arrayDims)), impl, msg)
-      algorithm
-        (cache, es_1) := cevalList(cache, env, es, impl, msg, numIter);
+        es_1 := cevalList(env, es, impl, msg, numIter);
         v :=
         matchcontinue()
           case ()
@@ -250,13 +287,13 @@ algorithm
               v;
         end matchcontinue;
       then
-        (cache,v);
+        v;
 
     // annotation(Icon(graphics))
-    case (cache, env, DAE.ARRAY(array = es, ty = DAE.T_UNKNOWN()), impl, msg)
+    case (env, DAE.ARRAY(array = es, ty = DAE.T_UNKNOWN()), impl, msg)
       guard Config.getGraphicsExpMode() and Config.getEvaluateParametersInAnnotations()
       algorithm
-        (cache, es_1) := cevalList(cache, env, es, impl, msg, numIter);
+        es_1 := cevalList(env, es, impl, msg, numIter);
         v :=
         matchcontinue()
           case ()
@@ -271,130 +308,88 @@ algorithm
               v;
         end matchcontinue;
       then
-        (cache,v);
+        v;
 
-    case (cache, env, DAE.MATRIX(matrix = expll, ty = DAE.T_ARRAY(dims = arrayDims)), impl, msg)
+    case (env, DAE.MATRIX(matrix = expll, ty = DAE.T_ARRAY(dims = arrayDims)), impl, msg)
       algorithm
         dims := List.map(arrayDims, Expression.dimensionSize);
-        (cache,elts) := cevalMatrixElt(cache, env, expll, impl,msg,numIter+1);
+        elts := cevalMatrixElt(env, expll, impl,msg,numIter+1);
       then
-        (cache,Values.ARRAY(elts,dims));
+        Values.ARRAY(elts,dims);
 
-    // MetaModelica
-    case (cache, env, DAE.LIST(valList = expl), impl, msg)
+    case (env, DAE.BOX(exp=e1), impl, msg)
       algorithm
-        (cache,es_1) := cevalList(cache,env, expl, impl, msg,numIter);
+        v := ceval(env,e1,impl,msg,numIter+1);
       then
-        (cache,Values.LIST(es_1));
+        v;
 
-    case (cache, env, DAE.BOX(exp=e1), impl, msg)
+    case (env, DAE.UNBOX(exp=e1), impl, msg)
       algorithm
-        (cache,v) := ceval(cache,env,e1,impl,msg,numIter+1);
+        v := ceval(env,e1,impl,msg,numIter+1);
       then
-        (cache,v);
+        v;
 
-    case (cache, env, DAE.UNBOX(exp=e1), impl, msg)
-      algorithm
-        (cache,Values.META_BOX(v)) := ceval(cache,env,e1,impl,msg,numIter+1);
-      then
-        (cache,v);
-
-    case (cache, env, DAE.CONS(car=e1,cdr=e2), impl, msg)
-      algorithm
-        (cache,v) := ceval(cache,env,e1,impl,msg,numIter+1);
-        (cache,Values.LIST(vallst)) := ceval(cache,env,e2,impl,msg,numIter);
-      then
-        (cache,Values.LIST(v::vallst));
-
-    // MetaModelica Partial Function
-    case (_, _, DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_VAR()), _, _)
+    case (_, DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_VAR()), _, _)
       then
         fail();
 
-
-    // MetaModelica Uniontype Constructor
-    case (cache, env, DAE.METARECORDCALL(path=funcpath,args=expl,fieldNames=fieldNames,index=index), impl, msg)
+    case (env, DAE.METARECORDCALL(path=funcpath,args=expl,fieldNames=fieldNames,index=index), impl, msg)
       algorithm
-        (cache,vallst) := cevalList(cache, env, expl, impl, msg,numIter);
-      then (cache,Values.RECORD(funcpath,vallst,fieldNames,index));
+        vallst := cevalList(env, expl, impl, msg,numIter);
+      then Values.RECORD(funcpath,vallst,fieldNames,index);
 
-    // MetaModelica Option type. sjoelund 2009-07-01
-    case (cache, _, DAE.META_OPTION(NONE()), _, _)
-      then (cache,Values.OPTION(NONE()));
-    case (cache, env, DAE.META_OPTION(SOME(expExp)), impl, msg)
+    case (env, DAE.TUPLE(expl), impl, msg)
       algorithm
-        (cache,value) := ceval(cache,env,expExp,impl,msg,numIter+1);
-      then (cache,Values.OPTION(SOME(value)));
+        vallst := cevalList(env, expl, impl, msg,numIter);
+      then Values.TUPLE(vallst);
 
-    // MetaModelica Tuple. sjoelund 2009-07-02
-    case (cache, env, DAE.META_TUPLE(expl), impl, msg)
+    case (env, DAE.CREF(componentRef = cr), (false), msg)
       algorithm
-        true := Config.acceptMetaModelicaGrammar();
-        (cache,vallst) := cevalList(cache, env, expl, impl, msg,numIter);
-      then (cache,Values.META_TUPLE(vallst));
-
-    case (cache, env, DAE.TUPLE(expl), impl, msg)
-      algorithm
-        // true = Config.acceptMetaModelicaGrammar();
-        (cache,vallst) := cevalList(cache, env, expl, impl, msg,numIter);
-      then (cache,Values.TUPLE(vallst));
-
-    case (cache, env, DAE.CREF(componentRef = cr), (false), msg)
-      algorithm
-        (cache,v) := cevalCref(cache, env, cr, false, msg, numIter+1) "When in interactive mode, always evaluate crefs, i.e non-implicit mode.." ;
-        //Debug.traceln("cevalCref cr: " + ComponentReferenceBasics.printComponentRefStr(c) + " in s: " + FGraph.printGraphPathStr(env) + " v:" + ValuesDump.valString(v));
+        v := cevalCref(env, cr, false, msg, numIter+1) "When in interactive mode, always evaluate crefs, i.e non-implicit mode.." ;
       then
-        (cache,v);
+        v;
 
-    case (cache, env, DAE.CREF(componentRef = cr), impl, msg)
+    case (env, DAE.CREF(componentRef = cr), impl, msg)
       algorithm
-        (cache,v) := cevalCref(cache,env, cr, impl,msg,numIter+1);
-        //Debug.traceln("cevalCref cr: " + ComponentReferenceBasics.printComponentRefStr(c) + " in s: " + FGraph.printGraphPathStr(env) + " v:" + ValuesDump.valString(v));
+        v := cevalCref(env, cr, impl,msg,numIter+1);
       then
-        (cache,v);
+        v;
 
     // Evaluates for build in types. ADD, SUB, MUL, DIV for Reals and Integers.
-    case (cache, env, expExp, impl, msg)
+    case (env, expExp, impl, msg)
       algorithm
-        (cache,v) := cevalBuiltin(cache,env, expExp, impl, msg,numIter+1);
+        v := cevalBuiltin(env, expExp, impl, msg,numIter+1);
       then
-        (cache,v);
+        v;
 
     // ceval smooth(0, expr) -> expr
-    case (cache, env, (DAE.CALL(path=funcpath, expLst={DAE.ICONST(0), expExp}, attr=DAE.CALL_ATTR(isImpure=false))), impl, msg)
+    case (env, (DAE.CALL(path=funcpath, expLst={DAE.ICONST(0), expExp}, attr=DAE.CALL_ATTR(isImpure=false))), impl, msg)
       algorithm
         Absyn.IDENT("smooth") := AbsynUtil.makeNotFullyQualified(funcpath);
-        (cache,value) := ceval(cache,env,expExp,impl,msg,numIter+1);
+        value := ceval(env,expExp,impl,msg,numIter+1);
       then
-        (cache,value);
+        value;
 
     // adrpo: TODO! this needs more work as if we don't have a symtab we run into unloading of dlls problem
     // lochel: do not evaluate impure function calls
-    case (cache, env, (e as DAE.CALL(path=funcpath, expLst=expl, attr=DAE.CALL_ATTR(isImpure=false))), impl, msg)
+    case (env, (e as DAE.CALL(path=funcpath, expLst=expl, attr=DAE.CALL_ATTR(isImpure=false))), impl, msg)
       algorithm
         // do not handle Connection.isRoot here!
         false := AbsynUtil.pathEqual(Absyn.QUALIFIED("Connection",Absyn.IDENT("isRoot")), funcpath);
         // do not roll back errors generated by evaluating the arguments
-        (cache, vallst) := cevalList(cache, env, expl, impl, msg,numIter);
-        (cache, newval):= BackendCevalInterface.cevalCallFunction(cache, env, e, vallst, impl, msg,numIter+1);
+        vallst := cevalList(env, expl, impl, msg,numIter);
+        newval:= BackendCevalInterface.cevalCallFunction(env.functions, e, vallst, impl, msg, numIter+1);
       then
-        (cache,newval);
+        newval;
 
     // Cast of records  (Check done by static, so ok to just evaluate the expression and return)
-    case(cache, env, DAE.CAST(ty = ty,exp = e), impl, msg)
+    case(env, DAE.CAST(ty = ty,exp = e), impl, msg)
       algorithm
         true := Types.isRecord(ty);
-        (cache,value) := ceval(cache, env, e, impl, msg, numIter+1);
-      then (cache,value);
+        value := ceval(env, e, impl, msg, numIter+1);
+      then value;
 
-    // Try Interactive functions last
-    case (cache, env, (e as DAE.CALL()), (true), msg)
-      algorithm
-        (cache,value) := BackendCevalInterface.cevalInteractiveFunctions(cache, env, e, msg,numIter+1);
-      then
-        (cache,value);
-
-    case (_, _, e as DAE.CALL(), _, _)
+    case (_, e as DAE.CALL(), _, _)
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);
         Debug.trace("- Ceval.ceval DAE.CALL failed: ");
@@ -403,211 +398,211 @@ algorithm
       then
         fail();
 
-    case (cache, env, DAE.RECORD(path=funcpath, exps=expl, comp = fieldNames), impl, msg)
+    case (env, DAE.RECORD(path=funcpath, exps=expl, comp = fieldNames), impl, msg)
       algorithm
-        (cache, vallst) := cevalList(cache, env, expl, impl, msg,numIter);
+        vallst := cevalList(env, expl, impl, msg,numIter);
       then
-        (cache,Values.RECORD(funcpath,vallst,fieldNames,-1));
+        Values.RECORD(funcpath,vallst,fieldNames,-1);
 
     // Strings
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.ADD(ty = DAE.T_STRING()),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.ADD(ty = DAE.T_STRING()),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.STRING(lhvStr)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.STRING(rhvStr)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.STRING(lhvStr) := ceval(env, lh, impl, msg,numIter);
+        Values.STRING(rhvStr) := ceval(env, rh, impl, msg,numIter);
         str := stringAppend(lhvStr, rhvStr);
       then
-        (cache,Values.STRING(str));
+        Values.STRING(str);
 
     // Numerical
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.ADD(ty = DAE.T_REAL()),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.ADD(ty = DAE.T_REAL()),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.REAL(lhvReal)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.REAL(rhvReal)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.REAL(lhvReal) := ceval(env, lh, impl, msg,numIter);
+        Values.REAL(rhvReal) := ceval(env, rh, impl, msg,numIter);
         sum := lhvReal + rhvReal;
       then
-        (cache,Values.REAL(sum));
+        Values.REAL(sum);
 
     // Array addition
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.ADD_ARR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.ADD_ARR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(vlst1,dims)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(vlst2,_)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.ARRAY(vlst1,dims) := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(vlst2,_) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.addElementwiseArrayelt(vlst1, vlst2);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array subtraction
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.SUB_ARR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.SUB_ARR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(vlst1,dims)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(vlst2,_)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.ARRAY(vlst1,dims) := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(vlst2,_) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.subElementwiseArrayelt(vlst1, vlst2);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array multiplication
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_ARR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_ARR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(vlst1,dims)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(vlst2,_)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.ARRAY(vlst1,dims) := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(vlst2,_) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.mulElementwiseArrayelt(vlst1, vlst2);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array division
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.DIV_ARR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.DIV_ARR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(vlst1,dims)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(vlst2,_)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.ARRAY(vlst1,dims) := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(vlst2,_) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.divElementwiseArrayelt(vlst1, vlst2);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array power
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.POW_ARR2(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.POW_ARR2(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(vlst1,dims)) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(vlst2,_)) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.ARRAY(vlst1,dims) := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(vlst2,_) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.powElementwiseArrayelt(vlst1, vlst2);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array multipled scalar
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_ARRAY_SCALAR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_ARRAY_SCALAR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, rh, impl, msg,numIter);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, lh, impl, msg,numIter);
+        sval := ceval(env, rh, impl, msg,numIter);
+        Values.ARRAY(aval,dims) := ceval(env, lh, impl, msg,numIter);
         reslst := ValuesUtil.multScalarArrayelt(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array add scalar
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.ADD_ARRAY_SCALAR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.ADD_ARRAY_SCALAR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, rh, impl, msg,numIter);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, lh, impl, msg,numIter);
+        sval := ceval(env, rh, impl, msg,numIter);
+        Values.ARRAY(aval,dims) := ceval(env, lh, impl, msg,numIter);
         reslst := ValuesUtil.addScalarArrayelt(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array subtract scalar
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.SUB_SCALAR_ARRAY(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.SUB_SCALAR_ARRAY(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, rh, impl, msg,numIter);
+        sval := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(aval,dims) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.subScalarArrayelt(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array power scalar
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.POW_SCALAR_ARRAY(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.POW_SCALAR_ARRAY(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, rh, impl, msg,numIter);
+        sval := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(aval,dims) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.powScalarArrayelt(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // Array power scalar
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.POW_ARRAY_SCALAR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.POW_ARRAY_SCALAR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, rh, impl, msg,numIter);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, lh, impl, msg,numIter);
+        sval := ceval(env, rh, impl, msg,numIter);
+        Values.ARRAY(aval,dims) := ceval(env, lh, impl, msg,numIter);
         reslst := ValuesUtil.powArrayeltScalar(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // scalar div array
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.DIV_SCALAR_ARRAY(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.DIV_SCALAR_ARRAY(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, rh, impl, msg,numIter);
+        sval := ceval(env, lh, impl, msg,numIter);
+        Values.ARRAY(aval,dims) := ceval(env, rh, impl, msg,numIter);
         reslst := ValuesUtil.divScalarArrayelt(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // array div scalar
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.DIV_ARRAY_SCALAR(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.DIV_ARRAY_SCALAR(),exp2 = rh), impl, msg)
       algorithm
-        (cache,sval) := ceval(cache,env, rh, impl, msg,numIter+1);
-        (cache,Values.ARRAY(aval,dims)) := ceval(cache,env, lh, impl, msg,numIter);
+        sval := ceval(env, rh, impl, msg,numIter+1);
+        Values.ARRAY(aval,dims) := ceval(env, lh, impl, msg,numIter);
         reslst := ValuesUtil.divArrayeltScalar(sval, aval);
       then
-        (cache,Values.ARRAY(reslst,dims));
+        Values.ARRAY(reslst,dims);
 
     // scalar multiplied array
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_SCALAR_PRODUCT(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_SCALAR_PRODUCT(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(valueLst = rhvals)) := ceval(cache,env, rh, impl, msg,numIter);
-        (cache,Values.ARRAY(valueLst = lhvals)) := ceval(cache,env, lh, impl, msg,numIter);
+        Values.ARRAY(valueLst = rhvals) := ceval(env, rh, impl, msg,numIter);
+        Values.ARRAY(valueLst = lhvals) := ceval(env, lh, impl, msg,numIter);
         resVal := ValuesUtil.multScalarProduct(rhvals, lhvals);
       then
-        (cache,resVal);
+        resVal;
 
     // array multipled array
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_MATRIX_PRODUCT(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_MATRIX_PRODUCT(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(valueLst = (lhvals as (elt1 :: _)))) := ceval(cache,env, lh, impl, msg,numIter) "{{..}..{..}}  {...}" ;
-        (cache,Values.ARRAY(valueLst = (rhvals as (elt2 :: _)))) := ceval(cache,env, rh, impl, msg,numIter);
+        Values.ARRAY(valueLst = (lhvals as (elt1 :: _))) := ceval(env, lh, impl, msg,numIter) "{{..}..{..}}  {...}" ;
+        Values.ARRAY(valueLst = (rhvals as (elt2 :: _))) := ceval(env, rh, impl, msg,numIter);
         true := ValuesUtil.isArray(elt1);
         false := ValuesUtil.isArray(elt2);
         resVal := ValuesUtil.multScalarProduct(lhvals, rhvals);
       then
-        (cache,resVal);
+        resVal;
 
     // array multiplied array
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_MATRIX_PRODUCT(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_MATRIX_PRODUCT(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY(valueLst = (rhvals as (elt1 :: _)))) := ceval(cache,env, rh, impl, msg,numIter) "{...}  {{..}..{..}}" ;
-        (cache,Values.ARRAY(valueLst = (lhvals as (elt2 :: _)))) := ceval(cache,env, lh, impl, msg,numIter);
+        Values.ARRAY(valueLst = (rhvals as (elt1 :: _))) := ceval(env, rh, impl, msg,numIter) "{...}  {{..}..{..}}" ;
+        Values.ARRAY(valueLst = (lhvals as (elt2 :: _))) := ceval(env, lh, impl, msg,numIter);
         true := ValuesUtil.isArray(elt1);
         false := ValuesUtil.isArray(elt2);
         resVal := ValuesUtil.multScalarProduct(lhvals, rhvals);
       then
-        (cache,resVal);
+        resVal;
 
     // array multiplied array
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_MATRIX_PRODUCT(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL_MATRIX_PRODUCT(),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.ARRAY((rhvals as (elt1 :: _)),_)) := ceval(cache,env, rh, impl, msg,numIter+1) "{{..}..{..}}  {{..}..{..}}" ;
-        (cache,Values.ARRAY((lhvals as (elt2 :: _)),_)) := ceval(cache,env, lh, impl, msg,numIter+1);
+        Values.ARRAY((rhvals as (elt1 :: _)),_) := ceval(env, rh, impl, msg,numIter+1) "{{..}..{..}}  {{..}..{..}}" ;
+        Values.ARRAY((lhvals as (elt2 :: _)),_) := ceval(env, lh, impl, msg,numIter+1);
         true := ValuesUtil.isArray(elt1);
         true := ValuesUtil.isArray(elt2);
         vallst := ValuesUtil.multMatrix(lhvals, rhvals);
       then
-        (cache,ValuesMake.makeArray(vallst));
+        ValuesMake.makeArray(vallst);
 
     //POW (integer or real)
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.POW(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.POW(),exp2 = rh), impl, msg)
       algorithm
-        (cache,lhvVal) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,rhvVal) := ceval(cache,env, rh, impl, msg,numIter);
+        lhvVal := ceval(env, lh, impl, msg,numIter);
+        rhvVal := ceval(env, rh, impl, msg,numIter);
         resVal := ValuesUtil.safeIntRealOp(lhvVal, rhvVal, Values.POWOP());
       then
-        (cache,resVal);
+        resVal;
 
     //MUL (integer or real)
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.MUL(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.MUL(),exp2 = rh), impl, msg)
       algorithm
-        (cache,lhvVal) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,rhvVal) := ceval(cache,env, rh, impl, msg,numIter);
+        lhvVal := ceval(env, lh, impl, msg,numIter);
+        rhvVal := ceval(env, rh, impl, msg,numIter);
         resVal := ValuesUtil.safeIntRealOp(lhvVal, rhvVal, Values.MULOP());
       then
-        (cache,resVal);
+        resVal;
 
     //DIV (integer or real)
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.DIV(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.DIV(),exp2 = rh), impl, msg)
       algorithm
-        (cache,lhvVal) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,rhvVal) := ceval(cache,env, rh, impl, msg,numIter);
+        lhvVal := ceval(env, lh, impl, msg,numIter);
+        rhvVal := ceval(env, rh, impl, msg,numIter);
         resVal := ValuesUtil.safeIntRealOp(lhvVal, rhvVal, Values.DIVOP());
       then
-        (cache,resVal);
+        resVal;
 
     //DIV (handle div by zero)
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.DIV(), exp2 = rh), impl, msg as Absyn.MSG(info = info))
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.DIV(), exp2 = rh), impl, msg as Absyn.MSG(info = info))
       algorithm
-        (_,lhvVal) := ceval(cache,env, rh, impl, msg,numIter);
+        lhvVal := ceval(env, rh, impl, msg,numIter);
         true := ValuesUtil.isZero(lhvVal);
         lhvStr := ExpressionBasics.printExpStr(lh);
         rhvStr := ExpressionBasics.printExpStr(rh);
@@ -616,360 +611,234 @@ algorithm
         fail();
 
     //ADD (integer or real)
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.ADD(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.ADD(),exp2 = rh), impl, msg)
       algorithm
-        (cache,lhvVal) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,rhvVal) := ceval(cache,env, rh, impl, msg,numIter);
+        lhvVal := ceval(env, lh, impl, msg,numIter);
+        rhvVal := ceval(env, rh, impl, msg,numIter);
         resVal := ValuesUtil.safeIntRealOp(lhvVal, rhvVal, Values.ADDOP());
       then
-        (cache,resVal);
+        resVal;
 
     //SUB (integer or real)
-    case (cache, env, DAE.BINARY(exp1 = lh,operator = DAE.SUB(),exp2 = rh), impl, msg)
+    case (env, DAE.BINARY(exp1 = lh,operator = DAE.SUB(),exp2 = rh), impl, msg)
       algorithm
-        (cache,lhvVal) := ceval(cache,env, lh, impl, msg,numIter);
-        (cache,rhvVal) := ceval(cache,env, rh, impl, msg,numIter);
+        lhvVal := ceval(env, lh, impl, msg,numIter);
+        rhvVal := ceval(env, rh, impl, msg,numIter);
         resVal := ValuesUtil.safeIntRealOp(lhvVal, rhvVal, Values.SUBOP());
       then
-        (cache,resVal);
+        resVal;
 
     //  unary minus of array
-    case (cache, env, DAE.UNARY(operator = DAE.UMINUS_ARR(),exp = daeExp), impl, msg)
+    case (env, DAE.UNARY(operator = DAE.UMINUS_ARR(),exp = daeExp), impl, msg)
       algorithm
-        (cache,Values.ARRAY(arr,dims)) := ceval(cache,env, daeExp, impl, msg,numIter+1);
+        Values.ARRAY(arr,dims) := ceval(env, daeExp, impl, msg,numIter+1);
         arr_1 := List.map(arr, ValuesUtil.valueNeg);
       then
-        (cache,Values.ARRAY(arr_1,dims));
+        Values.ARRAY(arr_1,dims);
 
     // unary minus of expression
-    case (cache, env, DAE.UNARY(operator = DAE.UMINUS(),exp = daeExp), impl, msg)
+    case (env, DAE.UNARY(operator = DAE.UMINUS(),exp = daeExp), impl, msg)
       algorithm
-        (cache,v) := ceval(cache,env, daeExp, impl, msg,numIter+1);
+        v := ceval(env, daeExp, impl, msg,numIter+1);
         v_1 := ValuesUtil.valueNeg(v);
       then
-        (cache,v_1);
+        v_1;
 
     // Logical lhs AND rhs (handle lhs = false)
-    case (cache, env, DAE.LBINARY(exp1 = lh,operator = DAE.AND(_),exp2 = rh), impl, msg)
+    case (env, DAE.LBINARY(exp1 = lh,operator = DAE.AND(_),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.BOOL(lhvBool)) := ceval(cache,env, lh, impl, msg,numIter);
+        Values.BOOL(lhvBool) := ceval(env, lh, impl, msg,numIter);
         if not lhvBool then
           v := Values.BOOL(false);
         else
-          (cache,Values.BOOL(rhvBool)) := ceval(cache,env, rh, impl, msg,numIter);
+          Values.BOOL(rhvBool) := ceval(env, rh, impl, msg,numIter);
           resBool := boolAnd(lhvBool, rhvBool);
           v := Values.BOOL(resBool);
         end if;
       then
-        (cache,v);
+        v;
 
     // lhs OR rhs (handle lhs = true)
-    case (cache, env, DAE.LBINARY(exp1 = lh,operator = DAE.OR(_),exp2 = rh), impl, msg)
+    case (env, DAE.LBINARY(exp1 = lh,operator = DAE.OR(_),exp2 = rh), impl, msg)
       algorithm
-        (cache,Values.BOOL(lhvBool)) := ceval(cache, env, lh, impl, msg, numIter);
+        Values.BOOL(lhvBool) := ceval(env, lh, impl, msg, numIter);
         if lhvBool then
           v := Values.BOOL(true);
         else
-          (cache,Values.BOOL(rhvBool)) := ceval(cache, env, rh, impl,  msg, numIter);
+          Values.BOOL(rhvBool) := ceval(env, rh, impl,  msg, numIter);
           resBool := boolOr(lhvBool, rhvBool);
           v := Values.BOOL(resBool);
         end if;
       then
-        (cache,v);
+        v;
 
     // Special case for a boolean expression like if( expression or ARRAY_IDEX_OUT_OF_BOUNDS_ERROR)
     // "expression" in this case we return the lh expression to be equall to
     // the previous c-code generation.
-    case (cache, env, DAE.LBINARY(exp1 = lh,operator = DAE.OR(_),exp2 = rh), impl, msg)
+    case (env, DAE.LBINARY(exp1 = lh,operator = DAE.OR(_),exp2 = rh), impl, msg)
       algorithm
-        (cache,v as Values.BOOL(_)) := ceval(cache,env, lh, impl,msg,numIter);
-        failure(ceval(cache,env, rh, impl, msg, numIter));
+        v as Values.BOOL(_) := ceval(env, lh, impl,msg,numIter);
+        failure(ceval(env, rh, impl, msg, numIter));
       then
-        (cache,v);
+        v;
 
     // NOT
-    case (cache, env, DAE.LUNARY(operator = DAE.NOT(_),exp = e), impl, msg)
+    case (env, DAE.LUNARY(operator = DAE.NOT(_),exp = e), impl, msg)
       algorithm
-        (cache,Values.BOOL(b)) := ceval(cache,env, e, impl, msg,numIter+1);
+        Values.BOOL(b) := ceval(env, e, impl, msg,numIter+1);
         b_1 := boolNot(b);
       then
-        (cache,Values.BOOL(b_1));
+        Values.BOOL(b_1);
 
     // relations <, >, <=, >=, <>
-    case (cache, env, DAE.RELATION(exp1 = lhs,operator = relop,exp2 = rhs), impl, msg)
+    case (env, DAE.RELATION(exp1 = lhs,operator = relop,exp2 = rhs), impl, msg)
       algorithm
-        (cache,lhs_1) := ceval(cache,env, lhs, impl,msg,numIter);
-        (cache,rhs_1) := ceval(cache,env, rhs, impl,msg,numIter);
+        lhs_1 := ceval(env, lhs, impl,msg,numIter);
+        rhs_1 := ceval(env, rhs, impl,msg,numIter);
         v := cevalRelation(lhs_1, relop, rhs_1);
       then
-        (cache,v);
+        v;
 
-    case (_, _, DAE.RANGE(), _, _)
-      then cevalRange(inCache, inEnv, inExp, inBoolean, inMsg, numIter);
+    case (_, DAE.RANGE(), _, _)
+      then cevalRange(inEnv, inExp, inBoolean, inMsg, numIter);
 
     // cast integer to real
-    case (cache, env, DAE.CAST(ty = DAE.T_REAL(),exp = e), impl, msg)
+    case (env, DAE.CAST(ty = DAE.T_REAL(),exp = e), impl, msg)
       algorithm
-        (cache,Values.INTEGER(i)) := ceval(cache,env, e, impl, msg,numIter+1);
+        Values.INTEGER(i) := ceval(env, e, impl, msg,numIter+1);
         r := intReal(i);
       then
-        (cache,Values.REAL(r));
+        Values.REAL(r);
 
     // cast real to integer
-    case (cache, env, DAE.CAST(ty = DAE.T_INTEGER(), exp = e), impl, msg)
+    case (env, DAE.CAST(ty = DAE.T_INTEGER(), exp = e), impl, msg)
       algorithm
-        (cache,Values.REAL(r)) := ceval(cache, env, e, impl,msg,numIter+1);
+        Values.REAL(r) := ceval(env, e, impl,msg,numIter+1);
         i := realInt(r);
       then
-        (cache,Values.INTEGER(i));
+        Values.INTEGER(i);
 
     // cast integer to enum
-    case (cache, env, DAE.CAST(ty = DAE.T_ENUMERATION(path = path, names = n), exp = e), impl, msg)
+    case (env, DAE.CAST(ty = DAE.T_ENUMERATION(path = path, names = n), exp = e), impl, msg)
       algorithm
-        (cache, Values.INTEGER(i)) := ceval(cache, env, e, impl, msg,numIter+1);
+        Values.INTEGER(i) := ceval(env, e, impl, msg,numIter+1);
         str := listGet(n, i);
         path := AbsynUtil.joinPaths(path, Absyn.IDENT(str));
       then
-        (cache, Values.ENUM_LITERAL(path, i));
+        Values.ENUM_LITERAL(path, i);
 
     // cast integer array to real array
-    case (cache, env, DAE.CAST(ty = DAE.T_ARRAY(ty = DAE.T_REAL()),exp = e), impl, msg)
+    case (env, DAE.CAST(ty = DAE.T_ARRAY(ty = DAE.T_REAL()),exp = e), impl, msg)
       algorithm
-        (cache,Values.ARRAY(ivals,dims)) := ceval(cache,env, e, impl, msg,numIter+1);
+        Values.ARRAY(ivals,dims) := ceval(env, e, impl, msg,numIter+1);
         rvals := ValuesUtil.typeConvert(DAE.T_INTEGER_DEFAULT, DAE.T_REAL_DEFAULT, ivals);
       then
-        (cache,Values.ARRAY(rvals,dims));
+        Values.ARRAY(rvals,dims);
 
     // if expressions, select then/else branch if condition is true/false
-    case (cache, env, DAE.IFEXP(expCond = cond,expThen = e1,expElse = e2), impl, msg)
+    case (env, DAE.IFEXP(expCond = cond,expThen = e1,expElse = e2), impl, msg)
       algorithm
-        (cache,v) := ceval(cache, env, cond, impl, msg, numIter+1);
+        v := ceval(env, cond, impl, msg, numIter+1);
          // ifexp true then then branch, else else branch"
         Values.BOOL(resBool) := v;
-        (cache, v) := ceval(cache, env, if resBool then e1 else e2, impl, msg,numIter);
+        v := ceval(env, if resBool then e1 else e2, impl, msg,numIter);
       then
-        (cache,v);
+        v;
 
     // indexing for array[integer index]
-    case (cache, env, DAE.ASUB(exp = e,sub = ((DAE.INDEX(DAE.ICONST(indx)))::{})), impl, msg)
+    case (env, DAE.ASUB(exp = e,sub = ((DAE.INDEX(DAE.ICONST(indx)))::{})), impl, msg)
       algorithm
-        (cache,Values.ARRAY(vals,_)) := ceval(cache,env, e, impl, msg,numIter+1) "asub" ;
+        Values.ARRAY(vals,_) := ceval(env, e, impl, msg,numIter+1) "asub" ;
         v := listGet(vals, indx);
       then
-        (cache,v);
+        v;
 
     // indexing for array[subscripts]
-    case (cache, env, DAE.ASUB(exp = e,sub = subs ), impl, msg)
+    case (env, DAE.ASUB(exp = e,sub = subs ), impl, msg)
       algorithm
         expl := list(Expression.getSubscriptExp(sub) for sub in subs);
-        (cache,Values.ARRAY(vals,dims)) := ceval(cache,env, e, impl, msg,numIter+1);
-        (cache,es_1) := cevalList(cache,env, expl, impl, msg,numIter);
+        Values.ARRAY(vals,dims) := ceval(env, e, impl, msg,numIter+1);
+        es_1 := cevalList(env, expl, impl, msg,numIter);
         v := listHead(es_1);
         v := ValuesUtil.nthnthArrayelt(es_1,Values.ARRAY(vals,dims),v);
       then
-        (cache,v);
+        v;
 
     // indexing for tuple[index]
-    case (cache, env, DAE.TSUB(exp = e,ix = indx), impl, msg)
+    case (env, DAE.TSUB(exp = e,ix = indx), impl, msg)
       algorithm
-        (cache,Values.TUPLE(vals)) := ceval(cache,env, e, impl, msg,numIter+1);
+        Values.TUPLE(vals) := ceval(env, e, impl, msg,numIter+1);
         v := listGet(vals, indx);
       then
-        (cache,v);
+        v;
 
-    case (cache, env, DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(iterType = iterType, path = path, foldName=foldName, resultName=resultName, foldExp = foldExp, defaultValue = ov, exprType = ty), expr = daeExp, iterators = iterators), impl, msg)
+    case (env, DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(iterType = iterType, path = path, foldName=foldName, resultName=resultName, foldExp = foldExp, defaultValue = ov, exprType = ty), expr = daeExp, iterators = iterators), impl, msg)
       algorithm
-        env := FGraph.openScope(env, SCode.NOT_ENCAPSULATED(), FCore.forScopeName, NONE());
-        (cache, valMatrix, names, dims, tys) := cevalReductionIterators(cache, env, iterators, impl, msg,numIter+1);
+        (valMatrix, names, dims, tys) := cevalReductionIterators(env, iterators, impl, msg,numIter+1);
         // print("Before:\n");print(stringDelimitList(List.map1(List.mapList(valMatrix, ValuesDump.valString), stringDelimitList, ","), "\n") + "\n");
         valMatrix := makeReductionAllCombinations(valMatrix,iterType);
         // print("After:\n");print(stringDelimitList(List.map1(List.mapList(valMatrix, ValuesDump.valString), stringDelimitList, ","), "\n") + "\n");
         // print("Start cevalReduction: " + AbsynUtil.pathString(path) + " " + ExpressionBasics.printExpStr(daeExp) + "\n");
-        (cache, ov) := cevalReduction(cache, env, path, ov, daeExp, ty, foldName, resultName, foldExp, names, listReverse(valMatrix), tys, impl, msg,numIter+1);
+        saved := saveVariables(foldName :: resultName :: names, env);
+        try
+          ov := cevalReduction(env, path, ov, daeExp, ty, foldName, resultName, foldExp, names, listReverse(valMatrix), tys, impl, msg,numIter+1);
+        else
+          restoreVariables(saved, env);
+          fail();
+        end try;
+        restoreVariables(saved, env);
         value := Util.getOptionOrDefault(ov, Values.META_FAIL());
         value := backpatchArrayReduction(path, iterType, value, dims);
-      then (cache, value);
+      then value;
 
-    case (_, _, DAE.EMPTY(), _, _)
+    case (_, DAE.EMPTY(), _, _)
       algorithm
         s := ComponentReferenceBasics.printComponentRefStr(inExp.name);
         v := Types.typeToValue(inExp.ty);
       then
-        (inCache, Values.EMPTY(inExp.scope, s, v, inExp.tyStr));
+        Values.EMPTY(inExp.scope, s, v, inExp.tyStr);
 
-    case (_, _, _, _, _) guard Config.getGraphicsExpMode()
+    case (_, _, _, _) guard Config.getGraphicsExpMode()
       algorithm
         ty := Expression.typeof(inExp);
         v := Types.typeToValue(ty);
-      then (inCache, Values.EMPTY("#graphicsExp#", ExpressionBasics.printExpStr(inExp), v, TypesDump.unparseType(ty)));
+      then Values.EMPTY("#graphicsExp#", ExpressionBasics.printExpStr(inExp), v, TypesDump.unparseType(ty));
 
     // ceval can fail and that is ok, caught by other rules...
-    case (_, env, e, _, _) // Absyn.MSG())
+    case (env, e, _, _) // Absyn.MSG())
       algorithm
         true := Flags.isSet(Flags.CEVAL);
         Debug.traceln("- Ceval.ceval failed: " + ExpressionBasics.printExpStr(e));
-        Debug.traceln("  Scope: " + FGraph.printGraphPathStr(env));
-        // Debug.traceln("  Env:" + FGraph.printGraphStr(env));
+        Debug.traceln("  Scope: " + env.scope);
       then
         fail();
   end matchcontinue;
 end cevalWork2;
 
-public function cevalIfConstant
-  "This function constant evaluates an expression if the expression is constant,
-   or if the expression is a call of parameter constness whose return type
-   contains unknown dimensions (in which case we need to determine the size of
-   those dimensions)."
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
-  input output DAE.Exp exp;
-  input output DAE.Properties prop;
-  input Boolean impl;
-  input SourceInfo inInfo;
-algorithm
-  if Expression.isEvaluatedConst(exp) then
-    // Don't mess up the dimensions, etc by using the Values module
-    return;
-  end if;
-  (cache, exp, prop) := matchcontinue prop
-    local
-      Values.Value v;
-      DAE.Type tp;
-
-    case DAE.PROP(constFlag = DAE.C_PARAM(), type_ = tp)
-      // BoschRexroth specifics
-      guard not Flags.getConfigBool(Flags.CEVAL_EQUATION)
-      then (cache, exp, DAE.PROP(tp, DAE.C_VAR()));
-
-    case DAE.PROP(constFlag = DAE.C_CONST(), type_ = tp)
-      algorithm
-        (cache, v) := ceval(cache, inEnv, exp, impl, Absyn.MSG(inInfo), 0);
-        exp := ValuesUtil.valueExp(v,SOME(exp));
-        exp := ValuesUtil.fixZeroSizeArray(exp, tp);
-      then (cache, exp, prop);
-
-    case DAE.PROP_TUPLE()
-      algorithm
-        DAE.C_CONST() := Types.propAllConst(prop);
-        (cache, v) := ceval(cache, inEnv, exp, false, Absyn.MSG(inInfo), 0);
-        exp := ValuesUtil.valueExp(v, SOME(exp));
-      then (cache, exp, prop);
-
-    case DAE.PROP_TUPLE()
-      // BoschRexroth specifics
-      guard not Flags.getConfigBool(Flags.CEVAL_EQUATION)
-      algorithm
-        DAE.C_PARAM() := Types.propAllConst(prop);
-        print(" tuple non constant evaluation not implemented yet\n");
-      then fail();
-
-    case _
-      // Structural parameters and the like... we can ceval them if we want to
-      guard Expression.isConst(exp) and not Config.acceptMetaModelicaGrammar()
-      algorithm
-        (_, v) := ceval(cache, inEnv, exp, impl, Absyn.MSG(inInfo), 0);
-        exp := ValuesUtil.valueExp(v,SOME(exp));
-        exp := ValuesUtil.fixZeroSizeArray(exp, Types.getPropType(prop));
-      then (cache, exp, prop);
-
-    else
-      algorithm
-        // If we fail to evaluate, at least we should simplify the expression
-        (exp,_) := ExpressionSimplify.simplify1(exp);
-      then (cache, exp, prop);
-
-  end matchcontinue;
-end cevalIfConstant;
-
-protected function cevalWholedimRetCall
-  "Helper function to cevalIfConstant. Determines the size of any unknown
-   dimensions in a function calls return type."
-  input DAE.Exp inExp;
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input SourceInfo inInfo;
-  input Integer numIter;
-  output DAE.Exp outExp;
-  output DAE.Properties outProp;
-algorithm
-  (outExp, outProp) := match inExp
-    local
-      DAE.Exp e;
-      Absyn.Path p;
-      list<DAE.Exp> el;
-      DAE.Dimensions dims;
-      Values.Value v;
-      DAE.Type cevalType, ty;
-      DAE.CallAttributes attr;
-
-     case e as DAE.CALL(path = p, expLst = el, attr = attr as DAE.CALL_ATTR(ty = DAE.T_ARRAY(dims = dims)))
-       algorithm
-         true := Expression.arrayContainWholeDimension(dims);
-         (_, v) := ceval(inCache, inEnv, e, true, Absyn.MSG(inInfo), numIter+1);
-         ty := Types.typeOfValue(v);
-         cevalType := Types.simplifyType(ty);
-         attr.ty := cevalType;
-       then
-         (DAE.CALL(p, el, attr), DAE.PROP(ty, DAE.C_PARAM()));
-  end match;
-end cevalWholedimRetCall;
-
-public function cevalRangeIfConstant
-  "Constant evaluates the limits of a range if they are constant."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Exp inExp;
-  input DAE.Properties inProp;
-  input Boolean impl;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-algorithm
-  (outCache, outExp) := matchcontinue inExp
-    local
-      DAE.Exp e1, e2;
-      Option<DAE.Exp> e3;
-      DAE.Type ty;
-      FCore.Cache cache;
-
-    case DAE.RANGE(ty = ty, start = e1, stop = e2, step = e3)
-      algorithm
-        (cache, e1, _) := cevalIfConstant(inCache, inEnv, e1, inProp, impl, inInfo);
-        (_, e2, _) := cevalIfConstant(cache, inEnv, e2, inProp, impl, inInfo);
-      then
-        (inCache, DAE.RANGE(ty, e1, e3, e2));
-    else (inCache, inExp);
-  end matchcontinue;
-end cevalRangeIfConstant;
-
 protected function cevalBuiltin
 "Helper for ceval. Parts for builtin calls are moved here, for readability.
   See ceval for documentation.
   NOTE:    It\'s ok if cevalBuiltin fails. Just means the call was not a builtin function"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input DAE.Exp inExp;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
   partial function HandlerFunc
-    input FCore.Cache inCache;
-    input FCore.Graph inEnvFrameLst;
+    input Variables inEnvFrameLst;
     input list<DAE.Exp> inExpExpLst;
     input Boolean inBoolean;
     input Absyn.Msg inMsg;
     input Integer numIter;
-    output FCore.Cache outCache;
     output Values.Value outValue;
   end HandlerFunc;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExp, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExp, inBoolean, inMsg)
     local
       Values.Value v,newval;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp,dim,e;
       Boolean impl;
       Absyn.Msg msg;
@@ -978,29 +847,28 @@ algorithm
       list<DAE.Exp> args,expl;
       list<Values.Value> vallst;
       Absyn.Path path;
-      FCore.Cache cache;
 
-    case (cache, env, DAE.SIZE(exp = exp,sz = SOME(dim)), impl, msg)
+    case (env, DAE.SIZE(exp = exp,sz = SOME(dim)), impl, msg)
       algorithm
-        (cache,v) := cevalBuiltinSize(cache,env, exp, dim, impl, msg, numIter+1) "Handle size separately" ;
+        v := cevalBuiltinSize(env, exp, dim, impl, msg, numIter+1) "Handle size separately" ;
       then
-        (cache,v);
-    case (cache, env, DAE.SIZE(exp = exp,sz = NONE()), impl, msg)
+        v;
+    case (env, DAE.SIZE(exp = exp,sz = NONE()), impl, msg)
       algorithm
-        (cache,v) := cevalBuiltinSizeMatrix(cache,env, exp, impl, msg,numIter+1);
+        v := cevalBuiltinSizeMatrix(env, exp, impl, msg,numIter+1);
       then
-        (cache,v);
-    case (cache, env, DAE.CALL(path = path,expLst = args,attr = DAE.CALL_ATTR(builtin = true)), impl, msg)
+        v;
+    case (env, DAE.CALL(path = path,expLst = args,attr = DAE.CALL_ATTR(builtin = true)), impl, msg)
       algorithm
         id := AbsynUtil.pathString(path);
         handler := cevalBuiltinHandler(id);
-        (cache,v) := handler(cache, env, args, impl, msg,numIter+1);
-      then (cache,v);
-    case (cache, env, (e as DAE.CALL(expLst = expl,attr = DAE.CALL_ATTR(builtin = true))), impl, msg)
+        v := handler(env, args, impl, msg, numIter+1);
+      then v;
+    case (env, (e as DAE.CALL(expLst = expl,attr = DAE.CALL_ATTR(builtin = true))), impl, msg)
       algorithm
-        (cache,vallst) := cevalList(cache, env, expl, impl, msg, numIter);
-        (cache,newval) := BackendCevalInterface.cevalCallFunction(cache, env, e, vallst, impl, msg,numIter+1);
-      then (cache,newval);
+        vallst := cevalList(env, expl, impl, msg, numIter);
+        newval := BackendCevalInterface.cevalCallFunction(env.functions, e, vallst, impl, msg, numIter+1);
+      then newval;
   end matchcontinue;
 end cevalBuiltin;
 
@@ -1014,13 +882,11 @@ protected function cevalBuiltinHandler
   input Absyn.Ident inIdent;
   output HandlerFunc handler;
   partial function HandlerFunc
-    input FCore.Cache inCache;
-    input FCore.Graph inEnv;
+    input Variables inEnv;
     input list<DAE.Exp> inExpExpLst;
     input Boolean inBoolean;
     input Absyn.Msg inMsg;
     input Integer numIter;
-    output FCore.Cache outCache;
     output Values.Value outValue;
   end HandlerFunc;
 algorithm
@@ -1074,29 +940,6 @@ algorithm
         true = Config.synchronousFeaturesAllowed();
       then cevalBuiltinClock; */
     // MetaModelica type conversions
-    case "intString" guard Config.acceptMetaModelicaGrammar() then cevalIntString;
-    case "realString" guard Config.acceptMetaModelicaGrammar() then cevalRealString;
-    case "stringCharInt" guard Config.acceptMetaModelicaGrammar() then cevalStringCharInt;
-    case "intStringChar" guard Config.acceptMetaModelicaGrammar() then cevalIntStringChar;
-    case "stringLength" guard Config.acceptMetaModelicaGrammar() then cevalStringLength;
-    case "stringInt" guard Config.acceptMetaModelicaGrammar() then cevalStringInt;
-    case "stringListStringChar" guard Config.acceptMetaModelicaGrammar() then cevalStringListStringChar;
-    case "listStringCharString" guard Config.acceptMetaModelicaGrammar() then cevalListStringCharString;
-    case "stringAppendList" guard Config.acceptMetaModelicaGrammar() then cevalStringAppendList;
-    case "stringDelimitList" guard Config.acceptMetaModelicaGrammar() then cevalStringDelimitList;
-    case "listLength" guard Config.acceptMetaModelicaGrammar() then cevalListLength;
-    case "listAppend" guard Config.acceptMetaModelicaGrammar() then cevalListAppend;
-    case "listReverse" guard Config.acceptMetaModelicaGrammar() then cevalListReverse;
-    case "listHead" guard Config.acceptMetaModelicaGrammar() then cevalListFirst;
-    case "listRest" guard Config.acceptMetaModelicaGrammar() then cevalListRest;
-    case "listMember" guard Config.acceptMetaModelicaGrammar() then cevalListMember;
-    case "anyString" guard Config.acceptMetaModelicaGrammar() then cevalAnyString;
-    case "listArrayLiteral" guard Config.acceptMetaModelicaGrammar() then cevalListArrayLiteral;
-    case "intBitAnd" guard Config.acceptMetaModelicaGrammar() then cevalIntBitAnd;
-    case "intBitOr" guard Config.acceptMetaModelicaGrammar() then cevalIntBitOr;
-    case "intBitXor" guard Config.acceptMetaModelicaGrammar() then cevalIntBitXor;
-    case "intBitLShift" guard Config.acceptMetaModelicaGrammar() then cevalIntBitLShift;
-    case "intBitRShift" guard Config.acceptMetaModelicaGrammar() then cevalIntBitRShift;
     case "numBits" then cevalNumBits;
     case "integerMax" then cevalIntegerMax;
 
@@ -1115,27 +958,16 @@ end cevalBuiltinHandler;
 
 
 public function cevalKnownExternalFuncs "Evaluates external functions that are known, e.g. all math functions."
-  input FCore.Cache inCache;
-  input FCore.Graph env;
+  input AvlTreePathFunction.Tree functions;
   input Absyn.Path funcpath;
   input list<Values.Value> vals;
   input Absyn.Msg msg;
-  output FCore.Cache outCache;
   output Values.Value res;
 protected
-  SCode.Element cdef;
-  FCore.Graph env_1;
-  String fid,id;
-  Option<String> oid;
-  Option<SCode.ExternalDecl> extdecl;
-  SCode.FunctionRestriction funcRest;
+  String id;
 algorithm
-  (outCache,cdef,env_1) := Lookup.lookupClass(inCache,env, funcpath);
-  SCode.CLASS(name=fid,restriction = SCode.R_FUNCTION(funcRest), classDef=SCode.PARTS(externalDecl=extdecl)) := cdef;
-  SCode.FR_EXTERNAL_FUNCTION(_) := funcRest;
-  SOME(SCode.EXTERNALDECL(oid,_,_,_,_)) := extdecl;
-  // oid=NONE() is more safe, but most of the functions are declared is a certain way =/
-  id := Util.getOptionOrDefault(oid,fid);
+  DAE.FUNCTION(functions = DAE.FUNCTION_EXT(externalDecl = DAE.EXTERNALDECL(name = id)) :: _) :=
+    Util.getOption(AvlTreePathFunction.get(functions, funcpath));
   isKnownExternalFunc(id);
   res := cevalKnownExternalFuncs2(id, vals, msg);
 end cevalKnownExternalFuncs;
@@ -1293,20 +1125,18 @@ protected constant Absyn.Path EnumCompareEqual = Absyn.QUALIFIED("Modelica",Absy
 protected constant Absyn.Path EnumCompareGreater = Absyn.QUALIFIED("Modelica",Absyn.QUALIFIED("Utilities",Absyn.QUALIFIED("Types",Absyn.QUALIFIED("Compare",Absyn.IDENT("Greater")))));
 
 protected function cevalMatrixElt "Evaluates the expression of a matrix constructor, e.g. {1,2;3,4}"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<list<DAE.Exp>> inMatrix "matrix constr. elts";
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache = inCache;
   output list<Values.Value> outValues = {};
 protected
   Values.Value v;
   list<Values.Value> vl;
 algorithm
   for expl in inMatrix loop
-    (outCache,vl) := cevalList(outCache,inEnv,expl,inBoolean,inMsg,numIter);
+    vl := cevalList(inEnv,expl,inBoolean,inMsg,numIter);
     v := ValuesMake.makeArray(vl);
     outValues := v::outValues;
   end for;
@@ -1314,141 +1144,97 @@ algorithm
 end cevalMatrixElt;
 
 protected function cevalBuiltinSize "Evaluates the size operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv1;
+  input Variables inEnv1;
   input DAE.Exp inExp2;
   input DAE.Exp inDimExp;
   input Boolean inBoolean4;
   input Absyn.Msg inMsg6;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv1, inExp2, inDimExp, inBoolean4, inMsg6)
+  outValue:=
+  matchcontinue (inEnv1, inExp2, inDimExp, inBoolean4, inMsg6)
     local
       DAE.Type tp;
-      DAE.Binding binding;
       list<Integer> sizelst,adims;
       Integer dim,dim_1,dimv,len,i;
-      FCore.Graph env;
+      Variables env;
       DAE.ComponentRef cr;
       Boolean impl,bl;
       Absyn.Msg msg;
-      DAE.Dimensions dims;
       Values.Value v2,val;
       DAE.Exp exp,e,dimExp;
-      String cr_str,dim_str,size_str,expstr;
+      String expstr;
       list<DAE.Exp> es;
-      FCore.Cache cache;
       list<list<DAE.Exp>> mat;
-      SourceInfo info;
-      DAE.Dimension ddim;
 
-    case (cache, _, DAE.MATRIX(matrix=mat), DAE.ICONST(1), _, _)
+    case (_, DAE.MATRIX(matrix=mat), DAE.ICONST(1), _, _)
       algorithm
         i := listLength(mat);
       then
-        (cache,Values.INTEGER(i));
+        Values.INTEGER(i);
 
-    case (cache, _, DAE.MATRIX(matrix=mat), DAE.ICONST(2), _, _)
+    case (_, DAE.MATRIX(matrix=mat), DAE.ICONST(2), _, _)
       algorithm
         i := listLength(listHead(mat));
       then
-        (cache,Values.INTEGER(i));
+        Values.INTEGER(i);
 
-    case (cache, env, DAE.MATRIX(matrix=mat), DAE.ICONST(dim), impl, msg)
+    case (env, DAE.MATRIX(matrix=mat), DAE.ICONST(dim), impl, msg)
       algorithm
         bl := (dim>2);
         true := bl;
         dim_1 := dim-2;
         e := listHead(listHead(mat));
-        (cache,Values.INTEGER(i)) := cevalBuiltinSize(cache,env,e,DAE.ICONST(dim_1),impl,msg,numIter+1);
+        Values.INTEGER(i) := cevalBuiltinSize(env,e,DAE.ICONST(dim_1),impl,msg,numIter+1);
       then
-        (cache,Values.INTEGER(i));
+        Values.INTEGER(i);
 
-    case (cache, env, DAE.CREF(componentRef = cr), dimExp, impl, msg)
+    case (env, DAE.CREF(componentRef = cr as DAE.CREF_IDENT(subscriptLst = {})), dimExp, impl, msg)
       algorithm
-        (cache,_,tp,_,_,_,_,_) := Lookup.lookupVar(cache,env, cr) "If dimensions known, always ceval" ;
+        VARIABLE(ty = tp) := lookupVariable(cr.ident, env);
         true := Types.dimensionsKnown(tp);
         sizelst as (_ :: _) := Types.getDimensionSizes(tp);
-        (cache,Values.INTEGER(dim)) := ceval(cache, env, dimExp, impl, msg,numIter+1);
+        Values.INTEGER(dim) := ceval(env, dimExp, impl, msg,numIter+1);
         i := listGet(sizelst, dim);
       then
-        (cache,Values.INTEGER(i));
+        Values.INTEGER(i);
 
-    case (cache, env, DAE.CREF(componentRef = cr), dimExp, (impl as false), msg)
+    // For crefs with a value, e.g. size(x,1) when Real x[:]=fill(0,1);
+    case (env, (DAE.CREF(componentRef = cr)), dimExp, impl, msg)
       algorithm
-        (cache,dims) := InstUtil.elabComponentArraydimFromEnv(cache,env,cr,Absyn.dummyInfo)
-        "If component not instantiated yet, recursive definition.
-         For example,
-           Real x[:](min=fill(1.0,size(x,1))) = {1.0}
-         When size(x,1) should be determined, x must be instantiated, but
-         that is not done yet. Solution: Examine Element to find modifier
-         which will determine dimension size.";
-        (cache,Values.INTEGER(dimv)) := ceval(cache, env, dimExp, impl, msg,numIter+1);
-        ddim := listGet(dims, dimv);
-        (cache, v2) := cevalDimension(cache, env, ddim, impl, msg,numIter+1);
-      then
-        (cache,v2);
-
-    case (cache, env, DAE.CREF(componentRef = cr), dimExp, false, Absyn.MSG(info = info))
-      algorithm
-        (_,_,tp,binding,_,_,_,_,_) := Lookup.lookupVar(cache, env, cr) "If dimensions not known and impl=false, error message";
-        if not Types.dimensionsKnown(tp)
-        then
-          cr_str := ComponentReferenceBasics.printComponentRefStr(cr);
-          dim_str := ExpressionBasics.printExpStr(dimExp);
-          size_str := stringAppendList({"size(",cr_str,", ",dim_str,")"});
-          Error.addSourceMessage(Error.DIMENSION_NOT_KNOWN, {size_str}, info);
-        else
-          _ := match binding
-               case DAE.UNBOUND()
-                 algorithm
-                   expstr := ExpressionBasics.printExpStr(inExp2);
-                   Error.addSourceMessage(Error.UNBOUND_VALUE, {expstr}, info);
-                 then
-                   fail();
-              end match;
-        end if;
-      then
-        fail();
-
-    // For crefs with value binding e.g. size(x,1) when Real x[:]=fill(0,1);
-    case (cache, env, (DAE.CREF(componentRef = cr)), dimExp, impl, msg)
-      algorithm
-        (cache,_,_,binding,_,_,_,_,_) := Lookup.lookupVar(cache, env, cr)  ;
-        (cache,Values.INTEGER(dimv)) := ceval(cache,env,dimExp,impl,msg,numIter+1);
-        (cache,val) := cevalCrefBinding(cache,env, cr, binding, impl,msg,numIter+1);
+        VARIABLE(value = SOME(val)) := lookupVariable(ComponentReferenceBasics.crefFirstIdent(cr), env);
+        Values.INTEGER(dimv) := ceval(env,dimExp,impl,msg,numIter+1);
+        val := cevalCrefValue(env, cr, val, impl, msg, numIter+1);
         v2 := cevalBuiltinSize2(val, dimv);
       then
-        (cache,v2);
+        v2;
 
-    case (cache, env, DAE.ARRAY(array = (exp :: es)), dimExp, impl, msg)
+    case (env, DAE.ARRAY(array = (exp :: es)), dimExp, impl, msg)
       algorithm
         // Special case for array expressions with nonconstant values.
         // For now: only arrays of scalar elements.
         // TODO generalize to arbitrary dimensions
-        (cache,Values.INTEGER(1)) := ceval(cache, env, dimExp, impl, msg, numIter+1);
+        Values.INTEGER(1) := ceval(env, dimExp, impl, msg, numIter+1);
         len := listLength(exp :: es);
       then
-        (cache,Values.INTEGER(len));
+        Values.INTEGER(len);
 
     // For expressions with value binding that can not determine type
     // e.g. size(x,2) when Real x[:,:]=fill(0.0,0,2); empty array with second dimension == 2, no way of
     // knowing that from the value. Must investigate the expression itself.
-    case (cache, env, exp, dimExp, impl, msg)
+    case (env, exp, dimExp, impl, msg)
       algorithm
-        (cache,val) := ceval(cache,env,exp,impl,msg,numIter+1);
-        (cache,Values.INTEGER(dimv)) := ceval(cache,env,dimExp,impl,msg,numIter+1);
+        val := ceval(env,exp,impl,msg,numIter+1);
+        Values.INTEGER(dimv) := ceval(env,dimExp,impl,msg,numIter+1);
         v2 := match val
                case Values.ARRAY({},adims) then Values.INTEGER(listGet(adims,dimv));
                else cevalBuiltinSize2(val, dimv);
              end match;
       then
-        (cache,v2);
+        v2;
 
-    case (_, _, exp, _, _, Absyn.MSG())
+    case (_, exp, _, _, Absyn.MSG())
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);
         Print.printErrorBuf("#-- Ceval.cevalBuiltinSize failed: ");
@@ -1495,118 +1281,96 @@ algorithm
   end matchcontinue;
 end cevalBuiltinSize2;
 
-protected function cevalBuiltinSize3 "author: PA
-  Helper function to cevalBuiltinSize.
-  Used when recursive definition (attribute modifiers using size) is used."
-  input DAE.Dimensions inDims;
-  input Integer inIndex;
-  output Values.Value outValue;
-protected
-  Integer v;
-algorithm
-  DAE.DIM_INTEGER(v) := listGet(inDims, inIndex);
-  outValue := Values.INTEGER(v);
-end cevalBuiltinSize3;
-
 protected function cevalBuiltinAbs "author: LP
   Evaluates the abs operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
       Integer iv;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env,exp,impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env,exp,impl,msg,numIter+1);
         rv_1 := realAbs(rv);
       then
-        (cache,Values.REAL(rv_1));
-    case (cache, env, {exp}, impl, msg)
+        Values.REAL(rv_1);
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.INTEGER(iv)) := ceval(cache,env,exp,impl,msg,numIter+1);
+        Values.INTEGER(iv) := ceval(env,exp,impl,msg,numIter+1);
         iv := intAbs(iv);
       then
-        (cache,Values.INTEGER(iv));
+        Values.INTEGER(iv);
   end matchcontinue;
 end cevalBuiltinAbs;
 
 protected function cevalBuiltinSign "author: PA
   Evaluates the sign operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv;
       Boolean b1,b2,b3,impl;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Absyn.Msg msg;
       Integer iv,iv_1;
-      FCore.Cache cache;
       Values.Value v;
 
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,v) := ceval(cache,env,exp,impl,msg,numIter+1);
+        v := ceval(env,exp,impl,msg,numIter+1);
         (b1, b2, b3) := match v
           case Values.REAL(rv) then ((rv > 0.0), (rv < 0.0), (rv == 0.0));
           case Values.INTEGER(iv) then ((iv > 0), (iv < 0), (iv == 0));
         end match;
         {(_,iv_1)} := List.select({(b1,1),(b2,-1),(b3,0)}, Util.tuple21);
       then
-        (cache,Values.INTEGER(iv_1));
+        Values.INTEGER(iv_1);
 
   end match;
 end cevalBuiltinSign;
 
 protected function cevalBuiltinExp "author: PA
   Evaluates the exp function"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env,exp,impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env,exp,impl,msg,numIter+1);
         rv_1 := .exp(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinExp;
 
@@ -1614,129 +1378,117 @@ protected function cevalBuiltinNoevent "author: PA
   Evaluates the noEvent operator. During constant evaluation events are not
   considered, so evaluation will simply remove the operator and evaluate the
   operand."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Values.Value v;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,v) := ceval(cache,env,exp,impl,msg,numIter+1);
+        v := ceval(env,exp,impl,msg,numIter+1);
       then
-        (cache,v);
+        v;
   end match;
 end cevalBuiltinNoevent;
 
 protected function cevalBuiltinCat "author: PA
   Evaluates the cat operator, for matrix concatenation."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Integer dim_int;
       list<Values.Value> mat_lst;
       Values.Value v;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp dim;
       list<DAE.Exp> matrices;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
 
-    case (cache, env, (dim :: matrices), impl, msg)
+    case (env, (dim :: matrices), impl, msg)
       algorithm
-        (cache,Values.INTEGER(dim_int)) := ceval(cache,env,dim,impl,msg,numIter+1);
-        (cache,mat_lst) := cevalList(cache,env, matrices, impl, msg,numIter);
+        Values.INTEGER(dim_int) := ceval(env,dim,impl,msg,numIter+1);
+        mat_lst := cevalList(env, matrices, impl, msg,numIter);
         v := cevalCat(mat_lst, dim_int);
       then
-        (cache,v);
+        v;
 
   end match;
 end cevalBuiltinCat;
 
 protected function cevalBuiltinIdentity "author: PA
   Evaluates the identity operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Integer dimension;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp dim;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       Values.Value res;
 
-    case (cache, env, {dim}, impl, msg)
+    case (env, {dim}, impl, msg)
       algorithm
-        (cache,Values.INTEGER(dimension)) := ceval(cache,env,dim,impl,msg,numIter+1);
+        Values.INTEGER(dimension) := ceval(env,dim,impl,msg,numIter+1);
         res := Values.ARRAY(list(Values.ARRAY(list(if i==j then Values.INTEGER(1) else Values.INTEGER(0) for i in 1:dimension),{dimension}) for j in 1:dimension), {dimension,dimension});
       then
-        (cache,res);
+        res;
 
   end match;
 end cevalBuiltinIdentity;
 
 protected function cevalBuiltinPromote "author: PA
   Evaluates the internal promote operator, for promotion of arrays"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Values.Value arr_val,res;
       Integer dim_val;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp arr,dim;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       list<Integer> dims;
 
-    case (cache, env, {arr,dim}, impl, msg)
+    case (env, {arr,dim}, impl, msg)
       algorithm
-        (cache,arr_val as Values.ARRAY(dimLst=dims)) := ceval(cache,env, arr, impl, msg,numIter+1);
-        (cache,Values.INTEGER(dim_val)) := ceval(cache,env, dim, impl, msg,numIter+1);
+        arr_val as Values.ARRAY(dimLst=dims) := ceval(env, arr, impl, msg,numIter+1);
+        Values.INTEGER(dim_val) := ceval(env, dim, impl, msg,numIter+1);
         res := cevalBuiltinPromote2(arr_val, dim_val - listLength(dims));
       then
-        (cache,res);
+        res;
   end match;
 end cevalBuiltinPromote;
 
@@ -1782,34 +1534,31 @@ protected function cevalBuiltinSubstring "
   author: PA
   Evaluates the String operator String(r), String(i), String(b), String(e).
   TODO: Also evaluate String(r, significantDigits=d), and String(r, format=s)."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
-      FCore.Graph env;
+      Variables env;
       DAE.Exp str_exp, start_exp, stop_exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       String str;
       Integer start, stop;
 
-    case (cache, env, {str_exp, start_exp, stop_exp}, impl, msg)
+    case (env, {str_exp, start_exp, stop_exp}, impl, msg)
       algorithm
-        (cache,Values.STRING(str)) := ceval(cache,env, str_exp, impl, msg,numIter+1);
-        (cache,Values.INTEGER(start)) := ceval(cache,env, start_exp, impl, msg,numIter+1);
-        (cache,Values.INTEGER(stop)) := ceval(cache,env, stop_exp, impl, msg,numIter+1);
+        Values.STRING(str) := ceval(env, str_exp, impl, msg,numIter+1);
+        Values.INTEGER(start) := ceval(env, start_exp, impl, msg,numIter+1);
+        Values.INTEGER(stop) := ceval(env, stop_exp, impl, msg,numIter+1);
         str := substring(str, start, stop);
       then
-        (cache,Values.STRING(str));
+        Values.STRING(str);
   end match;
 end cevalBuiltinSubstring;
 
@@ -1817,51 +1566,48 @@ protected function cevalBuiltinString "
   author: PA
   Evaluates the String operator String(r), String(i), String(b), String(e).
   TODO: Also evaluate String(r, significantDigits=d), and String(r, format=s)."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp, len_exp, justified_exp, sig_dig;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       String str,format;
       Integer i,len,sig; Real r; Boolean b, left_just;
       Absyn.Path p;
       Values.Value v;
 
-    case (cache, env, {exp, len_exp, justified_exp}, impl, msg)
+    case (env, {exp, len_exp, justified_exp}, impl, msg)
       algorithm
-        (cache,v) := ceval(cache, env, exp, impl, msg, numIter+1);
+        v := ceval(env, exp, impl, msg, numIter+1);
         str := match v
           case Values.INTEGER(i) then intString(i);
           case Values.BOOL(b) then boolString(b);
           case Values.ENUM_LITERAL(name = p) then AbsynUtil.pathLastIdent(p);
         end match;
-        (cache, str) := cevalBuiltinStringFormat(cache, env, str, len_exp, justified_exp, impl, msg, numIter+1);
+        str := cevalBuiltinStringFormat(env, str, len_exp, justified_exp, impl, msg, numIter+1);
       then
-        (cache,Values.STRING(str));
+        Values.STRING(str);
 
-    case (cache, env, {exp, sig_dig, len_exp, justified_exp}, impl, msg)
+    case (env, {exp, sig_dig, len_exp, justified_exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(r)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        (cache,Values.INTEGER(len)) := ceval(cache,env, len_exp, impl, msg,numIter+1);
-        (cache,Values.BOOL(left_just)) := ceval(cache,env, justified_exp, impl, msg,numIter+1);
-        (cache,Values.INTEGER(sig)) := ceval(cache,env, sig_dig, impl, msg,numIter+1);
+        Values.REAL(r) := ceval(env, exp, impl, msg,numIter+1);
+        Values.INTEGER(len) := ceval(env, len_exp, impl, msg,numIter+1);
+        Values.BOOL(left_just) := ceval(env, justified_exp, impl, msg,numIter+1);
+        Values.INTEGER(sig) := ceval(env, sig_dig, impl, msg,numIter+1);
         format := "%" + (if left_just then "-" else "") + intString(len) + "." + intString(sig) + "g";
         // %.{sig}g is at most sig + 7 characters long; a negative precision means 6.
         str := System.snprintff(format, max(len, max(sig, 6) + 7), r);
       then
-        (cache,Values.STRING(str));
+        Values.STRING(str);
 
   end match;
 end cevalBuiltinString;
@@ -1869,767 +1615,88 @@ end cevalBuiltinString;
 protected function cevalBuiltinStringFormat
   "This function formats a string by using the minimumLength and leftJustified
   arguments to the String function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input String inString;
   input DAE.Exp lengthExp;
   input DAE.Exp justifiedExp;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output String outString;
+protected
+  Integer min_length;
+  Boolean left_justified;
 algorithm
-  (outCache, outString) := match inCache
-    local
-      FCore.Cache cache;
-      Integer min_length;
-      Boolean left_justified;
-      String str;
-    case cache
-      algorithm
-        (cache, Values.INTEGER(integer = min_length)) :=
-          ceval(cache, inEnv, lengthExp, inBoolean, inMsg,numIter+1);
-        (cache, Values.BOOL(boolean = left_justified)) :=
-          ceval(cache, inEnv, justifiedExp, inBoolean, inMsg,numIter+1);
-        str := ExpressionSimplify.cevalBuiltinStringFormat(inString, stringLength(inString), min_length, left_justified);
-      then
-        (cache, str);
-  end match;
+  Values.INTEGER(integer = min_length) :=
+    ceval(inEnv, lengthExp, inBoolean, inMsg,numIter+1);
+  Values.BOOL(boolean = left_justified) :=
+    ceval(inEnv, justifiedExp, inBoolean, inMsg,numIter+1);
+  outString := ExpressionSimplify.cevalBuiltinStringFormat(inString, stringLength(inString), min_length, left_justified);
 end cevalBuiltinStringFormat;
 
 protected function cevalBuiltinPrint
   "Prints a String to stdout"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       String str;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.STRING(str)) := ceval(cache,env, exp, impl, msg,numIter+1);
+        Values.STRING(str) := ceval(env, exp, impl, msg,numIter+1);
         print(str);
       then
-        (cache,Values.NORETCALL());
+        Values.NORETCALL();
   end match;
 end cevalBuiltinPrint;
 
-protected function cevalIntString
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      Integer i;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.INTEGER(i)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        str := intString(i);
-      then
-        (cache,Values.STRING(str));
-  end match;
-end cevalIntString;
-
-protected function cevalRealString
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      Real r;
-      Values.Value v;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,v) := ceval(cache,env, exp, impl, msg,numIter+1);
-        Values.REAL(r) := v;
-        str := realString(r);
-      then
-        (cache,Values.STRING(str));
-  end match;
-end cevalRealString;
-
-protected function cevalStringCharInt
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      Integer i;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.STRING(str)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        i := stringCharInt(str);
-      then
-        (cache,Values.INTEGER(i));
-  end match;
-end cevalStringCharInt;
-
-protected function cevalIntStringChar
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      Integer i;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.INTEGER(i)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        str := intStringChar(i);
-      then
-        (cache,Values.STRING(str));
-  end match;
-end cevalIntStringChar;
-
-protected function cevalStringInt
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      Integer i;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.STRING(str)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        i := stringInt(str);
-      then
-        (cache,Values.INTEGER(i));
-  end match;
-end cevalStringInt;
-
-
-protected function cevalStringLength
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      Integer i;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.STRING(str)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        i := stringLength(str);
-      then
-        (cache,Values.INTEGER(i));
-  end match;
-end cevalStringLength;
-
-protected function cevalStringListStringChar
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      list<String> chList;
-      list<Values.Value> valList;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.STRING(str)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        chList := stringListStringChar(str);
-        valList := List.map(chList, generateValueString);
-      then
-        (cache,Values.LIST(valList));
-  end match;
-end cevalStringListStringChar;
-
-protected function generateValueString
-  input String str;
-  output Values.Value val;
-  annotation(__OpenModelica_EarlyInline = true);
-algorithm
-  val := Values.STRING(str);
-end generateValueString;
-
-protected function cevalListStringCharString
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      list<String> chList;
-      list<Values.Value> valList;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.LIST(valList)) := ceval(cache,env, exp, impl,msg,numIter+1);
-        // Note that the RML version of the function has a weird name, but is also not implemented yet!
-        // The work-around is to check that each String has length 1 and append all the Strings together
-        // WARNING: This can be very, very slow for long lists - it grows as O(n^2)
-        // TODO: When implemented, use listStringCharString (OMC name) or stringCharListString (RML name) directly
-        chList := List.map(valList, extractValueStringChar);
-        str := stringAppendList(chList);
-      then
-        (cache,Values.STRING(str));
-  end match;
-end cevalListStringCharString;
-
-protected function cevalStringAppendList
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      list<String> chList;
-      list<Values.Value> valList;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.LIST(valList)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        chList := List.map(valList, ValuesUtil.extractValueString);
-        str := stringAppendList(chList);
-      then
-        (cache,Values.STRING(str));
-  end match;
-end cevalStringAppendList;
-
-protected function cevalStringDelimitList
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1,exp2;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String str;
-      list<String> chList;
-      list<Values.Value> valList;
-    case (cache, env, {exp1,exp2}, impl, msg)
-      algorithm
-        (cache,Values.LIST(valList)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.STRING(str)) := ceval(cache,env, exp2, impl, msg,numIter+1);
-        chList := List.map(valList, ValuesUtil.extractValueString);
-        str := stringDelimitList(chList,str);
-      then
-        (cache,Values.STRING(str));
-  end match;
-end cevalStringDelimitList;
-
-protected function cevalListLength
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      Integer i;
-      list<Values.Value> valList;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.LIST(valList)) := ceval(cache,env, exp, impl, msg,numIter+1);
-        i := listLength(valList);
-      then
-        (cache,Values.INTEGER(i));
-  end match;
-end cevalListLength;
-
-protected function cevalListAppend
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1,exp2;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      list<Values.Value> valList,valList1,valList2;
-    case (cache, env, {exp1,exp2}, impl, msg)
-      algorithm
-        (cache,Values.LIST(valList1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.LIST(valList2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
-        valList := listAppend(valList1, valList2);
-      then
-        (cache,Values.LIST(valList));
-  end match;
-end cevalListAppend;
-
-protected function cevalListReverse
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      list<Values.Value> valList,valList1;
-    case (cache, env, {exp1}, impl, msg)
-      algorithm
-        (cache,Values.LIST(valList1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        valList := listReverse(valList1);
-      then
-        (cache,Values.LIST(valList));
-  end match;
-end cevalListReverse;
-
-protected function cevalListRest
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      list<Values.Value> valList1;
-    case (cache, env, {exp1}, impl, msg)
-      algorithm
-        (cache,Values.LIST(_::valList1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-      then
-        (cache,Values.LIST(valList1));
-  end match;
-end cevalListRest;
-
-protected function cevalListMember
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1,exp2;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      list<Values.Value> vals;
-      Values.Value val;
-      Boolean b;
-    case (cache, env, {exp1,exp2}, impl, msg)
-      algorithm
-        (cache,val) := ceval(cache,env,exp1,impl,msg,numIter+1);
-        (cache,Values.LIST(vals)) := ceval(cache,env,exp2,impl,msg,numIter+1);
-        b := listMember(val,vals);
-      then
-        (cache,Values.BOOL(b));
-  end match;
-end cevalListMember;
-
-protected function cevalListArrayLiteral
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      list<Values.Value> vals;
-    case (cache, env, {exp}, impl, msg)
-      algorithm
-        (cache,Values.LIST(vals)) := ceval(cache,env,exp,impl,msg,numIter+1);
-      then
-        (cache,Values.META_ARRAY(vals));
-  end match;
-end cevalListArrayLiteral;
-
-protected function cevalAnyString
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      Values.Value v;
-      String s;
-    case (cache, env, {exp1}, impl, msg)
-      algorithm
-        (cache,v) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        s := ValuesDump.valString(v);
-      then
-        (cache,Values.STRING(s));
-  end match;
-end cevalAnyString;
-
 protected function cevalNumBits
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := match inExpExpLst
+  outValue := match inExpExpLst
     local
       Integer i;
     case {}
       algorithm
          i := System.numBits();
       then
-        (inCache,Values.INTEGER(i));
+        Values.INTEGER(i);
   end match;
 end cevalNumBits;
 
 protected function cevalIntegerMax
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := match inExpExpLst
+  outValue := match inExpExpLst
     local
       Integer i;
     case {}
       algorithm
          i := System.intMaxLit();
       then
-        (inCache,Values.INTEGER(i));
+        Values.INTEGER(i);
   end match;
 end cevalIntegerMax;
-
-function cevalIntBitAnd
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input list<DAE.Exp> args;
-  input Boolean impl;
-  input Absyn.Msg msg;
-  input Integer numIter;
-        output Values.Value result;
-protected
-  DAE.Exp e1, e2;
-  Integer i1, i2;
-algorithm
-  e1 :: e2 :: _ := args;
-  (cache, Values.INTEGER(i1)) := ceval(cache, env, e1, impl, msg, numIter + 1);
-  (cache, Values.INTEGER(i2)) := ceval(cache, env, e2, impl, msg, numIter + 1);
-  result := Values.INTEGER(intBitAnd(i1, i2));
-end cevalIntBitAnd;
-
-function cevalIntBitOr
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input list<DAE.Exp> args;
-  input Boolean impl;
-  input Absyn.Msg msg;
-  input Integer numIter;
-        output Values.Value result;
-protected
-  DAE.Exp e1, e2;
-  Integer i1, i2;
-algorithm
-  e1 :: e2 :: _ := args;
-  (cache, Values.INTEGER(i1)) := ceval(cache, env, e1, impl, msg, numIter + 1);
-  (cache, Values.INTEGER(i2)) := ceval(cache, env, e2, impl, msg, numIter + 1);
-  result := Values.INTEGER(intBitOr(i1, i2));
-end cevalIntBitOr;
-
-function cevalIntBitXor
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input list<DAE.Exp> args;
-  input Boolean impl;
-  input Absyn.Msg msg;
-  input Integer numIter;
-        output Values.Value result;
-protected
-  DAE.Exp e1, e2;
-  Integer i1, i2;
-algorithm
-  e1 :: e2 :: _ := args;
-  (cache, Values.INTEGER(i1)) := ceval(cache, env, e1, impl, msg, numIter + 1);
-  (cache, Values.INTEGER(i2)) := ceval(cache, env, e2, impl, msg, numIter + 1);
-  result := Values.INTEGER(intBitXor(i1, i2));
-end cevalIntBitXor;
-
-function cevalIntBitLShift
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input list<DAE.Exp> args;
-  input Boolean impl;
-  input Absyn.Msg msg;
-  input Integer numIter;
-        output Values.Value result;
-protected
-  DAE.Exp e1, e2;
-  Integer i, s;
-algorithm
-  e1 :: e2 :: _ := args;
-  (cache, Values.INTEGER(i)) := ceval(cache, env, e1, impl, msg, numIter + 1);
-  (cache, Values.INTEGER(s)) := ceval(cache, env, e2, impl, msg, numIter + 1);
-  result := Values.INTEGER(intBitLShift(i, s));
-end cevalIntBitLShift;
-
-function cevalIntBitRShift
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input list<DAE.Exp> args;
-  input Boolean impl;
-  input Absyn.Msg msg;
-  input Integer numIter;
-        output Values.Value result;
-protected
-  DAE.Exp e1, e2;
-  Integer i, s;
-algorithm
-  e1 :: e2 :: _ := args;
-  (cache, Values.INTEGER(i)) := ceval(cache, env, e1, impl, msg, numIter + 1);
-  (cache, Values.INTEGER(s)) := ceval(cache, env, e2, impl, msg, numIter + 1);
-  result := Values.INTEGER(intBitRShift(i, s));
-end cevalIntBitRShift;
-
-protected function makeLoadLibrariesEntry "Needed to be able to resolve modelica:// during runtime, etc.
-Should not be part of CevalScript since ModelicaServices needs this feature and the frontend needs to take care of it."
-  input SCode.Element cl;
-  input list<Values.Value> acc;
-  output list<Values.Value> out;
-algorithm
-  out := match cl
-    local
-      String name,fileName,dir;
-      Values.Value v;
-      Boolean b;
-    case SCode.CLASS(info=SOURCEINFO(fileName="<interactive>")) then acc;
-    case SCode.CLASS(name=name,info=SOURCEINFO(fileName=fileName))
-      algorithm
-        dir := System.dirname(fileName);
-        fileName := System.basename(fileName);
-        v := ValuesMake.makeArray({Values.STRING(name),Values.STRING(dir)});
-        b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(fileName,"MetaModelicaBuiltin.mo") or stringEq(dir,".");
-      then List.consOnTrue(not b,v,acc);
-  end match;
-end makeLoadLibrariesEntry;
-
-protected function cevalListFirst
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Exp> inExpExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      DAE.Exp exp1;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      Values.Value v;
-    case (cache, env, {exp1}, impl, msg)
-      algorithm
-        (cache,Values.LIST(v::_)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-      then
-        (cache,ValuesUtil.boxIfUnboxedVal(v));
-  end match;
-end cevalListFirst;
-
-protected function extractValueStringChar
-  input Values.Value val;
-  output String str;
-algorithm
-  str := match val
-    case Values.STRING(str) algorithm 1 := stringLength(str); then str;
-  end match;
-end extractValueStringChar;
 
 protected function cevalCat "evaluates the cat operator given a list of
   array values and a concatenation dimension."
@@ -2711,59 +1778,53 @@ end catDimension2;
 
 protected function cevalBuiltinFloor "author: LP
   evaluates the floor operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         rv_1 := floor(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinFloor;
 
 protected function cevalBuiltinCeil "author: LP
   evaluates the ceil operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match(inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match(inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1,rvt,realRet;
       Integer ri,ri_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       Values.Value v;
 
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache, env, exp, impl, msg, numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl, msg, numIter+1);
 
         rv_1 := floor(rv);
         ri := realInt(rv_1);
@@ -2773,36 +1834,33 @@ algorithm
 
         v := if (rvt == rv) then Values.REAL(rvt) else Values.REAL(realRet);
       then
-        (cache,v);
+        v;
 
   end match;
 end cevalBuiltinCeil;
 
 protected function cevalBuiltinSqrt "author: LP
   Evaluates the builtin sqrt operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match(inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match(inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       SourceInfo info;
 
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         if (rv < 0.0)
         then
           Absyn.MSG(info = info) := msg;
@@ -2812,15 +1870,14 @@ algorithm
           rv_1 := sqrt(rv);
         end if;
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
 
   end match;
 end cevalBuiltinSqrt;
 
 protected function cevalBuiltinNthRoot
   "Evaluates the builtin nthRoot operator."
-  input output FCore.Cache cache;
-  input FCore.Graph env;
+  input Variables env;
   input list<DAE.Exp> args;
   input Boolean impl;
   input Absyn.Msg msg;
@@ -2833,8 +1890,8 @@ protected
   SourceInfo info;
 algorithm
   {v_exp, n_exp} := args;
-  (cache, Values.REAL(v))    := ceval(cache, env, v_exp, impl, msg, numIter + 1);
-  (cache, Values.INTEGER(n)) := ceval(cache, env, n_exp, impl, msg, numIter + 1);
+  Values.REAL(v)    := ceval(env, v_exp, impl, msg, numIter + 1);
+  Values.INTEGER(n) := ceval(env, n_exp, impl, msg, numIter + 1);
 
   if n <= 0 then
     Absyn.MSG(info = info) := msg;
@@ -2853,442 +1910,404 @@ end cevalBuiltinNthRoot;
 
 protected function cevalBuiltinSin "author: LP
   Evaluates the builtin sin function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl, msg, numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl, msg, numIter+1);
         rv_1 := sin(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinSin;
 
 protected function cevalBuiltinSinh "author: PA
   Evaluates the builtin sinh function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         rv_1 := sinh(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinSinh;
 
 protected function cevalBuiltinCos "author: LP
   Evaluates the builtin cos function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         rv_1 := cos(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinCos;
 
 protected function cevalBuiltinCosh "author: PA
   Evaluates the builtin cosh function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         rv_1 := cosh(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinCosh;
 
 protected function cevalBuiltinLog "author: LP
   Evaluates the builtin Log function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl, msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl, msg,numIter+1);
         true := rv > 0; // TODO: Print error-message?
         rv_1 := log(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinLog;
 
 protected function cevalBuiltinLog10
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         true := rv > 0; // TODO: Print error-message?
         rv_1 := log10(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinLog10;
 
 protected function cevalBuiltinTan "author: LP
   Evaluates the builtin tan function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache,inEnv,inExpExpLst)
+  outValue:=
+  match (inEnv,inExpExpLst)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
-      FCore.Cache cache;
-    case (cache,env,{exp})
+    case (env,{exp})
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl, msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl, msg,numIter+1);
         rv_1 := tan(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinTan;
 
 protected function cevalBuiltinTanh "author: PA
   Evaluates the builtin tanh function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
          rv_1 := tanh(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinTanh;
 
 protected function cevalBuiltinAsin "author: PA
   Evaluates the builtin asin function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         true := rv >= -1.0 and rv <= 1.0;
         rv_1 := asin(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinAsin;
 
 protected function cevalBuiltinAcos "author: PA
   Evaluates the builtin acos function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         true := rv >= -1.0 and rv <= 1.0;
         rv_1 := acos(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinAcos;
 
 protected function cevalBuiltinAtan "author: PA
   Evaluates the builtin atan function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg) /* atan is not implemented in MetaModelica Compiler (MMC) for some strange reason. */
+    case (env, {exp}, impl, msg) /* atan is not implemented in MetaModelica Compiler (MMC) for some strange reason. */
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env, exp, impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env, exp, impl,msg,numIter+1);
         rv_1 := atan(rv);
       then
-        (cache,Values.REAL(rv_1));
+        Values.REAL(rv_1);
   end match;
 end cevalBuiltinAtan;
 
 protected function cevalBuiltinAtan2
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv,rv_1,rv_2;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp1,exp2;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp1,exp2}, impl, msg)
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv_1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.REAL(rv_2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
+        Values.REAL(rv_1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.REAL(rv_2) := ceval(env, exp2, impl, msg,numIter+1);
         rv := atan2(rv_1,rv_2);
       then
-        (cache,Values.REAL(rv));
+        Values.REAL(rv);
   end match;
 end cevalBuiltinAtan2;
 
 protected function cevalBuiltinDiv "author: LP
   Evaluates the builtin div operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv1,rv2,rv_1,rv_2;
       Integer ri,ri_1,ri1,ri2;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp1,exp2;
       Boolean impl;
       Absyn.Msg msg;
       String exp1_str,exp2_str,lh_str,rh_str;
-      FCore.Cache cache; Boolean b;
+      Boolean b;
       SourceInfo info;
 
-    case (cache, env, {exp1,exp2}, impl, msg)
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.REAL(rv2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
+        Values.REAL(rv1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.REAL(rv2) := ceval(env, exp2, impl, msg,numIter+1);
         rv_1 := rv1 / rv2;
         b := rv_1 < 0.0;
         rv_2 := if b then ceil(rv_1) else floor(rv_1);
       then
-        (cache,Values.REAL(rv_2));
-    case (cache, env, {exp1,exp2}, impl, msg)
+        Values.REAL(rv_2);
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.INTEGER(ri)) := ceval(cache,env, exp1, impl, msg,numIter+1);
+        Values.INTEGER(ri) := ceval(env, exp1, impl, msg,numIter+1);
         rv1 := intReal(ri);
-        (cache,Values.REAL(rv2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
+        Values.REAL(rv2) := ceval(env, exp2, impl, msg,numIter+1);
         Error.addInternalError("cevalBuiltinDiv got Integer and Real (type error)\n", sourceInfo());
         rv_1 := rv1 / rv2;
          b := rv_1 < 0.0;
         rv_2 := if b then ceil(rv_1) else floor(rv_1);
       then
-        (cache,Values.REAL(rv_2));
-    case (cache, env, {exp1,exp2}, impl, msg)
+        Values.REAL(rv_2);
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.INTEGER(ri)) := ceval(cache,env, exp2, impl, msg,numIter+1);
+        Values.REAL(rv1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.INTEGER(ri) := ceval(env, exp2, impl, msg,numIter+1);
         Error.addInternalError("cevalBuiltinDiv got Real and Integer (type error)\n", sourceInfo());
         rv2 := intReal(ri);
         rv_1 := rv1 / rv2;
         b := rv_1 < 0.0;
         rv_2 := if b then ceil(rv_1) else floor(rv_1);
       then
-        (cache,Values.REAL(rv_2));
-    case (cache, env, {exp1,exp2}, impl, msg)
+        Values.REAL(rv_2);
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.INTEGER(ri1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.INTEGER(ri2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
+        Values.INTEGER(ri1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.INTEGER(ri2) := ceval(env, exp2, impl, msg,numIter+1);
         ri_1 := intDiv(ri1,ri2);
       then
-        (cache,Values.INTEGER(ri_1));
-    case (cache, env, {exp1,exp2}, impl, Absyn.MSG(info = info))
+        Values.INTEGER(ri_1);
+    case (env, {exp1,exp2}, impl, Absyn.MSG(info = info))
       algorithm
-        (_,Values.REAL(rv2)) := ceval(cache,env, exp2, impl, inMsg,numIter+1);
+        Values.REAL(rv2) := ceval(env, exp2, impl, inMsg,numIter+1);
         true := (rv2 == 0.0);
         exp1_str := ExpressionBasics.printExpStr(exp1);
         exp2_str := ExpressionBasics.printExpStr(exp2);
         Error.addSourceMessage(Error.DIVISION_BY_ZERO, {exp1_str,exp2_str}, info);
       then
         fail();
-    case (cache, env, {_,exp2}, impl, Absyn.NO_MSG())
+    case (env, {_,exp2}, impl, Absyn.NO_MSG())
       algorithm
-        (_,Values.REAL(rv2)) := ceval(cache,env, exp2, impl, Absyn.NO_MSG(),numIter+1);
+        Values.REAL(rv2) := ceval(env, exp2, impl, Absyn.NO_MSG(),numIter+1);
         true := (rv2 == 0.0);
       then
         fail();
-    case (cache, env, {exp1,exp2}, impl, Absyn.MSG(info = info))
+    case (env, {exp1,exp2}, impl, Absyn.MSG(info = info))
       algorithm
-        (_,Values.INTEGER(ri2)) := ceval(cache,env, exp2, impl,  inMsg,numIter+1);
+        Values.INTEGER(ri2) := ceval(env, exp2, impl,  inMsg,numIter+1);
         true := (ri2 == 0);
         lh_str := ExpressionBasics.printExpStr(exp1);
         rh_str := ExpressionBasics.printExpStr(exp2);
         Error.addSourceMessage(Error.DIVISION_BY_ZERO, {lh_str,rh_str}, info);
       then
         fail();
-    case (cache, env, {_,exp2}, impl, Absyn.NO_MSG())
+    case (env, {_,exp2}, impl, Absyn.NO_MSG())
       algorithm
-        (_,Values.INTEGER(ri2)) := ceval(cache,env, exp2, impl, Absyn.NO_MSG(),numIter+1);
+        Values.INTEGER(ri2) := ceval(env, exp2, impl, Absyn.NO_MSG(),numIter+1);
         true := (ri2 == 0);
       then
         fail();
@@ -3297,21 +2316,19 @@ end cevalBuiltinDiv;
 
 protected function cevalBuiltinMod "author: LP
   Evaluates the builtin mod operator."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache cache = inCache;
   output Values.Value outValue;
 protected
   Values.Value v1, v2;
   DAE.Exp exp1,exp2;
 algorithm
   {exp1,exp2} := inExpExpLst;
-  (cache,v1) := ceval(cache,inEnv, exp1, impl, msg,numIter+1);
-  (cache,v2) := ceval(cache,inEnv, exp2, impl, msg,numIter+1);
+  v1 := ceval(inEnv, exp1, impl, msg,numIter+1);
+  v2 := ceval(inEnv, exp2, impl, msg,numIter+1);
   outValue := match (v1,v2,msg)
     local
       Real rv1,rv2;
@@ -3345,28 +2362,25 @@ algorithm
 end cevalBuiltinMod;
 
 protected function cevalBuiltinSum "Evaluates the builtin sum function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Values.Value v;
       list<Values.Value> vals;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp arr;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {arr}, impl, msg)
+    case (env, {arr}, impl, msg)
       algorithm
-        (cache, Values.ARRAY(valueLst = vals)) := ceval(cache,env, arr, impl, msg, numIter+1);
+        Values.ARRAY(valueLst = vals) := ceval(env, arr, impl, msg, numIter+1);
         if Types.isInteger(Expression.typeof(Expression.unboxExp(arr))) then
           if listEmpty(vals) then
             v := Values.INTEGER(0);
@@ -3380,43 +2394,40 @@ algorithm
             v as Values.REAL() := ValuesUtil.sumArrayelt(vals);
           end if;
         end if;
-      then (cache,v);
+      then v;
   end match;
 end cevalBuiltinSum;
 
 protected function cevalBuiltinMax "author: LP
   Evaluates the builtin max function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Values.Value v,v1,v2,v_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp arr,s1,s2;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {arr}, impl, msg)
+    case (env, {arr}, impl, msg)
       algorithm
-        (cache,v) := ceval(cache,env, arr, impl, msg,numIter+1);
+        v := ceval(env, arr, impl, msg,numIter+1);
         v_1 := cevalBuiltinMaxArr(v);
       then
-        (cache,v_1);
-    case (cache, env, {s1,s2}, impl, msg)
+        v_1;
+    case (env, {s1,s2}, impl, msg)
       algorithm
-        (cache,v1) := ceval(cache,env, s1, impl, msg,numIter+1);
-        (cache,v2) := ceval(cache,env, s2, impl, msg,numIter+1);
+        v1 := ceval(env, s1, impl, msg,numIter+1);
+        v2 := ceval(env, s2, impl, msg,numIter+1);
         v := cevalBuiltinMax2(v1,v2);
       then
-        (cache,v);
+        v;
   end match;
 end cevalBuiltinMax;
 
@@ -3460,37 +2471,34 @@ end cevalBuiltinMaxArr;
 
 protected function cevalBuiltinMin "author: PA
   Constant evaluation of builtin min function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Values.Value v,v1,v2,v_1;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp arr,s1,s2;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {arr}, impl, msg)
+    case (env, {arr}, impl, msg)
       algorithm
-        (cache,v) := ceval(cache,env, arr, impl, msg,numIter+1);
+        v := ceval(env, arr, impl, msg,numIter+1);
         v_1 := cevalBuiltinMinArr(v);
       then
-        (cache,v_1);
-    case (cache, env, {s1,s2}, impl, msg)
+        v_1;
+    case (env, {s1,s2}, impl, msg)
       algorithm
-        (cache,v1) := ceval(cache,env, s1, impl, msg,numIter+1);
-        (cache,v2) := ceval(cache,env, s2, impl, msg,numIter+1);
+        v1 := ceval(env, s1, impl, msg,numIter+1);
+        v2 := ceval(env, s2, impl, msg,numIter+1);
         v := cevalBuiltinMin2(v1, v2);
       then
-        (cache,v);
+        v;
   end match;
 end cevalBuiltinMin;
 
@@ -3535,74 +2543,71 @@ end cevalBuiltinMinArr;
 
 protected function cevalBuiltinRem "author: LP
   Evaluates the builtin rem operator"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv1,rv2,rvd,dr;
       Integer ri,ri1,ri2,ri_1,di;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp1,exp2;
       Boolean impl;
       Absyn.Msg msg;
       String exp1_str,exp2_str;
-      FCore.Cache cache;
       SourceInfo info;
 
-    case (cache, env, {exp1,exp2}, impl, msg)
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.REAL(rv2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
-        (cache,Values.REAL(dr)) := cevalBuiltinDiv(cache,env,{exp1,exp2},impl,msg,numIter+1);
+        Values.REAL(rv1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.REAL(rv2) := ceval(env, exp2, impl, msg,numIter+1);
+        Values.REAL(dr) := cevalBuiltinDiv(env,{exp1,exp2},impl,msg,numIter+1);
         rvd := rv1 - rv2 * dr;
       then
-        (cache,Values.REAL(rvd));
-    case (cache, env, {exp1,exp2}, impl, msg)
+        Values.REAL(rvd);
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.INTEGER(ri)) := ceval(cache,env, exp1, impl, msg,numIter+1);
+        Values.INTEGER(ri) := ceval(env, exp1, impl, msg,numIter+1);
         rv1 := intReal(ri);
-        (cache,Values.REAL(rv2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
-        (cache,Values.REAL(dr)) := cevalBuiltinDiv(cache,env,{exp1,exp2},impl,msg,numIter+1);
+        Values.REAL(rv2) := ceval(env, exp2, impl, msg,numIter+1);
+        Values.REAL(dr) := cevalBuiltinDiv(env,{exp1,exp2},impl,msg,numIter+1);
         rvd := rv1 - rv2 * dr;
       then
-        (cache,Values.REAL(rvd));
-    case (cache, env, {exp1,exp2}, impl, msg)
+        Values.REAL(rvd);
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.INTEGER(ri)) := ceval(cache,env, exp2, impl, msg,numIter+1);
+        Values.REAL(rv1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.INTEGER(ri) := ceval(env, exp2, impl, msg,numIter+1);
         rv2 := intReal(ri);
-        (cache,Values.REAL(dr)) := cevalBuiltinDiv(cache,env,{exp1,exp2},impl,msg,numIter+1);
+        Values.REAL(dr) := cevalBuiltinDiv(env,{exp1,exp2},impl,msg,numIter+1);
         rvd := rv1 - rv2 * dr;
       then
-        (cache,Values.REAL(rvd));
-    case (cache, env, {exp1,exp2}, impl, msg)
+        Values.REAL(rvd);
+    case (env, {exp1,exp2}, impl, msg)
       algorithm
-        (cache,Values.INTEGER(ri1)) := ceval(cache,env, exp1, impl, msg,numIter+1);
-        (cache,Values.INTEGER(ri2)) := ceval(cache,env, exp2, impl, msg,numIter+1);
-        (cache,Values.INTEGER(di)) := cevalBuiltinDiv(cache,env,{exp1,exp2},impl,msg,numIter+1);
+        Values.INTEGER(ri1) := ceval(env, exp1, impl, msg,numIter+1);
+        Values.INTEGER(ri2) := ceval(env, exp2, impl, msg,numIter+1);
+        Values.INTEGER(di) := cevalBuiltinDiv(env,{exp1,exp2},impl,msg,numIter+1);
         ri_1 := ri1 - ri2 * di;
       then
-        (cache,Values.INTEGER(ri_1));
-    case (cache, env, {exp1,exp2}, impl, Absyn.MSG(info = info))
+        Values.INTEGER(ri_1);
+    case (env, {exp1,exp2}, impl, Absyn.MSG(info = info))
       algorithm
-        (_,Values.REAL(rv2)) := ceval(cache,env,exp2,impl,inMsg,numIter+1);
+        Values.REAL(rv2) := ceval(env,exp2,impl,inMsg,numIter+1);
         true := (rv2 == 0.0);
         exp1_str := ExpressionBasics.printExpStr(exp1);
         exp2_str := ExpressionBasics.printExpStr(exp2);
         Error.addSourceMessage(Error.REM_ARG_ZERO, {exp1_str,exp2_str}, info);
       then
         fail();
-    case (cache, env, {exp1,exp2}, impl, Absyn.MSG(info = info))
+    case (env, {exp1,exp2}, impl, Absyn.MSG(info = info))
       algorithm
-        (_,Values.INTEGER(ri2)) := ceval(cache,env, exp2, impl, inMsg,numIter+1);
+        Values.INTEGER(ri2) := ceval(env, exp2, impl, inMsg,numIter+1);
         true := (ri2 == 0);
         exp1_str := ExpressionBasics.printExpStr(exp1);
         exp2_str := ExpressionBasics.printExpStr(exp2);
@@ -3614,70 +2619,64 @@ end cevalBuiltinRem;
 
 protected function cevalBuiltinInteger "author: LP
   Evaluates the builtin integer operator"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv;
       Integer ri;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.REAL(rv)) := ceval(cache,env,exp,impl,msg,numIter+1);
+        Values.REAL(rv) := ceval(env,exp,impl,msg,numIter+1);
         ri := realInt(rv);
       then
-        (cache,Values.INTEGER(ri));
+        Values.INTEGER(ri);
   end match;
 end cevalBuiltinInteger;
 
 protected function cevalBuiltinBoolean " @author: adrpo
   Evaluates the builtin boolean operator"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Real rv;
       Integer iv;
       Boolean bv;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       Boolean b;
       Values.Value v;
 
     // real/integer/bool -> bool
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,v) := ceval(cache, env, exp, impl,  msg, numIter+1);
+        v := ceval(env, exp, impl,  msg, numIter+1);
         b := match v
               case Values.REAL(rv) then not realEq(rv, 0.0);
               case Values.INTEGER(iv) then not intEq(iv, 0);
               case Values.BOOL(bv) then bv;
             end match;
       then
-        (cache,Values.BOOL(b));
+        Values.BOOL(b);
 
   end match;
 end cevalBuiltinBoolean;
@@ -3685,95 +2684,86 @@ end cevalBuiltinBoolean;
 protected function cevalBuiltinRooted
 "author: adrpo
   Evaluates the builtin rooted operator from MultiBody"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,_) := ceval(cache,env,exp,impl,msg,numIter+1);
+        _ := ceval(env,exp,impl,msg,numIter+1);
       then
-        (cache,Values.BOOL(true));
+        Values.BOOL(true);
   end match;
 end cevalBuiltinRooted;
 
 protected function cevalBuiltinIntegerEnumeration "author: LP
   Evaluates the builtin Integer operator"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  match (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  match (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       Integer ri;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
-        (cache,Values.ENUM_LITERAL(index = ri)) := ceval(cache,env,exp,impl,msg,numIter+1);
+        Values.ENUM_LITERAL(index = ri) := ceval(env,exp,impl,msg,numIter+1);
       then
-        (cache,Values.INTEGER(ri));
+        Values.INTEGER(ri);
   end match;
 end cevalBuiltinIntegerEnumeration;
 
 protected function cevalBuiltinDiagonal "This function generates a matrix{n,n} (A) of the vector {a,b,...,n}
   where the diagonal of A is the vector {a,b,...,n}
   ie A{1,1} == a, A{2,2} == b ..."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       list<Values.Value> vals;
       Integer dimension;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       Values.Value res;
       SourceInfo info;
       Values.Value zero;
       DAE.Type ty;
 
-    case (cache, env, {exp}, impl, msg)
+    case (env, {exp}, impl, msg)
       algorithm
         DAE.T_ARRAY(ty=ty) := Expression.typeof(exp);
-        (cache,Values.ARRAY(vals,{dimension})) := ceval(cache,env,exp,impl,msg,numIter+1);
+        Values.ARRAY(vals,{dimension}) := ceval(env,exp,impl,msg,numIter+1);
         zero := ValuesMake.makeZero(ty);
         res := Values.ARRAY(list(Values.ARRAY(list(if i==j then listGet(vals,i) else zero for i in 1:dimension),{dimension}) for j in 1:dimension), {dimension,dimension});
       then
-        (cache,res);
-    case (_, _, _, _, Absyn.MSG(info = info))
+        res;
+    case (_, _, _, Absyn.MSG(info = info))
       algorithm
         Error.addSourceMessage(Error.COMPILER_ERROR,
           {"Could not evaluate diagonal. Ceval.cevalBuiltinDiagonal failed."}, info);
@@ -3784,36 +2774,33 @@ end cevalBuiltinDiagonal;
 
 protected function cevalBuiltinCross "
   x,y => {x[2]*y[3]-x[3]*y[2],x[3]*y[1]-x[1]*y[3],x[1]*y[2]-x[2]*y[1]}"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inExpExpLst, inBoolean, inMsg)
+  outValue:=
+  matchcontinue (inEnv, inExpExpLst, inBoolean, inMsg)
     local
       list<Values.Value> xv,yv;
       Values.Value res;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp xe,ye;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       String str;
       SourceInfo info;
 
-    case (cache, env, {xe,ye}, impl, msg)
+    case (env, {xe,ye}, impl, msg)
       algorithm
-        (cache,Values.ARRAY(xv,{3})) := ceval(cache,env,xe,impl,msg,numIter+1);
-        (cache,Values.ARRAY(yv,{3})) := ceval(cache,env,ye,impl,msg,numIter+1);
+        Values.ARRAY(xv,{3}) := ceval(env,xe,impl,msg,numIter+1);
+        Values.ARRAY(yv,{3}) := ceval(env,ye,impl,msg,numIter+1);
         res := ValuesUtil.crossProduct(xv,yv);
       then
-        (cache,res);
-    case (_, _, _, _, Absyn.MSG(info = info))
+        res;
+    case (_, _, _, Absyn.MSG(info = info))
       algorithm
         str := "cross" + ExpressionBasics.printExpStr(DAE.TUPLE(inExpExpLst));
         Error.addSourceMessage(Error.FAILED_TO_EVALUATE_EXPRESSION, {str}, info);
@@ -3846,111 +2833,100 @@ algorithm
 end cevalBuiltinTranspose2;
 
 protected function cevalBuiltinSizeMatrix "Helper function for cevalBuiltinSize, for size(A) where A is a matrix."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input DAE.Exp inExp;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) :=
-  matchcontinue (inCache, inEnv, inExp, inBoolean, inMsg)
+  outValue :=
+  matchcontinue (inEnv, inExp, inBoolean, inMsg)
     local
       DAE.Type tp;
       list<Integer> sizelst;
       Values.Value v;
-      FCore.Graph env;
+      Variables env;
       DAE.ComponentRef cr;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
       DAE.Exp exp;
       DAE.Dimensions dims;
 
     // size(cr)
-    case (cache, env, DAE.CREF(componentRef = cr), _, _)
+    case (env, DAE.CREF(componentRef = cr as DAE.CREF_IDENT(subscriptLst = {})), _, _)
       algorithm
-        (cache,_,tp,_,_,_,_,_,_) := Lookup.lookupVar(cache,env, cr);
+        VARIABLE(ty = tp) := lookupVariable(cr.ident, env);
         sizelst := Types.getDimensionSizes(tp);
         v := ValuesUtil.intlistToValue(sizelst);
       then
-        (cache,v);
+        v;
 
     // For matrix expressions: [1,2;3,4]
-    case (cache, _, DAE.MATRIX(ty = DAE.T_ARRAY(dims = dims)), _, _)
+    case (_, DAE.MATRIX(ty = DAE.T_ARRAY(dims = dims)), _, _)
       algorithm
         sizelst := List.map(dims, Expression.dimensionSize);
         v := ValuesUtil.intlistToValue(sizelst);
       then
-        (cache, v);
+        v;
 
     // For other matrix expressions e.g. on array form: {{1,2},{3,4}}
-    case (cache, env, exp, impl, msg)
+    case (env, exp, impl, msg)
       algorithm
-        (cache,Values.ARRAY(dimLst=sizelst)) := ceval(cache,env, exp, impl, msg,numIter+1);
+        Values.ARRAY(dimLst=sizelst) := ceval(env, exp, impl, msg,numIter+1);
         v := ValuesUtil.intlistToValue(sizelst);
       then
-        (cache,v);
+        v;
   end matchcontinue;
 end cevalBuiltinSizeMatrix;
 
 protected function cevalBuiltinFail
   "This function constant evaluates calls to the fail() function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpl;
   input Boolean inImpl;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  outCache := inCache;
   outValue := Values.META_FAIL();
 end cevalBuiltinFail;
 
 protected function cevalBuiltinFill
   "This function constant evaluates calls to the fill function."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpl;
   input Boolean inImpl;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) :=
-  match (inCache, inExpl)
+  outValue :=
+  match inExpl
     local
       DAE.Exp fill_exp;
       list<DAE.Exp> dims;
       Values.Value fill_val;
-      FCore.Cache cache;
-    case (cache, fill_exp :: dims)
+    case fill_exp :: dims
       algorithm
-        (cache, fill_val) := ceval(cache, inEnv, fill_exp, inImpl, inMsg, numIter+1);
-        (cache, fill_val) := cevalBuiltinFill2(cache, inEnv, fill_val, dims, inImpl, inMsg, numIter);
+        fill_val := ceval(inEnv, fill_exp, inImpl, inMsg, numIter+1);
+        fill_val := cevalBuiltinFill2(inEnv, fill_val, dims, inImpl, inMsg, numIter);
       then
-        (cache, fill_val);
+        fill_val;
   end match;
 end cevalBuiltinFill;
 
 protected function cevalBuiltinFill2
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input Values.Value inFillValue;
   input list<DAE.Exp> inDims;
   input Boolean inImpl;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) :=
-  match (inCache, inDims)
+  outValue :=
+  match inDims
     local
       DAE.Exp dim;
       list<DAE.Exp> rest_dims;
@@ -3958,20 +2934,19 @@ algorithm
       list<Integer> array_dims;
       Values.Value fill_value;
       list<Values.Value> fill_vals;
-      FCore.Cache cache;
 
-    case (cache, {}) then (cache, inFillValue);
+    case {} then inFillValue;
 
-    case (cache, dim :: rest_dims)
+    case dim :: rest_dims
       algorithm
-        (cache, fill_value) := cevalBuiltinFill2(cache, inEnv, inFillValue,
+        fill_value := cevalBuiltinFill2(inEnv, inFillValue,
           rest_dims, inImpl, inMsg, numIter);
-        (cache, Values.INTEGER(int_dim)) := ceval(cache, inEnv, dim, inImpl, inMsg, numIter+1);
+        Values.INTEGER(int_dim) := ceval(inEnv, dim, inImpl, inMsg, numIter+1);
         fill_vals := List.fill(fill_value, int_dim);
         array_dims := ValuesUtil.valueDimensions(fill_value);
         array_dims := int_dim :: array_dims;
       then
-        (cache, Values.ARRAY(fill_vals, array_dims));
+        Values.ARRAY(fill_vals, array_dims);
   end match;
 end cevalBuiltinFill2;
 
@@ -4102,13 +3077,11 @@ algorithm
 end cevalRelationNotEqual;
 
 function cevalRange
-  input FCore.Cache cache;
-  input FCore.Graph env;
+  input Variables env;
   input DAE.Exp rangeExp;
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 protected
   DAE.Exp start;
@@ -4121,8 +3094,8 @@ protected
   list<Values.Value> arr;
 algorithm
   DAE.RANGE(ty = range_ty, start = start, step = step, stop = stop) := rangeExp;
-  (outCache, vstart) := ceval(cache, env, start, impl, msg, numIter + 1);
-  (outCache, vstop) := ceval(outCache, env, stop, impl, msg, numIter + 1);
+  vstart := ceval(env, start, impl, msg, numIter + 1);
+  vstop := ceval(env, stop, impl, msg, numIter + 1);
 
   arr := match (vstart, vstop)
     case (Values.BOOL(), Values.BOOL())
@@ -4132,7 +3105,7 @@ algorithm
     case (Values.INTEGER(), Values.INTEGER())
       algorithm
         if isSome(step) then
-          (outCache, Values.INTEGER(istep)) := ceval(outCache, env, Util.getOption(step), impl, msg, numIter + 1);
+          Values.INTEGER(istep) := ceval(env, Util.getOption(step), impl, msg, numIter + 1);
         else
           istep := 1;
         end if;
@@ -4146,7 +3119,7 @@ algorithm
     case (Values.REAL(), Values.REAL())
       algorithm
         if isSome(step) then
-          (outCache, Values.REAL(rstep)) := ceval(outCache, env, Util.getOption(step), impl, msg, numIter + 1);
+          Values.REAL(rstep) := ceval(env, Util.getOption(step), impl, msg, numIter + 1);
         else
           rstep := 1.0;
         end if;
@@ -4195,557 +3168,178 @@ end makeEnumValue;
 
 public function cevalList "This function does constant
   evaluation on a list of expressions."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Exp> inExpExpLst;
   input Boolean inBoolean;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache = inCache;
   output list<Values.Value> outValuesValueLst = {};
 protected
   list<DAE.Exp> expLstNew = inExpExpLst;
   Values.Value v;
 algorithm
   for exp in expLstNew loop
-    (outCache, v) := ceval(outCache, inEnv, exp, inBoolean, inMsg, numIter+1);
+    v := ceval(inEnv, exp, inBoolean, inMsg, numIter+1);
     outValuesValueLst := v :: outValuesValueLst;
   end for;
   outValuesValueLst := listReverseInPlace(outValuesValueLst);
 end cevalList;
 
-public function cevalCref "Evaluates ComponentRef, i.e. variables, by
-  looking up variables in the environment."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+public function cevalCref
+  "Evaluates a component reference to a variable in inEnv."
+  input Variables inEnv;
   input DAE.ComponentRef inComponentRef;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
+protected
+  Option<Variable> var;
 algorithm
-  (outCache,outValue) :=
-  matchcontinue (inCache, inEnv, inComponentRef, inBoolean, inMsg)
+  var := UnorderedMap.get(ComponentReferenceBasics.crefFirstIdent(inComponentRef), inEnv.variables);
+
+  outValue := match (var, inBoolean, inMsg)
     local
-      DAE.Binding binding;
       Values.Value v;
-      FCore.Graph env, classEnv, componentEnv;
-      DAE.ComponentRef c;
-      Boolean impl;
-      Absyn.Msg msg;
-      String scope_str,str, name;
-      FCore.Cache cache;
-      Option<DAE.Const> const_for_range;
-      DAE.Type ty;
-      DAE.Attributes attr;
-      InstTypes.SplicedExpData splicedExpData;
       SourceInfo info;
 
-    // Try to lookup the variables binding and constant evaluate it.
-    case (cache, env, c, impl, msg)
-      algorithm
-        (cache,attr,ty,binding,const_for_range,splicedExpData,classEnv,componentEnv,name) := Lookup.lookupVar(cache, env, c);
-         // send the entire shebang to cevalCref2 so we don't have to do lookup var again!
-        (cache, v) := cevalCref_dispatch(cache, env, c, attr, ty, binding, const_for_range, splicedExpData, classEnv, componentEnv, name, impl,msg,numIter);
-      then
-        (cache, v);
+    case (SOME(VARIABLE(value = SOME(v))), _, _)
+      then cevalCrefValue(inEnv, inComponentRef, v, inBoolean, inMsg, numIter);
 
-    // failure in lookup and we have the MSG go-ahead to print the error
-    case (cache, env, c, (false), Absyn.MSG(info = info))
+    case (NONE(), false, Absyn.MSG(info = info))
       algorithm
-        failure(Lookup.lookupVar(cache,env, c));
-        scope_str := FGraph.printGraphPathStr(env);
-        str := ComponentReferenceBasics.printComponentRefStr(c);
-        Error.addSourceMessage(Error.LOOKUP_VARIABLE_ERROR, {str,scope_str}, info);
+        Error.addSourceMessage(Error.LOOKUP_VARIABLE_ERROR,
+          {ComponentReferenceBasics.printComponentRefStr(inComponentRef), inEnv.scope}, info);
       then
         fail();
-
-    // failure in lookup but NO_MSG, silently fail and move along
-    /*case (cache,env,c,(impl as false),Absyn.NO_MSG(),_)
-      algorithm
-        failure((_,_,_,_,_,_,_,_,_) = Lookup.lookupVar(cache,env, c));
-      then
-        fail();*/
-  end matchcontinue;
+  end match;
 end cevalCref;
 
-public function cevalCref_dispatch
-  "Helper function to cevalCref"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+protected function cevalCrefValue
+  "Applies the subscripts and the record fields of a component reference to
+   the value of its first identifier."
+  input Variables inEnv;
   input DAE.ComponentRef inCref;
-  input DAE.Attributes inAttr;
-  input DAE.Type inType;
-  input DAE.Binding inBinding;
-  input Option<DAE.Const> constForRange;
-  input InstTypes.SplicedExpData inSplicedExpData;
-  input FCore.Graph inClassEnv;
-  input FCore.Graph inComponentEnv;
-  input String  inFQName;
-  input Boolean inImpl;
-  input Absyn.Msg inMsg;
+  input Values.Value inValue;
+  input Boolean impl;
+  input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) := match (inAttr, inBinding, constForRange, inImpl, inMsg)
+  outValue := match inCref
     local
-      FCore.Cache cache;
       Values.Value v;
-      String str, scope_str, s1, s2, s3;
-      SCode.Variability variability;
+      list<Values.Value> vals;
+      list<String> names;
 
-    // A variable with no binding and SOME for range constness -> a for iterator
-    case (_, DAE.UNBOUND(), SOME(_), _, _) then fail();
+    case DAE.CREF_IDENT()
+      then cevalSubscriptValue(inEnv, inCref.subscriptLst, inValue, impl, msg, numIter + 1);
 
-    // A variable without a binding -> error in a simulation model
-    // and we can only check that at the DAE level!
-    case (_, DAE.UNBOUND(), NONE(), false, Absyn.MSG())
+    case DAE.CREF_QUAL()
       algorithm
-        str := ComponentReferenceBasics.printComponentRefStr(inCref);
-        scope_str := FGraph.printGraphPathStr(inEnv);
-        // Error.addSourceMessage(Error.NO_CONSTANT_BINDING, {str, scope_str}, info);
-        if Flags.isSet(Flags.CEVAL) then
-          Debug.traceln("- Ceval.cevalCref on: " + str + " failed with no constant binding in scope: " + scope_str);
-        end if;
-        // build a default binding for it!
-        s1 := FGraph.printGraphPathStr(inEnv);
-        s2 := ComponentReferenceBasics.printComponentRefStr(inCref);
-        s3 := TypesDump.printTypeStr(inType);
-        v := Types.typeToValue(inType);
-        v := Values.EMPTY(s1, s2, v, s3);
-        // i would really like to have SourceInfo to put in Values.EMPTY here!
-        // to easier report errors later on and also to have DAE.ComponentRef and DAE.Type
-        // but unfortunately DAE depends on Values and they should probably be merged !
-        // Actually, at a second thought we SHOULD NOT HAVE VALUES AT ALL, WE SHOULD HAVE
-        // JUST ONE DAE.Exp.CONSTANT_EXPRESSION(exp, constantness, type)!
+        Values.RECORD(orderd = vals, comp = names) :=
+          cevalSubscriptValue(inEnv, inCref.subscriptLst, inValue, impl, msg, numIter + 1);
+        v := listGet(vals, List.position(ComponentReferenceBasics.crefFirstIdent(inCref.componentRef), names));
       then
-        (inCache, v);
-
-    // A variable with a binding -> constant evaluate the binding
-    case (DAE.ATTR(variability=variability), _, _, _, _)
-      algorithm
-        // We might try to ceval variables in reduction scope... but it can't be helped since we do things in a ***** way in Inst/Static
-        true := SCodeUtil.isParameterOrConst(variability) or inImpl or FGraph.inForLoopScope(inEnv);
-        false := crefEqualValue(inCref, inBinding);
-        (cache, v) := cevalCrefBinding(inCache, inEnv, inCref, inBinding, inImpl, inMsg, numIter);
-        // print("Eval cref: " + ComponentReferenceBasics.printComponentRefStr(inCref) + "\n  in scope " + FGraph.printGraphPathStr(inEnv) + "\n");
-        cache := FCore.addEvaluatedCref(cache,variability,ComponentReferenceBasics.crefStripLastSubs(inCref));
-      then
-        (cache, v);
+        cevalCrefValue(inEnv, inCref.componentRef, v, impl, msg, numIter);
   end match;
-end cevalCref_dispatch;
+end cevalCrefValue;
 
-public function cevalCrefBinding "Helper function to cevalCref.
-  Evaluates variables by evaluating their bindings."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.ComponentRef inComponentRef;
-  input DAE.Binding inBinding;
-  input Boolean inBoolean "impl";
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache,outValue) := matchcontinue (inCache, inEnv, inComponentRef, inBinding, inBoolean, inMsg)
-    local
-      DAE.ComponentRef cr,e1;
-      list<DAE.Subscript> subsc;
-      Values.Value res,v,e_val;
-      FCore.Graph env;
-      Boolean impl;
-      Absyn.Msg msg;
-      String expstr,s1,s2,str;
-      DAE.Exp exp;
-      FCore.Cache cache;
-      list<DAE.Var> vl;
-      Absyn.Path tpath;
-      DAE.Type ty;
-      SourceInfo info;
-      DAE.Binding binding;
-
-    /*
-    case (cache,env,cr,_,impl,msg)
-      algorithm
-        print("Ceval: " +
-          ComponentReferenceBasics.printComponentRefStr(cr) + " | " +
-          FGraph.printGraphPathStr(env) + " | " +
-          DAEUtil.printBindingExpStr(inBinding) +
-          "\n");
-      then
-        fail();*/
-
-    case (cache, env, cr, DAE.VALBOUND(valBound = v), impl, msg)
-      algorithm
-        subsc := ComponentReference.crefLastSubs(cr);
-        (cache,res) := cevalSubscriptValue(cache, env, subsc, v, impl,msg,numIter+1);
-      then
-        (cache,res);
-
-    // take the bindings form the cref type if is a record that has bindings for everything!
-    case (cache, env, DAE.CREF_IDENT(_, ty, {}), DAE.UNBOUND(), _, Absyn.MSG(info))
-      algorithm
-        DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = tpath),
-           varLst = vl) := Types.arrayElementType(ty);
-        true := Types.allHaveBindings(vl);
-        binding := InstBinding.makeRecordBinding(cache, env, tpath, ty, vl, {}, info);
-        (cache, res) := cevalCrefBinding(cache, env, inComponentRef, binding, inBoolean, inMsg, numIter+1);
-      then
-        (cache, res);
-
-    case (_, _, _, DAE.UNBOUND(), (false), Absyn.MSG(_)) then fail();
-
-    case (_, _, _, DAE.UNBOUND(), (true), Absyn.MSG(_))
-      algorithm
-        true := Flags.isSet(Flags.CEVAL);
-        Debug.trace("#- Ceval.cevalCrefBinding: Ignoring unbound when implicit\n");
-      then
-        fail();
-
-    // REDUCTION bindings
-    case (cache, env, cr, DAE.EQBOUND(exp = exp,constant_ = DAE.C_CONST()), impl, msg)
-      algorithm
-        DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(path = Absyn.IDENT()), iterators = {DAE.REDUCTIONITER()}) := exp;
-        (cache,v) := ceval(cache, env, exp, impl,msg,numIter+1);
-        subsc := ComponentReference.crefLastSubs(cr);
-        (cache,res) := cevalSubscriptValue(cache, env, subsc, v, impl,msg,numIter+1);
-      then
-        (cache,res);
-
-    // arbitrary expressions, value exists.
-    case (cache, env, cr, DAE.EQBOUND(evaluatedExp = SOME(e_val)), impl, msg)
-      algorithm
-        subsc := ComponentReference.crefLastSubs(cr);
-        (cache,res) := cevalSubscriptValue(cache,env, subsc, e_val, impl,msg,numIter+1);
-      then
-        (cache,res);
-
-    // arbitrary expressions. When binding has optional value.
-    case (cache, env, cr, DAE.EQBOUND(exp = exp,constant_ = DAE.C_CONST()), impl, msg)
-      algorithm
-        (cache,v) := ceval(cache, env, exp, impl, msg, numIter+1);
-        subsc := ComponentReference.crefLastSubs(cr);
-        (cache,res) := cevalSubscriptValue(cache,env, subsc, v, impl,msg,numIter+1);
-      then
-        (cache,res);
-
-    // arbitrary expressions. When binding has optional value.
-    case (cache, env, cr, DAE.EQBOUND(exp = exp,constant_ = DAE.C_PARAM()), impl, msg)
-      algorithm
-        // TODO: Ugly hack to prevent infinite recursion. If we have a binding r = r that
-        // can for instance come from a modifier, this can cause an infinite loop here if r has no value.
-        false := isRecursiveBinding(cr,exp);
-
-        (cache,v) := ceval(cache, env, exp, impl, msg, numIter+1);
-        subsc := ComponentReference.crefLastSubs(cr);
-        (cache,res) := cevalSubscriptValue(cache, env, subsc, v, impl,msg,numIter+1);
-      then
-        (cache,res);
-
-    // if the binding has constant-ness DAE.C_VAR we cannot constant evaluate.
-    case (_, _, _, DAE.EQBOUND(exp = exp,constant_ = DAE.C_VAR()), _, Absyn.MSG(_))
-      algorithm
-        true := Flags.isSet(Flags.CEVAL);
-        Debug.trace("#- Ceval.cevalCrefBinding failed (nonconstant EQBOUND(");
-        expstr := ExpressionBasics.printExpStr(exp);
-        Debug.trace(expstr);
-        Debug.traceln("))");
-      then
-        fail();
-
-    case (_, env, e1, _, _, _)
-      algorithm
-        true := Flags.isSet(Flags.CEVAL);
-        s1 := ComponentReferenceBasics.printComponentRefStr(e1);
-        s2 := TypesDump.printBindingStr(inBinding);
-        str := FGraph.printGraphPathStr(env);
-        str := stringAppendList({"- Ceval.cevalCrefBinding: ",
-                s1, " = [", s2, "] in env:", str, " failed"});
-        Debug.traceln(str);
-        //print("ENV: " + FGraph.printGraphStr(inEnv) + "\n");
-      then
-        fail();
-  end matchcontinue;
-end cevalCrefBinding;
-
-protected function isRecursiveBinding " help function to cevalCrefBinding"
-input DAE.ComponentRef cr;
-input DAE.Exp exp;
-output Boolean res;
-algorithm
-  res := matchcontinue exp
-    case _ algorithm
-      res := List.any(Expression.extractCrefsFromExp(exp), function ComponentReferenceBasics.crefEqual(inComponentRef2 = cr));
-    then res;
-    else false;
-  end matchcontinue;
-end isRecursiveBinding;
-
-
-public function cevalSubscriptValue "Helper function to cevalCrefBinding. It applies
-  subscripts to array values to extract array elements."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+public function cevalSubscriptValue "Applies subscripts to array values to extract array elements."
+  input Variables inEnv;
   input list<DAE.Subscript> inExpSubscriptLst "subscripts to extract";
   input Values.Value inValue;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := match (inCache, inEnv, inExpSubscriptLst, inValue, inBoolean, inMsg)
+  outValue := match (inEnv, inExpSubscriptLst, inValue, inBoolean, inMsg)
     local
       Integer n;
       Values.Value subval,res,v;
-      FCore.Graph env;
+      Variables env;
       DAE.Exp exp;
       list<DAE.Subscript> subs;
       list<Values.Value> lst,sliceLst,subvals;
       list<Integer> slice;
       Boolean impl;
       Absyn.Msg msg;
-      FCore.Cache cache;
 
     // we have a subscript which is an index or an enumeration literal scalar, try to constant evaluate it
-    case (cache, env, (DAE.INDEX(exp = exp) :: subs), Values.ARRAY(valueLst = lst), impl, msg)
+    case (env, (DAE.INDEX(exp = exp) :: subs), Values.ARRAY(valueLst = lst), impl, msg)
       algorithm
-        (cache,v) := ceval(cache, env, exp, impl, msg,numIter+1);
+        v := ceval(env, exp, impl, msg,numIter+1);
         n := match v
              case Values.INTEGER(n) then n;
              case Values.ENUM_LITERAL(index = n) then n;
             end match;
         subval := listGet(lst, n);
-        (cache,res) := cevalSubscriptValue(cache, env, subs, subval, impl,msg,numIter+1);
+        res := cevalSubscriptValue(env, subs, subval, impl,msg,numIter+1);
       then
-        (cache,res);
+        res;
 
     // slices
-    case (cache, env, (DAE.SLICE(exp = exp) :: subs), Values.ARRAY(valueLst = lst), impl, msg)
+    case (env, (DAE.SLICE(exp = exp) :: subs), Values.ARRAY(valueLst = lst), impl, msg)
       algorithm
-        (cache,Values.ARRAY(valueLst = sliceLst)) := ceval(cache, env, exp, impl,msg,numIter+1);
+        Values.ARRAY(valueLst = sliceLst) := ceval(env, exp, impl,msg,numIter+1);
         slice := List.map(sliceLst, ValuesUtil.valueInteger);
         subvals := List.map1r(slice, listGet, lst);
-        (cache,lst) := cevalSubscriptValueList(cache,env, subs, subvals, impl,msg,numIter);
+        lst := cevalSubscriptValueList(env, subs, subvals, impl,msg,numIter);
         res := ValuesMake.makeArray(lst);
       then
-        (cache,res);
+        res;
 
     // we have a wholedim, apply the rest of the subscripts to each element of the array.
-    case (cache, env, (DAE.WHOLEDIM() :: subs), subval as Values.ARRAY(), impl, msg)
+    case (env, (DAE.WHOLEDIM() :: subs), subval as Values.ARRAY(), impl, msg)
       algorithm
         if listEmpty(subs) then
           // If the wholedim is the last subscript we can just return the value as it is.
           res := subval;
         else
-          (cache,lst) := cevalSubscriptValueList(cache, env, subs, subval.valueLst, impl, msg, numIter+1);
+          lst := cevalSubscriptValueList(env, subs, subval.valueLst, impl, msg, numIter+1);
           res := ValuesMake.makeArray(lst);
         end if;
       then
-        (cache, res);
+        res;
 
     // we have no subscripts but we have a value, return it
-    case (cache, _, {}, v, _, _) then (cache,v);
-
-    /*// failtrace
-    case (cache, env, subs, inValue, dims, _, _, _)
-      algorithm
-        true = Flags.isSet(Flags.FAILTRACE);
-        Debug.traceln("- Ceval.cevalSubscriptValue failed on:" +
-          "\n env: " + FGraph.printGraphPathStr(env) +
-          "\n subs: " + stringDelimitList(List.map(subs, ExpressionBasics.printSubscriptStr), ", ") +
-          "\n value: " + ValuesDump.printValStr(inValue) +
-          "\n dim sizes: " + stringDelimitList(List.map(dims, intString), ", ")
-        );
-      then
-        fail();*/
+    case (_, {}, v, _, _) then v;
   end match;
 end cevalSubscriptValue;
 
 protected function cevalSubscriptValueList "Applies subscripts to array values to extract array elements."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.Subscript> inExpSubscriptLst "subscripts to extract";
   input list<Values.Value> inValue;
   input Boolean inBoolean "impl";
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output list<Values.Value> outValue;
 algorithm
-  (outCache,outValue) :=
-  match (inCache, inEnv, inExpSubscriptLst, inValue, inBoolean, inMsg)
+  outValue :=
+  match (inEnv, inExpSubscriptLst, inValue, inBoolean, inMsg)
     local
       Values.Value subval,res;
-      FCore.Graph env;
+      Variables env;
       list<Values.Value> lst,subvals;
       Boolean impl;
       Absyn.Msg msg;
       list<DAE.Subscript> subs;
-      FCore.Cache cache;
-    case (cache, _, _, {}, _, _) then (cache,{});
-    case (cache, env, subs, subval::subvals, impl, msg)
+    case (_, _, {}, _, _) then {};
+    case (env, subs, subval::subvals, impl, msg)
       algorithm
-        (cache,res) := cevalSubscriptValue(cache,env, subs, subval, impl,msg,numIter+1);
-        (cache,lst) := cevalSubscriptValueList(cache,env, subs, subvals, impl,msg,numIter);
+        res := cevalSubscriptValue(env, subs, subval, impl,msg,numIter+1);
+        lst := cevalSubscriptValueList(env, subs, subvals, impl,msg,numIter);
       then
-        (cache,res::lst);
+        res::lst;
   end match;
 end cevalSubscriptValueList;
-
-public function cevalSubscripts "This function relates a list of subscripts to their canonical
-  forms, which is when all expressions are evaluated to constant
-  values. For instance
-  the subscript list {1,p,q} (as in x[1,p,q]) where p and q have constant values 2,3 respectively will become
-  {1,2,3} (resulting in x[1,2,3]).
-  adrpo: do not fail if you cannot evaluate one, just move to the next one!"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<DAE.Subscript> inExpSubscriptLst;
-  input list<Integer> inIntegerLst;
-  input Boolean inBoolean "impl";
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output list<DAE.Subscript> outExpSubscriptLst;
-algorithm
-  (outCache,outExpSubscriptLst) :=
-  matchcontinue (inCache, inEnv, inExpSubscriptLst, inIntegerLst, inBoolean, inMsg)
-    local
-      DAE.Subscript sub_1,sub;
-      list<DAE.Subscript> subs_1,subs;
-      FCore.Graph env;
-      Integer dim;
-      list<Integer> dims;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-
-    // empty case
-    case (cache, _, {}, _, _, _) then (cache,{});
-
-    // we have subscripts and we can evaluate the first
-    case (cache, env, (sub :: subs), (dim :: dims), impl, msg)
-      algorithm
-        (cache,sub_1) := cevalSubscript(cache, env, sub, dim, impl,msg,numIter+1);
-        (cache,subs_1) := cevalSubscripts(cache, env, subs, dims, impl,msg,numIter);
-      then
-        (cache,sub_1 :: subs_1);
-
-    // we have subscripts and we CANNOT evaluate the first, move to next
-    case (cache, env, (sub :: subs), (dim :: dims), impl, msg)
-      algorithm
-        failure(cevalSubscript(cache, env, sub, dim, impl,msg,numIter+1));
-        (cache,subs_1) := cevalSubscripts(cache, env, subs, dims, impl,msg,numIter);
-      then
-        (cache,sub :: subs_1);
-  end matchcontinue;
-end cevalSubscripts;
-
-public function cevalSubscript "This function relates a subscript to its canonical forms, which
-  is when all expressions are evaluated to constant values."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Subscript inSubscript;
-  input Integer inInteger;
-  input Boolean inBoolean "impl";
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output DAE.Subscript outSubscript;
-algorithm
-  (outCache,outSubscript) :=
-  matchcontinue (inCache, inEnv, inSubscript, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      Values.Value v1;
-      DAE.Exp e1_1,e1;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-
-    // the entire dimension, nothing to do
-    case (cache, _, DAE.WHOLEDIM(), _, _) then (cache,DAE.WHOLEDIM());
-
-    // An enumeration literal is already constant
-    case (cache, _, DAE.INDEX(exp = DAE.ENUM_LITERAL()), _, _)
-      then (cache, inSubscript);
-
-    // an expression index that can be constant evaluated, indexing using enum or bool
-    case (cache, env, DAE.INDEX(exp = e1), impl, msg)
-      algorithm
-        (cache,v1) := ceval(cache, env, e1, impl, msg, numIter+1);
-        e1_1 := match v1
-                 case Values.INTEGER(_) then ValuesUtil.valueExp(v1);
-                 case Values.ENUM_LITERAL() then ValuesUtil.valueExp(v1);
-                 case Values.BOOL(_) then ValuesUtil.valueExp(v1);
-               end match;
-      then
-        (cache,DAE.INDEX(e1_1));
-
-    // an expression slice that can be constant evaluated
-    case (cache, env, DAE.SLICE(exp = e1), impl, msg)
-      algorithm
-        (cache,v1) := ceval(cache,env, e1, impl,msg,numIter+1);
-        e1_1 := ValuesUtil.valueExp(v1, SOME(e1));
-      then
-        (cache,DAE.SLICE(e1_1));
-
-  end matchcontinue;
-end cevalSubscript;
-
-protected function crefEqualValue ""
-  input DAE.ComponentRef c;
-  input DAE.Binding v;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match v
-    local
-      DAE.ComponentRef cr;
-
-    case DAE.EQBOUND(DAE.CREF(cr,_),NONE(),_,_)
-      then ComponentReferenceBasics.crefEqual(c,cr);
-
-    else false;
-
-  end match;
-end crefEqualValue;
-
-protected function dimensionSliceInRange "
-Checks that the values of a dimension slice is all in the range 1 to dim size
-if so returns true, else returns false"
-  input Values.Value arr;
-  input Integer dimSize;
-  output Boolean inRange;
-algorithm
-  inRange := matchcontinue arr
-    local
-      Integer indx,dim;
-      list<Values.Value> vlst;
-      list<Integer> dims;
-
-    case Values.ARRAY(valueLst = {}) then true;
-
-    case Values.ARRAY(valueLst = Values.INTEGER(indx)::vlst, dimLst = dim::dims)
-      algorithm
-        dim := dim-1;
-        dims := dim::dims;
-        true := indx <= dimSize;
-        true := dimensionSliceInRange(Values.ARRAY(vlst,dims),dimSize);
-      then true;
-
-    else false;
-
-  end matchcontinue;
-end dimensionSliceInRange;
 
 protected function cevalReduction
   "Help function to ceval. Evaluates reductions calls, such as
     'sum(i for i in 1:5)'"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input Absyn.Path opPath;
   input Option<Values.Value> inCurValue;
   input DAE.Exp exp;
@@ -4759,48 +3353,39 @@ protected function cevalReduction
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache newCache;
   output Option<Values.Value> result;
 algorithm
-  (newCache, result) := match (inCache, inEnv, opPath, inCurValue, inValueMatrix)
+  result := match (inEnv, opPath, inCurValue, inValueMatrix)
     local
       list<Values.Value> vals;
-      FCore.Graph new_env,env;
-      FCore.Cache cache;
+      Variables new_env,env;
       list<Integer> dims;
       list<list<Values.Value>> valueMatrix;
       Option<Values.Value> curValue;
 
-    case (cache, _, Absyn.IDENT("list"), SOME(Values.LIST(vals)), {})
+    case (_, Absyn.IDENT("array"), SOME(Values.ARRAY(vals,dims)), {})
       algorithm
         vals := listReverse(vals);
-      then (cache, SOME(Values.LIST(vals)));
-    case (cache, _, Absyn.IDENT("listReverse"), SOME(Values.LIST(_)), {})
-      then (cache, inCurValue);
-    case (cache, _, Absyn.IDENT("array"), SOME(Values.ARRAY(vals,dims)), {})
-      algorithm
-        vals := listReverse(vals);
-      then (cache, SOME(Values.ARRAY(vals,dims)));
+      then SOME(Values.ARRAY(vals,dims));
 
-    case (cache, _, _, curValue, {})
-      then (cache, curValue);
+    case (_, _, curValue, {})
+      then curValue;
 
-    case (cache, env, _, curValue, vals :: valueMatrix)
+    case (env, _, curValue, vals :: valueMatrix)
       algorithm
         // Bind the iterator
         // print("iterators: " + stringDelimitList(list(ValuesDump.valString(v) for v in vals), ",") + "\n");
         new_env := extendFrameForIterators(env, iteratorNames, vals, iterTypes);
         // Calculate var1 of the folding function
-        (cache, curValue) := cevalReductionEvalAndFold(cache, new_env, opPath, curValue, exp, exprType, foldName, resultName, foldExp, impl, msg,numIter+1);
+        curValue := cevalReductionEvalAndFold(new_env, opPath, curValue, exp, exprType, foldName, resultName, foldExp, impl, msg,numIter+1);
         // Fold the rest of the reduction
-        (cache, curValue) := cevalReduction(cache, env, opPath, curValue, exp, exprType, foldName, resultName, foldExp, iteratorNames, valueMatrix, iterTypes, impl, msg,numIter);
-      then (cache, curValue);
+        curValue := cevalReduction(env, opPath, curValue, exp, exprType, foldName, resultName, foldExp, iteratorNames, valueMatrix, iterTypes, impl, msg,numIter);
+      then curValue;
   end match;
 end cevalReduction;
 
 protected function cevalReductionEvalAndFold "Evaluate the reduction body and fold"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input Absyn.Path opPath;
   input Option<Values.Value> inCurValue;
   input DAE.Exp exp;
@@ -4811,29 +3396,26 @@ protected function cevalReductionEvalAndFold "Evaluate the reduction body and fo
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache newCache;
   output Option<Values.Value> result;
 algorithm
-  (newCache,result) := match (inCache, inEnv, inCurValue)
+  result := match (inEnv, inCurValue)
     local
       Values.Value value;
       Option<Values.Value> curValue;
-      FCore.Cache cache;
-      FCore.Graph env;
+      Variables env;
 
-    case (cache, env, curValue)
+    case (env, curValue)
       algorithm
-        (cache, value) := ceval(cache, env, exp, impl, msg,numIter+1);
+        value := ceval(env, exp, impl, msg,numIter+1);
         // print("cevalReductionEval: " + ExpressionBasics.printExpStr(exp) + " => " + ValuesDump.valString(value) + "\n");
-        (cache, result) := cevalReductionFold(cache, env, opPath, curValue, value, foldName, resultName, foldExp, exprType, impl, msg,numIter);
+        result := cevalReductionFold(env, opPath, curValue, value, foldName, resultName, foldExp, exprType, impl, msg,numIter);
         // print("cevalReductionEval => " + Util.applyOptionOrDefault(result, ValuesDump.valString, "") + "\n");
-      then (cache, result);
+      then result;
   end match;
 end cevalReductionEvalAndFold;
 
 protected function cevalReductionFold "Fold the reduction body"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input Absyn.Path opPath;
   input Option<Values.Value> inCurValue;
   input Values.Value inValue;
@@ -4844,39 +3426,28 @@ protected function cevalReductionFold "Fold the reduction body"
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache newCache;
   output Option<Values.Value> result;
 algorithm
-  (newCache,result) := match (inCache,opPath,inCurValue,foldExp)
+  result := match (opPath,inCurValue,foldExp)
     local
       DAE.Exp exp;
       Values.Value value;
-      FCore.Cache cache;
-      FCore.Graph env;
 
-    case (cache,Absyn.IDENT("array"),SOME(value),_)
+    case (Absyn.IDENT("array"),SOME(value),_)
       algorithm
-        value := valueArrayCons(ValuesUtil.unboxIfBoxedVal(inValue),value);
-      then (cache,SOME(value));
-    case (cache,Absyn.IDENT("list"),SOME(value),_)
-      algorithm
-        value := valueCons(ValuesUtil.unboxIfBoxedVal(inValue),value);
-      then (cache,SOME(value));
-    case (cache,Absyn.IDENT("listReverse"),SOME(value),_)
-      algorithm
-        value := valueCons(ValuesUtil.unboxIfBoxedVal(inValue),value);
-      then (cache,SOME(value));
-    case (cache,_,NONE(),_)
-      then (cache,SOME(inValue));
+        value := valueArrayCons(inValue,value);
+      then SOME(value);
+    case (_,NONE(),_)
+      then SOME(inValue);
 
-    case (cache,_,SOME(value),SOME(exp))
+    case (_,SOME(value),SOME(exp))
       algorithm
         // print("cevalReductionFold " + ExpressionBasics.printExpStr(exp) + ", " + ValuesDump.valString(inValue) + ", " + ValuesUtil.valString(value) + "\n");
         /* TODO: Store the actual types somewhere... */
-        env := FGraph.addForIterator(inEnv, foldName, exprType, DAE.VALBOUND(inValue, DAE.BINDING_FROM_DEFAULT_VALUE()), SCode.VAR(), SOME(DAE.C_CONST()));
-        env := FGraph.addForIterator(env, resultName, exprType, DAE.VALBOUND(value, DAE.BINDING_FROM_DEFAULT_VALUE()), SCode.VAR(), SOME(DAE.C_CONST()));
-        (cache, value) := ceval(cache, env, exp, impl, msg,numIter+1);
-      then (cache, SOME(value));
+        addVariable(foldName, exprType, SOME(inValue), inEnv);
+        addVariable(resultName, exprType, SOME(value), inEnv);
+        value := ceval(inEnv, exp, impl, msg,numIter+1);
+      then SOME(value);
   end match;
 end cevalReductionFold;
 
@@ -4902,30 +3473,12 @@ algorithm
   end match;
 end valueArrayCons;
 
-protected function valueCons
-  "Returns the cons of two values. Used by cevalReduction for list reductions."
-  input Values.Value inV1;
-  input Values.Value inV2;
-  output Values.Value res;
-algorithm
-  res := match(inV1, inV2)
-    local
-      list<Values.Value> vals;
-      Values.Value v1;
-
-    case (Values.META_BOX(v1), Values.LIST(vals)) then Values.LIST(v1::vals);
-    case (v1, Values.LIST(vals)) then Values.LIST(v1::vals);
-  end match;
-end valueCons;
-
 protected function cevalReductionIterators
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<DAE.ReductionIterator> inIterators;
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache outCache = inCache;
   output list<list<Values.Value>> vals = {};
   output list<String> names = {};
   output list<Integer> dims = {};
@@ -4940,9 +3493,9 @@ protected
 algorithm
   for iter in inIterators loop
     DAE.REDUCTIONITER(id, exp, guardExp, ty) := iter;
-    (outCache, val) := ceval(outCache, inEnv, exp, impl, msg, numIter+1);
+    val := ceval(inEnv, exp, impl, msg, numIter+1);
     iterVals := ValuesUtil.arrayOrListVals(val, true);
-    (outCache, iterVals) := filterReductionIterator(outCache, inEnv, id, ty, iterVals, guardExp, impl, msg, numIter);
+    iterVals := filterReductionIterator(inEnv, id, ty, iterVals, guardExp, impl, msg, numIter);
 
     vals := iterVals :: vals;
     names := id :: names;
@@ -4952,8 +3505,7 @@ algorithm
 end cevalReductionIterators;
 
 protected function filterReductionIterator
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input String id;
   input DAE.Type ty;
   input list<Values.Value> inVals;
@@ -4961,56 +3513,61 @@ protected function filterReductionIterator
   input Boolean impl;
   input Absyn.Msg msg;
   input Integer numIter;
-  output FCore.Cache outCache;
-  output list<Values.Value> outVals;
+  output list<Values.Value> outVals = {};
+protected
+  DAE.Exp exp;
+  Boolean b;
+  list<tuple<String, Option<Variable>>> saved;
 algorithm
-  (outCache,outVals) := match (inCache, inEnv, inVals, guardExp)
-    local
-      DAE.Exp exp;
-      Values.Value val;
-      Boolean b;
-      FCore.Graph new_env,env;
-      FCore.Cache cache;
-      list<Values.Value> vals;
+  if isNone(guardExp) then
+    outVals := inVals;
+    return;
+  end if;
 
-   case (cache, _, {}, _) then (cache,{});
-    case (cache, env, val::vals, SOME(exp))
-      algorithm
-        new_env := FGraph.addForIterator(env, id, ty, DAE.VALBOUND(val, DAE.BINDING_FROM_DEFAULT_VALUE()), SCode.VAR(), SOME(DAE.C_CONST()));
-        (cache,Values.BOOL(b)) := ceval(cache,new_env,exp,impl,msg,numIter+1);
-        (cache,vals) := filterReductionIterator(cache,env,id,ty,vals,guardExp,impl,msg,numIter);
-        vals := if b then val::vals else vals;
-      then (cache,vals);
-    case (cache, _, vals, NONE()) then (cache,vals);
-  end match;
+  SOME(exp) := guardExp;
+  saved := saveVariables({id}, inEnv);
+
+  try
+    for val in inVals loop
+      addVariable(id, ty, SOME(val), inEnv);
+      Values.BOOL(b) := ceval(inEnv, exp, impl, msg, numIter + 1);
+
+      if b then
+        outVals := val :: outVals;
+      end if;
+    end for;
+  else
+    restoreVariables(saved, inEnv);
+    fail();
+  end try;
+
+  restoreVariables(saved, inEnv);
+  outVals := listReverseInPlace(outVals);
 end filterReductionIterator;
-
 protected function extendFrameForIterators
-  input FCore.Graph inEnv;
+  input Variables inEnv;
   input list<String> inNames;
   input list<Values.Value> inVals;
   input list<DAE.Type> inTys;
-  output FCore.Graph outEnv;
+  output Variables outEnv = inEnv;
 algorithm
-  outEnv := match (inEnv,inNames,inVals,inTys)
+  _ := match (inNames, inVals, inTys)
     local
       String name;
       Values.Value val;
       DAE.Type ty;
-      FCore.Graph env;
       list<String> names;
       list<Values.Value> vals;
       list<DAE.Type> tys;
 
-    case (env,{},{},{}) then env;
-    case (env,name::names,val::vals,ty::tys)
+    case ({}, {}, {}) then ();
+    case (name :: names, val :: vals, ty :: tys)
       algorithm
-        env := FGraph.addForIterator(env, name, ty, DAE.VALBOUND(val, DAE.BINDING_FROM_DEFAULT_VALUE()), SCode.VAR(), SOME(DAE.C_CONST()));
-        env := extendFrameForIterators(env,names,vals,tys);
-      then env;
+        addVariable(name, ty, SOME(val), inEnv);
+        extendFrameForIterators(inEnv, names, vals, tys);
+      then ();
   end match;
 end extendFrameForIterators;
-
 protected function backpatchArrayReduction
   input Absyn.Path path;
   input Absyn.ReductionIterType iterType;
@@ -5026,16 +3583,6 @@ algorithm
     case (Absyn.IDENT("array"),Absyn.COMBINE(),Values.ARRAY(valueLst=vals),_)
       algorithm
         value := backpatchArrayReduction3(vals,listReverse(dims),ValuesMake.makeArray);
-        // print(ValuesDump.valString(value));print("\n");
-      then value;
-    case (Absyn.IDENT("list"),Absyn.COMBINE(),Values.LIST(vals),_)
-      algorithm
-        value := backpatchArrayReduction3(vals,listReverse(dims),ValuesMake.makeList);
-        // print(ValuesDump.valString(value));print("\n");
-      then value;
-    case (Absyn.IDENT("listReverse"),Absyn.COMBINE(),Values.LIST(vals),_)
-      algorithm
-        value := backpatchArrayReduction3(vals,listReverse(dims),ValuesMake.makeList);
         // print(ValuesDump.valString(value));print("\n");
       then value;
     else inValue;
@@ -5077,503 +3624,22 @@ algorithm
 end backpatchArrayReduction3;
 
 public function cevalSimple
-  "A simple expression does not need cache, etc"
   input DAE.Exp exp;
   output Values.Value val;
 algorithm
-  (_,val) := ceval(FCore.emptyCache(),FGraph.empty(),exp,false,Absyn.MSG(Absyn.dummyInfo),0);
+  val := ceval(noVariables(),exp,false,Absyn.MSG(Absyn.dummyInfo),0);
 end cevalSimple;
 
 public function cevalSimpleWithFunctionTreeReturnExp
-  "A simple expression does not need cache, etc"
   input DAE.Exp exp;
   input AvlTreePathFunction.Tree functions;
   output DAE.Exp oexp;
 protected
   Values.Value val;
-  FCore.Cache cache;
-  FCore.StructuralParameters structuralParameters;
-  Mutable<AvlTreePathFunction.Tree> functionTree;
 algorithm
-  structuralParameters := (AvlSetCR.EMPTY(),{});
-  functionTree := Mutable.create(functions);
-  cache := FCore.CACHE(NONE(), functionTree, structuralParameters, Absyn.IDENT(""));
-  (_,val) := ceval(cache, FGraph.empty(), exp, false, Absyn.MSG(Absyn.dummyInfo),0);
+  val := ceval(noVariables(functions), exp, false, Absyn.MSG(Absyn.dummyInfo),0);
   oexp := ValuesUtil.valueExp(val, SOME(exp));
 end cevalSimpleWithFunctionTreeReturnExp;
-
-public function cevalAstExp
-"Part of meta-programming using CODE.
-  This function evaluates a piece of Expression AST, replacing Eval(variable)
-  with the value of the variable, given that it is of type \"Expression\".
-
-  Example: y = Code(1 + x)
-           2 + 5  ( x + Eval(y) )  =>   2 + 5  ( x + 1 + x )"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.Exp inExp;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output Absyn.Exp outExp;
-algorithm
-  (outCache,outExp) :=
-  matchcontinue (inCache, inEnv, inExp, inBoolean, inMsg)
-    local
-      Absyn.Exp e,e1_1,e2_1,e1,e2,e_1,cond_1,then_1,else_1,cond,then_,else_,exp,e3_1,e3;
-      FCore.Graph env;
-      Absyn.Operator op;
-      Boolean impl;
-      Absyn.Msg msg;
-      list<tuple<Absyn.Exp, Absyn.Exp>> nest_1,nest;
-      list<Absyn.Exp> expl_1,expl;
-      FCore.Cache cache;
-      DAE.Exp daeExp;
-      list<list<Absyn.Exp>> lstExpl_1,lstExpl;
-
-    case (cache, _, (e as Absyn.INTEGER()), _, _) then (cache,e);
-    case (cache, _, (e as Absyn.REAL()), _, _) then (cache,e);
-    case (cache, _, (e as Absyn.CREF()), _, _) then (cache,e);
-    case (cache, _, (e as Absyn.STRING()), _, _) then (cache,e);
-    case (cache, _, (e as Absyn.BOOL()), _, _) then (cache,e);
-
-    case (cache, env, Absyn.BINARY(exp1 = e1,op = op,exp2 = e2), impl, msg)
-      algorithm
-        (cache,e1_1) := cevalAstExp(cache,env, e1, impl, msg, info);
-        (cache,e2_1) := cevalAstExp(cache,env, e2, impl, msg, info);
-      then
-        (cache,Absyn.BINARY(e1_1,op,e2_1));
-
-    case (cache, env, Absyn.UNARY(op = op,exp = e), impl, msg)
-      algorithm
-        (cache,e_1) := cevalAstExp(cache,env, e, impl, msg, info);
-      then
-        (cache,Absyn.UNARY(op,e_1));
-
-    case (cache, env, Absyn.LBINARY(exp1 = e1,op = op,exp2 = e2), impl, msg)
-      algorithm
-        (cache,e1_1) := cevalAstExp(cache,env, e1, impl, msg, info);
-        (cache,e2_1) := cevalAstExp(cache,env, e2, impl, msg, info);
-      then
-        (cache,Absyn.LBINARY(e1_1,op,e2_1));
-
-    case (cache, env, Absyn.LUNARY(op = op,exp = e), impl, msg)
-      algorithm
-        (cache,e_1) := cevalAstExp(cache,env, e, impl, msg, info);
-      then
-        (cache,Absyn.LUNARY(op,e_1));
-
-    case (cache, env, Absyn.RELATION(exp1 = e1,op = op,exp2 = e2), impl, msg)
-      algorithm
-        (cache,e1_1) := cevalAstExp(cache,env, e1, impl, msg, info);
-        (cache,e2_1) := cevalAstExp(cache,env, e2, impl, msg, info);
-      then
-        (cache,Absyn.RELATION(e1_1,op,e2_1));
-
-    case (cache, env, Absyn.IFEXP(ifExp = cond,trueBranch = then_,elseBranch = else_,elseIfBranch = nest), impl, msg)
-      algorithm
-        (cache,cond_1) := cevalAstExp(cache,env, cond, impl, msg, info);
-        (cache,then_1) := cevalAstExp(cache,env, then_, impl, msg, info);
-        (cache,else_1) := cevalAstExp(cache,env, else_, impl, msg, info);
-        (cache,nest_1) := cevalAstExpexpList(cache,env, nest, impl, msg, info);
-      then
-        (cache,Absyn.IFEXP(cond_1,then_1,else_1,nest_1));
-
-    case (cache, env, Absyn.CALL(function_ = Absyn.CREF_IDENT(name = "Eval",subscripts = {}),functionArgs = Absyn.FUNCTIONARGS(args = {e},argNames = {})), impl, msg)
-      algorithm
-        (cache,daeExp,_) := Static.elabExp(cache, env, e, impl, true, DAE.NOPRE(), info);
-        (cache,Values.CODE(Absyn.C_EXPRESSION(exp))) := ceval(cache, env, daeExp, impl,msg,0);
-      then
-        (cache,exp);
-
-    case (cache, _, (e as Absyn.CALL()), _, _) then (cache,e);
-
-    case (cache, env, Absyn.ARRAY(arrayExp = expl), impl, msg)
-      algorithm
-        (cache,expl_1) := cevalAstExpList(cache,env, expl, impl, msg, info);
-      then
-        (cache,Absyn.ARRAY(expl_1));
-
-    case (cache, env, Absyn.MATRIX(matrix = lstExpl), impl, msg)
-      algorithm
-        (cache,lstExpl_1) := cevalAstExpListList(cache, env, lstExpl, impl, msg, info);
-      then
-        (cache,Absyn.MATRIX(lstExpl_1));
-
-    case (cache, env, Absyn.RANGE(start = e1,step = SOME(e2),stop = e3), impl, msg)
-      algorithm
-        (cache,e1_1) := cevalAstExp(cache,env, e1, impl, msg, info);
-        (cache,e2_1) := cevalAstExp(cache,env, e2, impl, msg, info);
-        (cache,e3_1) := cevalAstExp(cache,env, e3, impl, msg, info);
-      then
-        (cache,Absyn.RANGE(e1_1,SOME(e2_1),e3_1));
-
-    case (cache, env, Absyn.RANGE(start = e1,step = NONE(),stop = e3), impl, msg)
-      algorithm
-        (cache,e1_1) := cevalAstExp(cache,env, e1, impl, msg, info);
-        (cache,e3_1) := cevalAstExp(cache,env, e3, impl, msg, info);
-      then
-        (cache,Absyn.RANGE(e1_1,NONE(),e3_1));
-
-    case (cache, env, Absyn.TUPLE(expressions = expl), impl, msg)
-      algorithm
-        (cache,expl_1) := cevalAstExpList(cache,env, expl, impl, msg, info);
-      then
-        (cache,Absyn.TUPLE(expl_1));
-
-    case (cache, _, Absyn.END(), _, _) then (cache,Absyn.END());
-
-    case (cache, _, (e as Absyn.CODE()), _, _) then (cache,e);
-
-  end matchcontinue;
-end cevalAstExp;
-
-public function cevalAstExpList
-"List version of cevalAstExp"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.Exp> inAbsynExpLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output list<Absyn.Exp> outAbsynExpLst;
-algorithm
-  (outCache,outAbsynExpLst) :=
-  match (inCache, inEnv, inAbsynExpLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      Absyn.Msg msg;
-      Absyn.Exp e;
-      list<Absyn.Exp> res,es;
-      Boolean impl;
-      FCore.Cache cache;
-
-    case (cache, _, {}, _, _) then (cache,{});
-
-    case (cache, env, (e :: es), impl, msg)
-      algorithm
-        (cache,_) := cevalAstExp(cache,env, e, impl, msg, info);
-        (cache,res) := cevalAstExpList(cache,env, es, impl, msg, info);
-      then
-        (cache,e :: res);
-  end match;
-end cevalAstExpList;
-
-protected function cevalAstExpListList "function: cevalAstExpListList"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<list<Absyn.Exp>> inAbsynExpLstLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output list<list<Absyn.Exp>> outAbsynExpLstLst;
-algorithm
-  (outCache,outAbsynExpLstLst) :=
-  match (inCache, inEnv, inAbsynExpLstLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      Absyn.Msg msg;
-      list<Absyn.Exp> e;
-      list<list<Absyn.Exp>> res,es;
-      Boolean impl;
-      FCore.Cache cache;
-
-    case (cache, _, {}, _, _) then (cache,{});
-
-    case (cache, env, (e :: es), impl, msg)
-      algorithm
-        (cache,_) := cevalAstExpList(cache,env, e, impl, msg, info);
-        (cache,res) := cevalAstExpListList(cache,env, es, impl, msg, info);
-      then
-        (cache,e :: res);
-  end match;
-end cevalAstExpListList;
-
-public function cevalAstElt
-"Evaluates an ast constructor for Element nodes, e.g.
-  Code(parameter Real x=1;)"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.Element inElement;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  output FCore.Cache outCache;
-  output Absyn.Element outElement;
-algorithm
-  (outCache,outElement) :=
-  match (inCache,inEnv,inElement,inBoolean,inMsg)
-    local
-      list<Absyn.ComponentItem> citems_1,citems;
-      FCore.Graph env;
-      Boolean f,impl;
-      Option<Absyn.RedeclareKeywords> r;
-      Absyn.InnerOuter io;
-      Absyn.ElementAttributes attr;
-      Absyn.TypeSpec tp;
-      SourceInfo info;
-      Option<Absyn.ConstrainClass> c;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache,env,Absyn.ELEMENT(finalPrefix = f,redeclareKeywords = r,innerOuter = io,specification = Absyn.COMPONENTS(attributes = attr,typeSpec = tp,components = citems),info = (info as SOURCEINFO()),constrainClass = c),impl,msg)
-      algorithm
-        (cache,citems_1) := cevalAstCitems(cache,env, citems, impl, msg, info);
-      then
-        (cache,Absyn.ELEMENT(f,r,io,Absyn.COMPONENTS(attr,tp,citems_1),info,c));
-  end match;
-end cevalAstElt;
-
-protected function cevalAstCitems
-"Helper function to cevalAstElt."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.ComponentItem> inAbsynComponentItemLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output list<Absyn.ComponentItem> outAbsynComponentItemLst;
-algorithm
-  (outCache,outAbsynComponentItemLst) :=
-  matchcontinue (inCache, inEnv, inAbsynComponentItemLst, inBoolean, inMsg)
-    local
-      Absyn.Msg msg;
-      list<Absyn.ComponentItem> res,xs;
-      Option<Absyn.Modification> modopt_1,modopt;
-      list<Absyn.Subscript> ad_1,ad;
-      FCore.Graph env;
-      String id;
-      Option<Absyn.Exp> cond;
-      Option<Absyn.Comment> cmt;
-      Boolean impl;
-      Absyn.ComponentItem x;
-      FCore.Cache cache;
-    case (cache, _, {}, _, _) then (cache,{});
-    case (cache, env, (Absyn.COMPONENTITEM(component = Absyn.COMPONENT(name = id,arrayDim = ad,modification = modopt),condition = cond,comment = cmt) :: xs), impl, msg) /* If one component fails, the rest should still succeed */
-      algorithm
-        (cache,res) := cevalAstCitems(cache,env, xs, impl, msg, info);
-        (cache,modopt_1) := cevalAstModopt(cache,env, modopt, impl, msg, info);
-        (cache,ad_1) := cevalAstArraydim(cache,env, ad, impl, msg, info);
-      then
-        (cache,Absyn.COMPONENTITEM(Absyn.COMPONENT(id,ad_1,modopt_1),cond,cmt) :: res);
-    case (cache, env, (x :: xs), impl, msg) /* If one component fails, the rest should still succeed */
-      algorithm
-        (cache,res) := cevalAstCitems(cache,env, xs, impl, msg, info);
-      then
-        (cache,x :: res);
-  end matchcontinue;
-end cevalAstCitems;
-
-protected function cevalAstModopt
-"function: cevalAstModopt"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Option<Absyn.Modification> inAbsynModificationOption;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output Option<Absyn.Modification> outAbsynModificationOption;
-algorithm
-  (outCache,outAbsynModificationOption) :=
-  match (inCache, inEnv, inAbsynModificationOption, inBoolean, inMsg)
-    local
-      Absyn.Modification res,mod;
-      FCore.Graph env;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-    case (cache, env, SOME(mod), impl, msg)
-      algorithm
-        (cache,res) := cevalAstModification(cache,env, mod, impl, msg, info);
-      then
-        (cache,SOME(res));
-    case (cache, _, NONE(), _, _) then (cache,NONE());
-  end match;
-end cevalAstModopt;
-
-protected function cevalAstModification "This function evaluates Eval(variable) inside an AST Modification  and replaces
-  the Eval operator with the value of the variable if it has a type \"Expression\""
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.Modification inModification;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output Absyn.Modification outModification;
-algorithm
-  (outCache,outModification) :=
-  match (inCache, inEnv, inModification, inBoolean, inMsg)
-    local
-      Absyn.Exp e_1,e;
-      list<Absyn.ElementArg> eltargs_1,eltargs;
-      FCore.Graph env;
-      Boolean impl;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      SourceInfo info2;
-    case (cache, env, Absyn.CLASSMOD(elementArgLst = eltargs,eqMod = Absyn.EQMOD(e,info2)), impl, msg)
-      algorithm
-        (cache,e_1) := cevalAstExp(cache,env, e, impl, msg, info);
-        (cache,eltargs_1) := cevalAstEltargs(cache,env, eltargs, impl, msg, info);
-      then
-        (cache,Absyn.CLASSMOD(eltargs_1,Absyn.EQMOD(e_1,info2)));
-    case (cache, env, Absyn.CLASSMOD(elementArgLst = eltargs,eqMod = Absyn.NOMOD()), impl, msg)
-      algorithm
-        (cache,eltargs_1) := cevalAstEltargs(cache,env, eltargs, impl, msg, info);
-      then
-        (cache,Absyn.CLASSMOD(eltargs_1,Absyn.NOMOD()));
-  end match;
-end cevalAstModification;
-
-protected function cevalAstEltargs "Helper function to cevalAstModification."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<Absyn.ElementArg> inAbsynElementArgLst;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output list<Absyn.ElementArg> outAbsynElementArgLst;
-algorithm
-  (outCache,outAbsynElementArgLst):=
-  matchcontinue (inCache, inEnv, inAbsynElementArgLst, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      Absyn.Msg msg;
-      Absyn.Modification mod_1,mod;
-      list<Absyn.ElementArg> res,args;
-      Boolean b,impl;
-      Absyn.Each e;
-      Option<String> stropt;
-      Absyn.ElementArg m;
-      FCore.Cache cache;
-      SourceInfo mod_info;
-      Absyn.Path p;
-
-    case (cache, _, {}, _, _) then (cache,{});
-    /* TODO: look through redeclarations for Eval(var) as well */
-    case (cache, env, (Absyn.MODIFICATION(finalPrefix = b,eachPrefix = e,path = p,modification = SOME(mod),comment = stropt, info = mod_info) :: args), impl, msg)
-      algorithm
-        (cache,mod_1) := cevalAstModification(cache,env, mod, impl, msg, info);
-        (cache,res) := cevalAstEltargs(cache,env, args, impl, msg, info);
-      then
-        (cache,Absyn.MODIFICATION(b,e,p,SOME(mod_1),stropt,mod_info) :: res);
-    case (cache, env, (m :: args), impl, msg) /* TODO: look through redeclarations for Eval(var) as well */
-      algorithm
-        (cache,res) := cevalAstEltargs(cache,env, args, impl, msg, info);
-      then
-        (cache,m :: res);
-  end matchcontinue;
-end cevalAstEltargs;
-
-protected function cevalAstArraydim "Helper function to cevaAstCitems"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.ArrayDim inArrayDim;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output Absyn.ArrayDim outArrayDim;
-algorithm
-  (outCache,outArrayDim) :=
-  match (inCache, inEnv, inArrayDim, inBoolean, inMsg)
-    local
-      FCore.Graph env;
-      Absyn.Msg msg;
-      list<Absyn.Subscript> res,xs;
-      Boolean impl;
-      Absyn.Exp e;
-      FCore.Cache cache;
-    case (cache, _, {}, _, _) then (cache,{});
-    case (cache, env, (Absyn.NOSUB() :: xs), impl, msg)
-      algorithm
-        (cache,res) := cevalAstArraydim(cache,env, xs, impl, msg, info);
-      then
-        (cache,Absyn.NOSUB() :: res);
-    case (cache, env, (Absyn.SUBSCRIPT(subscript = e) :: xs), impl, msg)
-      algorithm
-        (cache,res) := cevalAstArraydim(cache,env, xs, impl, msg, info);
-        (cache,_) := cevalAstExp(cache,env, e, impl, msg, info);
-      then
-        (cache,Absyn.SUBSCRIPT(e) :: res);
-  end match;
-end cevalAstArraydim;
-
-protected function cevalAstExpexpList
-"For IFEXP"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input list<tuple<Absyn.Exp, Absyn.Exp>> inExpTpls;
-  input Boolean inBoolean;
-  input Absyn.Msg inMsg;
-  input SourceInfo info;
-  output FCore.Cache outCache;
-  output list<tuple<Absyn.Exp, Absyn.Exp>> outExpTpls;
-algorithm
-  (outCache, outExpTpls) :=
-  match (inCache, inEnv, inExpTpls, inBoolean, inMsg)
-    local
-      Absyn.Msg msg;
-      Absyn.Exp e1_1,e2_1,e1,e2;
-      list<tuple<Absyn.Exp, Absyn.Exp>> res,xs;
-      FCore.Graph env;
-      Boolean impl;
-      FCore.Cache cache;
-    case (cache, _, {}, _, _) then (cache,{});
-    case (cache, env, ((e1,e2) :: xs), impl, msg)
-      algorithm
-        (cache,e1_1) := cevalAstExp(cache,env, e1, impl, msg, info);
-        (cache,e2_1) := cevalAstExp(cache,env, e2, impl, msg, info);
-        (cache,res) := cevalAstExpexpList(cache,env, xs, impl, msg, info);
-      then
-        (cache,(e1_1,e2_1) :: res);
-  end match;
-end cevalAstExpexpList;
-
-public function cevalDimension
-  "Constant evaluates a dimension, returning the size of the dimension as a value."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Dimension inDimension;
-  input Boolean inImpl;
-  input Absyn.Msg inMsg;
-  input Integer numIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache, outValue) :=
-  match inDimension
-    local
-      Integer dim_int;
-      DAE.Exp exp;
-      FCore.Cache cache;
-      Values.Value res;
-
-    // Integer dimension, already constant.
-    case DAE.DIM_INTEGER(integer = dim_int)
-      then (inCache, Values.INTEGER(dim_int));
-
-    // Enumeration dimension, already constant.
-    case DAE.DIM_ENUM(size = dim_int)
-      then (inCache, Values.INTEGER(dim_int));
-
-    case DAE.DIM_BOOLEAN()
-      then (inCache, Values.INTEGER(2));
-
-    // Dimension given by expression, evaluate the expression.
-    case DAE.DIM_EXP(exp = exp)
-      algorithm
-        (cache, res) := ceval(inCache, inEnv, exp, inImpl, inMsg, numIter+1);
-      then
-        (cache, res);
-
-  end match;
-end cevalDimension;
 
 protected function makeReductionAllCombinations
   input list<list<Values.Value>> inValMatrix;

@@ -23,7 +23,7 @@ model EndUnknown
   Real x(start=1);
 equation
   der(x) = -a * x;
-  annotation(__OpenModelica_commandLineOptions="-d=noevalfunc,gen");
+  annotation(__OpenModelica_commandLineOptions="-d=noevalfunc");
 end EndUnknown;
 
 // Result:

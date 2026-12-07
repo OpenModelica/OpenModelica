@@ -116,7 +116,7 @@ template SourceFiles(list<String> sourceFiles)
     >>
 end SourceFiles;
 
-template fmiModelVariables(SimCode simCode, String FMUVersion)
+template fmiModelVariables(SimCode simCode)
  "Generates code for ModelVariables file for FMU target."
 ::=
 match simCode
@@ -127,59 +127,59 @@ case MODELINFO(vars=SIMVARS(stateVars=stateVars)) then
   <<
   <%System.tmpTickReset(0)%>
   <%vars.stateVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.derivativeVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.algVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.discreteAlgVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.paramVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.aliasVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%System.tmpTickReset(0)%>
   <%vars.intAlgVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.intParamVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.intAliasVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%System.tmpTickReset(0)%>
   <%vars.boolAlgVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.boolParamVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.boolAliasVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%System.tmpTickReset(0)%>
   <%vars.stringAlgVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.stringParamVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%vars.stringAliasVars |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
   ;separator="\n"%>
   <%System.tmpTickReset(0)%>
   <%externalFunctions(modelInfo)%>
   >>
   <<
   <ModelVariables>
-  <%if scalarVariables then scalarVariables else if isFMIVersion20(FMUVersion) then fmi2TimeVariable(simCode)%>
+  <%if scalarVariables then scalarVariables else fmi2TimeVariable(simCode)%>
   </ModelVariables>
   >>
 end fmiModelVariables;
@@ -201,59 +201,30 @@ template fmi2TimeVariable(SimCode simCode)
   >>
 end fmi2TimeVariable;
 
-template ScalarVariable(SimVar simVar, SimCode simCode, list<SimVar> stateVars, String FMUVersion)
+template ScalarVariable(SimVar simVar, SimCode simCode, list<SimVar> stateVars)
  "Generates code for ScalarVariable file for FMU target."
 ::=
 match simVar
 case SIMVAR(type_ = T_ARRAY()) then
   /* roll out array as XML file only supports scalars */
   '<%getScalarElements(simVar) |> var =>
-    ScalarVariable(var, simCode, stateVars, FMUVersion)
+    ScalarVariable(var, simCode, stateVars)
     ;separator="\n"%>'
 case SIMVAR(__) then
   if stringEq(CodegenUtil.crefStr(name),"$dummy") then
   <<>>
   else if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then
   <<>>
-  else if isFMIVersion20(FMUVersion) then
-    if isSome(exportVar) then
-      <<
-      <!-- Index of variable = "<%getVariableFMIIndex(simVar)%>" -->
-      <ScalarVariable
-        <%ScalarVariableAttribute2(simVar, simCode)%>>
-        <%ScalarVariableType2(simVar, simCode, stateVars)%>
-      </ScalarVariable>
-      >>
-    else
-      ''
-  else
-  <<
-  <ScalarVariable
-    <%ScalarVariableAttribute(simVar)%>>
-    <%ScalarVariableType(simVar)%>
-  </ScalarVariable>
-  >>
+  else if isSome(exportVar) then
+    <<
+    <!-- Index of variable = "<%getVariableFMIIndex(simVar)%>" -->
+    <ScalarVariable
+      <%ScalarVariableAttribute2(simVar, simCode)%>>
+      <%ScalarVariableType2(simVar, simCode, stateVars)%>
+    </ScalarVariable>
+    >>
 end ScalarVariable;
 
-template ScalarVariableAttribute(SimVar simVar)
- "Generates code for ScalarVariable Attribute file for FMU target."
-::=
-match simVar
-  case SIMVAR(__) then
-  let valueReference = '<%System.tmpTick()%>'
-  let variability_ = getVariabilityFMI1(variability, type_)
-  let description = if comment then 'description="<%Util.escapeModelicaStringToXmlString(comment)%>"'
-  let alias = getAliasVar(aliasvar)
-  let caus = getCausality(causality)
-  <<
-  name="<%System.stringReplace(crefStrNoUnderscore(name),"$", "_D_")%>"
-  valueReference="<%valueReference%>"
-  <%description%>
-  variability="<%variability_%>"
-  causality="<%caus%>"
-  alias="<%alias%>"
-  >>
-end ScalarVariableAttribute;
 
 template getCausality(Option<Causality> c)
  "Returns the Causality Attribute of ScalarVariable."
@@ -262,44 +233,11 @@ match c
   case SOME(NONECAUS(__)) then "none"
   case SOME(OUTPUT(__)) then "output"
   case SOME(INPUT(__)) then "input"
-  else "internal" // needed to support for FMI 1.0 since causality= PARAMETER, CALCULATED__PARAMETER and LOCAL are not handled
+  else "internal"
 end getCausality;
 
-template getVariability(Option<SimCodeVar.Variability> variability_)
- "Returns the variability Attribute of ScalarVariable."
-::=
-match variability_
-  case SOME(DISCRETE(__)) then "discrete"
-  case SOME(FIXED(__)) then "parameter" // FMI 1.0 do not have fixed
-  case SOME(CONSTANT(__)) then "constant"
-  case SOME(CONTINUOUS(__)) then "continuous"
-  else "continuous"
-end getVariability;
 
-template getVariabilityFMI1(Option<SimCodeVar.Variability> variability_, DAE.Type type_)
- "getVariability of an FMI 1.0 ScalarVariable: continuous is for Real only, as
-  in FMI 2.0 (see getVariabilityFMI2)."
-::=
-match type_
-  case T_REAL(__) then getVariability(variability_)
-  else
-    match variability_
-      case SOME(CONTINUOUS(__)) then "discrete"
-      case NONE() then "discrete"
-      else getVariability(variability_)
-end getVariabilityFMI1;
 
-template getAliasVar(AliasVariable aliasvar)
- "Returns the alias Attribute of ScalarVariable."
-::=
-match aliasvar
-  case NOALIAS(__) then "noAlias"
-  /* We don't handle the alias and negatedAlias properly. If a variable is alias it must get the valueReference of the aliased variable. */
-  /*case ALIAS(__) then "alias"
-  case NEGATEDALIAS(__) then "negatedAlias"
-  */
-  else "noAlias"
-end getAliasVar;
 
 template ScalarVariableType(SimVar simvar)
  "Generates code for ScalarVariable Type file for FMU target."
@@ -332,16 +270,6 @@ case SIMVAR(initialValue = initialValue, causality = causality, type_ = type_) t
         else ''
 end StartString;
 
-template ScalarVariableTypeRealAttribute(String unit, String displayUnit)
- "Generates code for ScalarVariable Type Real file for FMU target."
-::=
-  let unit_ = if unit then 'unit="<%Util.escapeModelicaStringToXmlString(unit)%>"'
-  let displayUnit_ = if displayUnit then 'displayUnit="<%Util.escapeModelicaStringToXmlString(displayUnit)%>"'
-  <<
-   <%unit_%> <%displayUnit_%>
-  >>
-end ScalarVariableTypeRealAttribute;
-
 template externalFunctions(ModelInfo modelInfo)
  "Generates external function definitions."
 ::=
@@ -363,22 +291,6 @@ template externalFunction(SimCodeFunction.Function fn)
       >>
 end externalFunction;
 
-template Implementation()
- "Generate Co-simulation Implementation section"
-::=
-  <<
-  <Implementation>
-    <CoSimulation_StandAlone>
-      <Capabilities
-        canHandleVariableCommunicationStepSize="true"
-        canHandleEvents="true"
-        canBeInstantiatedOnlyOncePerProcess="false"
-        canInterpolateInputs="true"
-        maxOutputDerivativeOrder="0"/>
-    </CoSimulation_StandAlone>
-  </Implementation>
-  >>
-end Implementation;
 
 template ModelStructure(Option<FmiModelStructure> fmiModelStructure)
  "Generates ModelStructure"
@@ -701,14 +613,6 @@ case SIMVAR(initialValue = initialValue) then
     else ''
 end startString3;
 
-template startString2Helper(Option<Exp> exp, DAE.Type type_)
-::=
-match exp
-    case SOME((e as exp)) then '<%initValXml(e, "")%>'
-    // if start expression is none then assigne defaultvalues for start attribute based on Type
-    else '<%initDefaultValXml(type_)%>'
-end startString2Helper;
-
 template MinString2(SimVar simvar)
 ::=
 match simvar
@@ -912,7 +816,7 @@ case (BASEUNIT(__)) then
 case (NOBASEUNIT()) then ""
 end baseUnitAttributes;
 
-template fmiTypeDefinitions(SimCode simCode, String FMUVersion)
+template fmiTypeDefinitions(SimCode simCode)
  "Generates code for TypeDefinitions for FMU target."
 ::=
 match simCode
@@ -920,38 +824,37 @@ case SIMCODE(modelInfo=modelInfo) then
 match modelInfo
 case MODELINFO(vars=SIMVARS(__)) then
   <<
-  <%TypeDefinitionsHelper(simCode, SimCodeCodegenUtil.getEnumerationTypes(vars), FMUVersion)%>
+  <%TypeDefinitionsHelper(simCode, SimCodeCodegenUtil.getEnumerationTypes(vars))%>
   >>
 end fmiTypeDefinitions;
 
-template TypeDefinitionsHelper(SimCode simCode, list<SimCodeVar.SimVar> vars, String FMUVersion)
+template TypeDefinitionsHelper(SimCode simCode, list<SimCodeVar.SimVar> vars)
  "Generates code for TypeDefinitions for FMU target."
 ::=
-  let clocks = if isFMIVersion10(FMUVersion) then "" else if Flags.getConfigBool(Flags.EXPORT_CLOCKS_IN_MODELDESCRIPTION) then TypeDefinitionsClocks(simCode) else ""
+  let clocks = if Flags.getConfigBool(Flags.EXPORT_CLOCKS_IN_MODELDESCRIPTION) then TypeDefinitionsClocks(simCode) else ""
   if boolOr(intGt(listLength(vars), 0), boolNot(stringEq(clocks, ""))) then
   <<
   <TypeDefinitions>
-    <%vars |> var => TypeDefinition(var,FMUVersion) ;separator="\n"%>
+    <%vars |> var => TypeDefinition(var) ;separator="\n"%>
     <%clocks%>
   </TypeDefinitions>
   >>
 end TypeDefinitionsHelper;
 
-template TypeDefinition(SimVar simVar, String FMUVersion)
+template TypeDefinition(SimVar simVar)
 ::=
 match simVar
 case SIMVAR(__) then
   <<
-  <%TypeDefinitionType(type_,FMUVersion)%>
+  <%TypeDefinitionType(type_)%>
   >>
 end TypeDefinition;
 
-template TypeDefinitionType(DAE.Type type_, String FMUVersion)
+template TypeDefinitionType(DAE.Type type_)
  "Generates code for TypeDefinitions Type file for FMU target."
 ::=
 match type_
   case T_ENUMERATION(__) then
-  if isFMIVersion20(FMUVersion) then
   <<
   <SimpleType name="<%AbsynUtil.pathString(path, ".", false, false)%>">
     <Enumeration>
@@ -959,38 +862,25 @@ match type_
     </Enumeration>
   </SimpleType>
   >>
-  else
-  <<
-  <Type name="<%AbsynUtil.pathString(path, ".", false, false)%>">
-    <EnumerationType>
-      <%names |> name => '<Item name="<%name%>"/>' ;separator="\n"%>
-    </EnumerationType>
-  </Type>
-  >>
 end TypeDefinitionType;
 
-template DefaultExperiment(Option<SimulationSettings> simulationSettingsOpt, String FMUVersion)
+template DefaultExperiment(Option<SimulationSettings> simulationSettingsOpt)
  "Generates code for DefaultExperiment file for FMU target."
 ::=
 match simulationSettingsOpt
   case SOME(v) then
     <<
-    <DefaultExperiment <%DefaultExperimentAttribute(v, FMUVersion)%>/>
+    <DefaultExperiment <%DefaultExperimentAttribute(v)%>/>
     >>
 end DefaultExperiment;
 
-template DefaultExperimentAttribute(SimulationSettings simulationSettings, String FMUVersion)
+template DefaultExperimentAttribute(SimulationSettings simulationSettings)
  "Generates code for DefaultExperiment Attribute file for FMU target."
 ::=
 match simulationSettings
   case SIMULATION_SETTINGS(__) then
-    if isFMIVersion20(FMUVersion) then
     <<
     startTime="<%startTime%>" stopTime="<%stopTime%>" tolerance="<%tolerance%>" stepSize="<%stepSize%>"
-    >>
-    else
-    <<
-    startTime="<%startTime%>" stopTime="<%stopTime%>" tolerance="<%tolerance%>"
     >>
 end DefaultExperimentAttribute;
 
@@ -1010,51 +900,6 @@ template fmuSimulationFlagsFile(FmiSimulationFlags fmiSimulationFlags)
     }
     >>
 end fmuSimulationFlagsFile;
-
-template getPlatformString2(String modelNamePrefix, String platform, String fileNamePrefix, String fmuTargetName, String dirExtra, String libsPos1, String libsPos2, String omhome, String FMUVersion)
- "returns compilation commands for the platform. "
-::=
-let fmudirname = '<%Util.hashFileNamePrefix(fileNamePrefix)%>.fmutmp'
-match platform
-  case "win32"
-  case "win64" then
-  <<
-  <%fileNamePrefix%>_FMU: nozip
-  <%\t%>cd .. && rm -f ../<%fileNamePrefix%>.fmu && zip -r ../<%fmuTargetName%>.fmu *
-  nozip: <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>$(CXX) -shared -I. -o <%modelNamePrefix%>$(DLLEXT) $(RUNTIMEFILES) $(FMISUNDIALSFILES) $(OFILES) $(CPPFLAGS) <%dirExtra%> <%libsPos1%> <%libsPos2%> $(CFLAGS) $(LDFLAGS) -llis -Wl,--kill-at
-  <%\t%>mkdir.exe -p ../binaries/<%platform%>
-  <%\t%>dlltool -d <%fileNamePrefix%>.def --dllname <%fileNamePrefix%>$(DLLEXT) --output-lib <%fileNamePrefix%>.lib --kill-at
-  <%\t%>cp <%fileNamePrefix%>$(DLLEXT) <%fileNamePrefix%>.lib <%fileNamePrefix%>_FMU.libs ../binaries/<%platform%>/
-  <%\t%>rm -f *.o <%fileNamePrefix%>$(DLLEXT) $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>cd .. && rm -f ../<%fileNamePrefix%>.fmu && zip -r ../<%fmuTargetName%>.fmu *
-
-  >>
-  else
-  <<
-  <%fileNamePrefix%>_FMU: nozip
-  <%\t%>cd .. && rm -f ../<%fileNamePrefix%>.fmu && zip -r ../<%fmuTargetName%>.fmu *
-  nozip: <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>mkdir -p ../binaries/$(FMIPLATFORM)
-  ifeq (@LIBTYPE_DYNAMIC@,1)
-  <%\t%>$(LD) -o <%modelNamePrefix%>$(DLLEXT) $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES) <%dirExtra%> <%libsPos1%> <%libsPos2%> @BDYNAMIC@ $(LDFLAGS)
-  <%\t%>cp <%fileNamePrefix%>$(DLLEXT) <%fileNamePrefix%>_FMU.libs ../binaries/$(FMIPLATFORM)/
-  endif
-  <%if intLt(Flags.getConfigEnum(Flags.FMI_FILTER), 4) then
-  '<%\t%>head -n20 Makefile > ../resources/$(FMIPLATFORM).summary'
-   %>
-  ifeq (@LIBTYPE_STATIC@,1)
-  <%\t%>rm -f <%modelNamePrefix%>.a
-  <%\t%>$(AR) -rsu <%modelNamePrefix%>.a $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  <%\t%>cp <%fileNamePrefix%>.a <%fileNamePrefix%>_FMU.libs ../binaries/$(FMIPLATFORM)/
-  endif
-  <% if not Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then "\t$(MAKE) distclean" %>
-  distclean: clean
-  <%\t%>rm -f Makefile config.status config.log
-  clean:
-  <%\t%>rm -f <%fileNamePrefix%>.def <%fileNamePrefix%>.o <%fileNamePrefix%>.a <%fileNamePrefix%>$(DLLEXT) $(MAINOBJ) $(OFILES) $(RUNTIMEFILES) $(FMISUNDIALSFILES)
-  >>
-end getPlatformString2;
 
 template fmudeffile(SimCode simCode, String FMUVersion)
  "Generates the def file of the fmu."
@@ -1152,7 +997,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
     ;****************************************************
     <%fileNamePrefix%>_fmi3ActivateModelPartition
   >>
-  else if isFMIVersion20(FMUVersion) then
+  else
   <<
   EXPORTS
     ;***************************************************
@@ -1215,35 +1060,6 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
     ;****************************************************
     <%fileNamePrefix%>_fmiGetSpecificDerivatives @45
     >> %>
-  >>
-  else
-  <<
-  EXPORTS
-    <%fileNamePrefix%>_fmiCompletedIntegratorStep @1
-    <%fileNamePrefix%>_fmiEventUpdate @2
-    <%fileNamePrefix%>_fmiFreeModelInstance @3
-    <%fileNamePrefix%>_fmiGetBoolean @4
-    <%fileNamePrefix%>_fmiGetContinuousStates @5
-    <%fileNamePrefix%>_fmiGetDerivatives @6
-    <%fileNamePrefix%>_fmiGetEventIndicators @7
-    <%fileNamePrefix%>_fmiGetInteger @8
-    <%fileNamePrefix%>_fmiGetModelTypesPlatform @9
-    <%fileNamePrefix%>_fmiGetNominalContinuousStates @10
-    <%fileNamePrefix%>_fmiGetReal @11
-    <%fileNamePrefix%>_fmiGetStateValueReferences @12
-    <%fileNamePrefix%>_fmiGetString @13
-    <%fileNamePrefix%>_fmiGetVersion @14
-    <%fileNamePrefix%>_fmiInitialize @15
-    <%fileNamePrefix%>_fmiInstantiateModel @16
-    <%fileNamePrefix%>_fmiSetBoolean @17
-    <%fileNamePrefix%>_fmiSetContinuousStates @18
-    <%fileNamePrefix%>_fmiSetDebugLogging @19
-    <%fileNamePrefix%>_fmiSetExternalFunction @20
-    <%fileNamePrefix%>_fmiSetInteger @21
-    <%fileNamePrefix%>_fmiSetReal @22
-    <%fileNamePrefix%>_fmiSetString @23
-    <%fileNamePrefix%>_fmiSetTime @24
-    <%fileNamePrefix%>_fmiTerminate @25
   >>
 end fmudeffile;
 

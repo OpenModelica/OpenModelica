@@ -166,3 +166,13 @@ if(OM_VERSION_CORE)
 endif()
 
 omc_add_to_report(OM_PACKAGE_VERSION)
+
+## The User's Guide this version links to #################################################
+# The directory Jenkins publishes it to (tagName() in .CI/common.groovy): latest for master,
+# which is tagged vX.Y.0-dev, and X.Y for the maintenance branch of vX.Y.
+set(OM_USERSGUIDE_URL "https://openmodelica.org/doc/OpenModelicaUsersGuide/latest")
+if(OM_VERSION_CORE AND NOT OM_VERSION_PRERELEASE MATCHES "^dev(\\.[0-9]+)?$")
+  string(REGEX REPLACE "^([0-9]+\\.[0-9]+).*$" "https://openmodelica.org/doc/OpenModelicaUsersGuide/\\1"
+         OM_USERSGUIDE_URL "${OM_VERSION_CORE}")
+endif()
+omc_add_to_report(OM_USERSGUIDE_URL)

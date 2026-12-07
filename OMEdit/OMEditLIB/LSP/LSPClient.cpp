@@ -72,16 +72,16 @@ LSPClient::LSPClient(QObject *pParent)
     mIntentionalStop(false)
 {
   qRegisterMetaType<LSP::Location>("LSP::Location");
-  connect(mpFileWatcher, &LSPFileWatcher::filesChanged, this, &LSPClient::onWatchedFilesChanged);
-  connect(mpFileWatcher, &LSPFileWatcher::watchLimitReached, this, &LSPClient::onWatchLimitReached);
+  connect(mpFileWatcher, &LSPFileWatcher::eventsChanged, this, &LSPClient::onWatchedFilesChanged);
+  connect(mpFileWatcher, &RecursiveFileWatcher::watchLimitReached, this, &LSPClient::onWatchLimitReached);
 #if QT_CONFIG(process)
   // The server logs to stderr. Nothing here reads that channel, and an unread
   // channel accumulates in QProcess for the life of the process, so hand it to
   // OMEdit's own stderr instead of growing a buffer that is never drained.
   mpProcess->setProcessChannelMode(QProcess::ForwardedErrorChannel);
-  connect(mpProcess, SIGNAL(readyReadStandardOutput()), this, SLOT(onReadyRead()));
-  connect(mpProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), this, SLOT(onProcessError(QProcess::ProcessError)));
-  connect(mpProcess, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(onProcessFinished(int,QProcess::ExitStatus)));
+  connect(mpProcess, &QProcess::readyReadStandardOutput, this, &LSPClient::onReadyRead);
+  connect(mpProcess, &QProcess::errorOccurred, this, &LSPClient::onProcessError);
+  connect(mpProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &LSPClient::onProcessFinished);
 #endif
 }
 

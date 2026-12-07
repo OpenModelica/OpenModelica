@@ -72,8 +72,6 @@ TranslationFlagsWidget::TranslationFlagsWidget(QWidget *pParent)
   mpEvaluateAllParametersCheckBox = new QCheckBox(tr("Evaluate all parameters (faster simulation, cannot change them at runtime)"));
   mpNLSanalyticJacobianCheckBox = new QCheckBox(tr("Enable analytical jacobian for non-linear strong components"));
   mpParmodautoCheckBox = new QCheckBox(tr("Enable parallelization of independent systems of equations (Experimental)"));
-  mpOldInstantiationCheckBox = new QCheckBox(tr("Enable old frontend for code generation (deprecated)"));
-  mpOldInstantiationCheckBox->setToolTip(tr("The old frontend is deprecated and will be removed after OpenModelica 1.28.0 is released."));
   mpEnableFMUImportCheckBox = new QCheckBox(tr("Enable FMU Import"));
   mpProfilingLabel = new Label(tr("Profiling (enable performance measurements)"));
   mpProfilingComboBox = new ComboBox;
@@ -87,7 +85,7 @@ TranslationFlagsWidget::TranslationFlagsWidget(QWidget *pParent)
   mpTranslationFlagsHelpButton = new QToolButton;
   mpTranslationFlagsHelpButton->setIcon(QIcon(":/Resources/icons/link-external.svg"));
   mpTranslationFlagsHelpButton->setToolTip(tr("Translation flags help"));
-  connect(mpTranslationFlagsHelpButton, SIGNAL(clicked()), SLOT(showTranslationFlagsHelp()));
+  connect(mpTranslationFlagsHelpButton, &QToolButton::clicked, this, &TranslationFlagsWidget::showTranslationFlagsHelp);
   // create the layout
   QGridLayout *pMainLayout = new QGridLayout;
   pMainLayout->setContentsMargins(0, 0, 0, 0);
@@ -101,7 +99,6 @@ TranslationFlagsWidget::TranslationFlagsWidget(QWidget *pParent)
   pMainLayout->addWidget(mpEvaluateAllParametersCheckBox, row++, 0, 1, 3);
   pMainLayout->addWidget(mpNLSanalyticJacobianCheckBox, row++, 0, 1, 3);
   pMainLayout->addWidget(mpParmodautoCheckBox, row++, 0, 1, 3);
-  pMainLayout->addWidget(mpOldInstantiationCheckBox, row++, 0, 1, 3);
   pMainLayout->addWidget(mpEnableFMUImportCheckBox, row++, 0, 1, 3);
   pMainLayout->addWidget(mpProfilingLabel, row, 0);
   pMainLayout->addWidget(mpProfilingComboBox, row++, 1, 1, 2);
@@ -130,7 +127,6 @@ void TranslationFlagsWidget::applySimulationOptions(const SimulationOptions &sim
   mpEvaluateAllParametersCheckBox->setChecked(simulationOptions.getEvaluateAllParameters());
   mpNLSanalyticJacobianCheckBox->setChecked(simulationOptions.getNLSanalyticJacobian());
   mpParmodautoCheckBox->setChecked(simulationOptions.getParmodauto());
-  mpOldInstantiationCheckBox->setChecked(simulationOptions.getOldInstantiation());
   mpEnableFMUImportCheckBox->setChecked(simulationOptions.getEnableFMUImport());
   // profiling
   currentIndex = mpProfilingComboBox->findText(simulationOptions.getProfiling(), Qt::MatchExactly);
@@ -153,7 +149,6 @@ void TranslationFlagsWidget::createSimulationOptions(SimulationOptions *pSimulat
   pSimulationOptions->setEvaluateAllParameters(mpEvaluateAllParametersCheckBox->isChecked());
   pSimulationOptions->setNLSanalyticJacobian(mpNLSanalyticJacobianCheckBox->isChecked());
   pSimulationOptions->setParmodauto(mpParmodautoCheckBox->isChecked());
-  pSimulationOptions->setOldInstantiation(mpOldInstantiationCheckBox->isChecked());
   pSimulationOptions->setEnableFMUImport(mpEnableFMUImportCheckBox->isChecked());
   pSimulationOptions->setProfiling(mpProfilingComboBox->currentText());
   pSimulationOptions->setAdditionalTranslationFlags(mpAdditionalTranslationFlagsTextBox->text());
@@ -203,10 +198,6 @@ QString TranslationFlagsWidget::commandLineOptions()
   // parmodauto
   if (mpParmodautoCheckBox->isChecked()) {
     configFlags.append("--parmodauto");
-  }
-  // enable new instantiation
-  if (mpOldInstantiationCheckBox->isChecked()) {
-    debugFlags.append("nonewInst");
   }
   // enable FMU Import
   if (mpEnableFMUImportCheckBox->isChecked()) {

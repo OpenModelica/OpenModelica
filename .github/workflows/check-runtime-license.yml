@@ -27,7 +27,6 @@ jobs:
             OMCompiler                                 \
             OMEdit                                     \
             OMNotebook                                 \
-            OMOptim                                    \
             OMParser                                   \
             OMPlot                                     \
             OMSens_Qt                                  \

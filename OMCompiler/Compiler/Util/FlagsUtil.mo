@@ -46,6 +46,7 @@ protected
 
 import Error;
 import ErrorExt;
+import ErrorTypes;
 import Global;
 import IOStream;
 import List;
@@ -68,9 +69,9 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.EVENTS,
   Flags.DUMP_INLINE_SOLVER,
   Flags.EVAL_FUNC,
-  Flags.GEN,
+  Flags.CHECK_USED_ELEMENTS_LOOKUP,
   Flags.DYN_LOAD,
-  Flags.GENERATE_CODE_CHEAT,
+  Flags.OMEDIT,
   Flags.CGRAPH_GRAPHVIZ_FILE,
   Flags.CGRAPH_GRAPHVIZ_SHOW,
   Flags.GC_PROF,
@@ -78,7 +79,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.CHECK_ASUB,
   Flags.INSTANCE,
   Flags.CACHE,
-  Flags.RML,
+  Flags.TEARING_COST,
   Flags.TAIL,
   Flags.LOOKUP,
   Flags.PATTERNM_SKIP_FILTER_UNUSED_AS_BINDINGS,
@@ -125,7 +126,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.STATIC,
   Flags.TPL_PERF_TIMES,
   Flags.CHECK_SIMPLIFY,
-  Flags.SCODE_INST,
+  Flags.PARAMETER_DIVISORS,
   Flags.WRITE_TO_BUFFER,
   Flags.DUMP_BACKENDDAE_INFO,
   Flags.GEN_DEBUG_SYMBOLS,
@@ -136,9 +137,9 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.SHOW_START_ORIGIN,
   Flags.DUMP_SIMCODE,
   Flags.DUMP_INITIAL_SYSTEM,
-  Flags.GRAPH_INST,
-  Flags.GRAPH_INST_RUN_DEP,
-  Flags.GRAPH_INST_GEN_GRAPH,
+  Flags.TIME_INVARIANT_BLOCKS,
+  Flags.HOMOTOPY_IN_RESIDUALS,
+  Flags.DUMP_CHECK_MODEL,
   Flags.DUMP_CONST_REPL,
   Flags.SHOW_EQUATION_SOURCE,
   Flags.LS_ANALYTIC_JACOBIAN,
@@ -204,12 +205,12 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_LOOPS,
   Flags.DUMP_LOOPS_VERBOSE,
   Flags.SKIP_INPUT_OUTPUT_SYNTACTIC_SUGAR,
-  Flags.OMC_RECORD_ALLOC_WORDS,
+  Flags.CHECK_DEF_USE,
   Flags.TOTAL_TEARING_DUMP,
   Flags.TOTAL_TEARING_DUMPVERBOSE,
   Flags.PARALLEL_CODEGEN,
   Flags.SERIALIZED_SIZE,
-  Flags.BACKEND_KEEP_ENV_GRAPH,
+  Flags.DEBUG_ADJOINT,
   Flags.DUMPBACKENDINLINE,
   Flags.DUMPBACKENDINLINE_VERBOSE,
   Flags.BLT_MATRIX_DUMP,
@@ -230,7 +231,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.NF_SCALARIZE,
   Flags.NF_EVAL_CONST_ARG_FUNCS,
   Flags.NF_EXPAND_OPERATIONS,
-  Flags.NF_API,
+  Flags.FLOW_ALIAS_ELIMINATION,
   Flags.NF_API_DYNAMIC_SELECT,
   Flags.NF_API_NOISE,
   Flags.FMI20_DEPENDENCIES,
@@ -255,16 +256,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_EVENTS,
   Flags.DUMP_RESIZABLE,
   Flags.DUMP_SOLVE,
-  Flags.FORCE_SCALARIZE,
-  Flags.DEBUG_ADJOINT,
-  Flags.FLOW_ALIAS_ELIMINATION,
-  Flags.DUMP_CHECK_MODEL,
-  Flags.CHECK_DEF_USE,
-  Flags.TEARING_COST,
-  Flags.OMEDIT,
-  Flags.CHECK_USED_ELEMENTS_LOOKUP,
-  Flags.NF_SCRIPTING,
-  Flags.HOMOTOPY_IN_RESIDUALS
+  Flags.FORCE_SCALARIZE
 };
 
 protected
@@ -446,7 +438,9 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.FMI_TUNABLE_PARAMETERS,
   Flags.TUNABLE_PARAMETERS,
   Flags.FMU_WITH_FMI2,
-  Flags.INSTALL_MISSING_PACKAGES
+  Flags.INSTALL_MISSING_PACKAGES,
+  Flags.WARN_NON_STANDARD_MODELICA,
+  Flags.MAX_ARRAY_EXPANSION
 };
 
 public function new
@@ -467,8 +461,14 @@ end saveFlags;
 
 public function createConfigFlags
   output array<Flags.FlagData> configFlags;
+protected
+  // Not in Flags.TARGET itself: a constant's initialiser cannot reach
+  // another package.
+  Boolean msvc = StringUtil.startsWith(System.openModelicaPlatform(), "msvc");
 algorithm
-  configFlags := listArray(list(flag.defaultValue for flag in allConfigFlags));
+  configFlags := listArray(list(
+    if msvc and configFlagsIsEqualIndex(flag, Flags.TARGET) then Flags.STRING_FLAG("msvc") else flag.defaultValue
+    for flag in allConfigFlags));
 end createConfigFlags;
 
 public function createDebugFlags
@@ -491,11 +491,6 @@ algorithm
       checkConfigFlags();
       flags := Flags.FLAGS(createDebugFlags(), createConfigFlags());
       saveFlags(flags);
-      // Not in Flags.TARGET itself: a constant's initialiser cannot reach
-      // another package. new() calls readArgs() after this, so --target wins.
-      if StringUtil.startsWith(System.openModelicaPlatform(), "msvc") then
-        setConfigString(Flags.TARGET, "msvc");
-      end if;
     else
       print("Flag loading failed!\n");
       flags := Flags.NO_FLAGS();
@@ -588,14 +583,6 @@ algorithm
   saveFlags(Flags.FLAGS(debug_flags, config_flags));
 end set;
 
-public function enableDebug
-  "Enables a debug flag."
-  input Flags.DebugFlag inFlag;
-  output Boolean outOldValue;
-algorithm
-  outOldValue := set(inFlag, true);
-end enableDebug;
-
 public function disableDebug
   "Disables a debug flag."
   input Flags.DebugFlag inFlag;
@@ -658,6 +645,7 @@ public function readArgs
    accordingly. Returns a list of arguments that were not consumed, such as the
    model filename."
   input list<String> inArgs;
+  input Boolean ignoreUnknown = false "Warn about unknown flags and skip them instead of failing.";
   output list<String> outArgs = {};
 protected
   Flags.Flag flags;
@@ -675,7 +663,7 @@ algorithm
       // Stop parsing arguments if -- is encountered.
       break;
     else
-      (rest_args, outArgs) := readArg(arg, flags, rest_args, outArgs);
+      (rest_args, outArgs) := readArg(arg, flags, rest_args, outArgs, ignoreUnknown);
     end if;
   end while;
 
@@ -695,6 +683,7 @@ protected function readArg
   input Flags.Flag inFlags;
   input output list<String> restArgs;
   input output list<String> nonFlags;
+  input Boolean ignoreUnknown;
 protected
   String flagtype;
   Integer len;
@@ -706,33 +695,33 @@ algorithm
   if flagtype == "+" then
     if len == 1 then
       // + alone is not a valid flag.
-      parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+      parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
     else
-      restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, flagtype);
+      restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, ignoreUnknown, flagtype);
     end if;
   // Flags beginning with - must have another - for long flags, i.e. -h or --help.
   elseif flagtype == "-" then
     if len == 1 then
       // - alone is not a valid flag.
-      parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+      parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
     elseif len == 2 then
       // Short flag without argument, i.e. -h.
-      restArgs := parseFlag(substring(inArg, 2, 2), inFlags, restArgs, flagtype);
+      restArgs := parseFlag(substring(inArg, 2, 2), inFlags, restArgs, ignoreUnknown, flagtype);
     elseif stringGetStringChar(inArg, 2) == "-" then
       if len < 4 or stringGetStringChar(inArg, 4) == "=" then
         // Short flags may not be used with --, i.e. --h or --h=debug.
-        parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+        parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
       else
         // Long flag, i.e. --help or --help=debug.
-        restArgs := parseFlag(substring(inArg, 3, len), inFlags, restArgs, "--");
+        restArgs := parseFlag(substring(inArg, 3, len), inFlags, restArgs, ignoreUnknown, "--");
       end if;
     else
       if stringGetStringChar(inArg, 3) == "=" then
         // Short flag with argument, i.e. -h=debug.
-        restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, flagtype);
+        restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, ignoreUnknown, flagtype);
       else
         // Long flag used with -, i.e. -help, which is not allowed.
-        parseFlag(inArg, Flags.NO_FLAGS(), restArgs);
+        parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
       end if;
     end if;
   else
@@ -746,6 +735,7 @@ protected function parseFlag
   input String inFlag;
   input Flags.Flag inFlags;
   input output list<String> restArgs;
+  input Boolean ignoreUnknown;
   input String inFlagPrefix = "";
 protected
   String flag;
@@ -756,7 +746,7 @@ algorithm
   flag :: values := System.strtok(inFlag, "=");
   value := stringAppendList(values);
   missing_value := stringEmpty(value) and not StringUtil.endsWith(inFlag, "=");
-  restArgs := parseConfigFlag(flag, value, inFlags, restArgs, inFlagPrefix, missing_value);
+  restArgs := parseConfigFlag(flag, value, inFlags, restArgs, inFlagPrefix, missing_value, ignoreUnknown);
 end parseFlag;
 
 protected function parseConfigFlag
@@ -767,11 +757,18 @@ protected function parseConfigFlag
   input output list<String> restArgs;
   input String inFlagPrefix;
   input Boolean missingValue;
+  input Boolean ignoreUnknown;
 protected
+  Option<Flags.ConfigFlag> opt_flag;
   Flags.ConfigFlag config_flag;
   String value;
 algorithm
-  config_flag := lookupConfigFlag(inFlag, inFlagPrefix);
+  opt_flag := List.findOption(allConfigFlags, function matchConfigFlag(inFlagName = inFlag));
+  if isNone(opt_flag) then
+    addUnknownFlagMessage(Error.UNKNOWN_OPTION, inFlagPrefix + inFlag, ignoreUnknown);
+    return;
+  end if;
+  SOME(config_flag) := opt_flag;
 
   if missingValue and flagRequiresValue(config_flag) and not listEmpty(restArgs)
      and not StringUtil.startsWith(listHead(restArgs), "-") then
@@ -784,22 +781,25 @@ algorithm
     value := inValue;
   end if;
 
-  evaluateConfigFlag(config_flag, value, inFlags);
+  evaluateConfigFlag(config_flag, value, inFlags, ignoreUnknown);
 end parseConfigFlag;
 
-protected function lookupConfigFlag
-  "Lookup up the flag with the given name in the list of configuration flags."
-  input String inFlag;
-  input String inFlagPrefix;
-  output Flags.ConfigFlag outFlag;
+protected function addUnknownFlagMessage
+  "Adds an error and fails, or adds a warning if ignoreUnknown is true."
+  input ErrorTypes.Message msg;
+  input String flag;
+  input Boolean ignoreUnknown;
+protected
+  ErrorTypes.Message m = msg;
 algorithm
-  try
-    outFlag := List.getMemberOnTrue(inFlag, allConfigFlags, matchConfigFlag);
-  else
-    Error.addMessage(Error.UNKNOWN_OPTION, {inFlagPrefix + inFlag});
+  if ignoreUnknown then
+    m.severity := ErrorTypes.WARNING();
+  end if;
+  Error.addMessage(m, {flag});
+  if not ignoreUnknown then
     fail();
-  end try;
-end lookupConfigFlag;
+  end if;
+end addUnknownFlagMessage;
 
 protected function configFlagEq
   input Flags.ConfigFlag inFlag1;
@@ -849,6 +849,7 @@ protected function evaluateConfigFlag
   input Flags.ConfigFlag inFlag;
   input String inValue;
   input Flags.Flag inFlags;
+  input Boolean ignoreUnknown;
 algorithm
   () := match(inFlag, inFlags)
     local
@@ -859,7 +860,7 @@ algorithm
     // Special case for +d, +debug, set the given debug flags.
     case (Flags.CONFIG_FLAG(index = 1), Flags.FLAGS(debugFlags = debug_flags))
       algorithm
-        List.map1_0(splitCSV(inValue), setDebugFlag, debug_flags);
+        List.map2_0(splitCSV(inValue), setDebugFlag, debug_flags, ignoreUnknown);
       then
         ();
 
@@ -928,6 +929,7 @@ protected function setDebugFlag
   "Enables a debug flag given as a string, or disables it if it's prefixed with -."
   input String inFlag;
   input array<Boolean> inFlags;
+  input Boolean ignoreUnknown;
 protected
   Boolean negated,neg1,neg2;
   String flag_str;
@@ -937,32 +939,23 @@ algorithm
   negated :=  neg1 or neg2;
   flag_str := if negated then StringUtil.rest(inFlag) else inFlag;
   flag_str := if neg2 then StringUtil.rest(flag_str) else flag_str;
-  setDebugFlag2(flag_str, not negated, inFlags);
+  setDebugFlag2(flag_str, not negated, inFlags, ignoreUnknown);
 end setDebugFlag;
 
 protected function setDebugFlag2
   input String inFlag;
   input Boolean inValue;
   input array<Boolean> inFlags;
+  input Boolean ignoreUnknown;
+protected
+  Option<Flags.DebugFlag> flag;
 algorithm
-  () := matchcontinue inFlags
-    local
-      Flags.DebugFlag flag;
-
-    case _
-      algorithm
-        flag := List.getMemberOnTrue(inFlag, allDebugFlags, matchDebugFlag);
-        updateDebugFlagArray(inFlags, inValue, flag);
-      then
-        ();
-
-    else
-      algorithm
-        Error.addMessage(Error.UNKNOWN_DEBUG_FLAG, {inFlag});
-      then
-        fail();
-
-  end matchcontinue;
+  flag := List.findOption(allDebugFlags, function matchDebugFlag(inFlagName = inFlag));
+  if isSome(flag) then
+    updateDebugFlagArray(inFlags, inValue, Util.getOption(flag));
+  else
+    addUnknownFlagMessage(Error.UNKNOWN_DEBUG_FLAG, inFlag, ignoreUnknown);
+  end if;
 end setDebugFlag2;
 
 protected function matchDebugFlag
@@ -1406,8 +1399,7 @@ algorithm
     case {"debug"}
       algorithm
         s := IOStream.create("debug");
-        s := IOStream.append(s, "The debug flag takes a comma-separated list of flags which are used by the\ncompiler for debugging or experimental purposes.\nFlags prefixed with \"-\" or \"no\" will be disabled.\n");
-        s := IOStream.append(s, "The available flags are (+ are enabled by default, - are disabled):\n\n");
+        s := IOStream.append(s, debugFlagsIntro(sphinx=false));
         s := IOStream.appendList(s, list(printDebugFlag(flag) for flag in List.sort(allDebugFlags,compareDebugFlags)));
       then
         IOStream.string(s);
@@ -1415,6 +1407,7 @@ algorithm
     case {"optmodules"}
       algorithm
         s := IOStream.create("optmodules");
+        s := IOStream.append(s, optModulesIntro(sphinx=false));
         // pre-optimization
         s := IOStream.append(s, wrapToTerminal("The --preOptModules flag sets the optimization modules which are used before the\nmatching and index reduction in the back end. These modules are specified as a comma-separated list."));
         Flags.CONFIG_FLAG(defaultValue=Flags.STRING_LIST_FLAG(data=data)) := Flags.PRE_OPT_MODULES;
@@ -1611,8 +1604,7 @@ algorithm
   Print.printBuf("\n");
   Print.printBuf(sum("-" for e in 1:stringLength(s)));
   Print.printBuf("\n\n");
-  Print.printBuf("The debug flag takes a comma-separated list of flags which are used by the\ncompiler for debugging or experimental purposes.\nFlags prefixed with \"-\" or \"no\" will be disabled.\n");
-  Print.printBuf("The available flags are (+ are enabled by default, - are disabled):\n\n");
+  Print.printBuf(debugFlagsIntro(sphinx=true));
   for flag in List.sort(allDebugFlags,compareDebugFlags) loop
     Print.printBuf(printDebugFlag(flag, sphinx=true));
   end for;
@@ -1625,6 +1617,7 @@ algorithm
   Print.printBuf("\n\n");
 
   Print.printBuf("Flags that determine which symbolic methods are used to produce the causalized equation system.\n\n");
+  Print.printBuf(optModulesIntro(sphinx=true));
 
   Print.printBuf("The :ref:`--preOptModules <omcflag-preOptModules>` flag sets the optimization modules which are used before the\nmatching and index reduction in the back end. These modules are specified as a comma-separated list.");
   Print.printBuf("\n\n");
@@ -1640,6 +1633,40 @@ algorithm
   usage := Print.getString();
   Print.clearBuf();
 end printUsageSphinxAll;
+
+protected function debugFlagsIntro
+  input Boolean sphinx;
+  output String str;
+algorithm
+  str := "The debug flag takes a comma-separated list of flags which are used by the\n" +
+    "compiler for debugging or experimental purposes. A flag prefixed with \"-\" or\n" +
+    "\"no\" is disabled, other flags are enabled. Flags that are not in the list\n" +
+    "keep their value.\n\n" +
+    (if sphinx then "Examples::" else "Examples:") + "\n\n" +
+    "  omc -d=failtrace Model.mo\n" +
+    "  omc -d=execstat,-parallelCodegen,noinlineFunctions Model.mo\n" +
+    "  setCommandLineOptions(\"-d=execstat,-parallelCodegen\")\n\n" +
+    "The second example enables execstat and disables parallelCodegen and\n" +
+    "inlineFunctions, which are enabled by default.\n\n" +
+    (if sphinx then "The available flags are:" else "The available flags are (+ are enabled by default, - are disabled):") + "\n\n";
+end debugFlagsIntro;
+
+protected function optModulesIntro
+  input Boolean sphinx;
+  output String str;
+algorithm
+  str := "The flags --preOptModules, --initOptModules and --postOptModules each take a\n" +
+    "comma-separated list of modules. Use = to replace the default list, += to add\n" +
+    "modules to it, and -= to remove modules from it. A list given with = replaces\n" +
+    "all default modules, and many models need some of them, so prefer += and -=.\n" +
+    "With --defaultOptModulesOrdering (enabled by default), the modules run in the\n" +
+    "recommended order, not in the order of the list.\n\n" +
+    (if sphinx then "Examples::" else "Examples:") + "\n\n" +
+    "  omc --preOptModules-=comSubExp Model.mo\n" +
+    "  omc --postOptModules+=cseBinary Model.mo\n" +
+    "  omc --initOptModules-=solveSimpleEquations Model.mo\n" +
+    "  setCommandLineOptions(\"--preOptModules+=removeUnusedVariables\")\n\n";
+end optModulesIntro;
 
 protected function checkEnumFlagOptions
   "Exits if an enumeration flag lists other valid options than its values.
@@ -1884,21 +1911,6 @@ algorithm
       end match;
   end match;
 end printFlagValidOptionsDesc;
-
-protected function sphinxMathMode
-  input String s;
-  output String o = s;
-protected
-  Integer i;
-  list<String> strs;
-  String s1,s2,s3;
-algorithm
-  (i,strs) := System.regex(o, "^(.*)[$]([^$]*)[$](.*)$", 4, extended=true);
-  if i==4 then
-    _::s1::s2::s3::_ := strs;
-    o := s1 + " :math:`" + s2 + "` " + s3;
-  end if;
-end sphinxMathMode;
 
 protected function removeSphinxMathMode
   input String s;

@@ -60,9 +60,10 @@ public function readVariables
   input String filename;
   input Boolean readParameters = true;
   input Boolean openmodelicaStyle = false;
+  input Boolean readDerivatives = true;
   output list<String> vars;
 
-  external "C" vars=SimulationResults_readVariables(filename, readParameters, openmodelicaStyle) annotation(Library = "omcruntime");
+  external "C" vars=SimulationResults_readVariables(filename, readParameters, openmodelicaStyle, readDerivatives);
 end readVariables;
 
 public function readDataset
@@ -80,7 +81,7 @@ protected
     input Integer dimsize;
     output list<list<Real>> outMatrix;
 
-    external "C" outMatrix=SimulationResults_readDataset(filename,vars,dimsize) annotation(Library = "omcruntime");
+    external "C" outMatrix=SimulationResults_readDataset(filename,vars,dimsize);
   end readDataset_work;
 algorithm
   rvals := readDataset_work(filename,vars,dimsize);
@@ -93,11 +94,11 @@ public function readSimulationResultSize
   input String filename;
   output Integer size;
 
-  external "C" size=SimulationResults_readSimulationResultSize(filename) annotation(Library = "omcruntime");
+  external "C" size=SimulationResults_readSimulationResultSize(filename);
 end readSimulationResultSize;
 
 public function close
-  external "C" SimulationResults_close() annotation(Library = "omcruntime");
+  external "C" SimulationResults_close();
 end close;
 
 public function cmpSimulationResults
@@ -109,7 +110,7 @@ public function cmpSimulationResults
   input Real absTol;
   input list<String> vars;
   output list<String> res;
-  external "C" res=SimulationResults_cmpSimulationResults(runningTestsuite,filename,reffilename,logfilename,refTol,absTol,vars) annotation(Library = "omcruntime");
+  external "C" res=SimulationResults_cmpSimulationResults(runningTestsuite,filename,reffilename,logfilename,refTol,absTol,vars);
 end cmpSimulationResults;
 
 public function deltaSimulationResults
@@ -118,7 +119,7 @@ public function deltaSimulationResults
   input String method;
   input list<String> vars;
   output Real res;
-  external "C" res=SimulationResults_deltaSimulationResults(filename,reffilename,method,vars) annotation(Library = "omcruntime");
+  external "C" res=SimulationResults_deltaSimulationResults(filename,reffilename,method,vars);
 end deltaSimulationResults;
 
 public function diffSimulationResults
@@ -134,7 +135,7 @@ public function diffSimulationResults
   input Boolean keepEqualResults;
   output Boolean success;
   output list<String> res;
-  external "C" res=SimulationResults_diffSimulationResults(runningTestsuite,filename,reffilename,prefix,refTol,relTolDiffMaxMin,rangeDelta,tube,vars,keepEqualResults,success) annotation(Library = "omcruntime");
+  external "C" res=SimulationResults_diffSimulationResults(runningTestsuite,filename,reffilename,prefix,refTol,relTolDiffMaxMin,rangeDelta,tube,vars,keepEqualResults,success);
 end diffSimulationResults;
 
 public function diffSimulationResultsHtml
@@ -146,7 +147,7 @@ public function diffSimulationResultsHtml
   input Real rangeDelta;
   input String var;
   output String html;
-  external "C" html=SimulationResults_diffSimulationResultsHtml(runningTestsuite,var,filename,reffilename,refTol,relTolDiffMaxMin,rangeDelta) annotation(Library = "omcruntime");
+  external "C" html=SimulationResults_diffSimulationResultsHtml(runningTestsuite,var,filename,reffilename,refTol,relTolDiffMaxMin,rangeDelta);
 end diffSimulationResultsHtml;
 
 public function filterSimulationResults
@@ -157,8 +158,19 @@ public function filterSimulationResults
   input Boolean removeDescription;
   input Boolean hintReadAllVars "Read a whole mat-file into memory. May crash OMC if you have too little virtual memory.";
   output Boolean result;
-  external "C" result=SimulationResults_filterSimulationResults(inFile,outFile,vars,numberOfIntervals,removeDescription,hintReadAllVars) annotation(Library = "omcruntime");
+  external "C" result=SimulationResults_filterSimulationResults(inFile,outFile,vars,numberOfIntervals,removeDescription,hintReadAllVars);
 end filterSimulationResults;
+
+public function plotFigure
+  input String figureJSON "An OpenModelica.Scripting.Figure as JSON.";
+  input String filename "The result file of the curves without one.";
+  input String outputFile;
+  input Integer width;
+  input Integer height;
+  input String legendPosition;
+  output Boolean success;
+  external "C" success=SimulationResults_plotFigure(figureJSON,filename,outputFile,width,height,legendPosition);
+end plotFigure;
 
 annotation(__OpenModelica_Interface="script_util");
 end SimulationResults;

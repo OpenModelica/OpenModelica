@@ -41,6 +41,7 @@ protected
 import EvalFunction = NFEvalFunction;
 import NFEvalFunction.assignVariable;
 import Ceval = NFCeval;
+import Dimension = NFDimension;
 import Type = NFType;
 import Lapack;
 
@@ -629,12 +630,14 @@ function assignVariableExt
   input Expression value;
 protected
   Expression exp;
+  Type ety;
+  Dimension dim;
 algorithm
   exp := match (Expression.typeOf(variable), value)
     // Vector variable, matrix value => convert value to vector.
     case (Type.ARRAY(dimensions = {_}),
-          Expression.ARRAY(ty = Type.ARRAY(dimensions = {_, _})))
-      then Expression.makeArray(Type.unliftArray(value.ty),
+          Expression.ARRAY(ty = Type.ARRAY(elementType = ety, dimensions = {dim, _})))
+      then Expression.makeArray(Type.ARRAY(ety, {dim}),
                                 listArray(list(Expression.arrayScalarElement(e) for e in value.elements)),
                                 literal = true);
 

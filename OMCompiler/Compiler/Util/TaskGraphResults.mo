@@ -45,14 +45,14 @@ public function checkTaskGraph
   input String filename;
   input String reffilename;
   output list<String> res;
-  external "C" res=TaskGraphResults_checkTaskGraph(filename,reffilename) annotation(Library = "omcruntime");
+  external "C" res=TaskGraphResults_checkTaskGraph(filename,reffilename);
 end checkTaskGraph;
 
 public function checkCodeGraph
   input String graphfile;
   input String codefile;
   output list<String> res;
-  external "C" res=TaskGraphResults_checkCodeGraph(graphfile,codefile) annotation(Library = "omcruntime");
+  external "C" res=TaskGraphResults_checkCodeGraph(graphfile,codefile);
 end checkCodeGraph;
 
 annotation(__OpenModelica_Interface="util");

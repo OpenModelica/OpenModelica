@@ -87,7 +87,7 @@ The **icon** is FMI 3.0's `terminalsAndIcons/icon.png`, with `icon.svg` preferre
 when the FMU ships one, and it sits beside the FMU summary. It comes from the
 standard location, so any exporter's FMU shows one — not just OpenModelica's.
 
-The **documentation** is `documentation/index.html` (`_main.html` for FMI 1.0),
+The **documentation** is `documentation/index.html`,
 in a third column with a chevron that collapses it to a rail, the same as the
 simulator page. Turning it into nodes stays here because it is DOM work: it may
 be a whole HTML document or a bare fragment, and only the body is used, since the
@@ -124,7 +124,7 @@ expression or value per element, separated by commas (`0, -9.81, 0`).
 ## Gaps
 
 * Scheduled Execution is not driven; such an FMU is reported as unsupported.
-* An FMI 1.0/2.0 FMU is read and shown but not simulated: those versions number
+* An FMI 2.0 FMU is read and shown but not simulated: that version numbers
   value references per base type, and only the FMU's own loader
   (`openmodelica_fmi_ls_wasm_to_native`) translates that to the FMI 3.0
   numbering the component uses. Run is disabled and the page says so.

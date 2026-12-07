@@ -1,8 +1,6 @@
 //! Diagnostics context: the part/function being lowered and the
 //! unknown-variable message.
 
-use super::*;
-
 thread_local! {
     /// What is being lowered, for the diagnostics below.
     pub(super) static CURRENT_FN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
@@ -58,16 +56,4 @@ pub(super) fn unknown_variable(name: &str) -> &'static str {
         fn_context()
     ));
     "CodegenWasmJit: reference to unknown variable"
-}
-
-/// Parse one `.wasm.sig` line into a list of [`SigTy`]s (see [`SigTy::write_code`]
-/// for the encoding). Types are concatenated without separators; an `'['`
-/// consumes the following type as its array element.
-pub(super) fn parse_sig_types(line: &str) -> Result<Vec<SigTy>> {
-    let mut chars = line.chars().peekable();
-    let mut out = Vec::new();
-    while chars.peek().is_some() {
-        out.push(parse_sig_type(&mut chars)?);
-    }
-    Ok(out)
 }

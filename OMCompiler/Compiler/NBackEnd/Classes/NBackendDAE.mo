@@ -1328,6 +1328,7 @@ protected
     artificials     := VariablePointers.fromList(artificials_lst, scalarized);
 
     /* lower the variable bindings and add binding iterators */
+    variables       := VariablePointers.map(variables, function Variable.mapExp(fn = function Equation.renameCallIterators(prefix = "$i_")));
     variables       := VariablePointers.map(variables, function collectVariableBindingIterators(variables = variables, set = binding_iter_set));
     binding_iter_lst:= UnorderedSet.toList(binding_iter_set);
     variables       := VariablePointers.addList(binding_iter_lst, variables);
@@ -1345,7 +1346,7 @@ protected
     variableData := BVariable.VAR_DATA_SIM(Pointer.create(0), variables, unknowns, knowns, initials, auxiliaries, aliasVars, nonTrivialAlias,
                       derivatives, algebraics, discretes, discrete_states, clocked_states, previous, clocks,
                       states, inputs, resizables, parameters, constants, records, external_objects, artificials,
-                      UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual), false);
+                      UnorderedMap.new<BVariable.StateOrder>(ComponentRef.hash, ComponentRef.isEqual), false);
 
     if Flags.isSet(Flags.DUMP_STATESELECTION_INFO) then
       print(StringUtil.headline_4("[stateselection] (" + intString(listLength(forced_states)) + ") Forced states by StateSelect.ALWAYS:"));
@@ -1367,7 +1368,7 @@ protected
   algorithm
     try
       attributes := VariableAttributes.create(var.typeAttributes, var.ty, var.attributes, var.children, var.comment);
-      annotations := Annotations.create(var.comment, var.attributes);
+      annotations := Annotations.create(var.comment, var.attributes, var.name);
 
       // only change varKind if unset (Iterators are set before)
       var.backendinfo := match var.backendinfo
@@ -2110,9 +2111,18 @@ protected
     ComponentRef cref;
     Expression rhs, condition;
   algorithm
-    // traverse in reverse to create innermost first, the condition of the last branch is not needed
+    // traverse in reverse to create innermost first, the last branch has to be the else branch.
+    // with parameter conditions the else branch can be left out, then one of the branches is taken.
     branch_assignments := list(lowerWhenIfBranch(branch) for branch in listReverse(branches));
-    _ :: conditions := list(lowerWhenIfCondition(branch) for branch in listReverse(branches));
+    if List.all(branch_assignments, listEmpty) then
+      assignments := {};
+      return;
+    end if;
+    condition :: conditions := list(lowerWhenIfCondition(branch) for branch in listReverse(branches));
+    if not (Expression.isTrue(condition) or List.all(branches, isParameterBranch)) then
+      Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because an if-equation inside a when-equation has no else branch."});
+      fail();
+    end if;
 
     // e.g. slices in one branch and the whole array in another one
     if not List.all(branch_assignments, function sameAssignedCrefs(other = listHead(branch_assignments))) then
@@ -2144,6 +2154,16 @@ protected
 
     assignments := UnorderedMap.toList(if_map);
   end lowerWhenIf;
+
+  function isParameterBranch
+    input FEquation.Branch branch;
+    output Boolean res;
+  algorithm
+    res := match branch
+      case FEquation.BRANCH() then branch.conditionVar <= NFPrefixes.Variability.PARAMETER;
+      else false;
+    end match;
+  end isParameterBranch;
 
   function lowerWhenIfCondition
     input FEquation.Branch branch;

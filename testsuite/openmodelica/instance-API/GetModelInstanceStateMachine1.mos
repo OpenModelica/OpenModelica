@@ -1,7 +1,6 @@
 // name: GetModelInstanceStateMachine1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 //
 

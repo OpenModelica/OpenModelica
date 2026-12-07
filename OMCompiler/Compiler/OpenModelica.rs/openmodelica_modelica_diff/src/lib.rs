@@ -39,10 +39,9 @@ pub enum Format {
 
 /// `before` with the changes from `before_canonical` to `after`.
 /// `before_canonical` is omc's listing of `before` (unparse(parse(before))).
-// TODO: When omc is only Rust, take its parser and printer as a function
-// instead of `before_canonical`, list `before` only when it is needed, and
-// move the sanity check of omc here (return None when it fails). The C
-// interface of the bootstrapped omc cannot call back into omc.
+// TODO: Take omc's parser and printer as a function instead of
+// `before_canonical`, list `before` only when it is needed, and move the
+// sanity check of omc here (return None when it fails).
 pub fn merge(before: &str, before_canonical: &str, after: &str) -> String {
     merge::merge(before, before_canonical, after).0
 }
@@ -62,49 +61,4 @@ pub fn render(before: &str, merged: &str, format: Format) -> String {
 /// `within` clause.
 pub fn code_equal(a: &str, b: &str) -> bool {
     merge::code_equal(a, b)
-}
-
-// TODO: Remove the *_bytes functions when the bootstrapped omc is removed.
-// Only its C strings can be other than UTF-8.
-
-/// Runs `f` on the texts, decoded as UTF-8 if they all are, else byte by
-/// byte as Latin-1, so that the bytes of a file in another encoding are kept.
-fn on_bytes<R>(texts: &[&[u8]], f: impl FnOnce(&[&str]) -> R) -> (R, bool) {
-    match texts
-        .iter()
-        .map(|t| std::str::from_utf8(t))
-        .collect::<Result<Vec<&str>, _>>()
-    {
-        Ok(strs) => (f(&strs), true),
-        Err(_) => {
-            let owned: Vec<String> = texts.iter().map(|t| t.iter().map(|&c| c as char).collect()).collect();
-            let strs: Vec<&str> = owned.iter().map(String::as_str).collect();
-            (f(&strs), false)
-        }
-    }
-}
-
-fn encode(text: String, utf8: bool) -> Vec<u8> {
-    if utf8 {
-        text.into_bytes()
-    } else {
-        text.chars().map(|c| c as u32 as u8).collect()
-    }
-}
-
-/// [`merge`] on bytes.
-pub fn merge_bytes(before: &[u8], before_canonical: &[u8], after: &[u8]) -> Vec<u8> {
-    let (text, utf8) = on_bytes(&[before, before_canonical, after], |t| merge(t[0], t[1], t[2]));
-    encode(text, utf8)
-}
-
-/// [`render`] on bytes.
-pub fn render_bytes(before: &[u8], merged: &[u8], format: Format) -> Vec<u8> {
-    let (text, utf8) = on_bytes(&[before, merged], |t| render(t[0], t[1], format));
-    encode(text, utf8)
-}
-
-/// [`code_equal`] on bytes.
-pub fn code_equal_bytes(a: &[u8], b: &[u8]) -> bool {
-    on_bytes(&[a, b], |t| code_equal(t[0], t[1])).0
 }

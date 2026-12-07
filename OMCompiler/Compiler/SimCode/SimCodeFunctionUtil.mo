@@ -65,13 +65,12 @@ import ExpressionSimplify;
 import Flags;
 import Graph;
 import List;
-import Mod;
-import Patternm;
 import SCode;
 import SCodeUtil;
 import StringUtil;
 import Testsuite;
 import UnorderedMap;
+import UnorderedSet;
 import Config;
 import System;
 
@@ -519,7 +518,6 @@ end orderRecordDecls;
 public function elaborateFunctions
   input Absyn.Program program;
   input list<DAE.Function> daeElements;
-  input list<DAE.Type> metarecordTypes;
   input list<DAE.Exp> literals;
   input list<String> includes;
   output list<SimCodeFunction.Function> functions;
@@ -532,12 +530,13 @@ protected
   HashTableStringToPath.HashTable ht;
   list<tuple<SimCodeFunction.RecordDeclaration,list<SimCodeFunction.RecordDeclaration>>> g;
   UnorderedMap<String, SimCodeFunction.RecordDeclaration> recDeclsMap;
+  UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
 algorithm
   recDeclsMap := UnorderedMap.new<SimCodeFunction.RecordDeclaration>(stringHashDjb2, stringEq);
-  (functions, outIncludes, includeDirs, libs, libpaths) := elaborateFunctions2(program, daeElements, {}, includes, {}, {}, {}, recDeclsMap);
+  extStructs := UnorderedMap.new<SimCodeFunction.ExternalStruct>(stringHashDjb2, stringEq);
+  (functions, outIncludes, includeDirs, libs, libpaths) := elaborateFunctions2(program, daeElements, {}, includes, {}, {}, {}, recDeclsMap, extStructs);
 
   collectRecDeclsFromMetaRecCallExps(literals, recDeclsMap);
-  collectRecDeclsFromTypes(metarecordTypes, recDeclsMap);
   addRecordDeclsForExtraConstructors(recDeclsMap);
 
   recordDecls := UnorderedMap.valueList(recDeclsMap);
@@ -548,7 +547,210 @@ algorithm
   // Topological sort since we have no guarantees in the order of generated records
   g := Graph.buildGraph(recordDecls, getRecordDependencies, recordDecls);
   (recordDecls, {}) := Graph.topologicalSort(g, isRecordDeclEqual);
+
+  if not UnorderedMap.isEmpty(extStructs) then
+    recordDecls := setExternalStructs(recordDecls, extStructs);
+  end if;
 end elaborateFunctions;
+
+protected function simExtArgType
+  input SimCodeFunction.SimExtArg arg;
+  output DAE.Type ty;
+algorithm
+  ty := match arg
+    case SimCodeFunction.SIMEXTARG() then arg.type_;
+    case SimCodeFunction.SIMEXTARGEXP() then arg.type_;
+    else DAE.T_UNKNOWN_DEFAULT;
+  end match;
+end simExtArgType;
+
+protected function collectExternalStructs
+  "Adds the C struct of each record in ty, nested records included."
+  input DAE.Type ty;
+  input list<DAE.ExternalStruct> structs "The C mapping from the frontend";
+  input Absyn.Program program;
+  input UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
+  input output list<String> includeDirs;
+protected
+  DAE.Type ety = Types.arrayElementType(ty), var_ty;
+  Absyn.Path path;
+  list<DAE.Var> vars;
+  String name, tag;
+  list<tuple<String, String>> cnames;
+  Option<SCode.Annotation> ann;
+  list<String> includes = {};
+  SCode.Mod mod;
+algorithm
+  if not Types.isRecord(ety) then
+    return;
+  end if;
+
+  DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = path), varLst = vars) := ety;
+  name := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
+
+  if UnorderedMap.contains(name, extStructs) then
+    return;
+  end if;
+
+  (tag, cnames, ann) := findExternalStruct(path, structs);
+
+  if isSome(ann) then
+    SOME(SCode.ANNOTATION(modification = mod)) := ann;
+    includes := generateExtFunctionIncludesIncludestr(mod);
+    includeDirs := List.union(generateExtFunctionIncludeDirectoryFlags(program, path, mod, includes), includeDirs);
+  end if;
+
+  UnorderedMap.add(name, SimCodeFunction.EXTERNAL_STRUCT(tag,
+    list(externalMemberName(DAEUtil.typeVarIdent(v), cnames) for v in vars), includes, true), extStructs);
+
+  for v in vars loop
+    DAE.TYPES_VAR(ty = var_ty) := v;
+    includeDirs := collectExternalStructs(var_ty, structs, program, extStructs, includeDirs);
+  end for;
+end collectExternalStructs;
+
+protected function findExternalStruct
+  "The frontend's C mapping of a record, or no tag and the names of its components."
+  input Absyn.Path path;
+  input list<DAE.ExternalStruct> structs;
+  output String tag = "";
+  output list<tuple<String, String>> cnames = {};
+  output Option<SCode.Annotation> ann = NONE();
+protected
+  Absyn.Path struct_path;
+algorithm
+  for s in structs loop
+    DAE.EXTERNAL_STRUCT(path = struct_path) := s;
+
+    if AbsynUtil.pathEqual(struct_path, path) then
+      DAE.EXTERNAL_STRUCT(tag = tag, cNames = cnames, ann = ann) := s;
+      return;
+    end if;
+  end for;
+end findExternalStruct;
+
+protected function externalMemberName
+  input String name;
+  input list<tuple<String, String>> cnames;
+  output String cname = name;
+protected
+  String n, c;
+algorithm
+  for e in cnames loop
+    (n, c) := e;
+
+    if n == name then
+      cname := c;
+      return;
+    end if;
+  end for;
+end externalMemberName;
+
+protected function setExternalStructs
+  "Sets the C struct of the records that external functions take. A struct
+   with a tag is defined once: by the Include annotations of the records with
+   the tag, else by the first of them."
+  input list<SimCodeFunction.RecordDeclaration> inDecls "In dependency order";
+  input UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
+  output list<SimCodeFunction.RecordDeclaration> decls = {};
+protected
+  UnorderedSet<String> included_tags, includes_done;
+  UnorderedMap<String, SimCodeFunction.RecordDeclaration> defined;
+  SimCodeFunction.ExternalStruct s, def_struct;
+  SimCodeFunction.RecordDeclaration d;
+  Absyn.Path def_path;
+  list<SimCodeFunction.Variable> def_vars;
+algorithm
+  included_tags := UnorderedSet.new(stringHashDjb2, stringEq);
+  includes_done := UnorderedSet.new(stringHashDjb2, stringEq);
+  defined := UnorderedMap.new<SimCodeFunction.RecordDeclaration>(stringHashDjb2, stringEq);
+
+  for e in UnorderedMap.valueList(extStructs) loop
+    if not listEmpty(e.includes) then
+      UnorderedSet.add(e.tag, included_tags);
+    end if;
+  end for;
+
+  for decl in inDecls loop
+    d := decl;
+
+    () := match d
+      case SimCodeFunction.RECORD_DECL_FULL() guard UnorderedMap.contains(d.name, extStructs)
+        algorithm
+          s := UnorderedMap.getOrFail(d.name, extStructs);
+
+          if stringEmpty(s.tag) then
+            s.define := true;
+          elseif listEmpty(s.includes) then
+            s.define := not UnorderedSet.contains(s.tag, included_tags);
+
+            if s.define and UnorderedMap.contains(s.tag, defined) then
+              SimCodeFunction.RECORD_DECL_FULL(defPath = def_path, variables = def_vars,
+                externalStruct = SOME(def_struct)) := UnorderedMap.getOrFail(s.tag, defined);
+
+              if not (List.isEqualOnTrue(def_struct.memberNames, s.memberNames, stringEq) and
+                      List.isEqualOnTrue(list(externalMemberType(v, extStructs) for v in def_vars),
+                                         list(externalMemberType(v, extStructs) for v in d.variables), stringEq)) then
+                Error.addMessage(Error.EXTERNAL_STRUCT_TAG_CONFLICT,
+                  {AbsynUtil.pathString(def_path), AbsynUtil.pathString(d.defPath), s.tag});
+                fail();
+              end if;
+
+              s.define := false;
+            elseif s.define then
+              d.externalStruct := SOME(s);
+              UnorderedMap.add(s.tag, d, defined);
+            end if;
+          else
+            s.define := false;
+            s.includes := list(i for i guard not UnorderedSet.contains(i, includes_done) in s.includes);
+
+            for i in s.includes loop
+              UnorderedSet.add(i, includes_done);
+            end for;
+          end if;
+
+          d.externalStruct := SOME(s);
+        then
+          ();
+
+      else ();
+    end match;
+
+    decls := d :: decls;
+  end for;
+
+  decls := listReverse(decls);
+end setExternalStructs;
+
+protected function externalMemberType
+  "The C type of a member of a record's struct."
+  input SimCodeFunction.Variable var;
+  input UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
+  output String cty;
+algorithm
+  cty := match var
+    local
+      Absyn.Path path;
+
+    case SimCodeFunction.VARIABLE(ty = DAE.T_REAL()) then "double";
+    case SimCodeFunction.VARIABLE(ty = DAE.T_STRING()) then "const char*";
+    case SimCodeFunction.VARIABLE(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = path)))
+      then externalStructType(AbsynUtil.pathStringUnquoteReplaceDot(path, "_"), extStructs);
+    else "int";
+  end match;
+end externalMemberType;
+
+protected function externalStructType
+  input String name;
+  input UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
+  output String cty;
+protected
+  String tag;
+algorithm
+  SimCodeFunction.EXTERNAL_STRUCT(tag = tag) := UnorderedMap.getOrFail(name, extStructs);
+  cty := if stringEmpty(tag) then name + "_external" else "struct " + tag;
+end externalStructType;
 
 protected function addRecordDeclsForExtraConstructors
   "An extra constructor builds a struct of its record type, which is otherwise
@@ -561,7 +763,7 @@ algorithm
       case SimCodeFunction.RECORD_DECL_ADD_CONSTRCTOR() guard not UnorderedMap.contains(decl.name, recDeclsMap)
         algorithm
           UnorderedMap.add(decl.name, SimCodeFunction.RECORD_DECL_FULL(decl.name, NONE(), decl.defPath,
-            list(variableWithoutBinding(v) for v in decl.variables), decl.usedExternally), recDeclsMap);
+            list(variableWithoutBinding(v) for v in decl.variables), NONE()), recDeclsMap);
         then ();
       else ();
     end match;
@@ -715,6 +917,7 @@ protected function elaborateFunctions2
   input list<String> inLibs;
   input list<String> inPaths;
   input UnorderedMap<String, SimCodeFunction.RecordDeclaration> recDeclsMap;
+  input UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
   output list<SimCodeFunction.Function> outFunctions;
   output list<String> outIncludes;
   output list<String> outIncludeDirs;
@@ -739,13 +942,13 @@ algorithm
     case ((DAE.FUNCTION( type_ = DAE.T_FUNCTION(functionAttributes=DAE.FUNCTION_ATTRIBUTES(isBuiltin=DAE.FUNCTION_BUILTIN_PTR()))) :: rest), accfns, includes, includeDirs, libs, libPaths)
       algorithm
         // skip over builtin functions
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap);
+        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
       then
         (fns, includes, includeDirs, libs,libPaths);
     case ((DAE.FUNCTION(partialPrefix = true) :: rest), accfns, includes, includeDirs, libs, libPaths)
       algorithm
         // skip over partial functions
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap);
+        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
       then
         (fns, includes, includeDirs, libs,libPaths);
     case ((fel as DAE.FUNCTION(path = path, functions = DAE.FUNCTION_EXT(externalDecl = DAE.EXTERNALDECL(name=name, language="builtin"))::_))::rest, accfns, includes, includeDirs, libs, libPaths)
@@ -754,10 +957,10 @@ algorithm
         fname := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(path));
         b := stringEq(fname, name);
         if not b then
-          (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap);
+          (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
           accfns := fn :: accfns;
         end if;
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap);
+        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
       then
         (fns, includes, includeDirs, libs,libPaths);
 
@@ -765,19 +968,19 @@ algorithm
       algorithm
         // skip over known external C functions @adrpo: we should skip ONLY IF THE NAME OF THE FUNCTION IS THE SAME AS THE NAME OF THE EXTERNAL FUNCTION!
         fname := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(path));
-        b := listMember(name, SCodeUtil.knownExternalCFunctions) and stringEq(fname, name);
+        b := stringEq(fname, name) and SCodeUtil.isKnownExternalCFunction(name);
         if not b then
-          (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap);
+          (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
           accfns := fn :: accfns;
         end if;
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap);
+        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
       then
         (fns, includes, includeDirs, libs,libPaths);
 
     case ((fel :: rest), accfns, includes, includeDirs, libs, libPaths)
       algorithm
-        (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap);
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, (fn :: accfns), includes, includeDirs, libs,libPaths, recDeclsMap);
+        (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
+        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, (fn :: accfns), includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
       then
         (fns, includes, includeDirs, libs,libPaths);
   end match;
@@ -792,6 +995,7 @@ protected function elaborateFunction
   input list<String> inLibs;
   input list<String> inLibPaths;
   input UnorderedMap<String, SimCodeFunction.RecordDeclaration> recDeclsMap;
+  input UnorderedMap<String, SimCodeFunction.ExternalStruct> extStructs;
   output SimCodeFunction.Function outFunction;
   output list<String> outIncludes;
   output list<String> outIncludeDirs;
@@ -814,6 +1018,7 @@ algorithm
       DAE.ExtArg extretarg;
       Option<SCode.Annotation> ann;
       DAE.ExternalDecl extdecl;
+      list<DAE.ExternalStruct> ext_structs;
       list<SimCodeFunction.Variable> outVars, inVars, biVars, funArgs, varDecls;
       list<DAE.Statement> bodyStmts;
       list<DAE.Element> daeElts;
@@ -835,7 +1040,6 @@ algorithm
 
         DAE.FUNCTION_ATTRIBUTES(functionParallelism=DAE.FP_NON_PARALLEL()) := funAttrs;
 
-        daeElts := optMRFAElems(daeElts);
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         funArgs := List.map1(args, typesSimFunctionArg, NONE());
         collectRecDeclsFromElems(daeElts, recDeclsMap);
@@ -855,7 +1059,6 @@ algorithm
 
         DAE.FUNCTION_ATTRIBUTES(functionParallelism=DAE.FP_KERNEL_FUNCTION()) := funAttrs;
 
-        daeElts := optMRFAElems(daeElts);
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         funArgs := List.map1(args, typesSimFunctionArg, NONE());
         collectRecDeclsFromElems(daeElts, recDeclsMap);
@@ -875,7 +1078,6 @@ algorithm
 
         DAE.FUNCTION_ATTRIBUTES(functionParallelism=DAE.FP_PARALLEL_FUNCTION()) := funAttrs;
 
-        daeElts := optMRFAElems(daeElts);
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         funArgs := List.map1(args, typesSimFunctionArg, NONE());
         collectRecDeclsFromElems(daeElts, recDeclsMap);
@@ -892,7 +1094,7 @@ algorithm
       type_ = (DAE.T_FUNCTION(funcArg = args))), includes, includeDirs, libs, libPaths)
       algorithm
         DAE.EXTERNALDECL(name=extfnname, args=extargs,
-          returnArg=extretarg, language=lang, ann=ann) := extdecl;
+          returnArg=extretarg, language=lang, ann=ann, structs=ext_structs) := extdecl;
         // outvars = DAEUtil.getOutputElements(daeElts);
         // invars = DAEUtil.getInputVars(daeElts);
         // bivars = DAEUtil.getBidirVars(daeElts);
@@ -900,6 +1102,8 @@ algorithm
         outVars := List.map(DAEUtil.getOutputElements(daeElts), daeInOutSimVar);
         inVars := List.map(DAEUtil.getInputVars(daeElts), daeInOutSimVar);
         biVars := List.map(DAEUtil.getBidirElements(daeElts), daeInOutSimVar);
+        varDecls := List.map(sortVarDecls(list(e for e guard DAEUtil.isOutputElement(e) or
+          DAEUtil.isBidirElement(e) in daeElts)), daeInOutSimVar);
         collectRecDeclsFromElems(daeElts, recDeclsMap);
         info := ElementSource.getElementSourceFileInfo(source);
         (fn_includes, fn_includeDirs, fn_libs, fn_paths,dynamicLoad) := generateExtFunctionIncludes(program, fpath, ann, info);
@@ -907,14 +1111,20 @@ algorithm
         includeDirs := List.union(fn_includeDirs, includeDirs);
         libs := List.union(fn_libs, libs);
         libPaths := List.union(fn_paths, libPaths);
-        simextargs := List.map(extargs, extArgsToSimExtArgs);
+        simextargs := list(extArgsToSimExtArgs(constantExtArg(a, daeElts)) for a in extargs);
         extReturn := extArgsToSimExtArgs(extretarg);
         (simextargs, extReturn) := fixOutputIndex(outVars, simextargs, extReturn);
+
+        if lang == "C" then
+          for a in extReturn :: simextargs loop
+            includeDirs := collectExternalStructs(simExtArgType(a), ext_structs, program, extStructs, includeDirs);
+          end for;
+        end if;
         // make lang to-upper as we have FORTRAN 77 and Fortran 77 in the Modelica Library!
         lang := System.toupper(lang);
       then
         (SimCodeFunction.EXTERNAL_FUNCTION(fpath, extfnname, funArgs, simextargs, extReturn,
-          inVars, outVars, biVars, fn_includes, fn_libs, lang, visibility, info, dynamicLoad), includes, includeDirs, libs,libPaths);
+          inVars, outVars, biVars, varDecls, fn_includes, fn_libs, lang, visibility, info, dynamicLoad), includes, includeDirs, libs,libPaths);
 
     // Record constructor
     case (DAE.RECORD_CONSTRUCTOR(source = source, type_ = DAE.T_FUNCTION(funcArg = args, funcResultType = restype as DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(name)))), includes, includeDirs, libs, libPaths)
@@ -1026,6 +1236,32 @@ algorithm
         fail();
   end matchcontinue;
 end daeInOutSimVar;
+
+protected function constantExtArg
+  "A reference to a constant is passed as an input (MLS 3.7, section 12.9.1)."
+  input DAE.ExtArg extArg;
+  input list<DAE.Element> elements;
+  output DAE.ExtArg outArg = extArg;
+algorithm
+  outArg := match extArg
+    case DAE.EXTARG()
+      guard Types.isSimpleType(extArg.type_) and
+            List.any(elements, function isConstantVar(cref = extArg.componentRef))
+      then DAE.EXTARGEXP(DAE.CREF(extArg.componentRef, extArg.type_), extArg.type_);
+    else extArg;
+  end match;
+end constantExtArg;
+
+protected function isConstantVar
+  input DAE.Element element;
+  input DAE.ComponentRef cref;
+  output Boolean b;
+algorithm
+  b := match element
+    case DAE.VAR(kind = DAE.CONST()) then ComponentReferenceBasics.crefEqual(element.componentRef, cref);
+    else false;
+  end match;
+end isConstantVar;
 
 protected function extArgsToSimExtArgs
   input DAE.ExtArg extArg;
@@ -1155,69 +1391,6 @@ algorithm
   DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS(statementLst = stmts)) := inElement;
 end elaborateStatement;
 
-protected function optMRFAElems
-  "Applies DAEUtil.optimizeMetaRecordFieldAssigns to every algorithm body in
-   the DAE element list and lifts the temp DAE.VAR declarations the pass
-   created into the function's local-var section. Runs before
-   collectRecDeclsFromElems so that any METARECORDCALL expressions
-   introduced by the pass are picked up when the record-declaration map
-   is populated. See issue #11909."
-  input output list<DAE.Element> elems;
-protected
-  list<DAE.Element> processed = {};
-  list<DAE.Element> tempVars = {};
-  DAE.Element e2;
-algorithm
-  for e in elems loop
-    (e2, tempVars) := optMRFAElem(e, tempVars);
-    processed := e2 :: processed;
-  end for;
-  // Prepend new temp DAE.VAR declarations. Inputs/outputs are filtered
-  // by direction downstream, not by position, so the extra BIDIR locals
-  // do not perturb the function signature.
-  elems := listAppend(listReverse(tempVars), listReverse(processed));
-end optMRFAElems;
-
-protected function optMRFAElem
-  input output DAE.Element elem;
-  input output list<DAE.Element> tempVars;
-algorithm
-  (elem, tempVars) := match elem
-    local
-      list<DAE.Statement> stmts;
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS(statementLst = stmts))
-      algorithm
-        (stmts, tempVars) := DAEUtil.optimizeMetaRecordFieldAssigns(stmts, tempVars);
-        elem.algorithm_ := DAE.ALGORITHM_STMTS(stmts);
-      then (elem, tempVars);
-    else (elem, tempVars);
-  end match;
-end optMRFAElem;
-
-public function checkValidMainFunction
-"Verifies that an in-function can be generated.
-This is not the case if the input involves function-pointers."
-  input String name;
-  input SimCodeFunction.Function fn;
-algorithm
-  () := matchcontinue fn
-    local
-      list<SimCodeFunction.Variable> inVars;
-    case SimCodeFunction.FUNCTION(functionArguments = inVars)
-      algorithm
-        failure(List.find(inVars, isFunctionPtr));
-      then ();
-    case SimCodeFunction.EXTERNAL_FUNCTION(inVars = inVars)
-      algorithm
-        failure(List.find(inVars, isFunctionPtr));
-      then ();
-    else
-      algorithm
-        Error.addMessage(Error.GENERATECODE_INVARS_HAS_FUNCTION_PTR, {name});
-      then fail();
-  end matchcontinue;
-end checkValidMainFunction;
-
 public function isBoxedFunction
 "Verifies that an in-function can be generated.
 This is not the case if the input involves function-pointers."
@@ -1241,18 +1414,6 @@ algorithm
   end matchcontinue;
 end isBoxedFunction;
 
-protected function isFunctionPtr
-"Checks if an input variable is a function pointer"
-  input SimCodeFunction.Variable var;
-  output Boolean b;
-algorithm
-  b := match var
-      /* Yes, they are VARIABLE, not SimCodeFunction.FUNCTION_PTR. */
-    case SimCodeFunction.FUNCTION_PTR() then true;
-    else false;
-  end match;
-end isFunctionPtr;
-
 protected function isBoxedArg
 "Checks if a variable is a boxed datatype"
   input SimCodeFunction.Variable var;
@@ -1260,7 +1421,6 @@ algorithm
   () := match var
     case SimCodeFunction.FUNCTION_PTR() then ();
     case SimCodeFunction.VARIABLE(ty = DAE.T_METABOXED()) then ();
-    case SimCodeFunction.VARIABLE(ty = DAE.T_METATYPE()) then ();
     case SimCodeFunction.VARIABLE(ty = DAE.T_STRING()) then ();
   end match;
 end isBoxedArg;
@@ -1330,9 +1490,7 @@ function findLiteralsHelper
 algorithm
   exp := inExp;
   tpl := inTpl;
-  (exp, tpl) := Expression.traverseExpBottomUp(exp,
-    function Patternm.traverseConstantPatternsHelper(func=replaceLiteralExp),
-    tpl);
+  (exp, tpl) := Expression.traverseExpBottomUp(exp, replaceLiteralExp, tpl);
   (exp, tpl) := Expression.traverseExpTopDown(exp, replaceLiteralArrayExp, tpl);
 end findLiteralsHelper;
 
@@ -1346,8 +1504,7 @@ function findLiteralsHelperKeepSingle
   output tuple<Integer, UnorderedMap<DAE.Exp, Integer>, list<DAE.Exp>> tpl;
 algorithm
   (exp, tpl) := Expression.traverseExpBottomUp(inExp,
-    function Patternm.traverseConstantPatternsHelper(func=function replaceLiteralExpKeepSingle(uses=uses)),
-    inTpl);
+    function replaceLiteralExpKeepSingle(uses=uses), inTpl);
   (exp, tpl) := Expression.traverseExpTopDown(exp, replaceLiteralArrayExp, tpl);
 end findLiteralsHelperKeepSingle;
 
@@ -1404,10 +1561,6 @@ algorithm
     case DAE.ARRAY() then e.array;
     case DAE.MATRIX() then List.flatten(e.matrix);
     case DAE.BOX(e1) then {e1};
-    case DAE.META_OPTION(SOME(e1)) then {e1};
-    case DAE.CONS(e1, e2) then {e1, e2};
-    case DAE.LIST() then e.valList;
-    case DAE.META_TUPLE() then e.listExp;
     case DAE.METARECORDCALL() then e.args;
     case DAE.CALL(path = Absyn.IDENT("listArrayLiteral")) then e.expLst;
     else {};
@@ -1502,19 +1655,8 @@ algorithm
       algorithm
         isTrivialLiteralExp(exp);
       then (exp, t);
-    case (DAE.LIST(valList=es), t)
-      algorithm
-        true := listLength(es) > 25;
-        (exp,t) := replaceLiteralExp2(inExp, t);
-      then (exp, t); // Too large list; causes performance issues to find all sublists...
-    case (exp, t)
-      algorithm
-        exp := listToCons(exp);
-        (exp, t) := Expression.traverseExpBottomUp(exp, replaceLiteralExp, t);
-      then (exp, t); // All sublists should also be added as literals...
     case (exp, _)
       algorithm
-        failure(listToCons(exp));
         (exp,t) := replaceLiteralExp2(exp, inTpl);
       then (exp, t);
     case (exp, _)
@@ -1556,35 +1698,6 @@ algorithm
   end matchcontinue;
 end replaceLiteralExp2;
 
-function listToCons
-"Converts a DAE.LIST to a chain of DAE.CONS"
-  input DAE.Exp e;
-  output DAE.Exp o;
-algorithm
-  o := match e
-    local
-      list<DAE.Exp> es;
-    case DAE.LIST(es as _::_) then listToCons2(es);
-  end match;
-end listToCons;
-
-function listToCons2
-"Converts a DAE.LIST to a chain of DAE.CONS"
-  input list<DAE.Exp> ies;
-  output DAE.Exp o;
-algorithm
-  o := match ies
-    local
-      DAE.Exp car, cdr;
-      list<DAE.Exp> es;
-    case {} then DAE.LIST({});
-    case car::es
-      algorithm
-        cdr := listToCons2(es);
-      then DAE.CONS(car, cdr);
-  end match;
-end listToCons2;
-
 function isTrivialLiteralExp
 "Succeeds if the expression should not be translated to a constant literal because it is too simple"
   input DAE.Exp exp;
@@ -1597,8 +1710,6 @@ algorithm
     case DAE.BCONST(_) then ();
     case DAE.RCONST(_) then ();
     case DAE.ENUM_LITERAL() then ();
-    case DAE.LIST(valList={}) then ();
-    case DAE.META_OPTION(NONE()) then ();
     case DAE.SHARED_LITERAL() then ();
     else fail();
   end match;
@@ -1620,12 +1731,7 @@ algorithm
     case DAE.ARRAY(array=expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
     case DAE.MATRIX(matrix=expll) algorithm List.map_0(List.flatten(expll), isLiteralArrayExp); then ();
     case DAE.ENUM_LITERAL() then ();
-    case DAE.META_OPTION(NONE()) then ();
-    case DAE.META_OPTION(SOME(exp)) algorithm isLiteralArrayExp(exp); then ();
     case DAE.BOX(exp) algorithm isLiteralArrayExp(exp); then ();
-    case DAE.CONS(car = e1, cdr = e2) algorithm isLiteralArrayExp(e1); isLiteralArrayExp(e2); then ();
-    case DAE.LIST(valList = expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
-    case DAE.META_TUPLE(expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
     case DAE.METARECORDCALL(args=expl) algorithm List.map_0(expl, isLiteralArrayExp); then ();
     case DAE.SHARED_LITERAL() then ();
     else fail();
@@ -1645,27 +1751,13 @@ algorithm
     case DAE.RCONST(_) then ();
     case DAE.BCONST(_) then ();
     case DAE.ENUM_LITERAL() then ();
-    case DAE.META_OPTION(NONE()) then ();
-    case DAE.META_OPTION(SOME(exp)) algorithm isLiteralExp(exp); then ();
     case DAE.BOX(exp) algorithm isLiteralExp(exp); then ();
-    case DAE.CONS(car = e1, cdr = e2) algorithm isLiteralExp(e1); isLiteralExp(e2); then ();
-    case DAE.LIST(valList = expl) algorithm List.map_0(expl, isLiteralExp); then ();
-    case DAE.META_TUPLE(expl) algorithm List.map_0(expl, isLiteralExp); then ();
     case DAE.METARECORDCALL(args=expl) algorithm List.map_0(expl, isLiteralExp); then ();
     case DAE.SHARED_LITERAL() then ();
     case DAE.CALL(path=Absyn.IDENT("listArrayLiteral"), expLst=expl) algorithm List.map_0(expl, isLiteralExp); then ();
     else fail();
   end match;
 end isLiteralExp;
-
-protected function collectRecDeclsFromTypes
-  input list<DAE.Type> inTypes;
-  input UnorderedMap<String, SimCodeFunction.RecordDeclaration> recDeclsMap;
-algorithm
-  for ty in inTypes loop
-     collectRecDeclsFromType(ty, recDeclsMap);
-  end for;
-end collectRecDeclsFromTypes;
 
 protected function collectRecDeclsFromElems
 "Translate all records used by varlist to structs."
@@ -1677,16 +1769,6 @@ algorithm
     () := match elem
       case DAE.VAR() algorithm
         collectRecDeclsFromType(elem.ty, recDeclsMap);
-
-        if isSome(elem.binding) and Config.acceptMetaModelicaGrammar() then
-          Expression.traverseExpBottomUp(Util.getOption(elem.binding), collectRecDeclsFromMetaRecCallExp, recDeclsMap);
-        end if;
-      then ();
-
-      case DAE.ALGORITHM() algorithm
-        if Config.acceptMetaModelicaGrammar() then
-          DAEUtil.traverseAlgorithmExps(elem.algorithm_, Expression.traverseSubexpressionsHelper, (collectRecDeclsFromMetaRecCallExp, recDeclsMap));
-        end if;
       then ();
 
       else ();
@@ -1871,29 +1953,6 @@ algorithm
   res := Flags.isSet(Flags.EVENTS);
 end useZerocrossing;
 
-protected function getCrefFromExp "Assume input Exp is CREF and return the ComponentRef, fail otherwise."
-  input DAE.Exp e;
-  output Absyn.ComponentRef c;
-algorithm
-  c := match e
-    local
-      DAE.ComponentRef crefe;
-      Absyn.ComponentRef crefa;
-
-    case DAE.CREF(componentRef = crefe)
-      algorithm
-        crefa := ComponentReference.unelabCref(crefe);
-      then
-        crefa;
-
-    else
-      algorithm
-        Error.addInternalError("function getCrefFromExp failed: input was not of type DAE.CREF", sourceInfo());
-      then
-        fail();
-  end match;
-end getCrefFromExp;
-
 protected function collectRecDeclsFromType
 "Helper function to generateStructsForRecords."
   input DAE.Type inRecordType;
@@ -1908,9 +1967,10 @@ algorithm
       list<SimCodeFunction.Variable> vars;
       SimCodeFunction.RecordDeclaration recDecl;
       Option<SimCodeFunction.RecordDeclaration> optRecDecl;
-      Boolean is_default, usedExternally, bool1, changed;
+      Option<SimCodeFunction.ExternalStruct> ext_struct;
+      Boolean is_default, changed;
 
-    case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path), varLst = varlst, usedExternally = usedExternally)
+    case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path), varLst = varlst)
       algorithm
         name := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
         (sname, is_default) := checkBindingsandGetConstructorName(name, varlst);
@@ -1920,17 +1980,17 @@ algorithm
         if is_default then
           // If it already exists check if we need to update it.
           if isSome(optRecDecl) then
-            SOME(SimCodeFunction.RECORD_DECL_FULL(_, _, _, vars, bool1)) := optRecDecl;
+            SOME(SimCodeFunction.RECORD_DECL_FULL(_, _, _, vars, ext_struct)) := optRecDecl;
             (vars, changed) := addMissingDefaults(vars, varlst);
 
-            if changed or (usedExternally and not bool1) then
-              recDecl := SimCodeFunction.RECORD_DECL_FULL(sname, NONE(), path, vars, usedExternally or bool1);
+            if changed then
+              recDecl := SimCodeFunction.RECORD_DECL_FULL(sname, NONE(), path, vars, ext_struct);
               UnorderedMap.add(sname, recDecl, recDeclsMap);
             end if;
           // Add it if it does not exist.
           else
             vars := List.map(varlst, typesVar);
-            recDecl := SimCodeFunction.RECORD_DECL_FULL(sname, NONE(), path, vars, usedExternally);
+            recDecl := SimCodeFunction.RECORD_DECL_FULL(sname, NONE(), path, vars, NONE());
             UnorderedMap.add(sname, recDecl, recDeclsMap);
 
             collectRecDeclsFromTypesVars(varlst, recDeclsMap);
@@ -1941,7 +2001,7 @@ algorithm
           // Add it if does not exist. Otherwise do nothing.
           if isNone(optRecDecl) then
             vars := List.map(varlst, typesVar);
-            recDecl := SimCodeFunction.RECORD_DECL_ADD_CONSTRCTOR(sname, name, vars, path, usedExternally);
+            recDecl := SimCodeFunction.RECORD_DECL_ADD_CONSTRCTOR(sname, name, vars, path);
             UnorderedMap.add(sname, recDecl, recDeclsMap);
             collectRecDeclsFromTypesVars(varlst, recDeclsMap);
           end if;
@@ -1949,16 +2009,6 @@ algorithm
       then ();
 
     case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(_)) then ();
-
-    case DAE.T_METARECORD(path = Absyn.QUALIFIED(name="SourceInfo")) then ();
-
-    case DAE.T_METARECORD(fields = varlst, path=path)
-      algorithm
-        sname := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
-        fieldNames := List.map(varlst, generateVarName);
-        UnorderedMap.tryAdd(sname, SimCodeFunction.RECORD_DECL_DEF(path, fieldNames), recDeclsMap);
-        collectRecDeclsFromTypesVars(varlst, recDeclsMap);
-      then ();
 
     case _ then ();
 
@@ -2121,19 +2171,6 @@ algorithm
   b := stringCompare(variableName(v1),variableName(v2)) > 0;
 end compareVariable;
 
-protected function generateVarName
-  input DAE.Var inVar;
-  output String outName;
-algorithm
-  outName :=
-  match inVar
-    local
-      DAE.Ident name;
-    case DAE.TYPES_VAR(name = name) then name;
-    else "NULL";
-  end match;
-end generateVarName;
-
 protected function collectRecDeclsFromTypesVars
 "Helper function to collectRecDeclsFromElems."
   input list<DAE.Var> inRecordTypeVars;
@@ -2218,8 +2255,8 @@ algorithm
           // A wasm run uses either form, so both are looked for and built, unless
           // the module it loads is there already.
           if not (isWasm and max(System.regularFileExists(d + n) for d in "" :: list(d + "/" for d in dirs), n in {name + ".wasm", "lib" + name + ".wasm"})) then
-            if getGerneralTarget(target)=="msvc" or Autoconf.os=="Windows_NT" then
-              fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib"};
+            if target=="msvc" or Autoconf.os=="Windows_NT" then
+              fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib", name + ".lib"};
             else
               fullLibNames := {"lib" + name + ".a", "lib" + name + Autoconf.dllExt};
             end if;
@@ -2354,7 +2391,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(str))) :=
-          Mod.getUnelabedSubMod(inMod, "IncludeDirectory");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "IncludeDirectory");
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         istr := "\"-I"+str+"\"";
       then if System.directoryExists(str) then {istr} else {};
@@ -2383,22 +2420,22 @@ algorithm
 
   () := match(uri,path,inLibs)
     local
-  case(_, _,{"-lWinmm"}) guard Autoconf.os=="Windows_NT"
+  case(_, _,{"-lWinmm"}) guard Config.targetIsWindows()
     algorithm
     //Winmm has to be linked from the windows system but not from the resource directories.
     //This is a fix for M_DD since otherwise the dummy pthread.dll that breaks the built will be linked
-      libPaths := {(installationDir + "/lib/" + Autoconf.triple + "/omc")};
+      libPaths := {(installationDir + "/lib/" + Config.targetTriple() + "/omc")};
     then ();
   case(, _,_)
     algorithm
-      libPaths := listAppend(uri :: uri + "/" + System.modelicaPlatform() :: msvcLibraryDirectoryPaths(uri + "/" + System.modelicaPlatform()),
+      libPaths := listAppend(uri :: uri + "/" + Config.targetModelicaPlatform() :: msvcLibraryDirectoryPaths(uri + "/" + Config.targetModelicaPlatform()),
                   {uri + "/" + System.openModelicaPlatform(),
                    uri + "/" + System.openModelicaPlatformAlternative(),
                    (Settings.getHomeDir(false) + "/.openmodelica/binaries/" + AbsynUtil.pathFirstIdent(path)),
                    // Where an MSL-shaped build project forces its CMAKE_INSTALL_LIBDIR.
-                   (userCompiledBinariesDirectory(path) + "/Library/" + System.modelicaPlatform()),
+                   (userCompiledBinariesDirectory(path) + "/Library/" + Config.targetModelicaPlatform()),
                    (installationDir + "/lib/"),
-                   (installationDir + "/lib/" + Autoconf.triple + "/omc")});
+                   (installationDir + "/lib/" + Config.targetTriple() + "/omc")});
 
       // A build project run for a wasm target installs beside, not over, the host build.
       if isWasmSimCodeTarget() then
@@ -2407,7 +2444,7 @@ algorithm
                     libPaths;
       end if;
 
-      if Autoconf.os == "Windows_NT" then
+      if Config.targetIsWindows() then
         libPaths := List.appendElt(installationDir + "/bin/", libPaths);
       end if;
 
@@ -2442,7 +2479,7 @@ algorithm
         str := matchcontinue inMod
           case _
             algorithm
-              SCode.MOD(binding = SOME(Absyn.STRING(str))) := Mod.getUnelabedSubMod(inMod, "LibraryDirectory");
+              SCode.MOD(binding = SOME(Absyn.STRING(str))) := SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "LibraryDirectory");
             then str;
           else "modelica://" + AbsynUtil.pathFirstIdent(path) + "/Resources/Library";
         end matchcontinue;
@@ -2471,15 +2508,8 @@ algorithm
     return;
   end if;
   libs := if isLinux then "-Wl,-rpath=\"" + dir + "\""::inLibs else inLibs;
-  libs := (if getGerneralTarget(target)=="msvc" then "/LIBPATH:\"" + dir + "\"" else "\"-L" + dir + "\"")::libs;
+  libs := (if target=="msvc" then "/LIBPATH:\"" + dir + "\"" else "\"-L" + dir + "\"")::libs;
 end generateExtFunctionLibraryDirectoryFlags2;
-
-protected function getGerneralTarget
-   input String target;
-  output String generalTarget;
-algorithm
-  generalTarget := if (System.stringFind(target, "msvc") == 0) then "msvc" else target;
-end getGerneralTarget;
 
 protected function msvcLibraryDirectoryPaths
   "The existing compiler directories of platformDir for an MSVC target, least
@@ -2487,7 +2517,7 @@ protected function msvcLibraryDirectoryPaths
   input String platformDir;
   output list<String> dirs = {};
 algorithm
-  if getGerneralTarget(Flags.getConfigString(Flags.TARGET)) == "msvc" then
+  if Flags.getConfigString(Flags.TARGET) == "msvc" then
     dirs := list(platformDir + "/" + d for d guard System.directoryExists(platformDir + "/" + d) in listReverse(Util.msvcLibraryDirectories()));
   end if;
 end msvcLibraryDirectoryPaths;
@@ -2590,7 +2620,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(str))) :=
-          Mod.getUnelabedSubMod(inMod, "LibraryDirectory");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "LibraryDirectory");
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         platform1 := System.openModelicaPlatform();
         platform2 := System.openModelicaPlatformAlternative();
@@ -2666,14 +2696,6 @@ algorithm
     case Absyn.STRING(str) guard str=="Lapack" or str=="lapack"
       then ({"lapack_win32_MT.lib", "f2c.lib"}, {});
 
-    // omcruntime on windows needs linking with wsock and then some :)
-    case Absyn.STRING("omcruntime")
-      algorithm
-        true := "Windows_NT" == Autoconf.os;
-        strs := {"f2c.lib", "initialization.lib", "libexpat.lib", "math-support.lib", "meta.lib", "ModelicaExternalC.lib", "results.lib", "simulation.lib", "solver.lib", "sundials_kinsol.lib", "sundials_nvecserial.lib", "sundials_sunlinsolklu", "util.lib", "lapack_win32_MT.lib"};
-      then
-        (strs, {});
-
     case Absyn.STRING("fmilib")
       then ({"fmilib.lib","shlwapi.lib"},{});
 
@@ -2746,7 +2768,7 @@ algorithm
       then  ({str},{});
 
     //do not link X11.dll for Modelica Device Drivers as it is not needed under windows
-    case Absyn.STRING("X11") guard Autoconf.os=="Windows_NT"
+    case Absyn.STRING("X11") guard Config.targetIsWindows()
       algorithm
         Error.addCompilerNotification("X11 library is not needed under Windows. It is not linked from the external library resource directory.\n");
       then  ({},{});
@@ -2756,20 +2778,9 @@ algorithm
     case Absyn.STRING("ModelicaMatIO") guard Autoconf.hdf5Libs <> ""
       then ({"-lModelicaMatIO", Autoconf.hdf5Libs},{});
 
-    case Absyn.STRING(str as "omcruntime")
-      algorithm
-        if "Windows_NT" == Autoconf.os then
-          // omcruntime on windows needs linking with wsock and then some :)
-          str := "-l" + str;
-          strs := str :: "-lintl" :: "-liconv" :: "-lexpat" :: "-lsqlite3" :: "-ltre" :: "-lws2_32" :: "-lRpcrt4" :: "-lregex" :: {};
-        else
-          strs := Autoconf.systemLibs;
-        end if;
-      then  (strs,{});
-
     // One element per library, which the wasm-jit loads one by one.
     case Absyn.STRING("fmilib")
-      then (if Autoconf.os=="Windows_NT" then {"-lfmilib","-lshlwapi"}
+      then (if Config.targetIsWindows() then {"-lfmilib","-lshlwapi"}
             elseif Autoconf.fmilibLibs == "" then {"-lfmilib"}
             else "-lfmilib" :: Util.stringSplitAtChar(Autoconf.fmilibLibs, " "),{});
 
@@ -2876,7 +2887,7 @@ protected function generateExtFunctionIncludesLibstr
   output list<String> outStringLst;
   output list<String> names;
 algorithm
-  (outStringLst, names) := matchcontinue (if isWasmSimCodeTarget() then "wasm" else getGerneralTarget(target))
+  (outStringLst, names) := matchcontinue (if isWasmSimCodeTarget() then "wasm" else target)
     local
       list<Absyn.Exp> arr;
       list<String> libs;
@@ -2885,42 +2896,42 @@ algorithm
     case "wasm"
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInWasmFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case "wasm"
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInWasmFormat(exp);
       then
         (libs,names);
     case "msvc"
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInMSVCFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case "msvc"
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInMSVCFormat(exp);
       then
         (libs,names);
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInGccFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case _
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInGccFormat(exp);
       then
         (libs,names);
@@ -2940,10 +2951,10 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(inc)), info = SOURCEINFO(fileName=fileName,lineNumberStart=lineNumberStart)) :=
-          Mod.getUnelabedSubMod(inMod, "Include");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Include");
         str := "#line "+intString(lineNumberStart)+" \""+fileName+"\"";
         inc_1 := System.unescapedString(inc);
-        includes := if /*Config.acceptMetaModelicaGrammar() or*/ Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then {str,inc_1} else {inc_1};
+        includes := if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then {str,inc_1} else {inc_1};
       then includes;
     else {};
   end matchcontinue;
@@ -2959,7 +2970,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME((Absyn.BOOL(b)))) :=
-          Mod.getUnelabedSubMod(inMod, "DynamicLoad");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "DynamicLoad");
       then
         b;
     else false;
@@ -3003,151 +3014,6 @@ algorithm
   end matchcontinue;
 end getImplicitRecordConstructors;
 
-protected function getCalledFunctionsInFunctions "Goes through the given DAE, finds the given functions and collects
-  the names of the functions called from within those functions"
-  input list<Absyn.Path> paths;
-  input HashTableStringToPath.HashTable inHt;
-  input AvlTreePathFunction.Tree funcs;
-  output HashTableStringToPath.HashTable outHt;
-algorithm
-  outHt := match (paths, inHt)
-    local
-      list<Absyn.Path> rest;
-      Absyn.Path path;
-      HashTableStringToPath.HashTable ht;
-
-    case ({}, ht) then ht;
-    case (path::rest, ht)
-      algorithm
-        ht := getCalledFunctionsInFunction2(path, AbsynUtil.pathStringNoQual(path), ht, funcs);
-        ht := getCalledFunctionsInFunctions(rest, ht, funcs);
-      then ht;
-  end match;
-end getCalledFunctionsInFunctions;
-
-public function getCalledFunctionsInFunction2 "Goes through the given DAE, finds the given function and collects
-  the names of the functions called from within those functions"
-  input Absyn.Path inPath;
-  input String pathstr;
-  input HashTableStringToPath.HashTable inHt "paths to not add";
-  input AvlTreePathFunction.Tree funcs;
-  output HashTableStringToPath.HashTable outHt "paths to not add";
-algorithm
-  outHt := matchcontinue (inPath, inHt)
-    local
-      String str;
-      Absyn.Path path;
-      DAE.Function funcelem;
-      list<Absyn.Path> calledfuncs, varfuncs;
-      list<DAE.Element> els;
-      HashTableStringToPath.HashTable ht;
-
-    case (_, ht)
-      guard BaseHashTable.hasKey(pathstr, ht)
-      then ht;
-
-    case (path, ht)
-      algorithm
-        funcelem := DAEUtil.getNamedFunction(path, funcs);
-        els := DAEUtil.getFunctionElements(funcelem);
-        // SimCodeFunction.Function reference variables are filtered out
-        varfuncs := List.fold(els, DAEUtil.collectFunctionRefVarPaths, {});
-        (_, (_, varfuncs)) := DAEUtil.traverseDAEElementList(els, Expression.traverseSubexpressionsHelper, (DAEUtil.collectValueblockFunctionRefVars, varfuncs));
-        (_, (_, (calledfuncs, _))) := DAEUtil.traverseDAEElementList(els, Expression.traverseSubexpressionsHelper, (matchNonBuiltinCallsAndFnRefPaths, ({}, varfuncs)));
-        ht := BaseHashTable.add((pathstr, path), ht);
-        ht := addDestructor(funcelem, ht);
-        ht := getCalledFunctionsInFunctions(calledfuncs, ht, funcs);
-      then ht;
-
-    case (path, _)
-      algorithm
-        failure(DAEUtil.getNamedFunction(path, funcs));
-        str := "function getCalledFunctionsInFunction2: Class " + pathstr + " not found in global scope.";
-        Error.addInternalError(str, sourceInfo());
-      then
-        fail();
-  end matchcontinue;
-end getCalledFunctionsInFunction2;
-
-public function getCalledFunctionsInFunction
-"Goes through the given DAE, finds the given function and collects
-  the names of the functions called from within those functions.
-  Lives here (next to its helper getCalledFunctionsInFunction2) rather than in
-  SimCodeFunction so the SimCodeFunction datatype package does not depend on
-  this function package."
-  input Absyn.Path path;
-  input AvlTreePathFunction.Tree funcs;
-  output list<Absyn.Path> outPaths;
-protected
-  HashTableStringToPath.HashTable ht;
-algorithm
-  ht := HashTableStringToPath.emptyHashTable();
-  ht := getCalledFunctionsInFunction2(path,AbsynUtil.pathStringNoQual(path),ht,funcs);
-  outPaths := BaseHashTable.hashTableValueList(ht);
-end getCalledFunctionsInFunction;
-
-protected function addDestructor
-  input DAE.Function func;
-  input HashTableStringToPath.HashTable inHt;
-  output HashTableStringToPath.HashTable outHt;
-algorithm
-  outHt := match func
-    local
-      Absyn.Path path;
-    case DAE.FUNCTION(type_=DAE.T_FUNCTION(funcResultType=DAE.T_COMPLEX(complexClassType=ClassInf.EXTERNAL_OBJ(path=path))))
-      algorithm
-        path := AbsynUtil.joinPaths(path,Absyn.IDENT("destructor"));
-      then addDestructor2(path,AbsynUtil.pathStringNoQual(path),inHt);
-    else inHt;
-  end match;
-end addDestructor;
-
-protected function addDestructor2
-  input Absyn.Path path;
-  input String pathstr;
-  input HashTableStringToPath.HashTable inHt;
-  output HashTableStringToPath.HashTable ht = inHt;
-algorithm
-  if not BaseHashTable.hasKey(pathstr, ht) then
-    ht := BaseHashTable.add((pathstr, path), ht);
-  end if;
-end addDestructor2;
-
-protected function matchNonBuiltinCallsAndFnRefPaths "The extra argument is a tuple<list, list>; the second list is the list of variable
-  names to filter out (so we don't add function references variables)"
-  input DAE.Exp inExp;
-  input tuple<list<Absyn.Path>, list<Absyn.Path>> itpl;
-  output DAE.Exp outExp;
-  output tuple<list<Absyn.Path>, list<Absyn.Path>> otpl;
-algorithm
-  (outExp,otpl) := matchcontinue (inExp,itpl)
-    local
-      Absyn.Path path;
-      list<Absyn.Path> acc, filter;
-    case (DAE.CALL(path = path, attr = DAE.CALL_ATTR(builtin = false)), (acc, filter))
-      algorithm
-        path := AbsynUtil.makeNotFullyQualified(path);
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    case (DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path)), (acc, filter))
-      algorithm
-        false := List.isMemberOnTrue(path, {Absyn.IDENT("list"),Absyn.IDENT("listReverse"),Absyn.IDENT("array"),Absyn.IDENT("min"),Absyn.IDENT("max"),Absyn.IDENT("sum"),Absyn.IDENT("product")}, AbsynUtil.pathEqual);
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    case (DAE.PARTEVALFUNCTION(path = path), (acc, filter))
-      algorithm
-        path := AbsynUtil.makeNotFullyQualified(path);
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    case (DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_FUNC(builtin = false)), (acc, filter))
-      algorithm
-        path := AbsynUtil.crefToPath(getCrefFromExp(inExp));
-        false := List.isMemberOnTrue(path, filter, AbsynUtil.pathEqual);
-      then (inExp, (path::acc, filter));
-    else (inExp,itpl);
-  end matchcontinue;
-end matchNonBuiltinCallsAndFnRefPaths;
-
 protected function aliasRecordDeclarations
   input SimCodeFunction.RecordDeclaration inDecl;
   input HashTableStringToPath.HashTable inHt;
@@ -3160,12 +3026,12 @@ algorithm
       Absyn.Path name;
       String str,sname;
       Option<String> alias;
-      Boolean extConvert;
-    case SimCodeFunction.RECORD_DECL_FULL(sname, _, name, vars, extConvert)
+      Option<SimCodeFunction.ExternalStruct> ext_struct;
+    case SimCodeFunction.RECORD_DECL_FULL(sname, _, name, vars, ext_struct)
       algorithm
         str := stringDelimitList(List.map(vars, variableString), "\n");
         (alias,ht) := aliasRecordDeclarations2(str, name, inHt);
-      then (SimCodeFunction.RECORD_DECL_FULL(sname, alias, name, vars, extConvert),ht);
+      then (SimCodeFunction.RECORD_DECL_FULL(sname, alias, name, vars, ext_struct),ht);
     else (inDecl,inHt);
   end match;
 end aliasRecordDeclarations;
@@ -3236,54 +3102,67 @@ algorithm
   if Flags.getConfigBool(Flags.PARMODAUTO) and not Config.simCodeRustRuntime() then
     ldflags := " " + Autoconf.parModelicaAutoLibs + " " + ldflags;
   end if;
-  // A MetaModelica function library is dlopened into omc and hands values back
-  // through omc's own vocabulary, so it links the runtime omc links.
-  rtlibs := if isFunction then (if Config.acceptMetaModelicaGrammar() then Autoconf.ldflags_runtime_mmc else Autoconf.ldflags_runtime)
+  rtlibs := if isFunction then Autoconf.ldflags_runtime
             elseif isFMU then Autoconf.ldflags_runtime_fmu
             elseif Config.simCodeRustRuntime() then Autoconf.ldflags_runtime_sim_rust
             else Autoconf.ldflags_runtime_sim;
   platform := System.modelicaPlatform();
+  if not isFunction and Config.targetUsesToolchainFile() then
+    (cflags, ldflags, exeext, dllext, rtlibs) := targetToolchain(omhome);
+    linker := ccompiler + " -shared";
+    platform := Config.targetModelicaPlatform();
+  end if;
   compileDir :=  System.pwd() + Autoconf.pathDelimiter;
   makefileParams := SimCodeFunction.MAKEFILE_PARAMS(ccompiler, cxxcompiler, linker, exeext, dllext,
         omhome, cflags, ldflags, rtlibs, includes, libs,libPaths, platform,compileDir);
 end createMakefileParams;
 
+protected function targetToolchain
+  "How to build against the runtime of a target that is not omc's own, from the
+   key=value lines of lib/<triple>/omc/toolchain.txt that its build installed.
+   The compiler is the one set for omc (setCompiler), as for its own target."
+  input String omhome;
+  output String cflags, ldflags, exeext, dllext, rtlibs;
+protected
+  String file = omhome + "/lib/" + Config.targetTriple() + "/omc/toolchain.txt";
+  list<tuple<String, String>> entries = {};
+  Integer i;
+algorithm
+  if not System.regularFileExists(file) then
+    Error.addMessage(Error.TARGET_RUNTIME_MISSING, {Config.simulationCodeTarget(), Config.targetTriple(), file});
+    fail();
+  end if;
+  for line in System.strtok(System.stringReplace(System.readFile(file), "\r", ""), "\n") loop
+    i := System.stringFind(line, "=");
+    if i > 0 and not StringUtil.startsWith(line, "#") then
+      entries := (substring(line, 1, i), if i + 1 < stringLength(line) then substring(line, i + 2, stringLength(line)) else "") :: entries;
+    end if;
+  end for;
+  cflags := toolchainValue("cflags", entries);
+  ldflags := toolchainValue("ldflags", entries);
+  exeext := toolchainValue("exeext", entries);
+  dllext := toolchainValue("dllext", entries);
+  rtlibs := toolchainValue(if Config.simCodeRustRuntime() then "ldflags_runtime_sim_rust" else "ldflags_runtime_sim", entries);
+end targetToolchain;
+
+protected function toolchainValue
+  input String key;
+  input list<tuple<String, String>> entries;
+  output String value = "";
+protected
+  String k;
+algorithm
+  for entry in entries loop
+    (k, value) := entry;
+    if k == key then
+      return;
+    end if;
+  end for;
+  value := "";
+end toolchainValue;
+
 public
 
-function codegenResetTryThrowIndex
-algorithm
-  setGlobalRoot(Global.codegenTryThrowIndex, {});
-end codegenResetTryThrowIndex;
-
-function codegenPushTryThrowIndex
-  input Integer i;
-protected
-  list<Integer> lst;
-algorithm
-  lst := getGlobalRoot(Global.codegenTryThrowIndex);
-  setGlobalRoot(Global.codegenTryThrowIndex, i::lst);
-end codegenPushTryThrowIndex;
-
-function codegenPopTryThrowIndex
-protected
-  list<Integer> lst;
-algorithm
-  lst := getGlobalRoot(Global.codegenTryThrowIndex);
-  _::lst := lst;
-  setGlobalRoot(Global.codegenTryThrowIndex, lst);
-end codegenPopTryThrowIndex;
-
-function codegenPeekTryThrowIndex
-  output Integer i;
-protected
-  list<Integer> lst;
-algorithm
-  lst := getGlobalRoot(Global.codegenTryThrowIndex);
-  i := match lst
-    case i::_ then i;
-    else -1;
-  end match;
-end codegenPeekTryThrowIndex;
 
 public function varIndex
   input SimCodeVar.SimVar var;
@@ -3342,7 +3221,7 @@ public function getCurrentCrefPrefix
   output String cref_pref;
 algorithm
   cref_pref := match context
-    case SimCodeFunction.FUNCTION_CONTEXT(cref_pref, _) then cref_pref;
+    case SimCodeFunction.FUNCTION_CONTEXT(cref_prefix = cref_pref) then cref_pref;
     else algorithm Error.addInternalError("Tried to get cref prefix from a non FUNCTION_CONTEXT() context. cref_pref is only avaiable in FUNCTION_CONTEXT.", sourceInfo()); then fail();
   end match;
 end getCurrentCrefPrefix;
@@ -3351,15 +3230,33 @@ public function appendCurrentCrefPrefix
   input SimCodeFunction.Context context;
   input String in_cref_pref;
   output SimCodeFunction.Context out_context;
-protected
-  String cref_pref;
-  Boolean prl;
 algorithm
   out_context := match context
-    case SimCodeFunction.FUNCTION_CONTEXT(cref_pref, prl) then SimCodeFunction.FUNCTION_CONTEXT(cref_pref + in_cref_pref, prl);
+    case SimCodeFunction.FUNCTION_CONTEXT()
+      then SimCodeFunction.FUNCTION_CONTEXT(context.cref_prefix + in_cref_pref, context.is_parallel,
+        context.assert_function, context.assert_inputs);
     else algorithm Error.addInternalError("Tried to append cref prefix from a non FUNCTION_CONTEXT() context. cref_pref is only avaiable in FUNCTION_CONTEXT.", sourceInfo()); then fail();
   end match;
 end appendCurrentCrefPrefix;
+
+public function functionBodyContext
+  "The context of the statements of a function body."
+  input Absyn.Path name;
+  input list<SimCodeFunction.Variable> args;
+  output SimCodeFunction.Context context;
+protected
+  list<DAE.Exp> inputs = {};
+algorithm
+  for v in args loop
+    inputs := match v
+      case SimCodeFunction.VARIABLE(ty = DAE.T_REAL()) then DAE.CREF(v.name, v.ty) :: inputs;
+      case SimCodeFunction.VARIABLE(ty = DAE.T_INTEGER()) then DAE.CREF(v.name, v.ty) :: inputs;
+      case SimCodeFunction.VARIABLE(ty = DAE.T_BOOL()) then DAE.CREF(v.name, v.ty) :: inputs;
+      else inputs;
+    end match;
+  end for;
+  context := SimCodeFunction.FUNCTION_CONTEXT("", false, AbsynUtil.pathString(name), listReverse(inputs));
+end functionBodyContext;
 
 annotation(__OpenModelica_Interface="simcode_util");
 end SimCodeFunctionUtil;

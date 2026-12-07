@@ -51,7 +51,6 @@ protected import BackendVariable;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import Expression;
-protected import ExpressionDump;
 protected import ExpressionSimplify;
 protected import List;
 protected import Util;
@@ -565,38 +564,11 @@ algorithm
       // Reductions contain too much information to compare in a sane manner.
       then valueEq(inExp1, inExp2);
 
-    case DAE.LIST()
-      algorithm
-        DAE.LIST(valList = expl) := inExp2;
-      then
-        expEqualNoCrefSubsList(inExp1.valList, expl);
-
-    case DAE.CONS()
-      algorithm
-        DAE.CONS(car = e1, cdr = e2) := inExp2;
-      then
-        expEqualNoCrefSubs(inExp1.car, e1) and expEqualNoCrefSubs(inExp1.cdr, e2);
-
-    case DAE.META_TUPLE()
-      algorithm
-        DAE.META_TUPLE(listExp = expl) := inExp2;
-      then
-        expEqualNoCrefSubsList(inExp1.listExp, expl);
-
-    case DAE.META_OPTION()
-      algorithm
-        DAE.META_OPTION(exp = oe) := inExp2;
-      then
-        expEqualNoCrefSubsOpt(inExp1.exp, oe);
-
     case DAE.METARECORDCALL()
       algorithm
         DAE.METARECORDCALL(path = p, args = expl) := inExp2;
       then
         AbsynUtil.pathEqual(inExp1.path, p) and expEqualNoCrefSubsList(inExp1.args, expl);
-
-    case DAE.MATCHEXPRESSION()
-      then valueEq(inExp1, inExp2);
 
     case DAE.BOX()
       algorithm
@@ -1020,85 +992,6 @@ algorithm
     then false;
   end match;
 end crefPartlyEqual;
-
-public function reduceLoopExpressions "strip the higher indexes in accumulated iterations"
-  input DAE.Exp expIn;
-  input Integer maxSub;
-  output DAE.Exp expOut;
-  output Boolean notRemoved;
-algorithm
-  (expOut,notRemoved) := matchcontinue expIn
-    local
-      Boolean b, b1, b2;
-      DAE.ComponentRef cref;
-      DAE.Exp exp, exp1, exp2;
-      DAE.Operator op;
-  case DAE.CREF(componentRef=cref)
-    algorithm
-      b := intLe(getIndexSubScript(listHead(ComponentReferenceBasics.crefSubs(cref))),maxSub);
-        //print("crerfsub: "+intString(getIndexSubScript(listHead(ComponentReferenceBasics.crefSubs(cref))))+" <> "+intString(maxSub)+"\n");
-        //print("reduce cref: "+ComponentReference.crefStr(cref)+" is higher sub: "+boolString(b)+"\n");
-  then (expIn,b);
-
-  case DAE.BINARY(exp1=exp1, operator=op, exp2=exp2)
-    algorithm
-      (exp1,b1) := reduceLoopExpressions(exp1,maxSub);
-      (exp2,b2) := reduceLoopExpressions(exp2,maxSub);
-        //print("exp: "+ExpressionBasics.printExpStr(expIn)+" b1: "+boolString(b1)+" b2: "+boolString(b2)+"\n");
-      if b1 and not b2 then
-        exp := exp1;
-      elseif b2 and not b1 then
-        exp := exp2;
-      else
-        exp := DAE.BINARY(exp1,op,exp2);
-      end if;
-        //print("expOut: "+ExpressionBasics.printExpStr(exp)+"\n");
-  then (exp,boolOr(b1,b2));
-
-  case DAE.UNARY(exp=exp)
-    algorithm
-      (exp,b) := reduceLoopExpressions(exp,maxSub);
-  then (exp,b);
-   else
-     algorithm
-         //print("else: "+ExpressionDump.dumpExpStr(expIn,0)+"\n");
-     then (expIn,true);
-  end matchcontinue;
-end reduceLoopExpressions;
-
-public function insertSUMexp "exp traversal function for insertSUMexp"
-  input DAE.Exp expIn;
-  input tuple<DAE.ComponentRef, DAE.Exp> tplIn; //<to be replaced, replace with>
-  output DAE.Exp expOut;
-  output tuple<DAE.ComponentRef, DAE.Exp> tplOut;
-algorithm
-  (expOut,tplOut) := match(expIn,tplIn)
-    local
-      DAE.ComponentRef cref0,cref1;
-      DAE.Exp repl, exp1, exp2;
-      DAE.Operator op;
-   case(DAE.BINARY(exp1=exp1, operator=op,exp2=exp2),_)
-     algorithm
-       (exp1,_) := insertSUMexp(exp1,tplIn);
-       (exp2,_) := insertSUMexp(exp2,tplIn);
-     then(DAE.BINARY(exp1,op,exp2),tplIn);
-   case(DAE.UNARY(operator=op,exp=exp1),_)
-     algorithm
-       (exp1,_) := insertSUMexp(exp1,tplIn);
-     then(DAE.UNARY(op,exp1),tplIn);
-   case(DAE.CREF(componentRef=cref1),(cref0,repl)) guard crefPartlyEqual(cref0,cref1)
-     then(repl,tplIn);
-   else
-     then (expIn,tplIn);
-   end match;
-end insertSUMexp;
-
-protected function getIndexSubScript
-  input DAE.Subscript sub;
-  output Integer int;
-algorithm
-  DAE.INDEX(DAE.ICONST(int)) := sub;
-end getIndexSubScript;
 
 public function replaceFirstSubsInCref"replaces the first occuring subscript in the cref"
   input DAE.ComponentRef crefIn;

@@ -12,7 +12,6 @@ end M;
 
 model RedeclareVisibility2
   M m(replaceable Real x = 2.0);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end RedeclareVisibility2;
 
 // Result:

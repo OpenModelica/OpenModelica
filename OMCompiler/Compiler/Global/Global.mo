@@ -48,12 +48,10 @@ constant Integer maxFunctionFileLength = 50;
 // Thread-local roots
 constant Integer instOnlyForcedFunctions = 0;
 constant Integer simulationData = 0 "For simulations";
-constant Integer codegenTryThrowIndex = 1;
 constant Integer codegenFunctionList = 2;
 constant Integer symbolTable = 3;
 
 // Global roots start at index=9
-constant Integer instHashIndex = 9;
 constant Integer instNFInstCacheIndex = 10;
 constant Integer instNFNodeCacheIndex = 11;
 constant Integer instNFLookupCacheIndex = 12;
@@ -62,15 +60,12 @@ constant Integer builtinEnvIndex = 14;
 constant Integer profilerTime1Index = 15;
 constant Integer profilerTime2Index = 16;
 constant Integer flagsIndex = 17;
-constant Integer builtinGraphIndex = 18;
 constant Integer rewriteRulesIndex = 19;
 constant Integer stackoverFlowIndex = 20;
 constant Integer gcProfilingIndex = 21;
 constant Integer inlineHashTable = 22; // TODO: Should be a local root?
 constant Integer currentInstVar = 23;
-constant Integer operatorOverloadingCache = 24;
 constant Integer optionSimCode = 25;
-constant Integer interactiveCache = 26;
 constant Integer isInStream = 27;
 constant Integer MMToJLListIndex = 28;
 constant Integer sharedLibraryCacheIndex = 30;
@@ -128,6 +123,13 @@ constant Integer structuralParameters = 44;
 // The positions of the variables of the last few Jacobians, see
 // SimCodeCodegenUtil.jacobianIndexExp: list<tuple<HashTable, offsets>>.
 constant Integer jacobianOffsets = 45;
+// The right-hand side of each equation `v = time` or `v = x + c`, from which
+// SimCodeCodegenUtil.timeEventForm finds the variables that are `time + c`:
+// SOME(UnorderedMap<DAE.ComponentRef, DAE.Exp>). Set by SimCodeUtil.createSimCode.
+constant Integer timeAliasVars = 46;
+// SOME(true) while a scripting API function runs, see NFInstContext.inApiMode.
+// SOME(false) while a script statement or a translation runs inside one.
+constant Integer nfApiMode = 47;
 
 // indexes in System.tick
 // ----------------------
@@ -149,6 +151,8 @@ constant Integer strongComponent_index = 24;
 constant Integer classExtends_index = 25;
 // inferred clock index
 constant Integer inferredClock_index = 31;
+// let names made by the backend
+constant Integer backendDAE_letIndex = 32;
 
 // ----------------------
 
@@ -159,7 +163,6 @@ algorithm
   setGlobalRoot(stackoverFlowIndex, NONE());
   setGlobalRoot(inlineHashTable, NONE());
   setGlobalRoot(currentInstVar, NONE());
-  setGlobalRoot(interactiveCache, NONE());
   setGlobalRoot(instNFInstCacheIndex, {});
   setGlobalRoot(instNFNodeCacheIndex, {});
   setGlobalRoot(instNFLookupCacheIndex, {});
@@ -175,8 +178,10 @@ algorithm
   setGlobalRoot(uncertaintyExtraction, NONE());
   setGlobalRoot(trivialRecords, {});
   setGlobalRoot(timeIndependentVars, NONE());
+  setGlobalRoot(timeAliasVars, NONE());
   setGlobalRoot(structuralParameters, {});
   setGlobalRoot(jacobianOffsets, {});
+  setGlobalRoot(nfApiMode, NONE());
 end initialize;
 
 annotation(__OpenModelica_Interface="util");

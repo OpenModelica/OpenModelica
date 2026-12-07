@@ -8,7 +8,6 @@ getErrorString();
 loadFile("TestStreamConnectorsNoActualStreamEvaluateParams.mo");
 getErrorString();
 
-setCommandLineOptions("+d=newInst");
 getErrorString();
 
 simulate(TestStreamConnectorsNoActualStreamEvaluateParams.TestModels.Test12, stopTime=15);
@@ -21,7 +20,6 @@ val(pipe1.outlet.h_outflow, {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15});
 // ""
 // true
 // ""
-// true
 // ""
 // record SimulationResult
 //     resultFile = "TestStreamConnectorsNoActualStreamEvaluateParams.TestModels.Test12_res.mat",

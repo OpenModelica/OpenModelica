@@ -122,14 +122,6 @@ void ModelicaFormatError(const char* string, ...) {
   abort();  // Silence invalid noreturn warning. This is never reached.
 }
 
-#if defined(OMC_METAMODELICA_RUNTIME)
-
-size_t omc_external_strings_mark(void) { return 0; }
-void omc_external_strings_release(size_t mark) { (void) mark; }
-#define omc_external_strings_push(P) ((void) (P))
-
-#else
-
 #if defined(_MSC_VER)
 #define OMC_THREAD_LOCAL __declspec(thread)
 #else
@@ -180,8 +172,6 @@ void omc_external_strings_release(size_t mark)
     extStringsSize = OMC_EXT_STRINGS_FIXED;
   }
 }
-
-#endif
 
 char* ModelicaAllocateString(size_t len) {
   char *res = ModelicaAllocateStringWithErrorReturn(len);

@@ -171,37 +171,6 @@ algorithm
   end match;
 end add;
 
-public function addNoUpdCheck
-  "Add a Key to hashset, without checking if it already exists.
-   This function is thus more efficient than add if you already know that the
-   Key doesn't already exist in the hashset."
-  input Key entry;
-  input HashSet hashSet;
-  output HashSet outHashSet;
-algorithm
-  outHashSet := match (entry,hashSet)
-    local
-      Integer indx,newpos,n_1,bsize;
-      tuple<Integer,Integer,array<Option<Key>>> varr_1,varr;
-      list<tuple<Key,Integer>> indexes;
-      array<list<tuple<Key,Integer>>> hashvec_1,hashvec;
-      Key key;
-      FuncsTuple fntpl;
-      FuncHash hashFunc;
-
-    // Adding when not existing previously
-    case (key,(hashvec,varr,bsize,_,fntpl as (hashFunc,_,_)))
-      algorithm
-        indx := intMod(hashFunc(key), bsize);
-        newpos := valueArrayLength(varr);
-        varr_1 := valueArrayAdd(varr, key);
-        indexes := hashvec[indx + 1];
-        hashvec_1 := arrayUpdate(hashvec, indx + 1, ((key,newpos) :: indexes));
-        n_1 := valueArrayLength(varr_1);
-      then ((hashvec_1,varr_1,bsize,n_1,fntpl));
-  end match;
-end addNoUpdCheck;
-
 public function addUnique
   "Add a Key to hashset. If the Key is already used it fails."
   input Key key;
@@ -274,29 +243,6 @@ algorithm
         isSome(oKey);
   end match;
 end has;
-
-public function hasAll "Returns true if all keys are in the HashSet."
-  input list<Key> keys;
-  input HashSet hashSet;
-  output Boolean b = true;
-algorithm
-  for key in keys loop
-    b := has(key, hashSet);
-
-    if not b then
-      return;
-    end if;
-  end for;
-end hasAll;
-
-public function get
-"Returns Key from the HashSet. Returns NONE() if not present"
-  input Key key;
-  input HashSet hashSet;
-  output Option<Key> okey;
-algorithm
-  (okey,_):= get1(key,hashSet);
-end get;
 
 protected function get1 "help function to get"
   input Key key;
@@ -470,24 +416,6 @@ algorithm
   arr_1 := arrayUpdate(arr, pos + 1,NONE());
   outValueArray := ((n,size,arr_1));
 end valueArrayClearnth;
-
-public function valueArrayNth
-"Retrieve the n:th Value from ValueArray, index from 0..n-1."
-  input ValueArray valueArray;
-  input Integer pos;
-  output Key key;
-algorithm
-  key := match valueArray
-    local
-      Key k;
-      Integer n;
-      array<Option<Key>> arr;
-    case (n,_,arr) guard pos <= n // should be pos<n
-      algorithm
-        SOME(k) := arr[pos + 1];
-      then k;
-  end match;
-end valueArrayNth;
 
 protected function valueArrayNthT
 "Retrieve the n:th Value from ValueArray, index from 0..n-1."

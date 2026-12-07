@@ -46,8 +46,7 @@ translateModel(solveCallTan); getErrorString();
 // 	[SCAL] (1) 0.5 + 2.0*time = tanh(x); ($RES_AUX_1)
 //
 // SolveUnique Instructions (substitute from top to bottom):
-// 	0 (is initial)
-// 	$SUBST_CREF + (0.5 + 2.0*time)
+// 	0.5 + 2.0*time (is initial)
 // 	atanh($SUBST_CREF)
 // ### Status:
 // 	Solve.EXPLICIT

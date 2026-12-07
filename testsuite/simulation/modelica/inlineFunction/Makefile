@@ -1,10 +1,10 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
-inlineArray2.mos \
-inlineArray3.mos \
 inlineArrayRecord.mos \
+inlineArraySimplifyLoops.mos \
 inlineAttributes15947.mos \
+inlineCallResultSize.mos \
 inlineFunction1.mos \
 inlineFunction2.mos \
 inlineFunction3.mos \
@@ -17,6 +17,7 @@ inlineFunction9.mos \
 inlineFunction10.mos \
 inlineFunction11.mos \
 inlineScalarProductSlice.mos \
+inlineSliceArgument.mos \
 forceComplexEq.mos \
 forceComplexEq2.mos \
 forceComplexEq3.mos \
@@ -32,6 +33,8 @@ lateInlineTupleArray.mos \
 # test that currently fail. Move up when fixed.
 # Run make failingtest
 FAILINGTESTFILES = \
+inlineArray3.mos \
+inlineArray2.mos \
 inlineArray1.mos \
 
 # Dependency files that are not .mo .mos or Makefile

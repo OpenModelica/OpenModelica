@@ -3,7 +3,7 @@
 // status: correct
 // teardown_command: rm -rf fmi_attributes_19.fmu fmi_attributes_19.log fmi_attributes_19.xml fmi_attributes_19_tmp.xml fmi_attributes_19_info.json
 
-setCommandLineOptions("-d=newInst,-disableDirectionalDerivatives,fmuExperimental");
+setCommandLineOptions("-d=-disableDirectionalDerivatives,fmuExperimental");
 getErrorString();
 
 loadString("

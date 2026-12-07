@@ -86,7 +86,7 @@ Dependencies and platform specific configuration are documented per operating sy
 
 - [Linux/WSL](OMCompiler/README.Linux.md)
 - [macOS](OMCompiler/README-macOS.md)
-- [Windows (MSYS2/UCRT64 and experimental MSVC)](OMCompiler/README.Windows.md)
+- [Windows (cross-compiled in WSL)](OMCompiler/README.Windows.md)
 
 ## 4. Configuration Options
 
@@ -152,8 +152,7 @@ The build needs `cargo` on the `PATH` (a stable toolchain of version 1.85 or new
 files are read and written through `libomc_result`, the Rust result-file library, and
 `--simCodeTarget=C+Rust` links the Rust simulation runtime, `libSimulationRuntimeRust`.
 
-The Rust port of the compiler itself (`OM_OMC_ENABLE_RUST`) is a separate option, off by
-default. It needs a pinned nightly toolchain; see
+`omc` itself is built from Rust as well, with a pinned nightly toolchain; see
 [4.1.2](#412-openmodelicaomcompiler-options).
 
 #### 4.1.2. OpenModelica/OMCompiler Options
@@ -183,10 +182,15 @@ MOO (`OM_OMC_ENABLE_MOO`).
 `OM_OMC_ENABLE_MOO` allows you to enable/disable support for dynamic optimization
 support with MOO. Enabling this requires having a working Fortran compiler.
 
-`OM_OMC_ENABLE_RUST` (`OFF` by default) builds the Rust (mmtorust) port of `omc` instead of
-the bootstrapped C one. It needs `rustup` and the pinned nightly toolchain, not the stable
-one used for the Rust result files; see
+`omc` is built by transpiling its MetaModelica sources to Rust (mmtorust). It needs `rustup`
+and the pinned nightly toolchain, not the stable one used for the Rust result files; see
 [OMCompiler/Compiler/OpenModelica.rs/README.md](OMCompiler/Compiler/OpenModelica.rs/README.md).
+
+`RUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO, with 16 codegen
+units and `opt-level` 1. The build is about twice as fast, but `omc` and the Rust
+simulation runtime run slower. Use it for development, not for packages. The build tools
+(mmtorust, susan) always use the release profile, and `omc` uses it with
+`RUST_OMC_PROFILE=release`.
 
 #### 4.1.3. OpenModelica/OMEdit Options
 
@@ -360,7 +364,6 @@ in [cmake/packaging/components.cmake](cmake/packaging/components.cmake):
 | `omshell` / `omshellterminal` | `openmodelica-omshell…` | The Qt and the readline shell |
 | `omnotebook` | `openmodelica-omnotebook` | OMNotebook and DrModelica |
 | `omsens` | `openmodelica-omsens` | The OMSens sensitivity-analysis plugin for OMEdit |
-| `omoptim` | `openmodelica-omoptim` | The legacy optimization GUI (off by default) |
 
 Only the components this build actually configured are packed, so a build with
 `-DOM_ENABLE_GUI_CLIENTS=OFF` produces no `omedit` package. Components belonging to the
@@ -443,60 +446,19 @@ the normal config: `cpack --config build_cmake/CPackConfig.cmake -G TXZ`.
 
 ## 9. Code Coverage
 
-`-DOM_ENABLE_COVERAGE=ON` builds OpenModelica with [gcov] instrumentation and adds targets
-that turn the collected counters into a report. Three things are covered:
+`-DOM_ENABLE_COVERAGE=ON` builds the simulation runtimes with [gcov] instrumentation and adds
+targets that turn the collected counters into a report:
 
-| Component    | Sources reported                    |
-| ------------ | ----------------------------------- |
-| The compiler | `OMCompiler/Compiler/**.mo`         |
-| C runtime    | `OMCompiler/SimulationRuntime/c/`   |
-| C++ runtime  | `OMCompiler/SimulationRuntime/cpp/` |
+| Component   | Sources reported                    |
+| ----------- | ----------------------------------- |
+| C runtime   | `OMCompiler/SimulationRuntime/c/`   |
+| C++ runtime | `OMCompiler/SimulationRuntime/cpp/` |
 
 You need GCC or Clang, and [gcovr] (`pip install gcovr`, or your package manager).
 
 Coverage is only as good as what you run: the numbers come from whatever the instrumented
 binaries executed since the last reset, so run the testsuite - or the subset you care
 about - in between.
-
-### How MetaModelica is covered
-
-The compiler is written in MetaModelica, which `omc` translates to C before anything is
-compiled, so gcov would normally only ever see the generated
-`build_cmake/OMCompiler/Compiler/c_files/*.c`.
-
-A coverage build therefore also turns on `omc -d=gendebugsymbols`. The code generator then
-emits `/*#modelicaLine <file>:<line>*/` markers, which `Print` writes out as C `#line`
-directives naming the `.mo` file (see `modelicaLine` in
-`Compiler/Template/CodegenCFunctions.tpl`, and `printimpl.c`). gcov follows those, so the
-report shows `NFFlatten.mo` and friends rather than `NFFlatten.c`. It costs nothing at
-runtime: the `mmc_set_current_pos()` calls that would need `OMC_RECORD_ALLOC_WORDS` on top.
-
-Since the report filters on the source tree, the leftover generated C - boilerplate that
-has no `#line` of its own - stays out of it.
-
-### Susan templates
-
-The code generator is written as Susan templates, which are translated to
-MetaModelica (`*Tpl.mo`) and only then to C, so gcov reports the generated
-MetaModelica and never the templates. Susan keeps no line mapping back to the
-`.tpl` - it records template positions only at a handful of error sites - but it
-does keep the _names_: every `template foo` becomes a `public function foo`.
-
-`OpenModelicaCoverageTemplates.py` uses that. For each generated function it
-takes the coverage of its lines and attributes it to the `template foo` line in
-the `.tpl`, and `coverage-report` merges the result into the report as another
-tracefile. Coverage of a `.tpl` therefore reads as _how many of its templates
-ran_, which is what separates dead templates from live ones. It is not line
-coverage _within_ a template - that would need Susan to emit a real line map.
-
-The generated `*Tpl.mo` are reported too, so per-line detail is still available,
-just against the generated MetaModelica rather than the template.
-
-This needs the compiler to record absolute paths for the generated
-MetaModelica, which lives in the build tree: `-fprofile-abs-path` on GCC, and a
-`-ffile-compilation-dir` pointing outside the tree on Clang (see
-`OM_COVERAGE_CLANG_COMPILATION_DIR`). Without it gcov cannot find the generated
-`.mo` from the object directory and the templates silently drop out.
 
 ### Running it
 
@@ -548,29 +510,22 @@ where opening the file directly would not. Otherwise just open
 
 ### Notes
 
-- The build type's optimization level is left alone, because `omc` and the simulation
-  runtime are on the hot path of every test and an unoptimized coverage build makes a
-  testsuite run far slower. For exact per-line attribution (no inlining) at that cost,
-  configure with `-DOM_COVERAGE_COMPILE_OPTIONS="--coverage;-fprofile-update=atomic;-O0"`.
+- The build type's optimization level is left alone, because the simulation runtime is on
+  the hot path of every test and an unoptimized coverage build makes a testsuite run far
+  slower. For exact per-line attribution (no inlining) at that cost, configure with
+  `-DOM_COVERAGE_COMPILE_OPTIONS="--coverage;-fprofile-update=atomic;-O0"`.
 - With Clang the report is read back with `llvm-cov gcov`; this is picked automatically and
   can be overridden with `-DOM_COVERAGE_GCOV=...`.
-- Turning `OM_ENABLE_COVERAGE` on or off changes the generated C (`-d=gendebugsymbols`), so
-  the compiler is retranslated and rebuilt. Counters collected before such a switch carry no
-  `.mo` mapping and report the compiler as 0%: rebuild, `coverage-reset`, then re-run.
-- `gcov` also wants to read the _generated_ `c_files/*.c` behind each translation unit.
-  Those are build artifacts, filtered out of the report, and not present when the report is
-  produced somewhere other than the build (as in CI), so `--gcov-ignore-errors` is passed to
-  let gcov not find them - without it, it discards the whole `.gcda`, `.mo` data included.
-  It still prints a complaint per file; the line data is unaffected.
 - A coverage build also appends `--coverage` to the link flags omc uses for generated code
   (`Autoconf.ldflags_runtime*` and `SYSTEM_LDFLAGS` in the C++ runtime's
   `ModelicaConfig_gcc.inc`). Simulations that link the runtime _dynamically_ would not need
   it - libgcov is inside the shared library - but source FMUs link the static runtime, and
   without it they fail with undefined references to `__gcov_*` / `llvm_gcda_*`.
-- Jenkins does all of this on every PR, from the two `testsuite-gcc` shards, which run the
-  whole testsuite on `--simCodeTarget=C`; see `coverageReportStage()` in
-  [.CI/common.groovy](.CI/common.groovy). The clang shards run it again on
-  `--simCodeTarget=C+Rust` and are not instrumented.
+- Jenkins does this on every PR, with a coverage build and the two `testsuite-rust C`
+  shards, which run the whole testsuite on `--simCodeTarget=C` on other machines.
+  `OM_COVERAGE_SEARCH_PATHS` lists the directories with their counters, each next to a copy
+  of the `.gcno` tree, and gcovr adds them up; see `coverageReportStage()` in
+  [.CI/common.groovy](.CI/common.groovy). The C+Rust shards are not instrumented.
 
 [gcov]: https://gcc.gnu.org/onlinedocs/gcc/Gcov.html
 [gcovr]: https://gcovr.com/

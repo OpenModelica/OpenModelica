@@ -42,13 +42,12 @@ encapsulated package CevalScriptBackend
 
 // public imports
 import Absyn;
+import AvlTreePathFunction;
 import ProgramUtil;
 import AbsynUtil;
 import AbsynJLDumpTpl;
 import BackendDAE;
-import Ceval;
 import DAE;
-import FCore;
 import Interactive;
 import InteractiveTypes;
 import Interactive.Access;
@@ -62,14 +61,13 @@ import AbsynToSCode;
 import Autoconf;
 import BackendDAECreate;
 import BackendDAEOptimize;
+import BackendDAEPipeline;
 import BackendDAEUtil;
 import Binding;
 import BlockCallRewrite;
 import CevalScript;
 import CodegenWasmJit;
 import CodegenWasmJitFunctions;
-import CheckModel;
-import ClassInf;
 import ClockIndexes;
 import CodegenFMU;
 import Config;
@@ -85,23 +83,18 @@ import ExecStat;
 import Expression;
 import ExpressionBasics;
 import FBuiltin;
-import FGraph;
 import Figaro;
 import FindZeroCrossings;
-import FInst;
 import Flags;
 import FlagsUtil;
 import FlatModel = NFFlatModel;
 import FMI;
 import FMIExt;
 import FunctionTree = NFFlatten.FunctionTree;
-import GCExt;
+import Memory;
 import GlobalScript;
 import Graph;
-import InnerOuter;
-import Inst;
 import List;
-import Lookup;
 import ModelicaDiff;
 import NFApi;
 import NFCheckModel;
@@ -111,10 +104,8 @@ import NFDefUseChains;
 import NFFlatModel;
 import NFFlatten;
 import NFInst;
+import NFInstContext;
 import NFRestriction;
-import NFSCodeEnv;
-import NFSCodeFlatten;
-import NFSCodeLookup;
 import NFUsedElements;
 import Obfuscate;
 import OMGraphics;
@@ -136,7 +127,6 @@ import SimCodeFunctionUtil;
 import SimCodeUtil;
 import StateMachineFlatten;
 import SimulationResults;
-import StaticScript;
 import StringUtil;
 import SymbolTable;
 import System;
@@ -145,7 +135,7 @@ import TotalModelDebug;
 import Tpl;
 import Types;
 import Uncertainties;
-import UnitAbsynBuilder;
+import UnitConversion;
 import UnitParserExt;
 import UnorderedSet;
 import Unzip;
@@ -155,26 +145,7 @@ import ValuesMake;
 import ValuesUtil;
 import XMLDump;
 
-protected constant DAE.Type simulationResultType_rtest = DAE.T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("SimulationResult")),{
-  DAE.TYPES_VAR("resultFile",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("simulationOptions",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("messages",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE())
-  },NONE(), false);
-
-protected constant DAE.Type simulationResultType_full = DAE.T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("SimulationResult")),{
-  DAE.TYPES_VAR("resultFile",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("simulationOptions",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("messages",DAE.dummyAttrVar,DAE.T_STRING_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeFrontend",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeBackend",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeSimCode",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeTemplates",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeCompile",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeSimulation",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE()),
-  DAE.TYPES_VAR("timeTotal",DAE.dummyAttrVar,DAE.T_REAL_DEFAULT,DAE.UNBOUND(),false,NONE())
-  },NONE(), false);
-
-//these are in reversed order than above
+// Zero values of the SimulationResult fields after messages, in reverse order.
 protected constant list<tuple<String,Values.Value>> zeroAdditionalSimulationResultValues =
   { ("timeTotal",      Values.REAL(0.0)),
     ("timeSimulation", Values.REAL(0.0)),
@@ -243,17 +214,11 @@ constant list<String> simulationOptionsNames =
     "simflags"
   } "names of simulation options";
 
-public function getSimulationResultType
-  output DAE.Type t;
-algorithm
-  t := if Testsuite.isRunning() then simulationResultType_rtest else simulationResultType_full;
-end getSimulationResultType;
-
 public function createSimulationResult
   input String resultFile;
   input String options;
   input String message;
-  input list<tuple<String,Values.Value>> inAddResultValues "additional values in reversed order; expected values see in CevalScript.simulationResultType_full";
+  input list<tuple<String,Values.Value>> inAddResultValues "additional values in reversed order, see zeroAdditionalSimulationResultValues";
   output Values.Value res;
 protected
   list<tuple<String,Values.Value>> resultValues;
@@ -262,7 +227,6 @@ protected
   Boolean notest;
 algorithm
   resultValues := listReverse(inAddResultValues);
-  //TODO: maybe we should test if the fields are the ones in simulationResultType_full
   notest := not Testsuite.isRunning();
   fields := if notest then List.map(resultValues, Util.tuple21) else {};
   vals := if notest then List.map(resultValues, Util.tuple22) else {};
@@ -325,40 +289,6 @@ algorithm
     then SimCode.SIMULATION_SETTINGS(startTime,stopTime,nIntervals,stepSize,tolerance,method,options,format,varFilter,cflags,simflags);
   end match;
 end convertSimulationOptionsToSimCode;
-
-public function buildSimulationOptions
-"@author: adrpo
-  builds a SimulationOptions record from the given input"
-  input DAE.Exp startTime "start time, default 0.0";
-  input DAE.Exp stopTime "stop time, default 1.0";
-  input DAE.Exp numberOfIntervals "number of intervals, default 500";
-  input DAE.Exp stepSize "stepSize, default (stopTime-startTime)/numberOfIntervals";
-  input DAE.Exp tolerance "tolerance, default 1e-6";
-  input DAE.Exp method "method, default 'auto'";
-  input DAE.Exp fileNamePrefix "file name prefix, default ''";
-  input DAE.Exp options "options, default ''";
-  input DAE.Exp outputFormat "output format, default 'plt'";
-  input DAE.Exp variableFilter;
-  input DAE.Exp cflags;
-  input DAE.Exp simflags;
-  output InteractiveTypes.SimulationOptions outSimulationOptions;
-algorithm
-  outSimulationOptions :=
-    InteractiveTypes.SIMULATION_OPTIONS(
-    startTime,
-    stopTime,
-    numberOfIntervals,
-    stepSize,
-    tolerance,
-    method,
-    fileNamePrefix,
-    options,
-    outputFormat,
-    variableFilter,
-    cflags,
-    simflags
-  );
-end buildSimulationOptions;
 
 public function getSimulationOption
 "@author: adrpo
@@ -443,56 +373,92 @@ algorithm
   end matchcontinue;
 end buildSimulationOptionsFromModelExperimentAnnotation;
 
+public function experimentOptions
+  "The experiment of a simulation call or an FMU export: the arguments that are
+   given, else the experiment annotation, else the defaults. A given stepSize
+   sets numberOfIntervals to (stopTime - startTime) / stepSize, rounded down.
+   Without it, a given startTime, stopTime or numberOfIntervals sets stepSize to
+   (stopTime - startTime) / numberOfIntervals."
+  input Absyn.Path className;
+  input list<tuple<String, Values.Value>> namedArgs "The given arguments";
+  input String fileNamePrefix;
+  input Option<InteractiveTypes.SimulationOptions> givenOptions;
+  input Boolean optimization = false;
+  output InteractiveTypes.SimulationOptions opts;
+protected
+  Option<Real> step_size = NONE();
+  Boolean span_given = false;
+  Real span, step;
+algorithm
+  opts := buildSimulationOptionsFromModelExperimentAnnotation(className, fileNamePrefix, givenOptions, optimization);
+
+  for arg in namedArgs loop
+    () := match arg
+      local
+        Values.Value v;
+      case ("startTime", v)
+        algorithm
+          opts.startTime := DAE.RCONST(ValuesUtil.valueReal(v));
+          span_given := true;
+        then ();
+      case ("stopTime", v)
+        algorithm
+          opts.stopTime := DAE.RCONST(ValuesUtil.valueReal(v));
+          span_given := true;
+        then ();
+      case ("numberOfIntervals", v)
+        algorithm
+          opts.numberOfIntervals := DAE.ICONST(ValuesUtil.valueInteger(v));
+          span_given := true;
+        then ();
+      case ("stepSize", v)
+        algorithm
+          step_size := SOME(ValuesUtil.valueReal(v));
+        then ();
+      case ("tolerance", v)
+        algorithm
+          opts.tolerance := DAE.RCONST(ValuesUtil.valueReal(v));
+        then ();
+      else ();
+    end match;
+  end for;
+
+  span := Expression.toReal(opts.stopTime) - Expression.toReal(opts.startTime);
+  if isSome(step_size) then
+    SOME(step) := step_size;
+    opts.stepSize := DAE.RCONST(step);
+    opts.numberOfIntervals := DAE.ICONST(realInt(span / step));
+  elseif span_given then
+    opts.stepSize := DAE.RCONST(span / max(Expression.toReal(opts.numberOfIntervals), 1.0));
+  end if;
+end experimentOptions;
+
 public function simulationArguments
   "Returns the arguments of simulate, buildModel and the other simulation calls
    in the order they are declared. Arguments that are not given are taken from
-   the experiment annotation. stepSize, if given, sets numberOfIntervals."
+   the experiment annotation, see experimentOptions."
   input Absyn.Path className;
   input list<tuple<String, Values.Value>> namedArgs;
   input String callName;
-  input Option<InteractiveTypes.SimulationOptions> defaultOptions = NONE();
+  input Option<InteractiveTypes.SimulationOptions> givenOptions = NONE();
   output list<Values.Value> args;
 protected
   InteractiveTypes.SimulationOptions opts;
-  Values.Value start_time, stop_time, intervals;
-  list<Values.Value> rest;
 algorithm
-  opts := buildSimulationOptionsFromModelExperimentAnnotation(className,
-    AbsynUtil.pathString(AbsynUtil.unqotePathIdents(className)), defaultOptions,
+  opts := experimentOptions(className, namedArgs,
+    AbsynUtil.pathString(AbsynUtil.unqotePathIdents(className)), givenOptions,
     optimization = callName == "optimize");
 
-  args := list(simulationArgument(name, namedArgs, opts) for name in
-    {"startTime", "stopTime", "numberOfIntervals", "tolerance", "method", "fileNamePrefix",
-     "options", "outputFormat", "variableFilter", "cflags", "simflags"});
-
-  for arg in namedArgs loop
-    if Util.tuple21(arg) == "stepSize" then
-      start_time :: stop_time :: intervals :: rest := args;
-      intervals := Values.INTEGER(realInt((ValuesUtil.valueReal(stop_time) - ValuesUtil.valueReal(start_time)) /
-                                          ValuesUtil.valueReal(Util.tuple22(arg))));
-      args := start_time :: stop_time :: intervals :: rest;
-    end if;
-  end for;
-
-  args := ValuesMake.makeCodeTypeName(className) :: args;
+  args := ValuesMake.makeCodeTypeName(className) :: listAppend(
+    list(ValuesUtil.expValue(getSimulationOption(opts, name)) for name in
+      {"startTime", "stopTime", "numberOfIntervals", "tolerance"}),
+    list(simulationArgument(name, namedArgs, opts) for name in
+      {"method", "fileNamePrefix", "options", "outputFormat", "variableFilter", "cflags", "simflags"}));
 
   if callName == "simulate" then
     args := List.appendElt(simulationArgumentOrDefault("resimulateExecutable", namedArgs, Values.STRING("")), args);
   end if;
 end simulationArguments;
-
-public function declaredSimulationArguments
-  "Returns the arguments of simulate and the other simulation calls in the
-   order they are declared, with a sentinel for each argument not given."
-  input Absyn.Path className;
-  input list<tuple<String, Values.Value>> namedArgs;
-  input String callName;
-  output list<Values.Value> args;
-algorithm
-  args := ValuesMake.makeCodeTypeName(className) ::
-    list(simulationArgumentOrDefault(name, namedArgs, unsetSimulationArgument(name))
-         for name in simulationArgumentNames(callName));
-end declaredSimulationArguments;
 
 protected function simulationCallArguments
   "Converts the declared arguments of a simulation call to the arguments it is
@@ -505,7 +471,6 @@ protected
   Absyn.Path className;
   list<Values.Value> rest;
   list<String> names;
-  list<tuple<String, Values.Value>> named = {};
 algorithm
   if not listMember(callName, {"simulate", "translateModel", "buildModel", "linearize", "optimize", "moo",
                                "translateAcausalDAE", "buildAcausalDAE", "simulateAcausalDAE"}) then
@@ -515,42 +480,36 @@ algorithm
   names := simulationArgumentNames(callName);
   args := match inArgs
     case Values.CODE(Absyn.C_TYPENAME(className)) :: rest guard listLength(rest) == listLength(names)
-      algorithm
-        for arg in List.zip(names, rest) loop
-          if not isUnsetSimulationArgument(Util.tuple22(arg)) then
-            named := arg :: named;
-          end if;
-        end for;
-      then
-        simulationArguments(className, listReverse(named), callName);
+      then simulationArguments(className, givenArguments(names, rest), callName);
     else inArgs;
   end match;
 end simulationCallArguments;
 
+protected function givenArguments
+  "The arguments of a call that are not a sentinel, by name."
+  input list<String> names;
+  input list<Values.Value> values;
+  output list<tuple<String, Values.Value>> given = {};
+algorithm
+  for arg in List.zip(names, values) loop
+    if not isUnsetSimulationArgument(Util.tuple22(arg)) then
+      given := arg :: given;
+    end if;
+  end for;
+  given := listReverse(given);
+end givenArguments;
+
+protected constant list<String> experimentArgumentNames = {"startTime", "stopTime", "numberOfIntervals", "stepSize", "tolerance"};
+
 protected function simulationArgumentNames
   input String callName;
-  output list<String> names = {"startTime", "stopTime", "numberOfIntervals", "stepSize", "tolerance",
-    "method", "fileNamePrefix", "options", "outputFormat", "variableFilter", "cflags", "simflags"};
+  output list<String> names = listAppend(experimentArgumentNames,
+    {"method", "fileNamePrefix", "options", "outputFormat", "variableFilter", "cflags", "simflags"});
 algorithm
   if callName == "simulate" then
     names := List.appendElt("resimulateExecutable", names);
   end if;
 end simulationArgumentNames;
-
-protected function unsetSimulationArgument
-  input String name;
-  output Values.Value value;
-algorithm
-  value := match name
-    case "numberOfIntervals" then Values.INTEGER(-1);
-    case "resimulateExecutable" then Values.STRING("");
-    case "startTime" then Values.REAL(System.realNaN());
-    case "stopTime" then Values.REAL(System.realNaN());
-    case "stepSize" then Values.REAL(System.realNaN());
-    case "tolerance" then Values.REAL(System.realNaN());
-    else Values.STRING("<default>");
-  end match;
-end unsetSimulationArgument;
 
 protected function isUnsetSimulationArgument
   input Values.Value value;
@@ -760,12 +719,9 @@ end simOptionsAsString;
 
 public function cevalInteractiveFunctions3
 "defined in the interactive environment."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input String inFunctionName;
   input list<Values.Value> inVals;
   input Absyn.Msg msg;
-  output FCore.Cache outCache = inCache;
   output Values.Value outValue;
 protected
   list<Values.Value> args = simulationCallArguments(inFunctionName, inVals);
@@ -805,6 +761,8 @@ algorithm
       list<Absyn.ElementArg> eltargs;
       Absyn.Within within_;
       Boolean dumpExtractionSteps;
+      AvlTreePathFunction.Tree funcs;
+      DAE.DAElist dae;
       list<Boolean> blst;
       SymbolTable forkedSymbolTable;
       SimCode.SimulationSettings simSettings;
@@ -849,11 +807,8 @@ algorithm
 
     case ("getUsedClassNames",{Values.CODE(Absyn.C_TYPENAME(path))})
       algorithm
-        sp := SymbolTable.getSCode();
-        (sp, _) := NFSCodeFlatten.flattenClassInProgram(path, sp);
-        sp := SCodeUtil.removeBuiltinsFromTopScope(sp);
+        (sp, _) := getTotalProgramNF(path);
         paths := Interactive.getSCodeClassNamesRecursive(sp);
-        // paths = bcallret2(sort, List.sort, paths, AbsynUtil.pathGe, paths);
       then
         ValuesMake.makeCodeTypeNameArray(paths);
 
@@ -887,7 +842,7 @@ algorithm
       algorithm
         Error.clearMessages() "Clear messages";
         UnitParserExt.initSIUnits();
-        (b,scaleFactor,offset) := UnitAbsynBuilder.convertUnits(str1,str2);
+        (b,scaleFactor,offset) := UnitConversion.convertUnits(str1,str2);
       then
         Values.TUPLE({Values.BOOL(b),Values.REAL(scaleFactor),Values.REAL(offset)});
 
@@ -898,7 +853,7 @@ algorithm
       algorithm
         Error.clearMessages() "Clear messages";
         UnitParserExt.initSIUnits();
-        strs := UnitAbsynBuilder.getDerivedUnits(str1);
+        strs := UnitConversion.derivedUnits(str1);
       then
         ValuesMake.makeArray(List.map(strs, ValuesMake.makeString));
 
@@ -1257,7 +1212,6 @@ algorithm
         pnew := BlockCallRewrite.rewriteBlockCall(Absyn.PROGRAM({absynClass}, within_), Absyn.PROGRAM(classes, within_));
         pnew := ProgramUtil.updateProgram(pnew, p);
         SymbolTable.setAbsyn(pnew);
-        outCache := FCore.emptyCache();
       then
         Values.BOOL(true);
 
@@ -1266,8 +1220,8 @@ algorithm
 
     case ("translateModel",vals as {Values.CODE(Absyn.C_TYPENAME(className)),_,_,_,_,_,Values.STRING(filenameprefix),_,_,_,_,_})
       algorithm
-        (outCache,simSettings) := calculateSimulationSettings(outCache, vals);
-        (b,outCache) := translateModel(outCache, inEnv, className, filenameprefix, true, true, SOME(simSettings));
+        simSettings := calculateSimulationSettings(vals);
+        b := translateModel(className, filenameprefix, true, true, SOME(simSettings));
       then
         Values.BOOL(b);
 
@@ -1276,26 +1230,28 @@ algorithm
 
     case ("modelEquationsUC",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(outputFile),Values.BOOL(dumpExtractionSteps)})
       algorithm
-        (outCache, ret_val) := Uncertainties.modelEquationsUC(outCache, inEnv, className, outputFile,dumpExtractionSteps);
+        (funcs, SOME(dae)) := runFrontEnd(className, relaxedFrontEnd = false, transform = true);
+        ret_val := Uncertainties.modelEquationsUC(className, dae, funcs, outputFile, dumpExtractionSteps);
       then
         ret_val;
 
     case ("modelEquationsUC",_)
       then Values.STRING("There were errors during extraction of uncertainty equations. Use getErrorString() to see them.");
 
-    case ("translateModelFMU", Values.CODE(Absyn.C_TYPENAME(className))::Values.STRING(str1)::Values.STRING(str2)::Values.STRING(filenameprefix)::Values.ARRAY(valueLst=cvars)::_)
+    case ("translateModelFMU", Values.CODE(Absyn.C_TYPENAME(className))::Values.STRING(str1)::Values.STRING(str2)::Values.STRING(filenameprefix)::Values.ARRAY(valueLst=cvars)::Values.BOOL(_)::Values.STRING(str3)::vals)
       algorithm
-        (b, outCache,_) := translateModelFMU(outCache, inEnv, className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars));
+        simSettings := fmuSimulationSettings(className, filenameprefix, str3, givenArguments(experimentArgumentNames, vals));
+        b := translateModelFMU(className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
       then
         Values.BOOL(b);
 
     case ("translateModelFMU", _)
       then Values.STRING("");
 
-    case ("buildModelFMU", Values.CODE(Absyn.C_TYPENAME(className))::Values.STRING(str1)::Values.STRING(str2)::Values.STRING(filenameprefix)::Values.ARRAY(valueLst=cvars)::Values.BOOL(_)::Values.STRING(str3)::_)
+    case ("buildModelFMU", Values.CODE(Absyn.C_TYPENAME(className))::Values.STRING(str1)::Values.STRING(str2)::Values.STRING(filenameprefix)::Values.ARRAY(valueLst=cvars)::Values.BOOL(_)::Values.STRING(str3)::vals)
       algorithm
-        simSettings := fmuSimulationSettings(className, filenameprefix, str3);
-        (outCache, ret_val) := buildModelFMU(outCache, inEnv, className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
+        simSettings := fmuSimulationSettings(className, filenameprefix, str3, givenArguments(experimentArgumentNames, vals));
+        ret_val := buildModelFMU(className, str1, str2, filenameprefix, true, list(ValuesUtil.extractValueString(vv) for vv in cvars), SOME(simSettings), str3);
       then
         ret_val;
 
@@ -1315,21 +1271,15 @@ algorithm
     case ("translateModelXML",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(filenameprefix)})
       algorithm
         filenameprefix := Util.stringReplaceChar(if filenameprefix == "<default>" then AbsynUtil.pathString(className) else filenameprefix, ".", "_");
-        (outCache, ret_val) := translateModelXML(outCache, inEnv, className, filenameprefix, true, NONE());
+        ret_val := translateModelXML(className, filenameprefix, true, NONE());
       then
         ret_val;
 
     case ("checkModel",{Values.CODE(Absyn.C_TYPENAME(className))})
-      algorithm
-        (outCache, ret_val) := checkModel(outCache, inEnv, className);
-      then
-        ret_val;
+      then checkModel(className);
 
     case ("checkAllModelsRecursive",{Values.CODE(Absyn.C_TYPENAME(className)),Values.BOOL(showProtected),Values.BOOL(b)})
-      algorithm
-        (outCache, ret_val) := checkAllModelsRecursive(outCache, inEnv, className, showProtected, b);
-      then
-        ret_val;
+      then checkAllModelsRecursive(className, showProtected, b);
 
     case ("translateGraphics",{Values.CODE(Absyn.C_TYPENAME(className))})
       then translateGraphics(className, msg);
@@ -1401,7 +1351,7 @@ algorithm
       algorithm
         List.map_0(ClockIndexes.buildModelClocks,System.realtimeClear);
         System.realtimeTick(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (b,outCache,compileDir,executable,_,_,initfilename,_,_,vals,_) := buildModel(outCache, inEnv, vals, msg);
+        (b,compileDir,executable,_,_,initfilename,_,_,vals,_) := buildModel(vals, msg);
         executable := if not Testsuite.isRunning() then compileDir + executable else executable;
       then
         ValuesMake.makeArray(if b then {Values.STRING(executable),Values.STRING(initfilename)} else {Values.STRING(""),Values.STRING("")});
@@ -1415,7 +1365,7 @@ algorithm
         //FlagsUtil.set(Flags.WRITE_TO_BUFFER,true);
         List.map_0(ClockIndexes.buildModelClocks,System.realtimeClear);
         System.realtimeTick(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (b,outCache,_,executable,_,_,initfilename,_,_,vals,_) := buildModel(outCache,inEnv, vals, msg);
+        (b,_,executable,_,_,initfilename,_,_,vals,_) := buildModel(vals, msg);
       then
         ValuesMake.makeArray(if b then {Values.STRING(executable),Values.STRING(initfilename)} else {Values.STRING(""),Values.STRING("")});
 
@@ -1435,28 +1385,28 @@ algorithm
         vals:=listDelete(vals,13);
         /* labelstoCancel; doesn't do anything */
 
-        (b,outCache,_,executable,_,_,initfilename,_,_,_) := buildModel(outCache,inEnv, vals, msg);
+        (b,_,executable,_,_,initfilename,_,_,_) := buildModel(vals, msg);
       then
         ValuesMake.makeArray(if b then {Values.STRING(executable),Values.STRING(initfilename)} else {Values.STRING(""),Values.STRING("")});
 
     case ("translateAcausalDAE", vals as Values.CODE(Absyn.C_TYPENAME(className))::_)
       algorithm
-        (outCache, simValue) := runAcausalDAE(outCache, inEnv, vals, msg, 0);
+        simValue := runAcausalDAE(vals, msg, 0);
       then simValue;
 
     case ("buildAcausalDAE", vals as Values.CODE(Absyn.C_TYPENAME(className))::_)
       algorithm
-        (outCache, simValue) := runAcausalDAE(outCache, inEnv, vals, msg, 1);
+        simValue := runAcausalDAE(vals, msg, 1);
       then simValue;
 
     case ("simulateAcausalDAE", vals as Values.CODE(Absyn.C_TYPENAME(className))::_)
       algorithm
-        (outCache, simValue) := runAcausalDAE(outCache, inEnv, vals, msg, 2);
+        simValue := runAcausalDAE(vals, msg, 2);
       then simValue;
 
     case ("simulate", vals)
       algorithm
-        (outCache, outValue) := simulate(vals, inCache, inEnv, msg);
+        outValue := simulate(vals, msg);
       then
         outValue;
 
@@ -1495,7 +1445,7 @@ algorithm
         within_ := InteractiveUtil.parseWithinPath(path);
         p := copyClass(absynClass, name, within_, classpath, p);
         absynClass := ProgramUtil.getPathedClassInProgram(
-          match within_ case Absyn.WITHIN() then ProgramUtil.joinPaths(name, within_.path); else Absyn.IDENT(name); end match, p);
+          match within_ case Absyn.WITHIN() then AbsynUtil.suffixPath(within_.path, name); else Absyn.IDENT(name); end match, p);
         SymbolTable.setAbsynLoaded(p, Absyn.PROGRAM({absynClass}, within_));
       then
         Values.BOOL(true);
@@ -1519,7 +1469,7 @@ algorithm
           FlagsUtil.setConfigString(Flags.LINEARIZATION_DUMP_LANGUAGE, "modelica");
         end if;
 
-        (b,outCache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(outCache,inEnv,vals,msg);
+        (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
         if b then
           Values.REAL(linearizeTime) := getListNthShowError(vals,"try to get stop time",0,2);
           executableSuffixedExe := stringAppend(executable, getSimulationExtension(Config.simCodeTarget(),Autoconf.platform));
@@ -1555,7 +1505,7 @@ algorithm
               resultValues);
             SymbolTable.addVar(
               DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-              Values.STRING(result_file), FGraph.empty());
+              Values.STRING(result_file));
           else
             res := "Succeeding building the linearized executable, but failed to run the linearize command: " + sim_call + "\n" + System.readFile(logFile);
             simValue := createSimulationResultFailure(res, simOptionsAsString(vals));
@@ -1589,7 +1539,7 @@ algorithm
         // they do not leak into later simulate() calls
         (symLinFlag, grammarFlag, dynOptFlag) := setOptimizationFlags();
         try
-          (b,outCache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(outCache,inEnv,vals,msg);
+          (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
         else
           restoreOptimizationFlags(symLinFlag, grammarFlag, dynOptFlag);
           fail();
@@ -1597,7 +1547,7 @@ algorithm
         restoreOptimizationFlags(symLinFlag, grammarFlag, dynOptFlag);
         if b then
           exeDir:=compileDir;
-          (outCache,simSettings) := calculateSimulationSettings(outCache, vals);
+          simSettings := calculateSimulationSettings(vals);
           SimCode.SIMULATION_SETTINGS(outputFormat = outputFormat_str) := simSettings;
           result_file := stringAppendList(List.consOnTrue(not Testsuite.isRunning(),compileDir,{executable,"_res.",outputFormat_str}));
           executableSuffixedExe := stringAppend(executable, getSimulationExtension(Config.simCodeTarget(),Autoconf.platform));
@@ -1628,7 +1578,7 @@ algorithm
           logFile := "";
         end if;
         timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (outCache,simValue) := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,outCache,className,vals,result_file,logFile);
+        simValue := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,className,vals,result_file,logFile);
       then
         simValue;
 
@@ -1641,7 +1591,7 @@ algorithm
 
     case ("instantiateModel", {Values.CODE(Absyn.C_TYPENAME(className))})
       algorithm
-        (outCache, ret_val) := instantiateModel(outCache, inEnv, className);
+        ret_val := instantiateModel(className);
       then
         ret_val;
 
@@ -1653,7 +1603,7 @@ algorithm
         // they do not leak into later simulate() calls
         (symLinFlag, grammarFlag, dynOptFlag) := setOptimizationFlags();
         try
-          (b,outCache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(outCache,inEnv,vals,msg);
+          (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
         else
           restoreOptimizationFlags(symLinFlag, grammarFlag, dynOptFlag);
           fail();
@@ -1662,7 +1612,7 @@ algorithm
         simflags := stringAppend(simflags, " -moo");
         if b then
           exeDir:=compileDir;
-          (outCache,simSettings) := calculateSimulationSettings(outCache, vals);
+          simSettings := calculateSimulationSettings(vals);
           SimCode.SIMULATION_SETTINGS(outputFormat = outputFormat_str) := simSettings;
           result_file := stringAppendList(List.consOnTrue(not Testsuite.isRunning(),compileDir,{executable,"_res.",outputFormat_str}));
           executableSuffixedExe := stringAppend(executable, getSimulationExtension(Config.simCodeTarget(),Autoconf.platform));
@@ -1685,7 +1635,7 @@ algorithm
           logFile := "";
         end if;
         timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-        (outCache,simValue) := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,outCache,className,vals,result_file,logFile);
+        simValue := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,className,vals,result_file,logFile);
       then
         simValue;
 
@@ -1704,9 +1654,6 @@ algorithm
         /* Initialize FMI objects */
         (b, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList) := FMIExt.initializeFMIImport(filename, workdir, fmiLogLevel, inputConnectors, outputConnectors);
         true := b; /* if something goes wrong while initializing */
-        if FMI.isFMIVersion10(FMI.getFMIVersion(fmiInfo)) then
-          Error.addMessage(Error.FMU_IMPORT_FMI1_DEPRECATED, {});
-        end if;
         fmiTypeDefinitionsList := listReverse(quoteFMIEnumerationItems(td) for td in fmiTypeDefinitionsList);
         fmiModelVariablesList := listReverse(fmiModelVariablesList);
         s1 := System.tolower(Autoconf.platform);
@@ -1750,9 +1697,6 @@ algorithm
         (b, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList) :=
           FMIExt.initializeFMIImport(modeldescriptionfilename, tmpDir, fmiLogLevel, inputConnectors, outputConnectors, true);
         true := b; /* if something goes wrong while initializing */
-        if FMI.isFMIVersion10(FMI.getFMIVersion(fmiInfo)) then
-          Error.addMessage(Error.FMU_IMPORT_FMI1_DEPRECATED, {});
-        end if;
         fmiTypeDefinitionsList := listReverse(quoteFMIEnumerationItems(td) for td in fmiTypeDefinitionsList);
         fmiModelVariablesList := listReverse(fmiModelVariablesList);
         s1 := System.tolower(Autoconf.platform);
@@ -1797,7 +1741,7 @@ algorithm
 
     else
       algorithm
-        (outCache, ret_val) := cevalInteractiveFunctions4(inCache,inEnv,inFunctionName,inVals,msg);
+        ret_val := cevalInteractiveFunctions4(inFunctionName,inVals,msg);
       then
         ret_val;
 
@@ -1844,19 +1788,16 @@ end fmiEnumerationItemIdent;
 
 public function cevalInteractiveFunctions4
 "defined in the interactive environment."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input String inFunctionName;
   input list<Values.Value> inVals;
   input Absyn.Msg msg;
-  output FCore.Cache outCache = inCache;
   output Values.Value outValue;
 algorithm
   outValue := matchcontinue (inFunctionName, inVals)
     local
       String s1,s2,str,str1,str2,str3,str4,method_str, pd,filename_1,filename,
              call,name, title,xLabel,yLabel,yLabelRight,filename2,varNameStr,xml_filename,pwd,omhome,os,
-             gridStr, logXStr, logYStr, x1Str, x2Str, y1Str, y2Str, yAxis, curveWidthStr, curveStyleStr, legendPosition, footer, autoScaleStr,
+             gridStr, yAxis, legendPosition, footer,
              cname, annStr, annotationname, modifiername;
       list<Values.Value> vals,cvars;
       Absyn.Path path,classpath,baseClassPath;
@@ -2001,24 +1942,6 @@ algorithm
 
     case ("saveTotalModel",{Values.STRING(_),Values.CODE(Absyn.C_TYPENAME(_)),
                             Values.BOOL(_), Values.BOOL(_), Values.BOOL(_)})
-      then Values.BOOL(false);
-
-    case ("previous_saveTotalModel",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(classpath)),
-                                     Values.BOOL(b1), Values.BOOL(b2), Values.BOOL(b3)})
-      algorithm
-        access := Interactive.checkAccessAnnotationAndEncryption(classpath, SymbolTable.getAbsyn());
-        if access >= Access.all then
-          saveTotalModel(filename, classpath, b1, b2, b3, previous = true);
-          b := true;
-        else
-          Error.addMessage(Error.SAVE_ENCRYPTED_CLASS_ERROR, {});
-          b := false;
-        end if;
-      then
-        Values.BOOL(b);
-
-    case ("previous_saveTotalModel",{Values.STRING(_),Values.CODE(Absyn.C_TYPENAME(_)),
-                                     Values.BOOL(_), Values.BOOL(_), Values.BOOL(_)})
       then Values.BOOL(false);
 
     case ("saveTotalModelDebug",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(classpath)),
@@ -2238,7 +2161,7 @@ algorithm
     case ("getComponentsTest",{Values.CODE(Absyn.C_TYPENAME(classpath))})
       algorithm
         absynClass := ProgramUtil.getPathedClassInProgram(classpath, SymbolTable.getAbsyn());
-        genv := Interactive.getClassEnv(SymbolTable.getAbsyn(), classpath);
+        genv := Interactive.GRAPHIC_ENV(SymbolTable.getAbsyn(), classpath);
         valsLst := list(getComponentInfo(c, genv, isProtected=false) for c in InteractiveUtil.getPublicComponentsInClass(absynClass));
         valsLst := listAppend(list(getComponentInfo(c, genv, isProtected=true) for c in InteractiveUtil.getProtectedComponentsInClass(absynClass)), valsLst);
       then ValuesMake.makeArray(List.flatten(valsLst));
@@ -2279,7 +2202,7 @@ algorithm
 
     case ("searchClassNames",{Values.STRING(str), Values.BOOL(b)})
       algorithm
-        (_,paths) := ProgramUtil.getClassNamesRecursive(NONE(),SymbolTable.getAbsyn(),false,false,{});
+        paths := ProgramUtil.getClassNamesRecursive(NONE(),SymbolTable.getAbsyn(),false,false);
         paths := listReverse(paths);
         vals := List.map(paths,ValuesMake.makeCodeTypeName);
         vals := searchClassNames(vals, str, b, SymbolTable.getAbsyn());
@@ -2391,10 +2314,10 @@ algorithm
       then
         Values.INTEGER(i);
 
-    case ("readSimulationResultVars",{Values.STRING(filename),Values.BOOL(b1),Values.BOOL(b2)})
+    case ("readSimulationResultVars",{Values.STRING(filename),Values.BOOL(b1),Values.BOOL(b2),Values.BOOL(b3)})
       algorithm
         filename := Util.absoluteOrRelative(filename);
-        args := SimulationResults.readVariables(filename, b1, b2);
+        args := SimulationResults.readVariables(filename, b1, b2, b3);
         vals := List.map(args, ValuesMake.makeString);
       then
         ValuesMake.makeArray(vals);
@@ -2519,41 +2442,22 @@ algorithm
           Values.STRING(yAxis),
           Values.STRING(yLabelRight),
           Values.ARRAY(valueLst={Values.REAL(y1R),Values.REAL(y2R)}),
-          Values.BOOL(stackCurves)
+          Values.BOOL(stackCurves),
+          Values.STRING(str)
         })
       algorithm
-        // get OPENMODELICAHOME
-        omhome := Settings.getInstallationDirectoryPath();
-        // get the simulation filename
         filename := currentSimulationResult(filename);
-        pd := Autoconf.pathDelimiter;
-        // create absolute path of simulation result file
-        str1 := System.pwd() + pd + filename;
-        s1 := if Autoconf.os == "Windows_NT" then ".exe" else "";
-        filename := if System.regularFileExists(str1) then str1 else filename;
-        // check if plot callback is defined
-        b := System.plotCallBackDefined();
-        if boolOr(forceOMPlot, boolNot(b)) then
-          // create the path till OMPlot
-          str2 := stringAppendList({omhome,pd,"bin",pd,"OMPlot",s1});
-          // create the list of arguments for OMPlot
-          str3 := "--filename=\"" + filename + "\" --title=\"" + title + "\" --grid=" + gridStr + " --plotAll --logx=" + boolString(logX) + " --logy=" + boolString(logY) + " --yaxis=\"" + yAxis + "\" --xlabel=\"" + xLabel + "\" --ylabel=\"" + yLabel + "\" --ylabel-right=\"" + yLabelRight + "\" --xrange=" + realString(x1) + ":" + realString(x2) + " --yrange=" + realString(y1) + ":" + realString(y2) + " --yrange-right=" + realString(y1R) + ":" + realString(y2R) + " --new-window=" + boolString(externalWindow) + " --curve-width=" + realString(curveWidth) + " --curve-style=" + intString(curveStyle) + " --legend-position=\"" + legendPosition + "\" --footer=\"" + footer + "\" --auto-scale=" + boolString(autoScale) + " --stack=" + boolString(stackCurves);
-          call := stringAppendList({"\"",str2,"\""," ",str3});
-          0 := System.spawnCall(str2, call);
-        elseif b then
-          logXStr := boolString(logX);
-          logYStr := boolString(logY);
-          x1Str := realString(x1);
-          x2Str := realString(x2);
-          y1Str := realString(y1);
-          y2Str := realString(y2);
-          curveWidthStr := realString(curveWidth);
-          curveStyleStr := intString(curveStyle);
-          autoScaleStr := boolString(autoScale);
-          System.plotCallBack(externalWindow,filename,title,gridStr,"plotall",logXStr,logYStr,xLabel,yLabel,x1Str,x2Str,y1Str,y2Str,curveWidthStr,curveStyleStr,legendPosition,footer,autoScaleStr,"");
+        if stringEmpty(str) then
+          showPlot("plotAll", {}, externalWindow, filename, title, gridStr, logX, logY, xLabel, yLabel, x1, x2, y1, y2,
+            curveWidth, curveStyle, legendPosition, footer, autoScale, forceOMPlot, yAxis, yLabelRight, y1R, y2R, stackCurves);
+          b := true;
+        else
+          vars_1 := list(s for s guard not (stringEq(s, "time") or StringUtil.startsWith(s, "$")) in SimulationResults.readVariables(filename, false, false));
+          b := SimulationResults.plotFigure(plotFigureJSON(list(("time", s) for s in vars_1), stackCurves, title, logX, logY, xLabel, yLabel,
+            x1, x2, y1, y2, curveWidth, curveStyle), filename, str, 800, 450, legendPosition);
         end if;
       then
-        Values.BOOL(true);
+        Values.BOOL(b);
 
     case ("plotAll",_)
       then Values.BOOL(false);
@@ -2581,47 +2485,22 @@ algorithm
           Values.STRING(yAxis),
           Values.STRING(yLabelRight),
           Values.ARRAY(valueLst={Values.REAL(y1R),Values.REAL(y2R)}),
-          Values.BOOL(stackCurves)
+          Values.BOOL(stackCurves),
+          Values.STRING(str)
         })
       algorithm
-        // get the variables list
         vars_1 := List.map(cvars, ValuesUtil.printCodeVariableName);
-        // get OPENMODELICAHOME
-        omhome := Settings.getInstallationDirectoryPath();
-        // get the simulation filename
         filename := currentSimulationResult(filename);
-        pd := Autoconf.pathDelimiter;
-        // create absolute path of simulation result file
-        str1 := System.pwd() + pd + filename;
-        s1 := if Autoconf.os == "Windows_NT" then ".exe" else "";
-        filename := if System.regularFileExists(str1) then str1 else filename;
-        // check if plot callback is defined
-        b := System.plotCallBackDefined();
-        if boolOr(forceOMPlot, boolNot(b)) then
-          // seperate the variables
-          str := stringDelimitList(vars_1,"' '");
-          // create the path till OMPlot
-          str2 := stringAppendList({omhome,pd,"bin",pd,"OMPlot",s1});
-          // create the list of arguments for OMPlot
-          str3 := "--filename=\"" + filename + "\" --title=\"" + title + "\" --grid=" + gridStr + " --plot --logx=" + boolString(logX) + " --logy=" + boolString(logY) + " --yaxis=\"" + yAxis + "\" --xlabel=\"" + xLabel + "\" --ylabel=\"" + yLabel + "\" --ylabel-right=\"" + yLabelRight + "\" --xrange=" + realString(x1) + ":" + realString(x2) + " --yrange=" + realString(y1) + ":" + realString(y2) + " --yrange-right=" + realString(y1R) + ":" + realString(y2R) + " --new-window=" + boolString(externalWindow) + " --curve-width=" + realString(curveWidth) + " --curve-style=" + intString(curveStyle) + " --legend-position=\"" + legendPosition + "\" --footer=\"" + footer + "\" --auto-scale=" + boolString(autoScale) + " --stack=" + boolString(stackCurves) + " '" + str + "'";
-          call := stringAppendList({"\"",str2,"\""," ",str3});
-          0 := System.spawnCall(str2, call);
-        elseif b then
-          logXStr := boolString(logX);
-          logYStr := boolString(logY);
-          x1Str := realString(x1);
-          x2Str := realString(x2);
-          y1Str := realString(y1);
-          y2Str := realString(y2);
-          curveWidthStr := realString(curveWidth);
-          curveStyleStr := intString(curveStyle);
-          autoScaleStr := boolString(autoScale);
-          // seperate the variables
-          str := stringDelimitList(vars_1, " ");
-          System.plotCallBack(externalWindow,filename,title,gridStr,"plot",logXStr,logYStr,xLabel,yLabel,x1Str,x2Str,y1Str,y2Str,curveWidthStr,curveStyleStr,legendPosition,footer,autoScaleStr,str);
+        if stringEmpty(str) then
+          showPlot("plot", vars_1, externalWindow, filename, title, gridStr, logX, logY, xLabel, yLabel, x1, x2, y1, y2,
+            curveWidth, curveStyle, legendPosition, footer, autoScale, forceOMPlot, yAxis, yLabelRight, y1R, y2R, stackCurves);
+          b := true;
+        else
+          b := SimulationResults.plotFigure(plotFigureJSON(list(("time", s) for s in vars_1), stackCurves, title, logX, logY, xLabel, yLabel,
+            x1, x2, y1, y2, curveWidth, curveStyle), filename, str, 800, 450, legendPosition);
         end if;
       then
-        Values.BOOL(true);
+        Values.BOOL(b);
 
     case ("plot",_)
       then Values.BOOL(false);
@@ -2811,7 +2690,7 @@ algorithm
 
     case ("getInstantiatedParametersAndValues",{Values.CODE(Absyn.C_TYPENAME(classpath))})
       algorithm
-        (outCache,_,odae) := runFrontEnd(outCache,inEnv,classpath,true);
+        (_,odae) := runFrontEnd(classpath,true);
         strings := Interactive.getInstantiatedParametersAndValues(odae);
         vals := List.map(strings, ValuesMake.makeString);
       then
@@ -3104,52 +2983,54 @@ algorithm
           Values.BOOL(forceOMPlot),
           Values.STRING(yAxis),
           Values.STRING(yLabelRight),
-          Values.ARRAY(valueLst={Values.REAL(y1R),Values.REAL(y2R)})
+          Values.ARRAY(valueLst={Values.REAL(y1R),Values.REAL(y2R)}),
+          Values.STRING(str)
         })
       algorithm
-        // get OPENMODELICAHOME
-        omhome := Settings.getInstallationDirectoryPath();
-        // get the simulation filename
+        str1 := ValuesUtil.printCodeVariableName(cvar);
+        str2 := ValuesUtil.printCodeVariableName(cvar2);
         filename := currentSimulationResult(filename);
-        pd := Autoconf.pathDelimiter;
-        // create absolute path of simulation result file
-        str1 := System.pwd() + pd + filename;
-        s1 := if Autoconf.os == "Windows_NT" then ".exe" else "";
-        filename := if System.regularFileExists(str1) then str1 else filename;
-        // check if plot callback is defined
-        b := System.plotCallBackDefined();
-        if boolOr(forceOMPlot, boolNot(b)) then
-          // get the variables
-          str := ValuesUtil.printCodeVariableName(cvar) + "\" \"" + ValuesUtil.printCodeVariableName(cvar2);
-          // create the path till OMPlot
-          str2 := stringAppendList({omhome,pd,"bin",pd,"OMPlot",s1});
-          // create the list of arguments for OMPlot
-          str3 := "--filename=\"" + filename + "\" --title=\"" + title + "\" --grid=" + gridStr + " --plotParametric --logx=" + boolString(logX) + " --logy=" + boolString(logY) + " --yaxis=\"" + yAxis + "\" --xlabel=\"" + xLabel + "\" --ylabel=\"" + yLabel + "\" --ylabel-right=\"" + yLabelRight + "\" --xrange=" + realString(x1) + ":" + realString(x2) + " --yrange=" + realString(y1) + ":" + realString(y2) + " --yrange-right=" + realString(y1R) + ":" + realString(y2R) + " --new-window=" + boolString(externalWindow) + " --curve-width=" + realString(curveWidth) + " --curve-style=" + intString(curveStyle) + " --legend-position=\"" + legendPosition + "\" --footer=\"" + footer + "\" --auto-scale=" + boolString(autoScale) + " \"" + str + "\"";
-          call := stringAppendList({"\"",str2,"\""," ",str3});
-          0 := System.spawnCall(str2, call);
-        elseif b then
-          // get the variables
-          str := ValuesUtil.printCodeVariableName(cvar) + " " + ValuesUtil.printCodeVariableName(cvar2);
-          logXStr := boolString(logX);
-          logYStr := boolString(logY);
-          x1Str := realString(x1);
-          x2Str := realString(x2);
-          y1Str := realString(y1);
-          y2Str := realString(y2);
-          curveWidthStr := realString(curveWidth);
-          curveStyleStr := intString(curveStyle);
-          autoScaleStr := boolString(autoScale);
-          System.plotCallBack(externalWindow,filename,title,gridStr,"plotparametric",logXStr,logYStr,xLabel,yLabel,x1Str,x2Str,y1Str,y2Str,curveWidthStr,curveStyleStr,legendPosition,footer,autoScaleStr,str);
+        if stringEmpty(str) then
+          showPlot("plotParametric", {str1, str2}, externalWindow, filename, title, gridStr, logX, logY, xLabel, yLabel, x1, x2, y1, y2,
+            curveWidth, curveStyle, legendPosition, footer, autoScale, forceOMPlot, yAxis, yLabelRight, y1R, y2R, false);
+          b := true;
+        else
+          b := SimulationResults.plotFigure(plotFigureJSON({(str1, str2)}, false, title, logX, logY, xLabel, yLabel,
+            x1, x2, y1, y2, curveWidth, curveStyle), filename, str, 800, 450, legendPosition);
         end if;
       then
-        Values.BOOL(true);
+        Values.BOOL(b);
+
+    case ("plotFigure",
+        {
+          v as Values.RECORD(),
+          Values.STRING(str),
+          Values.STRING(filename),
+          Values.INTEGER(x),
+          Values.INTEGER(y),
+          Values.ENUM_LITERAL(name = path)
+        })
+      algorithm
+        legendPosition := AbsynUtil.pathLastIdent(path);
+        filename := currentSimulationResult(filename);
+        if stringEmpty(str) then
+          showFigure(v, filename, legendPosition);
+          b := true;
+        else
+          b := SimulationResults.plotFigure(ValuesDump.valStringJSON(v), filename, str, x, y, legendPosition);
+        end if;
+      then
+        Values.BOOL(b);
+
+    case ("plotFigure",_)
+      then Values.BOOL(false);
 
     case ("plotParametric",_)
       then Values.BOOL(false);
 
     case ("dumpXMLDAE",vals)
       algorithm
-        (outCache,xml_filename) := dumpXMLDAE(outCache,inEnv,vals, msg);
+        xml_filename := dumpXMLDAE(vals, msg);
       then
         ValuesMake.makeTuple({Values.BOOL(true),Values.STRING(xml_filename)});
 
@@ -3466,10 +3347,10 @@ algorithm
 
     case ("renameClass", {Values.CODE(Absyn.C_TYPENAME(classpath)), Values.CODE(Absyn.C_TYPENAME(path))})
       algorithm
-        (p, v) := Interactive.renameClass(classpath, path, SymbolTable.getAbsyn());
+        (p, paths) := NFApi.renameClass(classpath, path, SymbolTable.getAbsyn());
         SymbolTable.setAbsyn(p);
       then
-        v;
+        ValuesMake.makeCodeTypeNameArray(paths);
 
     case ("renameComponent", {Values.CODE(Absyn.C_TYPENAME(classpath)), Values.CODE(Absyn.C_VARIABLENAME(cr)),
                               Values.CODE(Absyn.C_VARIABLENAME(cr2))})
@@ -3563,12 +3444,11 @@ end getSimulationExtension;
                          RUN FRONTEND
    ------------------------------------------------------------------- */
 public function runFrontEnd
-  input output FCore.Cache cache;
-  input output FCore.Graph env;
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat = false;
   input Boolean transform = false;
+  output AvlTreePathFunction.Tree functions = AvlTreePathFunction.Tree.EMPTY();
   output Option<DAE.DAElist> odae = NONE();
   output String flatString = "";
 protected
@@ -3582,17 +3462,17 @@ algorithm
     b := loadProgram(className);
     true := b;
     if Flags.isSet(Flags.GC_PROF) then
-      print(GCExt.profStatsStr(GCExt.getProfStats(), head="GC stats before front-end:") + "\n");
+      print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats before front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - loaded program");
-    (cache,env,dae,flatString) := runFrontEndWork(cache,env,className,relaxedFrontEnd,dumpFlat);
+    (functions,dae,flatString) := runFrontEndWork(className,relaxedFrontEnd,dumpFlat);
     if Flags.isSet(Flags.GC_PROF) then
-      print(GCExt.profStatsStr(GCExt.getProfStats(), head="GC stats after front-end:") + "\n");
+      print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - DAE generated");
 
     if transform then
-      dae := DAEUtil.transformationsBeforeBackend(cache, env, dae, StateMachineFlatten.stateMachineToDataFlow);
+      dae := DAEUtil.transformationsBeforeBackend(functions, dae, StateMachineFlatten.stateMachineToDataFlow);
     end if;
 
     odae := SOME(dae);
@@ -3640,69 +3520,26 @@ algorithm
 end loadProgram;
 
 protected function runFrontEndWork
-  input output FCore.Cache cache;
-  input output FCore.Graph env;
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat;
+  output AvlTreePathFunction.Tree funcs;
         output DAE.DAElist dae;
         output String flatString = "";
 protected
   Integer numError = Error.getNumErrorMessages();
-  Boolean graph_inst, nf_inst, nf_inst_actual;
-  SCode.Program scodeP;
-  AvlTreePathFunction.Tree funcs;
   NFFlatModel flat_model;
   NFFlatten.FunctionTree nf_funcs;
 algorithm
-  graph_inst := Flags.isSet(Flags.GRAPH_INST);
-  nf_inst := Flags.isSet(Flags.SCODE_INST);
-  nf_inst_actual := nf_inst;
-
-  // PDEModelica is not yet supported by the new frontend, switch to the old one
-  // if `-g=PDEModelica` is set.
-  if nf_inst and Flags.getConfigEnum(Flags.GRAMMAR) == Flags.PDEMODELICA then
-    nf_inst := false;
-    FlagsUtil.set(Flags.SCODE_INST, false);
-    Error.addMessage(Error.NF_PDE_NOT_IMPLEMENTED, {});
-  end if;
-
-  (cache,env,dae) := matchcontinue (graph_inst, nf_inst)
-    case (false, true)
+  (funcs,dae) := matchcontinue ()
+    case ()
       algorithm
         (flat_model, nf_funcs, flatString) := runFrontEndWorkNF(className, relaxedFrontEnd, dumpFlat);
         (dae, funcs) := NFConvertDAE.convert(flat_model, nf_funcs);
-
-        cache := FCore.emptyCache();
-        FCore.setCachedFunctionTree(cache, funcs);
-        env := FGraph.new("graph", FCore.dummyTopModel);
       then
-        (cache, env, dae);
+        (funcs, dae);
 
-   case (true, false)
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_CLOCK_FINST);
-        dae := FInst.instPath(className, SymbolTable.getSCode());
-      then
-        (cache,env,dae);
-
-    case (false, false)
-      algorithm
-        // MetaModelica is only supported by the old frontend.
-        if not (nf_inst_actual or Config.acceptMetaModelicaGrammar()) then
-          Error.addMessage(Error.OLD_FRONTEND_DEPRECATED, {});
-        end if;
-        scodeP := SymbolTable.getSCode();
-        ExecStat.execStat("FrontEnd - Absyn->SCode");
-
-        (cache,env,_,dae) := Inst.instantiateClass(cache,InnerOuter.emptyInstHierarchy,scodeP,className,true,relaxedFrontEnd);
-        dae := DAEUtil.mergeAlgorithmSections(dae);
-
-        // adrpo: do not add it to the instantiated classes, it just consumes memory for nothing.
-        DAEUtil.getFunctionList(FCore.getFunctionTree(cache),failOnError=true); // Make sure that the functions are valid before returning success
-      then (cache,env,dae);
-
-    case (_, _)
+    case ()
       guard Error.getNumErrorMessages() == numError
       algorithm
         // A user cancel unwinds with its message rolled back by the failed
@@ -3711,13 +3548,9 @@ algorithm
         Error.checkCancel();
         Error.addMessage(Error.INTERNAL_ERROR,
           {"Instantiation of " + AbsynUtil.pathString(className) + " failed with no error message."});
-        FlagsUtil.set(Flags.SCODE_INST, nf_inst_actual);
       then
         fail();
   end matchcontinue;
-
-  // Switch back to the new frontend in case we changed it at the beginning of the function.
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst_actual);
 end runFrontEndWork;
 
 public function runFrontEndWorkNF
@@ -3729,7 +3562,7 @@ public function runFrontEndWorkNF
   output String flatString;
 protected
   SCode.Program builtin_p, scode_p, annotation_p;
-  Boolean nf_api;
+  Option<Boolean> api_mode;
   Absyn.Path cls_name = className;
   Obfuscate.Mapping obfuscate_map;
   String obfuscate_mode;
@@ -3755,32 +3588,27 @@ algorithm
   annotation_p := AbsynToSCode.translateAbsyn2SCode(
     InteractiveUtil.modelicaAnnotationProgram(Config.getAnnotationVersion()));
 
-  // make sure we don't run the default instantiateModel using -d=nfAPI
-  // only the stuff going via NFApi.mo should have this flag activated
-  nf_api := FlagsUtil.set(Flags.NF_API, false);
+  api_mode := NFInstContext.setApiMode(false);
 
   try
     (flatModel, functions, flatString) :=
       NFInst.instClassInProgram(cls_name, scode_p, annotation_p, relaxedFrontend, dumpFlat);
   else
     NFInst.clearCaches();
-    FlagsUtil.set(Flags.NF_API, nf_api);
+    NFInstContext.restoreApiMode(api_mode);
     fail();
   end try;
 
-  FlagsUtil.set(Flags.NF_API, nf_api);
+  NFInstContext.restoreApiMode(api_mode);
 end runFrontEndWorkNF;
 
 public function translateModel
-  input FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Path className "path for the model";
   input String fileNamePrefix;
   input Boolean runBackend "if true, run the backend as well. This will run SimCode and Codegen as well.";
   input Boolean runSilent "if true, flat modelica code will not be dumped to out stream";
   input Option<SimCode.SimulationSettings> simSettingsOpt;
   output Boolean success;
-  output FCore.Cache outCache;
   output list<String> outLibs;
   output String outFileDir;
   output list<tuple<String,Values.Value>> resultValues;
@@ -3800,8 +3628,8 @@ algorithm
   CodegenWasmJitFunctions.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(loadedClassFiles(), CodegenWasmJitFunctions.prebuiltExternalsABI()));
 
   try
-    (success, outCache, outLibs, outFileDir, resultValues) :=
-      SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.NORMAL(), cache, env, className, fileNamePrefix,
+    (success, outLibs, outFileDir, resultValues) :=
+      SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.NORMAL(), className, fileNamePrefix,
         runBackend, Flags.getConfigBool(Flags.DAE_MODE), runSilent, simSettings, Absyn.FUNCTIONARGS({},{}));
     // reset to the original flags
     FlagsUtil.saveFlags(flags);
@@ -3849,16 +3677,20 @@ protected
   String quote, dquote, defaultFmiIncludeDirectoy;
   String CC;
   SimCodeFunction.MakefileParams makefileParams;
-  String msvcEnv, rmrf, simrtLib, cflags;
+  String toolchainEnv, rmrf, simrtLib, cflags, wslCmd;
 algorithm
   makefileParams := SimCodeFunctionUtil.createMakefileParams({}, {}, {}, false, true);
   fmuSourceDir := fmutmp+"/sources/";
   quote := "'";
   dquote := if isWindows then "\"" else "'";
-  msvcEnv := SimCodeUtil.msvcEnvironment();
-  if msvcEnv <> "" then
-    // cmake picks cl from the Visual Studio environment.
+  toolchainEnv := SimCodeUtil.toolchainEnvironment(System.basename(makefileParams.ccompiler));
+  if Config.targetIsMinGWForMSVC() then
+    // cmake takes the compiler from CC, which mingw_env.bat sets.
     CC := "";
+    CMAKE_GENERATOR := "-G \"MinGW Makefiles\" ";
+    rmrf := "rmdir /S /Q ";
+  elseif toolchainEnv <> "" then
+    CC := "-DCMAKE_C_COMPILER=" + dquote + System.basename(makefileParams.ccompiler) + dquote;
     CMAKE_GENERATOR := "-G \"NMake Makefiles\" ";
     rmrf := "rmdir /S /Q ";
   else
@@ -3871,11 +3703,13 @@ algorithm
   defaultFmiIncludeDirectoy := dquote + Settings.getInstallationDirectoryPath() + "/include/omc/c/fmi" + dquote;
   // Only this omc, building the FMU it just generated, knows that its archives
   // fit the sources. A docker build or a later rebuild compiles them instead.
-  simrtLib := "-DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Autoconf.triple + "/omc/libSimulationRuntimeFMI.a" + dquote
-            + " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Autoconf.triple + "/omc" + dquote;
+  // The MSVC archives do not go into a MinGW FMU, which compiles the solvers it carries.
+  simrtLib := if Config.targetIsMinGWForMSVC() then "" else
+              "-DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc/libSimulationRuntimeFMI.a" + dquote
+            + " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + Settings.getInstallationDirectoryPath() + "/lib/" + Config.targetTriple() + "/omc" + dquote;
   // As in a simulation executable; its Makefile expands MODELICAUSERCFLAGS itself.
   // The FMU's CMakeLists.txt defines OM_HAVE_PTHREADS if it finds pthreads.
-  cflags := System.stringReplace(System.getCFlags(), "${MODELICAUSERCFLAGS}",
+  cflags := System.stringReplace(if Config.targetUsesToolchainFile() then makefileParams.cflags else System.getCFlags(), "${MODELICAUSERCFLAGS}",
                                  Util.makeValueOrDefault(System.readEnv, "MODELICAUSERCFLAGS", ""));
   cflags := System.stringReplace(cflags, "-DOM_HAVE_PTHREADS", "");
   cflags := if isWindows then System.stringReplace(cflags, "\"", "\\\"") else System.stringReplace(cflags, "'", "'\\''");
@@ -3893,6 +3727,16 @@ algorithm
   // Remove old log file
   if System.regularFileExists(logfile) then
     System.removeFile(logfile);
+  end if;
+
+  if Config.targetIsWSL() and (platform == "static" or platform == "dynamic") then
+    wslCmd := SimCodeUtil.wslBuildScript() + " fmu " + dquote + System.realpath(fmuSourceDir) + dquote + " " +
+              intString(Config.noProc()) + " " + CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags;
+    if 0 <> System.systemCallRestrictedEnv(wslCmd, outFile=logfile) then
+      Error.addMessage(Error.SIMULATOR_BUILD_ERROR, {"cmd: " + wslCmd + "\n" + System.readFile(logfile)});
+      fail();
+    end if;
+    return;
   end if;
 
   () := match Util.stringSplitAtChar(platform, " ")
@@ -3917,7 +3761,7 @@ algorithm
         cmakeCall := Autoconf.cmake + " " + CMAKE_GENERATOR +
                      CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags +
                      " ..";
-        cmd := msvcEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
+        cmd := toolchainEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
                "mkdir " + buildDir + " && cd " + buildDir + " && " +
                cmakeCall + " && " +
                Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
@@ -3933,7 +3777,7 @@ algorithm
         cmakeCall := Autoconf.cmake + " " + CMAKE_GENERATOR +
                      CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags +
                      " ..";
-        cmd := msvcEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
+        cmd := toolchainEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
                "mkdir " + buildDir + " && cd " + buildDir + " && " +
                cmakeCall + " && " +
                Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
@@ -3949,7 +3793,7 @@ algorithm
         dockerImage := ContainerImage.getDigestSha(dockerImage);
         Error.addCompilerNotification("Using docker image '" + ContainerImage.toString(dockerImage) + "' for cross compilation.");
         (_, isTrustedImage) := ContainerImage.isTrustedOpenModelicaImage(dockerImage);
-        dockerRunArgs := stringDelimitList(dockerArguments, " ") + " " + ContainerImage.toString(dockerImage);
+        dockerRunArgs := stringDelimitList(dockerArguments, " ") + " " + ContainerImage.toString(dockerImage, useDigest = isTrustedImage);
 
         uid := System.getuid();
         cidFile := fmutmp+".cidfile";
@@ -3961,18 +3805,10 @@ algorithm
           System.removeFile(dockerLogFile);
         end if;
 
-        // Only download trusted images automatically, and only if the signature
-        // can be verified. Images that are already on this machine are used as is.
+        // Only download trusted images automatically. They are pulled and run
+        // by their known digest, so a changed tag in the registry has no effect.
         if isTrustedImage and not ContainerImage.isAvailableLocally(dockerImage, fmutmp) then
-          if ContainerImage.isCosignAvailable(fmutmp) then
-            // Verify the image in the registry first, it's only downloaded if the signature is valid.
-            ContainerImage.assertSignature(dockerImage, fmutmp);
-            ContainerImage.pull(dockerImage, fmutmp);
-          else
-            Error.addCompilerError("Refusing to download container image '" + ContainerImage.toString(dockerImage) + "' without verifying its signature.");
-            Error.addCompilerNotification("Download the image manually with `" + ContainerImage.pullCommand(dockerImage) + "` and run the FMU export again.");
-            fail();
-          end if;
+          ContainerImage.pull(dockerImage, fmutmp);
         end if;
 
         // Create a docker volume for the FMU since we can't forward volumes
@@ -4136,8 +3972,6 @@ end isDockerPlatform;
 
 protected function translateModelFMU
   "translates modelica model as FMU, generates only c code and does not build"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String FMUVersion;
   input String inFMUType;
@@ -4145,16 +3979,17 @@ protected function translateModelFMU
   input Boolean addDummy "if true, add a dummy state";
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
+  input String method = "<default>" "`translateModelFMU(method=)`, folded into --fmiFlags where the FMU accepts it";
   output Boolean success = false;
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   Flags.Flag flags;
 algorithm
   flags := loadCommandLineOptionsFromModel(className);
+  fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));
 
   try
-    (success, cache, outValue) := callTranslateModelFMU(inCache,inEnv,className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
+    (success, outValue) := callTranslateModelFMU(className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
     // reset to the original flags
     FlagsUtil.saveFlags(flags);
   else
@@ -4179,7 +4014,7 @@ algorithm
   canExport := isWasmFMU or
                (target == "C" or target == "wasm-jit" or target == "wasm") and
                ((FMI.isFMIVersion30(FMUVersion) and FMI.isFMIMEType(FMUType)) or
-                (not FMI.isFMIVersion10(FMUVersion) and not FMI.isFMIMEType(FMUType)));
+                not FMI.isFMIMEType(FMUType));
 end canExportDaeModeFMU;
 
 protected function daeModeFMUType
@@ -4199,8 +4034,6 @@ end daeModeFMUType;
 
 protected function callTranslateModelFMU
  "Translates a model into target code and writes CMakeLists.txt"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String FMUVersion;
   input String inFMUType;
@@ -4209,7 +4042,6 @@ protected function callTranslateModelFMU
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
   output Boolean success;
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   String filenameprefix, fmuTargetName;
@@ -4217,10 +4049,14 @@ protected
   SimCode.SimulationSettings simSettings;
   list<String> libs;
   String FMUType = inFMUType;
-  Boolean isWasmFMU = isWasmFMUExport(FMUVersion, platforms);
+  Boolean isWasmFMU = isWasmFMUExport(platforms);
 algorithm
-  cache := inCache;
-  if not FMI.checkFMIVersion(FMUVersion) then
+  if FMUVersion == "1.0" then
+    success := false;
+    outValue := Values.STRING("");
+    Error.addMessage(Error.FMU_EXPORT_FMI1, {});
+    return;
+  elseif not FMI.checkFMIVersion(FMUVersion) then
     success :=false;
     outValue := Values.STRING("");
     Error.addMessage(Error.UNKNOWN_FMU_VERSION, {FMUVersion});
@@ -4236,9 +4072,6 @@ algorithm
     outValue := Values.STRING("");
     Error.addMessage(Error.FMU_EXPORT_NOT_SUPPORTED, {FMUType, FMUVersion});
     return;
-  end if;
-  if FMI.isFMIVersion10(FMUVersion) then
-    Error.addMessage(Error.FMU_EXPORT_FMI1_DEPRECATED, {});
   end if;
   if Config.simCodeTarget() == "Cpp" and FMI.isFMICSType(FMUType) then
     Error.addMessage(Error.FMU_EXPORT_NOT_SUPPORTED_CPP, {FMUType});
@@ -4257,7 +4090,7 @@ algorithm
   // NOTE: The FMUs use fileNamePrefix for the internal name when it would be expected to be fileNamePrefix that decides the .fmu filename
   //       The scripting environment from a user's perspective is like that. fmuTargetName is the name of the .fmu in the templates, etc.
   filenameprefix := Util.stringReplaceChar(if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix, ".", "_");
-  fmuTargetName := if FMUVersion == "1.0" then filenameprefix else (if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix);
+  fmuTargetName := if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix;
   if isSome(inSimSettings)  then
     SOME(simSettings) := inSimSettings;
   else
@@ -4274,8 +4107,8 @@ algorithm
   FlagsUtil.setConfigString(Flags.FMI_VERSION, FMUVersion);
 
   try
-    (success, cache, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, isWasmFMU),
-                                            cache, inEnv, className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
+    (success, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, isWasmFMU),
+                                            className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
     // A wasm translation wrote no FMU: it lowered the model kernel and kept it,
     // so force its JIT compile (and resolve its external "C") here, as
     // buildModel's compile phase does. The model is then ready to simulate and
@@ -4310,6 +4143,7 @@ public function generateFMI3GraphicalRepresentation
   input Absyn.Path className;
   input String fmutmp;
   input String modelIdentifier;
+  input Boolean modelPng = false "also write icon.png as model.png, the FMI 2.0 icon";
 protected
   Integer handle, nConn, i;
   String svg, grepr, modelName, taiDir, taiFile, content;
@@ -4340,6 +4174,9 @@ algorithm
         Util.createDirectoryTree(taiDir);
         if OMGraphics.writeIconPNGFromHandle(handle, modelName, taiDir + "icon.png") then
           System.writeFile(taiDir + "icon.svg", svg);
+          if modelPng then
+            System.copyFile(taiDir + "icon.png", fmutmp + "/model.png");
+          end if;
         else
           // icon.png is mandatory for the <Icon> in <GraphicalRepresentation>;
           // drop the block rather than reference a file we failed to write.
@@ -4468,10 +4305,10 @@ algorithm
 end insertBeforeTerminalClose;
 
 protected function fmuMethodToSimulationFlag
-  "`buildModelFMU(method=...)` names the integrator a Co-Simulation FMU embeds,
-   but an FMU reads its solver from `resources/<prefix>_flags.json`, which only
-   `--fmiFlags` writes. So fold an explicit method in there, unless the caller
-   already said `s:`.
+  "`buildModelFMU(method=...)` and `translateModelFMU(method=...)` name the
+   integrator a Co-Simulation FMU embeds, but an FMU reads its solver from
+   `resources/<prefix>_flags.json`, which only `--fmiFlags` writes. So fold an
+   explicit method in there, unless the caller already said `s:`.
 
    Only a method the FMU can integrate with: C's `FMI2CS_initializeSolverData`
    takes `euler`/`cvode` and rejects the rest at instantiation (so a model's own
@@ -4598,27 +4435,26 @@ algorithm
 end reportFMUPlatformsBuilt;
 
 protected function fmuSimulationSettings
-  "The SimulationSettings an FMU export runs with: the model's experiment defaults,
+  "The SimulationSettings an FMU export runs with: the experiment (experimentOptions),
    with `method` folded in when it is not \"<default>\" (a Co-Simulation FMU embeds
    its integrator, so the solver is chosen at export time)."
   input Absyn.Path className;
   input String inFileNamePrefix;
   input String method = "<default>";
+  input list<tuple<String, Values.Value>> experimentArgs = {} "The given experiment arguments";
   output SimCode.SimulationSettings simSettings;
 protected
   String filenameprefix;
 algorithm
   filenameprefix := Util.stringReplaceChar(if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix, ".", "_");
   simSettings := convertSimulationOptionsToSimCode(
-    buildSimulationOptionsFromModelExperimentAnnotation(className, filenameprefix, SOME(defaultSimulationOptions)));
+    experimentOptions(className, experimentArgs, filenameprefix, SOME(defaultSimulationOptions)));
   if method <> "<default>" then
     simSettings.method := method;
   end if;
 end fmuSimulationSettings;
 
 protected function buildModelFMU
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String FMUVersion;
   input String inFMUType;
@@ -4627,22 +4463,20 @@ protected function buildModelFMU
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
   input String method = "<default>" "`buildModelFMU(method=)`, folded into --fmiFlags where the FMU accepts it";
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   Flags.Flag flags;
 algorithm
   if isProtectedContentAccess(className) then
     // if AST contains encrypted class show nothing
-    cache := inCache;
     outValue := Values.STRING("");
   else
     flags := loadCommandLineOptionsFromModel(className);
-    fmuMethodToSimulationFlag(method, isWasmFMUExport(FMUVersion, platforms));
-    fmuAnnotationSimulationFlags(className, isWasmFMUExport(FMUVersion, platforms));
+    fmuMethodToSimulationFlag(method, isWasmFMUExport(platforms));
+    fmuAnnotationSimulationFlags(className, isWasmFMUExport(platforms));
 
     try
-      (cache, outValue) := callBuildModelFMU(inCache,inEnv,className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
+      outValue := callBuildModelFMU(className,FMUVersion,inFMUType,inFileNamePrefix,addDummy,platforms,inSimSettings);
       // reset to the original flags
       FlagsUtil.saveFlags(flags);
     else
@@ -4655,8 +4489,6 @@ end buildModelFMU;
 public function callBuildModelFMU
  " Author: Frenkel TUD
    Translates a model into target code and writes also a makefile."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String inFMUVersion;
   input String inFMUType;
@@ -4664,7 +4496,6 @@ public function callBuildModelFMU
   input Boolean addDummy "if true, add a dummy state";
   input list<String> platforms = {"static"};
   input Option<SimCode.SimulationSettings> inSimSettings = NONE();
-  output FCore.Cache cache;
   output Values.Value outValue;
 protected
   Boolean success;
@@ -4677,11 +4508,9 @@ protected
   String platformName;
   String FMUVersion = inFMUVersion;
   String FMUType = inFMUType;
-  // FMI 1.0 is deprecated and the wasm export does not serve it; such a request
-  // is the C export's business even under the wasm simCodeTarget.
   Boolean wasmRequested = listMember("wasm", platforms);
   Boolean wasmTarget = Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm";
-  Boolean isWasmFMU = isWasmFMUExport(FMUVersion, platforms);
+  Boolean isWasmFMU = isWasmFMUExport(platforms);
   Option<SimCode.SimCode> keptSimCode;
   SimCode.SimCode keptTranslation;
   // Reached through the target, the caller still wants an FMU the ordinary
@@ -4689,10 +4518,9 @@ protected
   list<String> nativePlatforms = if wasmRequested then List.select(platforms, isNotWasmPlatform) else {"native"};
   Boolean withFMI2 = false;
 algorithm
-  cache := inCache;
   // Internal, for OpenModelicaLibraryTesting only: an FMI 3.0 binary that also
   // serves FMI 2.0, in an FMU laid out for FMI 2.0. modelDescription.fmi3.xml is
-  // the FMI 3.0 description. A wasm simCodeTarget gets the C export, as FMI 1.0 does.
+  // the FMI 3.0 description. A wasm simCodeTarget gets the C export.
   if FMUVersion == "2.0+3.0" then
     if wasmRequested or not (Config.simCodeTarget() == "C" or wasmTarget) then
       outValue := Values.STRING("");
@@ -4703,7 +4531,11 @@ algorithm
     withFMI2 := true;
     isWasmFMU := false;
   end if;
-  if not FMI.checkFMIVersion(FMUVersion) then
+  if FMUVersion == "1.0" then
+    outValue := Values.STRING("");
+    Error.addMessage(Error.FMU_EXPORT_FMI1, {});
+    return;
+  elseif not FMI.checkFMIVersion(FMUVersion) then
     outValue := Values.STRING("");
     Error.addMessage(Error.UNKNOWN_FMU_VERSION, {FMUVersion});
     return;
@@ -4716,14 +4548,6 @@ algorithm
     outValue := Values.STRING("");
     Error.addMessage(Error.FMU_EXPORT_NOT_SUPPORTED, {FMUType, FMUVersion});
     return;
-  end if;
-  if wasmRequested and FMUVersion == "1.0" then
-    outValue := Values.STRING("");
-    Error.addMessage(Error.FMU_EXPORT_WASM_FMI1, {});
-    return;
-  end if;
-  if FMI.isFMIVersion10(FMUVersion) then
-    Error.addMessage(Error.FMU_EXPORT_FMI1_DEPRECATED, {});
   end if;
   // without a native binary to load it, the wasm model is only reachable as fmi-ls-wasm,
   // which is layered on FMI 3.0
@@ -4748,7 +4572,7 @@ algorithm
   // NOTE: The FMUs use fileNamePrefix for the internal name when it would be expected to be fileNamePrefix that decides the .fmu filename
   //       The scripting environment from a user's perspective is like that. fmuTargetName is the name of the .fmu in the templates, etc.
   filenameprefix := Util.stringReplaceChar(if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix, ".", "_");
-  fmuTargetName := if FMUVersion == "1.0" then filenameprefix else (if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix);
+  fmuTargetName := if inFileNamePrefix == "<default>" then AbsynUtil.pathLastIdent(className) else inFileNamePrefix;
   if isSome(inSimSettings)  then
     SOME(simSettings) := inSimSettings;
   else
@@ -4780,8 +4604,8 @@ algorithm
       SimCodeMain.emitWasmFMU(keptTranslation, FMUVersion, FMUType, SymbolTable.getAbsyn());
       success := true;
     else
-      (success, cache, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, false),
-                                              cache, inEnv, className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
+      (success, libs, _, _) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.FMU(FMUType, fmuTargetName, false),
+                                              className, filenameprefix, true, Flags.getConfigBool(Flags.DAE_MODE), true, SOME(simSettings));
     end if;
     true := success;
     outValue := Values.STRING((if not Testsuite.isRunning() then System.pwd() + Autoconf.pathDelimiter else "") + fmuTargetName + ".fmu");
@@ -4902,13 +4726,12 @@ end callBuildModelFMU;
 
 protected function isWasmFMUExport
   "Whether `buildModelFMU` takes the wasm (fmi-ls-wasm) route: the `wasm` platform
-   was asked for, or the simCodeTarget is already a wasm one. FMI 1.0 never does."
-  input String FMUVersion;
+   was asked for, or the simCodeTarget is already a wasm one."
   input list<String> platforms;
   output Boolean isWasm;
 algorithm
-  isWasm := (listMember("wasm", platforms) or Config.simCodeTarget() == "wasm-jit"
-             or Config.simCodeTarget() == "wasm") and FMUVersion <> "1.0";
+  isWasm := listMember("wasm", platforms) or Config.simCodeTarget() == "wasm-jit"
+            or Config.simCodeTarget() == "wasm";
 end isWasmFMUExport;
 
 protected function isNotWasmPlatform
@@ -4981,8 +4804,6 @@ end buildEncryptedPackage;
 
 protected function translateModelXML " author: Alachew
  translates a model into XML code "
-  input output FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Path className "path for the model";
   output Values.Value outValue;
   input String fileNamePrefix;
@@ -4995,7 +4816,7 @@ algorithm
     // if AST contains encrypted class show nothing
     outValue := Values.STRING("");
   else
-    (success,cache) := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.XML(), cache, env, className, fileNamePrefix, true, false, true, inSimSettingsOpt);
+    success := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.XML(), className, fileNamePrefix, true, false, true, inSimSettingsOpt);
     outValue := Values.STRING(if success then ((if not Testsuite.isRunning() then System.pwd() + Autoconf.pathDelimiter else "") + fileNamePrefix+".xml") else "");
   end if;
 end translateModelXML;
@@ -5036,27 +4857,24 @@ end translateGraphics;
 
 protected function calculateSimulationSettings " author: x02lucpo
  calculates the start,end,interval,stepsize, method and initFileName"
-  input FCore.Cache inCache;
   input list<Values.Value> vals;
-  output FCore.Cache outCache;
   output SimCode.SimulationSettings outSimSettings;
 algorithm
-  (outCache,outSimSettings) := match (inCache,vals)
+  outSimSettings := match vals
     local
       String method_str,options_str,outputFormat_str,variableFilter_str;
       Values.Value starttime_v,stoptime_v,tolerance_v;
       Integer interval_i;
       Real starttime_r,stoptime_r,tolerance_r;
-      FCore.Cache cache;
       String cflags, simflags;
-    case (cache, {Values.CODE(Absyn.C_TYPENAME(_)),starttime_v,stoptime_v,Values.INTEGER(interval_i),tolerance_v,Values.STRING(method_str),_,Values.STRING(options_str),Values.STRING(outputFormat_str),Values.STRING(variableFilter_str),Values.STRING(cflags),Values.STRING(simflags)})
+    case {Values.CODE(Absyn.C_TYPENAME(_)),starttime_v,stoptime_v,Values.INTEGER(interval_i),tolerance_v,Values.STRING(method_str),_,Values.STRING(options_str),Values.STRING(outputFormat_str),Values.STRING(variableFilter_str),Values.STRING(cflags),Values.STRING(simflags)}
       algorithm
         starttime_r := ValuesUtil.valueReal(starttime_v);
         stoptime_r := ValuesUtil.valueReal(stoptime_v);
         tolerance_r := ValuesUtil.valueReal(tolerance_v);
         outSimSettings := SimCodeMain.createSimulationSettings(starttime_r,stoptime_r,interval_i,tolerance_r,method_str,options_str,outputFormat_str,variableFilter_str,cflags,simflags);
       then
-        (cache, outSimSettings);
+        outSimSettings;
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {"CevalScriptBackend.calculateSimulationSettings failed: " + ValuesDump.valString(Values.TUPLE(vals))});
@@ -6297,12 +6115,9 @@ algorithm
 end moveExternalDeclInfo;
 
 protected function buildModel "translates and builds the model by running compiler script on the generated makefile"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Values.Value> inValues;
   input Absyn.Msg inMsg;
   output Boolean success=false;
-  output FCore.Cache outCache;
   output String compileDir;
   output String outString1 "className";
   output String outString2 "method";
@@ -6313,22 +6128,20 @@ protected function buildModel "translates and builds the model by running compil
   output list<Values.Value> outArgs;
   output list<String> outLibsAndLibDirs;
 algorithm
-  (outCache,compileDir,outString1,outString2,outputFormat_str,outInitFileName,outSimFlags,resultValues,outArgs,outLibsAndLibDirs):=
-  matchcontinue (inCache, inEnv, inValues)
+  (compileDir,outString1,outString2,outputFormat_str,outInitFileName,outSimFlags,resultValues,outArgs,outLibsAndLibDirs):=
+  matchcontinue inValues
     local
       list<String> libsAndLibDirs;
       String file_dir,init_filename,method_str,filenameprefix,simflags;
       Absyn.Path classname;
       Real timeCompile;
-      FCore.Graph env;
       SimCode.SimulationSettings simSettings;
       Values.Value method,outputFormat;
       list<Values.Value> vals, values;
-      FCore.Cache cache;
       Option<Absyn.Modification> simflags_mod;
 
     // compile the model
-    case (cache, env, vals)
+    case vals
       algorithm
         // buildModel expects these arguments:
         // className, startTime, stopTime, numberOfIntervals, tolerance, method, fileNamePrefix,
@@ -6365,17 +6178,16 @@ algorithm
         end if;
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
-        (cache,simSettings) := calculateSimulationSettings(cache, values);
+        simSettings := calculateSimulationSettings(values);
         SimCode.SIMULATION_SETTINGS(method = method_str, outputFormat = outputFormat_str) := simSettings;
 
-        (success,cache,libsAndLibDirs,file_dir,resultValues) := translateModel(cache,env, classname, filenameprefix, true, true, SOME(simSettings));
+        (success,libsAndLibDirs,file_dir,resultValues) := translateModel(classname, filenameprefix, true, true, SOME(simSettings));
         //cname_str = AbsynUtil.pathString(classname);
         //SimCodeUtil.generateInitData(indexed_dlow_1, classname, filenameprefix, init_filename,
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
 
         System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
         init_filename := filenameprefix + "_init.xml"; //a hack ? should be at one place somewhere
-        //win1 = getWithinStatement(classname);
 
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("buildModel: about to compile model " + filenameprefix + ", " + file_dir);
@@ -6408,7 +6220,7 @@ algorithm
         end if;
         resultValues := ("timeCompile",Values.REAL(timeCompile)) :: resultValues;
       then
-        (cache,compileDir,filenameprefix,method_str,outputFormat_str,init_filename,simflags,resultValues,values,libsAndLibDirs);
+        (compileDir,filenameprefix,method_str,outputFormat_str,init_filename,simflags,resultValues,values,libsAndLibDirs);
 
     // failure
     else
@@ -6470,12 +6282,9 @@ protected function runAcausalDAE
    mode: 0 = translate only, 1 = build (no run), 2 = simulate (build + run).
    Returns Boolean (mode 0), String[2] {exe,init} (mode 1) or a SimulationResult
    record (mode 2)."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Values.Value> vals;
   input Absyn.Msg msg;
   input Integer mode;
-  output FCore.Cache outCache = inCache;
   output Values.Value outValue;
 protected
   Absyn.Path className;
@@ -6518,7 +6327,7 @@ algorithm
   flatFile := workdir + "/" + cname + "_flat.mo";
   try
     NFInst.clearCaches();
-    (outCache, _, _, flatStr) := runFrontEnd(outCache, inEnv, className, false, true);
+    (_, _, flatStr) := runFrontEnd(className, false, true);
     if not stringEmpty(flatStr) then
       System.writeFile(flatFile, flatStr);
     end if;
@@ -6574,7 +6383,7 @@ algorithm
 
   // 5. build the combined model.
   logFile := workdir + "/" + outPrefix + ".log";
-  cmd := Autoconf.make + " -f " + outPrefix + ".makefile OPENMODELICAHOME=\"" + omhome + "\"";
+  cmd := Autoconf.make + " -f " + outPrefix + ".makefile OPENMODELICAHOME=\"" + omhome + "\" OMTRIPLE=" + Config.targetTriple();
   buildOk := System.systemCall(cmd, logFile) == 0;
   exe := workdir + "/" + outPrefix;
 
@@ -6594,8 +6403,8 @@ algorithm
     rc := 1;
   end if;
   timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
-  (outCache, outValue) := createSimulationResultFromcallModelExecutable(
-    buildOk, rc, timeTotal, timeSim, {}, inCache, className, vals, resultFile, logFile);
+  outValue := createSimulationResultFromcallModelExecutable(
+    buildOk, rc, timeTotal, timeSim, {}, className, vals, resultFile, logFile);
 end runAcausalDAE;
 
 protected function acausalFail
@@ -6696,15 +6505,13 @@ protected function createSimulationResultFromcallModelExecutable
   input Real timeTotal;
   input Real timeSimulation;
   input list<tuple<String,Values.Value>> resultValues;
-  input FCore.Cache inCache;
   input Absyn.Path className;
   input list<Values.Value> inVals;
   input String result_file;
   input String logFile;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := matchcontinue (buildSuccess,callRet)
+  outValue := matchcontinue (buildSuccess,callRet)
     local
       String res,str;
       Values.Value simValue;
@@ -6718,7 +6525,7 @@ algorithm
            ("timeTotal", Values.REAL(timeTotal)) ::
            ("timeSimulation", Values.REAL(timeSimulation)) ::
           resultValues);
-      then (inCache,simValue);
+      then simValue;
 
     case (_,0)
       algorithm
@@ -6731,9 +6538,9 @@ algorithm
           resultValues);
         SymbolTable.addVar(
           DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-          Values.STRING(result_file), FGraph.empty());
+          Values.STRING(result_file));
       then
-        (inCache,simValue);
+        simValue;
     else
       algorithm
         res := if System.regularFileExists(logFile) then System.readFile(logFile) else (logFile + " does not exist");
@@ -6744,29 +6551,12 @@ algorithm
           ("timeSimulation", Values.REAL(timeSimulation)) ::
           resultValues);
       then
-        (inCache,simValue);
+        simValue;
   end matchcontinue;
 end createSimulationResultFromcallModelExecutable;
 
 public function checkModel
   "Checks a model and returns the number of variables and equations."
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input Absyn.Path className;
-        output Values.Value outValue;
-algorithm
-  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, true);
-
-  if Flags.isSet(Flags.SCODE_INST) then
-    outValue := checkModelNF(className);
-  else
-    (cache, outValue) := checkModelOF(cache, env, className);
-  end if;
-
-  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
-end checkModel;
-
-public function checkModelNF " checks a model and returns number of variables and equations"
   input Absyn.Path className;
   output Values.Value outValue;
 protected
@@ -6802,6 +6592,7 @@ protected
     end if;
   end format_errors;
 algorithm
+  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, true);
   warnings := ErrorExt.getNumWarningMessages();
   errors := ErrorExt.getNumErrorMessages();
   classNameStr := AbsynUtil.pathString(className);
@@ -6821,24 +6612,31 @@ algorithm
     msg_lines := {stringAppendList({"Check of ", classNameStr, " completed successfully",
                                     format_errors(warnings, errors), "."})};
 
+    // Report if the class is globally balanced or not for non-functions.
     if not NFRestriction.isFunction(flatModel.restriction) then
       resStr := NFRestriction.toString(flatModel.restriction);
       simpleEqnsStr := stringAppendList({simpleEqnsStr, " of these are trivial equation(s)."});
 
       if varsStr == eqnsStr and not System.getHasPartialInstances() then
+        // The class is globally balanced and has no partial parts.
         msg_lines := stringAppendList({"The ", resStr, " is globally balanced with ", varsStr,
                                         " equation(s) and variable(s)."}) :: msg_lines;
         msg_lines := simpleEqnsStr :: msg_lines;
       else
+        // The class is not globally balanced, report the number of equations and variables.
         msg_lines := stringAppendList({"The ", resStr, " has ", eqnsStr, " equation(s) and ", varsStr, " variables(s)."}) :: msg_lines;
         msg_lines := simpleEqnsStr :: msg_lines;
 
+        // Give more information if the class isn't partial.
         if not flatModel.isPartial then
           if System.getHasPartialInstances() then
+            // The class contains partial components that need to be redeclared before using it.
             msg_lines := stringAppendList({"The ", resStr, " contains replaceable partial components that must be redeclared to determine global balancedness."}) :: msg_lines;
           elseif not (NFExpression.isInteger(varSizeExp) and NFExpression.isInteger(eqnSizeExp)) then
+            // The balance of the class depends on parameters with no default values.
             msg_lines := stringAppendList({"The global balance of the ", resStr, " depends on parameters with no default values."}) :: msg_lines;
           else
+            // The class is just globally unbalanced.
             varSize := stringInt(varsStr);
             eqnSize := stringInt(eqnsStr);
             msg_lines := stringAppendList({"Error: The ", resStr, " has ", String(abs(eqnSize - varSize)),
@@ -6864,79 +6662,29 @@ algorithm
 
   FlagsUtil.saveFlags(flags);
   outValue := Values.STRING(retStr);
-end checkModelNF;
-
-public function checkModelOF
-  input output FCore.Cache cache;
-  input FCore.Graph env;
-  input Absyn.Path className;
-        output Values.Value outValue;
-protected
-  DAE.DAElist dae;
-  Integer eqnSize, varSize, simpleEqnSize;
-  String retStr, classNameStr;
-  Flags.Flag flags;
-algorithm
-  classNameStr := AbsynUtil.pathString(className);
-  ExecStat.execStatReset();
-  flags := loadCommandLineOptionsFromModel(className);
-
-  try
-    (cache, _, SOME(dae), _) := runFrontEnd(cache, env, className, false);
-    (varSize, eqnSize, simpleEqnSize) := CheckModel.checkModel(dae);
-
-    retStr := stringAppendList({
-      "Check of ", classNameStr, " completed successfully.\n",
-      "Class ", classNameStr, " has ", String(eqnSize), " equation(s) and ", String(varSize), " variable(s).\n",
-      String(simpleEqnSize), " of these are trivial equation(s)."
-    });
-  else
-    if Interactive.existClass(className, SymbolTable.getAbsyn()) then
-      retStr := stringAppendList({"Check of ", classNameStr, " failed."});
-    else
-      // Return nothing if the class doesn't exist, the frontend will emit an error in that case.
-      retStr := "";
-    end if;
-  end try;
-
-  FlagsUtil.saveFlags(flags);
-  outValue := Values.STRING(retStr);
-end checkModelOF;
-
-protected function getWithinStatement "To get a correct Within-path with unknown input-path."
-  input Absyn.Path ip;
-  output Absyn.Within op;
-algorithm op :=  matchcontinue ip
-  local Absyn.Path path;
-    case path algorithm path := AbsynUtil.stripLast(path); then Absyn.WITHIN(path);
-    else Absyn.TOP();
-  end matchcontinue;
-end getWithinStatement;
+  FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
+end checkModel;
 
 protected function dumpXMLDAE " author: fildo
  This function outputs the DAE system corresponding to a specific model."
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Values.Value> vals;
   input Absyn.Msg inMsg;
-  output FCore.Cache outCache;
   output String xml_filename;
 algorithm
-  (outCache,xml_filename) :=
-  matchcontinue (inCache, inEnv, vals)
+  xml_filename :=
+  matchcontinue vals
     local
       String cname_str,filenameprefix,compileDir,rewriteRulesFile,description;
-      FCore.Graph env;
+      AvlTreePathFunction.Tree funcs;
       Absyn.Path classname;
       BackendDAE.BackendDAE dlow,dlow_1,indexed_dlow;
-      FCore.Cache cache;
       Boolean addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals;
       DAE.DAElist dae;
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="flat"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="flat"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         Error.clearMessages() "Clear messages";
 
@@ -6945,15 +6693,15 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
-        dlow_1 := BackendDAEUtil.preOptimizeBackendDAE(dlow,NONE());
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
+        dlow_1 := BackendDAEPipeline.preOptimizeBackendDAE(dlow,NONE());
         dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
@@ -6970,12 +6718,12 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="optimiser"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="optimiser"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         //asInSimulationCode==false => it's NOT necessary to do all the translation's steps before dumping with xml
         Error.clearMessages() "Clear messages";
@@ -6985,15 +6733,15 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
-        dlow_1 := BackendDAEUtil.preOptimizeBackendDAE(dlow,NONE());
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
+        dlow_1 := BackendDAEPipeline.preOptimizeBackendDAE(dlow,NONE());
         dlow_1 := BackendDAEUtil.transformBackendDAE(dlow_1,NONE(),NONE(),NONE());
         dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
         xml_filename := stringAppendList({filenameprefix,".xml"});
@@ -7011,12 +6759,12 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="backEnd"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="backEnd"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         //asInSimulationCode==true => it's necessary to do all the translation's steps before dumping with xml
         Error.clearMessages() "Clear messages";
@@ -7026,15 +6774,15 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix, NONE()));
-        indexed_dlow := BackendDAEUtil.getSolvedSystem(dlow,"");
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix, NONE()));
+        indexed_dlow := BackendDAEPipeline.getSolvedSystem(dlow,"");
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
         // apply rewrite rules to the back-end
@@ -7050,12 +6798,12 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
-    case (cache, env, {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="stateSpace"),
+    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="stateSpace"),
                      Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
                      Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)})
+                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
       algorithm
         //asInSimulationCode==true => it's necessary to do all the translation's steps before dumping with xml
         Error.clearMessages() "Clear messages";
@@ -7065,15 +6813,15 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (cache, env, SOME(dae), _) := runFrontEnd(cache, env, classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
         cname_str := AbsynUtil.pathString(classname);
         filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
 
-        dlow := BackendDAECreate.lower(dae,cache,env,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE()));
-        indexed_dlow := BackendDAEUtil.getSolvedSystem(dlow,"");
+        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE()));
+        indexed_dlow := BackendDAEPipeline.getSolvedSystem(dlow,"");
         xml_filename := stringAppendList({filenameprefix,".xml"});
 
         // apply rewrite rules to the back-end
@@ -7089,7 +6837,7 @@ algorithm
         FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
         RewriteRules.clearRules();
       then
-        (cache,stringAppendList({compileDir,xml_filename}));
+        stringAppendList({compileDir,xml_filename});
 
     else
     algorithm
@@ -7109,139 +6857,29 @@ algorithm
                    else BackendDAEOptimize.applyRewriteRulesBackend(inBackendDAE);
 end applyRewriteRulesOnBackend;
 
-protected function getClassnamesInClassList
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Absyn.Class inClass;
-  input Boolean inShowProtected;
-  output list<String> outStrings;
-algorithm
-  outStrings :=
-  match (inClass, inShowProtected)
-    local
-      list<String> strlist;
-      list<Absyn.ClassPart> parts;
-      Boolean b;
-    case (Absyn.CLASS(body = Absyn.PARTS(classParts = parts)), b)
-      algorithm
-        strlist := ProgramUtil.getClassnamesInParts(parts,b,false);
-      then
-        strlist;
-
-    case (Absyn.CLASS(body = Absyn.DERIVED(typeSpec=Absyn.TPATH())), _)
-      algorithm
-      then
-        {};
-
-    case (Absyn.CLASS(body = Absyn.OVERLOAD(_, _)), _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.ENUMERATION(_, _)), _)
-      algorithm
-      then {};
-
-    case (Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts=parts)), b)
-      algorithm
-        strlist := ProgramUtil.getClassnamesInParts(parts,b,false);
-      then strlist;
-
-    case (Absyn.CLASS(body = Absyn.PDER(_,_,_)), _)
-      algorithm
-      then {};
-
-  end match;
-end getClassnamesInClassList;
-
-protected function joinPaths
-  input String child;
-  input Absyn.Path parent;
-  output Absyn.Path outPath;
-algorithm
-  outPath := match (child, parent)
-    local
-      Absyn.Path r, res;
-      String c;
-    case (c, r)
-      algorithm
-        res := AbsynUtil.joinPaths(r, Absyn.IDENT(c));
-      then res;
-  end match;
-end joinPaths;
-
-protected function getAllClassPathsRecursive
-"@author adrpo
- Returns all paths of the classes recursively defined in a given class with the specified path."
-  input Absyn.Path inPath "the given class path";
-  input Boolean inCheckProtected;
-  input Absyn.Program inProgram "the program";
-  output list<Absyn.Path> outPaths;
-algorithm
-  outPaths :=
-  matchcontinue (inCheckProtected, inProgram)
-    local
-      Absyn.Class cdef;
-      String parent_string, s;
-      list<String> strlst;
-      Absyn.Program p;
-      list<Absyn.Path> result_path_lst, result;
-      Boolean b;
-    case (b, p)
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(inPath, p);
-        strlst := getClassnamesInClassList(inPath, p, cdef, b);
-        result_path_lst := List.map1(strlst, joinPaths, inPath);
-        result := List.flatten(List.map2(result_path_lst, getAllClassPathsRecursive, b, p));
-      then
-        inPath::result;
-    else
-      algorithm
-        parent_string := AbsynUtil.pathString(inPath);
-        s := Error.printMessagesStr(false);
-        s := stringAppendList({parent_string,"->","PROBLEM GETTING CLASS PATHS: ", s, "\n"});
-        print(s);
-      then {};
-  end matchcontinue;
-end getAllClassPathsRecursive;
-
 public function checkAllModelsRecursive
 "@author adrpo
  checks all models and returns number of variables and equations"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input Absyn.Path className;
-  input Boolean inCheckProtected;
+  input Boolean checkProtected;
   input Boolean reportTimes;
-  output FCore.Cache outCache;
   output Values.Value outValue;
+protected
+  list<Absyn.Path> allClassPaths;
+  String ret;
+  Integer failed;
 algorithm
-  (outCache,outValue):=
-  matchcontinue (inCache, inEnv, inCheckProtected)
-    local
-      list<Absyn.Path> allClassPaths;
-      Absyn.Msg msg;
-      FCore.Cache cache;
-      String ret;
-      FCore.Graph env;
-      Boolean b;
-      Integer failed;
+  try
+    allClassPaths := ProgramUtil.getClassNamesRecursive(SOME(className), SymbolTable.getAbsyn(), checkProtected, false);
+    print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
+    // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
+    failed := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
+    ret := "Number of classes checked / failed: " + intString(listLength(allClassPaths)) + "/" + intString(failed);
+  else
+    ret := stringAppend("Error checking: ", AbsynUtil.pathString(className));
+  end try;
 
-    case (cache, env, b)
-      algorithm
-        allClassPaths := getAllClassPathsRecursive(className, b, SymbolTable.getAbsyn());
-        print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
-        // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
-        failed := checkAll(cache, env, allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
-        ret := "Number of classes checked / failed: " + intString(listLength(allClassPaths)) + "/" + intString(failed);
-      then
-        (cache,Values.STRING(ret));
-
-    else
-      algorithm
-        ret := stringAppend("Error checking: ", AbsynUtil.pathString(className));
-      then
-        (inCache,Values.STRING(ret));
-  end matchcontinue;
+  outValue := Values.STRING(ret);
 end checkAllModelsRecursive;
 
 function failOrSuccess
@@ -7270,8 +6908,6 @@ end failOrSuccess;
 function checkAll
 "@author adrpo
  checks all models and returns number of variables and equations"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
   input list<Absyn.Path> allClasses;
   input Boolean reportTimes;
   input output Integer failed;
@@ -7301,7 +6937,7 @@ algorithm
         false := Interactive.isType(className, p);
         print("Checking: " + Dump.unparseClassAttributesStr(c) + " " + AbsynUtil.pathString(className) + "... ");
         t1 := clock();
-        (_,Values.STRING(str)) := checkModel(FCore.emptyCache(), inEnv, className);
+        Values.STRING(str) := checkModel(className);
         t2 := clock();
         elapsedTime := t2 - t1;
         s := realString(elapsedTime);
@@ -7326,14 +6962,14 @@ algorithm
           (if reportTimes then realString(elapsedTime) + ", " else "") +
           AbsynUtil.pathString(className) + "\n");
         print ("-------------------------------------------------------------------------\n");
-        failed := checkAll(inCache, inEnv, rest, reportTimes, failed);
+        failed := checkAll(rest, reportTimes, failed);
       then ();
 
     case className::rest
       algorithm
         c := ProgramUtil.getPathedClassInProgram(className, p);
         print("Checking skipped: " + Dump.unparseClassAttributesStr(c) + " " + AbsynUtil.pathString(className) + "...\n");
-        failed := checkAll(inCache, inEnv, rest, reportTimes, failed);
+        failed := checkAll(rest, reportTimes, failed);
       then
         ();
   end matchcontinue;
@@ -8419,15 +8055,10 @@ protected function saveTotalModel
   input Boolean stripAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
-  input Boolean previous = false "Use previousGetTotalModel.";
 protected
   String result, obfuscate_map;
 algorithm
-  if previous then
-    (result, obfuscate_map) := previousGetTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
-  else
-    (result, obfuscate_map) := getTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
-  end if;
+  (result, obfuscate_map) := getTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
   if obfuscate then
     System.writeFile(StringUtil.stripFileExtension(filename) + "_mapping.json", obfuscate_map);
   end if;
@@ -8476,46 +8107,6 @@ algorithm
   end if;
 end getTotalModel;
 
-protected function previousGetTotalModel
-  "The previous implementation of getTotalModel, which finds the used classes
-   with NFSCodeFlatten. Kept for comparison by previous_saveTotalModel."
-  input Absyn.Path classpath;
-  input Boolean stripAnnotations;
-  input Boolean stripComments;
-  input Boolean obfuscate;
-  output String result;
-  output String obfuscate_map = "";
-protected
-  SCode.Program scodeP;
-  String str,str1,str2,str3;
-  NFSCodeEnv.Env env;
-  SCode.Comment cmt;
-  Absyn.Path cls_path = classpath;
-algorithm
-  loadProgram(cls_path);
-  scodeP := SymbolTable.getSCode();
-  (scodeP, env) := NFSCodeFlatten.flattenClassInProgram(cls_path, scodeP);
-  (NFSCodeEnv.CLASS(cls=SCode.CLASS(cmt=cmt)),_,_) := NFSCodeLookup.lookupClassName(cls_path, env, Absyn.dummyInfo);
-  scodeP := SCodeUtil.removeBuiltinsFromTopScope(scodeP);
-
-  if stripAnnotations or stripComments then
-    scodeP := SCodeUtil.stripCommentsFromProgram(scodeP, stripAnnotations, stripComments);
-  end if;
-
-  if obfuscate then
-    (scodeP, cls_path, cmt, obfuscate_map) := Obfuscate.obfuscateProgram(scodeP, cls_path, cmt);
-  end if;
-
-  str := SCodeDump.programStr(scodeP,SCodeDump.defaultOptions);
-  str1 := AbsynUtil.pathLastIdent(cls_path) + "_total";
-  str2 := if stripComments then "" else SCodeDump.printCommentStr(cmt);
-  str2 := if stringEq(str2,"") then "" else (" " + str2);
-  str3 := if stripAnnotations then "" else SCodeDump.printAnnotationStr(cmt,SCodeDump.defaultOptions);
-  str3 := if stringEq(str3,"") then "" else (str3 + ";\n");
-  str1 := "\nmodel " + str1 + str2 + "\n  extends " + AbsynUtil.pathString(cls_path) + ";\n" + str3 + "end " + str1 + ";\n";
-  result := str + str1;
-end previousGetTotalModel;
-
 protected function getTotalProgramNF
   "Returns the loaded program reduced to the given class and what it uses. The
    class is kept whole, and the names in it, in every class declared in it and
@@ -8527,15 +8118,12 @@ protected function getTotalProgramNF
   output SCode.Element cls "The class as saved.";
 protected
   UnorderedSet<String> used;
-  Boolean nf_inst;
   SCode.Program builtin_p, annotation_p;
 algorithm
   cls := InteractiveUtil.getPathedSCodeElementInProgram(classPath, SymbolTable.getSCode());
 
   // Only the used elements are wanted from the lookups, not their messages.
   ErrorExt.setCheckpoint(getInstanceName());
-  // The new frontend needs its own builtin classes, also with -d=nonewInst.
-  nf_inst := FlagsUtil.set(Flags.SCODE_INST, true);
 
   try
     (_, builtin_p) := FBuiltin.getInitialFunctions();
@@ -8547,7 +8135,6 @@ algorithm
     used := UnorderedSet.new<String>(stringHashDjb2, stringEq);
   end try;
 
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst);
   ErrorExt.rollBack(getInstanceName());
   markElementUsed(cls, used);
 
@@ -8617,7 +8204,6 @@ protected function getClassDiagram
   output String result = "";
 protected
   SCode.Program program, builtin_p, annotation_p;
-  Boolean nf_inst;
 algorithm
   if format <> "plantuml" and format <> "mermaid" and format <> "drawio" then
     Error.addCompilerError("getClassDiagram: unknown format " + format + ", expected plantuml, mermaid or drawio.");
@@ -8635,7 +8221,6 @@ algorithm
 
   // Only the uses are wanted from the lookups, not their messages, see collectDefUse.
   ErrorExt.setCheckpoint(getInstanceName());
-  nf_inst := FlagsUtil.set(Flags.SCODE_INST, true);
 
   try
     (_, builtin_p) := FBuiltin.getInitialFunctions();
@@ -8646,7 +8231,6 @@ algorithm
   else
   end try;
 
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst);
   ErrorExt.rollBack(getInstanceName());
 
   if not stringEmpty(fileName) and not stringEmpty(result) then
@@ -8812,13 +8396,10 @@ public function collectDefUse
   output list<NFUsedElements.Use> unresolved = {};
 protected
   SCode.Program builtin_p, annotation_p;
-  Boolean nf_inst;
   list<String> lookup_differences = {};
 algorithm
   // Only the uses are wanted from the lookups, not their messages.
   ErrorExt.setCheckpoint(getInstanceName());
-  // The new frontend needs its own builtin classes, also with -d=nonewInst.
-  nf_inst := FlagsUtil.set(Flags.SCODE_INST, true);
 
   try
     (_, builtin_p) := FBuiltin.getInitialFunctions();
@@ -8829,7 +8410,6 @@ algorithm
   else
   end try;
 
-  FlagsUtil.set(Flags.SCODE_INST, nf_inst);
   ErrorExt.rollBack(getInstanceName());
 
   // -d=checkUsedElementsLookup, after the rollback so that they're kept.
@@ -9181,6 +8761,8 @@ protected function getAnnotationInEquation
   string of values  from the flat record of an equation annotation that
   is found in the `EquationItem\'."
   input Absyn.EquationItem inEquationItem;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output String outString;
 algorithm
   outString := match inEquationItem
@@ -9191,7 +8773,7 @@ algorithm
 
     case Absyn.EQUATIONITEM(comment = SOME(Absyn.COMMENT(SOME(Absyn.ANNOTATION(annotations)),_)))
       algorithm
-        annotationList := getAnnotationInEquationElArgs(annotations);
+        annotationList := NFApi.evaluateAnnotationRecords(program, classPath, annotations);
         annotationStr := stringDelimitList(annotationList, ", ");
       then
         annotationStr;
@@ -9200,48 +8782,6 @@ algorithm
         "";
   end match;
 end getAnnotationInEquation;
-
-protected function getAnnotationInEquationElArgs
-  input list<Absyn.ElementArg> inElArgLst;
-  output list<String> outStringLst;
-algorithm
-  outStringLst := matchcontinue inElArgLst
-    local
-      Absyn.FunctionArgs fargs;
-      list<SCode.Element> p_1;
-      FCore.Graph env;
-      DAE.Exp newexp;
-      String gexpstr, gexpstr_1, annName;
-      list<String> res;
-      list<Absyn.ElementArg>  mod, rest;
-      FCore.Cache cache;
-      DAE.Properties prop;
-      Absyn.Program lineProgram;
-
-    // handle empty
-    case {} then {};
-
-    case Absyn.MODIFICATION(path = Absyn.IDENT(annName), modification = SOME(Absyn.CLASSMOD(mod,_))) :: rest
-      algorithm
-        lineProgram := InteractiveUtil.modelicaAnnotationProgram(Config.getAnnotationVersion());
-        fargs := Interactive.createFuncargsFromElementargs(mod);
-        p_1 := AbsynToSCode.translateAbsyn2SCode(lineProgram);
-        (cache,env) := Inst.makeEnvFromProgram(p_1);
-        (_,newexp,prop) := StaticScript.elabGraphicsExp(cache,env, Absyn.CALL(Absyn.CREF_IDENT(annName,{}),fargs,{}), false,DAE.NOPRE(), sourceInfo()) "impl" ;
-        (cache, newexp, prop) := Ceval.cevalIfConstant(cache, env, newexp, prop, false, sourceInfo());
-        Print.clearErrorBuf() "this is to clear the error-msg generated by the annotations." ;
-        gexpstr := ExpressionBasics.printExpStr(newexp);
-        res := getAnnotationInEquationElArgs(rest);
-      then
-        (gexpstr :: res);
-    case Absyn.MODIFICATION(path = Absyn.IDENT(annName), modification = SOME(Absyn.CLASSMOD(_,Absyn.NOMOD()))) :: rest
-      algorithm
-        gexpstr_1 := stringAppendList({annName,"(error)"});
-        res := getAnnotationInEquationElArgs(rest);
-      then
-        (gexpstr_1 :: res);
-  end matchcontinue;
-end getAnnotationInEquationElArgs;
 
 protected function getTransitions
   input Absyn.Path path;
@@ -9252,13 +8792,15 @@ protected
   Absyn.Class cdef;
 algorithm
   cdef := ProgramUtil.getPathedClassInProgram(path, p);
-  transitions := listReverse(getTransitionsInClass(cdef));
+  transitions := listReverse(getTransitionsInClass(cdef, p, path));
   res := ValuesMake.makeArray(List.map(transitions, ValuesMake.makeStringArray));
 end getTransitions;
 
 protected function getTransitionsInClass
   "Gets the list of transitions in a class."
   input Absyn.Class inClass;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output list<list<String>> outTransitions;
 algorithm
   outTransitions := match inClass
@@ -9268,14 +8810,14 @@ algorithm
 
     case Absyn.CLASS(body = Absyn.PARTS(classParts = parts))
       algorithm
-        transitions := getTransitionsInClassParts(parts);
+        transitions := getTransitionsInClassParts(parts, program, classPath);
       then
         transitions;
 
     // handle also the case model extends X end X;
     case Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts = parts))
       algorithm
-        transitions := getTransitionsInClassParts(parts);
+        transitions := getTransitionsInClassParts(parts, program, classPath);
       then
         transitions;
 
@@ -9287,6 +8829,8 @@ end getTransitionsInClass;
 protected function getTransitionsInClassParts
   "Helper function for getTransitionsInClass."
   input list<Absyn.ClassPart> inAbsynClassPartLst;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output list<list<String>> outTransitions;
 algorithm
   outTransitions := matchcontinue inAbsynClassPartLst
@@ -9297,14 +8841,14 @@ algorithm
 
     case Absyn.EQUATIONS(contents = eqlist) :: xs
       algorithm
-        transitions1 := getTransitionsInEquations(eqlist, {});
-        transitions2 := getTransitionsInClassParts(xs);
+        transitions1 := getTransitionsInEquations(eqlist, {}, program, classPath);
+        transitions2 := getTransitionsInClassParts(xs, program, classPath);
       then
         listAppend(transitions1, transitions2);
 
     case _ :: xs
       algorithm
-        transitions1 := getTransitionsInClassParts(xs);
+        transitions1 := getTransitionsInClassParts(xs, program, classPath);
       then
         transitions1;
 
@@ -9318,6 +8862,8 @@ protected function getTransitionsInEquations
   "Helper function for getTransitionsInClass."
   input list<Absyn.EquationItem> inAbsynEquationItemLst;
   input list<list<String>> inTransitions;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output list<list<String>> outTransitions;
 algorithm
   outTransitions := match (inAbsynEquationItemLst, inTransitions)
@@ -9331,14 +8877,14 @@ algorithm
     case (((eqItem as Absyn.EQUATIONITEM(equation_ = eq as Absyn.EQ_NORETCALL(functionName = Absyn.CREF_IDENT(name = "transition")))) :: xs),transitions)
       algorithm
         transition := getTransitionInEquation(eq);
-        transition := List.insert(transition, listLength(transition) + 1, getAnnotationInEquation(eqItem));
+        transition := List.insert(transition, listLength(transition) + 1, getAnnotationInEquation(eqItem, program, classPath));
         transitions := listAppend({transition}, transitions);
       then
-        getTransitionsInEquations(xs, transitions);
+        getTransitionsInEquations(xs, transitions, program, classPath);
 
     case ((_ :: xs), _)
       then
-        getTransitionsInEquations(xs, inTransitions);
+        getTransitionsInEquations(xs, inTransitions, program, classPath);
 
     case ({}, _)
       then
@@ -9385,13 +8931,15 @@ protected
   Absyn.Class cdef;
 algorithm
   cdef := ProgramUtil.getPathedClassInProgram(path, p);
-  initialStates := listReverse(getInitialStatesInClass(cdef));
+  initialStates := listReverse(getInitialStatesInClass(cdef, p, path));
   res := ValuesMake.makeArray(List.map(initialStates, ValuesMake.makeStringArray));
 end getInitialStates;
 
 protected function getInitialStatesInClass
   "Gets the list of initial states in a class."
   input Absyn.Class inClass;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output list<list<String>> outInitialStates;
 algorithm
   outInitialStates := match inClass
@@ -9401,14 +8949,14 @@ algorithm
 
     case Absyn.CLASS(body = Absyn.PARTS(classParts = parts))
       algorithm
-        initialStates := getInitialStatesInClassParts(parts);
+        initialStates := getInitialStatesInClassParts(parts, program, classPath);
       then
         initialStates;
 
     // handle also the case model extends X end X;
     case Absyn.CLASS(body = Absyn.CLASS_EXTENDS(parts = parts))
       algorithm
-        initialStates := getInitialStatesInClassParts(parts);
+        initialStates := getInitialStatesInClassParts(parts, program, classPath);
       then
         initialStates;
 
@@ -9420,6 +8968,8 @@ end getInitialStatesInClass;
 protected function getInitialStatesInClassParts
   "Helper function for getInitialStatesInClass."
   input list<Absyn.ClassPart> inAbsynClassPartLst;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output list<list<String>> outInitialStates;
 algorithm
   outInitialStates := matchcontinue inAbsynClassPartLst
@@ -9430,14 +8980,14 @@ algorithm
 
     case Absyn.EQUATIONS(contents = eqlist) :: xs
       algorithm
-        initialStates1 := getInitialStatesInEquations(eqlist, {});
-        initialStates2 := getInitialStatesInClassParts(xs);
+        initialStates1 := getInitialStatesInEquations(eqlist, {}, program, classPath);
+        initialStates2 := getInitialStatesInClassParts(xs, program, classPath);
       then
         listAppend(initialStates1, initialStates2);
 
     case _ :: xs
       algorithm
-        initialStates1 := getInitialStatesInClassParts(xs);
+        initialStates1 := getInitialStatesInClassParts(xs, program, classPath);
       then
         initialStates1;
 
@@ -9451,6 +9001,8 @@ protected function getInitialStatesInEquations
   "Helper function for getInitialStatesInClass."
   input list<Absyn.EquationItem> inAbsynEquationItemLst;
   input list<list<String>> inInitialStates;
+  input Absyn.Program program;
+  input Absyn.Path classPath;
   output list<list<String>> outInitialStates;
 algorithm
   outInitialStates := match (inAbsynEquationItemLst, inInitialStates)
@@ -9464,14 +9016,14 @@ algorithm
     case (((eqItem as Absyn.EQUATIONITEM(equation_ = eq as Absyn.EQ_NORETCALL(functionName = Absyn.CREF_IDENT(name = "initialState")))) :: xs),initialStates)
       algorithm
         initialState := getInitialStateInEquation(eq);
-        initialState := List.insert(initialState, listLength(initialState) + 1, getAnnotationInEquation(eqItem));
+        initialState := List.insert(initialState, listLength(initialState) + 1, getAnnotationInEquation(eqItem, program, classPath));
         initialStates := listAppend({initialState}, initialStates);
       then
-        getInitialStatesInEquations(xs, initialStates);
+        getInitialStatesInEquations(xs, initialStates, program, classPath);
 
     case ((_ :: xs), _)
       then
-        getInitialStatesInEquations(xs, inInitialStates);
+        getInitialStatesInEquations(xs, inInitialStates, program, classPath);
 
     case ({}, _)
       then
@@ -9659,7 +9211,7 @@ algorithm
         typename := matchcontinue ()
           case ()
             algorithm
-              (_, p_1) := Interactive.mkFullyQual(inEnv, p);
+              p_1 := Interactive.mkFullyQual(inEnv, p);
             then AbsynUtil.pathString(p_1);
           else AbsynUtil.pathString(p);
         end matchcontinue;
@@ -9769,6 +9321,14 @@ algorithm
   end match;
 end getComponentitemsName;
 
+constant Absyn.Path figurePath = Absyn.QUALIFIED("OpenModelica", Absyn.QUALIFIED("Scripting", Absyn.IDENT("Figure")));
+constant Absyn.Path plotPath = Absyn.QUALIFIED("OpenModelica", Absyn.QUALIFIED("Scripting", Absyn.IDENT("Plot")));
+constant Absyn.Path curvePath = Absyn.QUALIFIED("OpenModelica", Absyn.QUALIFIED("Scripting", Absyn.IDENT("Curve")));
+constant Absyn.Path axisPath = Absyn.QUALIFIED("OpenModelica", Absyn.QUALIFIED("Scripting", Absyn.IDENT("Axis")));
+constant Absyn.Path axisScalePath = Absyn.QUALIFIED("OpenModelica", Absyn.QUALIFIED("Scripting", Absyn.IDENT("AxisScale")));
+constant Absyn.Path linePatternSolidPath =
+  Absyn.QUALIFIED("OpenModelica", Absyn.QUALIFIED("Scripting", Absyn.QUALIFIED("LinePattern", Absyn.IDENT("Solid"))));
+
 function getModelFigures
   "The figures sub-annotation of Documentation, as Scripting.Figure records."
   input Absyn.Path classPath;
@@ -9823,7 +9383,7 @@ algorithm
     case SOME(e) then list(plotValue(p) for p in figureExpElements(e));
     else {};
   end match;
-  value := Values.RECORD(Absyn.IDENT("OpenModelica.Scripting.Figure"),
+  value := Values.RECORD(figurePath,
     {figureStringArg(args, "title", ""),
      figureStringArg(args, "identifier", ""),
      figureStringArg(args, "group", ""),
@@ -9846,7 +9406,7 @@ algorithm
     case SOME(e) then list(curveValue(c) for c in figureExpElements(e));
     else {};
   end match;
-  value := Values.RECORD(Absyn.IDENT("OpenModelica.Scripting.Plot"),
+  value := Values.RECORD(plotPath,
     {figureStringArg(args, "title", ""),
      figureStringArg(args, "identifier", ""),
      ValuesMake.makeArray(curves),
@@ -9862,12 +9422,16 @@ protected
   list<tuple<String, Absyn.Exp>> args;
 algorithm
   args := figureArgs(exp, {"x", "y", "legend", "zOrder"});
-  value := Values.RECORD(Absyn.IDENT("OpenModelica.Scripting.Curve"),
+  value := Values.RECORD(curvePath,
     {figureRefArg(args, "x", "time"),
      figureRefArg(args, "y", ""),
      figureStringArg(args, "legend", ""),
-     figureIntArg2(args, "zOrder", 0)},
-    {"x", "y", "legend", "zOrder"}, -1);
+     figureIntArg2(args, "zOrder", 0),
+     Values.STRING(""),
+     Values.ENUM_LITERAL(linePatternSolidPath, 2),
+     Values.REAL(0.25),
+     Values.STRING("")},
+    {"x", "y", "legend", "zOrder", "color", "pattern", "thickness", "fileName"}, -1);
 end curveValue;
 
 function axisValue
@@ -9877,7 +9441,7 @@ protected
   list<tuple<String, Absyn.Exp>> args;
 algorithm
   args := match oexp case SOME(_) then figureArgs(Util.getOption(oexp), {"min", "max", "unit", "label", "scale"}); else {}; end match;
-  value := Values.RECORD(Absyn.IDENT("OpenModelica.Scripting.Axis"),
+  value := Values.RECORD(axisPath,
     {figureRealBoundArg(args, "min"),
      figureRealBoundArg(args, "max"),
      figureStringArg(args, "unit", ""),
@@ -9904,7 +9468,7 @@ algorithm
       then ();
     else ();
   end match;
-  value := Values.RECORD(Absyn.IDENT("OpenModelica.Scripting.AxisScale"),
+  value := Values.RECORD(axisScalePath,
     {Values.STRING(scaleType), Values.INTEGER(base)},
     {"scaleType", "base"}, -1);
 end axisScaleValue;
@@ -10127,7 +9691,7 @@ algorithm
         dir := System.dirname(fileName);
         fileName := System.basename(fileName);
         v := ValuesMake.makeArray({Values.STRING(name),Values.STRING(dir)});
-        b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(fileName,"MetaModelicaBuiltin.mo") or stringEq(dir,".");
+        b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(dir,".");
       then List.consOnTrue(not b,v,acc);
   end match;
 end makeLoadLibrariesEntryAbsyn;
@@ -10184,11 +9748,10 @@ algorithm
 end simulationLogFile;
 
 public function instantiateModel
-  input output FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Path path;
         output Values.Value result;
 protected
+  AvlTreePathFunction.Tree funcs;
   String str;
   Option<DAE.DAElist> odae;
   Flags.Flag flags;
@@ -10206,7 +9769,7 @@ algorithm
         flags := loadCommandLineOptionsFromModel(path);
 
         try
-          (cache, _, odae, str) := runFrontEnd(cache, env, path, relaxedFrontEnd = false,
+          (funcs, odae, str) := runFrontEnd(path, relaxedFrontEnd = false,
             dumpFlat = Config.flatModelica() and not Config.silent());
           ExecStat.execStat("runFrontEnd");
 
@@ -10218,7 +9781,7 @@ algorithm
             str := "model " + AbsynUtil.pathString(path) + "\n  /* Silent mode */\nend" +
               AbsynUtil.pathString(path) + ";\n"; // Not the empty string, so we can
           else
-            str := DAEDump.dumpStr(Util.getOption(odae), FCore.getFunctionTree(cache));
+            str := DAEDump.dumpStr(Util.getOption(odae), funcs);
             ExecStat.execStat("DAEDump.dumpStr");
           end if;
 
@@ -10465,7 +10028,7 @@ algorithm
 
   if not stringEmpty(opts) then
     args := System.strtok(opts, " ");
-    FlagsUtil.readArgs(args);
+    FlagsUtil.readArgs(args, ignoreUnknown = true);
   end if;
 end loadCommandLineOptionsFromModel;
 
@@ -10494,14 +10057,12 @@ protected
   Values.Value res;
 algorithm
   vals := simulationArguments(path, {}, "simulate");
-  (_, res) := simulate(vals, FCore.emptyCache(), FGraph.empty(), Absyn.NO_MSG());
+  res := simulate(vals, Absyn.NO_MSG());
   result := ValuesDump.printValStr(res) + "\n";
 end simulateModel;
 
 function simulate
   input list<Values.Value> values;
-  input output FCore.Cache cache;
-  input FCore.Graph env;
   input Absyn.Msg msg;
         output Values.Value outValue;
 protected
@@ -10533,12 +10094,12 @@ algorithm
       simflags := match List.last(vals) case Values.STRING(str) then str; else ""; end match;
       resultValues := zeroBuildPhaseResultValues;
     else
-      (b,cache,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(cache,env,vals,msg);
+      (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
     end if;
 
     if b then
        exeDir := compileDir;
-       (cache,simSettings) := calculateSimulationSettings(cache, vals);
+       simSettings := calculateSimulationSettings(vals);
        SimCode.SIMULATION_SETTINGS(outputFormat = outputFormat_str) := simSettings;
        result_file := stringAppendList(List.consOnTrue(not Testsuite.isRunning(),compileDir,{executable,"_res.",outputFormat_str}));
         // result file might have been set by simflags (-r ...)
@@ -10579,7 +10140,7 @@ algorithm
 
     timeTotal := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMULATE_TOTAL);
 
-    (cache,outValue) := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,cache,className,vals,result_file,logFile);
+    outValue := createSimulationResultFromcallModelExecutable(b,resI,timeTotal,timeSimulation,resultValues,className,vals,result_file,logFile);
   else
     str := AbsynUtil.pathString(className);
 
@@ -10597,6 +10158,223 @@ algorithm
     end try;
   end try;
 end simulate;
+
+protected function showPlot
+  "Shows a plot through the plot callback, or in OMPlot."
+  input String plotType "plot, plotAll or plotParametric";
+  input list<String> vars;
+  input Boolean externalWindow;
+  input String filename;
+  input String title;
+  input String grid;
+  input Boolean logX;
+  input Boolean logY;
+  input String xLabel;
+  input String yLabel;
+  input Real x1;
+  input Real x2;
+  input Real y1;
+  input Real y2;
+  input Real curveWidth;
+  input Integer curveStyle;
+  input String legendPosition;
+  input String footer;
+  input Boolean autoScale;
+  input Boolean forceOMPlot;
+  input String yAxis;
+  input String yLabelRight;
+  input Real y1R;
+  input Real y2R;
+  input Boolean stack;
+protected
+  String pd = Autoconf.pathDelimiter, file, omplot, args, quote;
+algorithm
+  file := System.pwd() + pd + filename;
+  file := if System.regularFileExists(file) then file else filename;
+  if forceOMPlot or not System.plotCallBackDefined() then
+    omplot := stringAppendList({Settings.getInstallationDirectoryPath(), pd, "bin", pd, "OMPlot",
+      if Autoconf.os == "Windows_NT" then ".exe" else ""});
+    quote := if plotType == "plotParametric" then "\"" else "'";
+    args := "--filename=\"" + file + "\" --title=\"" + title + "\" --grid=" + grid + " --" + plotType + " --logx=" + boolString(logX) + " --logy=" + boolString(logY) + " --yaxis=\"" + yAxis + "\" --xlabel=\"" + xLabel + "\" --ylabel=\"" + yLabel + "\" --ylabel-right=\"" + yLabelRight + "\" --xrange=" + realString(x1) + ":" + realString(x2) + " --yrange=" + realString(y1) + ":" + realString(y2) + " --yrange-right=" + realString(y1R) + ":" + realString(y2R) + " --new-window=" + boolString(externalWindow) + " --curve-width=" + realString(curveWidth) + " --curve-style=" + intString(curveStyle) + " --legend-position=\"" + legendPosition + "\" --footer=\"" + footer + "\" --auto-scale=" + boolString(autoScale);
+    if plotType <> "plotParametric" then
+      args := args + " --stack=" + boolString(stack);
+    end if;
+    if not listEmpty(vars) then
+      args := args + " " + quote + stringDelimitList(vars, quote + " " + quote) + quote;
+    end if;
+    0 := System.spawnCall(omplot, "\"" + omplot + "\" " + args);
+  else
+    System.plotCallBack(externalWindow, file, title, grid, System.tolower(plotType), boolString(logX), boolString(logY),
+      xLabel, yLabel, realString(x1), realString(x2), realString(y1), realString(y2), realString(curveWidth),
+      intString(curveStyle), legendPosition, footer, boolString(autoScale), stringDelimitList(vars, " "));
+  end if;
+end showPlot;
+
+protected function plotFigureJSON
+  "The arguments of plot, plotAll and plotParametric as a Figure in JSON, for SimulationResults.plotFigure."
+  input list<tuple<String, String>> curves "x and y of each curve";
+  input Boolean stack;
+  input String title;
+  input Boolean logX;
+  input Boolean logY;
+  input String xLabel;
+  input String yLabel;
+  input Real x1;
+  input Real x2;
+  input Real y1;
+  input Real y2;
+  input Real curveWidth;
+  input Integer curveStyle;
+  output String json;
+protected
+  String pattern;
+  list<JSON> jcurves, plots;
+  JSON xAxis, yAxis;
+algorithm
+  pattern := match curveStyle
+    case 2 then "Dash";
+    case 3 then "Dot";
+    case 4 then "DashDot";
+    case 5 then "DashDotDot";
+    else "Solid";
+  end match;
+  jcurves := list(JSON.LIST_OBJECT({
+      ("x", JSON.makeString(Util.tuple21(c))),
+      ("y", JSON.makeString(Util.tuple22(c))),
+      ("pattern", JSON.makeString(pattern)),
+      ("thickness", JSON.makeNumber(curveWidth * 25.4 / 96.0))}) for c in curves);
+  xAxis := plotAxisJSON(x1, x2, xLabel, logX);
+  yAxis := plotAxisJSON(y1, y2, yLabel, logY);
+  plots := if stack then list(plotJSON({c}, xAxis, yAxis) for c in jcurves) else {plotJSON(jcurves, xAxis, yAxis)};
+  json := JSON.toString(JSON.LIST_OBJECT({("title", JSON.makeString(title)), ("plots", JSON.makeList(plots))}));
+end plotFigureJSON;
+
+protected function plotJSON
+  input list<JSON> curves;
+  input JSON xAxis;
+  input JSON yAxis;
+  output JSON plot = JSON.LIST_OBJECT({("curves", JSON.makeList(curves)), ("x", xAxis), ("y", yAxis)});
+end plotJSON;
+
+protected function plotAxisJSON
+  "An axis; the range x1 = x2 of plot is automatic."
+  input Real lo;
+  input Real hi;
+  input String label;
+  input Boolean logScale;
+  output JSON axis;
+protected
+  Boolean auto = realEq(lo, hi);
+algorithm
+  axis := JSON.LIST_OBJECT({
+    ("min", JSON.makeList(if auto then {} else {JSON.makeNumber(lo)})),
+    ("max", JSON.makeList(if auto then {} else {JSON.makeNumber(hi)})),
+    ("label", JSON.makeString(label)),
+    ("scale", JSON.listObjectFromPair("scaleType", JSON.makeString(if logScale then "Log" else "Linear")))});
+end plotAxisJSON;
+
+protected function showFigure
+  "Shows each plot of a Figure with plot or plotParametric: one window per plot and result file, in the style of the first curve."
+  input Values.Value figure;
+  input String filename;
+  input String legendPosition;
+protected
+  list<Values.Value> plots, curves, rest;
+  String title, plotTitle, file, xLabel, yLabel;
+  list<String> xs, ys, vars;
+  Boolean parametric, logX, logY, externalWindow = false;
+  Real x1, x2, y1, y2, thickness;
+  Integer pattern;
+algorithm
+  Values.STRING(title) := figureField(figure, "title");
+  Values.ARRAY(valueLst = plots) := figureField(figure, "plots");
+  for p in plots loop
+    Values.ARRAY(valueLst = curves) := figureField(p, "curves");
+    rest := list(c for c guard figureCurvePattern(c) <> 1 in curves);
+    Values.STRING(plotTitle) := figureField(p, "title");
+    if stringEmpty(plotTitle) and listLength(plots) == 1 then
+      plotTitle := title;
+    end if;
+    (logX, x1, x2, xLabel) := figureAxis(figureField(p, "x"));
+    (logY, y1, y2, yLabel) := figureAxis(figureField(p, "y"));
+    while not listEmpty(rest) loop
+      file := figureCurveFile(listHead(rest), filename);
+      curves := list(c for c guard figureCurveFile(c, filename) == file in rest);
+      rest := list(c for c guard figureCurveFile(c, filename) <> file in rest);
+      xs := list(figureString(c, "x") for c in curves);
+      ys := list(figureString(c, "y") for c in curves);
+      parametric := false;
+      for x in xs loop
+        parametric := parametric or x <> "time";
+      end for;
+      vars := if parametric then List.flatten(list({x, y} threaded for x in xs, y in ys)) else ys;
+      Values.REAL(thickness) := figureField(listHead(curves), "thickness");
+      pattern := figureCurvePattern(listHead(curves));
+      showPlot(if parametric then "plotParametric" else "plot", vars, externalWindow, file, plotTitle, "simple",
+        logX, logY, if stringEmpty(xLabel) and not parametric then "time" else xLabel, yLabel, x1, x2, y1, y2,
+        thickness * 96.0 / 25.4, max(pattern - 1, 1), legendPosition, "", true, false, "L", "", 0.0, 0.0, false);
+      externalWindow := true;
+    end while;
+  end for;
+end showFigure;
+
+protected function figureField
+  "A field of a Figure, Plot, Curve or Axis record value."
+  input Values.Value rec;
+  input String name;
+  output Values.Value value;
+protected
+  list<Values.Value> values;
+  list<String> names;
+algorithm
+  Values.RECORD(orderd = values, comp = names) := rec;
+  value := listGet(values, List.position(name, names));
+end figureField;
+
+protected function figureString
+  input Values.Value rec;
+  input String name;
+  output String str;
+algorithm
+  Values.STRING(str) := figureField(rec, name);
+end figureString;
+
+protected function figureCurveFile
+  input Values.Value curve;
+  input String filename;
+  output String file = figureString(curve, "fileName");
+algorithm
+  if stringEmpty(file) then
+    file := filename;
+  end if;
+end figureCurveFile;
+
+protected function figureCurvePattern
+  input Values.Value curve;
+  output Integer pattern;
+algorithm
+  Values.ENUM_LITERAL(index = pattern) := figureField(curve, "pattern");
+end figureCurvePattern;
+
+protected function figureAxis
+  "An Axis value as the scale, range and label of plot; {0, 0} is an automatic range."
+  input Values.Value axis;
+  output Boolean logScale;
+  output Real lo = 0.0;
+  output Real hi = 0.0;
+  output String label;
+protected
+  list<Values.Value> mins, maxs;
+algorithm
+  Values.ARRAY(valueLst = mins) := figureField(axis, "min");
+  Values.ARRAY(valueLst = maxs) := figureField(axis, "max");
+  if not listEmpty(mins) and not listEmpty(maxs) then
+    lo := ValuesUtil.valueReal(listHead(mins));
+    hi := ValuesUtil.valueReal(listHead(maxs));
+  end if;
+  label := figureString(axis, "label");
+  logScale := figureString(figureField(axis, "scale"), "scaleType") == "Log";
+end figureAxis;
 
 annotation(__OpenModelica_Interface="backend_main");
 

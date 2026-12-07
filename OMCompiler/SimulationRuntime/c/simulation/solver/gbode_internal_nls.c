@@ -151,7 +151,7 @@ static void gbInternal_evalJacobianMR(DATA* data,
   int* fast_idx = gbData->fastStatesIdx;
   unsigned int  size_fast = gbData->nFastStates;
 
-  fullJac->evalSelection = NULL;
+  fullJac->evalSelectionCol = NULL;
   memset(fullJac->seedVars, 0, fullJac->sizeCols * sizeof(modelica_real));
 
   int color, col, nz;
@@ -189,7 +189,7 @@ static void gbInternal_evalJacobianMR(DATA* data,
     }
   }
 
-  fullJac->evalSelection = NULL;
+  fullJac->evalSelectionCol = NULL;
 }
 
 static void gbInternal_evalNumericalJacobian(DATA *data,
@@ -258,7 +258,7 @@ static void gbInternal_evalNumericalJacobian(DATA *data,
     }
 
     // eval f(x + h)
-    gbode_fODE(data, threadData, NULL, selection);
+    int rhsFailed = gbode_fODE(data, threadData, NULL, selection);
 
     // do forward finite differencing (f(x + h) - f(x)) / h and reset states
     for (unsigned int col = 0; col < size; col++)
@@ -278,12 +278,15 @@ static void gbInternal_evalNumericalJacobian(DATA *data,
         x[big_col] = x_save[big_col];
       }
     }
+    if (rhsFailed) {
+      omc_error_raise(threadData);
+      return;
+    }
   }
 }
 
 /**
- * @brief Calculate ODE Jacobian (numerical or analytic) depending on availability of
- *        analytic Jacobian.
+ * @brief Calculate ODE Jacobian (numeric or analytic).
  *
  * Fills the nls->jacobian_callback callback buffer with the ODE Jacobian.
  * It requires the sparsity pattern and a work array of size 3 * #states in nls.
@@ -310,11 +313,11 @@ static int gbInternal_evalJacobian(DATA *data, threadData_t *threadData, DATA_GB
                          ? &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A])
                          : getSymbolicOdeJacobian(data);
 
-  if (nls->multirate && jacobian_ODE->availability == JACOBIAN_AVAILABLE)
+  if (nls->multirate && jacobian_ODE->evalColumn)
   {
     gbInternal_evalJacobianMR(data, threadData, gbData, jacobian_ODE, nls, nls->jacobian_callback);
   }
-  else if (!nls->multirate && jacobian_ODE->availability == JACOBIAN_AVAILABLE)
+  else if (!nls->multirate && jacobian_ODE->evalColumn)
   {
     evalJacobian(data, threadData, jacobian_ODE, NULL, nls->jacobian_callback, FALSE);
   }
@@ -750,6 +753,7 @@ static NLS_SOLVER_STATUS gbInternalSolveNls_DIRK(DATA *data,
   for (int newt_it = 1 ;; newt_it++)
   {
     nonlinsys->residualFunc(&resUserData, x, res, &flag);
+    if (omc_error_take(threadData)) return NLS_FAILED;
 
     ret = gbInternal_dKLU_solve(&nls->klu, 0, size, res);
     if (ret < 0) return NLS_FAILED;

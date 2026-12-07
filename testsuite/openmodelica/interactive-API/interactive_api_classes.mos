@@ -84,6 +84,10 @@ loadString("model M
   annotation(Documentation(info=\"html info\", __OpenModelica_infoHeader=\"html header info\"));
 end M;");
 getDocumentationAnnotation(M);
+loadString("model M2
+  annotation(Documentation(info=\"<html>\" + \"concatenated\" + \"</html>\", revisions=\"a \\\"quoted\\\" word\"));
+end M2;");
+getDocumentationAnnotation(M2);
 loadString("model B
   constant Integer constant1=0;
   constant Boolean constant2=true;
@@ -256,6 +260,12 @@ getClassNames(B, includeConstants=true);
 // true
 // Evaluating: getDocumentationAnnotation(M)
 // {"html info", "", "html header info"}
+// Evaluating: loadString("model M2
+//   annotation(Documentation(info=\"<html>\" + \"concatenated\" + \"</html>\", revisions=\"a \\\"quoted\\\" word\"));
+// end M2;")
+// true
+// Evaluating: getDocumentationAnnotation(M2)
+// {"<html>concatenated</html>", "a \"quoted\" word", ""}
 // Evaluating: loadString("model B
 //   constant Integer constant1=0;
 //   constant Boolean constant2=true;

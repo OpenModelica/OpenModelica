@@ -191,7 +191,7 @@ enum SourceEncoding {
     /// while `iconv` decodes it as byte == code point.
     Latin1,
     Charset(&'static encoding_rs::Encoding),
-    /// No charset matches the label; `iconv_open` fails in C.
+    /// No charset matches the label.
     Unknown,
 }
 
@@ -929,7 +929,7 @@ struct ComponentClause {
 /// compensates), so an end position falling on line 1 comes out one column
 /// lower than the true 1-based column the lexer here reports. Mirror that so
 /// SOURCEINFO for single-line input (e.g. `loadString("model M …")`,
-/// `getClassInformation`) matches the reference omc.
+/// `getClassInformation`) keeps the ANTLR3 columns.
 fn end_col_for_line(line: u32, col: u32) -> i32 {
     if line == 1 { col as i32 - 1 } else { col as i32 }
 }
@@ -986,6 +986,13 @@ fn parser_info_from(first: &Token, start: &TokenInput, input: &TokenInput) -> So
         columnNumberEnd: end_col_for_line(end_line, end_col),
         lastModification: metamodelica::Real::from(CURRENT_TIMESTAMP.with(|f| f.get())),
     }
+}
+
+/// `class_with_info_end` in Modelica.g: a class followed by a constraining
+/// clause ends where the clause ends.
+fn set_class_info_end(cls: &mut Class, end: &SourceInfo) {
+    cls.info.lineNumberEnd = end.lineNumberEnd;
+    cls.info.columnNumberEnd = end.columnNumberEnd;
 }
 
 // ---------------------------------------------------------------------------
@@ -1966,9 +1973,13 @@ fn element_list(input: &mut TokenInput) -> ModalResult<List<ClassBodyItem>> {
 
         let had_prefixes = redeclare_ || final_ || inner_ || outer_ || replaceable_;
 
-        if let Some(cls) = opt(class_definition).parse_next(input)? {
+        if let Some(mut cls) = opt(class_definition).parse_next(input)? {
             let constrainClass = opt_constraining_clause(input, replaceable_)?;
             let last_tok = &input[0];
+            let info = source_info(first_tok, last_tok);
+            if constrainClass.is_some() {
+                set_class_info_end(&mut cls, &info);
+            }
             cut_err(t(TK::Semi))
                 .context(StrContext::Label("';' after class definition"))
                 .parse_next(input)?;
@@ -1980,7 +1991,7 @@ fn element_list(input: &mut TokenInput) -> ModalResult<List<ClassBodyItem>> {
                     replaceable_,
                     class_: metamodelica::Ref::new(cls),
                 }),
-                info: source_info(first_tok, last_tok),
+                info,
                 constrainClass: constrainClass.map(metamodelica::Ref::new),
             };
             items = cons(ClassBodyItem::Element(elem), items);
@@ -2087,9 +2098,13 @@ fn element(input: &mut TokenInput) -> ModalResult<Absyn::Element> {
 
     let had_prefixes = redeclare_ || final_ || inner_ || outer_ || replaceable_;
 
-    if let Some(cls) = opt(class_definition).parse_next(input)? {
+    if let Some(mut cls) = opt(class_definition).parse_next(input)? {
         let constrainClass = opt_constraining_clause(input, replaceable_)?;
         let last_tok = &input[0];
+        let info = source_info(first_tok, last_tok);
+        if constrainClass.is_some() {
+            set_class_info_end(&mut cls, &info);
+        }
         cut_err(t(TK::Semi))
             .context(StrContext::Label("';' after class definition"))
             .parse_next(input)?;
@@ -2101,7 +2116,7 @@ fn element(input: &mut TokenInput) -> ModalResult<Absyn::Element> {
                 replaceable_,
                 class_: metamodelica::Ref::new(cls),
             }),
-            info: source_info(first_tok, last_tok),
+            info,
             constrainClass: constrainClass.map(metamodelica::Ref::new),
         };
         return Ok(elem);
@@ -2451,24 +2466,29 @@ fn argument(input: &mut TokenInput) -> ModalResult<ElementArg> {
 // and the optional 'constrainedby' clause.  Called by both element_replaceable
 // and the REDECLARE_REPLACEABLE branch of element_redeclaration.
 fn parse_replaceable_spec(input: &mut TokenInput) -> ModalResult<(ElementSpec, Option<ConstrainClass>)> {
-    let elementSpec = if let Some(cls) = opt(class_definition).parse_next(input)? {
-        ElementSpec::CLASSDEF {
+    let start = *input;
+    if let Some(mut cls) = opt(class_definition).parse_next(input)? {
+        let constrainClass = opt_constraining_clause(input, true)?;
+        if constrainClass.is_some() {
+            set_class_info_end(&mut cls, &parser_info(&start, input));
+        }
+        let elementSpec = ElementSpec::CLASSDEF {
             replaceable_: true,
             class_: metamodelica::Ref::new(cls),
-        }
-    } else {
-        let typePrefix = type_prefix(input)?;
-        let typeSpec = cut_err(type_specifier_no_dims)
-            .context(StrContext::Label("type specifier in replaceable"))
-            .parse_next(input)?;
-        let comp = cut_err(component_declaration)
-            .context(StrContext::Label("component declaration in replaceable"))
-            .parse_next(input)?;
-        ElementSpec::COMPONENTS {
-            attributes: typePrefix,
-            typeSpec: metamodelica::Ref::new(typeSpec),
-            components: List::new(metamodelica::Ref::new(comp)),
-        }
+        };
+        return Ok((elementSpec, constrainClass));
+    }
+    let typePrefix = type_prefix(input)?;
+    let typeSpec = cut_err(type_specifier_no_dims)
+        .context(StrContext::Label("type specifier in replaceable"))
+        .parse_next(input)?;
+    let comp = cut_err(component_declaration)
+        .context(StrContext::Label("component declaration in replaceable"))
+        .parse_next(input)?;
+    let elementSpec = ElementSpec::COMPONENTS {
+        attributes: typePrefix,
+        typeSpec: metamodelica::Ref::new(typeSpec),
+        components: List::new(metamodelica::Ref::new(comp)),
     };
     let constrainClass = opt_constraining_clause(input, true)?;
     Ok((elementSpec, constrainClass))
@@ -2730,8 +2750,8 @@ fn external_part(input: &mut TokenInput) -> ModalResult<ClassBodyItem> {
         }
 
         // Argument list. Required by the grammar once a function name is
-        // present, but we accept the bare-identifier form gracefully — a few
-        // MetaModelicaBuiltin entries declare e.g. `external "C" foo;`.
+        // present, but we accept the bare-identifier form gracefully, e.g.
+        // `external "C" foo;`.
         if eat(input, TK::LParen) {
             let fa = function_arguments(input)?;
             t(TK::RParen).parse_next(input)?;
@@ -2868,7 +2888,7 @@ fn equation_item(input: &mut TokenInput) -> ModalResult<EquationItem> {
     let start = *input;
     let eq = match peek_kind(input) {
         Some(TK::If) => if_equation_e(input)?,
-        Some(TK::For) => for_equation_e(input)?,
+        Some(TK::For) | Some(TK::Parfor) => for_equation_e(input)?,
         Some(TK::When) => when_equation_e(input)?,
         Some(TK::Failure) => failure_equation(input)?,
         Some(TK::Connect) => connect_equation(input)?,
@@ -3043,8 +3063,9 @@ fn if_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
     })
 }
 
+/// `for_clause_e` and `parfor_clause_e`, which is also an `EQ_FOR`.
 fn for_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
-    skip_tok(input)?; // For
+    skip_tok(input)?; // For or Parfor
     let iterators = cut_err(for_indices).parse_next(input)?;
     match cut_err(next_tok)
         .context(StrContext::Label("'loop' in for-equation"))
@@ -3061,7 +3082,7 @@ fn for_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
         TK::End => {}
         _ => return Err(ErrMode::Cut(ContextError::default())),
     }
-    skip_tok(input)?; // "for"
+    skip_tok(input)?; // "for" or "parfor"
     Ok(Equation::EQ_FOR {
         iterators,
         forEquations: to_rc_list(body),
@@ -3231,7 +3252,7 @@ fn algorithm_item(input: &mut TokenInput) -> ModalResult<AlgorithmItem> {
     let start = *input;
     let alg = match peek_kind(input) {
         Some(TK::If) => if_algorithm(input)?,
-        Some(TK::For) => for_algorithm(input)?,
+        Some(TK::For) | Some(TK::Parfor) => for_algorithm(input)?,
         Some(TK::While) => while_algorithm(input)?,
         Some(TK::When) => when_algorithm(input)?,
         Some(TK::Try) => try_algorithm(input)?,
@@ -3477,8 +3498,9 @@ fn if_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
     })
 }
 
+/// `for_clause_a` and `parfor_clause_a`.
 fn for_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
-    skip_tok(input)?; // For
+    let parfor = matches!(next_tok.parse_next(input)?, TK::Parfor);
     let iterators = cut_err(for_indices).parse_next(input)?;
     match cut_err(next_tok)
         .context(StrContext::Label("'loop' in for-algorithm"))
@@ -3495,10 +3517,17 @@ fn for_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
         TK::End => {}
         _ => return Err(ErrMode::Cut(ContextError::default())),
     }
-    skip_tok(input)?; // "for"
-    Ok(Algorithm::ALG_FOR {
-        iterators,
-        forBody: to_rc_list(body),
+    skip_tok(input)?; // "for" or "parfor"
+    Ok(if parfor {
+        Algorithm::ALG_PARFOR {
+            iterators,
+            parforBody: to_rc_list(body),
+        }
+    } else {
+        Algorithm::ALG_FOR {
+            iterators,
+            forBody: to_rc_list(body),
+        }
     })
 }
 
@@ -3676,12 +3705,10 @@ fn top_algorithm(input: &mut TokenInput) -> ModalResult<crate::GlobalScript::Sta
     }
 
     let alg = match peek_kind(input) {
-        Some(TK::If) => if_algorithm(input)?,       // conditional_equation_a
-        Some(TK::For) => for_algorithm(input)?,     // for_clause_a
-        Some(TK::While) => while_algorithm(input)?, // while_clause
-        Some(TK::Try) => try_algorithm(input)?,     // try_clause
-        // NOTE: `parfor_clause_a` (ParModelica) is not implemented — the
-        // algorithm-section parser does not support parfor loops either.
+        Some(TK::If) => if_algorithm(input)?,                      // conditional_equation_a
+        Some(TK::For) | Some(TK::Parfor) => for_algorithm(input)?, // (par)for_clause_a
+        Some(TK::While) => while_algorithm(input)?,                // while_clause
+        Some(TK::Try) => try_algorithm(input)?,                    // try_clause
         _ => top_assign_clause_a(input)?,
     };
     let cmt = comment(input)?;
@@ -4155,8 +4182,8 @@ fn expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
             // Wrap in `Absyn.EXPRESSIONCOMMENT` only for stored definitions
             // (`loadFile`/`loadString`, where `list`/save round-trips must
             // preserve source comments). Interactive `.mos` statements drop the
-            // drained comments: the reference omc echoes `getVersion()`, not
-            // `// comment getVersion()`, under `-d=showStatement`. The ANTLR3
+            // drained comments: `-d=showStatement` echoes `getVersion()`, not
+            // `// comment getVersion()`. The ANTLR3
             // grammar achieves this via `omc_first_comment` already pointing
             // past the leading comment when an interactive statement's
             // expression runs; we model it directly with the interactive flag.
@@ -5448,6 +5475,37 @@ mod tests {
     }
 
     #[test]
+    fn parfor_loops() {
+        CURRENT_GRAMMAR.with(|g| g.set(Grammar::MetaModelica));
+        let tokens = lexer::lex("parfor i in 1:2 loop x := i; end parfor;", Grammar::MetaModelica).unwrap();
+        let mut ts = tokens.as_slice();
+        let algs = algorithm_list(&mut ts).unwrap();
+        let metamodelica::ListNode::Cons { head, .. } = &*algs else {
+            panic!("no statement")
+        };
+        let AlgorithmItem::ALGORITHMITEM { algorithm_, .. } = head else {
+            panic!("expected ALGORITHMITEM, got {head:?}")
+        };
+        assert!(
+            matches!(&**algorithm_, Algorithm::ALG_PARFOR { parforBody, .. } if parforBody.len() == 1),
+            "got {algorithm_:?}"
+        );
+        let tokens = lexer::lex("parfor i in 1:2 loop y[i] = i; end parfor;", Grammar::MetaModelica).unwrap();
+        let mut ts = tokens.as_slice();
+        let eqs = equation_list(&mut ts).unwrap();
+        let metamodelica::ListNode::Cons { head, .. } = &*eqs else {
+            panic!("no equation")
+        };
+        let EquationItem::EQUATIONITEM { equation_, .. } = head else {
+            panic!("expected EQUATIONITEM, got {head:?}")
+        };
+        assert!(
+            matches!(&**equation_, Equation::EQ_FOR { forEquations, .. } if forEquations.len() == 1),
+            "got {equation_:?}"
+        );
+    }
+
+    #[test]
     fn array_expr() {
         let tokens = lexer::lex("{1,2,3};", Grammar::Modelica3).unwrap();
         let mut ts = tokens.as_slice();
@@ -5664,8 +5722,8 @@ end A;\n\
         // In a stored definition (`interactive == false`), a comment placed
         // immediately before/after an expression round-trips as an
         // `EXPRESSIONCOMMENT` wrapper, mirroring the ANTLR3 `expression` rule at
-        // `grammars/Modelica.g:1554`. The reference omc preserves such comments
-        // when a class is re-dumped via `list`.
+        // `grammars/Modelica.g:1554`. `list` preserves such comments when it
+        // re-dumps a class.
         let code = "\
 package P\n\
 algorithm\n\
@@ -5759,9 +5817,8 @@ end f;\n\
     #[test]
     fn interactive_expression_comment_is_dropped() {
         // An interactive `.mos` statement does NOT wrap its expression in
-        // `EXPRESSIONCOMMENT`: the reference omc echoes `f()`, not
-        // `// c f()`, under `-d=showStatement`. The leading comment is drained
-        // and discarded.
+        // `EXPRESSIONCOMMENT`: `-d=showStatement` echoes `f()`, not
+        // `// c f()`. The leading comment is drained and discarded.
         let stmts = parse_statements(
             "// a comment\nf();",
             "t.mos",
@@ -5941,9 +5998,9 @@ end P;\n\
 
     #[test]
     fn parse_builtin_files_metamodelica_grammar() {
-        // FBuiltin.getInitialFunctions parses these with -g=MetaModelica at
-        // startup; a parse failure there breaks every MetaModelica session.
-        for f in ["ModelicaBuiltin.mo", "MetaModelicaBuiltin.mo", "NFModelicaBuiltin.mo"] {
+        // FBuiltin.getInitialFunctions parses these with the MetaModelica
+        // grammar at startup; a parse failure there breaks every session.
+        for f in ["ModelicaBuiltin.mo", "NFModelicaBuiltin.mo"] {
             let path = format!("/projects/OpenModelica/build/lib/omc/{f}");
             let Ok(src) = std::fs::read_to_string(&path) else {
                 continue;
@@ -5956,8 +6013,8 @@ end P;\n\
 
     #[test]
     fn interactive_stmt_metamodelica_grammar() {
-        // .mos scripts must also parse under -g=MetaModelica (used by the
-        // metamodelica testsuite); statements must not silently vanish.
+        // .mos scripts must also parse with the MetaModelica grammar, which
+        // -g=ParModelica uses; statements must not silently vanish.
         let code = "loadFile(\"a.mo\");\ngetErrorString();\n";
         let stmts = parse_statements(code, "t.mos", "t.mos", Grammar::MetaModelica, false, 0.0).expect("parse");
         assert!(stmts.semicolon);

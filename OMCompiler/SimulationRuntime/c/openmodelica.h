@@ -46,6 +46,10 @@ extern "C" {
 #include <assert.h>
 #include <float.h>
 
+#if defined(OMC_UCRT_RUNTIME) && defined(__MINGW32__) && !defined(_UCRT)
+#error "This OpenModelica runtime uses the UCRT. Use a MinGW toolchain for the UCRT, e.g. MSYS2 UCRT64 or CLANG64 or llvm-mingw, not one for msvcrt.dll such as MSYS2 MINGW64."
+#endif
+
 #include "omc_dll.h"
 
 #if __STDC_VERSION__ >= 199901L || __cplusplus >= 201103L
@@ -67,7 +71,7 @@ extern "C" {
 #define EXIT(code) exit(code)
 #elif defined(OMC_GCOV_COVERAGE)
 /* Same _exit() as below, but gcov writes its counters from an atexit handler,
- * which _exit() skips - omc and every simulation would record nothing at all.
+ * which _exit() skips - every simulation would record nothing at all.
  * Dump them explicitly first rather than switching to exit(), so a coverage
  * build keeps the exit-code behaviour the comment below describes.
  * Defined by -DOM_ENABLE_COVERAGE=ON; see cmake/modules/OpenModelicaCoverage.cmake. */

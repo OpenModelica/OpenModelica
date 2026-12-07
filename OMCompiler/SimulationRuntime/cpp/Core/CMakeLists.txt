@@ -65,17 +65,16 @@ endif()
 configure_file(Modelica/ModelicaLibraryConfig_gcc.inc.in ${CMAKE_CURRENT_BINARY_DIR}/ModelicaLibraryConfig_gcc.inc)
 configure_file(Modelica/ModelicaConfig_gcc.inc.in ${CMAKE_CURRENT_BINARY_DIR}/ModelicaConfig_gcc.inc)
 
-# Install them during installtion. They end up in the appropriate include directory. Right now that is 'include/cpp'.
 install (FILES ${CMAKE_CURRENT_BINARY_DIR}/ModelicaLibraryConfig_gcc.inc
                ${CMAKE_CURRENT_BINARY_DIR}/ModelicaConfig_gcc.inc
-         TYPE INCLUDE)
+         DESTINATION ${OM_INSTALL_ARCH_INCLUDEDIR}/cpp)
 
 if(MSVC)
   configure_file(Modelica/ModelicaLibraryConfig_msvc.inc.in ${CMAKE_CURRENT_BINARY_DIR}/ModelicaLibraryConfig_msvc.inc)
   configure_file(Modelica/ModelicaConfig_msvc.inc.in ${CMAKE_CURRENT_BINARY_DIR}/ModelicaConfig_msvc.inc)
   install (FILES ${CMAKE_CURRENT_BINARY_DIR}/ModelicaLibraryConfig_msvc.inc
                  ${CMAKE_CURRENT_BINARY_DIR}/ModelicaConfig_msvc.inc
-           TYPE INCLUDE)
+           DESTINATION ${OM_INSTALL_ARCH_INCLUDEDIR}/cpp)
 endif()
 
 

@@ -49,11 +49,11 @@ protected
   import Absyn;
   import Array;
   import Error;
-  import Flags;
   import MetaModelica.Dangerous.*;
   import Class = NFClass;
   import Component = NFComponent;
   import Inst = NFInst;
+  import InstContext = NFInstContext;
   import List;
   import Lookup = NFLookup;
   import SCodeDump;
@@ -275,6 +275,7 @@ public
       input list<SCode.Enum> literals "The SCode literals";
       input Type enumType "The type of the enumeration";
       input InstNode enumClass "The InstNode of the enumeration type";
+      input SourceInfo info;
       output ClassTree tree;
     protected
       array<InstNode> comps;
@@ -302,7 +303,7 @@ public
         // Make a new component node for the literal and add it to the lookup tree.
         name := l.literal;
         i := i + 1;
-        comp := InstNode.fromComponent(name, Component.newEnum(enumType, name, l.comment, i), enumClass);
+        comp := InstNode.fromComponent(name, Component.newEnum(enumType, name, l.comment, i, info), enumClass);
         arrayUpdateNoBoundsChecking(comps, i + attr_count, comp);
         ltree := LookupTree.add(ltree, name, LookupTree.Entry.COMPONENT(i + attr_count),
           function addEnumConflict(literal = comp));
@@ -2411,8 +2412,7 @@ public
             node := linkInnerOuter(node, scope);
             Mutable.update(c, node);
           else
-            // fail if not NF_API
-            if not Flags.isSet(Flags.NF_API) then
+            if not InstContext.inApiMode() then
               fail();
             end if;
           end try;

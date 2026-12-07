@@ -1,6 +1,9 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+TaskGraphDependencies.mos \
+RecordDependencies.mos \
+MergeAcrossLevels.mos \
 Modelica.Electrical.Analog.Examples.CauerLowPassSC.mos \
 Modelica.Fluid.Examples.BranchingDynamicPipes.mos
 

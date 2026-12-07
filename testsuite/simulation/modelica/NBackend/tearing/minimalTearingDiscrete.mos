@@ -1,0 +1,77 @@
+// name:      minimalTearingDiscrete
+// keywords:  NewBackend, tearing, record, algorithm
+// status:    correct
+
+loadString("
+package MinimalTearingDiscrete
+  record R
+    Real x;
+    Real y;
+    Integer i;
+  end R;
+
+  function f
+    input Real u;
+    output R r;
+  algorithm
+    r := R(u + 1, u*u + 2, if u > 0 then 1 else 2);
+    annotation(Inline = false);
+  end f;
+
+  model RecordArray
+    R r[2];
+    Real z(start = 0.5);
+  equation
+    r[1] = f(z);
+    r[2] = f(2*z);
+    z = 1 - 0.1*sin(r[1].x)*r[1].y - 0.01*r[1].i + time;
+  end RecordArray;
+
+  model DiscreteAlgorithm
+    Real x, y, w;
+    Boolean b;
+  equation
+    x = 1 + 0.5*sin(y) + time;
+    y = if b then w else -w;
+  algorithm
+    b := x > 1.5;
+    w := if b then x else 2*x;
+  end DiscreteAlgorithm;
+end MinimalTearingDiscrete;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(MinimalTearingDiscrete.RecordArray); getErrorString();
+val(z, 0.0);
+val(z, 1.0);
+simulate(MinimalTearingDiscrete.DiscreteAlgorithm); getErrorString();
+val(x, 0.0);
+val(x, 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "MinimalTearingDiscrete.RecordArray_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'MinimalTearingDiscrete.RecordArray', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.7389829744925744
+// 1.823422654207695
+// record SimulationResult
+//     resultFile = "MinimalTearingDiscrete.DiscreteAlgorithm_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'MinimalTearingDiscrete.DiscreteAlgorithm', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.5530300788531604
+// 2.354242758222814
+// endResult

@@ -184,15 +184,15 @@
     },
     "ModelicaDataReconciliationSimpleTests": {
       "versions": {
-        "4.0.0": {
+        "4.0.0-master": {
           "path": "ModelicaDataReconciliationSimpleTests",
-          "sha": "6992c50bba60eb150b532a0b0a43aa0e1bc83055",
+          "sha": "0ff6fef1f7e97c66bf5b6c104c8c09b1c2af6891",
           "support": "noSupport",
           "uses": {
             "Modelica": "4.1.0"
           },
-          "version": "4.0.0",
-          "zipfile": "https://github.com/OpenModelica/DataReconciliationLibraries/archive/6992c50bba60eb150b532a0b0a43aa0e1bc83055.zip"
+          "version": "4.0.0-master",
+          "zipfile": "https://github.com/OpenModelica/DataReconciliationLibraries/archive/0ff6fef1f7e97c66bf5b6c104c8c09b1c2af6891.zip"
         }
       }
     },
@@ -368,17 +368,17 @@
     },
     "TSP_DataReconciliationSimpleTests": {
       "versions": {
-        "4.0.0": {
+        "4.0.0-master": {
           "path": "TSP_DataReconciliationSimpleTests",
-          "sha": "6992c50bba60eb150b532a0b0a43aa0e1bc83055",
+          "sha": "0ff6fef1f7e97c66bf5b6c104c8c09b1c2af6891",
           "support": "noSupport",
           "uses": {
             "Modelica": "4.1.0",
             "ModelicaDataReconciliationSimpleTests": "4.0.0",
             "ThermoSysPro": "4.2.0"
           },
-          "version": "4.0.0",
-          "zipfile": "https://github.com/OpenModelica/DataReconciliationLibraries/archive/6992c50bba60eb150b532a0b0a43aa0e1bc83055.zip"
+          "version": "4.0.0-master",
+          "zipfile": "https://github.com/OpenModelica/DataReconciliationLibraries/archive/0ff6fef1f7e97c66bf5b6c104c8c09b1c2af6891.zip"
         }
       }
     },
@@ -403,7 +403,7 @@
           "sha": "a896ab75ce22162369e7fa4ce79927eeca44ad4a",
           "support": "experimental",
           "version": "4.2.0",
-          "zipfile": "https://gitlab.pam-retd.fr/thermosysproandco/ThermoSysPro/-/archive/a896ab75ce22162369e7fa4ce79927eeca44ad4a/ThermoSysPro-a896ab75ce22162369e7fa4ce79927eeca44ad4a.zip"
+          "zipfile": "https://github.com/EDF-Lab/ThermoSysPro/archive/a896ab75ce22162369e7fa4ce79927eeca44ad4a.zip"
         }
       }
     }

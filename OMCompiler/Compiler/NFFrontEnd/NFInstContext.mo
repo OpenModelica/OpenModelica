@@ -39,6 +39,7 @@ encapsulated package NFInstContext
   import NFInstNode.InstNode;
 
 protected
+  import Global;
   import Restriction = NFRestriction;
 
 public
@@ -84,7 +85,7 @@ public
   constant Type EQ_SUBEXPRESSION = intBitOr(EQUATION, SUBEXPRESSION);
   constant Type VALID_TYPENAME_SCOPE = intBitOr(ITERATION_RANGE, DIMENSION);
   constant Type DISCRETE_SCOPE = intBitOr(WHEN, intBitOr(INITIAL, FUNCTION));
-  constant Type NON_EXP_FLAGS = intBitOr(GLOBAL_FLAGS, intBitOr(CLASS, FUNCTION));
+  constant Type NON_EXP_FLAGS = intBitOr(GLOBAL_FLAGS, intBitOr(CLASS, intBitOr(FUNCTION, ANNOTATION)));
 
   function set
     input Type context;
@@ -155,6 +156,29 @@ public
     input Type context;
     output Boolean res = intBitAnd(context, SCRIPTING) > 0;
   end inScripting;
+
+  function inApiMode
+    "True while a scripting API function runs, for which the frontend is less strict."
+    output Boolean res;
+  algorithm
+    res := match getGlobalRoot(Global.nfApiMode)
+      case SOME(true) then true;
+      else false;
+    end match;
+  end inApiMode;
+
+  function setApiMode
+    input Boolean apiMode;
+    output Option<Boolean> oldApiMode = getGlobalRoot(Global.nfApiMode);
+  algorithm
+    setGlobalRoot(Global.nfApiMode, SOME(apiMode));
+  end setApiMode;
+
+  function restoreApiMode
+    input Option<Boolean> oldApiMode;
+  algorithm
+    setGlobalRoot(Global.nfApiMode, oldApiMode);
+  end restoreApiMode;
 
   function inClass
     input Type context;

@@ -1,0 +1,68 @@
+// The simulation runtimes built with OMDev (MSYS2 UCRT64): the Jenkins job
+// Windows/OM_Win. omc for Windows is the MSVC build of the Rust nightly.
+//
+// Every build starts from a clean tree and stops at the first configuration or
+// build error.
+//
+// Job: "Pipeline script from SCM", repository OpenModelica/OpenModelica, branch
+// master, script path .CI/Jenkinsfile.OM_Win. The submodules are updated here,
+// so the job needs no "Advanced sub-modules behaviours".
+def common
+
+pipeline {
+  agent {
+    node {
+      label 'windows-no-release'
+      // a short path, and not the one of the pull request builds (ws/OpenModelica)
+      customWorkspace 'ws/OM_Win'
+    }
+  }
+  options {
+    skipDefaultCheckout()
+    disableConcurrentBuilds()
+    timestamps()
+    buildDiscarder(logRotator(numToKeepStr: '100'))
+    timeout(time: 6, unit: 'HOURS')
+  }
+  triggers {
+    pollSCM('H/20 * * * *')
+  }
+  environment {
+    OMDEV = 'C:\\OMDevUCRT'
+  }
+  stages {
+    stage('Checkout') {
+      steps {
+        // leftovers of an aborted build keep files of the workspace open; taskkill fails when nothing runs
+        bat '''
+          taskkill /F /IM omc.exe /T
+          taskkill /F /IM perl.exe /T
+          exit /b 0
+        '''
+        script {
+          // common.checkoutSCM(), which is not loaded yet
+          echo "Checking out on ${env.NODE_NAME} in ${env.WORKSPACE}"
+          int attempt = 0
+          retry(2) {
+            if (attempt++ > 0) {
+              bat script: 'git submodule absorbgitdirs && git submodule deinit --all -f', returnStatus: true
+            }
+            checkout(scm).each { k, v -> env.setProperty(k, v) }
+          }
+          bat 'git submodule sync --recursive && git submodule update --init --recursive --force'
+          common = load("${env.WORKSPACE}/.CI/common.groovy")
+        }
+      }
+    }
+    stage('Build') {
+      steps {
+        script {
+          common.buildRuntime(['-DCMAKE_BUILD_TYPE=Release',
+                               '-DOM_USE_CCACHE=OFF',
+                               '-DCMAKE_INSTALL_PREFIX=build',
+                               '-G "MinGW Makefiles"'])
+        }
+      }
+    }
+  }
+}

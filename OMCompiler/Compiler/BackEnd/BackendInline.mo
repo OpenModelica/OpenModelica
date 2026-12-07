@@ -50,7 +50,6 @@ public import Inline;
 public import SCode;
 
 protected
- import BackendDAEOptimize;
  import BackendDAEUtil;
  import BackendDump;
  import BackendEquation;
@@ -84,26 +83,11 @@ algorithm
 end lateInlineFunction;
 
 // =============================================================================
-// normal inline functions stuff
-//
-// =============================================================================
-public function normalInlineFunction
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
-algorithm
-  if Flags.getConfigEnum(Flags.INLINE_METHOD) == 1 then
-    outDAE := inlineCalls({DAE.NORM_INLINE()}, inDAE);
-  else
-    outDAE := inlineCallsBDAE({DAE.NORM_INLINE()}, inDAE);
-  end if;
-end normalInlineFunction;
-
-// =============================================================================
 // inline calls stuff
 //
 // =============================================================================
 
-protected function inlineCalls
+public function inlineCalls
 "searches for calls where the inline flag is true, and inlines them"
   input list<DAE.InlineType> inITLst;
   input BackendDAE.BackendDAE inBackendDAE;
@@ -132,7 +116,7 @@ algorithm
   end try;
 end inlineCalls;
 
-protected function inlineEquationSystem
+public function inlineEquationSystem
   input BackendDAE.EqSystem eqs;
   input Inline.Functiontuple tpl;
   output BackendDAE.EqSystem oeqs = eqs;
@@ -474,7 +458,7 @@ algorithm
   end match;
 end constNumber;
 
-protected function inlineEquationArray "
+public function inlineEquationArray "
 function: inlineEquationArray
   inlines function calls in an equation array"
   input BackendDAE.EquationArray inEquationArray;
@@ -751,7 +735,7 @@ algorithm
   end for;
 end inlineWhenOps;
 
-protected function inlineVariables
+public function inlineVariables
 "inlines function calls in variables"
   input BackendDAE.Variables inVariables;
   input Inline.Functiontuple inElementList;
@@ -906,126 +890,6 @@ end inlineZeroCrossing;
 //
 // =============================================================================
 
-protected function inlineCallsBDAE
-"searches for calls where the inline flag is true, and inlines them"
-  input list<DAE.InlineType> inITLst;
-  input BackendDAE.BackendDAE inBackendDAE;
-  output BackendDAE.BackendDAE outBackendDAE;
-protected
-  Inline.Functiontuple tpl;
-  BackendDAE.EqSystems eqs;
-  BackendDAE.Shared shared;
-algorithm
-  try
-
-    if Flags.isSet(Flags.DUMPBACKENDINLINE) then
-      if Flags.getConfigEnum(Flags.INLINE_METHOD) == 1 then
-        print("\n############ BackendInline Method: replace ############");
-      elseif Flags.getConfigEnum(Flags.INLINE_METHOD) == 2 then
-        print("\n############ BackendInline Method: append ############");
-      end if;
-    end if;
-
-    shared := inBackendDAE.shared;
-    eqs := inBackendDAE.eqs;
-    tpl := (SOME(shared.functionTree), inITLst);
-    if Flags.getConfigEnum(Flags.INLINE_METHOD) == 1 then
-      eqs := List.map1(eqs, BackendInline.inlineEquationSystem, tpl);
-    elseif Flags.getConfigEnum(Flags.INLINE_METHOD) == 2 then
-      eqs := List.map2(eqs, inlineEquationSystemAppend, tpl, shared);
-    end if;
-    if Flags.isSet(Flags.DUMPBACKENDINLINE) then
-      BackendDump.dumpEqSystems(eqs, "Result DAE after Inline.");
-    end if;
-    // TODO: use new BackendInline also for other parts
-    shared.globalKnownVars := BackendInline.inlineVariables(shared.globalKnownVars, tpl);
-    shared.externalObjects := BackendInline.inlineVariables(shared.externalObjects, tpl);
-    shared.initialEqs := BackendInline.inlineEquationArray(shared.initialEqs, tpl);
-    shared.removedEqs := BackendInline.inlineEquationArray(shared.removedEqs, tpl);
-
-    outBackendDAE := BackendDAE.DAE(eqs, shared);
-  else
-    if Flags.isSet(Flags.FAILTRACE) then
-        Debug.traceln("BackendInline.inlineCallsBDAE failed");
-    end if;
-    fail();
-  end try;
-
-  // fix "tuple = tuple" expression after inline functions
-  outBackendDAE := BackendDAEOptimize.simplifyComplexFunction1(outBackendDAE, false);
-end inlineCallsBDAE;
-
-
-protected function inlineEquationSystemAppend
-  input BackendDAE.EqSystem eqs;
-  input Inline.Functiontuple tpl;
-  input BackendDAE.Shared ishared;
-  output BackendDAE.EqSystem oeqs = eqs;
-protected
-  BackendDAE.Shared shared = ishared;
-  BackendDAE.EqSystem new;
-  Boolean inlined=true;
-  BackendDAE.EquationArray eqnsArray;
-algorithm
-  //inlineVariables(oeqs.orderedVars, tpl);
-  (eqnsArray, new, inlined, shared) := inlineEquationArrayAppend(oeqs.orderedEqs, tpl, shared);
-  //inlineEquationArray(oeqs.removedEqs, tpl);
-  if inlined then
-    oeqs.orderedEqs := eqnsArray;
-    new := inlineEquationSystemAppend(new, tpl, shared);
-    oeqs := BackendDAEUtil.mergeEqSystems(new, oeqs);
-  end if;
-end inlineEquationSystemAppend;
-
-protected function inlineEquationArrayAppend "
-function: inlineEquationArray
-  inlines function calls in an equation array"
-  input BackendDAE.EquationArray inEquationArray;
-  input Inline.Functiontuple fns;
-  input BackendDAE.Shared iShared;
-  output BackendDAE.EquationArray outEquationArray = inEquationArray;
-  output BackendDAE.EqSystem outEqs;
-  output Boolean oInlined;
-  output BackendDAE.Shared shared = iShared;
-algorithm
-  try
-    (outEqs, oInlined, shared) := inlineEquationOptArrayAppend(outEquationArray, fns, shared);
- else
-   oInlined := false;
-   outEqs := BackendDAEUtil.createEqSystem( BackendVariable.listVar({}), BackendEquation.listEquation({}));
-   if Flags.isSet(Flags.FAILTRACE) then
-      Debug.trace("BackendInline.inlineEquationArrayAppend failed\n");
-   end if;
- end try;
-
-end inlineEquationArrayAppend;
-
-protected function inlineEquationOptArrayAppend
-"functio: inlineEquationrOptArray
-  inlines calls in a equation option"
-  input BackendDAE.EquationArray inEqnArray;
-  input Inline.Functiontuple fns;
-  input BackendDAE.Shared iShared;
-  output BackendDAE.EqSystem outEqs;
-  output Boolean oInlined = false;
-  output BackendDAE.Shared shared = iShared;
-protected
-  BackendDAE.Equation eqn;
-  Boolean inlined;
-  BackendDAE.EqSystem tmpEqs;
-algorithm
-  outEqs := BackendDAEUtil.createEqSystem(BackendVariable.listVar({}), BackendEquation.listEquation({}));
-  for i in 1:ExpandableArray.getLastUsedIndex(inEqnArray) loop
-    if ExpandableArray.occupied(i, inEqnArray) then
-      (eqn, tmpEqs, inlined, shared) := inlineEqAppend_debug(ExpandableArray.get(i, inEqnArray), fns, shared);
-      if inlined then
-        outEqs := BackendDAEUtil.mergeEqSystems(tmpEqs, outEqs);
-        ExpandableArray.update(i, eqn, inEqnArray);
-        oInlined := true;
-      end if;
-    end if;
-  end for;
-end inlineEquationOptArrayAppend;
 
 public function inlineEqAppend_debug "
   inlines function calls in equations"
@@ -1445,39 +1309,6 @@ algorithm
   end if;
 
 end createEqnSysfromFunction;
-
-protected function addReplacement
-  input DAE.ComponentRef iCr;
-  input DAE.Exp iExp;
-  input BackendVarTransform.VariableReplacements iRepl;
-  output BackendVarTransform.VariableReplacements oRepl;
-algorithm
-  oRepl := match iCr
-    local
-      DAE.Type tp;
-      BackendVarTransform.VariableReplacements repl;
-      list<DAE.ComponentRef> crefs;
-      list<DAE.Exp> arrExp;
-      DAE.Exp e;
-
-    case DAE.CREF_IDENT(identType=tp)
-      guard not Expression.isRecordType(tp) and not Expression.isArrayType(tp)
-    then BackendVarTransform.addReplacement(iRepl, iCr, iExp, NONE());
-
-    case DAE.CREF_IDENT(identType=tp)
-      guard Expression.isArrayType(tp)
-      algorithm
-        crefs := ComponentReference.expandCref(iCr, false);
-        repl := iRepl;
-        arrExp := Expression.getArrayOrRangeContents(iExp);
-        for c in crefs loop
-          e :: arrExp := arrExp;
-          repl := BackendVarTransform.addReplacement(repl, c, e, NONE());
-        end for;
-    then repl;
-   else fail();
-  end match;
-end addReplacement;
 
 protected function replaceArgs
 "finds DAE.CREF and replaces them with new exps if the cref is in the argmap"

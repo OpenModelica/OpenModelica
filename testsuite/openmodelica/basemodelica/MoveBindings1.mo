@@ -14,7 +14,7 @@ model M
   Real z;
 equation
   z = 1;
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f --baseModelicaOptions=moveBindings");
+  annotation(__OpenModelica_commandLineOptions="-f --baseModelicaOptions=moveBindings");
 end M;
 
 // Result:

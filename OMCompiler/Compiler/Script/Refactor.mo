@@ -50,8 +50,6 @@ public import AbsynUtil;
 
 protected import List;
 protected import Interactive;
-protected import Inst;
-protected import FCore;
 protected import System; // stringReal
 
 public function refactorGraphicalAnnotation "This function refactors the graphical annotations of a class to the modelica standard.
@@ -93,7 +91,7 @@ algorithm
       algorithm
         //debug_print("Refactoring Class1:", n);
         cPath := Absyn.IDENT(n);
-        env := Interactive.getClassEnv(p,cPath);
+        env := Interactive.GRAPHIC_ENV(p,cPath);
         resultClassDef := refactorGraphAnnInClassDef(d,p,cPath,env);
         outClass.body := resultClassDef;
       then
@@ -103,7 +101,7 @@ algorithm
       algorithm
        //  debug_print("Refactoring Class:", n);
         cPath := AbsynUtil.joinPaths(cPath,Absyn.IDENT(n));
-        env := Interactive.getClassEnv(p,cPath);
+        env := Interactive.GRAPHIC_ENV(p,cPath);
         refactorGraphAnnInClassDef(d,p,cPath,env);
       then
         outClass;
@@ -620,7 +618,7 @@ algorithm
 
     case(_,path,p, env) // if it fails try the hard way
       algorithm
-        (_,fullPath) := Interactive.mkFullyQual(env,path);
+        fullPath := Interactive.mkFullyQual(env,path);
     //    debug_print("getRestrictionFromPath: LookingUp:", AbsynUtil.pathString(fullPath));
         cdef := ProgramUtil.getPathedClassInProgram(fullPath,p);
         restriction := getRestrictionInClass(cdef);
@@ -982,10 +980,7 @@ algorithm
 
     case(_,path,p,context, env) // if it doesn't work, try the hard way
       algorithm
-        //  p_1 = AbsynToSCode.translateAbsyn2SCode(p);
-        //  (_,env) = Inst.makeEnvFromProgram(FCore.emptyCache,p_1, Absyn.IDENT(""));
-        (_, fullPath) := Interactive.mkFullyQual(env, path);
-        //  print("env:\n");print(FGraph.printGraphStr(env));
+        fullPath := Interactive.mkFullyQual(env, path);
         //str = AbsynUtil.pathString(cPath);
         //print("\npath = ");
         //print(str);
@@ -1704,16 +1699,6 @@ algorithm
     else false;
   end match;
 end isLineColorModifier;
-
-protected function isStyleModifier
-  input Absyn.ElementArg arg;
-  output Boolean res;
-algorithm
-  res := match arg
-    case Absyn.MODIFICATION(path = Absyn.IDENT("style")) then true;
-    else false;
-  end match;
-end isStyleModifier;
 
 protected function isLinebasedGraphic "Returns true if context string is a line based graphic"
   input Context context;

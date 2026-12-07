@@ -40,7 +40,6 @@ encapsulated uniontype SBSet
 protected
   import Array;
   import List;
-  import Vector;
 
 public
   record SET
@@ -109,14 +108,6 @@ public
     input SBSet set;
     output UnorderedSet<SBAtomicSet> asets = set.asets;
   end asets;
-
-  function contains
-    input array<Integer> vals;
-    input SBSet set;
-    output Boolean res;
-  algorithm
-    res := UnorderedSet.all(set.asets, function SBAtomicSet.contains(vals = vals));
-  end contains;
 
   function addAtomicSet
     // TODO: SBSet is semi-mutable, should we make ndim mutable to make it
@@ -222,38 +213,6 @@ public
     end if;
   end union;
 
-  function card
-    "the name cardinality seems to be reserved and cannot be used inside of the same scope
-    ToDo: rename the others?"
-    input SBSet set;
-    output Integer cardinality = UnorderedSet.fold(set.asets, SBAtomicSet.cardinality, 0);
-  end card;
-
-  function maxCardinality
-    "ToDo kabdelhak: this can be optimized by storing all the cardinalities and update them if a set is changed"
-    input Vector<SBSet> sets;
-    output SBSet maxSet;
-    output Integer index;
-    function maxCardinality_traverse
-      input SBSet set;
-      output Boolean res = false;
-      input output Integer maxCard;
-    protected
-      Integer cardinality = card(set);
-    algorithm
-      if cardinality > maxCard then
-        res := true;
-        maxCard := cardinality;
-      end if;
-    end maxCardinality_traverse;
-  algorithm
-    try
-      (SOME(maxSet), index, _) := Vector.findFold(sets, maxCardinality_traverse, 0);
-    else
-      fail();
-    end try;
-  end maxCardinality;
-
   function minElem
     input SBSet set;
     output array<Integer> res;
@@ -275,17 +234,6 @@ public
       res := List.minElement(min_elems, lessFn);
     end if;
   end minElem;
-
-  function isEqual
-    input SBSet set1;
-    input SBSet set2;
-    output Boolean equal = UnorderedSet.isEqual(set1.asets, set2.asets);
-  end isEqual;
-
-  function hash
-    input SBSet set;
-    output Integer hash = UnorderedSet.size(set.asets);
-  end hash;
 
   function toString
     input SBSet set;

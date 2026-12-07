@@ -173,6 +173,9 @@ public:
     KeepStructure
   };
   DuplicateClassDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pParent = 0);
+  QLineEdit *getNameTextBox() const {return mpNameTextBox;}
+  QLineEdit *getPathTextBox() const {return mpPathTextBox;}
+  QPushButton *getOkButton() const {return mpOkButton;}
 private:
   LibraryTreeItem *mpLibraryTreeItem;
   Label *mpNameLabel;
@@ -329,6 +332,21 @@ public slots:
   int exec();
 };
 
+class LibraryFileChangeDialog : public QDialog
+{
+  Q_OBJECT
+public:
+  LibraryFileChangeDialog(QWidget *pParent = 0);
+  void listChangedLibraries(const QStringList &libraries, bool anyUnsavedChanges);
+  QList<int> getSelectedRows() const;
+private:
+  Label *mpChangesLabel;
+  QListWidget *mpChangedLibrariesListWidget;
+  QPushButton *mpReloadButton;
+  QPushButton *mpKeepButton;
+  QDialogButtonBox *mpButtonBox;
+};
+
 class ExportFigaroDialog : public QDialog
 {
   Q_OBJECT
@@ -408,6 +426,36 @@ private:
   QDialogButtonBox *mpButtonBox;
 private slots:
   void updateComponentName();
+};
+
+class CreateModelFromSelectionDialog : public QDialog
+{
+  Q_OBJECT
+public:
+  CreateModelFromSelectionDialog(const QString &parentClass, const QStringList &usedElementNames, QWidget *pParent = 0);
+  QString getName() const {return mpNameTextBox->text().trimmed();}
+  QString getDescription() const {return mpDescriptionTextBox->text().trimmed();}
+  QString getParentClass() const {return mpParentClassTextBox->text().trimmed();}
+  QString getComponentName() const {return mpComponentNameTextBox->text().trimmed();}
+  bool replaceSelection() const {return mpReplaceSelectionCheckBox->isChecked();}
+private:
+  QStringList mUsedElementNames;
+  bool mComponentNameEdited = false;
+  QLineEdit *mpNameTextBox;
+  QLineEdit *mpDescriptionTextBox;
+  QLineEdit *mpParentClassTextBox;
+  QCheckBox *mpReplaceSelectionCheckBox;
+  Label *mpComponentNameLabel;
+  QLineEdit *mpComponentNameTextBox;
+  QPushButton *mpOkButton;
+  QPushButton *mpCancelButton;
+  QDialogButtonBox *mpButtonBox;
+
+  bool isValidIdentifier(const QString &name);
+private slots:
+  void updateComponentNameFromName(const QString &name);
+  void browseParentClass();
+  void createModel();
 };
 
 #endif // MODELICACLASSDIALOG_H

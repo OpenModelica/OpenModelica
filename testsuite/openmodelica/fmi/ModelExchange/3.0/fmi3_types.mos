@@ -3,7 +3,6 @@
 // status: correct
 // teardown_command: rm -rf fmi3_types.fmu fmi3_types.xml fmi3_types_tmp.xml fmi3_types.fmutmp/ fmi3_types.log fmi3_types_info.json index.html fmi3_types_FMU.libs fmi3_types_FMU.makefile fmi3_types_external_functions.json resources
 
-setCommandLineOptions("-d=newInst"); getErrorString();
 
 loadString("
 model fmi3_types
@@ -29,8 +28,6 @@ system("sed -n \"/<ModelVariables>/,/<\\/ModelVariables>/p\" fmi3_types_tmp.xml 
 readFile("fmi3_types.xml"); getErrorString();
 
 // Result:
-// true
-// ""
 // true
 // ""
 // "fmi3_types.fmu"

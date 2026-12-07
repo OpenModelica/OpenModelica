@@ -9,7 +9,7 @@ end f;
 model Scalarize8
   Real x[3];
   Real y = f(x);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f --baseModelicaOptions=scalarize");
+  annotation(__OpenModelica_commandLineOptions="-f --baseModelicaOptions=scalarize");
 end Scalarize8;
 
 // Result:

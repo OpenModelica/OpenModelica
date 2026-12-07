@@ -6,9 +6,9 @@
 // Position indices are 1-based throughout (MetaModelica convention).
 // NO_POS (= 0) is returned when a character is not found.
 
-use metamodelica::Result;
-use arcstr::{ArcStr, literal};
 use crate::StringUtil as S;
+use arcstr::{ArcStr, literal};
+use metamodelica::Result;
 
 // ── constants ────────────────────────────────────────────────────────────────
 
@@ -77,16 +77,22 @@ fn test_is_alpha_special_chars_are_not() {
 fn test_quote_empty() {
     // Expected (correct): `""` (two double-quote chars, 2 chars total)
     // Actual (buggy):     `\"\"` (backslash+dquote+backslash+dquote, 4 chars)
-    assert_eq!(S::quote(literal!("")), literal!("\"\""),
-        "BUG: quote uses backslash+dquote instead of just dquote");
+    assert_eq!(
+        S::quote(literal!("")),
+        literal!("\"\""),
+        "BUG: quote uses backslash+dquote instead of just dquote"
+    );
 }
 
 #[test]
 fn test_quote_word() {
     // Expected (correct): `"hello"` (7 chars)
     // Actual (buggy):     `\"hello\"` (9 chars with literal backslashes)
-    assert_eq!(S::quote(literal!("hello")), literal!("\"hello\""),
-        "BUG: quote wraps with backslash+dquote instead of just dquote");
+    assert_eq!(
+        S::quote(literal!("hello")),
+        literal!("\"hello\""),
+        "BUG: quote wraps with backslash+dquote instead of just dquote"
+    );
 }
 
 // ── rest ─────────────────────────────────────────────────────────────────────
@@ -236,46 +242,6 @@ fn test_rfind_char_dot_in_filename() {
     assert_eq!(S::rfindChar(literal!("file.tar.gz"), CHAR_DOT, 0, 1), 9);
 }
 
-// ── findCharNot ──────────────────────────────────────────────────────────────
-
-#[test]
-fn test_find_char_not_spaces() {
-    // findCharNot("   hello", CHAR_SPACE, 1, 0) should find 'h' at pos 4
-    assert_eq!(S::findCharNot(literal!("   hello"), CHAR_SPACE, 1, 0), 4);
-}
-
-#[test]
-fn test_find_char_not_all_matching() {
-    // findCharNot("   ", CHAR_SPACE, 1, 0) - all spaces, should return NO_POS
-    assert_eq!(S::findCharNot(literal!("   "), CHAR_SPACE, 1, 0), NO_POS);
-}
-
-#[test]
-fn test_find_char_not_first_char() {
-    // findCharNot("hello", CHAR_SPACE, 1, 0) - 'h' is not a space, returns 1
-    assert_eq!(S::findCharNot(literal!("hello"), CHAR_SPACE, 1, 0), 1);
-}
-
-// ── rfindCharNot ─────────────────────────────────────────────────────────────
-
-#[test]
-fn test_rfind_char_not_trailing_spaces() {
-    // rfindCharNot("hello   ", CHAR_SPACE, 0, 1) should find 'o' at pos 5
-    assert_eq!(S::rfindCharNot(literal!("hello   "), CHAR_SPACE, 0, 1), 5);
-}
-
-#[test]
-fn test_rfind_char_not_all_matching() {
-    // rfindCharNot("   ", CHAR_SPACE, 0, 1) - all spaces, should return NO_POS
-    assert_eq!(S::rfindCharNot(literal!("   "), CHAR_SPACE, 0, 1), NO_POS);
-}
-
-#[test]
-fn test_rfind_char_not_last_char() {
-    // rfindCharNot("hello", CHAR_SPACE, 0, 1): searches backwards, 'o' at pos 5 is not space
-    assert_eq!(S::rfindCharNot(literal!("hello"), CHAR_SPACE, 0, 1), 5);
-}
-
 // ── stripFileExtension ───────────────────────────────────────────────────────
 
 #[test]
@@ -306,61 +272,6 @@ fn test_strip_file_extension_dot_at_start() -> Result<()> {
     let result = S::stripFileExtension(literal!(".hidden"));
     // substring with stop=0 < start=1 should error
     assert!(result.is_err(), "dot at start: substring(s,1,0) should fail");
-    Ok(())
-}
-
-// ── equalIgnoreSpace ─────────────────────────────────────────────────────────
-
-#[test]
-fn test_equal_ignore_space_identical() -> Result<()> {
-    assert!(S::equalIgnoreSpace(literal!("hello"), literal!("hello"))?);
-    Ok(())
-}
-
-#[test]
-fn test_equal_ignore_space_both_empty() -> Result<()> {
-    assert!(S::equalIgnoreSpace(literal!(""), literal!(""))?);
-    Ok(())
-}
-
-#[test]
-fn test_equal_ignore_space_spaces_stripped() -> Result<()> {
-    // "h e l l o" vs "hello": same non-space chars in same order
-    assert!(S::equalIgnoreSpace(literal!("h e l l o"), literal!("hello"))?);
-    Ok(())
-}
-
-#[test]
-fn test_equal_ignore_space_different_chars_same_count() -> Result<()> {
-    // BUG: equalIgnoreSpace does NOT compare character values, only counts non-spaces.
-    // "abc" vs "xyz" should return false (different content) but implementation
-    // returns true because both have 3 non-space characters.
-    // Expected (correct): false
-    // Actual (buggy): true
-    let result = S::equalIgnoreSpace(literal!("abc"), literal!("xyz"))?;
-    assert!(!result, "equalIgnoreSpace does not compare char values: 'abc' != 'xyz'");
-    Ok(())
-}
-
-#[test]
-fn test_equal_ignore_space_different_length() -> Result<()> {
-    // "ab" vs "abc": s1 has 2 non-spaces, s2 has 3 -> after consuming s1's chars,
-    // s2 still has 'c' remaining -> returns false
-    assert!(!S::equalIgnoreSpace(literal!("ab"), literal!("abc"))?);
-    Ok(())
-}
-
-#[test]
-fn test_equal_ignore_space_s1_longer() -> Result<()> {
-    // "abc" vs "ab": when processing s1's 'c', s2 has no more non-spaces -> false
-    assert!(!S::equalIgnoreSpace(literal!("abc"), literal!("ab"))?);
-    Ok(())
-}
-
-#[test]
-fn test_equal_ignore_space_only_spaces() -> Result<()> {
-    // "   " vs "": both have 0 non-space chars -> true
-    assert!(S::equalIgnoreSpace(literal!("   "), literal!(""))?);
     Ok(())
 }
 
@@ -395,8 +306,10 @@ fn test_strip_bom_with_bom_and_content() -> Result<()> {
     // The call should succeed and return ("Hello", "Hel"), but due to the
     // bytes/chars mismatch it actually errors.
     let (s, _bom) = S::stripBOM(input)?;
-    assert!(s == "Hello",
-        "BUG: stripBOM fails with real UTF-8 BOM due to byte/char inconsistency");
+    assert!(
+        s == "Hello",
+        "BUG: stripBOM fails with real UTF-8 BOM due to byte/char inconsistency"
+    );
     Ok(())
 }
 
@@ -406,12 +319,13 @@ fn test_strip_bom_with_bom_short_content() -> Result<()> {
     // After stripping BOM: s = "Hi" (len=2)
     // bom = substring("Hi", 1, 3) -> error (stop > len)
     let bom_bytes = [239u8, 187u8, 191u8];
-    let input = format!("{}Hi",
-        std::str::from_utf8(&bom_bytes).unwrap_or("\u{FEFF}"));
+    let input = format!("{}Hi", std::str::from_utf8(&bom_bytes).unwrap_or("\u{FEFF}"));
     let input_arcstr = ArcStr::from(input);
     let (s, _bom) = S::stripBOM(input_arcstr)?;
     // substring("Hi", 1, 3) should fail because stop=3 > len=2
-    assert!(s == "Hi",
-        "substring out of bounds: bom=substring(stripped, 1, 3) fails when stripped is 'Hi'");
+    assert!(
+        s == "Hi",
+        "substring out of bounds: bom=substring(stripped, 1, 3) fails when stripped is 'Hi'"
+    );
     Ok(())
 }

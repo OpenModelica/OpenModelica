@@ -33,6 +33,7 @@
 #include <stdlib.h>
 
 #include "cvode_solver.h"
+#include "spatialDistribution.h"
 
 /* OMC headers */
 #include "../../util/context.h"
@@ -106,8 +107,6 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
 
   infoStreamPrint(OMC_LOG_SOLVER_V, 1, "### eval cvodeRightHandSideODEFunction ###");
 
-  /* TODO: Add scaling of y and ydot */
-
   if (data->simulationInfo->currentContext == CONTEXT_ALGEBRAIC)
   {
     setContext(data, time, CONTEXT_ODE);
@@ -174,8 +173,6 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     messageClose(OMC_LOG_SOLVER_V);
   }
 
-  /* TODO: Scale result */
-
   /* catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
   OMC_CATCH_INTERNAL(simulationJumpBuffer)
@@ -195,6 +192,29 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     {
       memcpy(N_VGetArrayPointer(ydot), cvodeData->fStart, cvodeData->N * sizeof(double));
       retVal = 0;
+    }
+    else
+    {
+      long int steps = 0, stepFails = 0;
+      CVodeGetNumSteps(cvodeData->cvode_mem, &steps);
+      CVodeGetNumStepSolveFails(cvodeData->cvode_mem, &stepFails);
+      /* Failing again at the same time after CVODE reduced the step, without a
+       * step in between: a shorter step no longer moves the point, as with
+       * DASKR's minimum step size. Within one step attempt the Newton solver
+       * retries at the same time with a new Jacobian, and a stop time can
+       * make a later step end at the same time again; neither counts. */
+      if (steps == cvodeData->rhsFailSteps && stepFails > cvodeData->rhsFailStepFails
+          && fabs(time - cvodeData->rhsFailTime) <= 4.0 * DBL_EPSILON * fabs(time))
+      {
+        warningStreamPrint(OMC_LOG_STDOUT, 0, "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER");
+        retVal = -1;
+      }
+      else
+      {
+        cvodeData->rhsFailTime = time;
+        cvodeData->rhsFailSteps = steps;
+        cvodeData->rhsFailStepFails = stepFails;
+      }
     }
   }
 
@@ -383,12 +403,11 @@ int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
     setContext(data, time, CONTEXT_EVENTS);
   }
 
-  /* TODO: re-scale cvodeData->y to evaluate the equations */
-
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_EVENTSEARCH;
 
   data->localData[0]->timeValue = time;
+  memcpy(data->localData[0]->realVars, N_VGetArrayPointer(y), cvodeData->N * sizeof(double));
 
   /* Read input vars (exclude from timer) */
   if (measure_time_flag)
@@ -404,8 +423,6 @@ int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
     rt_tick(SIM_TIMER_SOLVER);
 
   threadData->currentErrorStage = saveJumpState;
-
-  /* TODO: scale data again */
 
   if (data->simulationInfo->currentContext == CONTEXT_EVENTS)
   {
@@ -640,6 +657,9 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   cvodeData->simData->threadData = threadData;
 
   cvodeData->isInitialized = FALSE;
+  cvodeData->rhsFailTime = NAN;
+  cvodeData->rhsFailSteps = 0;
+  cvodeData->rhsFailStepFails = 0;
 
   /* Get CVODE settings from user flags */
   cvodeGetConfig(&(cvodeData->config), threadData);
@@ -655,8 +675,10 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
 
   /* Initialize states */
   cvodeData->N = (long int)data->modelData->nStates;
-  cvodeData->y = N_VMake_Serial(cvodeData->N, (sunrealtype *)data->localData[0]->realVars, cvodeData->sunctx);
-  assertStreamPrint(threadData, NULL != cvodeData->y, "SUNDIALS_ERROR: N_VMake_Serial failed - returned NULL pointer.");
+  /* CVODE uses yout as work space, so it must not be realVars. */
+  cvodeData->y = N_VNew_Serial(cvodeData->N, cvodeData->sunctx);
+  assertStreamPrint(threadData, NULL != cvodeData->y, "SUNDIALS_ERROR: N_VNew_Serial failed - returned NULL pointer.");
+  memcpy(N_VGetArrayPointer(cvodeData->y), data->localData[0]->realVars, cvodeData->N * sizeof(double));
 
   /* Allocate CVODE memory block */
   cvodeData->cvode_mem = CVodeCreate(cvodeData->config.lmm, cvodeData->sunctx);
@@ -821,7 +843,6 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
 /**
  * @brief Reinitialize CVODE solver
  * Provide required problem specifications and reinitialize CVODE.
- * If scaling is used y will be scaled accordingly.
  *
  * @param data              Runtime data struct.
  * @param threadData        Thread data for error handling.
@@ -836,16 +857,11 @@ int cvode_solver_reinit(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
 
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Re-initialized CVODE Solver");
 
-  /* Calculate matrix for residual scaling */
-  /* TODO: Add scaling */
-
+  memcpy(N_VGetArrayPointer(cvodeData->y), data->localData[0]->realVars, cvodeData->N * sizeof(double));
   flag = CVodeReInit(cvodeData->cvode_mem,
                      solverInfo->currentTime,
                      cvodeData->y);
   checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeReInit");
-
-  /* Calculate matrix for residual scaling */
-  /* TODO: Add rescaling */
 
   return 0;
 }
@@ -1017,6 +1033,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   int finished = FALSE;
   int rootFailed = FALSE;
   int workRetries = 0;
+  const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
   double tout = 0;
   long int i;
 
@@ -1032,9 +1049,6 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   cvodeData = (CVODE_SOLVER *)solverInfo->solverData;
   simulationData = data->localData[0];
   simulationInfo = data->simulationInfo;
-
-  /* Set work array */
-  N_VSetArrayPointer(data->localData[0]->realVars, cvodeData->y);
 
   /* Reinitialize after event or at first call to cvode_solver_step() */
   if (solverInfo->didEventStep || !cvodeData->isInitialized)
@@ -1084,7 +1098,11 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   /* The inputs of an FMU can change at the communication point */
   CVodeSetStopTime(cvodeData->cvode_mem, tout);
 #else
-  if (simulationInfo->nextSampleEvent < DBL_MAX)
+  if (data->modelData->nSpatialDistributions > 0)
+  {
+    CVodeSetStopTime(cvodeData->cvode_mem, tout);
+  }
+  else if (simulationInfo->nextSampleEvent < DBL_MAX)
   {
     CVodeSetStopTime(cvodeData->cvode_mem, fmax(simulationInfo->nextSampleEvent, tout));
   }
@@ -1114,20 +1132,19 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     if (measure_time_flag)
       rt_tick(SIM_TIMER_SOLVER);
 
-    /* TODO: Add scaling */
-
     /* Call CVODE integrator */
     flag = CVode(cvodeData->cvode_mem,
                  tout,
                  cvodeData->y,
                  &(solverInfo->currentTime),
-                 CV_NORMAL);
+                 data->modelData->nSpatialDistributions > 0 ? CV_ONE_STEP : CV_NORMAL);
+    memcpy(simulationData->realVars, N_VGetArrayPointer(cvodeData->y), cvodeData->N * sizeof(double));
 
     /* Error handling */
-    if ((flag == CV_SUCCESS || flag == CV_TSTOP_RETURN) && solverInfo->currentTime >= tout)
+    if (flag == CV_SUCCESS || flag == CV_TSTOP_RETURN)
     {
       infoStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## step done to time = %.15g", solverInfo->currentTime);
-      finished = TRUE;
+      finished = solverInfo->currentTime >= tout;
     }
     else if (flag == CV_ROOT_RETURN)
     {
@@ -1156,10 +1173,16 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
 
     /* Set time to current time */
     simulationData->timeValue = solverInfo->currentTime;
+
+    const modelica_boolean intermediateStep = flag == CV_SUCCESS && solverInfo->currentTime < tout;
+    if (spatialDistributionAfterSolverCall(data, threadData, storeSolverSteps, intermediateStep) != SPATIAL_DISTRIBUTION_STEP_OK) {
+      retVal = CV_RHSFUNC_FAIL;
+      break;
+    }
   } while (!finished && !OMC_ERROR_RAISED());
 
   /* Catch */
-  if (OMC_ERROR_RAISED() && !rootFailed) { OMC_ERROR_CLEAR(); }
+  if (OMC_ERROR_RAISED() && !rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
   OMC_CATCH_INTERNAL(simulationJumpBuffer)
   threadData->currentErrorStage = saveJumpState;
 

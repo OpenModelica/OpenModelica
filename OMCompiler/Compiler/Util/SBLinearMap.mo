@@ -37,11 +37,6 @@ encapsulated uniontype SBLinearMap
 
 protected
   import Array;
-  import List;
-  import SBAtomicSet;
-  import SBInterval;
-  import SBMultiInterval;
-  import SBSet;
   import System;
   import Util;
   import MetaModelica.Dangerous.*;
@@ -112,14 +107,6 @@ public
     output Boolean empty = arrayEmpty(map.gain);
   end isEmpty;
 
-  function isIdentity
-    input SBLinearMap map;
-    output Boolean isIdentity;
-  algorithm
-    isIdentity := Array.all(map.gain, function realEq(x1 = 1.0)) and
-                  Array.all(map.offset, function realEq(x1 = 0.0));
-  end isIdentity;
-
   function isEqual
     input SBLinearMap map1;
     input SBLinearMap map2;
@@ -186,57 +173,6 @@ public
 
     inv := LINEAR_MAP(gain, offset);
   end inverse;
-
-  function apply
-    input SBSet domain;
-    input SBLinearMap map;
-    output SBSet target = SBSet.copy(domain);
-  algorithm
-    if not isIdentity(map) then
-      target.asets := UnorderedSet.selfMap(target.asets, function applyAtomicSet(map = map));
-    end if;
-  end apply;
-
-  function applyAtomicSet
-    input output SBAtomicSet atomic;
-    input SBLinearMap map;
-  algorithm
-    atomic.aset := applyMultiInterval(atomic.aset, map);
-  end applyAtomicSet;
-
-  function applyMultiInterval
-    input output SBMultiInterval multiInt;
-    input SBLinearMap map;
-  algorithm
-    for i in 1:multiInt.ndim loop
-      multiInt.intervals[i] := applyInterval(multiInt.intervals[i], map.gain[i], map.offset[i]);
-    end for;
-  end applyMultiInterval;
-
-  function applyInterval
-    input output SBInterval interval;
-    input Real gain;
-    input Real offset;
-  algorithm
-    // take care! theses should always be convertible without rounding errors
-    interval.lo   := realInt(intReal(interval.lo) * gain + offset);
-    interval.step := realInt(intReal(interval.step) * gain);
-    interval.hi   := realInt(intReal(interval.hi) * gain + offset);
-  end applyInterval;
-
-  function toString
-    input SBLinearMap map;
-    output String str;
-  protected
-    list<String> strl = {};
-  algorithm
-    for i in arrayLength(map.gain):-1:1 loop
-      strl := String(arrayGetNoBoundsChecking(map.gain, i)) + " * x + " +
-              String(arrayGetNoBoundsChecking(map.offset, i)) :: strl;
-    end for;
-
-    str := stringDelimitList(strl, "\n");
-  end toString;
 
 annotation(__OpenModelica_Interface="util");
 end SBLinearMap;

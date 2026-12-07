@@ -11,7 +11,11 @@ TupleConstraintStateSet.mos \
 TupleAssignInIf.mos \
 ForLoopAlgorithm.mos \
 StateSetArrayEq.mos \
-StateSetDerivativeCandidate.mos
+StateSetDerivativeCandidate.mos \
+UnusedFunctionInput.mos \
+StateSetInitialSelection.mos \
+SqrtDistanceConstraint.mos \
+SharedDerivatives.mos
 
 
 # test that currently fail. Move up when fixed. 

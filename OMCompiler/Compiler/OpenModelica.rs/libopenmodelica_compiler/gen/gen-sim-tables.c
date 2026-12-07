@@ -38,9 +38,9 @@
  *
  * These tables (FLAG_NAME, SOLVER_METHOD_NAME, OMC_LOG_STREAM_NAME, ...) are
  * SimulationRuntime data, not part of the Rust omc port. To let OMEdit link
- * against the Rust libOpenModelicaCompiler.so WITHOUT the OpenModelica C runtime
- * (and its transitive Boehm GC), this program links the C runtime, reads the
- * tables, and emits them as Rust `#[no_mangle]` statics with the same C layout
+ * against the Rust libOpenModelicaCompiler.so WITHOUT the OpenModelica C runtime,
+ * this program links the C runtime, reads the tables, and emits them as Rust
+ * `#[no_mangle]` statics with the same C layout
  * (`const char* NAME[N]`). Run via gen-sim-tables.sh; output -> src/sim_metadata.rs.
  *
  * Regenerate whenever the upstream tables change; nothing here is hand-edited.
@@ -80,7 +80,7 @@ int main(void)
   printf("//\n");
   printf("// Simulation/flag/log-stream metadata tables OMEdit reads, mirrored from the\n");
   printf("// OpenModelica C runtime (SimulationRuntime) so OMEdit can link the Rust\n");
-  printf("// libOpenModelicaCompiler.so without the C runtime / Boehm GC. Regenerate with\n");
+  printf("// libOpenModelicaCompiler.so without the C runtime. Regenerate with\n");
   printf("// that script when the upstream tables change.\n");
   printf("#![allow(non_upper_case_globals)]\n");
   printf("use core::ffi::c_char;\n\n");

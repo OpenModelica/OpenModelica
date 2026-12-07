@@ -25,7 +25,7 @@ function f
 end f;
 
   Real res[2] = f(1.5);
-  annotation(__OpenModelica_commandLineOptions="-d=noevalfunc,gen");
+  annotation(__OpenModelica_commandLineOptions="-d=noevalfunc");
 end ExternalFunctionArray;
 // Result:
 // function ExternalFunctionArray.f

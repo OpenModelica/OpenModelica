@@ -33,7 +33,7 @@ package TestJacobian_6328
 end TestJacobian_6328;
 ");
 
-setCommandLineOptions("-d=newInst,symjacdump --tearingMethod=minimalTearing");
+setCommandLineOptions("-d=symjacdump --tearingMethod=minimalTearing");
 buildModel(TestJacobian_6328.Test);
 
 system("./TestJacobian_6328.Test -nls=kinsol -nlsLS=klu", "outputFile-Test.txt");

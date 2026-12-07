@@ -96,12 +96,6 @@ interface package GraphMLDumpTplTV
       output Integer c;
     end intMul;
 
-    function intDiv
-      input Integer a;
-      input Integer b;
-      output Integer c;
-    end intDiv;
-
     function intEq
       input Integer a;
       input Integer b;
@@ -113,16 +107,6 @@ interface package GraphMLDumpTplTV
       input Integer i2;
       output Boolean b;
     end intGt;
-
-    function realInt
-      input Real r;
-      output Integer i;
-    end realInt;
-
-    function realString
-      input Real r;
-      output String s;
-    end realString;
 
     function arrayList
       replaceable type TypeVar subtypeof Any;

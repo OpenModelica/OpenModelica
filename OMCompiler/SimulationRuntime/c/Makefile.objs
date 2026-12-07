@@ -1,20 +1,4 @@
 
-#Files for meta folder
-META_OBJS = meta_modelica_builtin$(OBJ_EXT) \
-            meta_modelica_segv$(OBJ_EXT) \
-            meta_modelica_string_lit$(OBJ_EXT) \
-            meta_modelica$(OBJ_EXT) \
-            realString$(OBJ_EXT)
-
-META_HFILES = meta_modelica_string_lit.h \
-              meta_modelica_string.h \
-              meta_modelica_builtin_boxptr.h \
-              meta_modelica_builtin_boxvar.h \
-              meta_modelica_builtin.h \
-              meta_modelica_mk_box.h \
-              meta_modelica_segv.h \
-              meta_modelica.h
-
 #Files for gc folder
 GC_OBJS_MINIMAL = omc_alloc$(OBJ_EXT) omc_rc$(OBJ_EXT) omc_gc$(OBJ_EXT)
 GC_HFILES_MINIMAL = omc_alloc.h omc_rc.h
@@ -274,7 +258,7 @@ SIM_HFILES = ../dataReconciliation/dataReconciliation.h \
              socket.h
 
 FMIPATH = fmi/
-FMI_OBJS = FMICommon$(OBJ_EXT) FMI1Common$(OBJ_EXT) FMI1ModelExchange$(OBJ_EXT) FMI1CoSimulation$(OBJ_EXT) FMI2Common$(OBJ_EXT) FMI2ModelExchange$(OBJ_EXT) FMI3Common$(OBJ_EXT) FMI3ModelExchange$(OBJ_EXT)
+FMI_OBJS = FMICommon$(OBJ_EXT) FMI2Common$(OBJ_EXT) FMI2ModelExchange$(OBJ_EXT) FMI3Common$(OBJ_EXT) FMI3ModelExchange$(OBJ_EXT)
 FMIOBJSPATH = $(FMI_OBJS:%=$(BUILDPATH)/$(FMIPATH)%)
 
 GCPATH = gc/
@@ -283,10 +267,6 @@ GCHFILESPATH = $(GC_HFILES:%=$(GCPATH)%)
 GCHFILESPATH_MINIMAL = $(GC_HFILES_MINIMAL:%=$(GCPATH)%)
 GCOBJSPATH_MINIMAL = $(GC_OBJS_MINIMAL:%=$(BUILDPATH)/$(GCPATH)%)
 
-
-METAPATH = meta/
-METAOBJSPATH = $(META_OBJS:%=$(BUILDPATH)/$(METAPATH)%)
-METAHFILESPATH = $(META_HFILES:%=$(METAPATH)%)
 
 UTILPATH = util/
 UTILOBJSPATH = $(UTIL_OBJS:%=$(BUILDPATH)/$(UTILPATH)%)
@@ -350,7 +330,6 @@ EXTERNAL_SOLVER_OBJSPATH=$(EXTERNAL_SOLVER_OBJSPATH1:./%=$(BUILDPATH)/%)
 endif
 # Only objects needed for FMI for Modelica Exchange
 FMI_ME_OBJS = $(GCOBJSPATH_MINIMAL:$(BUILDPATH)/%=%) $(UTILOBJSPATH:$(BUILDPATH)/%=%) $(MATHOBJSPATH:$(BUILDPATH)/%=%) $(SIMOBJSPATHC:$(BUILDPATH)/%=%) $(SOLVEROBJSPATH:$(BUILDPATH)/%=%) $(INITIALIZATIONOBJSPATH:$(BUILDPATH)/%=%) \
-  meta/meta_modelica_catch$(OBJ_EXT) \
   $(CMINPACK_OBJS:%=./external_solvers/%$(OBJ_EXT)) \
   $(LAPACK_OBJS:%=./external_solvers/%$(OBJ_EXT)) \
   $(BLAS_OBJS:%=./external_solvers/%$(OBJ_EXT)) \
@@ -358,18 +337,10 @@ FMI_ME_OBJS = $(GCOBJSPATH_MINIMAL:$(BUILDPATH)/%=%) $(UTILOBJSPATH:$(BUILDPATH)
 FMI_ME_OBJS_BUILDPATH = $(FMI_ME_OBJS:./external_solvers/%=$(BUILDPATH)/external_solvers/%)
 # The libOpenModelicaRuntimeC half of FMI_ME_OBJS, which is all a
 # --simCodeTarget=C+Rust FMU compiles from C; the Rust runtime replaces the rest.
-FMI_ME_RUNTIME_C_OBJS = $(GCOBJSPATH_MINIMAL:$(BUILDPATH)/%=%) $(UTILOBJSPATH:$(BUILDPATH)/%=%) \
-  meta/meta_modelica_catch$(OBJ_EXT)
+FMI_ME_RUNTIME_C_OBJS = $(GCOBJSPATH_MINIMAL:$(BUILDPATH)/%=%) $(UTILOBJSPATH:$(BUILDPATH)/%=%)
 
-ALL_HEADERS = $(METAHFILESPATH) $(GCFILESPATH) $(UTILHFILESPATH) $(MATHHFILESPATH) $(SOLVERHFILESPATH) $(INITIALIZATIONHFILESPATH) $(OPTIMIZATIONHFILESPATH) $(RESULTSHFILESPATH) $(SIMHFILESPATH)
-ALL_PATHS = $(METAPATH) $(FMIPATH) $(GCPATH) $(UTILPATH) $(MATHPATH) $(SOLVERPATH) $(INITIALIZATIONPATH) $(OPTIMIZATIONPATH) $(RESULTSPATH) $(SIMPATH) linearization/ dataReconciliation/
-ALL_PATHS_CLEAN_OBJS = $(ALL_PATHS:%=%*$(OBJ_EXT)) $(ALL_PATHS:%=%*.a) meta/gc/*$(OBJ_EXT)
-
-# meta/meta_modelica_string.h owns those names here, so the counted string and
-# box would not compile; modelica_string.c stays for the String(x) formatters.
-MMC_UTIL_OBJS = $(filter-out modelica_string_lit$(OBJ_EXT) omc_box$(OBJ_EXT) omc_string$(OBJ_EXT),$(UTIL_OBJS))
-MMCUTILOBJSPATH = $(MMC_UTIL_OBJS:%=$(BUILDPATH)/$(UTILPATH)%)
-
-BASE_OBJS = $(GCOBJSPATH) $(METAOBJSPATH) $(MMCUTILOBJSPATH) $(BUILDPATH)/meta/meta_modelica_catch$(OBJ_EXT)
+ALL_HEADERS = $(GCFILESPATH) $(UTILHFILESPATH) $(MATHHFILESPATH) $(SOLVERHFILESPATH) $(INITIALIZATIONHFILESPATH) $(OPTIMIZATIONHFILESPATH) $(RESULTSHFILESPATH) $(SIMHFILESPATH)
+ALL_PATHS = $(FMIPATH) $(GCPATH) $(UTILPATH) $(MATHPATH) $(SOLVERPATH) $(INITIALIZATIONPATH) $(OPTIMIZATIONPATH) $(RESULTSPATH) $(SIMPATH) linearization/ dataReconciliation/
+ALL_PATHS_CLEAN_OBJS = $(ALL_PATHS:%=%*$(OBJ_EXT)) $(ALL_PATHS:%=%*.a)
 
 COMMON_HEADERS = util/omc_msvc.h util/omc_numbers.h openmodelica.h openmodelica_types.h ModelicaUtilities.h omc_dll.h omc_inline.h openmodelica_func.h simulation_data.h omc_simulation_settings.h

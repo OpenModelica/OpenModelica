@@ -198,7 +198,7 @@ OMSProxy::OMSProxy()
 #endif
   mTotalOMSCallsTime = 0.0;
   qRegisterMetaType<MessageItem>("MessageItem");
-  connect(this, SIGNAL(logGUIMessage(MessageItem)), MessagesWidget::instance(), SLOT(addGUIMessage(MessageItem)));
+  connect(this, &OMSProxy::logGUIMessage, MessagesWidget::instance(), &MessagesWidget::addGUIMessage);
   mpGuiRequestSocket = new GuiRequestSocket();
 #ifndef __EMSCRIPTEN__
   // No subprocess support on wasm; mServerReady stays false, so sendZmqCommand()
@@ -275,6 +275,9 @@ void OMSProxy::startGuiServer()
   process = QString("%1/bin/OMSimulator").arg(Helper::OpenModelicaHome);
 #endif
   mpGuiProcess->start(process, args);
+  // OMSProxy is created on first use and that caller sends a command right away,
+  // before the event loop could deliver started() and set mServerReady.
+  mpGuiProcess->waitForStarted();
 }
 
 /*!

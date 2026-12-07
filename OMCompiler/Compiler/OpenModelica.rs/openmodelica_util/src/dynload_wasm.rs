@@ -5,8 +5,7 @@
 //!
 //! That engine lives in `openmodelica_wasm_jit`, which depends on this crate, so
 //! it installs itself with [`set_backend`] (from `omc_init`) rather than being
-//! called from here. `-d=gen` has no wasm equivalent at all: [`function_addr`]
-//! and [`thread_data`] stay unavailable.
+//! called from here.
 
 use std::cell::RefCell;
 
@@ -79,18 +78,4 @@ pub fn free_library(lib: i32, _debug: bool) -> Result<()> {
         (b.free_library)(lib);
     }
     Ok(())
-}
-
-/// A side module's function is an engine handle, not an address in this process.
-/// `FFI_wasm::callFunction` calls it through the backend instead.
-pub fn function_addr(_func: i32) -> Result<usize> {
-    return Err("dynload::function_addr: a wasm side module's function has no process address")
-}
-
-pub fn runtime_symbol(_name: &str) -> Option<usize> {
-    None
-}
-
-pub fn thread_data() -> Result<usize> {
-    return Err("dynload::thread_data: the dlopen'd MMC runtime is unavailable on wasm")
 }

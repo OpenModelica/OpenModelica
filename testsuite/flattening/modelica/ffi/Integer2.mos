@@ -1,7 +1,6 @@
 // name:     Integer2
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 //
 //
 

@@ -27,8 +27,7 @@ translateModel(solveMultaryBinary); getErrorString();
 // 	[SCAL] (1) 3.0 = 2.0*((-4.0) + time + 3.0*x^2.0); ($RES_SIM_0)
 //
 // SolveUnique Instructions (substitute from top to bottom):
-// 	0 (is initial)
-// 	$SUBST_CREF - (-3.0)
+// 	3.0 (is initial)
 // 	$SUBST_CREF/2.0
 // 	$SUBST_CREF - (time + (-4.0))
 // 	$SUBST_CREF/3.0

@@ -46,7 +46,7 @@
   "
 public import Absyn;
 public import DAE;
-public import FCore;
+public import AvlTreePathFunction;
 
 protected import List;
 protected import ComponentReference;
@@ -103,8 +103,7 @@ public function stateMachineToDataFlow "
 Author: BTH
   Transform state machines to data-flow equations
 "
-  input FCore.Cache cache; // FIXME need to update this somewhere?
-  input FCore.Graph env; // FIXME need to update this somewhere?
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDAElist;
   output DAE.DAElist outDAElist;
 protected
@@ -131,23 +130,23 @@ algorithm
 
   // HACK1 Wrap semantic state machine equations in when clauses for continuous-time state machines
   if Flags.getConfigBool(Flags.CT_STATE_MACHINES) then
-    elementLst2 := wrapHack(cache, elementLst2);
+    elementLst2 := wrapHack(elementLst2);
   end if;
 
   elementLst3 := listAppend(otherLst, elementLst2);
   outDAElist := DAE.DAE({DAE.COMP(ident, elementLst3, source, comment)});
-  // print("StateMachineFlatten.stateMachineToDataFlow: outDAElist before global subs:\n" + DAEDump.dumpStr(outDAElist,FCore.getFunctionTree(cache)));
+  // print("StateMachineFlatten.stateMachineToDataFlow: outDAElist before global subs:\n" + DAEDump.dumpStr(outDAElist,functions));
 
   // traverse dae expressions for making substitutions activeState(x) -> x.active
-  (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, FCore.getFunctionTree(cache), Expression.traverseSubexpressionsHelper, (traversingSubsActiveState, 0));
+  (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, functions, Expression.traverseSubexpressionsHelper, (traversingSubsActiveState, 0));
 
   if Flags.getConfigBool(Flags.CT_STATE_MACHINES) then
     // HACK2 traverse dae expressions for making substitutions previous(x) -> pre(x)
-    (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, FCore.getFunctionTree(cache), Expression.traverseSubexpressionsHelper, (traversingSubsPreForPrevious, 0));
+    (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, functions, Expression.traverseSubexpressionsHelper, (traversingSubsPreForPrevious, 0));
     // FIXME not needed any more? HACK3 traverse dae expressions for making substitutions sample(x, _) -> x
-    // (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, FCore.getFunctionTree(cache), Expression.traverseSubexpressionsHelper, (traversingSubsXForSampleX, 0));
+    // (outDAElist, _, (_,nOfSubstitutions)) := DAEUtil.traverseDAE(outDAElist, functions, Expression.traverseSubexpressionsHelper, (traversingSubsXForSampleX, 0));
   end if;
-  //print("StateMachineFlatten.stateMachineToDataFlow: outDAElist:\n" + DAEDump.dumpStr(outDAElist,FCore.getFunctionTree(cache)));
+  //print("StateMachineFlatten.stateMachineToDataFlow: outDAElist:\n" + DAEDump.dumpStr(outDAElist,functions));
 end stateMachineToDataFlow;
 
 protected function traversingSubsActiveState "
@@ -983,32 +982,6 @@ algorithm
   // state.x = if state.active then .. else expElse
   outEqn := DAE.EQUATION(exp, scalar1, source);
 end wrapInStateActivationConditionalCT;
-
-protected function traversingSubsPreviousCref "
-Author: BTH
-Given a cref 'x', find if the expression has subexpressions 'previous(x)' and replace them by 'x_previous'
-and return an indication if any substitutions took place.
-"
-  input DAE.Exp inExp;
-  input tuple<DAE.ComponentRef, Boolean> inCrefHit;
-  output DAE.Exp outExp;
-  output Boolean cont = true;
-  output tuple<DAE.ComponentRef, Boolean> outCrefHit;
-algorithm
-  (outExp, outCrefHit) := match (inExp, inCrefHit)
-    local
-      DAE.ComponentRef cr, cref, substituteRef;
-      DAE.Type ty;
-    case (DAE.CALL(Absyn.IDENT("previous"), {DAE.CREF(cr, ty)}, _),
-      (cref, _)) guard ComponentReferenceBasics.crefEqual(cr, cref)
-      algorithm
-        print("StateMachineFlatten.traversingSubsPreviousCref: cr: "+ComponentReference.crefStr(cr)+", cref: "+ComponentReference.crefStr(cref)+"\n");
-        substituteRef := ComponentReference.appendStringLastIdent("_previous", cref);
-      then (DAE.CREF(substituteRef, ty), (cref, true));
-    else (inExp, inCrefHit);
-  end match;
-
-end traversingSubsPreviousCref;
 
 protected function traversingSubsPreviousCrefs "
 Author: BTH
@@ -1959,31 +1932,9 @@ algorithm
   end match;
 end sMCompEqualsRef;
 
-public function dumpTransitionStr "
-Author: BTH
-Dump transition to string."
-  input Transition transition;
-  output String transitionStr;
-protected
-  Integer from;
-  Integer to;
-  DAE.Exp condition;
-  Boolean immediate;
-  Boolean reset;
-  Boolean synchronize;
-  Integer priority;
-algorithm
-  TRANSITION(from, to, condition, immediate, reset, synchronize, priority) := transition;
-  transitionStr := "TRANSITION(from="+intString(from)+", to="+intString(to)+
-    ", condition="+ExpressionBasics.printExpStr(condition)+
-    ", immediate="+boolString(immediate)+", reset="+boolString(reset)+
-    ", synchronize="+boolString(synchronize)+", priority="+intString(priority)+")";
-end dumpTransitionStr;
-
 protected function wrapHack "
 Author: BTH
 Wrap equations in when-clauses as long as Synchronous Features are not supported"
-  input FCore.Cache cache;
   input list<DAE.Element> inElementLst;
   output list<DAE.Element> outElementLst;
 protected
@@ -2062,27 +2013,6 @@ algorithm
     else (inExp,inHitCount);
   end match;
 end traversingSubsPreForPrevious;
-
-protected function traversingSubsXForSampleX "
-Author: BTH
-Helper function to traverse subexpressions
-Substitutes 'sample(x, _)' by 'x' "
-  input DAE.Exp inExp;
-  input Integer inHitCount;
-  output DAE.Exp outExp;
-  output Integer outHitCount;
-algorithm
-  (outExp,outHitCount) := match inExp
-    local
-      DAE.Exp expX;
-    case DAE.CALL(Absyn.IDENT("sample"),
-    { expX,
-      DAE.CLKCONST(DAE.INFERRED_CLOCK())},
-    _)
-      then (expX, inHitCount + 1);
-    else (inExp,inHitCount);
-  end match;
-end traversingSubsXForSampleX;
 
  annotation(__OpenModelica_Interface="frontend");
  end StateMachineFlatten;

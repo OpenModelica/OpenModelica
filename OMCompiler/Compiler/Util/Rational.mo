@@ -53,18 +53,6 @@ public
     output Boolean b = r1.n == r2.n and r1.d == r2.d;
   end isEqual;
 
-  function compare "Compares two rationals and return -1 if the first is smallest, 1 if the second is smallest, or 0 if they are equal."
-    input Rational r1;
-    input Rational r2;
-    output Integer i;
-  protected
-    // Divide by common divisors to avoid overflow
-    Integer gn = Util.gcd(r1.n, r2.n);
-    Integer gd = Util.gcd(r1.d, r2.d);
-  algorithm
-    i := Util.intCompare(intDiv(r1.n, gn)*intDiv(r2.d, gd), intDiv(r2.n, gn)*intDiv(r1.d, gd));
-  end compare;
-
   function toString
     input Rational r;
     output String str = intString(r.n) + "/" + intString(r.d);
@@ -90,11 +78,6 @@ public
     r := reduce(r1.n*intDiv(r2.d, g) + intDiv(r1.d, g)*r2.n, intDiv(r1.d,g)*r2.d);
   end add;
 
-  function neg "-(a/b) = (-a)/b"
-    input Rational r;
-    output Rational s = RATIONAL(-r.n, r.d);
-  end neg;
-
   function sub "a/b - c/d = (ad - bc)/(bd) = (a(d/g) - (b/g)c)/((b/g)d)"
     input Rational r1;
     input Rational r2;
@@ -115,11 +98,6 @@ public
   algorithm
     r := reduce(intDiv(r1.n, g1)*intDiv(r2.n, g2), intDiv(r1.d, g2)*intDiv(r2.d, g1));
   end mul;
-
-  function inv "(a/b)^(-1) = b/a"
-    input Rational r;
-    output Rational s = RATIONAL(Util.intSign(r.n)*r.d, intAbs(r.n));
-  end inv;
 
   function div "(a/b) / (c/d) = (ad)/(bc) = ((a/g1)(d/g2))/((b/g2)(c/g1))"
     input Rational r1;

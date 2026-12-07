@@ -11,6 +11,8 @@ loadString("package P end P; package Q end Q;", "ScriptTypeNameIterators.mo"); g
 cls := getClassNames(); getErrorString();
 {typeNameString(cl) for cl in cls}; getErrorString();
 {typeNameString(cls[i]) for i in 1:size(cls, 1)}; getErrorString();
+cl := cls[2]; getErrorString();
+typeNameString(cl); getErrorString();
 // Result:
 // true
 // ""
@@ -23,5 +25,9 @@ cls := getClassNames(); getErrorString();
 // {"P", "Q"}
 // ""
 // {"P", "Q"}
+// ""
+// Q
+// ""
+// "Q"
 // ""
 // endResult

@@ -44,7 +44,6 @@ import BackendDAE;
 
 protected
 import BackendDump;
-import GCExt;
 import Matching;
 
 public function Tarjan "author: lochel
@@ -74,9 +73,6 @@ algorithm
       (stack, index, outComponents) := StrongConnect(m, ass1, eqn, stack, index, number, lowlink, onStack, outComponents);
     end if;
   end for;
-  GCExt.free(number);
-  GCExt.free(lowlink);
-  GCExt.free(onStack);
 
   outComponents := listReverse(outComponents);
 end Tarjan;

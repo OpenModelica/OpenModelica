@@ -1,13 +1,12 @@
-# Build the Rust (mmtorust) omc port instead of the bootstrapped C omc.
+# Build omc from the MetaModelica sources with mmtorust and cargo.
 #
-# Enabled with -DOM_OMC_ENABLE_RUST=ON. The chain, all native Rust (no bomc/omc,
-# no system omc, no shell scripts):
+# The chain, all native Rust (no system omc, no shell scripts):
 #
 #   1. cargo build the build *tools* (mmtorust, susan) -- always --release, since
 #      they run during the build and release is dramatically faster.
 #   2. `mmtorust susan` transpiles the Susan-subset crates; cargo builds `susan`.
 #   3. `susan` compiles every *.tpl -> *.mo (the omc_add_template_target rules,
-#      which use ${OMC_EXE}; in Rust mode ${OMC_EXE} is the susan binary).
+#      which use ${OMC_EXE}, the susan binary).
 #   4. `mmtorust` (full) transpiles all of compilerSources.txt -> crate .rs.
 #   5. cargo builds the omc artifacts (openmodelica, libopenmodelica_compiler)
 #      with a selectable profile (RUST_OMC_PROFILE, default "debug").
@@ -56,6 +55,18 @@ foreach(_cmd _rust_src_sync_cmd _rust_simrt_sync_cmd)
     message(FATAL_ERROR "Initial Rust source mirror failed (${_cmd}).")
   endif()
 endforeach()
+
+# rustup installs the toolchain of rust-toolchain.toml here, not in the parallel
+# cargo builds, which would all try to install it at the same time.
+execute_process(COMMAND ${CARGO_EXECUTABLE} --version
+                WORKING_DIRECTORY ${RUST_OMC_DIR}
+                OUTPUT_VARIABLE _rust_omc_cargo_version OUTPUT_STRIP_TRAILING_WHITESPACE
+                RESULT_VARIABLE _rust_omc_cargo_rc)
+if(_rust_omc_cargo_rc)
+  message(FATAL_ERROR "rust_omc: `cargo --version` failed in ${RUST_OMC_DIR}.")
+endif()
+message(STATUS "rust_omc: ${_rust_omc_cargo_version}")
+
 add_custom_target(rust_src_sync
   COMMAND ${_rust_src_sync_cmd}
   COMMAND ${_rust_simrt_sync_cmd}
@@ -89,10 +100,28 @@ endforeach()
 # artifacts are pure overhead for a from-scratch CI build and bloat the cache).
 # It only changes the *defaults* of RUST_OMC_PROFILE / RUST_OMC_INCREMENTAL, so
 # either can still be overridden explicitly on the command line.
-option(RUST_OMC_CI "CI build of the Rust omc: default to the release profile with cargo incremental compilation disabled." OFF)
+# It also fails on a Cargo.lock that does not match its manifests: the builds
+# update only the working copy's, and the source tarball vendors with --locked.
+option(RUST_OMC_CI "CI build of the Rust omc: default to the release profile with cargo incremental compilation disabled, and check Cargo.lock." OFF)
 if(RUST_OMC_CI)
   set(_rust_omc_profile_default "release")
   set(_rust_omc_incremental_default OFF)
+  get_filename_component(_rust_simrt_src ${RUST_SIMRT_SRC_DIR} ABSOLUTE)
+  file(GLOB _rust_locks
+       ${RUST_OMC_SRC_DIR}/Cargo.lock ${RUST_OMC_SRC_DIR}/*/Cargo.lock
+       ${_rust_simrt_src}/Cargo.lock ${_rust_simrt_src}/*/Cargo.lock)
+  foreach(_lock ${_rust_locks})
+    get_filename_component(_dir ${_lock} DIRECTORY)
+    # The compiler workspace loads only with the placeholders above.
+    if(_dir STREQUAL RUST_OMC_SRC_DIR)
+      set(_dir ${RUST_OMC_DIR})
+    endif()
+    execute_process(COMMAND ${CARGO_EXECUTABLE} metadata --locked --format-version 1
+                    WORKING_DIRECTORY ${_dir} OUTPUT_QUIET RESULT_VARIABLE _rc)
+    if(_rc)
+      message(FATAL_ERROR "rust_omc: ${_lock} does not match the Cargo.toml files, or cargo failed (see above). `cargo metadata` in ${_dir} writes the updated file.")
+    endif()
+  endforeach()
 else()
   set(_rust_omc_profile_default "debug")
   set(_rust_omc_incremental_default ON)
@@ -140,8 +169,29 @@ if(RUST_OMC_TARGET)
   set(RUST_OMC_ARTIFACT_SUBDIR ${RUST_OMC_TARGET}/${RUST_OMC_TARGET_SUBDIR})
 else()
   set(RUST_OMC_ARTIFACT_SUBDIR ${RUST_OMC_TARGET_SUBDIR})
-  set(RUST_OMC_EXE_SUFFIX "")
-  set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.so")
+  if(CMAKE_HOST_WIN32)
+    set(RUST_OMC_EXE_SUFFIX ".exe")
+    set(RUST_OMC_CDYLIB_NAME "OpenModelicaCompiler.dll")
+  else()
+    set(RUST_OMC_EXE_SUFFIX "")
+    set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.so")
+  endif()
+endif()
+if(RUST_OMC_TARGET MATCHES "linux-gnu$" OR (NOT RUST_OMC_TARGET AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"))
+  set(RUST_OMC_TARGET_LINUX ON)
+else()
+  set(RUST_OMC_TARGET_LINUX OFF)
+endif()
+if(RUST_OMC_TARGET MATCHES "windows-msvc$" OR (NOT RUST_OMC_TARGET AND CMAKE_HOST_WIN32))
+  set(RUST_OMC_TARGET_WINDOWS ON)
+else()
+  set(RUST_OMC_TARGET_WINDOWS OFF)
+endif()
+# The build tools (mmtorust, susan, ...) are built for the host.
+if(CMAKE_HOST_WIN32)
+  set(RUST_HOST_EXE_SUFFIX ".exe")
+else()
+  set(RUST_HOST_EXE_SUFFIX "")
 endif()
 
 # Cargo incremental compilation: ON for fast local iteration, OFF for CI (set by
@@ -190,9 +240,10 @@ option(RUST_OMC_OMSHELL_CLIENTS
   "Build the desktop egui OMShell client. Off by default: it is a separate cargo feature resolution and rebuilds every compiler crate."
   OFF)
 
-# The target always exists (`--target rust_omgendoc`); this adds it to ALL and
-# to install.
-option(RUST_OMC_OMGENDOC "Build and install omgendoc, the library-documentation generator." OFF)
+# The target always exists (`--target rust_omgendoc`); this adds it to ALL. The
+# installed bin/omgendoc of a Linux build is a launcher into the cdylib instead;
+# the standalone binary is only installed by `--component omgendoc`.
+option(RUST_OMC_OMGENDOC "Build omgendoc, the standalone library-documentation generator." OFF)
 
 # cargo target/ lives in the build tree, not the source crate tree.
 set(RUST_OMC_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/rust-target
@@ -203,10 +254,11 @@ set(RUST_TARGET_DIR ${RUST_OMC_TARGET_DIR})
 # crates a second time from the canonical tree.
 set_property(GLOBAL PROPERTY OMC_RUST_WORKSPACE_DIR ${RUST_OMC_DIR})
 set_property(GLOBAL PROPERTY OMC_RUST_TARGET_DIR ${RUST_TARGET_DIR})
+include(${CMAKE_CURRENT_LIST_DIR}/rust_cargo.cmake)
 # Env prefix for every cargo invocation. When incremental compilation is off we
 # export CARGO_INCREMENTAL=0, which covers all profiles (including the
 # always-debug `cargo test` build) without editing per-profile Cargo.toml keys.
-set(CARGO_ENV ${CMAKE_COMMAND} -E env)
+set(CARGO_ENV ${CMAKE_COMMAND} -E env ${OMC_RUST_PROFILE_ENV})
 if(NOT RUST_OMC_INCREMENTAL)
   list(APPEND CARGO_ENV CARGO_INCREMENTAL=0)
 endif()
@@ -216,11 +268,7 @@ endif()
 # cross-build's .wasm is never touched).
 #
 #   * mold (RUST_OMC_MOLD, default ON): link with mold when it is found on PATH.
-#     Set OFF if only an old mold is available: mold < 1.7 lacks
-#     --export-dynamic-symbol, which the omc launcher needs to re-export
-#     omc_Error_getCurrentComponent. The Jenkins image installs a current mold;
-#     when OFF the fallback is the toolchain default (rust's bundled lld, itself
-#     a fast linker that supports the flag).
+#     When OFF the fallback is the toolchain default (rust's bundled lld).
 #   * RUST_OMC_THREADS (>0): pass nightly rustc's -Zthreads=N to parallelise the
 #     compiler front-end, which dominates the build of the huge generated crates
 #     (their dependency chain is near-linear, so the front-ends sit on the serial
@@ -245,13 +293,17 @@ if(_rust_host_rustflags)
     string(TOUPPER "${CMAKE_MATCH_1}" _rust_host_env)
     string(REPLACE "-" "_" _rust_host_env "${_rust_host_env}")
     string(REPLACE ";" " " _rust_host_rustflags "${_rust_host_rustflags}")
+    # On top of those the environment has, which this would replace.
+    if(DEFINED ENV{CARGO_TARGET_${_rust_host_env}_RUSTFLAGS})
+      string(PREPEND _rust_host_rustflags "$ENV{CARGO_TARGET_${_rust_host_env}_RUSTFLAGS} ")
+    endif()
     list(APPEND CARGO_ENV "CARGO_TARGET_${_rust_host_env}_RUSTFLAGS=${_rust_host_rustflags}")
   endif()
 endif()
 # Forward the configured generated-code link flags to the cargo build; Autoconf.rs
 # reads them via option_env! (with a cfg!-based fallback). Single source of truth
 # shared with the C runtime build (only platform booleans, so it's safe here).
-include(${CMAKE_CURRENT_SOURCE_DIR}/runtime/rt_ldflags_generated_code.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/.cmake/rt_ldflags_generated_code.cmake)
 
 # ---------------------------------------------------------------------------
 # The wasm half of the build, handed from one CI stage to the next.
@@ -295,12 +347,47 @@ if(NOT LLVM_AR_EXECUTABLE OR NOT LLVM_RANLIB_EXECUTABLE)
 endif()
 
 find_program(_omc_wasi_clang clang)
-if(_omc_wasi_clang)
-  execute_process(
-    COMMAND ${_omc_wasi_clang} -print-resource-dir
-    OUTPUT_VARIABLE _clang_res_dir OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(_clang_res_dir)
-    set(_wasi_builtins ${_clang_res_dir}/lib/wasi/libclang_rt.builtins-wasm32.a)
+
+# libc.so and omc's wasm side modules link the compiler-rt builtins (128-bit
+# integer and long double helpers).
+option(RUST_OMC_DOWNLOAD_WASI_BUILTINS
+       "Link wasm32 code with the compiler-rt builtins of wasi-sdk instead of those of clang." OFF)
+if(NOT RUST_OMC_PREBUILT_WASM_DIR)
+  if(RUST_OMC_DOWNLOAD_WASI_BUILTINS)
+    set(_wasi_rt_dir ${CMAKE_BINARY_DIR}/rust-wasi-builtins)
+    set(_wasi_builtins ${_wasi_rt_dir}/libclang_rt-32.0/wasm32-unknown-wasip1/libclang_rt.builtins.a)
+    if(NOT EXISTS ${_wasi_builtins})
+      set(_wasi_rt_tgz ${OM_DOWNLOADS_DIR}/libclang_rt-32.0.tar.gz)
+      omc_download(https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-32/libclang_rt-32.0.tar.gz
+                   ${_wasi_rt_tgz} e42ba168766a4a1161d44b740d22c336b39424190ca7a672acbd8b71b8d4372a _wasi_rt_dl)
+      if(_wasi_rt_dl)
+        message(FATAL_ERROR "Failed to download the wasi-sdk compiler-rt builtins (${_wasi_rt_dl})")
+      endif()
+      file(MAKE_DIRECTORY ${_wasi_rt_dir})
+      execute_process(COMMAND ${CMAKE_COMMAND} -E tar xzf ${_wasi_rt_tgz}
+                      WORKING_DIRECTORY ${_wasi_rt_dir}
+                      RESULT_VARIABLE _wasi_rt_untar)
+      if(NOT _wasi_rt_untar EQUAL 0)
+        message(FATAL_ERROR "Failed to unpack ${_wasi_rt_tgz}")
+      endif()
+    endif()
+  elseif(_omc_wasi_clang)
+    # wasm32-wasip1 finds LLVM's per-target layout (lib/wasm32-unknown-wasip1/,
+    # e.g. Arch), wasm32-wasi the older lib/wasi/ of Debian and Ubuntu.
+    foreach(_triple wasm32-wasip1 wasm32-wasi)
+      execute_process(
+        COMMAND ${_omc_wasi_clang} --target=${_triple} -print-libgcc-file-name
+        OUTPUT_VARIABLE _wasi_builtins OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+      if(EXISTS "${_wasi_builtins}")
+        break()
+      endif()
+    endforeach()
+  endif()
+  if(NOT EXISTS "${_wasi_builtins}")
+    message(FATAL_ERROR
+      "clang has no compiler-rt builtins for wasm32-wasip1. Install them "
+      "(Debian/Ubuntu: libclang-rt-<version>-dev-wasm32, Arch: wasi-compiler-rt) "
+      "or configure with -DRUST_OMC_DOWNLOAD_WASI_BUILTINS=ON to use those of wasi-sdk.")
   endif()
 endif()
 
@@ -314,9 +401,6 @@ endif()
 if(NOT RUST_OMC_PREBUILT_WASM_DIR)
   if(NOT LLVM_AR_EXECUTABLE OR NOT LLVM_RANLIB_EXECUTABLE)
     message(FATAL_ERROR "llvm-ar/llvm-ranlib not found; required to build the wasi-libc PIC sysroot.")
-  endif()
-  if(NOT _wasi_builtins OR NOT EXISTS ${_wasi_builtins})
-    message(FATAL_ERROR "libclang_rt.builtins-wasm32.a not found (install libclang-rt-*-dev-wasm32).")
   endif()
 endif()
 
@@ -335,9 +419,13 @@ file(WRITE ${_wasi_toolchain}
   "set(CMAKE_SYSTEM_PROCESSOR wasm32)\n"
   "set(CMAKE_C_COMPILER clang)\n"
   "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
-  "set(CMAKE_SYSROOT ${RUST_WASI_PIC_SYSROOT})\n"
-  "set(CMAKE_AR ${LLVM_AR_EXECUTABLE})\n"
-  "set(CMAKE_RANLIB ${LLVM_RANLIB_EXECUTABLE})\n"
+  # For projects that enable CXX too (SuiteSparse): the host clang++ of a
+  # Windows host is MSVC-like, and CMake then drops --target from the C rules.
+  "set(CMAKE_CXX_COMPILER clang++)\n"
+  "set(CMAKE_CXX_COMPILER_TARGET wasm32-wasip1)\n"
+  "set(CMAKE_SYSROOT \"${RUST_WASI_PIC_SYSROOT}\")\n"
+  "set(CMAKE_AR \"${LLVM_AR_EXECUTABLE}\")\n"
+  "set(CMAKE_RANLIB \"${LLVM_RANLIB_EXECUTABLE}\")\n"
   "set(CMAKE_C_FLAGS_INIT \"-O2\")\n"
   "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
   "set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n")
@@ -360,11 +448,19 @@ endif()
 
 # Build wasi-libc PIC sysroot via ExternalProject (honours jobserver, proper progress).
 include(ExternalProject)
+# CMP0225 NEW sets CMAKE_INSTALL_PREFIX to <INSTALL_DIR>; harmless here,
+# none of the wasm projects below installs via that prefix.
+if(POLICY CMP0225)
+  cmake_policy(SET CMP0225 NEW)
+endif()
 set(_wasi_libc_ep_build ${CMAKE_BINARY_DIR}/rust-wasi-libc-wasm-ep-build)
 if(RUST_OMC_PREBUILT_WASM_DIR)
   # A stand-in for the targets that order themselves after the sysroot.
   add_custom_target(rust_wasi_pic_sysroot)
 else()
+# wasi-libc generates bits/alltypes.h with sed. Windows has one in usr/bin of
+# Git for Windows and MSYS2, which is not on PATH: its link.exe is not MSVC's.
+find_program(SED_EXECUTABLE sed PATHS "$ENV{ProgramFiles}/Git/usr/bin" C:/msys64/usr/bin)
 ExternalProject_Add(rust_wasi_pic_sysroot
   SOURCE_DIR ${_wasi_libc_src}
   BINARY_DIR ${_wasi_libc_ep_build}
@@ -373,6 +469,7 @@ ExternalProject_Add(rust_wasi_pic_sysroot
     -DBUILD_SHARED=ON -DBUILD_TESTS=OFF
     -DCMAKE_LINK_DEPENDS_USE_LINKER=OFF
     -DBUILTINS_LIB=${_wasi_builtins}
+    "-DSED=${SED_EXECUTABLE}"
   BUILD_ALWAYS ON
   BUILD_COMMAND ${CMAKE_COMMAND} --build ${_wasi_libc_ep_build} --parallel
   # _if_different, not copy_directory: the latter rewrites every file's mtime
@@ -381,6 +478,9 @@ ExternalProject_Add(rust_wasi_pic_sysroot
   # codegen_wasm_jit, backend_main, the cdylib and omc on every no-op build.
   INSTALL_COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
     ${_wasi_libc_ep_build}/sysroot ${RUST_WASI_PIC_SYSROOT}
+  # The builtins libc.so links, for the CI stages that get only the sysroot.
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_wasi_builtins}
+    ${RUST_WASI_PIC_SYSROOT}/lib/wasm32-wasip1/libclang_rt.builtins-wasm32.a
   EXCLUDE_FROM_ALL ON)
 endif()
 
@@ -400,7 +500,18 @@ if(RUST_OMC_ENABLE_SUNDIALS AND RUST_OMC_PREBUILT_WASM_DIR)
   add_custom_target(rust_sundials_collect)
 elseif(RUST_OMC_ENABLE_SUNDIALS)
   set(_sundials_sources ${CMAKE_CURRENT_SOURCE_DIR}/../3rdParty/sundials)
-  set(_suitesparse_sources ${CMAKE_CURRENT_SOURCE_DIR}/../3rdParty/SuiteSparse)
+  # SuiteSparse configure_file()s SuiteSparse_config.h, with the timer of the
+  # platform, into its source tree, where the native build of SuiteSparse reads
+  # it too: MSVC has no clock_gettime. So the wasm build gets a copy of the
+  # projects KLU needs, kept up to date before each build.
+  set(_suitesparse_sources ${CMAKE_BINARY_DIR}/rust-suitesparse-wasm)
+  set(_suitesparse_sync ${CMAKE_CURRENT_BINARY_DIR}/suitesparse-wasm-sync.cmake)
+  set(_ss_tree ${CMAKE_CURRENT_SOURCE_DIR}/../3rdParty/SuiteSparse)
+  file(WRITE ${_suitesparse_sync}
+    "file(COPY \"${_ss_tree}/CMakeLists.txt\" \"${_ss_tree}/SuiteSparse_config\"\n"
+    "     \"${_ss_tree}/AMD\" \"${_ss_tree}/BTF\" \"${_ss_tree}/COLAMD\" \"${_ss_tree}/KLU\"\n"
+    "     DESTINATION \"${_suitesparse_sources}\" PATTERN SuiteSparse_config.h EXCLUDE)\n")
+  execute_process(COMMAND ${CMAKE_COMMAND} -P ${_suitesparse_sync})
 
   # SuiteSparse toolchain: base wasi toolchain + include dirs for KLU headers.
   # CMAKE_C_FLAGS_INIT is a STRING (not list) so no semicolon issues.
@@ -409,22 +520,27 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
   # relocations away in a non-PIC link, so the wasip1 runtime that links these
   # statically gets a byte-identical module -- while an FMU's `--experimental-pic
   # --shared` SUNDIALS side module can only be linked from PIC objects at all.
-  set(_sundials_cflags "-O2 -fPIC -I${_suitesparse_sources}/AMD/Include -I${_suitesparse_sources}/COLAMD/Include -I${_suitesparse_sources}/BTF/Include -I${_suitesparse_sources}/SuiteSparse_config")
+  #
+  # `-ffile-prefix-map`: the `__FILE__` of SUNDIALS' and Lis' error messages ends
+  # up in the wasm blobs, which the blob store shares between checkouts.
+  set(_sundials_cflags "-O2 -fPIC -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -I${_suitesparse_sources}/AMD/Include -I${_suitesparse_sources}/COLAMD/Include -I${_suitesparse_sources}/BTF/Include -I${_suitesparse_sources}/SuiteSparse_config")
   set(_sundials_toolchain ${CMAKE_CURRENT_BINARY_DIR}/sundials-wasi-toolchain.cmake)
   file(WRITE ${_sundials_toolchain}
     "set(CMAKE_SYSTEM_NAME WASI)\n"
     "set(CMAKE_SYSTEM_PROCESSOR wasm32)\n"
     "set(CMAKE_C_COMPILER clang)\n"
     "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
-    "set(CMAKE_SYSROOT ${RUST_WASI_PIC_SYSROOT})\n"
-    "set(CMAKE_AR ${LLVM_AR_EXECUTABLE})\n"
-    "set(CMAKE_RANLIB ${LLVM_RANLIB_EXECUTABLE})\n"
+    "set(CMAKE_CXX_COMPILER clang++)\n"
+    "set(CMAKE_CXX_COMPILER_TARGET wasm32-wasip1)\n"
+    "set(CMAKE_SYSROOT \"${RUST_WASI_PIC_SYSROOT}\")\n"
+    "set(CMAKE_AR \"${LLVM_AR_EXECUTABLE}\")\n"
+    "set(CMAKE_RANLIB \"${LLVM_RANLIB_EXECUTABLE}\")\n"
     "set(CMAKE_C_FLAGS_INIT \"${_sundials_cflags}\")\n"
     "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
     "set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n")
 
   # SuiteSparse wasm via ExternalProject.
-  set(_suitesparse_ep_build ${CMAKE_BINARY_DIR}/rust-suitesparse-wasm-ep-build)
+  set(_suitesparse_ep_build ${CMAKE_BINARY_DIR}/rust-suitesparse-wasm-build)
   ExternalProject_Add(rust_suitesparse_wasm
     SOURCE_DIR ${_suitesparse_sources}
     BINARY_DIR ${_suitesparse_ep_build}
@@ -443,7 +559,8 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
       # No enabled project calls BLAS. BLA_VENDOR must still be non-empty.
       -DSUITESPARSE_REQUIRE_BLAS=OFF
       -DBLA_VENDOR=Generic
-    BUILD_COMMAND ${CMAKE_COMMAND} --build ${_suitesparse_ep_build} --parallel
+    BUILD_COMMAND ${CMAKE_COMMAND} -P ${_suitesparse_sync}
+    COMMAND ${CMAKE_COMMAND} --build ${_suitesparse_ep_build} --parallel
       --target KLU_static AMD_static COLAMD_static BTF_static SuiteSparseConfig_static
     INSTALL_COMMAND ""
     BUILD_ALWAYS ON
@@ -685,8 +802,8 @@ endif()
 # Prebuilt artifacts (PIC sysroot, sundials wasm) are passed as output paths
 # so the cargo build.rs uses them rather than rebuilding.
 # ---------------------------------------------------------------------------
-# The revision this omc reports, tagged "rust" where the C build says "cmake"
-# (SOURCE_REVISION_RUST, see cmake/omc_git_revision.cmake).
+# The revision this omc reports, tagged "rust" (SOURCE_REVISION_RUST, see
+# cmake/omc_git_revision.cmake).
 # file(GENERATE), not file(WRITE): it keeps the timestamp when the revision is
 # unchanged, so reconfiguring alone rebuilds nothing.
 set(RUST_OMC_REVISION_FILE ${CMAKE_CURRENT_BINARY_DIR}/omc-revision.txt)
@@ -700,7 +817,7 @@ list(APPEND CARGO_ENV
      "OMC_FMILIB_LDFLAGS=${OMC_FMILIB_LDFLAGS}"
      # The runtime headers openmodelica_simulation_runtime's ABI test compiles;
      # `|`-separated, since a `;` would split the assignment into arguments.
-     "OMC_SIMRT_INCLUDE_DIRS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c|${CMAKE_CURRENT_SOURCE_DIR}/../3rdParty/gc/include"
+     "OMC_SIMRT_INCLUDE_DIRS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c"
      # ModelicaExternalC C-Sources dir (the crate builds from a synced copy whose
      # relative path can't reach the real location).
      "OMC_EXTERNAL_C_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/ModelicaExternalC/C-Sources"
@@ -710,6 +827,7 @@ list(APPEND CARGO_ENV
      "OMC_REVISION_FILE=${RUST_OMC_REVISION_FILE}"
      # Prebuilt PIC wasi-libc sysroot (with -fPIC libc.so) built by rust_wasi_pic_sysroot.
      "OMC_WASI_PIC_SYSROOT=${RUST_WASI_PIC_SYSROOT}"
+     "OMC_WASM_BUILTINS=${_wasi_builtins}"
      # Preview1 adapter for FMI wasm FMU export.
      "OMC_WASI_P1_ADAPTER=${_wasi_p1_adapter}")
 
@@ -776,6 +894,12 @@ endif()
 set(RUST_OMC_WASM_BLOB_DIR ${CMAKE_CURRENT_BINARY_DIR}/wasm-blobs)
 list(APPEND CARGO_ENV "OMC_WASM_BLOB_OUT=${RUST_OMC_WASM_BLOB_DIR}")
 
+# The nested cargo builds of openmodelica_wasm_jit's build script go 150
+# characters below its OUT_DIR, too deep for cl.exe and link.exe.
+if(CMAKE_HOST_WIN32)
+  list(APPEND CARGO_ENV "OMC_NESTED_TARGET_DIR=${CMAKE_BINARY_DIR}/rust-nested")
+endif()
+
 # Source paths (fallback for raw cargo builds without CMake).
 if(EXISTS ${_wasi_libc_src}/CMakeLists.txt)
   list(APPEND CARGO_ENV "OMC_WASI_LIBC_SRC=${_wasi_libc_src}")
@@ -794,6 +918,8 @@ option(RUST_OMC_WASM_OPT "Run wasm-opt -Oz on the produced wasm (slow; OFF for f
 if(NOT RUST_OMC_WASM_OPT)
   set(WASM_OPT_EXECUTABLE "")
   message(STATUS "rust_omc: wasm-opt disabled (RUST_OMC_WASM_OPT=OFF)")
+elseif(NOT WASM_OPT_EXECUTABLE)
+  set(WASM_OPT_EXECUTABLE "")
 endif()
 # Older wasm-opt cannot parse the wasm-bindgen output (table.fill).
 set(RUST_OMC_WASM_OPT_MIN_VERSION 120)
@@ -836,8 +962,8 @@ list(APPEND CARGO_ENV
 set(CARGO_BUILD ${CARGO_ENV} ${CARGO_EXECUTABLE} build --target-dir ${RUST_TARGET_DIR})
 # The build tools (mmtorust, susan, scripting_api_gen) always run on and target
 # the host, so they use ${CARGO_BUILD} and live in target/<profile>/.
-set(SUSAN_BIN   ${RUST_TARGET_DIR}/release/susan)
-set(MMTORUST_BIN ${RUST_TARGET_DIR}/release/mmtorust)
+set(SUSAN_BIN   ${RUST_TARGET_DIR}/release/susan${RUST_HOST_EXE_SUFFIX})
+set(MMTORUST_BIN ${RUST_TARGET_DIR}/release/mmtorust${RUST_HOST_EXE_SUFFIX})
 
 # ${CARGO_BUILD_ARTIFACT}: the cargo invocation for the omc *artifacts* (cdylib,
 # launcher, native GUI clients). Identical to ${CARGO_BUILD} for a native build;
@@ -1031,8 +1157,8 @@ add_custom_command(
 add_custom_target(rust_susan DEPENDS ${SUSAN_STAMP})
 add_dependencies(rust_susan rust_src_sync)
 
-# In Rust mode the template rules (omc_add_template_target) invoke ${OMC_EXE} on
-# each *.tpl; point it at susan and make each *.mo rule depend on rust_susan via
+# The template rules (omc_add_template_target) invoke ${OMC_EXE} on each *.tpl;
+# point it at susan and make each *.mo rule depend on rust_susan via
 # TPL_EXTRA_DEPENDS (consumed by the macro).
 set(OMC_EXE ${SUSAN_BIN})
 set(TPL_EXTRA_DEPENDS ${SUSAN_STAMP})
@@ -1043,12 +1169,9 @@ set(TPL_EXTRA_DEPENDS ${SUSAN_STAMP})
 # scripting-API .mo (generated below by the standalone scripting_api_gen tool).
 # ---------------------------------------------------------------------------
 function(omc_rust_setup_codegen)
-  # Use the canonical CMake source list (meta_modelica_source_list.cmake), the
-  # same set the C build compiles, instead of a separate hardcoded
-  # compilerSources.txt — so the Rust build can never drift from it (e.g. the
-  # wasm-jit files added in #15847 are picked up automatically). We materialise
-  # it to a file and pass `mmtorust --sources`. Absolute paths are fine; mmtorust
-  # writes its output relative to its working directory (the crate tree).
+  # The source list of meta_modelica_source_list.cmake, written to a file for
+  # `mmtorust --sources`. Absolute paths are fine; mmtorust writes its output
+  # relative to its working directory (the crate tree).
   set(RUST_SOURCES_FILE ${CMAKE_CURRENT_BINARY_DIR}/rust_compilerSources.txt)
   set(_rust_src_content "# Generated by rust_omc.cmake from meta_modelica_source_list.cmake.\n# Do not edit by hand — the canonical list is the CMake one.\n")
   # Also collect the .mo files as codegen dependencies (RUST_MO_SOURCES): the
@@ -1058,24 +1181,13 @@ function(omc_rust_setup_codegen)
   set(RUST_MO_SOURCES "")
   foreach(_f ${OMC_MM_ALWAYS_SOURCES} ${OMC_MM_BACKEND_SOURCES})
     # Redirect the in-source Util/Autoconf.mo to the build-tree copy (see
-    # RUST_AUTOCONF_MO above); it isn't generated into Compiler/Util in Rust mode.
+    # RUST_AUTOCONF_MO above); it isn't generated into Compiler/Util.
     if(_f MATCHES "Util/Autoconf\\.mo$")
       string(APPEND _rust_src_content "${RUST_AUTOCONF_MO}\n")
       list(APPEND RUST_MO_SOURCES ${RUST_AUTOCONF_MO})
     else()
       string(APPEND _rust_src_content "${_f}\n")
       list(APPEND RUST_MO_SOURCES ${_f})
-    endif()
-  endforeach()
-  # Per-target declarations: `X.rust.mo` beside `X.mo` replaces the items the
-  # Rust port declares differently (see mmtorust/src/overrides.rs). They are not
-  # in the source list -- the C compiler must never see them -- so list them as
-  # dependencies explicitly, or editing one would not re-run codegen.
-  set(RUST_MO_OVERRIDES "")
-  foreach(_mo ${RUST_MO_SOURCES})
-    string(REGEX REPLACE "\\.mo$" ".rust.mo" _ovr "${_mo}")
-    if(EXISTS ${_ovr})
-      list(APPEND RUST_MO_OVERRIDES ${_ovr})
     endif()
   endforeach()
   # copy_if_different so the mtime (which rust_codegen DEPENDS on) only moves on
@@ -1086,15 +1198,14 @@ function(omc_rust_setup_codegen)
 
   # -------------------------------------------------------------------------
   # Generate Script/OpenModelicaScriptingAPI.mo (the typed thin wrappers around
-  # the interactive API) WITHOUT a built omc, breaking the bootstrap cycle: omc
-  # links libOpenModelicaCompiler.so, whose openmodelica_scripting_qt crate is
-  # mmtorust-generated *from this .mo*; in the C build the .mo came from running
-  # omc itself (OpenModelica.Scripting.generateScriptingAPI), which the Rust port
-  # cannot do before omc exists. The standalone `scripting_api_gen` tool depends
-  # only on the hand-written parser crate (openmodelica_ast, not generated), so it
-  # builds and runs with no prior codegen. It parses the OpenModelica.Scripting
-  # package out of FrontEnd/ModelicaBuiltin.mo and emits the .mo directly (no Tpl,
-  # no Lookup). The Qt .cpp/.h are emitted later by mmtorust (emit_scripting_api_qt).
+  # the interactive API) WITHOUT a built omc: omc links
+  # libOpenModelicaCompiler.so, whose openmodelica_scripting_qt crate is
+  # mmtorust-generated *from this .mo*. The standalone `scripting_api_gen` tool
+  # depends only on the hand-written parser crate (openmodelica_ast, not
+  # generated), so it builds and runs with no prior codegen. It parses the
+  # OpenModelica.Scripting package out of FrontEnd/ModelicaBuiltin.mo and emits
+  # the .mo directly (no Tpl, no Lookup). The Qt .cpp/.h are emitted later by
+  # mmtorust (emit_scripting_api_qt).
   #
   # DEPENDS on ModelicaBuiltin.mo so the API is regenerated whenever the builtin
   # OpenModelica.Scripting package changes, and on the generator's own source.
@@ -1105,7 +1216,7 @@ function(omc_rust_setup_codegen)
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${CARGO_BUILD} --release -p openmodelica_scripting_api_gen
-    COMMAND ${RUST_TARGET_DIR}/release/scripting_api_gen ${MODELICA_BUILTIN_MO} ${SCRIPTING_API_MO}
+    COMMAND ${RUST_TARGET_DIR}/release/scripting_api_gen${RUST_HOST_EXE_SUFFIX} ${MODELICA_BUILTIN_MO} ${SCRIPTING_API_MO}
     DEPENDS ${MODELICA_BUILTIN_MO}
             ${RUST_OMC_DIR}/openmodelica_scripting_api_gen/src/main.rs
     COMMENT "Rust: generating OpenModelicaScriptingAPI.mo from ModelicaBuiltin.mo (no omc)"
@@ -1156,28 +1267,41 @@ function(omc_rust_setup_codegen)
     endif()
   endforeach()
   string(REPLACE ";" "," SUSAN_RUST_LIST "${SUSAN_RUST_PACKAGES}")
+  # Strip unused `import X;` from the Susan-generated *.mo before transpiling:
+  # mmtorust lowers every import to a `use crate::X`, so an unused import
+  # becomes a `use` of a crate the target does not depend on (e.g.
+  # `openmodelica_backend::SimCodeUtil` in openmodelica_codegen_xml). CI runs
+  # the same script over the hand-written sources. It exits non-zero when it
+  # removes something, so `|| true` keeps the build going. Skipped on Windows,
+  # where `bash` is at best the WSL launcher.
+  if(CMAKE_HOST_WIN32)
+    set(_find_unused_import "")
+  else()
+    set(_find_unused_import COMMAND bash -c "\"$0\" \"$@\" || true"
+        ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/find-unused-import.sh ${TPL_OUTPUT_MO_FILES})
+  endif()
   add_custom_command(
     OUTPUT ${CODEGEN_STAMP}
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${CARGO_BUILD} --release -p mmtorust
-    # Strip unused `import X;` from the Susan-generated *.mo before transpiling:
-    # mmtorust lowers every import to a `use crate::X`, so an unused import
-    # becomes a `use` of a crate the target does not depend on (e.g.
-    # `openmodelica_backend::SimCodeUtil` in openmodelica_codegen_xml). CI runs
-    # the same boot/find-unused-import.sh over the hand-written sources. It exits
-    # non-zero when it removes something, so `; true` keeps the build going.
-    COMMAND bash -c "\"$0\" \"$@\" ; true" ${CMAKE_CURRENT_SOURCE_DIR}/boot/find-unused-import.sh ${TPL_OUTPUT_MO_FILES}
+    ${_find_unused_import}
     COMMAND ${CMAKE_COMMAND} -E env OMC_SCRIPTING_API_QT_OUT=${OMC_SCRIPTING_API_QT_DIR}
             MMTORUST_SUSAN_RUST=${SUSAN_RUST_LIST}
             ${MMTORUST_BIN} --sources ${RUST_SOURCES_FILE}
-    COMMAND ${RUST_TARGET_DIR}/release/susan-index --rust-src ${RUST_OMC_DIR} --out-dir ${SUSAN_IFACE_DIR}
+    COMMAND ${RUST_TARGET_DIR}/release/susan-index${RUST_HOST_EXE_SUFFIX} --rust-src ${RUST_OMC_DIR} --out-dir ${SUSAN_IFACE_DIR}
             --report ${SUSAN_IFACE_DIR}/report.txt ${SUSAN_INTERFACES}
     ${SUSAN_RUST_COMMANDS}
     COMMAND ${CMAKE_COMMAND} -E touch ${CODEGEN_STAMP}
     DEPENDS ${TPL_OUTPUT_MO_FILES} ${SUSAN_STAMP} ${RUST_SOURCES_FILE} ${SUSAN_INTERFACES}
             ${CMAKE_CURRENT_SOURCE_DIR}/Script/OpenModelicaScriptingAPI.mo
-            ${RUST_MO_SOURCES} ${RUST_MO_OVERRIDES} ${MMTORUST_SOURCES}
+            ${RUST_MO_SOURCES} ${MMTORUST_SOURCES}
+    # mmtorust also emits OMEdit's C++ scripting-API here (see
+    # OMC_SCRIPTING_API_QT_OUT above); OMEditLIB compiles it. Without listing
+    # them, Ninja sees the sources with no producing rule and fails the plan
+    # phase ("missing and no known rule to make it") in a single-shot build.
+    BYPRODUCTS ${OMC_SCRIPTING_API_QT_DIR}/OpenModelicaScriptingAPIQt.cpp
+               ${OMC_SCRIPTING_API_QT_DIR}/OpenModelicaScriptingAPIQt.h
     COMMENT "Rust: transpiling all MetaModelica sources (mmtorust --sources <cmake list>)"
     VERBATIM)
   endif()
@@ -1207,12 +1331,6 @@ function(omc_rust_setup_codegen)
         list(APPEND _wasm_collect_deps ${_native_collect})
       endif()
     endforeach()
-    if(_wasi_builtins)
-      # In the sysroot copy, so the hand-over carries the builtins the libc.so
-      # was linked against rather than relying on the consumer's clang.
-      list(APPEND _wasm_collect COMMAND ${CMAKE_COMMAND} -E copy
-           ${_wasi_builtins} ${_wasm_out}/wasi-pic-sysroot/lib/wasm32-wasip1/)
-    endif()
     if(RUST_OMC_ENABLE_SUNDIALS)
       list(APPEND _wasm_collect COMMAND ${CMAKE_COMMAND} -E copy_directory
            ${RUST_SUNDIALS_WASM_DIR} ${_wasm_out}/sundials-wasm)
@@ -1293,22 +1411,26 @@ function(omc_rust_setup_codegen)
   # -------------------------------------------------------------------------
   # Step 5: build the omc artifacts with the selected profile. Both are part of
   # `all` (ALL) so a plain `make` produces them and `make install` can stage
-  # them — exactly like the C build's omc/OpenModelicaCompiler targets, which the
-  # rust branch skips. rust_libopenmodelica builds the
+  # them. rust_libopenmodelica builds the
   # target/<profile>/libOpenModelicaCompiler.so that gets installed; rust_omc
   # builds the thin launcher, which links that same .so as an external prebuilt
   # library (its build.rs finds it in the profile dir), so it must be built
   # after — hence rust_omc's DEPENDS on rust_libopenmodelica.
   # -------------------------------------------------------------------------
+  set(_rust_omc_cdylib ${RUST_TARGET_DIR}/${RUST_OMC_ARTIFACT_SUBDIR}/${RUST_OMC_CDYLIB_NAME})
+  if(RUST_OMC_TARGET_WINDOWS)
+    list(APPEND _rust_omc_cdylib ${_rust_omc_cdylib}.lib)
+  endif()
   add_custom_target(rust_libopenmodelica ALL
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} ${RUST_OMC_TIMINGS_FLAG} ${RUST_OMC_CDYLIB_FEATURES} -p libopenmodelica_compiler
-    # Declares THIS target as the producer of the cdylib (consumed via the
-    # IMPORTED OpenModelicaCompiler target's IMPORTED_LOCATION). Enough for Ninja,
-    # which tracks byproducts globally; the cross-directory build order for the
-    # Unix Makefiles generator is the add_dependencies in omc_rust_setup_omedit.
-    BYPRODUCTS ${RUST_TARGET_DIR}/${RUST_OMC_ARTIFACT_SUBDIR}/${RUST_OMC_CDYLIB_NAME}
+    # Declares THIS target as the producer of the cdylib and, on Windows, its
+    # import library (consumed via the IMPORTED OpenModelicaCompiler target).
+    # Enough for Ninja, which tracks byproducts globally; the cross-directory
+    # build order for the Unix Makefiles generator is the add_dependencies in
+    # omc_rust_setup_omedit.
+    BYPRODUCTS ${_rust_omc_cdylib}
     DEPENDS rust_codegen rust_wasi_pic_sysroot
     COMMENT "Rust: building ${RUST_OMC_CDYLIB_NAME} (${RUST_OMC_PROFILE})"
     VERBATIM)
@@ -1322,35 +1444,114 @@ function(omc_rust_setup_codegen)
     add_dependencies(rust_libopenmodelica rust_ipopt_native_collect)
   endif()
 
+  if(RUST_OMC_TARGET_LINUX)
+    set(_omc_launcher_features --features gendoc)
+  else()
+    set(_omc_launcher_features "")
+  endif()
   add_custom_target(rust_omc ALL
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
-    COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} ${RUST_OMC_TIMINGS_FLAG} -p openmodelica
+    COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} ${RUST_OMC_TIMINGS_FLAG} -p openmodelica ${_omc_launcher_features}
     DEPENDS rust_codegen rust_libopenmodelica
     COMMENT "Rust: building omc (cargo build -p openmodelica, ${RUST_OMC_PROFILE})"
     VERBATIM)
 
+  # libOMCDLL (omcCAPI/include/OMC.h), linked against the cdylib like the
+  # launcher. After rust_omc: concurrent cargo-xwin runs race on the clang-cl wrapper.
+  add_custom_target(rust_omcdll ALL
+    WORKING_DIRECTORY ${RUST_OMC_DIR}
+    ${OMC_JOB_SERVER_AWARE}
+    COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} -p omc_capi
+    DEPENDS rust_omc
+    COMMENT "Rust: building libOMCDLL (${RUST_OMC_PROFILE})"
+    VERBATIM)
+
   # -------------------------------------------------------------------------
-  # Install into the standard layout, mirroring the C build's install rules
-  # (OMCompiler/Compiler/CMakeLists.txt, skipped in rust mode): the omc launcher
-  # → bin/, the cdylib → ${CMAKE_INSTALL_LIBDIR} (lib/<triple>/omc, next to the
-  # simulation-runtime libs installed by OMCompiler/SimulationRuntime under the
-  # same `omc` component), and the *Builtin.mo files → lib/omc/. The launcher's
-  # rpath ($ORIGIN/../lib/<triple>/omc) then resolves both the cdylib and the
-  # dlopened runtime libs. Build the targets first: `make && make install`.
+  # Install into the standard layout: the omc launcher → bin/, the cdylib →
+  # ${CMAKE_INSTALL_LIBDIR} (lib/<triple>/omc, next to the simulation-runtime
+  # libs installed by OMCompiler/SimulationRuntime under the same `omc`
+  # component), and the *Builtin.mo files → lib/omc/. The launcher's rpath
+  # ($ORIGIN/../lib/<triple>/omc) then resolves both the cdylib and the dlopened
+  # runtime libs. Build the targets first: `make && make install`.
   # -------------------------------------------------------------------------
   set(RUST_OMC_ARTIFACT_DIR ${RUST_TARGET_DIR}/${RUST_OMC_ARTIFACT_SUBDIR})
-  install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
-          DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
+            DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc
+            BUILD_DEPENDS rust_omc)
+  else()
+    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX}
+            DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omc${RUST_OMC_EXE_SUFFIX} COMPONENT omc)
+  endif()
+  if(RUST_OMC_TARGET_LINUX)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica-gendoc
+              DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omgendoc COMPONENT omc
+              BUILD_DEPENDS rust_omc)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/openmodelica-gendoc
+              DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME omgendoc COMPONENT omc)
+    endif()
+  endif()
   # Windows resolves a DLL from the executable's directory, so the cdylib is
   # installed next to omc.exe in bin/; unix puts the .so under lib/<triple>/omc
   # (next to the simulation-runtime libs) where the launcher's rpath finds it.
-  if(RUST_OMC_TARGET MATCHES "windows")
+  if(RUST_OMC_TARGET_WINDOWS)
+    set(_rust_omc_dll_dir ${CMAKE_INSTALL_BINDIR})
+  else()
+    set(_rust_omc_dll_dir ${CMAKE_INSTALL_LIBDIR})
+  endif()
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
     install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${RUST_OMC_CDYLIB_NAME}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+            DESTINATION ${_rust_omc_dll_dir} COMPONENT omc
+            BUILD_DEPENDS rust_libopenmodelica)
   else()
     install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${RUST_OMC_CDYLIB_NAME}
-            DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc)
+            DESTINATION ${_rust_omc_dll_dir} COMPONENT omc)
+  endif()
+
+  # cargo names the omc_capi cdylib like the compiler's: libOMCDLL.dll, and
+  # liblibOMCDLL.so/.dylib, which installs without the extra lib.
+  string(REPLACE OpenModelicaCompiler libOMCDLL _omcdll ${RUST_OMC_CDYLIB_NAME})
+  if(RUST_OMC_TARGET_WINDOWS)
+    set(_omcdll_installed ${_omcdll})
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc
+              BUILD_DEPENDS rust_omcdll)
+      install(FILES ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}.lib
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libOMCDLL.lib COMPONENT omc
+              BUILD_DEPENDS rust_omcdll)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+      install(FILES ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}.lib
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libOMCDLL.lib COMPONENT omc)
+    endif()
+  else()
+    string(REPLACE liblib lib _omcdll_installed ${_omcdll})
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME ${_omcdll_installed} COMPONENT omc
+              BUILD_DEPENDS rust_omcdll)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/${_omcdll}
+              DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME ${_omcdll_installed} COMPONENT omc)
+    endif()
+  endif()
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/include/OMC.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/include/OMCAPI.h
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT omc)
+  # Runs against the install tree, where omc finds its installation.
+  if(BUILD_TESTING AND RUST_OMC_TARGET STREQUAL "")
+    add_executable(verify_libOMCDLL ${CMAKE_CURRENT_SOURCE_DIR}/omcCAPI/test/verify_libOMCDLL.c)
+    target_link_libraries(verify_libOMCDLL PRIVATE ${CMAKE_DL_LIBS})
+    cmake_path(ABSOLUTE_PATH _rust_omc_dll_dir BASE_DIRECTORY ${CMAKE_INSTALL_PREFIX}
+               OUTPUT_VARIABLE _omcdll_dir)
+    add_test(NAME omcCAPI-libOMCDLL-usable
+             COMMAND verify_libOMCDLL ${_omcdll_dir}/${_omcdll_installed})
+    set_tests_properties(omcCAPI-libOMCDLL-usable PROPERTIES LABELS omcCAPI)
   endif()
 
   # The FMI 3.0 loader libraries an exported wasm FMU is given for a native
@@ -1431,8 +1632,14 @@ function(omc_rust_setup_codegen)
       DEPENDS rust_codegen rust_omc
       COMMENT "Rust: building OMShell-egui (${RUST_OMC_PROFILE})"
       VERBATIM)
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/OMShell-egui${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/OMShell-egui${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc
+              BUILD_DEPENDS rust_omshell_egui)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/OMShell-egui${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    endif()
   endif()
   # The library-documentation generator. Frontend-only, so it does not link the
   # cdylib and only DEPENDS on the transpile.
@@ -1452,10 +1659,6 @@ function(omc_rust_setup_codegen)
     DEPENDS rust_codegen
     COMMENT "Rust: building omgendoc (${RUST_OMC_PROFILE})"
     VERBATIM)
-  if(RUST_OMC_OMGENDOC)
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
-  endif()
 
   set(_omc_builtin_mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_1_x.mo
@@ -1463,28 +1666,28 @@ function(omc_rust_setup_codegen)
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_3_x.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFModelicaBuiltin.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ModelicaBuiltin.mo
-        ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MetaModelicaBuiltin.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/PDEModelicaBuiltin.mo)
   install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omc)
 
   if(RUST_OMC_OMGENDOC)
     # omgendoc deduces OPENMODELICAHOME from its own path, so its component
     # carries the builtins too and needs no omc built beside it.
-    install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
-            DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc)
-    install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omgendoc)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc EXCLUDE_FROM_ALL
+              BUILD_DEPENDS rust_omgendoc)
+    else()
+      install(PROGRAMS ${RUST_OMC_ARTIFACT_DIR}/omgendoc${RUST_OMC_EXE_SUFFIX}
+              DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omgendoc EXCLUDE_FROM_ALL)
+    endif()
+    install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omgendoc EXCLUDE_FROM_ALL)
   endif()
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/scripts
           DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/omc/ COMPONENT omc)
   endif() # NOT OM_OMC_WASM
-
-  # NOTE: OpenModelicaScriptingAPI.mo is now produced by the standalone
-  # scripting_api_gen tool above (rust_scripting_api target / SCRIPTING_API_MO),
-  # *before* codegen, so it no longer needs a built omc and there is no bootstrap
-  # cycle. The previous omc-based regeneration target has been removed.
 endfunction()
 
-# Provides, for the native CMake build of the Qt GUI clients in Rust mode, the
+# Provides, for the native CMake build of the Qt GUI clients, the
 # OpenModelicaCompiler target they link. The OpenModelicaScriptingAPIQt sources
 # OMEdit compiles are generated into OMC_SCRIPTING_API_QT_DIR by rust_codegen.
 # Called whenever OM_ENABLE_GUI_CLIENTS is ON.
@@ -1511,27 +1714,24 @@ function(omc_rust_setup_omedit)
 
   # The OpenModelicaCompiler target the Qt GUI clients link: the cargo cdylib,
   # IMPORTED GLOBAL. IMPORTED_NO_SONAME (the cdylib has none) records the basename
-  # in DT_NEEDED, resolved via the client's $ORIGIN/../lib rpath. OMC_RUST_ABI
-  # selects the in-process Rust path; the include dirs provide omc_rust_embedding.h
-  # and the util/ header it pulls in (SimulationRuntime/c).
+  # in DT_NEEDED, resolved via the client's $ORIGIN/../lib rpath. The include
+  # dirs provide omc_rust_embedding.h and the util/ header it pulls in
+  # (SimulationRuntime/c).
   get_filename_component(_simrt_c_inc ${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c ABSOLUTE)
   add_library(OpenModelicaCompiler SHARED IMPORTED GLOBAL)
   set_target_properties(OpenModelicaCompiler PROPERTIES
     IMPORTED_LOCATION ${_cdylib}
     IMPORTED_NO_SONAME TRUE
-    INTERFACE_INCLUDE_DIRECTORIES "${RUST_OMC_DIR}/libopenmodelica_compiler/include;${_simrt_c_inc}"
-    INTERFACE_COMPILE_DEFINITIONS OMC_RUST_ABI)
+    INTERFACE_INCLUDE_DIRECTORIES "${RUST_OMC_DIR}/libopenmodelica_compiler/include;${_simrt_c_inc}")
   # Windows links a DLL through its import library (cargo emits <dll>.lib).
-  if(RUST_OMC_TARGET MATCHES "windows")
+  if(RUST_OMC_TARGET_WINDOWS)
     set_target_properties(OpenModelicaCompiler PROPERTIES IMPORTED_IMPLIB "${_cdylib}.lib")
     set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS IMPORT_INTO=1)
   endif()
-  # Deps the clients inherited transitively from the C OpenModelicaCompiler but
-  # which the cdylib does not carry, so propagate the targets here:
-  #   * fmilib (via backendruntime), libzmq (via runtime) — 3rd-party libs.
-  #   * omc::config — the omc_config.h / omc_config.unix.h include dirs (the C
-  #     omcruntime/omcbackendruntime link it PUBLIC); the GUI clients angle-/
-  #     quote-include omc_config.h, so without it they fail with
+  # Deps the clients need that the cdylib does not carry:
+  #   * fmilib, libzmq — 3rd-party libs.
+  #   * omc::config — the omc_config.h / omc_config.unix.h include dirs; the GUI
+  #     clients angle-/quote-include omc_config.h, so without it they fail with
   #     "'omc_config.h' file not found".
   foreach(_dep fmilib omc::3rd::libzmq omc::config)
     if(TARGET ${_dep})
@@ -1997,6 +2197,52 @@ function(omc_rust_setup_wasm)
                         "'${RUST_OMC_WASM_MODE}'.")
   endif()
 
+  # The fonts the icon PNG is drawn with in the browser, which has no system
+  # fonts for omc (openmodelica_omgraphics): Liberation Sans, Serif and Mono have
+  # the widths of Arial, Times New Roman and Courier New, and DejaVu Sans has the
+  # symbols they lack. Not kept in git: two release archives, unpacked to fonts/.
+  set(RUST_OMC_FONTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fonts)
+  if(NOT EXISTS ${RUST_OMC_FONTS_DIR}/DejaVuSans.ttf)
+    set(_liberation liberation-fonts-ttf-2.1.5)
+    set(_dejavu dejavu-sans-ttf-2.37)
+    omc_download(https://github.com/liberationfonts/liberation-fonts/files/7261482/${_liberation}.tar.gz
+                 ${OM_DOWNLOADS_DIR}/${_liberation}.tar.gz
+                 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 _fonts_dl)
+    if(NOT _fonts_dl)
+      omc_download(https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/${_dejavu}.zip
+                   ${OM_DOWNLOADS_DIR}/${_dejavu}.zip
+                   5c6e497a2f36552cb5ffb112c413a6af39c0f3c47653662b90b4fa6499822fd7 _fonts_dl)
+    endif()
+    if(_fonts_dl)
+      message(FATAL_ERROR "Failed to download the fonts of the web build (${_fonts_dl})")
+    endif()
+    set(_fonts_tmp ${CMAKE_CURRENT_BINARY_DIR}/fonts-unpack)
+    file(REMOVE_RECURSE ${_fonts_tmp} ${RUST_OMC_FONTS_DIR})
+    file(MAKE_DIRECTORY ${_fonts_tmp} ${RUST_OMC_FONTS_DIR})
+    set(_members ${_liberation}/LICENSE)
+    foreach(_family Sans Serif Mono)
+      foreach(_style Regular Bold Italic BoldItalic)
+        list(APPEND _members ${_liberation}/Liberation${_family}-${_style}.ttf)
+      endforeach()
+    endforeach()
+    execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${OM_DOWNLOADS_DIR}/${_liberation}.tar.gz -- ${_members}
+                    WORKING_DIRECTORY ${_fonts_tmp} RESULT_VARIABLE _fonts_untar)
+    if(_fonts_untar EQUAL 0)
+      execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${OM_DOWNLOADS_DIR}/${_dejavu}.zip --
+                              ${_dejavu}/ttf/DejaVuSans.ttf ${_dejavu}/LICENSE
+                      WORKING_DIRECTORY ${_fonts_tmp} RESULT_VARIABLE _fonts_untar)
+    endif()
+    if(NOT _fonts_untar EQUAL 0)
+      message(FATAL_ERROR "Failed to unpack the fonts of the web build: ${_fonts_untar}")
+    endif()
+    file(GLOB _ttf ${_fonts_tmp}/${_liberation}/*.ttf)
+    file(COPY ${_ttf} DESTINATION ${RUST_OMC_FONTS_DIR})
+    configure_file(${_fonts_tmp}/${_liberation}/LICENSE ${RUST_OMC_FONTS_DIR}/Liberation-LICENSE.txt COPYONLY)
+    configure_file(${_fonts_tmp}/${_dejavu}/LICENSE ${RUST_OMC_FONTS_DIR}/DejaVu-LICENSE.txt COPYONLY)
+    configure_file(${_fonts_tmp}/${_dejavu}/ttf/DejaVuSans.ttf ${RUST_OMC_FONTS_DIR}/DejaVuSans.ttf COPYONLY)
+    file(REMOVE_RECURSE ${_fonts_tmp})
+  endif()
+
   # wasm-bindgen, built from the pinned wasm-bindgen-cli-support rather than
   # found on PATH: cargo then resolves the same schema version the bindgen'd
   # crates depend on, so no `cargo install wasm-bindgen-cli --version ...` is
@@ -2149,6 +2395,7 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/plot.js
         ${RUST_OMC_DIR}/wasm/units.js
         ${RUST_OMC_DIR}/wasm/theme.css
+        ${RUST_OMC_DIR}/wasm/theme.js
         ${RUST_OMC_DIR}/wasm/ui.js
         ${RUST_OMC_DIR}/wasm/fmu-aot.js
         ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
@@ -2158,6 +2405,9 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/storage/index.html
         ${RUST_OMC_DIR}/wasm/storage/worker.js
         ${RUST_OMC_DIR}/wasm/storage/upload.js
+        ${RUST_OMC_DIR}/wasm/files/index.html
+        ${RUST_OMC_DIR}/wasm/files/worker.js
+        ${RUST_OMC_DIR}/wasm/files/zip.js
         ${RUST_OMC_DIR}/wasm/symbolize.html
         ${RUST_OMC_DIR}/wasm/README.md
         ${RUST_OMC_DIR}/wasm/coi_server.py
@@ -2203,6 +2453,7 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/plot.js
                 ${RUST_OMC_DIR}/wasm/units.js
                 ${RUST_OMC_DIR}/wasm/theme.css
+                ${RUST_OMC_DIR}/wasm/theme.js
                 ${RUST_OMC_DIR}/wasm/ui.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
@@ -2219,6 +2470,12 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/storage/worker.js
                 ${RUST_OMC_DIR}/wasm/storage/upload.js
                 ${_web_dir}/storage/
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/files
+        COMMAND ${CMAKE_COMMAND} -E copy
+                ${RUST_OMC_DIR}/wasm/files/index.html
+                ${RUST_OMC_DIR}/wasm/files/worker.js
+                ${RUST_OMC_DIR}/wasm/files/zip.js
+                ${_web_dir}/files/
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/omc-terminal
         COMMAND ${CMAKE_COMMAND} -E copy
                 ${RUST_OMC_DIR}/wasm/omc-terminal/index.html ${_web_dir}/omc-terminal/
@@ -2325,6 +2582,9 @@ function(omc_rust_setup_wasm)
     ${_wasm_opt_cmd}
     COMMAND ${CMAKE_COMMAND} -E copy ${_web_launcher} ${_web_dir}/
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${RUST_FMU_LOADERS_DIR} ${_web_dir}/fmu-loaders
+    # The fonts omc reads through wasm-blobs.js, also for the pages (fonts.css).
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${RUST_OMC_FONTS_DIR} ${_web_dir}/fonts
+    COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_DIR}/wasm/fonts.css ${_web_dir}/fonts/
     # The side modules the wasm omc does not embed, with the index naming what each
     # exports; fetched from here on the first call that needs one (wasm-blobs.js).
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/wasm-blobs
@@ -2335,7 +2595,7 @@ function(omc_rust_setup_wasm)
             ${_web_dir}/wasm-blobs/
     ${_web_launcher_extra}
     DEPENDS ${_wasm_artifact} rust_wasm_cargo ${WASM_BINDGEN_EXECUTABLE}
-            ${_web_launcher} ${_web_launcher_deps}
+            ${_web_launcher} ${_web_launcher_deps} ${RUST_OMC_DIR}/wasm/fonts.css
     COMMENT "Rust: wasm-bindgen + wasm-opt -> ${_web_dir}"
     VERBATIM)
   add_custom_target(rust_wasm ALL DEPENDS ${_wasm_pkgdir}/${_wasm_name}_bg.wasm)
@@ -2347,6 +2607,18 @@ function(omc_rust_setup_wasm)
   install(DIRECTORY ${_web_dir}/
           DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/omc/web
           COMPONENT web)
+
+  # Node runs the browser bundle too; emsdk comes with one.
+  if(BUILD_TESTING AND _host STREQUAL "web")
+    file(GLOB _emsdk_node_bins "$ENV{EMSDK}/node/*/bin")
+    find_program(NODE_EXECUTABLE node PATHS ${_emsdk_node_bins})
+    if(NODE_EXECUTABLE)
+      add_test(NAME omcWeb-simulate
+               COMMAND ${NODE_EXECUTABLE} --max-old-space-size=8192
+                       ${RUST_OMC_DIR}/wasm/web-simulate-test.mjs ${_web_dir})
+      set_tests_properties(omcWeb-simulate PROPERTIES LABELS omcWeb TIMEOUT 900)
+    endif()
+  endif()
 
   # OMShell web GUI (egui): in the wasm build the GUI-clients flag
   # (OM_ENABLE_GUI_CLIENTS, the Qt clients being unavailable here) selects the

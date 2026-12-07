@@ -823,6 +823,10 @@ impl SimEngine for Engine {
     fn context_addr(&mut self) -> u32 {
         openmodelica_codegen_wasm_jit_runtime::rt_context_addr()
     }
+    fn spatial_history(&mut self, action: openmodelica_sim_meta::driver::SpatialHistory) -> bool {
+        openmodelica_codegen_wasm_jit_runtime::spatial::rt_spatial_history(action as u32) != 0
+    }
+
     fn error_stage_addr(&mut self) -> u32 {
         openmodelica_codegen_wasm_jit_runtime::rt_error_stage_addr()
     }
@@ -964,6 +968,8 @@ struct MeState<E: FmiHost + 'static> {
     /// String parameter sets, applied after `run_initialization` so init equations
     /// don't clobber them (cf `init_overrides`).
     init_string_overrides: Vec<(u32, String)>,
+    /// The stop time of `fmi3EnterInitializationMode`: a step must not end after it.
+    stop_time: Option<f64>,
     /// The ODE Jacobian for the point the model holds, and whether it is still
     /// the point it was assembled at.
     jacobian_cache: Vec<f64>,
@@ -978,8 +984,8 @@ struct MeState<E: FmiHost + 'static> {
 }
 
 /// The parameter dependencies and what the importer set, per slot (see
-/// [`param_deps`]). Without dependencies (an FMI 1.0 FMU) every set is allowed
-/// and nothing is updated.
+/// [`param_deps`]). Without dependencies every set is allowed and nothing is
+/// updated.
 struct Tunable {
     deps: Option<ParamDeps>,
     /// Tunable parameters set since the last update, and what depends on them.
@@ -1247,7 +1253,14 @@ impl<E: FmiHost + 'static> MeState<E> {
             .call1_if_present("callExternalObjectDestructors", self.sim_data);
     }
 
+    /// The driver's override store is per process: load this instance's sets, which
+    /// a reset has cleared, or the previous run's overrides land in the start values.
     fn seed_start_state(&mut self) {
+        set_param_overrides(
+            self.init_overrides.clone(),
+            self.init_start_overrides.clone(),
+            Vec::new(),
+        );
         let e = &mut self.engine;
         let _ = driver::seed_start_state(&mut *e, self.sim_data, &self.meta);
     }
@@ -1404,6 +1417,11 @@ impl<E: FmiHost + 'static> MeState<E> {
         let cs_owns_clocks = self.cs.is_some();
         #[cfg(not(feature = "cs"))]
         let cs_owns_clocks = false;
+        if layout.has_spatial_distribution && !cs_owns_clocks {
+            self.write_i32(layout.rel_fresh_off, 0);
+            self.eval()?;
+            driver::commit_spatial(&mut self.engine, sim_data)?;
+        }
         let sample_due = self
             .samples
             .as_ref()
@@ -1496,6 +1514,10 @@ impl<E: FmiHost + 'static> MeState<E> {
                 }
             }
         }
+        if layout.has_spatial_distribution && !cs_owns_clocks {
+            self.eval()?;
+            driver::commit_spatial(&mut self.engine, sim_data)?;
+        }
         Ok(Updated {
             up,
             next,
@@ -1517,8 +1539,14 @@ impl<E: FmiHost + 'static> MeState<E> {
         let start_time = self.read_f64(TIME_OFF);
         // No `-csvInput` on the FMI path: the importer drives the inputs.
         driver::install_event_dump(&self.meta);
-        run_initialization(&mut self.engine, self.sim_data, &self.layout, &[], start_time)?;
-        self.dss = driver::StateSelection::initial(&mut self.engine, self.sim_data, &self.meta)?;
+        self.dss = run_initialization(
+            &mut self.engine,
+            self.sim_data,
+            &self.layout,
+            &[],
+            start_time,
+            &self.meta.state_sets,
+        )?;
         // C's `initializeModel` runs `initSynchronous` too.
         if !self.meta.clocks.is_empty() {
             let mut sync = openmodelica_sim_meta::sync::Sync::new(&mut self.engine, &self.meta, self.sim_data)?;
@@ -1759,6 +1787,7 @@ fn new_state() -> Option<MeState<Engine>> {
         init_overrides: Vec::new(),
         init_start_overrides: Vec::new(),
         init_string_overrides: Vec::new(),
+        stop_time: None,
         samples: None,
         sync: None,
         jacobian_cache: Vec::new(),
@@ -1924,7 +1953,20 @@ macro_rules! cs_instance_methods {
         if st.mode != Mode::Ready {
             return Err(err_status("DoStep: only allowed after Initialization Mode"));
         }
-        let target = current_communication_point + communication_step_size;
+        let mut target = current_communication_point + communication_step_size;
+        if let Some(stop) = st.stop_time.filter(|&stop| target > stop) {
+            // The sum of the two arguments can round one ulp past the stop time.
+            if target > stop.next_up() {
+                return Err(err_status(&alloc::format!(
+                    "DoStep: The step from {} with size {} ends {} after the stop time {}.",
+                    driver::format_g(current_communication_point, 16),
+                    driver::format_g(communication_step_size, 16),
+                    driver::format_g(target - stop, 16),
+                    driver::format_g(stop, 16)
+                )));
+            }
+            target = stop;
+        }
         let (sim_data, t, defer) = (st.sim_data, st.read_f64(TIME_OFF), st.defer);
         let st = &mut *st;
         // Build the driver on first use, over the initialized state at the start
@@ -2060,12 +2102,13 @@ macro_rules! shared_instance_methods {
         &self,
         tolerance: Option<f64>,
         start_time: f64,
-        _stop_time: Option<f64>,
+        stop_time: Option<f64>,
     ) -> Status {
         let mut st = self.st.borrow_mut();
         if let Err(s) = st.refuse_failed("EnterInitializationMode") {
             return s;
         }
+        st.stop_time = stop_time;
         // The sets made while Instantiated stay: C's `setStartValues` here turns
         // the live values into the `start` attributes the initial solve reads.
         st.mode = Mode::Init;
@@ -2233,6 +2276,7 @@ macro_rules! shared_instance_methods {
         st.init_overrides.clear();
         st.init_start_overrides.clear();
         st.init_string_overrides.clear();
+        st.stop_time = None;
         st.tunable.reset();
         st.samples = None;
         st.sync = None;
@@ -2966,6 +3010,7 @@ impl<E: FmiHost + 'static> Instance<E> {
             init_overrides: Vec::new(),
             init_start_overrides: Vec::new(),
             init_string_overrides: Vec::new(),
+            stop_time: None,
             samples: None,
             sync: None,
             jacobian_cache: Vec::new(),

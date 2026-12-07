@@ -41,13 +41,8 @@
 #include "Util/Style.h"
 #include "Editors/CEditor.h"
 #include "Editors/TextEditor.h"
-#include "Git/CommitChangesDialog.h"
 #include "omcruntime_rust.h"
-#ifdef OMC_RUST_ABI
-#include "omc_rust_embedding.h" // Rust omc port: box-based mmc_mk_scon + stringHashDjb2 (no MMC runtime)
-#else
-#include "meta/meta_modelica_builtin.h"
-#endif
+#include "omc_rust_embedding.h"
 #include <QApplication>
 #include <QObject>
 #include <QHeaderView>
@@ -85,7 +80,7 @@ FmuExportOutputWidget::FmuExportOutputWidget(LibraryTreeItem* pLibraryTreeItem, 
   mpProgressLabel->setElideMode(Qt::ElideMiddle);
   mpCancelButton = new QPushButton(tr("Cancel Compilation"));
   mpCancelButton->setEnabled(false);
-  connect(mpCancelButton, SIGNAL(clicked()), SLOT(cancelCompilation()));
+  connect(mpCancelButton, &QPushButton::clicked, this, &FmuExportOutputWidget::cancelCompilation);
 
   mpProgressBar = new QProgressBar;
   mpProgressBar->setAlignment(Qt::AlignHCenter);
@@ -182,11 +177,11 @@ void FmuExportOutputWidget::updateMessageTab(const QString &text)
 void FmuExportOutputWidget::compileModelCRuntime()
 {
   mpCompilationProcess = new QProcess;
-  connect(mpCompilationProcess, SIGNAL(started()), SLOT(compilationProcessStarted()));
-  connect(mpCompilationProcess, SIGNAL(readyReadStandardOutput()), SLOT(readCompilationStandardOutput()));
-  connect(mpCompilationProcess, SIGNAL(readyReadStandardError()), SLOT(readCompilationStandardError()));
-  connect(mpCompilationProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), SLOT(compilationProcessError(QProcess::ProcessError)));
-  connect(mpCompilationProcess, SIGNAL(finished(int,QProcess::ExitStatus)), SLOT(compilationProcessFinished(int,QProcess::ExitStatus)));
+  connect(mpCompilationProcess, &QProcess::started, this, &FmuExportOutputWidget::compilationProcessStarted);
+  connect(mpCompilationProcess, &QProcess::readyReadStandardOutput, this, &FmuExportOutputWidget::readCompilationStandardOutput);
+  connect(mpCompilationProcess, &QProcess::readyReadStandardError, this, &FmuExportOutputWidget::readCompilationStandardError);
+  connect(mpCompilationProcess, &QProcess::errorOccurred, this, &FmuExportOutputWidget::compilationProcessError);
+  connect(mpCompilationProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &FmuExportOutputWidget::compilationProcessFinished);
 
   QString cmakeBuildPath = QString("%1%2").arg(mFmuTmpPath, "/sources/build_cmake");
   if (!QDir().exists(cmakeBuildPath)) {
@@ -350,11 +345,11 @@ void FmuExportOutputWidget::compilationProcessError(QProcess::ProcessError error
 void FmuExportOutputWidget::runPostCompilation()
 {
   mpPostCompilationProcess = new QProcess;
-  connect(mpPostCompilationProcess, SIGNAL(started()), SLOT(postCompilationProcessStarted()));
-  connect(mpPostCompilationProcess, SIGNAL(readyReadStandardOutput()), SLOT(readPostCompilationStandardOutput()));
-  connect(mpPostCompilationProcess, SIGNAL(readyReadStandardError()), SLOT(readPostCompilationStandardError()));
-  connect(mpPostCompilationProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), SLOT(postCompilationProcessError(QProcess::ProcessError)));
-  connect(mpPostCompilationProcess, SIGNAL(finished(int, QProcess::ExitStatus)), SLOT(postCompilationProcessFinished(int, QProcess::ExitStatus)));
+  connect(mpPostCompilationProcess, &QProcess::started, this, &FmuExportOutputWidget::postCompilationProcessStarted);
+  connect(mpPostCompilationProcess, &QProcess::readyReadStandardOutput, this, &FmuExportOutputWidget::readPostCompilationStandardOutput);
+  connect(mpPostCompilationProcess, &QProcess::readyReadStandardError, this, &FmuExportOutputWidget::readPostCompilationStandardError);
+  connect(mpPostCompilationProcess, &QProcess::errorOccurred, this, &FmuExportOutputWidget::postCompilationProcessError);
+  connect(mpPostCompilationProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &FmuExportOutputWidget::postCompilationProcessFinished);
 
   QString program = "cmake";
   QStringList arguments;
@@ -375,11 +370,11 @@ void FmuExportOutputWidget::runPostCompilation()
 void FmuExportOutputWidget::compileModelCppRuntime()
 {
   mpPostCompilationProcess = new QProcess;
-  connect(mpPostCompilationProcess, SIGNAL(started()), SLOT(postCompilationProcessStarted()));
-  connect(mpPostCompilationProcess, SIGNAL(readyReadStandardOutput()), SLOT(readPostCompilationStandardOutput()));
-  connect(mpPostCompilationProcess, SIGNAL(readyReadStandardError()), SLOT(readPostCompilationStandardError()));
-  connect(mpPostCompilationProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), SLOT(postCompilationProcessError(QProcess::ProcessError)));
-  connect(mpPostCompilationProcess, SIGNAL(finished(int, QProcess::ExitStatus)), SLOT(postCompilationProcessFinished(int, QProcess::ExitStatus)));
+  connect(mpPostCompilationProcess, &QProcess::started, this, &FmuExportOutputWidget::postCompilationProcessStarted);
+  connect(mpPostCompilationProcess, &QProcess::readyReadStandardOutput, this, &FmuExportOutputWidget::readPostCompilationStandardOutput);
+  connect(mpPostCompilationProcess, &QProcess::readyReadStandardError, this, &FmuExportOutputWidget::readPostCompilationStandardError);
+  connect(mpPostCompilationProcess, &QProcess::errorOccurred, this, &FmuExportOutputWidget::postCompilationProcessError);
+  connect(mpPostCompilationProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &FmuExportOutputWidget::postCompilationProcessFinished);
 
   // set the current directory to makefile directory
   MainWindow::instance()->getOMCProxy()->changeDirectory(mFmuTmpPath);
@@ -553,11 +548,6 @@ void FmuExportOutputWidget::zipFMU()
   mpCancelButton->setEnabled(false);
   if (!error) {
     writePostCompilationOutput(tr("The FMU is generated at: %1").arg(mFmuLocationPath), Style::messagesCommandColor());
-    //trace export FMU
-    if (OptionsDialog::instance()->getTraceabilityPage()->getTraceabilityGroupBox()->isChecked()) {
-      //Push traceability information automaticaly to Daemon
-      MainWindow::instance()->getCommitChangesDialog()->generateTraceabilityURI("fmuExport", mpLibraryTreeItem->getFileName(), mpLibraryTreeItem->getNameStructure(), mFmuLocationPath);
-    }
     mpProgressBar->setValue(1);
     mpProgressLabel->setText(tr("Export of FMU %1 finished.").arg(mpLibraryTreeItem->getName()));
   } else {

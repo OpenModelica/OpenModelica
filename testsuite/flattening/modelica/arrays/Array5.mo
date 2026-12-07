@@ -21,7 +21,6 @@ equation
   end for;
   der(y)=-y;
   x={y,der(y)};
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Array5;
 
 // flatmodel Array5

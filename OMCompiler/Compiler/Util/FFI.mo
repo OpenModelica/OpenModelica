@@ -56,8 +56,7 @@ encapsulated package FFI
     input Type returnType;
     output Expression returnValue;
     output list<Expression> outputArgs;
-    external "C" returnValue = FFI_callFunction(fnHandle, args, specs, returnType, outputArgs)
-    annotation(Library = "omcruntime");
+    external "C" returnValue = FFI_callFunction(fnHandle, args, specs, returnType, outputArgs);
   end callFunction;
 
 annotation(__OpenModelica_Interface="nf_frontend");

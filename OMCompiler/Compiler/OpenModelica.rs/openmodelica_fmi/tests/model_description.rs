@@ -49,26 +49,6 @@ const FMI2: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   </ModelStructure>
 </fmiModelDescription>"#;
 
-const FMI1: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<fmiModelDescription fmiVersion="1.0" modelName="M" modelIdentifier="M" guid="{tok}"
-                     numberOfContinuousStates="1" numberOfEventIndicators="1">
-  <UnitDefinitions>
-    <BaseUnit unit="rad"><DisplayUnitDefinition displayUnit="deg" gain="57.29"/></BaseUnit>
-  </UnitDefinitions>
-  <ModelVariables>
-    <ScalarVariable name="h" valueReference="1" causality="output">
-      <Real start="1" fixed="true" unit="m"/>
-      <DirectDependency><Name>k</Name></DirectDependency>
-    </ScalarVariable>
-    <ScalarVariable name="k" valueReference="2" variability="parameter">
-      <Real start="0.5"/>
-    </ScalarVariable>
-    <ScalarVariable name="minus_h" valueReference="1" alias="negatedAlias">
-      <Real/>
-    </ScalarVariable>
-  </ModelVariables>
-</fmiModelDescription>"#;
-
 #[test]
 fn fmi3_keeps_what_only_3_0_has() {
     let md = model_description(FMI3).expect("parse");
@@ -109,45 +89,13 @@ fn fmi2_indices_become_value_references() {
 }
 
 #[test]
-fn fmi1_parameters_and_aliases() {
-    let md = model_description(FMI1).expect("parse");
-    assert_eq!(md.fmi_version, FmiVersion::Fmi1);
-    assert!(md.model_exchange.is_some() && md.co_simulation.is_none());
-    assert_eq!(md.number_of_continuous_states(), 1);
-    // 1.0's `variability="parameter"` is 2.0's `causality="parameter"`.
-    let k = md.variable_by_name("k").unwrap();
-    assert_eq!(k.causality, Causality::Parameter);
-    assert_eq!(k.variability, Variability::Fixed);
-    assert_eq!(md.variable_by_name("minus_h").unwrap().alias, Alias::NegatedAlias);
-    // An alias shares the value reference; lookups find the variable itself.
-    assert_eq!(md.variable_by_vr(1).map(|v| v.name.as_str()), Some("h"));
-    // `<DirectDependency>` is 2.0's `<Outputs>` with dependencies.
-    let out = &md.model_structure.outputs;
-    assert_eq!(out.len(), 1);
-    assert_eq!(out[0].dependencies, Some(vec![2]));
-    assert_eq!(md.units[0].display_units[0].factor, 57.29);
-}
-
-#[test]
-fn a_co_simulation_only_fmi1_fmu_reads_its_capabilities() {
-    let xml = FMI1.replace(
-        "<ModelVariables>",
-        "<Implementation><CoSimulation_StandAlone><Capabilities \
-         canHandleVariableCommunicationStepSize=\"true\" canHandleEvents=\"true\" \
-         maxOutputDerivativeOrder=\"2\"/></CoSimulation_StandAlone></Implementation>\
-         <ModelVariables>",
-    );
-    let md = model_description(&xml).expect("parse");
-    let cs = md.co_simulation.as_ref().expect("CoSimulation");
-    assert!(cs.can_handle_variable_communication_step_size && cs.can_handle_events);
-    assert_eq!(cs.max_output_derivative_order, 2);
-    assert!(md.model_exchange.is_none());
-}
-
-#[test]
 fn a_malformed_description_is_rejected_with_a_reason() {
     assert!(model_description("<nope/>").is_err());
     assert!(model_description(r#"<fmiModelDescription fmiVersion="4.0"/>"#).is_err());
+    assert!(matches!(
+        model_description(r#"<fmiModelDescription fmiVersion="1.0" modelName="M" modelIdentifier="M" guid="{tok}"/>"#),
+        Err(Error::UnsupportedVersion(_))
+    ));
     // No modelName.
     assert!(model_description(r#"<fmiModelDescription fmiVersion="3.0"/>"#).is_err());
 }

@@ -260,14 +260,14 @@ pub fn eval_jacobian(
     dense: bool,
 ) -> Result<(), &'static str> {
     let j = unsafe { &mut *jacobian };
-    if j.isBidirectional != 0 && !j.adjointJacobian.is_null() {
+    if j.evalRow.is_some() && j.evalColumn.is_some() {
         return Err("a bidirectionally evaluated Jacobian is not served by this runtime yet");
     }
-    if j.isRowEval != 0 {
+    if j.evalColumn.is_none() && j.evalRow.is_some() {
         return Err("a row-evaluated Jacobian is not served by this runtime yet");
     }
     let stage = crate::support::error_stage::NONLINEARSOLVER;
-    if let Some(f) = j.constantEqns
+    if let Some(f) = j.constColEqns
         && !crate::support::protected(thread_data, stage, || {
             unsafe { f(data, thread_data, jacobian, parent) };
         })
@@ -282,22 +282,23 @@ pub fn eval_jacobian(
         return Ok(());
     }
     let sp = unsafe { &*j.sparsePattern };
+    let Some(eval_column) = j.evalColumn else {
+        if !dense {
+            out[..sp.nnz as usize].fill(0.0);
+        }
+        return Ok(());
+    };
     for color in 0..sp.maxColors {
         for column in 0..j.sizeCols {
             if unsafe { *sp.colorCols.add(column) } == color + 1 {
                 unsafe { *j.seedVars.add(column) = 1.0 };
             }
         }
-        match j.evalColumn {
-            Some(f) => {
-                if !crate::support::protected(thread_data, stage, || {
-                    unsafe { f(data, thread_data, jacobian, parent) };
-                }) {
-                    return Err(MODEL_THREW);
-                }
-            }
-            None => return Err("the Jacobian has no column evaluation"),
-        };
+        if !crate::support::protected(thread_data, stage, || {
+            unsafe { eval_column(data, thread_data, jacobian, parent) };
+        }) {
+            return Err(MODEL_THREW);
+        }
         for column in 0..j.sizeCols {
             if unsafe { *sp.colorCols.add(column) } != color + 1 {
                 continue;
@@ -699,6 +700,7 @@ fn solve_total_pivot(
     if omclog::active(omclog::LS_V) {
         log_vector_tp("SOLUTION:", &b[..size]);
     }
+    let mut ok = true;
     let mut residual_norm = None;
     if ls.method == 1 {
         // The step is added to the old solution, then the inner equations run at
@@ -708,7 +710,19 @@ fn solve_total_pivot(
         }
         let mut res = vec![0.0f64; size.max(1)];
         residual(data, thread_data, ls, aux_x, &mut res);
-        residual_norm = Some(res[..size].iter().map(|v| v * v).sum::<f64>().sqrt());
+        let norm = res[..size].iter().map(|v| v * v).sum::<f64>().sqrt();
+        residual_norm = Some(norm);
+        if norm.is_nan() {
+            ls.numberOfFailures += 1;
+            omclog::warning_with_limit!(
+                omclog::LS,
+                ls.numberOfFailures as u64,
+                unsafe { (*(*data).simulationInfo).maxWarnDisplays as u64 },
+                "Failed to solve linear system of equations (no. {eq}) at time {time:.6}. Residual norm is {}.",
+                omclog::g(norm, 0, 15),
+            );
+            ok = false;
+        }
     } else {
         for i in 0..size {
             unsafe { *aux_x.add(i) = b[i] };
@@ -717,7 +731,7 @@ fn solve_total_pivot(
     if omclog::active(omclog::LS_V) {
         log_solution(data, ls, residual_norm, aux_x, 6);
     }
-    true
+    ok
 }
 
 /// One call of the torn system's residual function at `x`.

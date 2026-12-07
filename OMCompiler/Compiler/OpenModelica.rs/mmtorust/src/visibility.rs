@@ -55,13 +55,11 @@ use crate::unused_functions::RefScan;
 const HANDWRITTEN_EXPORTS: &[&str] = &[
     // openmodelica/src/main.rs → the program entry point.
     "Main.main",
-    // openmodelica_script_util/src/{DynLoadExt,SimulationResults,UnitParserExt,Unzip}.rs,
+    // openmodelica_script_util/src/{SimulationResults,UnitParserExt,Unzip}.rs,
     // openmodelica_backend/src/SerializeSparsityPattern.rs → error reporting.
     "Error.addMessage",
-    // openmodelica_script_util/src/DynLoadExt.rs → diagnostics / flag access.
-    "Error.getCurrentComponent",
+    // openmodelica_backend_main/src/capi.rs → path printing.
     "AbsynUtil.pathString",
-    "Flags.getFlags",
     // openmodelica_frontend/src/Globals.rs → global-state initialisers.
     "Flags.getConfigInt",
     "BaseHashTable.emptyHashTableWork",
@@ -79,6 +77,10 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     // openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs → which discrete
     // variables the event iteration compares.
     "SimCodeCodegenUtil.isCommonSubexpression",
+    // openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/{errors,closures}.rs
+    // → operator priorities for parentheses, function reference names.
+    "ExpressionBasics.priority",
+    "ComponentReference.crefToPath",
     // openmodelica_gendoc/src/{icons,main}.rs → the documentation generator
     // instantiates a library once and renders each class' icon from the model
     // instance, then drops the top scope.

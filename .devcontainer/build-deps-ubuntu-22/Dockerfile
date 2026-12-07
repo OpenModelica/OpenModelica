@@ -1,4 +1,4 @@
-FROM docker.openmodelica.org/build-deps:ubuntu-22.04-debug
+FROM docker.openmodelica.org/build-deps:ubuntu-22.04-debug-2.0.0
 
 ENV SHELL=/bin/bash
 

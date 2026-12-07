@@ -72,8 +72,9 @@ public
 
   // Backend imports
   import NFBackendExtension.BackendInfo;
-  import NBEquation.{Equation, EquationAttributes, EquationPointer, EquationPointers, IfEquationBody, WhenEquationBody, WhenStatement};
-  import NBVariable.{VariablePointer};
+  import NBEquation;
+  import NBEquation.{Equation, EquationAttributes, EquationPointer, IfEquationBody, WhenEquationBody, WhenStatement};
+  import NBVariable.{StateOrder, VariablePointer};
   import BVariable = NBVariable;
   import Replacements = NBReplacements;
   import StrongComponent = NBStrongComponent;
@@ -102,6 +103,8 @@ public
       ComponentRef diffCref                                     "The input will be differentiated w.r.t. this cref (only SIMPLE).";
       list<Pointer<Variable>> new_vars                          "contains all new variables that need to be added to the system";
       Option<UnorderedMap<ComponentRef, ComponentRef>> diff_map "seed and temporary cref map x --> $SEED.MATRIX.x, y --> $pDer.MATRIX.y. Can be used for any differentiation rules";
+      Option<UnorderedMap<ComponentRef, StateOrder>> state_order "known time derivatives of states (only TIME)";
+      list<NBEquation.Iterator> iterators                       "the surrounding for-loops (only TIME)";
       DifferentiationType diffType                              "Differentiation use case (time, simple, function, jacobian)";
       UnorderedMap<Path, Function> funcMap                      "Function tree containing all functions and their known derivatives";
       Boolean scalarized                                        "true if the variables are scalarized";
@@ -117,6 +120,8 @@ public
         diffCref    = ComponentRef.EMPTY(),
         new_vars    = {},
         diff_map    = NONE(),
+        state_order = NONE(),
+        iterators   = {},
         diffType    = ty,
         funcMap     = funcMap,
         scalarized  = false,
@@ -133,6 +138,8 @@ public
         diffCref    = cref,
         new_vars    = {},
         diff_map    = NONE(),
+        state_order = NONE(),
+        iterators   = {},
         diffType    = DifferentiationType.SIMPLE,
         funcMap     = funcMap,
         scalarized  = false,
@@ -204,8 +211,6 @@ public
         Option<Tearing> casual;
         Boolean linear;
         list<StrongComponent> new_slices;
-        UnorderedMap<ComponentRef, EquationPointer> eqn_map;
-        list<tuple<Pointer<Equation>, Integer>> new_tpl_lst;
 
       case StrongComponent.SINGLE_COMPONENT() algorithm
         new_var := differentiateVariablePointer(comp.var, diffArguments_ptr);
@@ -253,15 +258,7 @@ public
 
       case StrongComponent.ENTWINED_COMPONENT() algorithm
         new_slices := list(differentiateStrongComponent(slice, diffArguments_ptr, idx, context, name) for slice in comp.entwined_slices);
-        // the call order refers to the differentiated equations
-        eqn_map := UnorderedMap.new<EquationPointer>(ComponentRef.hash, ComponentRef.isEqual);
-        for tpl in List.zip(comp.entwined_slices, new_slices) loop
-          for eqn_tpl in List.zip(StrongComponent.getEquations(Util.tuple21(tpl)), StrongComponent.getEquations(Util.tuple22(tpl))) loop
-            UnorderedMap.add(Equation.getEqnName(Util.tuple21(eqn_tpl)), Util.tuple22(eqn_tpl), eqn_map);
-          end for;
-        end for;
-        new_tpl_lst := list((UnorderedMap.getSafe(Equation.getEqnName(Util.tuple21(tpl)), eqn_map, sourceInfo()), Util.tuple22(tpl)) for tpl in comp.entwined_tpl_lst);
-      then StrongComponent.ENTWINED_COMPONENT(new_slices, new_tpl_lst, comp.periodic_order);
+      then StrongComponent.ENTWINED_COMPONENT(new_slices, comp.call_order, comp.periodic_order);
 
       case StrongComponent.ALIAS() then differentiateStrongComponent(comp.original, diffArguments_ptr, idx, context, name);
 
@@ -391,10 +388,12 @@ public
       then (Equation.IF_EQUATION(eq.size, ifBody, eq.source, attr), Pointer.access(diffArguments_ptr));
 
       case Equation.FOR_EQUATION() algorithm
+        diffArguments.iterators := eq.iter :: diffArguments.iterators;
         for body_eqn in eq.body loop
           (body_eqn, diffArguments) := differentiateEquation(body_eqn, diffArguments);
           forBody := body_eqn :: forBody;
         end for;
+        diffArguments.iterators := listRest(diffArguments.iterators);
         attr := differentiateEquationAttributes(eq.attr, diffArguments);
       then (Equation.FOR_EQUATION(eq.size,
                                   eq.iter,
@@ -978,6 +977,8 @@ public
         end if;
       then (Expression.UNARY(exp.operator, elem1), diffArguments);
 
+      case Expression.LET() then differentiateExpression(Expression.expandLets(exp), diffArguments);
+
       // ((Real) x)' = (Real) x'
       case Expression.CAST() algorithm
         (elem1, diffArguments) := differentiateExpression(exp.exp, diffArguments);
@@ -1092,6 +1093,7 @@ public
       local
         Expression res;
         UnorderedMap<ComponentRef,ComponentRef> diff_map;
+        UnorderedMap<ComponentRef, StateOrder> state_order;
         list<Subscript> expCrefSubscripts;
         ComponentRef adjointKey;
         list<ComponentRef> elem_crefs;
@@ -1207,12 +1209,10 @@ public
 
       // Types: (TIME)
       // known derivatives by state order
-      case (Expression.CREF(), DifferentiationType.TIME, SOME(diff_map))
-        guard(UnorderedMap.contains(ComponentRef.stripSubscriptsAll(exp.cref), diff_map)) algorithm
-        // get the derivative and reapply subscripts
-        derCref := UnorderedMap.getOrFail(ComponentRef.stripSubscriptsAll(exp.cref), diff_map);
-        derCref := ComponentRef.copySubscripts(exp.cref, derCref);
-        res     := Expression.fromCref(derCref);
+      case (Expression.CREF(), DifferentiationType.TIME, _)
+        guard(hasStateOrder(exp.cref, diffArguments.state_order, diffArguments.iterators)) algorithm
+        SOME(state_order) := diffArguments.state_order;
+        res := StateOrder.derivative(UnorderedMap.getOrFail(ComponentRef.stripSubscriptsAll(exp.cref), state_order), exp.cref);
       then (res, diffArguments);
 
       // Types: (TIME)
@@ -1267,7 +1267,7 @@ public
           // elementwise, everything else that is not in diff_map gets differentiated to zero
           hasSetSub := false;
           elem_crefs := {};
-          if Type.isArray(exp.ty) and Type.hasKnownSize(exp.ty) and Type.sizeOf(exp.ty) <= 256 then
+          if Type.isArray(exp.ty) and Type.hasKnownSize(exp.ty) and Type.sizeOf(exp.ty) <= Flags.getConfigInt(Flags.MAX_ARRAY_EXPANSION) then
             elem_crefs := listReverse(ComponentRef.scalarizeAll(exp.cref, false));
             for c in elem_crefs loop
               if UnorderedMap.contains(c, diff_map) then
@@ -1358,7 +1358,7 @@ public
             end if;
           end for;
           // a slice (e.g. i[1:2]) of variables whose elements are the seeds needs to be expanded as well
-          if not hasSetSub and Type.isArray(exp.ty) and Type.hasKnownSize(exp.ty) and Type.sizeOf(exp.ty) <= 256 then
+          if not hasSetSub and Type.isArray(exp.ty) and Type.hasKnownSize(exp.ty) and Type.sizeOf(exp.ty) <= Flags.getConfigInt(Flags.MAX_ARRAY_EXPANSION) then
             for c in listReverse(ComponentRef.scalarizeAll(exp.cref, false)) loop
               if UnorderedMap.contains(c, diff_map) then
                 hasSetSub := true;
@@ -1395,6 +1395,25 @@ public
 
     end match;
   end differentiateComponentRef;
+
+  function hasStateOrder
+    input ComponentRef cref;
+    input Option<UnorderedMap<ComponentRef, StateOrder>> state_order;
+    input list<NBEquation.Iterator> iters;
+    output Boolean b;
+  protected
+    UnorderedMap<ComponentRef, StateOrder> map;
+  algorithm
+    b := match state_order
+      case SOME(map) then match UnorderedMap.get(ComponentRef.stripSubscriptsAll(cref), map)
+        local
+          StateOrder order;
+        case SOME(order) then StateOrder.covers(order, cref, iters);
+        else false;
+      end match;
+      else false;
+    end match;
+  end hasStateOrder;
 
   function makeShapedArray
     "Builds an array expression of type ty from its scalar elements given in row-major
@@ -1589,7 +1608,7 @@ public
     end match;
     if listEmpty(subs) or List.all(subs, Subscript.isLiteral) then return; end if;
     base_ty := ComponentRef.getSubscriptedType(base, true);
-    if not Type.isArray(base_ty) or Type.sizeOf(base_ty) > 256 then return; end if;
+    if not Type.isArray(base_ty) or Type.sizeOf(base_ty) > Flags.getConfigInt(Flags.MAX_ARRAY_EXPANSION) then return; end if;
     elem_crefs := listReverse(ComponentRef.scalarizeAll(base, false));
     found := false;
     for c in elem_crefs loop
@@ -1697,7 +1716,9 @@ public
         Expression ret, arg;
         Call call;
         Option<Function> func_opt, der_func_opt;
-        Function func, der_func;
+        Function func, der_func, fit_func;
+        Option<Expression> der_arg_opt;
+        list<String> zero_inputs = {};
         list<Expression> arguments = {};
         list<tuple<Expression, InstNode>> arguments_inputs;
         InstNode inp;
@@ -1760,6 +1781,16 @@ public
             isReal    := Type.isReal(Type.arrayElementType(Expression.typeOf(arg))) or Type.isRecord(Type.arrayElementType(Expression.typeOf(arg)));
             isFunc    := InstNode.isFunction(inp);
             isSkipped := Util.applyOptionOrDefault(func.interfaceDiffInfo, function UnorderedSet.contains(key = inp), false);
+            // an input that an earlier derivative differentiated has a derivative input.
+            // That is its derivative if the call passes the derivative of arg to it, else it is zero.
+            der_arg_opt := if isSkipped and isReal then derivativeInputArgument(inp, arguments_inputs, Util.getOption(func.interfaceDiffInfo)) else NONE();
+            if isSome(der_arg_opt) then
+              if isDerivativeOf(Util.getOption(der_arg_opt), arg, diffArguments) then
+                isSkipped := false;
+              else
+                zero_inputs := InstNode.name(inp) :: zero_inputs;
+              end if;
+            end if;
             if isSkipped or not (isFunc or (isCont and isReal)) then
               // add to map; if it is not Real also already set to true (always removed from interface)
               UnorderedMap.add(InstNode.name(inp), not (isFunc or isReal), interface_map);
@@ -1767,10 +1798,15 @@ public
           end for;
 
           // try to get a fitting function from derivatives -> if none is found, differentiate
-          der_func_opt := Function.getDerivative(func, interface_map);
+          fit_func := func;
+          if not listEmpty(zero_inputs) then
+            // a derivative that uses $fDER_x as the derivative of x does not fit a zero derivative of x
+            fit_func.derivatives := List.filterOnTrue(func.derivatives, function hasZeroDerivatives(names = zero_inputs));
+          end if;
+          der_func_opt := Function.getDerivative(fit_func, interface_map);
           if isSome(der_func_opt) then
             SOME(der_func) := der_func_opt;
-            der_func := addDiffInfo(func, der_func, diffArguments);
+            der_func := addDiffInfo(func, der_func, interface_map, diffArguments);
           elseif List.any(func.inputs, InstNode.isFunction) then
             // the body calls the function input, which has no derivative (e.g. solveOneNonlinearEquation)
             fail();
@@ -2475,6 +2511,7 @@ public
       case "ceil"     then Expression.REAL(0.0);
       case "floor"    then Expression.REAL(0.0);
       case "integer"  then Expression.INTEGER(0);
+      case "Integer"  then Expression.INTEGER(0);
 
       // abs(arg) -> sign(arg)
       case "abs" then Expression.CAST(
@@ -2666,14 +2703,14 @@ public
         ret2 := Expression.negate(exp2);                                      // -div(arg1, arg2)
       then (Expression.REAL(1), ret2);
 
-      // d/darg1 atan2(arg1, arg2) -> -arg2/(arg1^2+arg2^2)
-      // d/darg2 atan2(arg1, arg2) ->  arg1/(arg1^2+arg2^2)
+      // d/darg1 atan2(arg1, arg2) ->  arg2/(arg1^2+arg2^2)
+      // d/darg2 atan2(arg1, arg2) -> -arg1/(arg1^2+arg2^2)
       case "atan2" algorithm
         exp1 := Expression.BINARY(arg1, powOp, Expression.REAL(2.0));         // arg1^2
         exp2 := Expression.BINARY(arg2, powOp, Expression.REAL(2.0));         // arg2^2
         exp1 := Expression.MULTARY({exp1, exp2}, {}, addOp);                  // arg1^2+arg2^2
-        ret1 := Expression.MULTARY({Expression.negate(arg2)}, {exp1}, mulOp); // -arg2/(arg1^2+arg2^2)
-        ret2 := Expression.MULTARY({arg1}, {exp1}, mulOp);                    //  arg1/(arg1^2+arg2^2)
+        ret1 := Expression.MULTARY({arg2}, {exp1}, mulOp);                    //  arg2/(arg1^2+arg2^2)
+        ret2 := Expression.MULTARY({Expression.negate(arg1)}, {exp1}, mulOp); // -arg1/(arg1^2+arg2^2)
       then (ret1, ret2);
 
       else algorithm
@@ -2688,27 +2725,28 @@ public
     Current approach only works if differentiated in the proper order."
     input Function func;
     input output Function der_func;
+    input UnorderedMap<String, Boolean> interface_map;
     input output DifferentiationArguments diffArguments;
   protected
     UnorderedSet<InstNode> diffInfo;
   algorithm
+    // a generated derivative is in the function tree with its derivatives
+    der_func := UnorderedMap.getOrDefault(der_func.path, diffArguments.funcMap, der_func);
+    if isSome(der_func.interfaceDiffInfo) then
+      return;
+    end if;
+
     // use the previous differentiation info and extend upon it
     diffInfo := match func.interfaceDiffInfo
       case SOME(diffInfo) then UnorderedSet.copy(diffInfo);
       else UnorderedSet.new(InstNode.hash, InstNode.nameEqual);
     end match;
 
-    // add all interface nodes of func (inputs, locals, outputs) since all have been
-    // differentiated to produce der_func; this prevents re-differentiation of func.outputs
-    // that became locals in der_func when creating higher-order derivatives
+    // the inputs of func that got a derivative input in der_func, see derivativeInputs
     for node in func.inputs loop
-      UnorderedSet.add(node, diffInfo);
-    end for;
-    for node in func.locals loop
-      UnorderedSet.add(node, diffInfo);
-    end for;
-    for o in func.outputs loop
-      UnorderedSet.add(InstNode.fromHandle(o), diffInfo);
+      if not UnorderedMap.getOrDefault(InstNode.name(node), interface_map, false) then
+        UnorderedSet.add(node, diffInfo);
+      end if;
     end for;
 
     der_func.interfaceDiffInfo  := SOME(diffInfo);
@@ -2758,7 +2796,8 @@ public
               else UnorderedSet.new(InstNode.hash, InstNode.nameEqual);
             end match;
 
-            createInterfaceDerivatives(der_func.inputs, interface_map, diff_map);
+            createInterfaceDerivatives(der_func.inputs, interface_map, diff_map,
+              SOME(derivativeInputs(der_func.inputs, der_func.inputs, diffInfo)));
             createInterfaceDerivatives(der_func.locals, interface_map, diff_map);
             createInterfaceDerivatives(list(InstNode.fromHandle(o) for o in der_func.outputs), interface_map, diff_map);
             funcDiffArgs.diff_map := SOME(diff_map);
@@ -2776,7 +2815,7 @@ public
             new_cls.elements := ClassTree.appendComponentsToFlatTree(locals, new_cls.elements);
 
             // differentiate slots
-            (slots, funcDiffArgs) := createSlotDerivatives(der_func.slots, interface_map, diff_map, funcDiffArgs);
+            (slots, funcDiffArgs) := createSlotDerivatives(der_func.slots, interface_map, der_func.interfaceDiffInfo, diff_map, funcDiffArgs);
             der_func.slots        := listAppend(der_func.slots, slots);
 
             // create "fake" function with correct interface to have the interface
@@ -2956,12 +2995,90 @@ public
       d_node := ComponentRef.node(diff_cref);
   end differentiateFunctionInterfaceNode;
 
+  function derivativeInputs<T>
+    "Maps the name of each input that an earlier derivative already
+    differentiated to the element of values at the position of its derivative
+    input. These inputs are in diffInfo. Their derivative inputs are the last
+    inputs, in the same order (MLS 3.7, section 12.7.1)."
+    input list<InstNode> inputs;
+    input list<T> values "one for each input";
+    input UnorderedSet<InstNode> diffInfo;
+    output UnorderedMap<String, T> map;
+  protected
+    list<InstNode> diff_inputs = list(i for i guard UnorderedSet.contains(i, diffInfo) in inputs);
+  algorithm
+    map := UnorderedMap.fromLists(list(InstNode.name(i) for i in diff_inputs),
+      List.lastN(values, listLength(diff_inputs)), stringHashDjb2, stringEqual);
+  end derivativeInputs;
+
+  function derivativeInputArgument
+    "Returns the argument of the derivative input of an input that an earlier
+    derivative already differentiated."
+    input InstNode inp;
+    input list<tuple<Expression, InstNode>> arguments_inputs;
+    input UnorderedSet<InstNode> diffInfo;
+    output Option<Expression> der_arg;
+  protected
+    list<Expression> args;
+    list<InstNode> inputs;
+  algorithm
+    (args, inputs) := List.unzip(arguments_inputs);
+    der_arg := UnorderedMap.get(InstNode.name(inp), derivativeInputs(inputs, args, diffInfo));
+  end derivativeInputArgument;
+
+  function isDerivativeOf
+    "Returns true if der_arg is the derivative of arg."
+    input Expression der_arg;
+    input Expression arg;
+    input DifferentiationArguments diffArguments;
+    output Boolean b;
+  protected
+    Expression diff_arg;
+  algorithm
+    b := match diffArguments.diffType
+      // the arguments of a call made by time differentiation are x and der(x)
+      case DifferentiationType.TIME then true;
+      case DifferentiationType.FUNCTION algorithm
+        (diff_arg, _) := differentiateExpression(arg, diffArguments);
+      then Expression.isEqual(SimplifyExp.simplify(diff_arg), SimplifyExp.simplify(der_arg));
+      else false;
+    end match;
+  end isDerivativeOf;
+
+  function hasZeroDerivatives
+    "Returns true if fnDer has a zero derivative condition for each name."
+    input FunctionDerivative fnDer;
+    input list<String> names;
+    output Boolean b = true;
+  protected
+    String name;
+    NFFunctionDerivative.Condition cond;
+    Boolean found;
+  algorithm
+    for n in names loop
+      found := false;
+      for condition in fnDer.conditions loop
+        (_, name, cond) := condition;
+        if name == n and cond == NFFunctionDerivative.Condition.ZERO_DERIVATIVE then
+          found := true;
+        end if;
+      end for;
+      if not found then
+        b := false;
+        return;
+      end if;
+    end for;
+  end hasZeroDerivatives;
+
   function createInterfaceDerivatives
     input list<InstNode> interface_nodes;
     input UnorderedMap<String, Boolean> interface_map;
     input UnorderedMap<ComponentRef, ComponentRef> diff_map;
+    input Option<UnorderedMap<String, InstNode>> derivative_inputs = NONE() "see derivativeInputs";
   protected
     ComponentRef cref;
+    Option<InstNode> der_node;
+    UnorderedMap<String, InstNode> der_map;
 
     function addCref
       input ComponentRef cref;
@@ -2978,11 +3095,30 @@ public
         addCref(child, diff_map);
       end for;
     end addCref;
+
+    function addDerivativeInputCref
+      input ComponentRef cref;
+      input ComponentRef diff_cref;
+      input UnorderedMap<ComponentRef, ComponentRef> diff_map;
+    algorithm
+      UnorderedMap.add(cref, diff_cref, diff_map);
+      for children in List.zip(ComponentRef.getRecordChildren(cref), ComponentRef.getRecordChildren(diff_cref)) loop
+        addDerivativeInputCref(Util.tuple21(children), Util.tuple22(children), diff_map);
+      end for;
+    end addDerivativeInputCref;
   algorithm
     for node in interface_nodes loop
       if not UnorderedMap.contains(InstNode.name(node), interface_map) then
         cref := ComponentRef.fromNode(node, InstNode.getType(node));
-        addCref(cref, diff_map);
+        der_node := match derivative_inputs
+          case SOME(der_map) then UnorderedMap.get(InstNode.name(node), der_map);
+          else NONE();
+        end match;
+        if isSome(der_node) then
+          addDerivativeInputCref(cref, ComponentRef.fromNode(Util.getOption(der_node), InstNode.getType(Util.getOption(der_node))), diff_map);
+        else
+          addCref(cref, diff_map);
+        end if;
       end if;
     end for;
   end createInterfaceDerivatives;
@@ -2991,6 +3127,7 @@ public
     input list<Slot> slots;
     output list<Slot> new_slots = {};
     input UnorderedMap<String, Boolean> interface_map;
+    input Option<UnorderedSet<InstNode>> diffInfo "inputs that already have a derivative input";
     input UnorderedMap<ComponentRef, ComponentRef> diff_map;
     input output DifferentiationArguments diffArgs;
   protected
@@ -2998,7 +3135,8 @@ public
     Integer local_index = listLength(slots) + 1;
   algorithm
     for slot in slots loop
-      if not  UnorderedMap.contains(InstNode.name(slot.node), interface_map) then
+      if not (UnorderedMap.contains(InstNode.name(slot.node), interface_map)
+          or Util.applyOptionOrDefault(diffInfo, function UnorderedSet.contains(key = slot.node), false)) then
         (d_node, diffArgs) := differentiateFunctionInterfaceNode(slot.node, diff_map, diffArgs);
         slot.node := d_node;
         slot.index := local_index;
@@ -3571,16 +3709,16 @@ public
           addOp := Operator.fromClassification((NFOperator.MathClassification.ADDITION, sizeClass), operator.ty);
           current_grad := diffArguments.current_grad; // upstream gradient
 
-          diffArguments.current_grad := Expression.MULTARY({current_grad, exp2, Expression.BINARY(exp1, operator, minusOne(exp2, addOp))}, {}, makeMulFromOperator(operator));
+          diffArguments.current_grad := Expression.MULTARY({current_grad, exp2, Expression.BINARY(exp1, operator, minusOne(exp2, addOp))}, {}, makePowerMul(operator));
           (diffExp1, diffArguments) := differentiateExpression(exp1, diffArguments);
 
-          diffArguments.current_grad := Expression.MULTARY({current_grad, exp, expLog(exp1)}, {}, makeMulFromOperator(operator));
+          diffArguments.current_grad := Expression.MULTARY({current_grad, exp, expLog(exp1)}, {}, makePowerMul(operator));
           (diffExp2, diffArguments) := differentiateExpression(exp2, diffArguments);
 
           diffArguments.current_grad := current_grad;
           diffExp1 := SimplifyExp.simplifyDump(diffExp1, true, getInstanceName());
           diffExp2 := SimplifyExp.simplifyDump(diffExp2, true, getInstanceName());
-          mulOp := Operator.fromClassification((NFOperator.MathClassification.MULTIPLICATION, sizeClass), operator.ty);
+          mulOp := makePowerMul(operator);
 
           res := match (Expression.isZero(diffExp1), Expression.isZero(diffExp2))
             // Power (POW, POW_EW, ...) with constant exponent and constant base
@@ -4027,6 +4165,20 @@ protected
   algorithm
     mulOp := Operator.fromClassification((NFOperator.MathClassification.MULTIPLICATION, Operator.getSizeClassification(operator)), operator.ty);
   end makeMulFromOperator;
+
+  function makePowerMul
+    "The multiplication of the factors of the derivative of a power. For arrays
+     they are multiplied element-wise, e.g. (x .^ r)' = r * x .^ (r - 1) .* x'."
+    input Operator operator;
+    output Operator mulOp;
+  protected
+    NFOperator.SizeClassification sc = Operator.getSizeClassification(operator);
+  algorithm
+    if sc == NFOperator.SizeClassification.ARRAY_SCALAR or sc == NFOperator.SizeClassification.SCALAR_ARRAY then
+      sc := NFOperator.SizeClassification.ELEMENT_WISE;
+    end if;
+    mulOp := Operator.fromClassification((NFOperator.MathClassification.MULTIPLICATION, sc), operator.ty);
+  end makePowerMul;
 
   function typeTransposeCall
     "Create a typed builtin transpose(mat) call without expanding mat.

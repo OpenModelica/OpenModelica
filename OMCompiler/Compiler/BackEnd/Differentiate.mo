@@ -77,12 +77,14 @@ protected import ExpressionSimplify;
 protected import Flags;
 protected import Inline;
 protected import List;
+protected import Pointer;
+protected import MetaModelica.Dangerous.listReverseInPlace;
 protected import SCode;
 protected import StringUtil;
 protected import TypesDump;
 protected import Types;
 protected import Util;
-protected import SymbolicJacobian.DAE_CJ;
+protected import SymbolicJacobianUtil.DAE_CJ;
 
 constant Integer defaultMaxIter = 20;
 
@@ -157,7 +159,7 @@ algorithm
     diffData := BackendDAE.emptyInputData;
     diffData.dependenentVars := SOME(inVariables);
     diffData.knownVars := SOME(knvars);
-    (dexp, funcs) := differentiateExp(inExp, DAE.crefTime, diffData, BackendDAE.DIFFERENTIATION_TIME(), funcs, defaultMaxIter);
+    (dexp, funcs) := differentiateExpShared(inExp, DAE.crefTime, diffData, BackendDAE.DIFFERENTIATION_TIME(), funcs, defaultMaxIter);
     (outExp, _) := ExpressionSimplify.simplify(dexp);
     outShared := BackendDAEUtil.setSharedFunctionTree(inShared, funcs);
     if Flags.isSet(Flags.DEBUG_DIFFERENTIATION) then
@@ -314,10 +316,10 @@ algorithm
     // equations
     case BackendDAE.EQUATION(exp=e1, scalar=e2, source=source, attr=eqAttr)
       algorithm
-        (e1_1, funcs) := differentiateExp(e1, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, defaultMaxIter);
+        (e1_1, funcs) := differentiateExpShared(e1, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, defaultMaxIter);
         (e1_1, _) := ExpressionSimplify.simplify(e1_1);
 
-        (e2_1, funcs) := differentiateExp(e2, inDiffwrtCref, inInputData, inDiffType, funcs, defaultMaxIter);
+        (e2_1, funcs) := differentiateExpShared(e2, inDiffwrtCref, inInputData, inDiffType, funcs, defaultMaxIter);
         (e2_1, _) := ExpressionSimplify.simplify(e2_1);
 
         op1 := DAE.OP_DIFFERENTIATE(inDiffwrtCref, e1, e1_1);
@@ -335,7 +337,7 @@ algorithm
         (e1_1, funcs) := differentiateExp(e1, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, defaultMaxIter);
         (e1_1, _) := ExpressionSimplify.simplify(e1_1);
 
-        (e2_1, funcs) := differentiateExp(e2, inDiffwrtCref, inInputData, inDiffType, funcs, defaultMaxIter);
+        (e2_1, funcs) := differentiateExpShared(e2, inDiffwrtCref, inInputData, inDiffType, funcs, defaultMaxIter);
         (e2_1, _) := ExpressionSimplify.simplify(e2_1);
 
         op1 := DAE.OP_DIFFERENTIATE(inDiffwrtCref, e1, e1_1);
@@ -349,7 +351,7 @@ algorithm
     case BackendDAE.RESIDUAL_EQUATION(exp=e1, source=source, attr=eqAttr)
       algorithm
 
-        (e1_1, funcs) := differentiateExp(e1, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, defaultMaxIter);
+        (e1_1, funcs) := differentiateExpShared(e1, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, defaultMaxIter);
         (e1_1, _) := ExpressionSimplify.simplify(e1_1);
 
         op1 := DAE.OP_DIFFERENTIATE(inDiffwrtCref, e1, e1_1);
@@ -639,6 +641,11 @@ algorithm
     case DAE.ICONST() then (DAE.ICONST(0), inFunctionTree);
     case DAE.RCONST() then (DAE.RCONST(0.0), inFunctionTree);
 
+    // a let expression is closed, so the name is bound by an enclosing let
+    case DAE.CREF(componentRef=DAE.CREF_IDENT(ident=s1, subscriptLst={}), ty=tp)
+      guard isTimeDifferentiation(inDiffType) and Expression.isLetName(s1)
+      then (DAE.CREF(DAE.CREF_IDENT(Expression.letDerivativeName(s1), tp, {}), tp), inFunctionTree);
+
     case DAE.CREF(componentRef=cref, ty=tp) algorithm
       if ComponentReference.isStartCref(cref) then
         // differentiate start value
@@ -673,6 +680,11 @@ algorithm
     then (res, functionTree);
 
     // differentiate homotopy
+    // the code generators use the trivial implementation homotopy(a, s) = a in functions
+    case DAE.CALL(path=Absyn.IDENT(name="homotopy"), expLst={actual, _})
+      guard valueEq(inDiffType, BackendDAE.DIFFERENTIATION_FUNCTION())
+      then differentiateExp(actual, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+
     case DAE.CALL(path=Absyn.IDENT(name="homotopy"), expLst={actual, simplified}) algorithm
       lambda := Expression.crefExp(ComponentReferenceBasics.makeCrefIdent(BackendDAE.homotopyLambda, DAE.T_REAL_DEFAULT, {}));
       (e1, functionTree) := differentiateExp(actual, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
@@ -750,6 +762,12 @@ algorithm
         end if;
       then (res, functionTree);
 
+    case DAE.LET() guard isTimeDifferentiation(inDiffType)
+      then differentiateLet(inExp, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter-1);
+
+    case DAE.LET()
+      then differentiateExp(Expression.expandLets(inExp), inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter-1);
+
     case e1 as DAE.RSUB()
       algorithm
         // Try simplifying first.
@@ -779,9 +797,13 @@ algorithm
 
     case DAE.SIZE() then (inExp, inFunctionTree);
 
-    case DAE.REDUCTION()
+    // a linear reduction over discrete iterators, which have no derivative
+    case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = Absyn.IDENT(s1)))
+      guard s1 == "array" or s1 == "sum"
       algorithm
-        (res1, functionTree) := differentiateExp(inExp.expr, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter-1);
+        (res1, functionTree) := differentiateExp(inExp.expr, inDiffwrtCref,
+          addGlobalVars(list(reductionIteratorVar(iter) for iter in inExp.iterators), inInputData),
+          inDiffType, inFunctionTree, maxIter-1);
 
         if not referenceEq(inExp.expr, res1) then
           res := DAE.REDUCTION(inExp.reductionInfo, res1, inExp.iterators);
@@ -802,6 +824,66 @@ algorithm
   end match;
   if debug then print("Differentiate-Exp-result: " + ExpressionBasics.printExpStr(outDiffedExp) + "\n"); end if;
 end differentiateExp;
+
+protected function differentiateLet
+  "d(let v = e in b) = let v = e in let v$DER = de in db, where db uses v$DER
+   for the derivative of v. A body that already binds v$DER is kept as it is."
+  input DAE.Exp inExp;
+  input DAE.ComponentRef inDiffwrtCref;
+  input BackendDAE.DifferentiateInputData inInputData;
+  input BackendDAE.DifferentiationType inDiffType;
+  input AvlTreePathFunction.Tree inFunctionTree;
+  input Integer maxIter;
+  output DAE.Exp outExp;
+  output AvlTreePathFunction.Tree outFunctionTree;
+protected
+  String name, der_name;
+  DAE.Exp binding, body, der_binding, der_body;
+algorithm
+  DAE.LET(name = name, binding = binding, body = body) := inExp;
+  der_name := Expression.letDerivativeName(name);
+  (der_body, outFunctionTree) := differentiateExp(body, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+
+  outExp := match body
+    case DAE.LET() guard body.name == der_name then DAE.LET(name, binding, der_body);
+    else
+      algorithm
+        (der_binding, outFunctionTree) := differentiateExp(binding, inDiffwrtCref, inInputData, inDiffType, outFunctionTree, maxIter);
+        (der_binding, _) := ExpressionSimplify.simplify(der_binding);
+      then DAE.LET(name, binding, DAE.LET(der_name, der_binding, der_body));
+  end match;
+end differentiateLet;
+
+protected function isTimeDifferentiation
+  input BackendDAE.DifferentiationType diffType;
+  output Boolean b;
+algorithm
+  b := match diffType
+    case BackendDAE.DIFFERENTIATION_TIME() then true;
+    else false;
+  end match;
+end isTimeDifferentiation;
+
+protected function differentiateExpShared
+  "Differentiates an expression with respect to time. The subexpressions are
+   bound with let expressions first, so that the derivative refers to them and
+   does not copy them. The bindings that are not shared are put back."
+  input DAE.Exp inExp;
+  input DAE.ComponentRef inDiffwrtCref;
+  input BackendDAE.DifferentiateInputData inInputData;
+  input BackendDAE.DifferentiationType inDiffType;
+  input AvlTreePathFunction.Tree inFunctionTree;
+  input Integer maxIter;
+  output DAE.Exp outExp;
+  output AvlTreePathFunction.Tree outFunctionTree;
+algorithm
+  if isTimeDifferentiation(inDiffType) then
+    (outExp, outFunctionTree) := differentiateExp(Expression.letBindSubExps(inExp), inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+    (outExp, _) := ExpressionSimplify.simplify(Expression.simplifyLets(outExp));
+  else
+    (outExp, outFunctionTree) := differentiateExp(inExp, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+  end if;
+end differentiateExpShared;
 
 protected function differentiateStatements
   input list<DAE.Statement> inStmts;
@@ -843,13 +925,9 @@ algorithm
         (derivedLHS, functions) := differentiateExp(lhs, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
         (derivedRHS, functions) := differentiateExp(rhs, inDiffwrtCref, inInputData, inDiffType, functions, maxIter);
         (derivedRHS,_) := ExpressionSimplify.simplify(derivedRHS);
-        /* if assigment is empty remove derived assignment */
-        if (Expression.isZero(derivedLHS)) then
-          derivedStatements1 := {currStatement};
-        else
-          derivedStatements1 := {DAE.STMT_ASSIGN(type_, derivedLHS, derivedRHS, source), currStatement};
-        end if;
-        derivedStatements2 := listAppend(derivedStatements1, inStmtsAccum);
+        // inStmtsAccum is reversed. The derivative goes before the statement,
+        // since it needs the values from before the assignment.
+        derivedStatements2 := currStatement :: List.append_reverse(makeDerivedAssignment(type_, derivedLHS, derivedRHS, source, false), inStmtsAccum);
         (derivedStatements2, functions) := differentiateStatements(restStatements, inDiffwrtCref, inInputData, inDiffType, derivedStatements2, functions, maxIter);
       then (derivedStatements2, functions);
 
@@ -861,8 +939,8 @@ algorithm
         exptl := List.zip(dexpLst, expLstRHS);
         optDerivedStatements1 := List.map2(exptl, makeAssignmentfromTuple, source, inFunctionTree);
         derivedStatements1 := list(Util.getOption(s) for s guard isSome(s) in optDerivedStatements1);
-        derivedStatements2 := listAppend(derivedStatements1, {currStatement});
-        derivedStatements1 := listAppend(derivedStatements2, inStmtsAccum);
+        derivedStatements1 := orderSimultaneousAssignments(derivedStatements1);
+        derivedStatements1 := currStatement :: List.append_reverse(derivedStatements1, inStmtsAccum);
         (derivedStatements2, functions) := differentiateStatements(restStatements, inDiffwrtCref, inInputData, inDiffType, derivedStatements1, functions, maxIter);
       then (derivedStatements2, functions);
 
@@ -872,8 +950,7 @@ algorithm
         (derivedRHS as DAE.CALL(attr=DAE.CALL_ATTR(ty=type_)), functions) := differentiateExp(rhs, inDiffwrtCref, inInputData, inDiffType, functions, maxIter);
         optDerivedStatements1 := {SOME(DAE.STMT_TUPLE_ASSIGN(type_, dexpLst, derivedRHS, source))};
         derivedStatements1 := list(Util.getOption(s) for s guard isSome(s) in optDerivedStatements1);
-        derivedStatements2 := listAppend(derivedStatements1, {currStatement});
-        derivedStatements1 := listAppend(derivedStatements2, inStmtsAccum);
+        derivedStatements1 := currStatement :: List.append_reverse(derivedStatements1, inStmtsAccum);
         (derivedStatements2, functions) := differentiateStatements(restStatements, inDiffwrtCref, inInputData, inDiffType, derivedStatements1, functions, maxIter);
       then (derivedStatements2, functions);
 
@@ -882,8 +959,7 @@ algorithm
         (derivedLHS, functions) := differentiateExp(lhs, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
         (derivedRHS, functions) := differentiateExp(rhs, inDiffwrtCref, inInputData, inDiffType, functions, maxIter);
         (derivedRHS,_) := ExpressionSimplify.simplify(derivedRHS);
-        derivedStatements1 := {DAE.STMT_ASSIGN_ARR(type_, derivedLHS, derivedRHS, source), currStatement};
-        derivedStatements2 := listAppend(derivedStatements1, inStmtsAccum);
+        derivedStatements2 := currStatement :: List.append_reverse(makeDerivedAssignment(type_, derivedLHS, derivedRHS, source, true), inStmtsAccum);
         (derivedStatements2, functions) := differentiateStatements(restStatements, inDiffwrtCref, inInputData, inDiffType, derivedStatements2, functions, maxIter);
       then (derivedStatements2, functions);
 
@@ -998,23 +1074,74 @@ algorithm
   end matchcontinue;
 end differentiateStatements;
 
-protected function isDiscreteAssignStatment
-  input DAE.Statement inStmt;
-  output Boolean out;
+protected function orderSimultaneousAssignments
+  "Orders assignments that are simultaneous, such as the parts of a tuple
+   assignment, so that none reads a variable that an earlier one assigns.
+   Fails if there is no such order."
+  input list<DAE.Statement> inStmts;
+  output list<DAE.Statement> outStmts = {};
+protected
+  list<DAE.Statement> rest = inStmts;
+  Option<DAE.Statement> first;
 algorithm
-  out := match inStmt
-   local
-     DAE.Type tp;
-    case DAE.STMT_ASSIGN(type_= tp)
-    then Types.isDiscreteType(tp);
-    case DAE.STMT_ASSIGN_ARR(type_= tp)
-    then Types.isDiscreteType(tp);
-    case DAE.STMT_TUPLE_ASSIGN(type_= tp)
-    then Types.isDiscreteType(tp);
-    else false;
-  end match;
-end isDiscreteAssignStatment;
+  while not listEmpty(rest) loop
+    (rest, first) := List.deleteMemberOnTrue(rest, rest, isUnreadAssignment);
+    outStmts := Util.getOption(first) :: outStmts;
+  end while;
+  outStmts := listReverseInPlace(outStmts);
+end orderSimultaneousAssignments;
 
+protected function isUnreadAssignment
+  "Returns true if no other statement in stmts reads what stmt assigns."
+  input list<DAE.Statement> stmts;
+  input DAE.Statement stmt;
+  output Boolean unread = true;
+protected
+  DAE.Exp lhs, rhs;
+  list<DAE.ComponentRef> crefs;
+algorithm
+  DAE.STMT_ASSIGN(exp1 = lhs) := stmt;
+  crefs := Expression.extractCrefsFromExp(lhs);
+  for other in stmts loop
+    if not referenceEq(other, stmt) then
+      DAE.STMT_ASSIGN(exp = rhs) := other;
+      if List.any(crefs, function expHasRelatedCref(exp = rhs)) then
+        unread := false;
+        return;
+      end if;
+    end if;
+  end for;
+end isUnreadAssignment;
+
+protected function makeDerivedAssignment
+  "An assignment to the derivative of a cref with a variable index, which is an
+   if-expression, becomes an if-statement. The index has a known value in each
+   branch, which simplifies the right-hand side. Assignments to zero are removed."
+  input DAE.Type ty;
+  input DAE.Exp lhs;
+  input DAE.Exp rhs;
+  input DAE.ElementSource source;
+  input Boolean isArray;
+  output list<DAE.Statement> stmts;
+protected
+  DAE.Exp then_rhs, else_rhs;
+algorithm
+  stmts := match lhs
+    local
+      DAE.Exp cond, index, value;
+    case _ guard Expression.isZero(lhs) then {};
+    case DAE.IFEXP(expCond = cond as DAE.RELATION(exp1 = index, operator = DAE.EQUAL(), exp2 = value))
+      algorithm
+        (then_rhs, _) := Expression.replaceExp(rhs, index, value);
+        (then_rhs, _) := ExpressionSimplify.simplify(then_rhs);
+        (else_rhs, _) := Expression.replaceExp(rhs, cond, DAE.BCONST(false));
+        (else_rhs, _) := ExpressionSimplify.simplify(else_rhs);
+      then {DAE.STMT_IF(cond, makeDerivedAssignment(ty, lhs.expThen, then_rhs, source, isArray),
+                        DAE.ELSE(makeDerivedAssignment(ty, lhs.expElse, else_rhs, source, isArray)), source)};
+    case _ guard isArray then {DAE.STMT_ASSIGN_ARR(ty, lhs, rhs, source)};
+    else {DAE.STMT_ASSIGN(ty, lhs, rhs, source)};
+  end match;
+end makeDerivedAssignment;
 
 protected function makeAssignmentfromTuple
 "Help function for differentiateStatements"
@@ -1283,6 +1410,26 @@ algorithm
       then
         (res, inFunctionTree);
 
+    // d(u[k])/d(x) => if k == 1 then d(u[1])/d(x) elseif ... else d(u[n])/d(x)
+    case (DAE.CREF(componentRef = cr, ty = tp), _, _, BackendDAE.GENERIC_GRADIENT())
+      guard hasVariableIndex(cr)
+      algorithm
+        (e, expl, scalarCrefs) := expandFirstVariableIndex(cr);
+        outFunctionTree := inFunctionTree;
+        diffed_exps := {};
+        for cref in scalarCrefs loop
+          (res1, outFunctionTree) := differentiateCrefs(Expression.makeCrefExp(cref, tp), inDiffwrtCref, inInputData, inDiffType, outFunctionTree, maxIter);
+          diffed_exps := res1 :: diffed_exps;
+        end for;
+        res :: diffed_exps := diffed_exps;
+        _ :: expl := listReverse(expl);
+        for i in expl loop
+          res1 :: diffed_exps := diffed_exps;
+          res := DAE.IFEXP(DAE.RELATION(e, DAE.EQUAL(Expression.typeof(e)), i, -1, NONE()), res1, res);
+        end for;
+      then
+        (res, outFunctionTree);
+
     // d(x)/d(x) => generate seed variables
     case ((DAE.CREF(componentRef = cr,ty = tp)), _, BackendDAE.DIFFINPUTDATA(independenentVars=SOME(timevars),matrixName=SOME(matrixName)), BackendDAE.GENERIC_GRADIENT())
       algorithm
@@ -1403,17 +1550,68 @@ algorithm
   if debug then print("outCref: " + ComponentReferenceBasics.printComponentRefStr(outCref) +"\n"); end if;
 end createSeedCrefName;
 
-public function isSeedCref
-"Returns true if the last cref part is prefixed with 'Seed', i.e. x.y.z.SeedLSJac0"
+protected function isVariableIndex
+  input DAE.Subscript sub;
+  output Boolean b;
+algorithm
+  b := match sub
+    case DAE.INDEX() then not Expression.subscriptConstant(sub);
+    else false;
+  end match;
+end isVariableIndex;
+
+protected function hasVariableIndex
   input DAE.ComponentRef cr;
   output Boolean b;
 algorithm
   b := match cr
-    case DAE.CREF_IDENT() then StringUtil.startsWith(cr.ident, "Seed");
-    case DAE.CREF_QUAL()  then isSeedCref(cr.componentRef);
+    case DAE.CREF_IDENT() then List.any(cr.subscriptLst, isVariableIndex);
+    case DAE.CREF_QUAL() then List.any(cr.subscriptLst, isVariableIndex) or hasVariableIndex(cr.componentRef);
     else false;
   end match;
-end isSeedCref;
+end hasVariableIndex;
+
+protected function expandFirstVariableIndex
+  "Returns the first index of the cref that is not a literal, the values of its
+   dimension, and the cref with the index replaced by each of the values."
+  input DAE.ComponentRef inCref;
+  output DAE.Exp index;
+  output list<DAE.Exp> values;
+  output list<DAE.ComponentRef> crefs;
+protected
+  list<list<DAE.Subscript>> subsl;
+algorithm
+  (index, values, crefs) := match inCref
+    case DAE.CREF_IDENT() guard List.any(inCref.subscriptLst, isVariableIndex)
+      algorithm
+        (index, values, subsl) := expandFirstVariableIndexSubs(inCref.subscriptLst, inCref.identType);
+      then (index, values, list(DAE.CREF_IDENT(inCref.ident, inCref.identType, s) for s in subsl));
+    case DAE.CREF_QUAL() guard List.any(inCref.subscriptLst, isVariableIndex)
+      algorithm
+        (index, values, subsl) := expandFirstVariableIndexSubs(inCref.subscriptLst, inCref.identType);
+      then (index, values, list(DAE.CREF_QUAL(inCref.ident, inCref.identType, s, inCref.componentRef) for s in subsl));
+    case DAE.CREF_QUAL()
+      algorithm
+        (index, values, crefs) := expandFirstVariableIndex(inCref.componentRef);
+      then (index, values, list(DAE.CREF_QUAL(inCref.ident, inCref.identType, inCref.subscriptLst, cr) for cr in crefs));
+  end match;
+end expandFirstVariableIndex;
+
+protected function expandFirstVariableIndexSubs
+  input list<DAE.Subscript> inSubs;
+  input DAE.Type inType;
+  output DAE.Exp index;
+  output list<DAE.Exp> values;
+  output list<list<DAE.Subscript>> outSubs;
+protected
+  Integer pos;
+algorithm
+  pos := List.positionOnTrue(inSubs, isVariableIndex);
+  DAE.INDEX(exp = index) := listGet(inSubs, pos);
+  values := list(Expression.getSubscriptExp(s) for s in Expression.expandDimension(listGet(TypesDump.getDimensions(inType), pos)));
+  false := listEmpty(values);
+  outSubs := list(List.replaceAt(DAE.INDEX(v), pos, inSubs) for v in values);
+end expandFirstVariableIndexSubs;
 
 protected function differentiateCalls
 "
@@ -1486,7 +1684,7 @@ algorithm
     // (cj aka alpha, provided by the dae mode integrator)
     case (DAE.CALL(path = Absyn.IDENT(name = "der"),expLst = {e}), _, BackendDAE.DIFFINPUTDATA(matrixName=SOME(matrixName)), BackendDAE.GENERIC_GRADIENT(true))
       algorithm
-        cj := DAE.CREF_IDENT(SymbolicJacobian.DAE_CJ, DAE.T_REAL_DEFAULT, {});
+        cj := DAE.CREF_IDENT(SymbolicJacobianUtil.DAE_CJ, DAE.T_REAL_DEFAULT, {});
         cr := Expression.expCref(e);
         tp := Expression.typeof(e);
         cr := createSeedCrefName(cr, matrixName);
@@ -1622,7 +1820,6 @@ algorithm
       DAE.Exp exp_1,exp_2;
       AvlTreePathFunction.Tree funcs;
       DAE.Type tp;
-      list<DAE.Exp> expl;
 
     case ("pre",_) algorithm
       tp := Expression.typeof(exp);
@@ -1789,18 +1986,18 @@ algorithm
       then
        (exp_2, funcs);
 
-    case ("max",DAE.ARRAY(array=expl,ty=tp))
+    case ("max",_)
       algorithm
-        tp := Types.arrayElementType(tp);
-        exp_1 := createFromNCall2ArgsCall("max", expl, tp);
+        tp := Types.arrayElementType(Expression.typeof(exp));
+        exp_1 := createFromNCall2ArgsCall("max", Expression.arrayElements(exp), tp);
         (exp_2, funcs) := differentiateExp(exp_1, inDiffwrtCref, inInputData, inDiffType, inFuncs, maxIter);
       then
        (exp_2, funcs);
 
-    case ("min",DAE.ARRAY(array=expl,ty=tp))
+    case ("min",_)
       algorithm
-        tp := Types.arrayElementType(tp);
-        exp_1 := createFromNCall2ArgsCall("min", expl, tp);
+        tp := Types.arrayElementType(Expression.typeof(exp));
+        exp_1 := createFromNCall2ArgsCall("min", Expression.arrayElements(exp), tp);
         (exp_2, funcs) := differentiateExp(exp_1, inDiffwrtCref, inInputData, inDiffType, inFuncs, maxIter);
       then
        (exp_2, funcs);
@@ -1826,6 +2023,13 @@ algorithm
       then
        (exp_1, inFuncs);
 
+    case ("Integer",_)
+      algorithm
+        tp := Expression.typeof(exp);
+        (exp_1, _) := Expression.makeZeroExpression(Expression.arrayDimension(tp));
+      then
+       (exp_1, inFuncs);
+
   end match;
 end differentiateCallExp1Arg;
 
@@ -1835,11 +2039,11 @@ protected function createFromNCall2ArgsCall
   input DAE.Type tp;
   output DAE.Exp result;
 protected
-  DAE.Exp e1,e2;
   list<DAE.Exp> rest;
 algorithm
- e1::e2::rest := expl;
- result := Expression.makePureBuiltinCall(funcName,{e1,e2},tp);
+ result::rest := expl;
+ // an array element means that the argument could not be expanded
+ false := Types.isArray(Expression.typeof(result));
  for elem in rest loop
    result := Expression.makePureBuiltinCall(funcName,{result,elem},tp);
  end for;
@@ -1875,15 +2079,16 @@ algorithm
       then
         (res2, funcs);
 
-    // der(arctan2(x,y)) = der(x/y)/(1+(x/y)^2)
+    // der(atan2(y,x)) = (x*der(y) - y*der(x))/(x^2+y^2), 0 at (0,0)
     case ("atan2",{e,e1}, DAE.CALL_ATTR(ty=tp))
       algorithm
-        e2 := Expression.makeDiv(e,e1);
-        (res1, funcs) := differentiateExp(e2, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
-        res2 := Expression.addNoEventToRelations(DAE.IFEXP(DAE.RELATION(e1,DAE.EQUAL(tp),DAE.RCONST(0.0),-1,NONE()),
-                e1,
-                DAE.BINARY(res1, DAE.DIV(tp), DAE.BINARY(DAE.RCONST(1.0), DAE.ADD(tp), DAE.BINARY(e2, DAE.MUL(tp),e2)))
-               ));
+        (res, funcs) := differentiateExp(e, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+        (res1, funcs) := differentiateExp(e1, inDiffwrtCref, inInputData, inDiffType, funcs, maxIter);
+        res1 := Expression.expSub(Expression.expMul(e1, res), Expression.expMul(e, res1));
+        e2 := Expression.expAdd(Expression.expMul(e, e), Expression.expMul(e1, e1));
+        res2 := Expression.addNoEventToRelations(DAE.IFEXP(DAE.RELATION(e2,DAE.EQUAL(tp),DAE.RCONST(0.0),-1,NONE()),
+                DAE.RCONST(0.0),
+                Expression.makeDiv(res1, e2)));
       then
         (res2,  funcs);
 
@@ -1908,6 +2113,12 @@ algorithm
         res1 := Expression.makePureBuiltinCall("cross",{res1,e2},tp);
       then
         (DAE.BINARY(res2, DAE.ADD_ARR(tp), res1), funcs);
+
+    case ("promote", {e1,e2}, DAE.CALL_ATTR(ty=tp))
+      algorithm
+        (res1, funcs) := differentiateExp(e1, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+      then
+        (Expression.makePureBuiltinCall("promote", {res1, e2}, tp), funcs);
 
     case ("max", {e1,e2}, DAE.CALL_ATTR(ty=tp))
       algorithm
@@ -2335,7 +2546,7 @@ algorithm
       algorithm
         failure(BackendDAE.DIFF_FULL_JACOBIAN() := inDiffType);
         (e,_,true) := Inline.forceInlineExp(inExp,(SOME(inFunctionTree),{DAE.NORM_INLINE(),DAE.DEFAULT_INLINE()}),DAE.emptyElementSource,Ceval.cevalSimpleWithFunctionTreeReturnExp);
-        (e, functions) := differentiateExp(e, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+        (e, functions) := differentiateExpShared(e, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
       then
         (e, functions);
 
@@ -2364,20 +2575,20 @@ algorithm
       then
         (de, functions);
 
-    case (_, _)
+    // A call that cannot be differentiated has a zero derivative only if its
+    // result is discrete or none of its arguments has a derivative.
+    case (DAE.CALL(expLst = expl), _)
       algorithm
-        /* TODO: Check replace this rule by other, since it's not correct
-                 in case of
-                 - failure(BackendDAE.DIFFERENTIATION_FUNCTION() = inDiffType);
-                 - failure(BackendDAE.GENERIC_GRADIENT() = inDiffType);
-                 but anyway fornow it catches some testsuite cases.
-        */
-        false := expHasRelatedCref(inExp, inDiffwrtCref)
-        "If the expression does not contain the variable,
-         the derivative is zero. For efficiency reasons this rule
-         is last. Otherwise expressions is always traversed twice
-         when differentiating.";
         tp := Expression.typeof(inExp);
+        if not isDiscreteValued(tp) then
+          for arg in expl loop
+            if not isDiscreteValued(Expression.typeof(arg)) then
+              (de, _) := differentiateExp(arg, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, maxIter);
+              (de, _) := ExpressionSimplify.simplify(de);
+              true := isZeroDerivative(de);
+            end if;
+          end for;
+        end if;
         zero := Expression.createZeroExpression(tp);
       then (zero, inFunctionTree);
 
@@ -2388,6 +2599,11 @@ algorithm
       then fail();
   end matchcontinue;
 end differentiateFunctionCall;
+
+protected function isDiscreteValued
+  input DAE.Type ty;
+  output Boolean isDiscrete = Types.isDiscreteType(Types.arrayElementType(ty));
+end isDiscreteValued;
 
 protected function differentiateFunctionCallPartial"
 Author: Frenkel TUD, wbraun
@@ -2487,6 +2703,8 @@ algorithm
 
         // get algorithm of the function
         SOME(func) := AvlTreePathFunction.get(inFunctionTree,path);
+        // an external function has no algorithm to differentiate
+        false := DAEUtil.isExtFunction(func);
 
         (functions, inputVarsDer, _, outputVarsDer, _, blst) := getFunctionInOutVars(func, inFunctionTree, inDiffwrtCref, maxIter);
         (expl1, _) := List.splitOnBoolList(expl, blst);
@@ -2933,7 +3151,8 @@ algorithm
 
       isImpure := DAEUtil.getFunctionImpureAttribute(func);
       dinl := DAEUtil.getFunctionInlineType(func);
-      dfunc := DAE.FUNCTION(dpath, {DAE.FUNCTION_DEF(funcbodyDer)}, dtp, visibility, false, isImpure, dinl, {}, DAE.emptyElementSource, NONE());
+      dfunc := DAE.FUNCTION(dpath, {DAE.FUNCTION_DEF(funcbodyDer)}, dtp, visibility, false, isImpure, dinl, {}, DAE.emptyElementSource, NONE(),
+        Pointer.create(DAE.SideEffects.UNKNOWN));
     then (dfunc, functions);
 
     else
@@ -3482,20 +3701,18 @@ algorithm
   outDiffData.dependenentVars := SOME(depVars);
 end addDependentVars;
 
-protected function addAllVars
-  input list<BackendDAE.Var> inVarsLst;
-  input BackendDAE.DifferentiateInputData inDiffData;
-  output BackendDAE.DifferentiateInputData outDiffData = inDiffData;
+protected function reductionIteratorVar
+  "Returns a discrete reduction iterator as a variable. Fails for other iterators."
+  input DAE.ReductionIterator iter;
+  output BackendDAE.Var var;
 protected
-  BackendDAE.Variables allVars;
+  String id;
+  DAE.Type ty;
 algorithm
-  if isSome(outDiffData.allVars) then
-    allVars := BackendVariable.addVars(inVarsLst, Util.getOption(outDiffData.allVars));
-  else
-    allVars := BackendVariable.listVar(inVarsLst);
-  end if;
-  outDiffData.allVars := SOME(allVars);
-end addAllVars;
+  DAE.REDUCTIONITER(id = id, ty = ty) := iter;
+  true := Types.isDiscreteType(ty);
+  var := BackendDAE.VAR(ComponentReferenceBasics.makeCrefIdent(id, ty, {}), BackendDAE.DISCRETE(), DAE.BIDIR(), DAE.NON_PARALLEL(), ty, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+end reductionIteratorVar;
 
 protected function addGlobalVars
   input list<BackendDAE.Var> inVarsLst;

@@ -20,7 +20,6 @@ class RedeclareComponent3
 
   redeclare Real r(start = 1.0);
   C2 c;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end RedeclareComponent3;
 
 // Result:

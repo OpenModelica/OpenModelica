@@ -106,7 +106,7 @@ foreach(_w cc c++)
     set(_out "${_darwin_wrappers}/zig-c++")
   endif()
   # `--sysroot` for the headers and libraries, plus the framework path it does
-  # not imply (3rdParty/gc's darwin_stop_world.c includes CoreFoundation).
+  # not imply.
   # `-iframework` for the headers, as a *system* path: naming the SDK's include
   # dir with `-I` instead would make its headers user headers, and warnings then
   # fire inside them -- the SDK trips -Wpedantic and -Wc23-extensions, which the

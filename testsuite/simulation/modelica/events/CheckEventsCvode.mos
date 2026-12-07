@@ -1,0 +1,39 @@
+// name:     CheckEventsCvode
+// keywords: events assert cvode
+// status: correct
+// teardown_command: rm -rf CheckSqrtCvode CheckSqrtCvode.exe CheckSqrtCvode.log CheckSqrtCvode.libs CheckSqrtCvode.makefile CheckSqrtCvode_* CheckSqrtAlwaysCvode CheckSqrtAlwaysCvode.exe CheckSqrtAlwaysCvode.log CheckSqrtAlwaysCvode.libs CheckSqrtAlwaysCvode.makefile CheckSqrtAlwaysCvode_* output.log
+//
+// sqrt(u) fails for u < 0 after time = 1. CVODE stops there, as DASSL does,
+// instead of failing at the same time again for thousands of steps.
+// In CheckSqrt, u > 0 switches at the event at time = 1 and CVODE continues.
+//
+
+loadFile("CheckEvents.mo"); getErrorString();
+echo(false);
+res := simulate(CheckSqrtAlways, stopTime = 2.0, method = "cvode", fileNamePrefix = "CheckSqrtAlwaysCvode");
+messages := res.messages;
+echo(true);
+regexBool(messages, "A Modelica assert prevents the integrator to continue");
+regexBool(messages, "Simulation terminated at time 1([^.0-9]|$)");
+size(OpenModelica.Scripting.stringSplit(messages, "violated"), 1) < 100;
+
+echo(false);
+res := simulate(CheckSqrt, stopTime = 2.0, method = "cvode", fileNamePrefix = "CheckSqrtCvode");
+messages := res.messages;
+echo(true);
+regexBool(messages, "The simulation finished successfully");
+size(OpenModelica.Scripting.stringSplit(messages, "violated"), 1) < 100;
+abs(val(x, 2.0) - val(y, 2.0)) < 1e-6;
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+//
+// true
+// true
+//
+// true
+// endResult

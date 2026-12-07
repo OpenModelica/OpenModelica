@@ -26,7 +26,7 @@ impl XmlVar {
 }
 
 /// What the XML says, grouped the way `read_input_xml` consumes it. The default is
-/// what an FMU has instead: the generated `<Model>_read_input_fmu` fills
+/// what an FMU has instead: `_init.bin` (util/omc_fmu_init.c) fills
 /// `MODEL_DATA` directly.
 #[derive(Default)]
 pub struct InitXml {
@@ -153,7 +153,8 @@ pub fn read_real(s: &str, default: f64) -> f64 {
 }
 
 /// C's `read_value_long`, an `atol`: the leading integer of the text, so an
-/// Integer written as `2.0` reads 2 and anything else 0.
+/// Integer written as `2.0` reads 2 and anything else 0. A value outside 32 bits
+/// keeps its low 32 bits, as C's conversion of the `long` does.
 pub fn read_long(s: &str, default: modelica_integer) -> modelica_integer {
     match s {
         "" => default,
@@ -167,7 +168,7 @@ pub fn read_long(s: &str, default: modelica_integer) -> modelica_integer {
                 .map(|(i, c)| i + c.len_utf8())
                 .last()
                 .unwrap_or(0);
-            t[..end].parse().unwrap_or(0)
+            t[..end].parse::<i64>().map_or(0, |v| v as modelica_integer)
         }
     }
 }
@@ -179,8 +180,8 @@ pub fn read_bool(s: &str) -> c_int {
 /// C's `REAL_MIN`/`REAL_MAX` attribute defaults.
 const REAL_MIN: f64 = -f64::MAX;
 const REAL_MAX: f64 = f64::MAX;
-const INTEGER_MIN: modelica_integer = modelica_integer::MIN / 2;
-const INTEGER_MAX: modelica_integer = modelica_integer::MAX / 2;
+const INTEGER_MIN: modelica_integer = modelica_integer::MIN;
+const INTEGER_MAX: modelica_integer = modelica_integer::MAX;
 
 // ---------------------------------------------------------------------------
 // Allocation helpers.
@@ -335,6 +336,7 @@ macro_rules! read_group {
             read_dimension(v, &mut slot.dimension);
             slot.filterOutput = should_filter(v);
             slot.time_unvarying = 0;
+            slot.startFromEquation = (v.get("startFromEquation") == "true") as c_int;
             $attr(v, slot);
             $alias_map.insert(v.get("name").to_string(), ($start + i) as i64);
         }

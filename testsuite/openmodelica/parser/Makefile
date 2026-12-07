@@ -1,13 +1,7 @@
 TEST=../../rtest -v
 
-ifeq ($(shell uname -m),x86_64)
-	ARCH_DEPENDENT_FILES=IntegerLiterals64.mo
-else
-	ARCH_DEPENDENT_FILES=IntegerLiterals32.mo
-endif
-
 TESTFILES=\
-$(ARCH_DEPENDENT_FILES) \
+IntegerLiterals32.mo \
 Assign1.mo \
 Assign2.mo \
 Assign3.mo \
@@ -27,7 +21,6 @@ Identifier.mo \
 IfElseIf.mo \
 ImportFullyQualified.mo \
 InvalidPartialFunction.mo \
-MetaModelicaMatchElse.mo \
 MetaModelicaStringOpModelicaLexer.mo \
 MissingEquation.mo \
 MissingSemicolon.mo \
@@ -52,7 +45,6 @@ TimeKeyword.mo \
 TimeKeyword2.mo \
 UnitfulLiterals.mos \
 WildLexerModelica.mo \
-WildLexerMetaModelica.mo \
 ParseModel.mos \
 WithinComment1.mo
 

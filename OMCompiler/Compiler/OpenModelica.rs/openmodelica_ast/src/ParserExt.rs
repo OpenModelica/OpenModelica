@@ -1,14 +1,9 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/FrontEnd/ParserExt.mo`'s
-// `external "C"` declarations.  The MetaModelica module is a thin shim
-// over the C entry points defined in `OMCompiler/Parser/Parser_omc.c`
-// (which in turn drive the ANTLR3 grammar at `grammars/Modelica.g`).
-//
-// Here we forward to the winnow-based parser already living in the
+// The `external "C"` functions of `OMCompiler/Compiler/FrontEnd/ParserExt.mo`.
+// They forward to the winnow-based parser already living in the
 // same crate at `crate::parser`, so callers like `Parser.mo` /
-// `openmodelica_frontend::Parser` keep working without going through
-// any C runtime.
+// `openmodelica_frontend::Parser` keep working.
 //
 // Grammar selection (`acceptedGram`) follows the integer encoding used
 // by `Flags.GRAMMAR` (see `OMCompiler/Compiler/Util/Flags.mo:154-158`):
@@ -39,8 +34,7 @@ use crate::GlobalScript;
 use crate::parser::{self, Grammar};
 
 /// Map `(acceptedGram, languageStandardInt)` to the parser's [`Grammar`]
-/// enum. Mirrors the `set_grammar_flag` switch in
-/// `OMCompiler/Parser/Parser_omc.c`.
+/// enum.
 fn select_grammar(acceptedGram: i32, languageStandardInt: i32) -> Grammar {
     match acceptedGram {
         2 | 3 => Grammar::MetaModelica,

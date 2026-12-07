@@ -59,6 +59,9 @@ public:
   void setBreak(bool break_);
   bool isBreak() const {return mpBreakAction->isChecked();}
   bool isModified() const;
+  QMenu *getFinalEachMenu() const {return mpFinalEachMenu;}
+protected:
+  virtual void keyPressEvent(QKeyEvent *event) override;
 private:
   QMenu *mpFinalEachMenu;
   QAction *mpFinalAction;
@@ -366,9 +369,8 @@ private:
   void addOrUpdateParametersScrollArea(Parameter *pParameter);
   void fetchElementExtendsModifiers(ModelInstance::Model *pModelInstance, bool defaultValue);
   void fetchModifiers(ModelInstance::Modifier *pModifier);
-  void fetchRootElementModifiers(ModelInstance::Element *pModelElement);
   void fetchClassExtendsModifiers(ModelInstance::Element *pModelElement);
-  void fetchRootClassExtendsModifiers(ModelInstance::Element *pModelElement);
+  void fetchParentElementsModifiers();
   void applyModifier(ModelInstance::Modifier *pModifier, bool defaultValue);
 public slots:
   void commentLinkClicked(QString link);

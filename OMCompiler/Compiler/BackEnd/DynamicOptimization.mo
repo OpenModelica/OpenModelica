@@ -64,6 +64,7 @@ protected import Flags;
 protected import FlagsUtil;
 protected import List;
 protected import ExpressionBasics;
+protected import AvlTreePathFunction;
 
 
 public function createDynamicOptimization
@@ -971,5 +972,5 @@ algorithm
   end try;
 end checkObjectIsSet;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end DynamicOptimization;

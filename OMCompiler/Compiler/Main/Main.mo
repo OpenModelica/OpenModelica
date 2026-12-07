@@ -60,11 +60,9 @@ import DumpGraphviz;
 import Error;
 import ErrorExt;
 import ExecStat.{execStat,execStatReset};
-import FCore;
-import FGraph;
 import Flags;
 import FlagsUtil;
-import GCExt;
+import Memory;
 import Global;
 import GlobalScript;
 import Interactive;
@@ -452,7 +450,6 @@ algorithm
         if Flags.getConfigBool(Flags.EXPORT_FMU) then
           fmuVersionInt := Flags.getConfigEnum(Flags.FMU_VERSION);
           fmuVersion := match fmuVersionInt
-            case 10 then "1.0";
             case 20 then "2.0";
             case 30 then "3.0";
           end match;
@@ -461,7 +458,7 @@ algorithm
           fmuType := stringDelimitList(fmuTypeList, "_");
           fmuPlatformsStr := Flags.getConfigString(Flags.FMU_PLATFORMS);
           fmuPlatforms := Util.stringSplitAtChar(fmuPlatformsStr, ",");
-          CevalScriptBackend.callBuildModelFMU(FCore.emptyCache(), FGraph.empty(), cname,
+          CevalScriptBackend.callBuildModelFMU(cname,
             fmuVersion, fmuType, fileNamePrefix, true, fmuPlatforms, NONE());
           showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
           System.fflush();
@@ -472,8 +469,7 @@ algorithm
           runBackend := Config.simulationCg();
           runSilent := Config.silent();
 
-          CevalScriptBackend.translateModel(FCore.emptyCache(), FGraph.empty(), cname,
-                                                                                  fileNamePrefix, runBackend, runSilent, NONE());
+          CevalScriptBackend.translateModel(cname, fileNamePrefix, runBackend, runSilent, NONE());
           showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
         end if;
       then ();
@@ -687,20 +683,6 @@ public function init
   input list<String> args "command line arguments";
   output list<String> args_1 "arguments that are not flags";
 algorithm
-  // set glib G_SLICE to always-malloc as is rummored to be better for Boehm GC
-  System.setEnv("G_SLICE", "always-malloc", true);
-  // call GC_init() the first thing we do!
-  System.initGarbageCollector();
-  // Experimentally found to make the testsuite pass on asap.openmodelica.org.
-  // 150M for Windows, 300M for others makes the GC try to unmap less and so it crashes less.
-  // Disabling unmap is another alternative that seems to work well (but could cause the memory consumption to not be released, and requires manually calling collect and unmap
-  if true then
-    GCExt.setForceUnmapOnGcollect(Autoconf.os == "Windows_NT");
-  else
-    GCExt.expandHeap(if Autoconf.os == "Windows_NT"
-                      then 1024*1024*150
-                      else 1024*1024*300);
-  end if;
   Global.initialize();
   ErrorExt.registerModelicaFormatError();
   ErrorExt.initAssertionFunctions();
@@ -725,7 +707,7 @@ algorithm
     try
       args_1 := init(args);
       if Flags.isSet(Flags.GC_PROF) then
-        print(GCExt.profStatsStr(GCExt.getProfStats(), head="GC stats after initialization:") + "\n");
+        print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after initialization:") + "\n");
       end if;
       seconds := Flags.getConfigInt(Flags.ALARM);
       if seconds > 0 then
@@ -739,7 +721,7 @@ algorithm
       fail();
     end try;
     if Flags.isSet(Flags.GC_PROF) then
-      print(GCExt.profStatsStr(GCExt.getProfStats(), head="GC stats at end of program:") + "\n");
+      print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats at end of program:") + "\n");
     end if;
   else
     print(StackOverflow.errorPrefix() + " detected and was not caught.\n" +

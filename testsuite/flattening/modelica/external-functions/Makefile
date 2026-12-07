@@ -11,7 +11,6 @@ ExternalFunction8.mo \
 ExternalFunctionAnno.mo \
 ExternalFunctionArray.mo \
 ExternalFunctionBuiltin.mo \
-ExternalFunctionExtends.mo \
 ExternalFunctionInvalidArg.mo \
 ExternalObjectMod.mo \
 InvalidExternalObject1.mo

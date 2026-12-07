@@ -48,12 +48,13 @@ protected
 
 import Absyn;
 import Array;
+import AvlSetInt;
+import AvlTreePathFunction;
 import BackendDAEEXT;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;
 import BackendVariable;
-import ClockIndexes;
 import Config;
 import Debug;
 import Differentiate;
@@ -316,397 +317,10 @@ algorithm
   end while;
 end BBPathFound;
 
-protected function BBCheapMatching
-  input Integer nEqns;
-  input BackendDAE.AdjacencyMatrix m;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-protected
-  Integer i, j;
-  Boolean success=false;
-  list<Integer> vars;
-algorithm
-  for i in 1:nEqns loop
-    vars := m[i];
-    while not success and not listEmpty(vars) loop
-      j::vars := vars;
-      // negative entries in adjacence matrix belong to states!!!
-      if (j>0 and ass1[j] <= 0) then
-        success := true;
-        arrayUpdate(ass1, j, i);
-        arrayUpdate(ass2, i, j);
-      end if;
-    end while;
-  end for;
-end BBCheapMatching;
-
-public function invertMatching "author: lochel
-  ass1 <-> ass2"
-  input array<Integer> inAss;
-  output array<Integer> outAss;
-protected
-  Integer N = arrayLength(inAss);
-  Integer j;
-algorithm
-  outAss := arrayCreate(N, -1);
-  for i in 1:N loop
-    j := inAss[i];
-    if j > 0 then
-      outAss[inAss[i]] := i;
-    end if;
-  end for;
-end invertMatching;
-
 // =============================================================================
 // Matching Algorithms
 //
 // =============================================================================
-
-public function DFSLH
-"depth first search with look ahead feature. basically the same like MC21A."
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared ishared;
-  input Boolean clearMatching;
-  input BackendDAE.MatchingOptions inMatchingOptions;
-  input BackendDAEFunc.StructurallySingularSystemHandlerFunc sssHandler;
-  input BackendDAE.StructurallySingularSystemHandlerArg inArg;
-  output BackendDAE.EqSystem osyst;
-  output BackendDAE.Shared oshared;
-  output BackendDAE.StructurallySingularSystemHandlerArg outArg;
-algorithm
-  (osyst,oshared,outArg) :=
-  matchcontinue isyst
-    local
-      Integer nvars,neqns;
-      array<Integer> vec1,vec2,emark,vmark;
-      BackendDAE.StructurallySingularSystemHandlerArg arg;
-      BackendDAE.EqSystem syst;
-      BackendDAE.Shared shared;
-      BackendDAE.AdjacencyMatrix m;
-      BackendDAE.AdjacencyMatrixT mt;
-
-    case BackendDAE.EQSYSTEM(m=SOME(m),mT=SOME(mt))
-      algorithm
-        neqns := BackendDAEUtil.systemSize(isyst);
-        nvars := BackendVariable.daenumVariables(isyst);
-        true := intGt(nvars,0);
-        true := intGt(neqns,0);
-        vmark := arrayCreate(nvars,-1);
-        emark := arrayCreate(neqns,-1);
-        (vec1,vec2) := getAssignment(clearMatching,nvars,neqns,isyst);
-        cheapmatchingalgorithm(nvars,neqns,m,mt,vec1,vec2,false);
-        (vec1,vec2,syst,shared,arg) := DFSLH2(isyst,ishared,nvars,neqns,1,emark,vmark,vec1,vec2,inMatchingOptions,sssHandler,inArg);
-        syst := BackendDAEUtil.setEqSystMatching(syst,BackendDAE.MATCHING(vec1,vec2,{}));
-      then
-        (syst,shared,arg);
-    // fail case if system is empty
-    case _
-      algorithm
-        neqns := BackendDAEUtil.systemSize(isyst);
-        nvars := BackendVariable.daenumVariables(isyst);
-        false := intGt(nvars,0);
-        false := intGt(neqns,0);
-        vec1 := listArray({});
-        vec2 := listArray({});
-        syst := BackendDAEUtil.setEqSystMatching(isyst,BackendDAE.MATCHING(vec2,vec1,{}));
-      then
-        (syst,ishared,inArg);
-    else
-      algorithm
-        if Flags.isSet(Flags.FAILTRACE) then
-          Debug.trace("- Matching.DFSLH failed\n");
-        end if;
-      then
-        fail();
-  end matchcontinue;
-end DFSLH;
-
-protected function DFSLH2
-"author: PA
-  This is the outer loop of the matching algorithm
-  The find_path algorithm is called for each equation/variable.
-  inputs:  (BackendDAE,AdjacencyMatrix, AdjacencyMatrixT
-             ,int /* number of vars */
-             ,int /* number of eqns */
-             ,int /* current var */
-             ,Assignments  /* assignments, array of eqn indices */
-             ,Assignments /* assignments, array of var indices */
-             ,MatchingOptions) /* options for matching alg. */
-  outputs: (Assignments, /* assignments, array of equation indices */
-              Assignments, /* assignments, list of variable indices */
-              BackendDAE, BackendDAE.AdjacencyMatrix, AdjacencyMatrixT)"
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared ishared;
-  input Integer nv;
-  input Integer nf;
-  input Integer i;
-  input array<Integer> emark;
-  input array<Integer> vmark;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  input BackendDAE.MatchingOptions match_opts;
-  input BackendDAEFunc.StructurallySingularSystemHandlerFunc sssHandler;
-  input BackendDAE.StructurallySingularSystemHandlerArg inArg;
-  output array<Integer> outAssignments1;
-  output array<Integer> outAssignments2;
-  output BackendDAE.EqSystem osyst;
-  output BackendDAE.Shared oshared;
-  output BackendDAE.StructurallySingularSystemHandlerArg outArg;
-algorithm
-  (outAssignments1,outAssignments2,osyst,oshared,outArg):=
-  matchcontinue (isyst, match_opts)
-    local
-      array<Integer> ass1_1,ass2_1,ass1_2,ass2_2,ass1_3,ass2_3,emark1,vmark1;
-      BackendDAE.AdjacencyMatrix m;
-      BackendDAE.AdjacencyMatrixT mt;
-      Integer i_1,nv_1,nf_1;
-      BackendDAE.EquationArray eqns;
-      list<Integer> eqn_lst,meqns;
-      BackendDAE.StructurallySingularSystemHandlerArg arg,arg1;
-      BackendDAE.EqSystem syst;
-      BackendDAE.Shared shared;
-    case (syst as BackendDAE.EQSYSTEM(m=SOME(m),mT=SOME(mt)), _)
-      algorithm
-        true := intGe(i,nv);
-        (ass1_1,ass2_1) := pathFound(m, mt, i, i,emark, vmark, ass1, ass2) "eMark(i)=vMark(i)=false; eMark(i)=vMark(i)=false exit loop";
-      then
-        (ass1_1,ass2_1,syst,ishared,inArg);
-
-    case (syst as BackendDAE.EQSYSTEM(m=SOME(_),mT=SOME(_)), _)
-      algorithm
-        i_1 := i + 1;
-        true := intGt(ass2[i],0);
-        (ass1_2,ass2_2,syst,shared,arg) := DFSLH2(syst, ishared, nv, nf, i_1, emark, vmark, ass1, ass2, match_opts, sssHandler, inArg);
-      then
-        (ass1_2,ass2_2,syst,shared,arg);
-
-    case (syst as BackendDAE.EQSYSTEM(m=SOME(m),mT=SOME(mt)), _)
-      algorithm
-        i_1 := i + 1;
-        (ass1_1,ass2_1) := pathFound(m, mt, i, i,emark, vmark, ass1, ass2) "eMark(i)=vMark(i)=false";
-        (ass1_2,ass2_2,syst,shared,arg) := DFSLH2(syst, ishared, nv, nf, i_1, emark, vmark, ass1_1, ass2_1, match_opts, sssHandler, inArg);
-      then
-        (ass1_2,ass2_2,syst,shared,arg);
-
-    case (_, (BackendDAE.INDEX_REDUCTION(),_))
-      algorithm
-        meqns := getMarked(nf,i,emark,{});
-        (_,i_1,syst,shared,ass1_1,ass2_1,arg) := sssHandler({meqns},i,isyst,ishared,ass1,ass2,inArg)
-        "path_found failed, Try index reduction using dummy derivatives.
-         When a constraint exist between states and index reduction is needed
-         the dummy derivative will select one of the states as a dummy state
-         (and the derivative of that state as a dummy derivative).
-         For instance, u1=u2 is a constraint between states. Choose u1 as dummy state
-         and der(u1) as dummy derivative, named der_u1. The differentiated function
-         then becomes: der_u1 = der(u2).
-         In the dummy derivative method this equation is added and the original equation
-         u1=u2 is kept. This is not the case for the original pantilides algorithm, where
-         the original equation is removed from the system.";
-        eqns := BackendEquation.getEqnsFromEqSystem(syst);
-        nf_1 := BackendEquation.equationArraySize(eqns) "and try again, restarting. This could be optimized later. It should not
-                                   be necessary to restart the matching, according to Bernard Bachmann. Instead one
-                                   could continue the matching as usual. This was tested (2004-11-22) and it does not
-                                   work to continue without restarting.
-                                   For instance the Influenca model \"../testsuite/mofiles/Influenca.mo\" does not work if
-                                   not restarting.
-                                   2004-12-29 PA. This was a bug, assignment lists needed to be expanded with the size
-                                   of the system in order to work. SO: Matching is not needed to be restarted from
-                                   scratch.";
-        nv_1 := BackendVariable.varsSize(BackendVariable.daeVars(syst));
-        ass1_2 := assignmentsArrayExpand(ass1_1, nv_1,arrayLength(ass1_1),-1);
-        ass2_2 := assignmentsArrayExpand(ass2_1, nf_1,arrayLength(ass2_1),-1);
-        vmark1 := assignmentsArrayExpand(vmark, nv_1,arrayLength(vmark),-1);
-        emark1 := assignmentsArrayExpand(emark, nf_1,arrayLength(emark),-1);
-        (ass1_3,ass2_3,syst,shared,arg1) := DFSLH2(syst,shared,nv_1,nf_1,i_1,emark1, vmark1,ass1_2,ass2_2,match_opts,sssHandler,arg);
-      then
-        (ass1_3,ass2_3,syst,shared,arg1);
-
-    case (_, _)
-      algorithm
-        eqn_lst := getMarked(nf,i,emark,{});
-        singularSystemError({eqn_lst},i,isyst,ishared,ass1,ass2,inArg);
-      then
-        fail();
-  end matchcontinue;
-end DFSLH2;
-
-protected function pathFound "author: PA
-  This function is part of the matching algorithm.
-  It tries to find a matching for the equation index given as
-  third argument, i.
-  inputs:  (AdjacencyMatrix, BackendDAE.AdjacencyMatrixT, int /* equation */,
-               Assignments, Assignments)
-  outputs: (Assignments, Assignments)"
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mt;
-  input Integer i;
-  input Integer imark;
-  input array<Integer> emark;
-  input array<Integer> vmark;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  output array<Integer> outAssignments1;
-  output array<Integer> outAssignments2;
-algorithm
-  (outAssignments1,outAssignments2):=
-  matchcontinue ass2
-    local
-      array<Integer> ass1_1,ass2_1;
-    case _
-      algorithm
-        arrayUpdate(emark,i,imark) "Side effect";
-        (ass1_1,ass2_1) := assignOneInEqn(m, mt, i, ass1, ass2);
-      then
-        (ass1_1,ass2_1);
-    case _
-      algorithm
-        (ass1_1,ass2_1) := forallUnmarkedVarsInEqn(m, mt, i, imark, emark, vmark, ass1, ass2);
-      then
-        (ass1_1,ass2_1);
-  end matchcontinue;
-end pathFound;
-
-protected function assignOneInEqn "author: PA
-  Helper function to pathFound."
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mt;
-  input Integer i;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  output array<Integer> outAssignments1;
-  output array<Integer> outAssignments2;
-protected
-  list<Integer> vars;
-algorithm
-  vars := BackendDAEUtil.varsInEqn(m, i);
-  (outAssignments1,outAssignments2):= assignFirstUnassigned(i, vars, ass1, ass2);
-end assignOneInEqn;
-
-protected function assignFirstUnassigned
-"author: PA
-  This function assigns the first unassign variable to the equation
-  given as first argument. It is part of the matching algorithm.
-  inputs:  (int /* equation */,
-            int list /* variables */,
-            BackendDAE.Assignments /* ass1 */,
-            BackendDAE.Assignments /* ass2 */)
-  outputs: (Assignments,  /* ass1 */
-            Assignments)  /* ass2 */"
-  input Integer i;
-  input list<Integer> inIntegerLst2;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  output array<Integer> outAssignments1;
-  output array<Integer> outAssignments2;
-algorithm
-  (outAssignments1,outAssignments2):=
-  matchcontinue inIntegerLst2
-    local
-      array<Integer> ass1_1,ass2_1;
-      Integer v;
-      list<Integer> vs;
-    case v :: _
-      algorithm
-        false := intGt(ass1[v],0);
-        ass1_1 := arrayUpdate(ass1,v,i);
-        ass2_1 := arrayUpdate(ass2,i,v);
-      then
-        (ass1_1,ass2_1);
-    case _ :: vs
-      algorithm
-        (ass1_1,ass2_1) := assignFirstUnassigned(i, vs, ass1, ass2);
-      then
-        (ass1_1,ass2_1);
-  end matchcontinue;
-end assignFirstUnassigned;
-
-protected function forallUnmarkedVarsInEqn
-"author: PA
-  This function is part of the matching algorithm.
-  It loops over all umarked variables in an equation.
-  inputs:  (AdjacencyMatrix,
-            AdjacencyMatrixT,
-            int,
-            BackendDAE.Assignments /* ass1 */,
-            BackendDAE.Assignments /* ass2 */)
-  outputs: (Assignments, Assignments)"
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mt;
-  input Integer i;
-  input Integer imark;
-  input array<Integer> emark;
-  input array<Integer> vmark;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  output array<Integer> outAssignments1;
-  output array<Integer> outAssignments2;
-protected
-  list<Integer> vars,vars_1;
-algorithm
-  vars := BackendDAEUtil.varsInEqn(m, i);
-  vars_1 := List.filter1OnTrue(vars, isNotVMarked, (imark, vmark));
- (outAssignments1,outAssignments2) := forallUnmarkedVarsInEqnBody(m, mt, i, imark, emark, vmark, vars_1, ass1, ass2);
-end forallUnmarkedVarsInEqn;
-
-protected function isNotVMarked
-"author: PA
-  This function succeds for variables that are not marked."
-  input Integer i;
-  input tuple<Integer,array<Integer>> inTpl;
-  output Boolean outB;
-protected
-  Integer imark;
-  array<Integer> vmark;
-algorithm
-  (imark,vmark) := inTpl;
-  outB := not intEq(imark,vmark[i]);
-end isNotVMarked;
-
-protected function forallUnmarkedVarsInEqnBody
-"author: PA
-  This function is part of the matching algorithm.
-  It is the body of the loop over all unmarked variables.
-  inputs:  (AdjacencyMatrix, BackendDAE.AdjacencyMatrixT,
-            int,
-            int list /* var list */
-            Assignments
-            Assignments)
-  outputs: (Assignments, Assignments)"
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mt;
-  input Integer i;
-  input Integer imark;
-  input array<Integer> emark;
-  input array<Integer> vmark;
-  input list<Integer> inIntegerLst4;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  output array<Integer> outAssignments1;
-  output array<Integer> outAssignments2;
-algorithm
-  (outAssignments1,outAssignments2):=
-  matchcontinue inIntegerLst4
-    local
-      Integer assarg,v;
-      array<Integer> ass1_1,ass2_1,ass1_2,ass2_2;
-      list<Integer> vs;
-    case v :: _
-      algorithm
-        arrayUpdate(vmark,v,imark);
-        assarg := ass1[v];
-        (ass1_1,ass2_1) := pathFound(m, mt, assarg, imark, emark, vmark, ass1, ass2);
-        ass1_2 := arrayUpdate(ass1_1,v,i);
-        ass2_2 := arrayUpdate(ass2_1,i,v);
-      then
-        (ass1_2,ass2_2);
-    case _ :: vs
-      algorithm
-        (ass1_1,ass2_1) := forallUnmarkedVarsInEqnBody(m, mt, i, imark, emark, vmark, vs, ass1, ass2);
-      then
-        (ass1_1,ass2_1);
-  end matchcontinue;
-end forallUnmarkedVarsInEqnBody;
-
 
 public function BFSB
 "        complexity O(n*tau)
@@ -5634,7 +5248,7 @@ algorithm
   (outAss1,outAss2,osyst,oshared,outArg):=
   match (meqns,internalCall,isyst,inMatchingOptions)
     local
-      BackendDAE.AdjacencyMatrix m,mt, m1,m1t;
+      BackendDAE.AdjacencyMatrix m,mt, m1;
       Integer nv_1,ne_1,memsize;
       list<Integer> unmatched_eqs;
       list<list<Integer>> meqns1, comps;
@@ -5703,13 +5317,7 @@ algorithm
         if listEmpty(unmatched_eqs) then
           meqns1 := {};
         else
-          // remove some edges which do not have to be traversed when finding the MSSS
-          m1 := arrayCopy(m);
-          m1t := arrayCopy(mt);
-          (m1,m1t) := removeEdgesForNoDerivativeFunctionInputs(m1,m1t,syst,ishared);
-          (m1,m1t) := removeEdgesToDiscreteEquations(m1,m1t,syst,ishared);
-
-          meqns1 := getEqnsforIndexReduction(unmatched_eqs,ne,m1,m1t,ass1_1,ass2_1,inArg);
+          meqns1 := getMSSSforIndexReduction(unmatched_eqs, nv, ne, m, mt, ass1_1, ass2_1, algIndx, cheapMatching, syst, ishared, inArg);
         end if;
         /*
           -----------------------------------------
@@ -5803,7 +5411,7 @@ protected
   BackendDAE.Equation form_eqn;
   DAE.ComponentRef cr;
   DAE.Exp residualExp, diffExp;
-  BackendDAE.AdjacencyMatrix m, mt, m1, m1t;
+  BackendDAE.AdjacencyMatrix m, mt;
   String msg;
 algorithm
   try
@@ -5963,11 +5571,7 @@ algorithm
       BackendDAEEXT.matching(nv, ne, algIndx, cheapMatching, 1.0, clearMatching);
       BackendDAEEXT.getAssignment(ass1, ass2);
       unmatched1 := getUnassigned(ne, ass1, {});
-      m1 := arrayCopy(m);
-      m1t := arrayCopy(mt);
-      (m1,m1t) := removeEdgesForNoDerivativeFunctionInputs(m1, m1t, syst, shared);
-      (m1,m1t) := removeEdgesToDiscreteEquations(m1, m1t, syst, shared);
-      eqns := getEqnsforIndexReduction(unmatched1, ne, m1, m1t, ass1, ass2, arg);
+      eqns := getMSSSforIndexReduction(unmatched1, nv, ne, m, mt, ass1, ass2, algIndx, cheapMatching, syst, shared, arg);
     end if;
 
     if Flags.isSet(Flags.BLT_DUMP) and not listEmpty(undiffable_artificial) then
@@ -6050,6 +5654,121 @@ algorithm
     else true;
   end match;
 end collectArtificialStates;
+
+protected function getMSSSforIndexReduction
+  "Collects the minimal structurally singular subsets of the unmatched
+   equations. The search does not traverse edges that differentiation does
+   not need. If the matching uses such an edge, the matching is continued
+   without it."
+  input list<Integer> unmatched;
+  input Integer nv;
+  input Integer ne;
+  input BackendDAE.AdjacencyMatrix m;
+  input BackendDAE.AdjacencyMatrixT mt;
+  input array<Integer> ass1 "var := ass1[eqn]";
+  input array<Integer> ass2 "eqn := ass2[var]";
+  input Integer algIndx;
+  input Integer cheapMatching;
+  input BackendDAE.EqSystem syst;
+  input BackendDAE.Shared shared;
+  input BackendDAE.StructurallySingularSystemHandlerArg arg;
+  output list<list<Integer>> msss;
+protected
+  BackendDAE.AdjacencyMatrix m1, m1t;
+  array<list<Integer>> mapEqnIncRow;
+  list<Integer> unmatched1 = unmatched;
+  Boolean rematch = false;
+  Integer var;
+algorithm
+  (_, _, mapEqnIncRow, _, _) := arg;
+  m1 := arrayCopy(m);
+  m1t := arrayCopy(mt);
+  (m1, m1t) := removeEdgesForInlinedFunctionInputs(m1, m1t, syst, shared, mapEqnIncRow);
+  for eqn in 1:ne loop
+    var := ass1[eqn];
+    if var > 0 and not listMember(var, m1[eqn]) then
+      arrayUpdate(ass1, eqn, -1);
+      arrayUpdate(ass2, var, -1);
+      rematch := true;
+    end if;
+  end for;
+  if rematch then
+    BackendDAEEXT.setAssignment(ne, nv, ass1, ass2);
+    matchingExternalsetAdjacencyMatrix(nv, ne, m1);
+    BackendDAEEXT.matching(nv, ne, algIndx, cheapMatching, 1.0, 0);
+    BackendDAEEXT.getAssignment(ass1, ass2);
+    unmatched1 := getUnassigned(ne, ass1, {});
+  end if;
+  (m1, m1t) := removeEdgesForNoDerivativeFunctionInputs(m1, m1t, syst, shared);
+  (m1, m1t) := removeEdgesToDiscreteEquations(m1, m1t, syst, shared);
+  msss := getEqnsforIndexReduction(unmatched1, ne, m1, m1t, ass1, ass2, arg);
+end getMSSSforIndexReduction;
+
+protected function removeEdgesForInlinedFunctionInputs
+  "Removes the edges to the variables that are arguments of a function call
+   but that the inlined call does not use. Differentiate inlines such calls,
+   so the derivative of the equation does not contain these variables."
+  input output BackendDAE.AdjacencyMatrix m;
+  input output BackendDAE.AdjacencyMatrixT mt;
+  input BackendDAE.EqSystem syst;
+  input BackendDAE.Shared shared;
+  input array<list<Integer>> mapEqnIncRow;
+protected
+  Integer idx = 1;
+  BackendDAE.Equation inlinedEq;
+  Boolean inlined;
+  AvlSetInt.Tree varsBefore, varsAfter;
+  list<Integer> removed, rows;
+algorithm
+  for eq in BackendEquation.equationList(syst.orderedEqs) loop
+    Error.checkCancel();
+    (inlinedEq, (_, inlined)) := BackendEquation.traverseExpsOfEquation(eq, function Expression.traverseExpTopDown(func = inlineCallWithoutDerivative), (shared.functionTree, false));
+    if inlined then
+      (_, varsBefore) := BackendEquation.traverseExpsOfEquation(eq, function BackendEquation.checkEquationsVarsExpTopDownTraverseHelper(vars = syst.orderedVars), AvlSetInt.new());
+      (_, varsAfter) := BackendEquation.traverseExpsOfEquation(inlinedEq, function BackendEquation.checkEquationsVarsExpTopDownTraverseHelper(vars = syst.orderedVars), AvlSetInt.new());
+      removed := list(v for v guard not AvlSetInt.hasKey(varsAfter, v) in AvlSetInt.listKeys(varsBefore));
+      if not listEmpty(removed) then
+        rows := mapEqnIncRow[idx];
+        for r in rows loop
+          arrayUpdate(m, r, list(v for v guard not listMember(intAbs(v), removed) in m[r]));
+        end for;
+        for v in removed loop
+          arrayUpdate(mt, v, list(e for e guard not listMember(intAbs(e), rows) in mt[v]));
+        end for;
+      end if;
+    end if;
+    idx := idx + 1;
+  end for;
+end removeEdgesForInlinedFunctionInputs;
+
+protected function inlineCallWithoutDerivative
+  "Inlines a call to a function without derivative annotation, the same way
+   Differentiate.differentiateFunctionCall does before it differentiates it."
+  input output DAE.Exp exp;
+  output Boolean cont = true;
+  input output tuple<AvlTreePathFunction.Tree, Boolean> tpl;
+protected
+  Absyn.Path path;
+  AvlTreePathFunction.Tree functionTree;
+  Boolean inlined;
+algorithm
+  () := match exp
+    case DAE.CALL(path = path, attr = DAE.CALL_ATTR(builtin = false))
+      algorithm
+        (functionTree, _) := tpl;
+        try
+          Differentiate.getFunctionMapper(path, functionTree);
+        else
+          (exp, _, inlined) := Inline.forceInlineExp(exp, (SOME(functionTree), {DAE.NORM_INLINE(), DAE.DEFAULT_INLINE()}), DAE.emptyElementSource, Ceval.cevalSimpleWithFunctionTreeReturnExp);
+          if inlined then
+            tpl := (functionTree, true);
+            cont := false;
+          end if;
+        end try;
+      then ();
+    else ();
+  end match;
+end inlineCallWithoutDerivative;
 
 protected function removeEdgesToDiscreteEquations""
   input BackendDAE.AdjacencyMatrix m;
@@ -6233,28 +5952,6 @@ algorithm
   b := intLt(ass[intAbs(i)],1);
 end isUnAssigned;
 
-public function getMarked
-"author: Frenkel TUD 2012-05"
-  input Integer ne;
-  input Integer mark;
-  input array<Integer> markArr;
-  input list<Integer> iMarked;
-  output list<Integer> oMarked;
-algorithm
-  oMarked := match ne
-    local
-      list<Integer> marked;
-    case 0
-      then
-        iMarked;
-    case _
-      algorithm
-        marked := List.consOnTrue(intEq(markArr[ne],mark), ne, iMarked);
-      then
-        getMarked(ne-1,mark,markArr,marked);
-  end match;
-end getMarked;
-
 public function getUnassigned "author: Frenkel TUD 2012-05
   return all Indices with ass[indx]<1, traverses the
   array from the ne element to the first."
@@ -6293,20 +5990,6 @@ algorithm
     else anyUnassigned(ne-1,ass);
   end match;
 end anyUnassigned;
-
-public function getAssignedArray "author: lochel"
-  input array<Integer> ass;
-  output array<Boolean> outIsAssigned;
-protected
-  Integer N = arrayLength(ass);
-algorithm
-  outIsAssigned := arrayCreate(N, false);
-  for i in 1:N loop
-    if ass[i] > 0 then
-      arrayUpdate(outIsAssigned, i, true);
-    end if;
-  end for;
-end getAssignedArray;
 
 public function getAssigned
 "author: Frenkel TUD 2012-05
@@ -6623,55 +6306,6 @@ algorithm
   end matchcontinue;
 end assignmentsArrayExpand;
 
-protected function assignmentsArrayBooleanExpand
-"function helper for assignmentsArrayExpand
- author: Frenkel TUD 2012-04"
- input array<Boolean> ass;
- input Integer needed;
- input Integer memsize;
- input Boolean default;
- output array<Boolean> outAss;
-algorithm
-  outAss := matchcontinue default
-    case _
-      algorithm
-        true := intGt(memsize,needed);
-      then
-        ass;
-    case _
-      algorithm
-        false := intGt(memsize,needed);
-      then
-        Array.expand(needed-memsize, ass, default);
-    else
-      algorithm
-        Error.addInternalError("function assignmentsArrayExpand failed", sourceInfo());
-      then
-        fail();
-  end matchcontinue;
-end assignmentsArrayBooleanExpand;
-
-protected function checkAssignment
-"author: Frenkel TUD 2012-06
-  Check if the assignment is complet/maximum,
-  returns all unmatched equations"
-  input Integer indx;
-  input Integer ne;
-  input array<Integer> ass1 "eqn := ass1[var]";
-  input array<Integer> ass2 "var := ass2[eqn]";
-  input list<Integer> inUnassigned;
-  output list<Integer> outUnassigned;
-protected
-  list<Integer> unassigned;
-algorithm
-  if intGt(indx,ne) then
-    outUnassigned := inUnassigned;
-  else
-    unassigned := List.consOnTrue(intLt(ass1[indx],0), indx, inUnassigned);
-    outUnassigned := checkAssignment(indx+1,ne,ass1,ass2,unassigned);
-  end if;
-end checkAssignment;
-
 protected function getAssignment
   input Boolean clearMatching;
   input Integer nVars;
@@ -6697,244 +6331,6 @@ end getAssignment;
 // tests
 //
 // =============================================================================
-
-public function testMatchingAlgorithms
-"function testMatchingAlgorithms, test all matching algorithms
- author: Frenkel TUD 2012-03"
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared ishared;
-  input BackendDAE.MatchingOptions inMatchingOptions;
-protected
-  Real t;
-  Integer nv,ne,cheapID;
-  array<list<Integer>> m;
-  array<Integer> vec1,vec2;
-  list<tuple<String,BackendDAEFunc.matchingAlgorithmFunc>> matchingAlgorithms;
-  list<tuple<String,Integer>> extmatchingAlgorithms;
-  BackendDAE.EqSystem syst;
-algorithm
-  ne := BackendDAEUtil.systemSize(isyst);
-  nv := BackendVariable.daenumVariables(isyst);
-  print("Systemsize: " + intString(ne) + "\n");
-  matchingAlgorithms := {("OMCNew:   ",DFSLH),
-                         ("BFSB:     ",BFSB),
-                         ("DFSB:     ",DFSB),
-                         ("MC21A:    ",MC21A),
-                         ("PF:       ",PF),
-                         ("PFPlus:   ",PFPlus),
-                         ("HK:       ",HK),
-                         ("HKDW:     ",HKDW),
-                         ("ABMP:     ",ABMP),
-                         ("PR:       ",PR_FIFO_FAIR)};
-  syst := randSortSystem(isyst,ishared);
-  testMatchingAlgorithms1(matchingAlgorithms,syst,ishared,inMatchingOptions);
-
-  System.realtimeTick(ClockIndexes.RT_PROFILER0);
-  (_,m,_) := BackendDAEUtil.getAdjacencyMatrixfromOption(syst,BackendDAE.NORMAL(),NONE(),BackendDAEUtil.isInitializationDAE(ishared));
-  matchingExternalsetAdjacencyMatrix(nv,ne,m);
-  cheapID := 3;
-  t := System.realtimeTock(ClockIndexes.RT_PROFILER0);
-  print("SetMEXT:     " + realString(t) + "\n");
-  extmatchingAlgorithms := {("DFSEXT:   ",1),
-                            ("BFSEXT:   ",2),
-                            ("MC21AEXT: ",3),
-                            ("PFEXT:    ",4),
-                            ("PFPlusEXT:",5),
-                            ("HKEXT:    ",6),
-                            ("HKDWEXT   ",7),
-                            ("ABMPEXT   ",8),
-                            ("PREXT:    ",10)};
-  testExternMatchingAlgorithms1(extmatchingAlgorithms,cheapID,nv,ne);
-  System.realtimeTick(ClockIndexes.RT_PROFILER0);
-  vec1 := arrayCreate(ne,-1);
-  vec2 := arrayCreate(nv,-1);
-  BackendDAEEXT.getAssignment(vec1,vec2);
-  print("GetAssEXT:   " + realString(t) + "\n");
-  System.realtimeTick(ClockIndexes.RT_PROFILER0);
-  //unassigned := checkAssignment(1,ne,vec1,vec2,{});
-  //print("Unnasigned: " + intString(listLength(unassigned)) + "\n");
-  //print("Unassigned:\n");
-  //BackendDump.debuglst((unassigned,intString,"\n","\n"));
-  //BackendDump.dumpMatching(vec1);
-end testMatchingAlgorithms;
-
-public function testMatchingAlgorithms1
-"function testMatchingAlgorithms1, helper for testMatchingAlgorithms
- author: Frenkel TUD 2012-04"
-  input list<tuple<String,BackendDAEFunc.matchingAlgorithmFunc>> matchingAlgorithms;
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared ishared;
-  input BackendDAE.MatchingOptions inMatchingOptions;
-algorithm
-  () :=
-  matchcontinue matchingAlgorithms
-      local
-        list<tuple<String,BackendDAEFunc.matchingAlgorithmFunc>> rest;
-        String str;
-        BackendDAEFunc.matchingAlgorithmFunc matchingAlgorithm;
-        Real t;
-    case {}
-      then ();
-    case (str,matchingAlgorithm)::rest
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        testMatchingAlgorithm(10,matchingAlgorithm,isyst,ishared,inMatchingOptions);
-        t := System.realtimeTock(ClockIndexes.RT_PROFILER0);
-        print(str + realString(realDiv(t,10.0)) + "\n");
-        testMatchingAlgorithms1(rest,isyst,ishared,inMatchingOptions);
-      then
-        ();
-    case (str,_)::rest
-      algorithm
-        print(str + "failed!\n");
-        testMatchingAlgorithms1(rest,isyst,ishared,inMatchingOptions);
-      then
-        ();
-  end matchcontinue;
-end testMatchingAlgorithms1;
-
-protected function testMatchingAlgorithm
-"function testMatchingAlgorithm, tests a specific matching algorithm
- author: Frenkel TUD 2012-04"
-  input Integer index;
-  input BackendDAEFunc.matchingAlgorithmFunc matchingAlgorithm;
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared ishared;
-  input BackendDAE.MatchingOptions inMatchingOptions;
-algorithm
-  () :=
-  match index
-    local
-      BackendDAE.StructurallySingularSystemHandlerArg arg;
-    case 0
-      then ();
-    else
-      algorithm
-        arg := IndexReduction.getStructurallySingularSystemHandlerArg(isyst,ishared,listArray({}),listArray({}));
-        matchingAlgorithm(isyst,ishared,true,inMatchingOptions,IndexReduction.pantelidesIndexReduction,arg);
-        testMatchingAlgorithm(index-1,matchingAlgorithm,isyst,ishared,inMatchingOptions);
-      then
-        ();
-  end match;
-end testMatchingAlgorithm;
-
-public function testExternMatchingAlgorithms1
-"function testExternMatchingAlgorithms1, helper for testMatchingAlgorithms
- author: Frenkel TUD 2012-04"
-  input list<tuple<String,Integer>> matchingAlgorithms;
-  input Integer cheapId;
-  input Integer nv;
-  input Integer ne;
-protected
-  String str;
-  Integer matchingAlgorithm;
-  Real t;
-algorithm
-  for alg in matchingAlgorithms loop
-    (str,matchingAlgorithm) := alg;
-    try
-      System.realtimeTick(ClockIndexes.RT_PROFILER0);
-      testExternMatchingAlgorithm(10,matchingAlgorithm,cheapId,nv,ne);
-      t := System.realtimeTock(ClockIndexes.RT_PROFILER0);
-      print(str + realString(realDiv(t,10.0)) + "\n");
-    else
-      print(str + "failed!\n");
-    end try;
-  end for;
-end testExternMatchingAlgorithms1;
-
-public function testExternMatchingAlgorithm
-"function testMatchingAlgorithm, tests a specific matching algorithm
- author: Frenkel TUD 2012-04"
-  input Integer index;
-  input Integer matchingAlgorithm;
-  input Integer cheapId;
-  input Integer nv;
-  input Integer ne;
-algorithm
-  () :=
-  match index
-    case 0
-      then ();
-    else
-      algorithm
-        BackendDAEEXT.matching(nv,ne,matchingAlgorithm,cheapId,1.0,1);
-        testExternMatchingAlgorithm(index-1,matchingAlgorithm,cheapId,nv,ne);
-      then
-        ();
-  end match;
-end testExternMatchingAlgorithm;
-
-protected function randSortSystem
-"function randSortSystem, resort all equations and variables in random order
- author: Frenkel TUD 2012-043"
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared ishared;
-  output BackendDAE.EqSystem osyst;
-algorithm
-  osyst := match isyst
-    local
-      Integer ne, nv;
-      array<Integer> randarr, randarr1;
-      BackendDAE.Variables vars;
-      BackendDAE.EquationArray eqns;
-      BackendDAE.EqSystem syst;
-
-   case syst as BackendDAE.EQSYSTEM(orderedVars=vars, orderedEqs=eqns)
-     algorithm
-       ne := BackendDAEUtil.systemSize(isyst);
-       nv := BackendVariable.daenumVariables(isyst);
-       randarr := Array.createIntRange(ne);
-       setrandArray(ne, randarr);
-       randarr1 := Array.createIntRange(nv);
-       setrandArray(nv, randarr1);
-       syst.orderedEqs := randSortSystem1( ne, 0, randarr, eqns, BackendEquation.listEquation({}),
-                                          BackendEquation.get, BackendEquation.add );
-       syst.orderedVars := randSortSystem1( nv, 0, randarr1, vars, BackendVariable.emptyVars(),
-                                           BackendVariable.getVarAt, BackendVariable.addVar );
-       (syst, _, _) := BackendDAEUtil.getAdjacencyMatrix( BackendDAEUtil.clearEqSyst(syst), BackendDAE.NORMAL(), NONE(), BackendDAEUtil.isInitializationDAE(ishared));
-     then
-       syst;
-  end match;
-end randSortSystem;
-
-protected function randSortSystem1
-  input Integer index;
-  input Integer offset "obsolete";
-  input array<Integer> randarr;
-  input Type_a oldTypeA;
-  input Type_a newTypeA;
-  input getFunc get;
-  input setFunc set;
-  output Type_a outTypeA;
-  replaceable type Type_a subtypeof Any;
-  replaceable type Type_b subtypeof Any;
-  partial function getFunc
-    input Type_a inTypeA;
-    input Integer inInteger;
-    output Type_b outTypeB;
-  end getFunc;
-  partial function setFunc
-    input Type_b inTypeB;
-    input Type_a inTypeA;
-    output Type_a outTypeA;
-  end setFunc;
-algorithm
-  outTypeA := match index
-    local
-      Type_b tb;
-      Type_a ta;
-    case 0
-      then newTypeA;
-    else
-      algorithm
-        tb := get(oldTypeA,randarr[index]+offset);
-        ta := set(tb,newTypeA);
-      then
-       randSortSystem1(index-1,offset,randarr,oldTypeA,ta,get,set);
-  end match;
-end randSortSystem1;
-
 
 protected function singularSystemError
   input list<list<Integer>> eqns;

@@ -36,7 +36,7 @@
 encapsulated package NFInteractive
 " file:        NFInteractive.mo
   package:     NFInteractive
-  description: Evaluates script statements with the new frontend (-d=nfScripting).
+  description: Evaluates script statements with the new frontend.
 
   Script variables stay in SymbolTable, where the scripting API reads them. A
   name the new frontend does not find otherwise is looked up there through
@@ -53,7 +53,6 @@ import DAE;
 import Error;
 import ErrorTypes;
 import Expression;
-import FGraph;
 import Global;
 import InteractiveTypes;
 import List;
@@ -85,14 +84,19 @@ function evaluate
    prints nothing; a failing statement fails, as in the old frontend's loop."
   input GlobalScript.Statement statement;
   output String result;
+protected
+  Option<Boolean> api_mode;
 algorithm
+  api_mode := NFInstContext.setApiMode(false);
   try
     result := evaluateStatement(statement);
   else
     releaseClearedScope();
+    NFInstContext.restoreApiMode(api_mode);
     fail();
   end try;
   releaseClearedScope();
+  NFInstContext.restoreApiMode(api_mode);
 end evaluate;
 
 function evaluateStatement
@@ -147,7 +151,7 @@ algorithm
   try
     exp := emptyArrayExp(value, ty);
   else
-    exp := Expression.unelabExp(ValuesUtil.valueExp(value));
+    exp := valueAbsynExp(value);
     // Absyn holds strings as written, with escape sequences.
     (exp, _) := AbsynUtil.traverseExp(exp, escapeString, 0);
   end try;
@@ -159,6 +163,34 @@ algorithm
 end lookupVariable;
 
 protected
+function valueAbsynExp
+  "Expression.unelabExp(ValuesUtil.valueExp(value)), extended to code values
+   (type and variable names) and arrays of them."
+  input Values.Value value;
+  output Absyn.Exp exp;
+algorithm
+  exp := match value
+    case Values.CODE() then Absyn.CODE(value.A);
+    case Values.ARRAY() guard isCodeValue(value)
+      then Absyn.ARRAY(list(valueAbsynExp(v) for v in value.valueLst));
+    else Expression.unelabExp(ValuesUtil.valueExp(value));
+  end match;
+end valueAbsynExp;
+
+function isCodeValue
+  "True for a code value and for an array whose first element is one."
+  input Values.Value value;
+  output Boolean res;
+algorithm
+  res := match value
+    local
+      Values.Value v;
+    case Values.CODE() then true;
+    case Values.ARRAY(valueLst = v :: _) then isCodeValue(v);
+    else false;
+  end match;
+end isCodeValue;
+
 function escapeString
   input output Absyn.Exp exp;
   input output Integer dummy;
@@ -239,16 +271,18 @@ function evaluateExpAndType
    many of them return values their declared output type does not describe."
   input Absyn.Exp absynExp;
   input SourceInfo info;
+  input Boolean firstOutput = false "Only the first output of a call with several outputs.";
   output Values.Value value;
   output DAE.Type emptyArrayType = DAE.T_UNKNOWN_DEFAULT "The type of an empty array value.";
 protected
   InstNode top;
   NFExpression exp;
+  NFType ty;
   NFCeval.EvalTarget target = NFCeval.EvalTarget.new(info, CONTEXT);
 algorithm
   (_, top) := NFInstanceAPI.mkTop(SymbolTable.getAbsyn(), SOME(SymbolTable.getSCode()), "<interactive>");
   exp := NFInst.instExp(absynExp, top, CONTEXT, info);
-  (exp, _) := NFTyping.typeExp(exp, CONTEXT, info);
+  (exp, ty) := NFTyping.typeExp(exp, CONTEXT, info);
 
   value := match exp
     local
@@ -264,8 +298,18 @@ algorithm
     else NFExpression.toDAEValue(NFCeval.evalExp(exp, target));
   end match;
 
+  if firstOutput and NFType.isTuple(ty) then
+    value := match value
+      local
+        Values.Value v;
+      case Values.TUPLE(valueLst = v :: _) then v;
+      else value;
+    end match;
+    ty := NFType.firstTupleType(ty);
+  end if;
+
   emptyArrayType := match value
-    case Values.ARRAY() guard listMember(0, value.dimLst) then NFType.toDAE(NFExpression.typeOf(exp));
+    case Values.ARRAY() guard listMember(0, value.dimLst) then NFType.toDAE(ty);
     else emptyArrayType;
   end match;
 end evaluateExpAndType;
@@ -284,7 +328,7 @@ algorithm
   () := match alg
     case Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(cref as Absyn.CREF_IDENT()))
       algorithm
-        (value, ty) := evaluateExpAndType(alg.value, info);
+        (value, ty) := evaluateExpAndType(alg.value, info, firstOutput = true);
         assignVariable(cref, value, info, ty);
         result := ValuesDump.valStringInteractive(value);
       then
@@ -472,7 +516,7 @@ algorithm
   Absyn.CREF_IDENT(name = name, subscripts = subs) := cref;
   ty := if listEmpty(subs) and not Types.isUnknownType(emptyArrayType) then emptyArrayType else Types.typeOfValue(value);
   SymbolTable.addVar(DAE.CREF_IDENT(name, ty,
-    list(evaluateSubscript(s, info) for s in subs)), value, FGraph.empty());
+    list(evaluateSubscript(s, info) for s in subs)), value);
 end assignVariable;
 
 function evaluateSubscript

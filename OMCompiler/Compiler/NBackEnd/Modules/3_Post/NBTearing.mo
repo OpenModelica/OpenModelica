@@ -353,7 +353,7 @@ public
           row_residual := Equation.forArrayBodyRowResidual(e, i);
           elem_ty      := Type.arrayElementType(Expression.typeOf(row_residual));
         else
-          subs         := list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in Slice.indexToLocation(i, Equation.sizes(eqn_ptr)));
+          subs         := Slice.indexToSubscripts(i, Equation.sizes(eqn_ptr));
           row_residual := Expression.applySubscripts(subs, residual);
         end if;
         (row_var, row_cref) := BVariable.makeAuxVar(ComponentRef.toString(base_cref), i, elem_ty, false);
@@ -1038,7 +1038,7 @@ protected
           not List.any(Type.arrayDims(body.ty), Dimension.isResizable) algorithm
         sizes := list(Dimension.size(d) for d in Type.arrayDims(body.ty));
         if listEmpty(slice.indices) then
-          locations := list(Slice.indexToLocation(i, sizes) for i in 0:List.fold(sizes, intMul, 1)-1);
+          locations := list(listReverse(Slice.indexToLocation(i, sizes)) for i in 0:List.fold(sizes, intMul, 1)-1);
         else
           locations := bodyElementLocations(eqn, listLength(sizes), slice.indices);
           if listEmpty(locations) then
@@ -1225,6 +1225,11 @@ protected
     EquationPointers disc_equations;
     UnorderedSet<ComponentRef> matched_set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
     UnorderedSet<ComponentRef> cont_set;
+    UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices = UnorderedMap.new<VarSlice>(ComponentRef.hash, ComponentRef.isEqual) "the parts of the variables not solved by record equations";
+    UnorderedSet<ComponentRef> rec_set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual) "variables solved by record equations";
+    list<Pointer<Equation>> rec_eqns, disc_algs;
+    list<StrongComponent> rec_comps = {};
+    Option<Slice<VariablePointer>> rest;
   algorithm
     comp := match comp
       case StrongComponent.ALGEBRAIC_LOOP(strict = strict) algorithm
@@ -1233,8 +1238,22 @@ protected
         eqns_lst := list(Slice.getT(eqn) for eqn in strict.residual_eqns);
         (cont_vars, disc_vars) := filterDiscreteVariables(vars_lst, Partition.kindIsInitial(kind));
         (cont_eqns, disc_eqns) := List.splitOnTrue(eqns_lst, Equation.isContinousRecordAware);
-        // extract continuous algorithm equations; they have implied inner variables and cannot be residuals
+        // extract algorithm equations; they have implied inner variables and cannot be residuals or be matched
         (alg_eqns, cont_eqns) := List.splitOnTrue(cont_eqns, Equation.isAlgorithm);
+        (disc_algs, disc_eqns) := List.splitOnTrue(disc_eqns, Equation.isAlgorithm);
+        alg_eqns := listAppend(disc_algs, alg_eqns);
+
+        // record equations with discrete fields are solved for the fields of one record
+        (rec_eqns, disc_eqns) := List.splitOnTrue(disc_eqns, Equation.isRecordEquation);
+        if not listEmpty(rec_eqns) then
+          for var in strict.iteration_vars loop
+            _ := UnorderedMap.addUpdate(BVariable.getVarName(Slice.getT(var)), function sliceUnion(slice = var), loop_slices);
+          end for;
+        end if;
+        (rec_eqns, rec_comps) := recordFieldComponents(rec_eqns, disc_eqns, loop_slices, rec_set);
+        disc_eqns := listAppend(rec_eqns, disc_eqns);
+        disc_vars := list(var for var guard(not UnorderedSet.contains(BVariable.getVarName(var), rec_set)
+          or UnorderedMap.contains(BVariable.getVarName(var), loop_slices)) in disc_vars);
 
         // get the implied vars by algorithms and tuples (from both alg_eqns and disc_eqns)
         implied_vars := List.flatten(list(getImpliedInnerVars(eqn) for eqn in listAppend(alg_eqns, disc_eqns)));
@@ -1245,7 +1264,7 @@ protected
         num_eqns := sum(Equation.size(eqn) for eqn in disc_eqns) + sum(Equation.size(eqn) for eqn in alg_eqns);
 
         // do nothing if there are no discrete or algorithm equations
-        if not (listEmpty(disc_eqns) and listEmpty(alg_eqns)) then
+        if not (listEmpty(disc_eqns) and listEmpty(alg_eqns) and listEmpty(rec_comps)) then
           comp.mixed := true;
           inner_comps := {};
 
@@ -1285,14 +1304,21 @@ protected
             inner_comps := listAppend(Sorting.tarjan(adj, matching, disc_variables, disc_equations), inner_comps);
           end if;
 
-          // only take variables that are not in the matched set
+          // only take variables that are not in the matched set and the elements not solved by record equations
           for var in strict.iteration_vars loop
-            if not UnorderedSet.contains(BVariable.getVarName(Slice.getT(var)), matched_set) then
+            if UnorderedSet.contains(BVariable.getVarName(Slice.getT(var)), matched_set) then
+              continue;
+            elseif UnorderedSet.contains(BVariable.getVarName(Slice.getT(var)), rec_set) then
+              rest := sliceIntersection(var, UnorderedMap.get(BVariable.getVarName(Slice.getT(var)), loop_slices));
+              if isSome(rest) then
+                iteration_vars := Util.getOption(rest) :: iteration_vars;
+              end if;
+            else
               iteration_vars := var :: iteration_vars;
             end if;
           end for;
 
-          strict.innerEquations := listArray(inner_comps);
+          strict.innerEquations := listArray(sortBlocks(listAppend(listReverse(rec_comps), inner_comps)));
           // keep the slices, only a part of an array equation might belong to the loop
           cont_set := UnorderedSet.fromList(list(Equation.getEqnName(eqn) for eqn in cont_eqns), ComponentRef.hash, ComponentRef.isEqual);
           strict.residual_eqns  := list(eqn for eqn guard(UnorderedSet.contains(Equation.getEqnName(Slice.getT(eqn)), cont_set)) in strict.residual_eqns);
@@ -1303,6 +1329,61 @@ protected
       else comp;
     end match;
   end minimal;
+
+  function sortBlocks
+    "sorts the blocks such that each one comes after the blocks that solve its inputs.
+    keeps the order of independent blocks, and the given order if the blocks have a cycle."
+    input list<StrongComponent> blocks;
+    output list<StrongComponent> sorted = {};
+  protected
+    array<StrongComponent> arr = listArray(blocks);
+    Integer n = arrayLength(arr);
+    UnorderedMap<ComponentRef, Integer> owner = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+    array<list<Integer>> inputs = arrayCreate(n, {});
+    array<Boolean> done = arrayCreate(n, false);
+    Boolean progress = true;
+  algorithm
+    for b in 1:n loop
+      for var in StrongComponent.getVariables(arr[b]) loop
+        UnorderedMap.add(BVariable.getVarName(var), b, owner);
+      end for;
+    end for;
+    for b in 1:n loop
+      for eqn in StrongComponent.getEquations(arr[b]) loop
+        for cref in Equation.collectCrefs(Pointer.access(eqn), function collectOwned(owner = owner)) loop
+          inputs[b] := UnorderedMap.getSafe(cref, owner, sourceInfo()) :: inputs[b];
+        end for;
+      end for;
+      inputs[b] := list(i for i guard(i <> b) in inputs[b]);
+    end for;
+    while progress loop
+      progress := false;
+      for b in 1:n loop
+        if not done[b] and List.all(inputs[b], function arrayGet(arr = done)) then
+          done[b] := true;
+          sorted := arr[b] :: sorted;
+          progress := true;
+          break;
+        end if;
+      end for;
+    end while;
+    sorted := if listLength(sorted) == n then listReverse(sorted) else blocks;
+  end sortBlocks;
+
+  function collectOwned extends Slice.filterCref;
+    // for a record cref the fields
+    input UnorderedMap<ComponentRef, Integer> owner;
+  protected
+    list<ComponentRef> leaves = if Type.isRecord(Type.arrayElementType(ComponentRef.nodeType(cref))) then recordLeaves(cref) else {cref};
+    ComponentRef name;
+  algorithm
+    for leaf in leaves loop
+      name := ComponentRef.stripSubscriptsAll(leaf);
+      if UnorderedMap.contains(name, owner) then
+        UnorderedSet.add(name, acc);
+      end if;
+    end for;
+  end collectOwned;
 
   function sortByIndex<T>
     "sorts the elements by their index in the map"
@@ -1648,13 +1729,20 @@ protected
   protected
     list<Integer> rows = List.sort(chain_rows, function cellierRowStepGt(row_step = row_step));
     UnorderedMap<Integer, ComponentRef> cref_map = UnorderedMap.new<ComponentRef>(Util.id, intEq);
+    UnorderedMap<Integer, Integer> bucket_map = UnorderedMap.new<Integer>(Util.id, intEq);
+    list<Integer> eqn_rows;
   algorithm
+    // the rows of a for-equation are one bucket
     for e in chain_eqns loop
       if Equation.isForEquation(EquationPointers.getEqnAt(eqns, e)) then
-        UnorderedMap.add(e, cellierChainCref(e, list(q for q guard(mapping.eqn_StA[q] == e) in rows), row_var, mapping, vars, eqns, solvabilities[eqn_glob[e]]), cref_map);
+        eqn_rows := list(q for q guard(mapping.eqn_StA[q] == e) in rows);
+        UnorderedMap.add(e, cellierChainCref(e, eqn_rows, row_var, mapping, vars, eqns, solvabilities[eqn_glob[e]]), cref_map);
+        for q in eqn_rows loop
+          UnorderedMap.add(q, e, bucket_map);
+        end for;
       end if;
     end for;
-    comp := StrongComponent.tryPseudoEntwined(rows, row_var, mapping, vars, eqns, cref_map);
+    comp := StrongComponent.tryPseudoEntwined(rows, row_var, mapping, vars, eqns, bucket_map, cref_map);
   end cellierEntwinedComponent;
 
   function cellierChainCref
@@ -2393,7 +2481,7 @@ protected
     name := BVariable.getVarName(VariablePointers.getVarAt(vars, u));
     rank := cellierRankCached(2 * key, name, solvabilities[eqn_glob[e]], ranks);
     if List.hasOneElement(cellierOccurrences(name, solvabilities[eqn_glob[e]])) then
-      if rank >= 1 and rank <= 4 then
+      if rank >= 1 and rank <= cellierMaxRank() then
         if not UnorderedMap.contains(key, probes) then
           UnorderedMap.add(key, cellierSolvable(EquationPointers.getEqnAt(eqns, e), name, solvabilities[eqn_glob[e]], funcMap), probes);
         end if;
@@ -2478,7 +2566,7 @@ protected
       name := BVariable.getVarName(VariablePointers.getVarAt(vars, listHead(units)));
       key := e * (arrayLength(unit_kind) + 1) + listHead(units);
       rank := cellierRankCached(2 * key, name, solvabilities[eqn_glob[e]], ranks);
-      if rank < 1 or rank > 4 then
+      if rank < 1 or rank > cellierMaxRank() then
         rank := 0;
       else
         // make sure the solver can actually do it
@@ -2543,7 +2631,8 @@ protected
         b := status == NBSolve.Status.EXPLICIT;
         // like the old backend: do not divide by parameters that are zero
         if b and isParameterDivision(UnorderedMap.getSafe(listHead(crefs), solvabilities, sourceInfo())) then
-          b := not isZeroCoefficient(eqn, listHead(crefs), funcMap);
+          b := if Flags.getConfigString(Flags.TEARING_STRICTNESS) == "casual" then not isZeroCoefficient(eqn, listHead(crefs), funcMap)
+            else isNonZeroCoefficient(eqn, eqn_ptr, listHead(crefs), funcMap);
         end if;
       else
         b := false;
@@ -2561,6 +2650,51 @@ protected
       else false;
     end match;
   end isParameterDivision;
+
+  function cellierMaxRank
+    "the worst Solvability.rank tearing assigns: casual divides by variables,
+    strict only by parameters that are not zero, veryStrict by no parameter"
+    output Integer rank;
+  algorithm
+    rank := match Flags.getConfigString(Flags.TEARING_STRICTNESS)
+      case "casual"     then 4; // EXPLICIT_NONLINEAR(unique = true)
+      case "veryStrict" then 1; // EXPLICIT_LINEAR()
+      else 2;                   // EXPLICIT_LINEAR(pars = SOME(_))
+    end match;
+  end cellierMaxRank;
+
+  function isNonZeroCoefficient
+    "true if the coefficient of the variable evaluates with the parameter bindings to values
+    that are not almost zero, for all iterations of a for-equation"
+    input Equation eqn "the equation or the body of the for-equation";
+    input Pointer<Equation> eqn_ptr;
+    input ComponentRef cref;
+    input UnorderedMap<Path, Function> funcMap;
+    output Boolean b;
+  protected
+    Expression coeff;
+  algorithm
+    try
+      (coeff, _) := Differentiate.differentiateExpression(Equation.getResidualExp(eqn), Differentiate.DifferentiationArguments.simpleCref(cref, funcMap));
+      b := match Solvability.iterationCoefficients(coeff, eqn_ptr)
+        case SOME(coeff) then List.all(Expression.arrayScalarElements(coeff), isNotAlmostZero);
+        else false;
+      end match;
+    else
+      b := false;
+    end try;
+  end isNonZeroCoefficient;
+
+  function isNotAlmostZero
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    try
+      b := abs(Expression.realValue(exp)) >= 1e-6;
+    else
+      b := false;
+    end try;
+  end isNotAlmostZero;
 
   function isZeroCoefficient
     "true if the coefficient of the variable evaluates to zero with the parameter bindings"
@@ -2768,6 +2902,242 @@ protected
     // add the continous record variables that might be solved alongside discretes to the list
     disc_vars := listReverse(listAppend(rec_disc_vars, disc_vars));
   end filterDiscreteVariables;
+
+  function sliceUnion
+    "the union of two slices of the same variable, {} is the whole variable"
+    input Option<Slice<VariablePointer>> other;
+    input Slice<VariablePointer> slice;
+    output Slice<VariablePointer> union;
+  algorithm
+    union := match other
+      local
+        Slice<VariablePointer> o;
+      case SOME(o) guard(not (Slice.isFull(o) or Slice.isFull(slice)))
+        then Slice.SLICE(Slice.getT(slice), List.unique(listAppend(o.indices, slice.indices)));
+      case SOME(o) then Slice.SLICE(Slice.getT(slice), {});
+      else slice;
+    end match;
+  end sliceUnion;
+
+  function sliceCovers
+    "true if the slice has all indices of the other slice"
+    input Slice<VariablePointer> slice;
+    input Slice<VariablePointer> other;
+    output Boolean b;
+  algorithm
+    if Slice.isFull(slice) then
+      b := true;
+    elseif Slice.isFull(other) then
+      b := listLength(slice.indices) == BVariable.size(Slice.getT(slice));
+    else
+      b := listEmpty(filterIndices(other.indices, slice.indices, BVariable.size(Slice.getT(slice)), false));
+    end if;
+  end sliceCovers;
+
+  function sliceDifference
+    "the indices of the slice that are not in the other slice, NONE() if there are none"
+    input Slice<VariablePointer> slice;
+    input Slice<VariablePointer> other;
+    output Option<Slice<VariablePointer>> diff = NONE();
+  protected
+    Integer size = BVariable.size(Slice.getT(slice));
+    list<Integer> indices;
+  algorithm
+    if sliceCovers(other, slice) then return; end if;
+    indices := filterIndices(if Slice.isFull(slice) then List.intRange2(0, size - 1) else slice.indices, other.indices, size, false);
+    diff := SOME(Slice.SLICE(Slice.getT(slice), indices));
+  end sliceDifference;
+
+  function sliceIntersection
+    "the indices of the slice that are also in the other slice, NONE() if there are none"
+    input Slice<VariablePointer> slice;
+    input Option<Slice<VariablePointer>> other;
+    output Option<Slice<VariablePointer>> inter = NONE();
+  protected
+    Slice<VariablePointer> o;
+    list<Integer> indices;
+  algorithm
+    if isNone(other) then return; end if;
+    SOME(o) := other;
+    if Slice.isFull(o) then
+      inter := SOME(slice);
+    elseif Slice.isFull(slice) then
+      inter := other;
+    else
+      indices := filterIndices(slice.indices, o.indices, BVariable.size(Slice.getT(slice)), true);
+      inter := if listEmpty(indices) then NONE() else SOME(Slice.SLICE(Slice.getT(slice), indices));
+    end if;
+  end sliceIntersection;
+
+  function filterIndices
+    "the zero based indices that are (keep = true) or are not (keep = false) in the other list"
+    input list<Integer> indices;
+    input list<Integer> other;
+    input Integer size;
+    input Boolean keep;
+    output list<Integer> result;
+  protected
+    array<Boolean> marks = arrayCreate(size, false);
+  algorithm
+    for i in other loop
+      arrayUpdate(marks, i + 1, true);
+    end for;
+    result := list(i for i guard(marks[i + 1] == keep) in indices);
+  end filterIndices;
+
+  function recordFieldComponents
+    "solves record equations for all fields of one of their records, see recordFieldSlices. equations
+    with only one possible record go first, and records with fields in other discrete equations are
+    left for these. returns the components in reverse order and the equations that are not solved this way."
+    input output list<Pointer<Equation>> rec_eqns;
+    input list<Pointer<Equation>> disc_eqns;
+    input UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices;
+    input UnorderedSet<ComponentRef> rec_set;
+    output list<StrongComponent> rec_comps = {};
+  protected
+    UnorderedSet<ComponentRef> reserved = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    list<Pointer<Equation>> open_eqns = rec_eqns, next_eqns;
+    list<list<Slice<VariablePointer>>> options, free;
+    list<Slice<VariablePointer>> choice = {};
+    list<Pointer<Equation>> best = {};
+    Integer key, best_key;
+    Option<Slice<VariablePointer>> rest;
+  algorithm
+    for eqn in disc_eqns loop
+      _ := Equation.collectCrefs(Pointer.access(eqn), function collectDiscreteLoopVar(loop_slices = loop_slices, reserved = reserved));
+    end for;
+    rec_eqns := {};
+    while not listEmpty(open_eqns) loop
+      best_key := -1;
+      next_eqns := {};
+      for eqn in open_eqns loop
+        options := recordFieldOptions(eqn, loop_slices);
+        free := list(o for o guard(not List.any(o, function isReservedSlice(reserved = reserved))) in options);
+        key := if not listEmpty(free) then listLength(free) else listLength(options) + 2;
+        if listEmpty(options) then
+          rec_eqns := eqn :: rec_eqns;
+        elseif best_key < 0 or key < best_key then
+          next_eqns := listAppend(best, next_eqns);
+          best := {eqn};
+          best_key := key;
+          choice := listHead(if listEmpty(free) then options else free);
+        else
+          next_eqns := eqn :: next_eqns;
+        end if;
+      end for;
+      for eqn in best loop
+        rec_comps := StrongComponent.MULTI_COMPONENT(choice, Slice.SLICE(eqn, {}), NBSolve.Status.UNPROCESSED) :: rec_comps;
+        for slice in choice loop
+          rest := sliceDifference(UnorderedMap.getSafe(BVariable.getVarName(Slice.getT(slice)), loop_slices, sourceInfo()), slice);
+          if isSome(rest) then
+            UnorderedMap.add(BVariable.getVarName(Slice.getT(slice)), Util.getOption(rest), loop_slices);
+          else
+            UnorderedMap.remove(BVariable.getVarName(Slice.getT(slice)), loop_slices);
+          end if;
+          UnorderedSet.add(BVariable.getVarName(Slice.getT(slice)), rec_set);
+        end for;
+      end for;
+      best := {};
+      open_eqns := listReverse(next_eqns);
+    end while;
+  end recordFieldComponents;
+
+  function recordFieldOptions
+    "the field slices of the lhs and rhs records of a record equation that can be solved for"
+    input Pointer<Equation> eqn;
+    input UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices;
+    output list<list<Slice<VariablePointer>>> options = {};
+  protected
+    list<Expression> sides;
+    list<Slice<VariablePointer>> slices;
+  algorithm
+    sides := match Pointer.access(eqn)
+      local
+        Equation rec_eqn;
+      case rec_eqn as Equation.RECORD_EQUATION() then {rec_eqn.lhs, rec_eqn.rhs};
+      else {};
+    end match;
+    for exp in sides loop
+      if Expression.isCref(exp) then
+        slices := recordFieldSlices(Expression.toCref(exp), loop_slices);
+        if not listEmpty(slices) and sum(Slice.size(s, function BVariable.size(resize = false)) for s in slices) == Equation.size(eqn) then
+          options := slices :: options;
+        end if;
+      end if;
+    end for;
+    options := listReverse(options);
+  end recordFieldOptions;
+
+  function collectDiscreteLoopVar extends Slice.filterCref;
+    input UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices;
+    input UnorderedSet<ComponentRef> reserved;
+  protected
+    ComponentRef name = ComponentRef.stripSubscriptsAll(cref);
+  algorithm
+    if UnorderedMap.contains(name, loop_slices) and BVariable.isDiscrete(BVariable.getVarPointer(name, sourceInfo())) then
+      UnorderedSet.add(name, reserved);
+    end if;
+  end collectDiscreteLoopVar;
+
+  function isReservedSlice
+    input Slice<VariablePointer> slice;
+    input UnorderedSet<ComponentRef> reserved;
+    output Boolean b = UnorderedSet.contains(BVariable.getVarName(Slice.getT(slice)), reserved);
+  end isReservedSlice;
+
+  function recordFieldSlices
+    "the slices of all fields of a record, {} if not all of them are iteration variables"
+    input ComponentRef rec;
+    input UnorderedMap<ComponentRef, Slice<VariablePointer>> loop_slices;
+    output list<Slice<VariablePointer>> slices = {};
+  protected
+    Option<Slice<VariablePointer>> field, loop_slice;
+  algorithm
+    for leaf in recordLeaves(rec) loop
+      field := fieldSlice(leaf);
+      loop_slice := UnorderedMap.get(ComponentRef.stripSubscriptsAll(leaf), loop_slices);
+      if not (isSome(field) and isSome(loop_slice) and sliceCovers(Util.getOption(loop_slice), Util.getOption(field))) then
+        slices := {};
+        return;
+      end if;
+      slices := Util.getOption(field) :: slices;
+    end for;
+  end recordFieldSlices;
+
+  function recordLeaves
+    "the crefs of all fields of a record cref that are no records, also of nested records"
+    input ComponentRef cref;
+    output list<ComponentRef> leaves;
+  protected
+    list<ComponentRef> children = BVariable.getRecordChildrenCref(cref);
+  algorithm
+    leaves := if listEmpty(children) then {cref} else List.flatten(list(recordLeaves(c) for c in children));
+  end recordLeaves;
+
+  function fieldSlice
+    "the slice of the variable a field cref refers to. the elements are consecutive if only leading
+    dimensions have subscripts, e.g. states[1].x for the variable states.x. NONE() otherwise."
+    input ComponentRef cref;
+    output Option<Slice<VariablePointer>> slice = NONE();
+  protected
+    Pointer<Variable> var = BVariable.getVarPointer(cref, sourceInfo());
+    Boolean open = false;
+    Integer first, size;
+  algorithm
+    if not ComponentRef.hasSubscripts(cref) then
+      slice := SOME(Slice.SLICE(var, {}));
+      return;
+    end if;
+    for part in ComponentRef.toListReverse(cref) loop
+      if not listEmpty(ComponentRef.getSubscripts(part)) and (open or not List.all(ComponentRef.getSubscripts(part), Subscript.isScalarLiteral)) then
+        return;
+      end if;
+      open := open or listLength(ComponentRef.getSubscripts(part)) < Type.dimensionCount(ComponentRef.nodeType(part));
+    end for;
+    first := Slice.getSingleIndex(cref);
+    size := Type.sizeOf(ComponentRef.getSubscriptedType(cref));
+    slice := SOME(Slice.SLICE(var, List.intRange2(first, first + size - 1)));
+  end fieldSlice;
 
   function getImpliedInnerVars
     "returns all implied inner variables if the equation is solved. necessary if e.g. trying to solve a single discrete output

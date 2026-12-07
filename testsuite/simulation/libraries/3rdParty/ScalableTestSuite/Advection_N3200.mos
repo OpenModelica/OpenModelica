@@ -4,7 +4,7 @@
 
 loadFile("Advection_N3200.mo");getErrorString();
 
-setCommandLineOptions("--daeMode --equationsPerFile=200 -d=nogen");
+setCommandLineOptions("--daeMode --equationsPerFile=200");
 setCFlags(getCFlags() + " -Os");
 
 file := "AdvectionReaction_N_3200_total_06inz_part2.c";

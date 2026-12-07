@@ -3,10 +3,9 @@ OpenModelica User's Guide
 .. |date| date::
 .. |time| date:: %H:%M
 
-Generated on |date| at |time|
-
-
 .. only :: html or epub
+
+ Generated on |date| at |time|
 
  .. include :: omreleaselink.inc
 
@@ -42,8 +41,6 @@ Generated on |date| at |time|
   optimization
   parametersensitivity
   pdemodelica
-  mdt
-  mdtdebugger
   profiler
   interop_c_python
   ompython

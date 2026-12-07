@@ -13,16 +13,11 @@
 use core::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
 pub type modelica_real = f64;
-/// `mmc_sint_t` is pointer-sized: `long` on LP64 but `long long` under `_WIN64`,
-/// where `c_long` would be half its width.
-#[cfg(target_pointer_width = "64")]
-pub type modelica_integer = i64;
-#[cfg(not(target_pointer_width = "64"))]
-pub type modelica_integer = i32;
+/// A simulation's `modelica_integer` and `_index_t` are a C `int`.
+pub type modelica_integer = c_int;
 pub type modelica_boolean = c_int;
 /// A boxed MetaModelica string (`modelica_metatype`); opaque here.
 pub type modelica_string = *mut c_void;
-/// Also `mmc_sint_t`.
 pub type _index_t = modelica_integer;
 
 /// `gc/omc_gc.h`'s `errorStage`: `threadData->currentErrorStage`.
@@ -193,32 +188,37 @@ pub type initialAnalyticalJacobian_func_ptr =
 
 #[repr(C)]
 pub struct JACOBIAN {
-    pub availability: c_int,
     pub sizeCols: usize,
     pub sizeRows: usize,
     pub sizeTmpVars: usize,
+    pub sizeTmpVarsAdj: usize,
+
     pub sparsePattern: *mut SPARSE_PATTERN,
+    pub sparsePatternT: *mut SPARSE_PATTERN,
+
     pub seedVars: *mut modelica_real,
     pub tmpVars: *mut modelica_real,
     pub resultVars: *mut modelica_real,
+
+    pub seedVarsAdj: *mut modelica_real,
+    pub tmpVarsAdj: *mut modelica_real,
+    pub resultVarsAdj: *mut modelica_real,
+
     pub dae_cj: modelica_real,
+
     pub dag: *mut c_void,
-    pub evalSelection: *mut c_void,
+    pub evalSelectionCol: *mut c_void,
     pub evalColumn: jacobianColumn_func_ptr,
-    pub constantEqns: jacobianColumn_func_ptr,
-    pub isRowEval: modelica_boolean,
-    pub cscPattern: *mut SPARSE_PATTERN,
-    pub isBidirectional: modelica_boolean,
-    pub adjointJacobian: *mut JACOBIAN,
+    pub constColEqns: jacobianColumn_func_ptr,
+
+    pub dagT: *mut c_void,
+    pub evalSelectionRow: *mut c_void,
+    pub evalRow: jacobianColumn_func_ptr,
+    pub constRowEqns: jacobianColumn_func_ptr,
+
     pub recoverMask: *mut u8,
     pub csrToCscMap: *mut c_uint,
 }
-
-/// `JACOBIAN_AVAILABILITY`
-pub const JACOBIAN_UNKNOWN: c_int = 0;
-pub const JACOBIAN_NOT_AVAILABLE: c_int = 1;
-pub const JACOBIAN_ONLY_SPARSITY: c_int = 2;
-pub const JACOBIAN_AVAILABLE: c_int = 3;
 
 #[repr(C)]
 pub struct EXTERNAL_INPUT {
@@ -302,6 +302,7 @@ pub struct STATIC_REAL_DATA {
     pub attribute: REAL_ATTRIBUTE,
     pub filterOutput: modelica_boolean,
     pub time_unvarying: modelica_boolean,
+    pub startFromEquation: modelica_boolean,
 }
 
 #[repr(C)]
@@ -318,6 +319,7 @@ pub struct STATIC_INTEGER_DATA {
     pub attribute: INTEGER_ATTRIBUTE,
     pub filterOutput: modelica_boolean,
     pub time_unvarying: modelica_boolean,
+    pub startFromEquation: modelica_boolean,
     pub enumeration: *const ENUMERATION_TYPE,
 }
 
@@ -328,6 +330,7 @@ pub struct STATIC_BOOLEAN_DATA {
     pub attribute: BOOLEAN_ATTRIBUTE,
     pub filterOutput: modelica_boolean,
     pub time_unvarying: modelica_boolean,
+    pub startFromEquation: modelica_boolean,
 }
 
 #[repr(C)]
@@ -337,6 +340,7 @@ pub struct STATIC_STRING_DATA {
     pub attribute: STRING_ATTRIBUTE,
     pub filterOutput: modelica_boolean,
     pub time_unvarying: modelica_boolean,
+    pub startFromEquation: modelica_boolean,
 }
 
 #[repr(C)]
@@ -393,6 +397,8 @@ pub struct NONLINEAR_SYSTEM_DATA {
     pub resValues: *mut modelica_real,
     pub solved: c_int,
     pub lastTimeSolved: modelica_real,
+    pub latestTimeSolved: modelica_real,
+    pub latestSolution: *mut modelica_real,
     pub logActive: modelica_boolean,
     pub numberOfCall: c_ulong,
     pub numberOfFEval: c_ulong,
@@ -681,6 +687,7 @@ pub struct SPATIAL_DISTRIBUTION_DATA {
     pub lastStoredEventValue: c_int,
     pub nWarningsRemovedEvents: c_ulong,
     pub nWarningsOutputEvents: c_ulong,
+    pub needsHistory: modelica_boolean,
 }
 
 #[repr(C)]
@@ -749,6 +756,9 @@ pub struct SIMULATION_INFO {
     pub relations: *mut modelica_boolean,
     pub relationsPre: *mut modelica_boolean,
     pub storedRelations: *mut modelica_boolean,
+    pub relationsSettled: *mut modelica_boolean,
+    pub relationsOutside: *mut modelica_boolean,
+    pub markRelationsOutside: modelica_boolean,
     pub mathEventsValuePre: *mut modelica_real,
     pub zeroCrossingIndex: *mut c_long,
     pub states_left: *mut modelica_real,
@@ -989,9 +999,6 @@ pub struct OpenModelicaGeneratedFunctionCallbacks {
     pub inputNames: Option<unsafe extern "C" fn(*mut DATA, *mut *mut c_char) -> c_int>,
     pub dataReconciliationInputNames: Option<unsafe extern "C" fn(*mut DATA, *mut *mut c_char) -> c_int>,
     pub dataReconciliationUnmeasuredVariables: Option<unsafe extern "C" fn(*mut DATA, *mut *mut c_char) -> c_int>,
-
-    pub read_simulation_info: Option<unsafe extern "C" fn(*mut SIMULATION_INFO)>,
-    pub read_input_fmu: Option<unsafe extern "C" fn(*mut MODEL_DATA)>,
 
     pub initialPartialFMIDER: initialAnalyticalJacobian_func_ptr,
     pub functionJacFMIDER_column: jacobianColumn_func_ptr,

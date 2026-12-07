@@ -1,7 +1,6 @@
 // name: getNthImport
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   model M

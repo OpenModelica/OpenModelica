@@ -264,7 +264,7 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA(DATA* data, threadData_t* threadData, DAT
   if (!useInternal)
   {
     gbData->jacobian = (JACOBIAN*) malloc(sizeof(JACOBIAN));
-    initJacobian(gbData->jacobian, gbData->nlSystemSize, gbData->nlSystemSize, gbData->nlSystemSize, NULL, nlsData->analyticalJacobianColumn, NULL, nlsData->sparsePattern);
+    initJacobian(gbData->jacobian, gbData->nlSystemSize, gbData->nlSystemSize, gbData->nlSystemSize, NULL, nlsData->analyticalJacobianColumn, NULL, nlsData->sparsePattern, FALSE);
   }
   else
   {
@@ -383,8 +383,8 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA_MR(DATA* data, threadData_t* threadData, 
 
   JACOBIAN* jacobian_ODE = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A]);
   gbfData->jacobian = (JACOBIAN*) malloc(sizeof(JACOBIAN));
-  initJacobian(gbfData->jacobian, gbfData->nlSystemSize, gbfData->nlSystemSize, gbfData->nlSystemSize, jacobian_ODE->dag, nlsData->analyticalJacobianColumn, NULL, nlsData->sparsePattern);
-  gbfData->jacobian->evalSelection = allocEvalSelection(gbfData->jacobian->dag);
+  initJacobian(gbfData->jacobian, gbfData->nlSystemSize, gbfData->nlSystemSize, gbfData->nlSystemSize, jacobian_ODE->dag, nlsData->analyticalJacobianColumn, NULL, nlsData->sparsePattern, FALSE);
+  gbfData->jacobian->evalSelectionCol = allocEvalSelection(gbfData->jacobian->dag);
   nlsData->initialAnalyticalJacobian = NULL;
   nlsData->jacobianIndex = -1;
 
@@ -639,7 +639,10 @@ void residual_MS(RESIDUAL_USERDATA* userData, const double *xloc, double *res, c
     assertStreamPrint(threadData, isfinite(xloc[i]), "residual_MS: xloc is %g", xloc[i]);
   memcpy(sData->realVars, xloc, nStates*sizeof(modelica_real));
   // Evaluate right hand side of ODE
-  gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL);
+  if (gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL) != 0) {
+    omc_error_raise(threadData);
+    return;
+  }
   for (i = 0; i < nStates; i++)
     assertStreamPrint(threadData, isfinite(fODE[i]), "residual_MS: fODE is %g", fODE[i]);
 
@@ -737,7 +740,10 @@ void residual_DIRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res,
     assertStreamPrint(threadData, isfinite(xloc[i]), "residual_DIRK: xloc is %g", xloc[i]);
   memcpy(sData->realVars, xloc, nStates*sizeof(double));
   // Evaluate right hand side of ODE
-  gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL);
+  if (gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL) != 0) {
+    omc_error_raise(threadData);
+    return;
+  }
 
   // Evaluate residuals
   for (i = 0; i < nStates; i++) {
@@ -842,7 +848,10 @@ void residual_IRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res, 
     if (!gbData->tableau->isKLeftAvailable || stage_ > 0) {
       sData->timeValue = gbData->time + gbData->tableau->c[stage_] * gbData->stepSize;
       memcpy(sData->realVars, xloc + stage_ * nStates, nStates*sizeof(double));
-      gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL);
+      if (gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL) != 0) {
+        omc_error_raise(threadData);
+        return;
+      }
       for (i = 0; i < nStates; i++)
         assertStreamPrint(threadData, isfinite(fODE[i]), "residual_IRK: fODE is %g", fODE[i]);
       memcpy(gbData->k + stage_ * nStates, fODE, nStates*sizeof(double));
@@ -948,9 +957,9 @@ int jacobian_MR_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian,
 
   // call jacobian_ODE with the mapped seedVars
   // activate fast state evalSelection here!
-  jacobian_ODE->evalSelection = jacobian->evalSelection;
+  jacobian_ODE->evalSelectionCol = jacobian->evalSelectionCol;
   data->callback->functionJacA_column(data, threadData, jacobian_ODE, NULL);
-  jacobian_ODE->evalSelection = NULL;
+  jacobian_ODE->evalSelectionCol = NULL;
 
   /* Update resultVars array */
   if (gbfData->type == MS_TYPE_IMPLICIT) {

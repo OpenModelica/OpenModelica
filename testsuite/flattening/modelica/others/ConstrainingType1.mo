@@ -79,7 +79,6 @@ equation
   connect(s.b,a.a);
   connect(a.b,b.a);
   connect(b.b,s.a);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ConstrainingType1;
 
 // Result:

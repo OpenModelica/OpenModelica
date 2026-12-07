@@ -43,28 +43,28 @@ encapsulated package HpcOmBenchmarkExt
 function requiredTimeForComm
   output list<Integer> requiredTime;
 
-  external "C" requiredTime=HpcOmBenchmarkExt_requiredTimeForComm() annotation(Library = "omcruntime");
+  external "C" requiredTime=HpcOmBenchmarkExt_requiredTimeForComm();
 end requiredTimeForComm;
 
 function requiredTimeForOp
   output list<Integer> requiredTime;
 
-  external "C" requiredTime=HpcOmBenchmarkExt_requiredTimeForOp() annotation(Library = "omcruntime");
+  external "C" requiredTime=HpcOmBenchmarkExt_requiredTimeForOp();
 end requiredTimeForOp;
 
 function readCalcTimesFromXml
   input String fileName;
   output list<Real> requiredTime;
 
-  external "C" requiredTime=HpcOmBenchmarkExt_readCalcTimesFromXml(fileName) annotation(Library = "omcruntime");
+  external "C" requiredTime=HpcOmBenchmarkExt_readCalcTimesFromXml(fileName);
 end readCalcTimesFromXml;
 
 function readCalcTimesFromJson
   input String fileName;
   output list<Real> requiredTime;
 
-  external "C" requiredTime=HpcOmBenchmarkExt_readCalcTimesFromJson(fileName) annotation(Library = "omcruntime");
+  external "C" requiredTime=HpcOmBenchmarkExt_readCalcTimesFromJson(fileName);
 end readCalcTimesFromJson;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmBenchmarkExt;

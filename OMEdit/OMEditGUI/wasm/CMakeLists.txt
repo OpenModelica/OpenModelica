@@ -74,8 +74,7 @@ file(GLOB_RECURSE OMEDITLIB_HEADERS ${LIB}/*.h)
 # and the FMU build output run native tools.
 set(WASM_EXCLUDE_PATTERNS
   "/generatedfiles/"
-  "/Animation/" "/Debugger/" "/Git/" "/CrashReport/"
-  "/Traceability/"
+  "/Animation/" "/Debugger/" "/CrashReport/"
   "/FMI/ImportFMUDialog\\." "/FMI/ImportFMUModelDescriptionDialog\\."
   "/FMI/FMUExportOutputWidget\\.")
 foreach(pat ${WASM_EXCLUDE_PATTERNS})
@@ -147,9 +146,6 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/worker_vfs_engine.cpp
 # The simulation metadata tables OMCProxy reads (SOLVER_METHOD_NAME, FLAG_NAME,
 # OMC_LOG_STREAM_NAME, ...); native OMEdit gets them from libOpenModelicaCompiler.
 list(APPEND OMEDITLIB_SOURCES ${SIMRT}/util/simulation_options.c ${SIMRT}/util/omc_error.c)
-# omc_error.c reaches <gc.h> for threadData_t; declarations only, no collector call.
-set_source_files_properties(${SIMRT}/util/omc_error.c PROPERTIES
-  INCLUDE_DIRECTORIES ${OM_ROOT}/OMCompiler/3rdParty/gc/include)
 # The transformational debugger parses <model>_info.json with simdjson (its
 # portable fallback kernel on wasm32).
 list(APPEND OMEDITLIB_SOURCES ${OM_ROOT}/OMCompiler/3rdParty/simdjson/singleheader/simdjson.cpp)
@@ -179,9 +175,6 @@ set_source_files_properties(
 
 add_library(OMEditLib STATIC ${OMEDITLIB_SOURCES} ${OMEDITLIB_HEADERS}
   ${LIB}/resource_omedit.qrc)
-# OMC_RUST_ABI: the MMC-free embedding ABI (omc_rust_embedding.h). PUBLIC so
-# main.cpp inherits it.
-target_compile_definitions(OMEditLib PUBLIC OMC_RUST_ABI)
 set(RUST_OMC ${OM_ROOT}/OMCompiler/Compiler/OpenModelica.rs)
 # Headers of libraries that are not linked on wasm (antlr4 runtime, open62541);
 # the code that calls them is guarded out under __EMSCRIPTEN__ or not compiled.

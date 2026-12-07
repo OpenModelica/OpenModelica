@@ -162,6 +162,33 @@ QColor Style::currentLineHighlightColor()
 }
 
 /*!
+ * \brief Style::gitAddedLineColor
+ * Marker of a line that is added since the last Git commit.
+ */
+QColor Style::gitAddedLineColor()
+{
+  return pick(QColor(45, 164, 78), QColor(63, 185, 80));
+}
+
+/*!
+ * \brief Style::gitModifiedLineColor
+ * Marker of a line that is changed since the last Git commit.
+ */
+QColor Style::gitModifiedLineColor()
+{
+  return pick(QColor(9, 105, 218), QColor(56, 139, 253));
+}
+
+/*!
+ * \brief Style::gitDeletedLineColor
+ * Marker of lines that are deleted since the last Git commit.
+ */
+QColor Style::gitDeletedLineColor()
+{
+  return pick(QColor(207, 34, 46), QColor(248, 81, 73));
+}
+
+/*!
  * \brief Style::readOnlyEditorStyleSheet
  * Gray background that makes a read-only editor look disabled.
  */
@@ -186,6 +213,24 @@ QColor Style::infoBarBackgroundColor()
 QColor Style::infoBarTextColor()
 {
   return pick(Qt::black, QColor(232, 234, 237));
+}
+
+/*!
+ * \brief Style::warningBackgroundColor
+ * Background of an inline warning, e.g., below an input field.
+ */
+QColor Style::warningBackgroundColor()
+{
+  return pick(QColor(255, 243, 205), QColor(51, 39, 1));
+}
+
+/*!
+ * \brief Style::warningTextColor
+ * Text of an inline warning.
+ */
+QColor Style::warningTextColor()
+{
+  return pick(QColor(102, 77, 3), QColor(255, 218, 106));
 }
 
 /*!

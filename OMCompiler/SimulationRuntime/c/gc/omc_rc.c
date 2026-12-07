@@ -78,17 +78,11 @@ void omc_rc_release(void *obj)
 
 int omc_rc_is_last(void *obj)
 {
-#if defined(OMC_METAMODELICA_RUNTIME)
-  /* Collected, not counted: the collector owns that decision. */
-  (void) obj;
-  return 0;
-#else
   if (obj) {
     mmc_uint_t rc = *omc_rc_hdr(obj);
     return rc != OMC_RC_IMMORTAL && rc == 1;
   }
   return 0;
-#endif
 }
 
 static void rc_init(void)
@@ -124,9 +118,7 @@ static void* rc_malloc_uncollectable(size_t sz)
 
 omc_alloc_interface_t omc_alloc_interface_rc = { OMC_RC_ALLOC_INTERFACE };
 
-#if !defined(OMC_METAMODELICA_RUNTIME)
 omc_alloc_interface_t omc_alloc_interface = { OMC_RC_ALLOC_INTERFACE };
-#endif
 
 #if defined(__cplusplus)
 } /* end extern "C" */

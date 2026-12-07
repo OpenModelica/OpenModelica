@@ -1,0 +1,59 @@
+// name:      recordEquationRhs
+// keywords:  NewBackend, tearing, record
+// status:    correct
+//
+// The record equation s[1] = m in a loop is solved for m, because s[1] is
+// solved by s[1] = f(z). That one needs $FUN_1.i = f(z).i first.
+
+loadString("
+package RecordEquationRhs
+  record R
+    Real x;
+    Real y;
+    Integer i;
+  end R;
+
+  function f
+    input Real u;
+    output R r;
+  algorithm
+    r := R(u + 1, u*u + 2, if u > 0 then 1 else 2);
+    annotation(Inline = false);
+  end f;
+
+  model M
+    R s[2];
+    R m;
+    Real z(start = 0.5);
+  equation
+    s[1] = f(z);
+    s[1] = m;
+    s[2] = f(2*z);
+    z = 1 - 0.1*sin(m.x)*m.y - 0.01*m.i + time;
+  end M;
+end RecordEquationRhs;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(RecordEquationRhs.M); getErrorString();
+val(z, 0.0);
+val(z, 1.0);
+val(m.i, 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordEquationRhs.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordEquationRhs.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.7389829744925744
+// 1.823422654207695
+// 1.0
+// endResult

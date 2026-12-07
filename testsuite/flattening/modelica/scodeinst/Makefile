@@ -25,6 +25,8 @@ ArrayConnect4.mo \
 ArrayConnect5.mo \
 ArrayConnect6.mo \
 ArrayConnect7.mo \
+ArrayConnectSliceUnconnected.mo \
+VectorizePartialSubscript.mo \
 ArrayConstructorComplex1.mo \
 ArrayConstructorRecord1.mo \
 ArrayConstructorRecord2.mo \
@@ -108,6 +110,7 @@ Cardinality1.mo \
 Cardinality2.mo \
 Cardinality3.mo \
 Cardinality4.mo \
+Cardinality5.mo \
 CardinalityInvalidArg1.mo \
 CardinalityInvalidArg2.mo \
 CardinalityInvalidContext1.mo \
@@ -142,6 +145,8 @@ CevalBinding7.mo \
 CevalBinding8.mo \
 CevalBinding9.mo \
 CevalBinding10.mo \
+CevalBinding11.mo \
+CevalBinding12.mo \
 CevalConstant1.mo \
 CevalCeil1.mo \
 CevalCos1.mo \
@@ -162,13 +167,18 @@ CevalFuncArray4.mo \
 CevalFuncArray5.mo \
 CevalFuncArray6.mo \
 CevalFuncArray7.mo \
+CevalFuncArraySize1.mo \
+CevalFuncArraySize2.mo \
 CevalFuncAssert1.mo \
 CevalFuncAssert2.mo \
 CevalFuncFor1.mo \
 CevalFuncFor2.mo \
 CevalFuncIf1.mo \
+CevalFuncLapack1.mo \
 CevalFuncRecord1.mo \
 CevalFuncRecord2.mo \
+CevalFuncRecord3.mo \
+CevalFuncRecord4.mo \
 CevalFuncRecord5.mo \
 CevalFuncRecord6.mo \
 CevalFuncRecord7.mo \
@@ -224,6 +234,7 @@ CevalRecordArray8.mo \
 CevalRecordArray9.mo \
 CevalRecordArray10.mo \
 CevalRecordArray11.mo \
+CevalRecordReduction1.mo \
 CevalRelation1.mo \
 CevalRem1.mo \
 CevalScalar1.mo \
@@ -446,6 +457,7 @@ enum2.mo \
 enum3.mo \
 enum4.mo \
 enum5.mo \
+enum6.mo \
 enum7.mo \
 enum8.mo \
 EnumConversion1.mo \
@@ -470,30 +482,6 @@ EquationInvalidType1.mo \
 EvaluateAllParams.mo \
 EvaluateAllParams2.mo \
 EvaluateFalse1.mo \
-ExpandableConnector1.mo \
-ExpandableConnector2.mo \
-ExpandableConnector3.mo \
-ExpandableConnector4.mo \
-ExpandableConnector5.mo \
-ExpandableConnector6.mo \
-ExpandableConnector7.mo \
-ExpandableConnector8.mo \
-ExpandableConnector9.mo \
-ExpandableConnector10.mo \
-ExpandableConnector11.mo \
-ExpandableConnector12.mo \
-ExpandableConnector13.mo \
-ExpandableConnector14.mo \
-ExpandableConnector15.mo \
-ExpandableConnectorComplex1.mo \
-ExpandableConnectorFlow1.mo \
-ExpandableConnectorFlow2.mo \
-ExpandableConnectorNonDecl1.mo \
-ExpandableConnectorNonDecl2.mo \
-ExpandableConnectorNonDecl3.mo \
-ExpandableConnectorNonDecl4.mo \
-ExpandableConnectorPresent1.mo \
-ExpandableConnectorPresent2.mo \
 Extends1.mo \
 Extends2.mo \
 Extends3.mo \
@@ -557,6 +545,9 @@ Final4.mo \
 Final5.mo \
 Final6.mo \
 Final7.mo \
+FinalParameter1.mo \
+FinalParameter2.mo \
+FinalParameter3.mo \
 ForConnect1.mo \
 ForConnect2.mo \
 ForConnect3.mo \
@@ -672,6 +663,7 @@ FuncDefaultArg6.mo \
 FuncDefaultArg7.mo \
 FuncDuplicateParams1.mo \
 FuncExtends.mo \
+FuncFillLet1.mo \
 FuncInnerParam.mo \
 FuncInteger.mo \
 FuncIntegerWrongType.mo \
@@ -707,6 +699,11 @@ FuncVectorization6.mo \
 FuncVectorizationBuiltin.mo \
 FuncVectorizationCastConflict1.mo \
 FuncVectorizationMap1.mo \
+FuncVectorizationLet1.mo \
+FuncVectorizationProduct1.mo \
+FuncVectorizationReduction1.mo \
+FuncVectorizationSize1.mo \
+FuncVectorizationSizeCheck1.mo \
 FuncWildcard.mo \
 FuncWrongType.mo \
 FuncWrongType2.mo \
@@ -797,6 +794,7 @@ IfExpression8.mo \
 IfExpression10.mo \
 IfExpression11.mo \
 IfExpression12.mo \
+IfExpression13.mo \
 IfExpression14.mo \
 IfExpression15.mo \
 IfExpression16.mo \
@@ -1082,6 +1080,7 @@ RecordBinding17.mo \
 RecordBinding18.mo \
 RecordBinding19.mo \
 RecordBinding20.mo \
+RecordBinding21.mo \
 RecordConstructor1.mo \
 RecordConstructor2.mo \
 RecordConstructor3.mo \
@@ -1100,12 +1099,15 @@ RecursiveExtends4.mo \
 RecursiveInst1.mo \
 RecursiveInst2.mo \
 RecursiveInst3.mo \
+RecursiveInst4.mo \
+RecursiveInst5.mo \
 RedeclareClass1.mo \
 RedeclareClass2.mo \
 RedeclareClassComponent.mo \
 RedeclareComponentClass.mo \
 RedeclareConnectorType1.mo \
 RedeclareConnectorType2.mo \
+RedeclareConstant1.mo \
 RedeclareDim1.mo \
 RedeclareDim2.mo \
 RedeclareElementClass1.mo \
@@ -1319,6 +1321,8 @@ WhenVariability2.mo \
 WhenVariableMismatch1.mo \
 WhenVariableMismatch2.mo \
 WhenVariableMismatch3.mo \
+WhenVariableMismatch4.mo \
+WhenVariableMismatch5.mo \
 Wild1.mo \
 OCGTests.mos \
 sts.mos \
@@ -1326,36 +1330,15 @@ sts.mos \
 # test that currently fail. Move up when fixed.
 # Run make testfailing
 FAILINGTESTFILES=\
-IfExpression13.mo \
 ProtectedMod4.mo \
-CevalFuncRecord3.mo \
-CevalFuncRecord4.mo \
-FinalParameter1.mo \
-FinalParameter2.mo \
-FinalParameter3.mo \
 IfExpression6.mo \
 IfExpression9.mo \
-RedeclareConstant1.mo \
 Connect3.mo \
-dim2.mo \
 DuplicateElements6.mo \
 DuplicateElements7.mo \
 DuplicateElements8.mo \
 DuplicateElementsCond1.mo \
-conn12.mo \
 conn13.mo \
-conn14.mo \
-conn8.mo \
-conngraph2.mo \
-enum6.mo \
-expconn1.mo \
-expconn2.mo \
-expconn3.mo \
-expconn4.mo \
-expconn5.mo \
-expconn6.mo \
-expconn7.mo \
-FuncBuiltinEnumTypeName.mo \
 ImportShadowing1.mo \
 InnerOuterExtends1.mo \
 inst1.mo \
@@ -1375,13 +1358,10 @@ InvalidConnectorType3.mo \
 InvalidConnectorType4.mo \
 InvalidConnectorType5.mo \
 InvalidConnectorType6.mo \
-InvalidExpandableConnector1.mo \
 InvalidVariability1.mo \
 InvalidVariability2.mo \
 PropagateRedeclareMod1.mo \
 redeclare8.mo \
-type4.mo \
-type5.mo \
 PackageConstant2.mo \
 
 

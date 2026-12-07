@@ -121,6 +121,10 @@ cmake -S . -B build_cmake \
 > does not use the default compiler `/usr/bin/c++` or `clang++`, but a version inside of
 > XCode that disables the default include directories.
 
+For development, add `-DRUST_OMC_FAST_RELEASE=ON` to the configure command. Cargo then
+builds its release profile without LTO and at `opt-level` 1, which is about twice as fast.
+`omc` and the Rust simulation runtime run slower, so do not use it for packages.
+
 Once configuration finishes successfully, build and install OpenModelica:
 
 ```sh
@@ -161,32 +165,6 @@ on below.
   When you reconfigure an existing build directory, delete `build_cmake/CMakeCache.txt`
   first, so the failed lookups are not reused from the cache. If you cannot get OpenMP to
   work, `-DOM_OMC_ENABLE_COLPACK=OFF` is what the macOS CI build uses instead.
-
-- If your compilation fails because of linking issues with `libiconv`:
-
-  ```text
-  [ 30%] Linking CXX executable bootstrapped/bin/bomc
-  ld: warning: dylib (/opt/homebrew/lib/libintl.dylib) was built for newer macOS version (13.0) than being linked (12.3)
-  Undefined symbols for architecture arm64:
-    "_libiconv", referenced from:
-        _SystemImpl__iconv in libomcruntime.a(System_omc.c.o)
-    "_libiconv_close", referenced from:
-        _SystemImpl__iconv in libomcruntime.a(System_omc.c.o)
-    "_libiconv_open", referenced from:
-        _SystemImpl__iconv in libomcruntime.a(System_omc.c.o)
-  ld: symbol(s) not found for architecture arm64
-  clang: error: linker command failed with exit code 1 (use -v to see invocation)
-  ```
-
-  the compilation might be using `libiconv` from XCode (which contains functions not
-  prefixed with `lib`, i.e., `_iconv_open` instead of `_libiconv_open`). Reconfigure
-  OpenModelica with the MacPorts base directory as a prefix path for CMake:
-
-  ```sh
-  cmake ... -DCMAKE_PREFIX_PATH=/opt/local ...
-  ```
-
-  This gives it priority over the XCode one and CMake will pick up the MacPorts `libiconv`.
 
 - If your compilation fails because of linking issues such as these:
 

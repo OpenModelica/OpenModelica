@@ -531,25 +531,6 @@
     </message>
 </context>
 <context>
-    <name>CleanDialog</name>
-    <message>
-        <source>Clean Repository</source>
-        <translation>Pulisci repository</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>Seleziona tutto</translation>
-    </message>
-    <message>
-        <source>Name</source>
-        <translation>Nome</translation>
-    </message>
-    <message>
-        <source>Clean</source>
-        <translation>Pulisci</translation>
-    </message>
-</context>
-<context>
     <name>Cloud</name>
     <message>
         <source>Google Drive</source>
@@ -881,69 +862,6 @@ La copia locale e il suo stato di sincronizzazione vengono rimossi. Nel cloud no
     </message>
 </context>
 <context>
-    <name>CommitChangesDialog</name>
-    <message>
-        <source>Commit</source>
-        <translation>Commit</translation>
-    </message>
-    <message>
-        <source>Repository:</source>
-        <translation>Repository:</translation>
-    </message>
-    <message>
-        <source>Branch:</source>
-        <translation>Branch:</translation>
-    </message>
-    <message>
-        <source>Repository Information:</source>
-        <translation>Informazioni sul repository:</translation>
-    </message>
-    <message>
-        <source>Commit Information:</source>
-        <translation>Informazioni sul commit:</translation>
-    </message>
-    <message>
-        <source>Author:</source>
-        <translation>Autore:</translation>
-    </message>
-    <message>
-        <source>Email:</source>
-        <translation>Email:</translation>
-    </message>
-    <message>
-        <source>Description:</source>
-        <translation>Descrizione:</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>Seleziona tutto</translation>
-    </message>
-    <message>
-        <source>Status</source>
-        <translation>Stato</translation>
-    </message>
-    <message>
-        <source>File</source>
-        <translation>File</translation>
-    </message>
-    <message>
-        <source>Files:</source>
-        <translation>File:</translation>
-    </message>
-    <message>
-        <source>commit</source>
-        <translation>Esegui commit</translation>
-    </message>
-    <message>
-        <source>Commit Message </source>
-        <translation>Messaggio di commit </translation>
-    </message>
-    <message>
-        <source>Commit description:</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>ComponentNameDialog</name>
     <message>
         <source>%1 - Enter Component Name</source>
@@ -1071,6 +989,25 @@ La copia locale e il suo stato di sincronizzazione vengono rimossi. Nel cloud no
     </message>
     <message>
         <source>A top-level class named &lt;b&gt;%1&lt;/b&gt; already exists.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>CreateModelFromSelectionDialog</name>
+    <message>
+        <source>Create New Model from Selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insert in class (optional):</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace the selection with a component of the new model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Component name:</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1850,11 +1787,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>FMI 1.0</source>
-        <extracomment>question importerVersions, answer 1.0</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>FMI 2.0</source>
         <extracomment>question importerVersions, answer 2.0</extracomment>
         <translation type="unfinished"></translation>
@@ -2345,11 +2277,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Deprecated. Model Exchange only.</source>
-        <extracomment>setting fmiVersion, option 1.0, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Interfaces in the FMU</source>
         <extracomment>setting fmiType</extracomment>
         <translation type="unfinished"></translation>
@@ -2358,11 +2285,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <source>Model Exchange and Co-Simulation</source>
         <extracomment>setting fmiType, option me_cs</extracomment>
         <translation type="unfinished">Model Exchange e Co-Simulation</translation>
-    </message>
-    <message>
-        <source>OpenModelica exports FMI 1.0 as Model Exchange only.</source>
-        <extracomment>setting fmiType, option me_cs, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>FMI 3.0 only.</source>
@@ -2700,11 +2622,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Not in FMI 1.0.</source>
-        <extracomment>setting fmuState, option getset, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Always exported. Nothing to set.</source>
         <extracomment>setting fmuState, option getset, how to select it</extracomment>
         <translation type="unfinished"></translation>
@@ -2787,11 +2704,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
     <message>
         <source>WebAssembly</source>
         <extracomment>setting platforms, option wasm</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Not for FMI 1.0.</source>
-        <extracomment>setting platforms, option wasm, why it is impossible</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3025,11 +2937,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The importing tool does not read FMI 1.0.</source>
-        <extracomment>rule importer-lacks-fmi1, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The importing tool does not read FMI 2.0.</source>
         <extracomment>rule importer-lacks-fmi2, reason</extracomment>
         <translation type="unfinished"></translation>
@@ -3037,11 +2944,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
     <message>
         <source>The importing tool does not read FMI 3.0.</source>
         <extracomment>rule importer-lacks-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>FMI 1.0 export is deprecated in OpenModelica.</source>
-        <extracomment>rule fmi1-deprecated, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3072,11 +2974,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
     <message>
         <source>FMI 3.0 clocks let the importing tool keep sampled parts in step.</source>
         <extracomment>rule coupled-samplers-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A WebAssembly FMU cannot be FMI 1.0.</source>
-        <extracomment>rule wasm-not-fmi1, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3567,10 +3464,6 @@ Se non è selezionata alcuna piattaforma, viene generata una FMU con il solo cod
         <translation>Elimina la directory della FMU e il modello generato alla chiusura di OMEdit</translation>
     </message>
     <message>
-        <source>1.0 (deprecated)</source>
-        <translation>1.0 (deprecata)</translation>
-    </message>
-    <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation>Nota: qui non è disponibile alcuna piattaforma nativa; la FMU contiene solo il binario WebAssembly
@@ -3636,11 +3529,27 @@ Se non è selezionata alcuna piattaforma, la FMU viene esportata come FMI 3.0 (f
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Default Experiment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interval</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save as default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Keep these settings, except the DAE mode, for the next export</source>
+        <source>Keep these settings, except the DAE mode and the default experiment, for the next export</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The interval and the tolerance must be greater than zero.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3673,10 +3582,6 @@ Se non è selezionata alcuna piattaforma, la FMU viene esportata come FMI 3.0 (f
     </message>
     <message>
         <source>%1 with the target language %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>this build of %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4248,6 +4153,10 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>Sincronizza con la finestra del modello</translation>
     </message>
     <message>
+        <source>Reload a loaded library when its files are changed outside OMEdit. When unchecked, OMEdit asks before reloading.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Show Latest News &amp;&amp; Events</source>
         <translation>Mostra le ultime notizie ed eventi</translation>
     </message>
@@ -4272,6 +4181,10 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>Mostra classi protette</translation>
     </message>
     <message>
+        <source>Reload libraries when files change on disk</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Enable Auto Save</source>
         <translation>Abilita salvataggio automatico</translation>
     </message>
@@ -4294,6 +4207,18 @@ You can choose between waiting longer or abort debugging.</source>
     <message>
         <source>Vertical View</source>
         <translation>Vista verticale</translation>
+    </message>
+    <message>
+        <source>%1 Change it in &lt;b&gt;%2-&gt;General-&gt;Working Directory&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The working directory %1 is not an absolute path. OMEdit uses %2 instead.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The working directory %1 does not exist. OMEdit uses %2 instead.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>(%1 minute(s))</source>
@@ -4342,13 +4267,6 @@ You can choose between waiting longer or abort debugging.</source>
     <message>
         <source>System follows the operating system color scheme. The --DarkMode command line option overrides this setting.</source>
         <translation>Sistema segue lo schema di colori del sistema operativo. L&apos;opzione da riga di comando --DarkMode ha la precedenza su questa impostazione.</translation>
-    </message>
-</context>
-<context>
-    <name>GitCommands</name>
-    <message>
-        <source>Repository Creation Failed</source>
-        <translation>Creazione del repository non riuscita</translation>
     </message>
 </context>
 <context>
@@ -4507,6 +4425,14 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>Ribalta la voce verticalmente</translation>
     </message>
     <message>
+        <source>Create New Model from Selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the selected items to a new model and connects it through new connectors</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Error in class annotation %1</source>
         <translation>Errore nell&apos;annotazione della classe %1</translation>
     </message>
@@ -4519,6 +4445,10 @@ You can choose between waiting longer or abort debugging.</source>
 Please check the Messages browser for error messages and possibly undo the latest changes with ctrl-z.</source>
         <translation>Il codice Modelica di questo modello non è valido, quindi la grafica non può essere visualizzata.
 Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annullare le ultime modifiche con Ctrl+Z.</translation>
+    </message>
+    <message>
+        <source>Select at least one component that is not a connector of &lt;b&gt;%1&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rotate Anticlockwise</source>
@@ -5087,10 +5017,6 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
         <translation>Filtra elementi</translation>
     </message>
     <message>
-        <source>Committing modified files to the repository</source>
-        <translation>Esegue il commit dei file modificati nel repository</translation>
-    </message>
-    <message>
         <source>Report Issue</source>
         <translation>Segnala un problema</translation>
     </message>
@@ -5413,42 +5339,6 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
     <message>
         <source>Manage debug configurations</source>
         <translation>Gestisce le configurazioni di debug</translation>
-    </message>
-    <message>
-        <source>Create Repository</source>
-        <translation>Crea repository</translation>
-    </message>
-    <message>
-        <source>Create a Git repository</source>
-        <translation>Crea un repository Git</translation>
-    </message>
-    <message>
-        <source>Log Current File</source>
-        <translation>Log del file corrente</translation>
-    </message>
-    <message>
-        <source>Logging current file</source>
-        <translation>Mostra il log Git del file corrente</translation>
-    </message>
-    <message>
-        <source>Stage Current File</source>
-        <translation>Aggiungi il file corrente all&apos;area di stage</translation>
-    </message>
-    <message>
-        <source>Staging current file for next commit</source>
-        <translation>Aggiunge il file corrente all&apos;area di stage per il prossimo commit</translation>
-    </message>
-    <message>
-        <source>Unstage Current File</source>
-        <translation>Rimuovi il file corrente dall&apos;area di stage</translation>
-    </message>
-    <message>
-        <source>Unstaging current file from next commit</source>
-        <translation>Rimuove il file corrente dal prossimo commit</translation>
-    </message>
-    <message>
-        <source>Commit</source>
-        <translation>Esegui commit</translation>
     </message>
     <message>
         <source>Resume</source>
@@ -6239,6 +6129,37 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     </message>
 </context>
 <context>
+    <name>LibraryFileChangeDialog</name>
+    <message>
+        <source>Files Changed on Disk</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload the following libraries from disk?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload</source>
+        <translation type="unfinished">Ricarica</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reloading from disk discards unsaved changes in the selected libraries.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Libraries deleted on disk are removed from OMEdit when you reload them.&lt;br /&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The default reload behavior can be set in &lt;b&gt;Tools &gt; Options &gt; General &gt; Library Browser &gt; Reload libraries when files change on disk&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>LibraryTreeModel</name>
     <message>
         <source> while deleting </source>
@@ -6387,6 +6308,18 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation>Impossibile caricare %1. Vedere i messaggi sopra per maggiori dettagli.</translation>
     </message>
     <message>
+        <source>Warning</source>
+        <translation type="unfinished">Avvertimento</translation>
+    </message>
+    <message>
+        <source>The file &lt;b&gt;%1&lt;/b&gt; changed or was deleted on disk after OMEdit loaded it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saving now overwrites the changes made outside OMEdit. Do you want to overwrite the file?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Saving %1</source>
         <translation>Salvataggio di %1</translation>
     </message>
@@ -6443,13 +6376,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     </message>
 </context>
 <context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;variabile non inizializzata&gt;</translation>
-    </message>
-</context>
-<context>
     <name>LocalsTreeModel</name>
     <message>
         <source>Name</source>
@@ -6462,25 +6388,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     <message>
         <source>Value</source>
         <translation>Valore</translation>
-    </message>
-</context>
-<context>
-    <name>LogCommitDialog</name>
-    <message>
-        <source>Select Commit</source>
-        <translation>Seleziona commit</translation>
-    </message>
-    <message>
-        <source>Subject</source>
-        <translation>Oggetto</translation>
-    </message>
-    <message>
-        <source>SHA-1</source>
-        <translation>SHA-1</translation>
-    </message>
-    <message>
-        <source>Ok</source>
-        <translation>OK</translation>
     </message>
 </context>
 <context>
@@ -7121,14 +7028,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation>Esegue l&apos;analisi di sensibilità e l&apos;ottimizzazione</translation>
     </message>
     <message>
-        <source>OpenModelica System Documentation</source>
-        <translation>Documentazione di sistema di OpenModelica</translation>
-    </message>
-    <message>
-        <source>Opens the OpenModelica System Documentation</source>
-        <translation>Apre la documentazione di sistema di OpenModelica</translation>
-    </message>
-    <message>
         <source>Draws a line shape</source>
         <translation>Traccia una linea</translation>
     </message>
@@ -7267,14 +7166,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     <message>
         <source>SSP Toolbar</source>
         <translation>Barra degli strumenti SSP</translation>
-    </message>
-    <message>
-        <source>&amp;Git</source>
-        <translation>&amp;Git</translation>
-    </message>
-    <message>
-        <source>Traceability</source>
-        <translation>Tracciabilità</translation>
     </message>
     <message>
         <source>&amp;Tools</source>
@@ -7868,21 +7759,6 @@ Continuare?</numerusform>
     </message>
 </context>
 <context>
-    <name>OMEditApplication</name>
-    <message>
-        <source>You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?</source>
-        <translation>Hai abilitato il vecchio frontend per la generazione del codice. È deprecato e verrà rimosso dopo il rilascio di OpenModelica 1.28.0. Vuoi passare al nuovo frontend?</translation>
-    </message>
-    <message>
-        <source>Switch to new frontend</source>
-        <translation>Passa al nuovo frontend</translation>
-    </message>
-    <message>
-        <source>Keep using old frontend</source>
-        <translation>Continua a usare il vecchio frontend</translation>
-    </message>
-</context>
-<context>
     <name>OMSCalibrationDialog</name>
     <message>
         <source>Calibrate</source>
@@ -8278,6 +8154,10 @@ Endpoint: %2</translation>
         <translation>%1 - %2 - Vista dal vivo</translation>
     </message>
     <message>
+        <source>The live view is not available because omuq stopped. The complete output is in the Messages window.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The run is recorded in %1
 </source>
         <translation>L&apos;esecuzione è registrata in %1
@@ -8392,10 +8272,6 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
         <translation>Editor di script Modelica</translation>
     </message>
     <message>
-        <source>MetaModelica Editor</source>
-        <translation>Editor MetaModelica</translation>
-    </message>
-    <message>
         <source>SSP Editor</source>
         <translation>Editor SSP</translation>
     </message>
@@ -8446,10 +8322,6 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
     <message>
         <source>Are you sure that you want to reset OMEdit? This operation cannot be undone. </source>
         <translation>Sei sicuro di voler ripristinare OMEdit? Questa operazione non può essere annullata. </translation>
-    </message>
-    <message>
-        <source>Traceability</source>
-        <translation>Tracciabilità</translation>
     </message>
     <message>
         <source>Language Server</source>
@@ -8563,6 +8435,10 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
     <message>
         <source>There are no valid curves to save in the model annotation.</source>
         <translation>Non ci sono curve valide da salvare nell&apos;annotazione del modello.</translation>
+    </message>
+    <message>
+        <source>Cannot save curve %1 in figure %2 because it is not a valid expression.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Cannot save figure %1 in model %2 because the model cannot be annotated.</source>
@@ -8759,14 +8635,6 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
     <message>
         <source>Could not create the DLL loading mechanism(C-API test).</source>
         <translation>Impossibile creare il meccanismo di caricamento delle DLL (test C-API).</translation>
-    </message>
-    <message>
-        <source>fmi1_import_get_state_value_references returned failure code %1</source>
-        <translation>fmi1_import_get_state_value_references ha restituito il codice di errore %1</translation>
-    </message>
-    <message>
-        <source>fmi1_import_instantiate_model failed.</source>
-        <translation>fmi1_import_instantiate_model non riuscito.</translation>
     </message>
     <message>
         <source>fmi2_import_instantiate_model failed.</source>
@@ -8990,33 +8858,6 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
     <message>
         <source>Warning</source>
         <translation>Avvertimento</translation>
-    </message>
-</context>
-<context>
-    <name>RevertCommitsDialog</name>
-    <message>
-        <source>Revert Commit</source>
-        <translation>Revert del commit</translation>
-    </message>
-    <message>
-        <source>Working Directory:</source>
-        <translation>Directory di lavoro:</translation>
-    </message>
-    <message>
-        <source>Browse Directory</source>
-        <translation>Sfoglia directory</translation>
-    </message>
-    <message>
-        <source>Commit:</source>
-        <translation>Commit:</translation>
-    </message>
-    <message>
-        <source>Browse Commit</source>
-        <translation>Sfoglia commit</translation>
-    </message>
-    <message>
-        <source>Revert</source>
-        <translation>Esegui revert</translation>
     </message>
 </context>
 <context>
@@ -9254,6 +9095,10 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Ricerca degli zeri</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Restart After Event</source>
         <translation>Riavvio dopo un evento</translation>
     </message>
@@ -9354,10 +9199,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
         <translation>Specifica la porta del server integrato.</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl and ida.</source>
-        <translation>Attiva la procedura interna di ricerca degli zeri dei metodi: dassl e ida.</translation>
-    </message>
-    <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation>Attiva il riavvio del metodo di integrazione dopo un evento, usato dai metodi: dassl, ida</translation>
     </message>
@@ -9432,10 +9273,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     <message>
         <source>Port &lt;b&gt;%1&lt;/b&gt; is already in use for interactive simulation of &lt;b&gt;%2&lt;/b&gt;. Cannot run the interactive simulation.</source>
         <translation>La porta &lt;b&gt;%1&lt;/b&gt; è già in uso per la simulazione interattiva di &lt;b&gt;%2&lt;/b&gt;. Impossibile eseguire la simulazione interattiva.</translation>
-    </message>
-    <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>Codice generato per la build di destinazione &lt;b&gt;%1&lt;/b&gt; in %2.</translation>
     </message>
     <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
@@ -10009,40 +9846,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     </message>
 </context>
 <context>
-    <name>TraceabilityGraphViewWidget</name>
-    <message>
-        <source>Traceability Graph View</source>
-        <translation>Grafo di tracciabilità</translation>
-    </message>
-</context>
-<context>
-    <name>TraceabilityPage</name>
-    <message>
-        <source>Traceability</source>
-        <translation>Tracciabilità</translation>
-    </message>
-    <message>
-        <source>User Name:</source>
-        <translation>Nome utente:</translation>
-    </message>
-    <message>
-        <source>Email:</source>
-        <translation>Email:</translation>
-    </message>
-    <message>
-        <source>Git Repository:</source>
-        <translation>Repository Git:</translation>
-    </message>
-    <message>
-        <source>Traceability Daemon IP Address:</source>
-        <translation>Indirizzo IP del demone di tracciabilità:</translation>
-    </message>
-    <message>
-        <source>Traceability Daemon Port:</source>
-        <translation>Porta del demone di tracciabilità:</translation>
-    </message>
-</context>
-<context>
     <name>TransformationsWidget</name>
     <message>
         <source>Defined In Equations</source>
@@ -10118,14 +9921,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     <message>
         <source>Show additional information from the initialization process</source>
         <translation>Mostra informazioni aggiuntive dal processo di inizializzazione</translation>
-    </message>
-    <message>
-        <source>Enable old frontend for code generation (deprecated)</source>
-        <translation>Abilita il vecchio frontend per la generazione del codice (deprecato)</translation>
-    </message>
-    <message>
-        <source>The old frontend is deprecated and will be removed after OpenModelica 1.28.0 is released.</source>
-        <translation>Il vecchio frontend è deprecato e verrà rimosso dopo il rilascio di OpenModelica 1.28.0.</translation>
     </message>
     <message>
         <source>Enable FMU Import</source>
@@ -10316,10 +10111,6 @@ Variabilità: %4</translation>
     <message>
         <source>You cannot re-simulate this class.&lt;br /&gt;This is just a result file loaded via menu &lt;b&gt;File-&gt;Open Result File(s)&lt;/b&gt;.</source>
         <translation>Non è possibile simulare di nuovo questa classe.&lt;br /&gt;È solo un file di risultati caricato tramite il menu &lt;b&gt;File-&gt;Apri file di risultati&lt;/b&gt;.</translation>
-    </message>
-    <message>
-        <source>Unable to set the content of QDomDocument from file %1</source>
-        <translation>Impossibile impostare il contenuto di QDomDocument dal file %1</translation>
     </message>
     <message>
         <source>Enabled for %1</source>

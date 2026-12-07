@@ -908,7 +908,6 @@ public
           Integer aliasOf, generic_call_index, residual_index = 0;
           Block single_call;
           list<Block> single_calls = {};
-          UnorderedMap<ComponentRef, Integer> entwined_index_map;
           list<Integer> call_order = {}, offsets = {}, start_shifts = {}, stop_shifts = {};
           list<Integer> scalar_calls = {}, scalar_entries = {}, scalar_positions = {};
           list<Boolean> scalar_after = {};
@@ -997,7 +996,6 @@ public
 
         case StrongComponent.ENTWINED_COMPONENT() algorithm
           // create index list calls for entwined equations (position-based dispatch)
-          entwined_index_map := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
           if isSome(comp.periodic_order) then
             SOME(StrongComponent.PERIODIC_ORDER(direction = direction, period = period, bounds = bounds, scalars = scalars)) := comp.periodic_order;
             scalar_calls := list(sc.slice for sc in scalars);
@@ -1009,8 +1007,6 @@ public
             else
               (single_call, simCodeIndices, _) := fromStrongComponent(slice, simCodeIndices, kind, simcode_map, equation_map, entwined = true);
             end if;
-            // position = current list length before prepend (0-based, stable after reversal below)
-            UnorderedMap.add(getEntwinedEquationName(slice), listLength(single_calls), entwined_index_map);
             single_calls := single_call :: single_calls;
           end for;
           single_calls := listReverse(single_calls);
@@ -1023,10 +1019,7 @@ public
             scalar_positions := list(sc.position for sc in scalars);
             scalar_after := list(sc.after for sc in scalars);
           else
-            for tpl in listReverse(comp.entwined_tpl_lst) loop
-              (eqn_ptr, _) := tpl;
-              call_order := UnorderedMap.getSafe(Equation.getEqnName(eqn_ptr), entwined_index_map, sourceInfo()) :: call_order;
-            end for;
+            call_order := comp.call_order;
           end if;
           // todo: eq attributes and source
           tmp := ENTWINED_ASSIGN(simCodeIndices.equationIndex, call_order, single_calls, direction, offsets, start_shifts, stop_shifts, scalar_calls, scalar_entries, scalar_positions, scalar_after, DAE.emptyElementSource, EquationAttributes.default(EquationKind.CONTINUOUS, false));
@@ -1832,23 +1825,6 @@ public
         then fail();
       end match;
     end getGenericEquationName;
-
-    function getEntwinedEquationName
-      "Returns the equation name for any slice type that can appear in an ENTWINED_COMPONENT."
-      input StrongComponent comp;
-      output ComponentRef name;
-    algorithm
-      name := match comp
-        case StrongComponent.SINGLE_COMPONENT()    then Equation.getEqnName(comp.eqn);
-        case StrongComponent.MULTI_COMPONENT()     then Equation.getEqnName(Slice.getT(comp.eqn));
-        case StrongComponent.SLICED_COMPONENT()    then Equation.getEqnName(Slice.getT(comp.eqn));
-        case StrongComponent.GENERIC_COMPONENT()   then Equation.getEqnName(Slice.getT(comp.eqn));
-        case StrongComponent.RESIZABLE_COMPONENT() then Equation.getEqnName(Slice.getT(comp.eqn));
-        else algorithm
-          Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for\n" + StrongComponent.toString(comp)});
-        then fail();
-      end match;
-    end getEntwinedEquationName;
   end Block;
 
   uniontype LinearSystem

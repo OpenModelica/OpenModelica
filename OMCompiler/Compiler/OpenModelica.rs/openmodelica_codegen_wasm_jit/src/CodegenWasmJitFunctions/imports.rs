@@ -180,6 +180,7 @@ pub(crate) const RT_BUILTINS: &[(&str, &[WTy], &[WTy])] = &[
     ("rt_str_insert_real", &[WTy::I32, WTy::I32, WTy::F64], &[WTy::I32]),
     ("rt_str_insert_int", &[WTy::I32, WTy::I32, WTy::I32], &[WTy::I32]),
     ("rt_str_insert_bool", &[WTy::I32, WTy::I32, WTy::I32], &[WTy::I32]),
+    ("rt_str_insert_str", &[WTy::I32, WTy::I32, WTy::I32], &[WTy::I32]),
     ("rt_bool_string", &[WTy::I32], &[WTy::I32]),
     // `String(Real, significantDigits, minimumLength, leftJustified)` (C `%g`),
     // and space-padding for `String(Integer/Boolean/Enumeration, minLength,
@@ -195,6 +196,8 @@ pub(crate) const RT_BUILTINS: &[(&str, &[WTy], &[WTy])] = &[
     ("rt_array_ndims", &[WTy::I32], &[WTy::I32]),
     ("rt_array_total", &[WTy::I32], &[WTy::I32]),
     ("rt_array_dim", &[WTy::I32, WTy::I32], &[WTy::I32]),
+    ("rt_array_same_size", &[WTy::I32, WTy::I32], &[WTy::I32]),
+    ("rt_array_size_error", &[WTy::I32, WTy::I32, WTy::I32], &[]),
     ("rt_array_elem_ptr", &[WTy::I32, WTy::I32], &[WTy::I32]),
     // The element area itself, for an `external "C"` array argument.
     ("rt_array_data", &[WTy::I32], &[WTy::I32]),
@@ -329,7 +332,7 @@ pub(crate) const RT_BUILTINS: &[(&str, &[WTy], &[WTy])] = &[
         &[WTy::I32],
     ),
     // The same `A` re-solved with total pivoting: (a_ptr, b_ptr, n, index, time) ->
-    // 0 ok / 1 inconsistent. C's fallback for a step `rt_ls_check_step` rejected.
+    // 0 ok / 1 unsolved. C's fallback for a step `rt_ls_check_step` rejected.
     (
         "rt_linsolve_totalpivot",
         &[WTy::I32, WTy::I32, WTy::I32, WTy::I32, WTy::F64],
@@ -458,22 +461,23 @@ pub(crate) const RT_BUILTINS: &[(&str, &[WTy], &[WTy])] = &[
     ),
     ("rt_delay_zc", &[WTy::I32, WTy::F64, WTy::F64, WTy::F64], &[WTy::F64]),
     // `spatialDistribution(...)` transported profiles (runtime `spatial.rs`).
-    // `rt_spatial_eval` returns `out0`; `rt_spatial_out1` hands back the `out1` of
+    // `rt_spatial_value` returns `out0`; `rt_spatial_out1` hands back the `out1` of
     // that same call, which is C's `double* out1` out-parameter without a
     // scratch address.
     ("rt_spatial_init", &[WTy::I32], &[]),
     ("rt_spatial_init_profile", &[WTy::I32, WTy::I32, WTy::I32], &[]),
     (
         "rt_spatial_store",
-        &[WTy::I32, WTy::F64, WTy::F64, WTy::F64, WTy::F64, WTy::I32],
+        &[WTy::I32, WTy::F64, WTy::F64, WTy::F64, WTy::F64, WTy::I32, WTy::I32],
         &[],
     ),
     (
-        "rt_spatial_eval",
-        &[WTy::I32, WTy::F64, WTy::F64, WTy::F64, WTy::F64, WTy::I32, WTy::I32],
+        "rt_spatial_value",
+        &[WTy::I32, WTy::F64, WTy::F64, WTy::I32, WTy::I32],
         &[WTy::F64],
     ),
     ("rt_spatial_out1", &[WTy::I32], &[WTy::F64]),
+    ("rt_spatial_history", &[WTy::I32], &[WTy::I32]),
     ("rt_spatial_zc", &[WTy::I32, WTy::F64, WTy::I32, WTy::F64], &[WTy::F64]),
     // Recoverable-assert hooks for a nonlinear-solver residual (see `nls.rs`).
     ("rt_nls_recovering", &[], &[WTy::I32]),
@@ -488,13 +492,14 @@ pub(crate) const RT_BUILTINS: &[(&str, &[WTy], &[WTy])] = &[
     ("rt_prof_tick", &[WTy::I32], &[]),
     ("rt_prof_acc", &[WTy::I32], &[]),
     ("rt_prof_add_ncall", &[WTy::I32, WTy::I32], &[]),
-    // C's `throwStreamPrint` and the reporting half of its `DIVISION_SIM`.
+    // C's `throwStreamPrint` and the reporting half of its `DIVISION_SIM` and `DIVISION`.
     ("rt_throw_stream", &[WTy::I32], &[]),
     (
         "rt_div_sim",
         &[WTy::F64, WTy::F64, WTy::I32, WTy::F64, WTy::I32],
         &[WTy::F64],
     ),
+    ("rt_div_jac", &[WTy::F64, WTy::F64, WTy::I32, WTy::F64], &[WTy::F64]),
     // System `k`'s solver state (address, size), for `rt_nls_clean_history`.
     ("rt_nls_register", &[WTy::I32, WTy::I32, WTy::I32], &[]),
     // `rt_nls_note_assert` plus C's log line for the absorbed assertion:

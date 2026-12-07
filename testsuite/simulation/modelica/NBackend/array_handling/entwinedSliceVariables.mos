@@ -1,0 +1,90 @@
+// name: entwinedSliceVariables
+// keywords: NewBackend entwined for-equation
+// status: correct
+// cflags: --newBackend
+//
+// One iteration of v[k] = v0 is solved for v0 and the other ones for v[k].
+// They are different slices of the entwined component, with and without a
+// periodic order.
+
+loadString("
+model entwinedSliceVariables
+  Real p[3], n[3], d[3], v[3], v0;
+equation
+  for k in 1:3 loop
+    p[k] = d[k] + n[k];
+  end for;
+  for k in 1:2 loop
+    n[k] = p[k + 1];
+  end for;
+  n[3] = sin(time);
+  for k in 1:3 loop
+    v[k] = v0;
+  end for;
+  for k in 1:2 loop
+    d[k] = k*time + v[k + 1];
+  end for;
+  d[3] = 3*time;
+  v[1] = 2*n[2];
+end entwinedSliceVariables;
+
+model entwinedSliceVariablesPeriodic
+  Real p[3], n[3], d[3], v[3], v0, x(start = 1);
+initial equation
+  der(x) = 0;
+equation
+  for k in 1:3 loop
+    p[k] = d[k] + n[k];
+  end for;
+  for k in 1:2 loop
+    n[k] = p[k + 1];
+  end for;
+  n[3] = x;
+  der(x) = -x + 0.1*p[1];
+  for k in 1:3 loop
+    v[k] = v0;
+  end for;
+  for k in 1:2 loop
+    d[k] = k*time + v[k + 1];
+  end for;
+  d[3] = 3*time;
+  v[1] = 2*n[2];
+end entwinedSliceVariablesPeriodic;
+"); getErrorString();
+
+simulate(entwinedSliceVariables, stopTime = 1); getErrorString();
+val(v0, 1);
+val(v[2], 1);
+val(p[1], 1);
+
+simulate(entwinedSliceVariablesPeriodic, stopTime = 1); getErrorString();
+val(v0, 1);
+val(v[2], 1);
+val(p[1], 1);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "entwinedSliceVariables_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'entwinedSliceVariables', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 7.6829419696157935
+// 7.6829419696157935
+// 22.207354924039485
+// record SimulationResult
+//     resultFile = "entwinedSliceVariablesPeriodic_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'entwinedSliceVariablesPeriodic', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 7.534045990993783
+// 7.534045990993783
+// 21.835114977484455
+// endResult

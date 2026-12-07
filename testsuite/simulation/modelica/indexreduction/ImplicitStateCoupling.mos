@@ -1,7 +1,6 @@
 // Name:     ImplicitStateCoupling
 // keywords: index reduction
 // status:   correct
-// cflags: -d=-newInst
 // suite: disabled
 // 
 

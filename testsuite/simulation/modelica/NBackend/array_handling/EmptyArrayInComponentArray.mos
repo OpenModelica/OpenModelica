@@ -52,6 +52,16 @@ package EmptyBind
   model Test3
     Cell3 cell[3](each xi = fill(0, 0));
   end Test3;
+
+  model Test4 \"algorithm whose only output is a zero-length array\"
+    Real y[0];
+    Real p(start = 1, fixed = true);
+  equation
+    der(p) = -p;
+  algorithm
+    y := zeros(0);
+    assert(p > 0, \"p must be positive\");
+  end Test4;
 end EmptyBind;
 "); getErrorString();
 
@@ -61,6 +71,7 @@ simulate(EmptyBind.Test2, stopTime=1.0); getErrorString();
 val(cell.drhodt, 1.0);
 simulate(EmptyBind.Test3, stopTime=1.0); getErrorString();
 val(cell[3].drhodt, 1.0);
+simulate(EmptyBind.Test4, stopTime=1.0); getErrorString();
 
 // Result:
 // true
@@ -92,4 +103,12 @@ val(cell[3].drhodt, 1.0);
 // end SimulationResult;
 // ""
 // -0.13533529086093962
+// record SimulationResult
+//     resultFile = "EmptyBind.Test4_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'EmptyBind.Test4', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
 // endResult

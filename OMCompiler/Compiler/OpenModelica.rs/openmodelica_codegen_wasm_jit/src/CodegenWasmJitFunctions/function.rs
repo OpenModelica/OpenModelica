@@ -105,6 +105,27 @@ fn function_path(f: &SimCodeFunction::Function::Function) -> String {
         .unwrap_or_default()
 }
 
+/// The scalar Real, Integer and Boolean inputs, as `SimCodeFunctionUtil.functionBodyContext`.
+fn assert_inputs(args: &metamodelica::List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>) -> Vec<DAE::Exp> {
+    (&**args)
+        .into_iter()
+        .filter_map(|v| match &**v {
+            SimCodeFunction::Variable::Variable::VARIABLE { name, ty, .. }
+                if matches!(
+                    &**ty,
+                    DAE::Type::T_REAL { .. } | DAE::Type::T_INTEGER { .. } | DAE::Type::T_BOOL { .. }
+                ) =>
+            {
+                Some(DAE::Exp::CREF {
+                    componentRef: name.clone(),
+                    ty: ty.clone(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn compile_function_body(
     f: &SimCodeFunction::Function::Function,
     by_name: &HashMap<String, FnInfo>,
@@ -233,6 +254,7 @@ fn compile_function_body(
         src_loc: None,
         eq: 0,
         sim: None,
+        assert_fn: Some((function_path(f), assert_inputs(functionArguments))),
         dt_local_cons: false,
         dt_fallback: None,
         flat,
@@ -323,6 +345,7 @@ fn compile_external_function(
         funArgs,
         outVars,
         biVars,
+        variableDeclarations,
         extName,
         extArgs,
         extReturn,
@@ -372,6 +395,7 @@ fn compile_external_function(
         src_loc: None,
         eq: 0,
         sim: None,
+        assert_fn: None,
         dt_local_cons: false,
         dt_fallback: None,
         flat: HashMap::default(),
@@ -380,15 +404,7 @@ fn compile_external_function(
         size_locals: Default::default(),
     };
     borrow_record_params(&mut ctx, funArgs, None)?;
-    // In the order the C body emits them: `extFunCallF77` appends the `biVars` to
-    // the *outputAlloc* buffer, ahead of the outputs (`output Real x[max(nrow,
-    // ncol)] = cat(…nrow…)` reads them); `extFunCallC` appends them behind.
-    let lang = external_import_sig(f).map(|s| s.lang).unwrap_or(ExtLang::C);
-    let ordered: Vec<&metamodelica::Ref<SimCodeFunction::Variable::Variable>> = match lang {
-        ExtLang::Fortran77 => (&**biVars).into_iter().chain(&**outVars).collect(),
-        ExtLang::C => (&**outVars).into_iter().chain(&**biVars).collect(),
-    };
-    for v in ordered {
+    for v in &**variableDeclarations {
         let SimCodeFunction::Variable::Variable::VARIABLE {
             name,
             ty,
@@ -633,7 +649,6 @@ fn stmt_assigns_to(s: &DAE::Statement, name: &str) -> bool {
         S::STMT_WHEN {
             statementLst, elseWhen, ..
         } => stmts_assign_to(statementLst, name) || elseWhen.as_ref().is_some_and(|w| stmt_assigns_to(w, name)),
-        S::STMT_FAILURE { body, .. } => stmts_assign_to(body, name),
         S::STMT_ASSERT { .. }
         | S::STMT_TERMINATE { .. }
         | S::STMT_REINIT { .. }

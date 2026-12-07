@@ -1,24 +1,20 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/Settings.mo`, whose every function
-// is `external "C"` and resolves to the runtime in
-// `OMCompiler/Compiler/runtime/settingsimpl.c` + `Settings_omc.cpp`.
+// `OMCompiler/Compiler/Util/Settings.mo`, whose every function is
+// `external "C"`.
 //
 // `Settings` holds a handful of process-global configuration values that omc
 // (and the helper processes it spawns) consult: the compiler version string,
 // the temp-directory path, the OpenModelica installation directory, the
 // Modelica library search path, the user's home directory and an `echo`
-// flag. In the C runtime these live in `static` variables that are shared by
-// every thread without locking, because they are set during startup and then
-// only read. We mirror that "set once, read often" model with a single
-// process-global `Mutex` (these are cold-path config accesses, never a hot
-// loop), which also makes the Rust port thread-safe where the C original
-// merely relied on convention.
+// flag. They are set during startup and then only read: "set once, read
+// often", behind a single process-global `Mutex` (these are cold-path config
+// accesses, never a hot loop).
 //
-// Where the C runtime mutates these paths it also pushes them into the
-// environment (`putenv`) so child processes — gcc, the simulation runtime,
-// shell scripts — inherit `OPENMODELICAHOME` / `OPENMODELICALIBRARY`. We
-// reproduce that via [`crate::System::setEnv`].
+// Setting these paths also pushes them into the environment so child
+// processes — gcc, the simulation runtime,
+// shell scripts — inherit `OPENMODELICAHOME` / `OPENMODELICALIBRARY` (see
+// [`crate::System::setEnv`]).
 
 #![allow(non_snake_case)]
 
@@ -29,21 +25,16 @@ use metamodelica::Result;
 
 use crate::Autoconf;
 
-/// Process-global settings, mirroring the `static` variables in
-/// `settingsimpl.c`. `None` means "not yet computed / cleared"; the getters
-/// lazily fill the cache exactly like the C functions do.
+/// Process-global settings. `None` means "not yet computed / cleared"; the
+/// getters lazily fill the cache.
 struct SettingsState {
-    /// `CONFIG_VERSION` in C, injected by the host (see [`setVersionNr`]).
+    /// Injected by the host (see [`setVersionNr`]).
     version: Option<ArcStr>,
-    /// `tempDirectoryPath` in C.
     temp_directory_path: Option<ArcStr>,
-    /// `echo` in C — initialised to 1 (true).
+    /// Initialised to 1 (true).
     echo: i32,
-    /// `omc_installationPath` in C.
     installation_path: Option<ArcStr>,
-    /// `omc_modelicaPath` in C.
     modelica_path: Option<ArcStr>,
-    /// `omc_userHome` in C.
     user_home: Option<ArcStr>,
 }
 
@@ -56,10 +47,10 @@ static STATE: Mutex<SettingsState> = Mutex::new(SettingsState {
     user_home: None,
 });
 
-/// `covertToForwardSlashesInPlace` in C: on Windows the runtime rewrites
-/// backslashes to forward slashes so the rest of the compiler only ever sees
-/// `/`. On Unix it is a no-op. `Autoconf::isWindows` is a compile-time
-/// constant, so the conversion is folded away entirely on Unix targets.
+/// On Windows, rewrite backslashes to forward slashes so the rest of the
+/// compiler only ever sees `/`. On Unix it is a no-op. `Autoconf::isWindows` is
+/// a compile-time constant, so the conversion is folded away entirely on Unix
+/// targets.
 fn convert_to_forward_slashes(path: &str) -> ArcStr {
     if Autoconf::isWindows {
         ArcStr::from(path.replace('\\', "/"))
@@ -69,15 +60,14 @@ fn convert_to_forward_slashes(path: &str) -> ArcStr {
 }
 
 /// Push a path into the environment so spawned child processes inherit it,
-/// mirroring `commonSetEnvVar` (which uses `putenv`, i.e. an overwriting set).
+/// overwriting any value it had.
 fn set_env_var(var: &str, value: &ArcStr) {
     crate::System::setEnv(ArcStr::from(var), value.clone(), true);
 }
 
-/// Set the version `getVersionNr` reports (the C build's `CONFIG_VERSION`). It
-/// has no counterpart in the C runtime: the revision comes from the host rather
-/// than being compiled into this crate, which every other one depends on. See
-/// the `openmodelica_revision` crate.
+/// Set the version `getVersionNr` reports. The revision comes from the host
+/// rather than being compiled into this crate, which every other one depends
+/// on. See the `openmodelica_revision` crate.
 pub fn setVersionNr(inString: ArcStr) {
     STATE.lock().unwrap().version = Some(inString);
 }
@@ -91,15 +81,13 @@ pub fn getVersionNr() -> ArcStr {
 }
 
 pub fn setTempDirectoryPath(inString: ArcStr) {
-    // `SettingsImpl__setTempDirectoryPath`: unconditionally replace the cached
-    // path (the C version frees the previous string; we just drop it).
+    // Unconditionally replace the cached path.
     STATE.lock().unwrap().temp_directory_path = Some(inString);
 }
 
 pub fn getTempDirectoryPath() -> ArcStr {
-    // `SettingsImpl__getTempDirectoryPath`: on Windows the C runtime uses
-    // `GetTempPath` (TMP/TEMP/USERPROFILE/windir), which is exactly what
-    // `std::env::temp_dir()` returns; on Unix it is `$TMPDIR` or `/tmp`.
+    // `std::env::temp_dir()`: on Windows `GetTempPath`
+    // (TMP/TEMP/USERPROFILE/windir); on Unix `$TMPDIR` or `/tmp`.
     let mut state = STATE.lock().unwrap();
     if let Some(p) = &state.temp_directory_path {
         return p.clone();
@@ -129,15 +117,14 @@ pub fn setInstallationDirectoryPath(inString: ArcStr) {
     state.installation_path = Some(path);
 }
 
-/// `stripbinpath` in C: given the path of the omc binary/library, repeatedly
+/// Given the path of the omc binary/library, repeatedly
 /// drop the trailing path component until a `bin` or `lib` component has been
 /// removed, yielding the installation prefix (e.g. `/opt/openmodelica/bin/omc`
 /// → `/opt/openmodelica`). Errors out if the path contains neither `bin` nor
-/// `lib`, matching the C runtime's hard failure. The C runtime prints the
-/// diagnostic to stderr before exiting; we do the same before returning the
-/// error, because the MetaModelica caller (`Main.main2`) catches the failure
-/// and replaces it with a generic message that never mentions
-/// `OPENMODELICAHOME` — without the stderr line the actual cause is invisible.
+/// `lib`. The diagnostic goes to stderr before the error returns, because the
+/// MetaModelica caller (`Main.main2`) catches the failure and replaces it with
+/// a generic message that never mentions `OPENMODELICAHOME` — without the
+/// stderr line the actual cause is invisible.
 fn strip_bin_path(path: &str) -> Result<ArcStr> {
     strip_bin_path_opt(path).ok_or_else(|| {
         eprintln!(
@@ -195,8 +182,7 @@ fn self_library_path() -> Option<ArcStr> {
 }
 
 pub fn getInstallationDirectoryPath() -> Result<ArcStr> {
-    // `SettingsImpl__getInstallationDirectoryPath` + the `Settings_omc.cpp`
-    // wrapper, which throws (here: returns `Err`) when no path can be found.
+    // Returns `Err` when no path can be found.
     //
     // Resolution order here:
     //   1. the cached value (set previously or by `setInstallationDirectoryPath`);
@@ -348,9 +334,8 @@ pub fn getModelicaPath(runningTestsuite: bool) -> Result<ArcStr> {
 pub fn getHomeDir(runningTestsuite: bool) -> ArcStr {
     // `Settings_getHomeDir`: the testsuite must be insensitive to the real home
     // directory, so it always sees "". Otherwise read `$APPDATA`/`$HOME` (Windows)
-    // or `$HOME` (Unix), caching the result. (On Unix the C runtime additionally
-    // falls back to `getpwuid()` when `$HOME` is unset; that needs libc and is not
-    // ported. An unset home yields "", matching the C runtime's final fallback.)
+    // or `$HOME` (Unix), caching the result. An unset home yields "" (there is
+    // no `getpwuid()` fallback).
     if runningTestsuite {
         return arcstr::literal!("");
     }
@@ -382,11 +367,6 @@ pub fn getEcho() -> i32 {
 pub fn setEcho(echo: i32) {
     STATE.lock().unwrap().echo = echo;
 }
-
-/* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
-public function dumpSettings
-  external "C" Settings_dumpSettings() annotation(Library = "omcruntime");
-end dumpSettings;*/
 
 #[cfg(test)]
 mod tests {

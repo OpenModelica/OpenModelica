@@ -155,5 +155,5 @@ algorithm
   end matchcontinue;
 end expandCalcTimes;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmBenchmark;

@@ -1,5 +1,5 @@
 // Manually written
-//! `JSON.parse` and `JSON.parseFile` for the Rust port (Parsers/JSON.rust.mo):
+//! `JSON.parse` and `JSON.parseFile` (Parsers/JSON.mo):
 //! serde_json drives a visitor that builds the MetaModelica values directly.
 #![allow(non_snake_case)]
 

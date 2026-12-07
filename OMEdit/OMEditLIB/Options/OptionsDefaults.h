@@ -68,6 +68,7 @@ namespace OptionsDefaults
     bool showProtectedClasses = false;
     bool showHiddenClasses = false;
     bool synchronizeWithModelWidget = true;
+    bool reloadLibraryOnFileChange = false;
     bool enableAutoSave = true;
     int autoSaveInterval = 300;
     int welcomePageView = 1;
@@ -112,22 +113,6 @@ namespace OptionsDefaults
       QColor keywordRuleColor = QColor(248, 113, 113);
       QColor typeRuleColor = QColor(147, 197, 253);
       QColor functionRuleColor = QColor(192, 132, 252);
-      QColor quotesRuleColor = QColor(134, 239, 172);
-      QColor commentRuleColor = QColor(148, 163, 184);
-    }
-  }
-
-  namespace MetaModelicaEditor {
-    QColor numberRuleColor = QColor(139, 0, 139);
-    QColor keywordRuleColor = QColor(139, 0, 0);
-    QColor typeRuleColor = QColor(255, 10, 10);
-    QColor quotesRuleColor = QColor(0, 139, 0);
-    QColor commentRuleColor = QColor(0, 150, 0);
-    // Defaults for dark mode. Read and saved under the "darkMode" settings group.
-    namespace DarkMode {
-      QColor numberRuleColor = QColor(251, 191, 36);
-      QColor keywordRuleColor = QColor(248, 113, 113);
-      QColor typeRuleColor = QColor(147, 197, 253);
       QColor quotesRuleColor = QColor(134, 239, 172);
       QColor commentRuleColor = QColor(148, 163, 184);
     }
@@ -215,10 +200,8 @@ namespace OptionsDefaults
 #if defined(_WIN32) && !defined(__MINGW32__)
     QString targetBuild = "msvc";
 #else
-    QString targetBuild = "gcc";
+    QString targetBuild = "clang";
 #endif
-    QString cCompiler; // this value is set in SimulationPage constructor.
-    QString cxxCompiler; // this value is set in SimulationPage constructor.
     bool useStaticLinking = false;
     QString postCompilationCommand = "";
     bool ignoreCommandLineOptionsAnnotation = false;
@@ -329,6 +312,8 @@ namespace OptionsDefaults
     bool includeResources = false;
     bool generateDebugSymbols = false;
     bool deleteFMUDirectoyAndModel = false;
+    // omc checks the digest of this tag, see ContainerImage.isTrustedOpenModelicaImage.
+    QString crossbuildImage = "ghcr.io/openmodelica/crossbuild:v1.28.0";
   }
 
   namespace OMSimulator {
@@ -343,15 +328,6 @@ namespace OptionsDefaults
 
   namespace SensitivityOptimization {
     QString python = "python";
-  }
-
-  namespace Traceability {
-    bool traceability = false;
-    QString username = "";
-    QString email = "";
-    QString gitRepository = "";
-    QString ipAdress = "";
-    QString port = "";
   }
 }
 

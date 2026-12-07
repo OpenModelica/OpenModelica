@@ -1,4 +1,4 @@
-//! Downloads files, each from a list of mirror URLs, for both omcs.
+//! Downloads files, each from a list of mirror URLs.
 //!
 //! Natively over libcurl: each file is fetched into `<file>.tmp<N>` and renamed
 //! over the target on success; on failure the next mirror is tried. At most
@@ -83,6 +83,8 @@ mod imp {
             easy.connect_timeout(Duration::from_secs(8))?;
             easy.fail_on_error(true)?;
             easy.useragent("OpenModelica/1.0")?;
+            #[cfg(target_os = "linux")]
+            easy.ssl_options(curl::easy::SslOpt::new().native_ca(true))?;
             Ok(())
         };
         if let Err(e) = setup() {

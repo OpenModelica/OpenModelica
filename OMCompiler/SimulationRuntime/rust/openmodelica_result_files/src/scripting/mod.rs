@@ -1,7 +1,6 @@
 //! The result-file functions of the scripting API (`val`,
 //! `readSimulationResult`, `diffSimulationResults`, `filterSimulationResults`,
-//! ...), shared by the C omc through libomc_result and by the Rust omc. They
-//! report the way the C omc always has, through [`Messages`].
+//! ...), for the Rust omc. They report through [`Messages`].
 
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -105,9 +104,16 @@ pub fn val(msgs: &mut dyn Messages, filename: &str, var: &str, time: f64) -> f64
                 f64::NAN
             }
         },
-        ResultReader::Csv(_) => {
-            msgs.error("val() not implemented for plot format: %s\n", &["CSV"]);
-            f64::NAN
+        ResultReader::Csv(r) => {
+            let Some(values) = r.dataset(var) else {
+                msgs.error("%s not found in %s\n", &[var, filename]);
+                return f64::NAN;
+            };
+            r.val(values, time).unwrap_or_else(|| {
+                let times = r.time();
+                let at = |t: Option<&f64>| t.copied().unwrap_or(f64::NAN);
+                not_defined(msgs, var, time, at(times.first()), at(times.last()))
+            })
         }
         r => {
             let table = r.table_mut().unwrap();
@@ -115,40 +121,62 @@ pub fn val(msgs: &mut dyn Messages, filename: &str, var: &str, time: f64) -> f64
                 msgs.error("%s not found in %s\n", &[var, filename]);
                 return f64::NAN;
             };
-            table.val(i, time).unwrap_or_else(|| {
-                let (start, stop) = (table.start_time(), table.stop_time());
-                msgs.error(
-                    "%s not defined at time %s (startTime=%s, stopTime=%s).",
-                    &[var, &format_g(time), &format_g(start), &format_g(stop)],
-                );
-                f64::NAN
-            })
+            table
+                .val(i, time)
+                .unwrap_or_else(|| not_defined(msgs, var, time, table.start_time(), table.stop_time()))
         }
     })
     .unwrap_or(f64::NAN)
 }
 
-/// `readSimulationResultVars`; `omc_style` turns `der(a.b)` into `a.der(b)`.
-pub fn read_variables(msgs: &mut dyn Messages, filename: &str, read_parameters: bool, omc_style: bool) -> Vec<String> {
+fn not_defined(msgs: &mut dyn Messages, var: &str, time: f64, start: f64, stop: f64) -> f64 {
+    msgs.error(
+        "%s not defined at time %s (startTime=%s, stopTime=%s).",
+        &[var, &format_g(time), &format_g(start), &format_g(stop)],
+    );
+    f64::NAN
+}
+
+/// `readSimulationResultVars`; `omc_style` turns `a.der(b)` into `der(a.b)`.
+pub fn read_variables(
+    msgs: &mut dyn Messages,
+    filename: &str,
+    read_parameters: bool,
+    omc_style: bool,
+    read_derivatives: bool,
+) -> Vec<String> {
+    let omc_name = |name: &str| -> String {
+        openmodelica_mat_reader::openmodelica_style_name(name).unwrap_or_else(|| name.to_owned())
+    };
+    let keep = |name: &str| read_derivatives || !omc_name(name).starts_with("der(");
     let style = |name: &str| -> String {
         if omc_style {
-            openmodelica_mat_reader::openmodelica_style_name(name)
-                .unwrap_or_else(|| name.to_owned())
-                .replace(' ', "")
+            omc_name(name).replace(' ', "")
         } else {
             name.to_owned()
         }
     };
     with_reader(msgs, filename, |reader, _| match reader {
         // Already in OMC style.
-        ResultReader::Plt(r) => r.variables().into_iter().rev().map(str::to_owned).collect(),
-        ResultReader::Csv(r) => r.variables.iter().filter(|v| !v.is_empty()).map(|v| style(v)).collect(),
+        ResultReader::Plt(r) => r
+            .variables()
+            .into_iter()
+            .rev()
+            .filter(|v| keep(v))
+            .map(str::to_owned)
+            .collect(),
+        ResultReader::Csv(r) => r
+            .variables
+            .iter()
+            .filter(|v| !v.is_empty() && keep(v))
+            .map(|v| style(v))
+            .collect(),
         r => r
             .table()
             .unwrap()
             .all_info()
             .iter()
-            .filter(|info| read_parameters || !info.isParam)
+            .filter(|info| (read_parameters || !info.isParam) && keep(&info.name))
             .map(|info| style(&info.name))
             .collect(),
     })

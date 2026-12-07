@@ -2234,6 +2234,22 @@ end Test_total;
 //   end if;
 // end Test_total.booleanTable.isValidTable;
 //
+// function Test_total.logicalDelayStateGraph.T2.outPort.node.equalityConstraint
+//   input Modelica_StateGraph2.Internal.Interfaces.Node node1;
+//   input Modelica_StateGraph2.Internal.Interfaces.Node node2;
+//   output Real[0] residue;
+// algorithm
+//   assert(node1.suspend == node2.suspend and node1.resume == node2.resume, "Internal error");
+// end Test_total.logicalDelayStateGraph.T2.outPort.node.equalityConstraint;
+//
+// function Test_total.logicalDelayStateGraph.Y1D0.outPort.node.equalityConstraint
+//   input Modelica_StateGraph2.Internal.Interfaces.Node node1;
+//   input Modelica_StateGraph2.Internal.Interfaces.Node node2;
+//   output Real[0] residue;
+// algorithm
+//   assert(node1.suspend == node2.suspend and node1.resume == node2.resume, "Internal error");
+// end Test_total.logicalDelayStateGraph.Y1D0.outPort.node.equalityConstraint;
+//
 // class Test_total
 //   parameter Real booleanTable.table[1](quantity = "Time", unit = "s") = 0.5 "Vector of time points. At every time point, the output y gets its opposite value (e.g., table={0,1})";
 //   parameter Real booleanTable.table[2](quantity = "Time", unit = "s") = 1.0 "Vector of time points. At every time point, the output y gets its opposite value (e.g., table={0,1})";
@@ -2533,6 +2549,8 @@ end Test_total;
 //   logicalDelayStateGraph.Y0D0.outPort[2].node.resume = logicalDelayStateGraph.T2.inPort.node.resume;
 //   booleanTable.y = logicalDelayStateGraph.u;
 //   booleanTable.y = logicalDelayEquations.u;
+//   Test_total.logicalDelayStateGraph.Y1D0.outPort.node.equalityConstraint(logicalDelayStateGraph.Y1D0.outPort[1].node, logicalDelayStateGraph.T1.inPort.node);
+//   Test_total.logicalDelayStateGraph.T2.outPort.node.equalityConstraint(logicalDelayStateGraph.T2.outPort.node, logicalDelayStateGraph.Y0D1.inPort[1].node);
 //   booleanTable.combiTimeTable.timeScaled = time;
 //   when {time >= pre(booleanTable.combiTimeTable.nextTimeEvent), initial()} then
 //     booleanTable.combiTimeTable.nextTimeEventScaled = Modelica.Blocks.Tables.Internal.getNextTimeEvent(booleanTable.combiTimeTable.tableID, booleanTable.combiTimeTable.timeScaled);

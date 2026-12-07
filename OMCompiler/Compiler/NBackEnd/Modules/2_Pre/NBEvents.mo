@@ -46,6 +46,7 @@ public
 protected
   // OF imports
   import Absyn.Path;
+  import DAE;
 
   // NF
   import Algorithm = NFAlgorithm;

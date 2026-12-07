@@ -44,7 +44,7 @@ encapsulated package BackendDAECreate
 public import Absyn;
 public import BackendDAE;
 public import DAE;
-public import FCore;
+public import AvlTreePathFunction;
 
 protected
 
@@ -57,7 +57,6 @@ import BackendVarTransform;
 import BaseHashTable;
 import CheckModel;
 import ComponentReference;
-import ConnectUtil;
 import ComponentReferenceBasics;
 import Config;
 import ClassInf;
@@ -78,6 +77,7 @@ import HashTableExpToExp;
 import HashTable;
 import HashTableCrToExpSourceTpl;
 import Inline;
+import InlineArrayEquations;
 import List;
 import ExecStat.execStat;
 import SCode;
@@ -99,11 +99,10 @@ public function lower "This function translates a DAE, which is the result from 
   O(1) for finding a variable. The equations are put in an expandable
   array. Where adding a new equation can be done in O(1) time if space
   is available.
-  inputs:  lst: DAE.DAElist, inCache: FCore.Cache, inEnv: FCore.Graph
+  inputs:  lst: DAE.DAElist, inFunctions: AvlTreePathFunction.Tree
   outputs: BackendDAE.BackendDAE"
   input DAE.DAElist lst;
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree inFunctions;
   input BackendDAE.ExtraInfo inExtraInfo;
   output BackendDAE.BackendDAE outBackendDAE;
 protected
@@ -129,9 +128,9 @@ algorithm
     System.tmpTickResetIndex(0, Global.backendDAE_fileSequence);
     System.tmpTickResetIndex(1, Global.backendDAE_cseIndex);
     System.tmpTickResetIndex(0, Global.strongComponent_index);
-    functionTree := FCore.getFunctionTree(inCache);
+    System.tmpTickResetIndex(0, Global.backendDAE_letIndex);
     //deactivated because of some codegen errors: functionTree := renameFunctionParameter(functionTree);
-    functionTree := lowerFunctions(functionTree);
+    functionTree := lowerFunctions(inFunctions);
     (DAE.DAE(elems), functionTree, timeEvents) := processBuiltinExpressions(lst, functionTree);
     (varlst, globalKnownVarLst, extvarlst, eqns, reqns, ieqns, constrs, clsAttrs, extObjCls, aliaseqns, _) :=
       lower2(listReverse(elems), functionTree, HashTableExpToExp.emptyHashTable());
@@ -172,8 +171,6 @@ algorithm
                                                       BackendEquation.emptyEqns(),
                                                       constrs,
                                                       clsAttrs,
-                                                      inCache,
-                                                      inEnv,
                                                       functionTree,
                                                       einfo,
                                                       extObjCls,
@@ -1577,85 +1574,6 @@ algorithm
 end buildAssertAlgorithms;
 
 
-protected function inlineExpOpt
-"author Frenkel TUD 2013-02"
-  input Option<DAE.Exp> iOptExp;
-  input Functiontuple fnstpl;
-  input DAE.ElementSource iSource;
-  input HashTableExpToExp.HashTable iInlineHT "workaround to speed up inlining of array parameters";
-  output Option<DAE.Exp> oOptExp;
-  output DAE.ElementSource oSource;
-  output HashTableExpToExp.HashTable oInlineHT "workaround to speed up inlining of array parameters";
-  output list<DAE.Statement> assrtLstOut;
-algorithm
-  (oOptExp,oSource,oInlineHT,assrtLstOut) := match iOptExp
-    local
-      DAE.Exp e;
-      DAE.ElementSource source;
-      HashTableExpToExp.HashTable inlineHT;
-      list<DAE.Statement> assrtLst;
-    case NONE() then (iOptExp,iSource,iInlineHT,{});
-    case SOME(e)
-      algorithm
-        (e, source, inlineHT,assrtLst) := inlineExpOpt1(e, fnstpl, iSource, iInlineHT);
-      then (SOME(e),source,inlineHT,assrtLst);
-  end match;
-end inlineExpOpt;
-
-protected function inlineExpOpt1
-"author Frenkel TUD 2013-02"
-  input DAE.Exp iExp;
-  input Functiontuple fnstpl;
-  input DAE.ElementSource iSource;
-  input HashTableExpToExp.HashTable iInlineHT "workaround to speed up inlining of array parameters";
-  output DAE.Exp oExp;
-  output DAE.ElementSource oSource;
-  output HashTableExpToExp.HashTable oInlineHT "workaround to speed up inlining of array parameters";
-  output list<DAE.Statement> assrtLstOut;
-algorithm
-  (oExp,oSource,oInlineHT,assrtLstOut) := matchcontinue iExp
-    local
-      DAE.Exp e,e1;
-      list<DAE.Subscript> elst;
-      DAE.ElementSource source;
-      HashTableExpToExp.HashTable inlineHT;
-      Boolean inlined;
-      list<DAE.Statement> assrtLst,assrtLst1,assrtLst2;
-    case DAE.CALL()
-      algorithm
-        e1 := BaseHashTable.get(iExp,iInlineHT);
-        // print("use chache Inline\n" + ExpressionBasics.printExpStr(iExp) + "\n");
-        source := ElementSource.addSymbolicTransformation(iSource,DAE.OP_INLINE(DAE.PARTIAL_EQUATION(iExp),DAE.PARTIAL_EQUATION(e1)));
-      then (e1,source,iInlineHT,{});
-    case DAE.CALL()
-      algorithm
-        // print("add chache Inline\n" + ExpressionBasics.printExpStr(iExp) + "\n");
-        (e1, source, inlined,_) := Inline.inlineExp(iExp, fnstpl, iSource);
-        inlineHT := if inlined then BaseHashTable.add((iExp,e1), iInlineHT) else iInlineHT;
-      then (e1,source,inlineHT,{});
-    case DAE.ASUB(e,elst)
-      algorithm
-        e1 := BaseHashTable.get(e,iInlineHT);
-        // print("use chache Inline\n" + ExpressionBasics.printExpStr(iExp) + "\n");
-        source := ElementSource.addSymbolicTransformation(iSource,DAE.OP_INLINE(DAE.PARTIAL_EQUATION(e),DAE.PARTIAL_EQUATION(e1)));
-        (e, source, _,_) := Inline.inlineExp(DAE.ASUB(e1,elst), fnstpl, source);
-      then (e,source,iInlineHT,{});
-    case DAE.ASUB(e,elst)
-      algorithm
-        // print("add chache Inline(1)\n" + ExpressionBasics.printExpStr(iExp) + "\n");
-        (e1, _, inlined,assrtLst1) := Inline.inlineExp(e, fnstpl, iSource);
-        inlineHT := if inlined then BaseHashTable.add((e,e1), iInlineHT) else iInlineHT;
-        (e, source, _,assrtLst2) := Inline.inlineExp(DAE.ASUB(e1,elst), fnstpl, iSource);
-        assrtLst := listAppend(assrtLst1,assrtLst2);
-      then (e,source,inlineHT,assrtLst);
-    case _
-      algorithm
-        // print("no chache Inline\n" + ExpressionBasics.printExpStr(iExp) + "\n");
-        (e, source, _,_) := Inline.inlineExp(iExp, fnstpl, iSource);
-      then (e,source,iInlineHT,{});
-  end matchcontinue;
-end inlineExpOpt1;
-
 protected function setMinMaxFromEnumeration
   input DAE.Type inType;
   input Option<DAE.VariableAttributes> inVarAttr;
@@ -1765,7 +1683,7 @@ algorithm
     else
       algorithm
         /* Consider toplevel inputs as known unless they are protected. Ticket #5591 */
-        false := ConnectUtil.topLevelInput(inComponentRef, inVarDirection, inConnectorType, protection);
+        false := topLevelInput(inComponentRef, inVarDirection, inConnectorType, protection);
       then
         match (inVarKind, inType)
           case (DAE.VARIABLE(), DAE.T_BOOL()) then BackendDAE.DISCRETE();
@@ -1793,7 +1711,7 @@ algorithm
     case DAE.CONST() then BackendDAE.CONST();
     case DAE.VARIABLE()
       algorithm
-        true := ConnectUtil.topLevelInput(componentRef, varDirection, connectorType, visibility);
+        true := topLevelInput(componentRef, varDirection, connectorType, visibility);
       then
         BackendDAE.VARIABLE();
     // adrpo: topLevelInput might fail!
@@ -1807,6 +1725,22 @@ algorithm
         fail();
   end matchcontinue;
 end lowerKnownVarkind;
+
+protected function topLevelInput "author: PA
+  if variable is input declared at the top level of the model,
+  or if it is an input in a connector instance at top level return true."
+  input DAE.ComponentRef componentRef;
+  input DAE.VarDirection varDirection;
+  input DAE.ConnectorType connectorType;
+  input DAE.VarVisibility visibility = DAE.PUBLIC();
+  output Boolean isTopLevel;
+algorithm
+  isTopLevel := match (varDirection, visibility)
+    case (_, DAE.PROTECTED()) then false;
+    case (DAE.INPUT(), _) then true;
+    else false;
+  end match;
+end topLevelInput;
 
 protected function lowerType
 "Transforms a DAE.Type to Type"
@@ -1912,6 +1846,7 @@ algorithm
       DAE.Exp e1, e1_1, e2, e2_1, msg;
       DAE.ComponentRef cr1, cr2;
       DAE.ElementSource source;
+      DAE.EquationOrigin origin;
       Boolean b1;
       DAE.Dimensions dims;
       list<DAE.Exp> explst, explst1;
@@ -2003,7 +1938,7 @@ algorithm
         e1 := Expression.crefExp(cr1);
         (DAE.EQUALITY_EXPS(e1_1,e2_1), source) := ExpressionSimplify.simplifyAddSymbolicOperation(DAE.EQUALITY_EXPS(e1,e2),source);
       then
-        (inEquations,inREquations,BackendDAE.EQUATION(e1_1,e2_1,source,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC)::inIEquations);
+        (inEquations,inREquations,BackendDAE.EQUATION(e1_1,e2_1,source,BackendDAE.EQ_ATTR_DEFAULT_INITIAL)::inIEquations);
 
     case DAE.COMPLEX_EQUATION(lhs = e1,rhs = e2,source = source)
       algorithm
@@ -2013,11 +1948,11 @@ algorithm
       then
         (eqns,inREquations,inIEquations);
 
-    case DAE.INITIAL_COMPLEX_EQUATION(lhs = e1,rhs = e2,source = source)
+    case DAE.INITIAL_COMPLEX_EQUATION(lhs = e1,rhs = e2,source = source,origin = origin)
       algorithm
          //TODO: remove inline
         (DAE.EQUALITY_EXPS(e1_1,e2_1), source) := Inline.simplifyAndForceInlineEquationExp(DAE.EQUALITY_EXPS(e1,e2), (SOME(functionTree), {DAE.NORM_INLINE(), DAE.DEFAULT_INLINE()}), source);
-        eqns := lowerExtendedRecordEqn(e1_1,e2_1,source,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC,functionTree,inIEquations);
+        eqns := lowerExtendedRecordEqn(e1_1,e2_1,source,initialEquationAttributes(origin),functionTree,inIEquations);
       then
         (inEquations,inREquations,eqns);
 
@@ -2039,10 +1974,10 @@ algorithm
       then
         (eqns,inREquations,inIEquations);
 
-    case DAE.INITIAL_ARRAY_EQUATION(dimension=dims,exp = e1,array = e2,source = source)
+    case DAE.INITIAL_ARRAY_EQUATION(dimension=dims,exp = e1,array = e2,source = source,origin = origin)
       algorithm
         (DAE.EQUALITY_EXPS(e1_1,e2_1), source) := ExpressionSimplify.simplifyAddSymbolicOperation(DAE.EQUALITY_EXPS(e1,e2),source);
-        eqns := lowerArrayEqn(dims,e1_1,e2_1,source,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC,inIEquations);
+        eqns := lowerArrayEqn(dims,e1_1,e2_1,source,initialEquationAttributes(origin),inIEquations);
       then
         (inEquations,inREquations,eqns);
 
@@ -2146,6 +2081,15 @@ algorithm
 
   end match;
 end lowerEqn;
+
+protected function initialEquationAttributes
+  "A binding that the frontend moved to the initial equations keeps the
+   binding kind, so that balancing removes initial equations instead."
+  input DAE.EquationOrigin origin;
+  output BackendDAE.EquationAttributes attr;
+algorithm
+  attr := if origin == DAE.EquationOrigin.BINDING then BackendDAE.EQ_ATTR_DEFAULT_BINDING else BackendDAE.EQ_ATTR_DEFAULT_INITIAL;
+end initialEquationAttributes;
 
 protected
 function lowerForEquation
@@ -2535,7 +2479,6 @@ protected function lowerArrayEqn "author: Frenkel TUD 2012-06"
   output list<BackendDAE.Equation> outEqsLst;
 protected
   list<Integer> dimensions;
-  list<DAE.Exp> ea1,ea2;
   DAE.Type tp;
   Integer recordSize;
 algorithm
@@ -2546,34 +2489,16 @@ algorithm
     dimensions := Expression.dimensionsSizes(dims);
     outEqsLst := BackendDAE.ARRAY_EQUATION(dimensions, e1, e2, source, inEqAttributes,SOME(recordSize))::iAcc;
   elseif (Expression.isArray(e1) or Expression.isMatrix(e1)) and (Expression.isArray(e2) or Expression.isMatrix(e2)) then
-    // Expand array elements that aren't array expressions to get the scalar
-    // elements, e.g. the x in {x} = {{1, 2, 3}}.
-    ea1 := Expression.flattenArrayExpToList(Expression.extendArrExp(e1));
-    ea2 := Expression.flattenArrayExpToList(Expression.extendArrExp(e2));
-    outEqsLst := generateEquations(ea1, ea2, source, inEqAttributes, iAcc);
+    try
+      outEqsLst := InlineArrayEquations.scalarArrayEqns(e1, e2, source, inEqAttributes, iAcc);
+    else
+      outEqsLst := BackendDAE.ARRAY_EQUATION(Expression.dimensionsSizes(dims), e1, e2, source, inEqAttributes, NONE())::iAcc;
+    end try;
   else
     dimensions := Expression.dimensionsSizes(dims);
     outEqsLst := BackendDAE.ARRAY_EQUATION(dimensions, e1, e2, source, inEqAttributes, NONE())::iAcc;
   end if;
 end lowerArrayEqn;
-
-protected function generateEquations "author: Frenkel TUD 2012-06"
-  input list<DAE.Exp> iE1lst;
-  input list<DAE.Exp> iE2lst;
-  input DAE.ElementSource source;
-  input BackendDAE.EquationAttributes inEqAttributes;
-  input list<BackendDAE.Equation> iAcc;
-  output list<BackendDAE.Equation> oEqns;
-algorithm
-  oEqns := match(iE1lst, iE2lst)
-    local
-      DAE.Exp e1, e2;
-      list<DAE.Exp> e1lst, e2lst;
-    case ({}, {}) then iAcc;
-    case (e1::e1lst, e2::e2lst)
-      then generateEquations(e1lst, e2lst, source, inEqAttributes, BackendDAE.EQUATION(e1, e2, source, inEqAttributes)::iAcc);
-  end match;
-end generateEquations;
 
 protected function createWhenClock
   input Integer whenClkCnt;
@@ -4329,91 +4254,6 @@ algorithm
     else value;
   end match;
 end deriveFunction;
-
-protected function renameFunctionParameter"renames the parameters in function calls. the function path is prepended to the parameter cref.
-This is used for the Cpp runtime for initializing parameters in function calls. The names have to be unique in case there are equally named parameters in different functions.
-author:Waurich TUD 2014-10"
-  input AvlTreePathFunction.Tree fTreeIn;
-  output AvlTreePathFunction.Tree fTreeOut;
-algorithm
-  fTreeOut := matchcontinue fTreeIn
-    local
-      list<tuple<AvlTreePathFunction.Key,AvlTreePathFunction.Value>> funcLst;
-      AvlTreePathFunction.Tree funcs;
-  case _
-    algorithm
-      true := (stringEq(Flags.getConfigString(Flags.SIMCODE_TARGET),"Cpp"));
-      funcLst := AvlTreePathFunction.toList(fTreeIn);
-      funcLst := List.map(funcLst,renameFunctionParameter1);
-      funcs := AvlTreePathFunction.addList(AvlTreePathFunction.new(), funcLst);
-    then funcs;
-  else
-    then fTreeIn;
-  end matchcontinue;
-end renameFunctionParameter;
-
-protected function renameFunctionParameter1
-  input tuple<AvlTreePathFunction.Key, AvlTreePathFunction.Value> funcIn;
-  output tuple<AvlTreePathFunction.Key, AvlTreePathFunction.Value> funcOut;
-protected
-  AvlTreePathFunction.Key key;
-  AvlTreePathFunction.Value value;
-  String pathName;
-  DAE.Function fn;
-algorithm
-  (key, value) := funcIn;
-
-  funcOut := match value
-    case SOME(fn as DAE.FUNCTION())
-      algorithm
-        pathName := AbsynUtil.pathString(fn.path);
-        pathName := Util.stringReplaceChar(pathName, ".", "_") + "_";
-        fn.functions := list(renameFunctionParameter2(fn_def, pathName) for fn_def in fn.functions);
-      then
-        (key, SOME(fn));
-
-    else funcIn;
-  end match;
-end renameFunctionParameter1;
-
-protected function renameFunctionParameter2"
-author:Waurich TUD 2014-10"
-  input DAE.FunctionDefinition funcIn;
-  input String pathName;
-  output DAE.FunctionDefinition funcOut;
-algorithm
-  funcOut := matchcontinue funcIn
-    local
-      list<DAE.Element> body, params;
-      list<DAE.ComponentRef> crefs, crefs_new;
-      list<DAE.Exp> params_new;
-      VarTransform.VariableReplacements repl;
-   case DAE.FUNCTION_DEF(body=body)
-     algorithm
-       params := List.filterOnTrue(body,DAEUtil.isParameter);
-       false := listEmpty(params);
-       crefs := List.map(params,DAEUtil.varCref);
-       crefs_new := List.map1r(crefs,ComponentReference.prependStringCref,pathName);
-       params_new := List.map(crefs_new,Expression.crefExp);
-       repl := VarTransform.emptyReplacements();
-       repl :=  VarTransform.addReplacementLst(repl,crefs,params_new);
-       (body,_) := DAEUtil.traverseDAEElementList(body,replaceParameters,repl);
-     then DAE.FUNCTION_DEF(body);
-   else
-     then funcIn;
-  end matchcontinue;
-end renameFunctionParameter2;
-
-protected function replaceParameters"
-author:Waurich TUD 2014-10"
-  input DAE.Exp inExp;
-  input VarTransform.VariableReplacements replIn;
-  output DAE.Exp outExp;
-  output VarTransform.VariableReplacements replOut;
-algorithm
-  replOut := replIn;
-  (outExp,_) := VarTransform.replaceExp(inExp,replIn,NONE());
-end replaceParameters;
 
 annotation(__OpenModelica_Interface="backend");
 end BackendDAECreate;

@@ -10,6 +10,7 @@ dertest.mos \
 DerValid.mos \
 DummyDerMatching.mos \
 Epidemics1.mos \
+HomotopyInFunction.mos \
 HydrogenIodide.mos \
 Identity.mos \
 LotkaVolterra.mos \
@@ -23,6 +24,7 @@ SampleElseWhen.mos \
 SemiLinear.mos \
 SemiLinearTest2.mos \
 Sign.mos \
+SymmetricInFunction.mos \
 Time.mos \
 TwoRateSampler.mos
 

@@ -35,15 +35,11 @@ pub const backendCevalInterface: i32 = 32;
 
 pub const builtinEnvIndex: i32 = 14;
 
-pub const builtinGraphIndex: i32 = 18;
-
 pub const builtinIndex: i32 = 13;
 
 pub const classExtends_index: i32 = 25;
 
 pub const codegenFunctionList: i32 = 2;
-
-pub const codegenTryThrowIndex: i32 = 1;
 
 pub const currentInstVar: i32 = 23;
 
@@ -55,6 +51,8 @@ pub const gcProfilingIndex: i32 = 21;
 
 pub const inferredClock_index: i32 = 31;
 
+pub const backendDAE_letIndex: i32 = 32;
+
 pub fn initialize() -> () {
     // ── Roots declared in openmodelica_util::Globals ───────────────────────
     crate::Globals::instOnlyForcedFunctions.with(|__root| *__root.borrow_mut() = None);
@@ -62,9 +60,9 @@ pub fn initialize() -> () {
     crate::Globals::currentInstVar.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::isInStream.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::uncertaintyExtraction.with(|__root| *__root.borrow_mut() = None);
+    crate::Globals::nfApiMode.with(|__root| *__root.borrow_mut() = None);
     crate::Globals::trivialRecords.with(|__root| *__root.borrow_mut() = metamodelica::nil());
     crate::Globals::sharedLibraryCacheIndex.with(|__root| *__root.borrow_mut() = metamodelica::nil());
-    crate::Globals::codegenTryThrowIndex.with(|__root| *__root.borrow_mut() = metamodelica::nil());
     crate::Globals::profilerTime1Index.with(|__root| *__root.borrow_mut() = metamodelica::OrderedFloat(0.0_f64));
     crate::Globals::profilerTime2Index.with(|__root| *__root.borrow_mut() = metamodelica::OrderedFloat(0.0_f64));
     // NOTE: flagsIndex must NOT be reset here. MetaModelica's `Global.initialize`
@@ -77,18 +75,15 @@ pub fn initialize() -> () {
     // `loadFlags`'s `try … else (re)initialize` never re-creates the defaults,
     // and every `getConfigValue` afterwards fails its `FLAGS(..)` pattern match.
     crate::Globals::gcProfilingIndex
-        .with(|__root| *__root.borrow_mut() = openmodelica_util_datatypes_basic::GCExt::getProfStats());
+        .with(|__root| *__root.borrow_mut() = openmodelica_util_datatypes_basic::Memory::getProfStats());
     // ── Cross-crate roots — reset by the owning crate, not here ───────────
     // openmodelica_frontend::Globals::{rewriteRulesIndex, inlineHashTable,
     //   instNFInstCacheIndex, instNFNodeCacheIndex, instNFLookupCacheIndex}
-    // openmodelica_backend::Globals::{interactiveCache}
     // Thread-local storage guarantees a fresh default on each new thread.
     ()
 }
 
 pub const inlineHashTable: i32 = 22;
-
-pub const instHashIndex: i32 = 9;
 
 pub const instNFInstCacheIndex: i32 = 10;
 
@@ -98,15 +93,11 @@ pub const instNFNodeCacheIndex: i32 = 11;
 
 pub const instOnlyForcedFunctions: i32 = 0;
 
-pub const interactiveCache: i32 = 26;
-
 pub const isInStream: i32 = 27;
 
 pub const iteratorIndex: i32 = 5;
 
 pub const maxFunctionFileLength: i32 = 50;
-
-pub const operatorOverloadingCache: i32 = 24;
 
 pub const optionSimCode: i32 = 25;
 

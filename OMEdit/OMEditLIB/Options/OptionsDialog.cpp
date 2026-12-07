@@ -66,6 +66,7 @@
 #include <QFile>
 #include <QNetworkReply>
 #include <QProgressDialog>
+#include <QRegularExpression>
 #include <QSysInfo>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -143,26 +144,23 @@ OptionsDialog::OptionsDialog(QWidget *pParent)
   mpLibrariesPage = new LibrariesPage(this);
   mpTextEditorPage = new TextEditorPage(this);
   mpModelicaEditorPage = new ModelicaEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpModelicaEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpModelicaEditorPage, SIGNAL(updatePreview()));
+  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpModelicaEditorPage, &ModelicaEditorPage::updatePreview);
+  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpModelicaEditorPage, &ModelicaEditorPage::updatePreview);
   mpMOSEditorPage = new MOSEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpMOSEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpMOSEditorPage, SIGNAL(updatePreview()));
-  mpMetaModelicaEditorPage = new MetaModelicaEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpMetaModelicaEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpMetaModelicaEditorPage, SIGNAL(updatePreview()));
+  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpMOSEditorPage, &MOSEditorPage::updatePreview);
+  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpMOSEditorPage, &MOSEditorPage::updatePreview);
   mpOMSimulatorEditorPage = new OMSimulatorEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpOMSimulatorEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpOMSimulatorEditorPage, SIGNAL(updatePreview()));
+  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpOMSimulatorEditorPage, &OMSimulatorEditorPage::updatePreview);
+  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpOMSimulatorEditorPage, &OMSimulatorEditorPage::updatePreview);
   mpCRMLEditorPage = new CRMLEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpCRMLEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpCRMLEditorPage, SIGNAL(updatePreview()));
+  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpCRMLEditorPage, &CRMLEditorPage::updatePreview);
+  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpCRMLEditorPage, &CRMLEditorPage::updatePreview);
   mpCEditorPage = new CEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpCEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpCEditorPage, SIGNAL(updatePreview()));
+  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpCEditorPage, &CEditorPage::updatePreview);
+  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpCEditorPage, &CEditorPage::updatePreview);
   mpHTMLEditorPage = new HTMLEditorPage(this);
-  connect(mpTextEditorPage->getFontFamilyComboBox(), SIGNAL(currentFontChanged(QFont)), mpHTMLEditorPage, SIGNAL(updatePreview()));
-  connect(mpTextEditorPage->getFontSizeSpinBox(), SIGNAL(valueChanged(double)), mpHTMLEditorPage, SIGNAL(updatePreview()));
+  connect(mpTextEditorPage->getFontFamilyComboBox(), &QFontComboBox::currentFontChanged, mpHTMLEditorPage, &HTMLEditorPage::updatePreview);
+  connect(mpTextEditorPage->getFontSizeSpinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), mpHTMLEditorPage, &HTMLEditorPage::updatePreview);
   mpGraphicalViewsPage = new GraphicalViewsPage(this);
   mpSimulationPage = new SimulationPage(this);
   mpMessagesPage = new MessagesPage(this);
@@ -176,7 +174,6 @@ OptionsDialog::OptionsDialog(QWidget *pParent)
   mpFMIPage = new FMIPage(this);
   mpOMSimulatorPage = new OMSimulatorPage(this);
   mpSensitivityOptimizationPage = new SensitivityOptimizationPage(this);
-  mpTraceabilityPage = new TraceabilityPage(this);
   mpLanguageServerPage = new LanguageServerPage(this);
   mpCloudStoragePage = new CloudStoragePage(this);
   // Get the settings.
@@ -201,9 +198,6 @@ void OptionsDialog::readSettings()
   readMOSEditorSettings();
   emit mosEditorSettingsChanged();
   mpMOSEditorPage->emitUpdatePreview();
-  readMetaModelicaEditorSettings();
-  emit metaModelicaEditorSettingsChanged();
-  mpMetaModelicaEditorPage->emitUpdatePreview();
   readOMSimulatorEditorSettings();
   emit omsimulatorEditorSettingsChanged();
   mpOMSimulatorEditorPage->emitUpdatePreview();
@@ -229,7 +223,6 @@ void OptionsDialog::readSettings()
   readFMISettings();
   readOMSimulatorSettings();
   readSensitivityOptimizationSettings();
-  readTraceabilitySettings();
   readLanguageServerSettings();
   readCloudStorageSettings();
 }
@@ -250,10 +243,8 @@ void OptionsDialog::readGeneralSettings()
   }
   // read the working directory
   if (mpSettings->contains("workingDirectory")) {
-    const QString workingDirectory = mpSettings->value("workingDirectory").toString();
-    if (!workingDirectory.isEmpty() && !MainWindow::instance()->getOMCProxy()->changeDirectory(workingDirectory).isEmpty()) {
-      mpGeneralSettingsPage->setWorkingDirectory(workingDirectory);
-    }
+    mpGeneralSettingsPage->setWorkingDirectory(mpSettings->value("workingDirectory").toString());
+    MainWindow::instance()->getOMCProxy()->changeDirectory(mpGeneralSettingsPage->getWorkingDirectory());
   } else {
     mpGeneralSettingsPage->setWorkingDirectory("");
   }
@@ -365,6 +356,12 @@ void OptionsDialog::readGeneralSettings()
     mpGeneralSettingsPage->getSynchronizeWithModelWidgetCheckBox()->setChecked(mpSettings->value("synchronizeWithModelWidget").toBool());
   } else {
     mpGeneralSettingsPage->getSynchronizeWithModelWidgetCheckBox()->setChecked(OptionsDefaults::GeneralSettings::synchronizeWithModelWidget);
+  }
+  // read reload library on file change
+  if (mpSettings->contains("reloadLibraryOnFileChange")) {
+    mpGeneralSettingsPage->getReloadLibraryOnFileChangeCheckBox()->setChecked(mpSettings->value("reloadLibraryOnFileChange").toBool());
+  } else {
+    mpGeneralSettingsPage->getReloadLibraryOnFileChangeCheckBox()->setChecked(OptionsDefaults::GeneralSettings::reloadLibraryOnFileChange);
   }
   // read auto save
   if (mpSettings->contains("autoSave/enable")) {
@@ -641,49 +638,6 @@ void OptionsDialog::readMOSEditorSettings()
 }
 
 /*!
- * \brief OptionsDialog::readMetaModelicaEditorSettings
- * Reads the MetaModelicaEditor settings from omedit.ini
- */
-void OptionsDialog::readMetaModelicaEditorSettings()
-{
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Text", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Text", OptionsDialog::themeColor(OptionsDefaults::ModelicaEditor::textRuleColor, OptionsDefaults::ModelicaEditor::DarkMode::textRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Number", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Number", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::numberRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::numberRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Keyword", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Keyword", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::keywordRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::keywordRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Type", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Type", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::typeRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::typeRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Quotes", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Quotes", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::quotesRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::quotesRuleColor));
-  }
-
-  if (mpSettings->contains(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor"))) {
-    mpMetaModelicaEditorPage->setColor("Comment", QColor(mpSettings->value(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor")).toUInt()));
-  } else {
-    mpMetaModelicaEditorPage->setColor("Comment", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::commentRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::commentRuleColor));
-  }
-}
-
-/*!
  * \brief OptionsDialog::readOMSimulatorEditorSettings
  * Reads the OMSimulatorEditor settings from omedit.ini
  */
@@ -913,13 +867,6 @@ void OptionsDialog::readSimulationSettings()
     mpSimulationPage->getTranslationFlagsWidget()->getParmodautoCheckBox()->setChecked(simulationOptions.getParmodauto());
   }
   mParmodauto = mpSimulationPage->getTranslationFlagsWidget()->getParmodautoCheckBox()->isChecked();
-  // read old instantiation
-  if (mpSettings->contains("simulation/newInst")) {
-    mpSimulationPage->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->setChecked(!mpSettings->value("simulation/newInst").toBool());
-  } else {
-    mpSimulationPage->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->setChecked(simulationOptions.getOldInstantiation());
-  }
-  mOldInstantiation = !mpSimulationPage->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->isChecked();
   // read enable FMU import
   if (mpSettings->contains("simulation/enableFMUImport")) {
     mpSimulationPage->getTranslationFlagsWidget()->getEnableFMUImportCheckBox()->setChecked(mpSettings->value("simulation/enableFMUImport").toBool());
@@ -966,13 +913,13 @@ void OptionsDialog::readSimulationSettings()
   if (mpSettings->contains("simulation/compiler")) {
     mpSimulationPage->getCompilerComboBox()->lineEdit()->setText(mpSettings->value("simulation/compiler").toString());
   } else {
-    mpSimulationPage->getCompilerComboBox()->lineEdit()->setText(OptionsDefaults::Simulation::cCompiler);
+    mpSimulationPage->getCompilerComboBox()->lineEdit()->clear();
   }
 
   if (mpSettings->contains("simulation/cxxCompiler")) {
     mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->setText(mpSettings->value("simulation/cxxCompiler").toString());
   } else {
-    mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->setText(OptionsDefaults::Simulation::cxxCompiler);
+    mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->clear();
   }
 
 #ifdef Q_OS_WIN
@@ -1459,6 +1406,22 @@ void OptionsDialog::readFMISettings()
   // read platforms
   if (mpSettings->contains("FMIExport/Platforms")) {
     QStringList platforms = mpSettings->value("FMIExport/Platforms").toStringList();
+    // Docker platforms saved by an older OMEdit use an older cross compilation image.
+    static const QRegularExpression oldCrossbuildPlatform("^(\\S+) docker run (--pull=never )?(multiarch/crossbuild|ghcr\\.io/openmodelica/crossbuild(:\\S*)?)$");
+    for (QString &platform : platforms) {
+      platform = platform.trimmed();
+      const QRegularExpressionMatch match = oldCrossbuildPlatform.match(platform);
+      if (match.hasMatch()) {
+        const QString currentPlatform = match.captured(1) + " docker run " + OptionsDefaults::FMI::crossbuildImage;
+        foreach (QCheckBox *pPlatformCheckBox, mpFMIPage->getPlatformsGroupBox()->findChildren<QCheckBox*>()) {
+          if (pPlatformCheckBox->property(Helper::fmuPlatformNamePropertyId).toString() == currentPlatform) {
+            platform = currentPlatform;
+            break;
+          }
+        }
+      }
+    }
+    platforms.removeDuplicates();
     int i = 0;
     while (QLayoutItem* pLayoutItem = mpFMIPage->getPlatformsGroupBox()->layout()->itemAt(i)) {
       if (dynamic_cast<QCheckBox*>(pLayoutItem->widget())) {
@@ -1573,50 +1536,6 @@ void OptionsDialog::readSensitivityOptimizationSettings()
   }
 }
 
-/*!
- * \brief OptionsDialog::readTraceabilitySettings
- * Reads the  Traceability settings from omedit.ini
- */
-void OptionsDialog::readTraceabilitySettings()
-{
-  // read traceability checkbox
-  if (mpSettings->contains("traceability/Traceability")) {
-    mpTraceabilityPage->getTraceabilityGroupBox()->setChecked(mpSettings->value("traceability/Traceability").toBool());
-  } else {
-    mpTraceabilityPage->getTraceabilityGroupBox()->setChecked(OptionsDefaults::Traceability::traceability);
-  }
-  // read user name
-  if (mpSettings->contains("traceability/UserName")) {
-    mpTraceabilityPage->getUserName()->setText(mpSettings->value("traceability/UserName").toString());
-  } else {
-    mpTraceabilityPage->getUserName()->setText(OptionsDefaults::Traceability::username);
-  }
-  // read Email
-  if (mpSettings->contains("traceability/Email")) {
-    mpTraceabilityPage->getEmail()->setText(mpSettings->value("traceability/Email").toString());
-  } else {
-    mpTraceabilityPage->getEmail()->setText(OptionsDefaults::Traceability::email);
-  }
-  // read Git repository
-  if (mpSettings->contains("traceability/GitRepository")) {
-    mpTraceabilityPage->getGitRepository()->setText(mpSettings->value("traceability/GitRepository").toString());
-  } else {
-    mpTraceabilityPage->getGitRepository()->setText(OptionsDefaults::Traceability::gitRepository);
-  }
-  // read the  traceability daemon IP-adress
-  if (mpSettings->contains("traceability/IPAdress")) {
-    mpTraceabilityPage->getTraceabilityDaemonIpAdress()->setText(mpSettings->value("traceability/IPAdress").toString());
-  } else {
-    mpTraceabilityPage->getTraceabilityDaemonIpAdress()->setText(OptionsDefaults::Traceability::ipAdress);
-  }
-  // read the traceability daemon Port
-  if (mpSettings->contains("traceability/Port")) {
-    mpTraceabilityPage->getTraceabilityDaemonPort()->setText(mpSettings->value("traceability/Port").toString());
-  } else {
-    mpTraceabilityPage->getTraceabilityDaemonPort()->setText(OptionsDefaults::Traceability::port);
-  }
-}
-
 //! Saves the General section settings to omedit.ini
 void OptionsDialog::saveGeneralSettings()
 {
@@ -1627,13 +1546,13 @@ void OptionsDialog::saveGeneralSettings()
     mpSettings->setValue("language", mpGeneralSettingsPage->getLanguageComboBox()->itemData(mpGeneralSettingsPage->getLanguageComboBox()->currentIndex()).toLocale().name());
   }
   // save working directory
-  const QString workingDirectory = mpGeneralSettingsPage->getWorkingDirectory();
+  const QString workingDirectory = mpGeneralSettingsPage->mpWorkingDirectoryTextBox->text();
   if (workingDirectory.isEmpty() || workingDirectory.compare(OptionsDefaults::GeneralSettings::workingDirectory) == 0) {
     mpSettings->remove("workingDirectory");
-    MainWindow::instance()->getOMCProxy()->changeDirectory(OptionsDefaults::GeneralSettings::workingDirectory);
-  } else if (!MainWindow::instance()->getOMCProxy()->changeDirectory(workingDirectory).isEmpty()) {
+  } else {
     mpSettings->setValue("workingDirectory", workingDirectory);
   }
+  MainWindow::instance()->getOMCProxy()->changeDirectory(mpGeneralSettingsPage->getWorkingDirectory());
   // save toolbar icon size
   int toolBarIconSize = mpGeneralSettingsPage->getToolbarIconSizeSpinBox()->value();
   if (toolBarIconSize == OptionsDefaults::GeneralSettings::toolBarIconSize) {
@@ -1744,6 +1663,13 @@ void OptionsDialog::saveGeneralSettings()
     mpSettings->setValue("synchronizeWithModelWidget", synchronizeWithModelWidget);
   }
   MainWindow::instance()->getLibraryWidget()->getTreeSearchFilters()->getScrollToActiveButton()->setVisible(!synchronizeWithModelWidget);
+  // save reload library on file change
+  bool reloadLibraryOnFileChange = mpGeneralSettingsPage->getReloadLibraryOnFileChangeCheckBox()->isChecked();
+  if (reloadLibraryOnFileChange == OptionsDefaults::GeneralSettings::reloadLibraryOnFileChange) {
+    mpSettings->remove("reloadLibraryOnFileChange");
+  } else {
+    mpSettings->setValue("reloadLibraryOnFileChange", reloadLibraryOnFileChange);
+  }
   // save auto save
   bool enableAutoSave = mpGeneralSettingsPage->getEnableAutoSaveGroupBox()->isChecked();
   if (enableAutoSave == OptionsDefaults::GeneralSettings::enableAutoSave) {
@@ -2066,55 +1992,6 @@ void OptionsDialog::saveMOSEditorSettings()
 }
 
 /*!
- * \brief OptionsDialog::saveMetaModelicaEditorSettings
- * Saves the MetaModelicaEditor settings to omedit.ini
- */
-void OptionsDialog::saveMetaModelicaEditorSettings()
-{
-  QColor textRuleColor = mpMetaModelicaEditorPage->getColor("Text");
-  if (textRuleColor == OptionsDialog::themeColor(OptionsDefaults::ModelicaEditor::textRuleColor, OptionsDefaults::ModelicaEditor::DarkMode::textRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/textRuleColor"), textRuleColor.rgba());
-  }
-
-  QColor numberRuleColor = mpMetaModelicaEditorPage->getColor("Number");
-  if (numberRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::numberRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::numberRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/numberRuleColor"), numberRuleColor.rgba());
-  }
-
-  QColor keywordRuleColor = mpMetaModelicaEditorPage->getColor("Keyword");
-  if (keywordRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::keywordRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::keywordRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/keywordRuleColor"), keywordRuleColor.rgba());
-  }
-
-  QColor typeRuleColor = mpMetaModelicaEditorPage->getColor("Type");
-  if (typeRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::typeRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::typeRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/typeRuleColor"), typeRuleColor.rgba());
-  }
-
-  QColor quotesRuleColor = mpMetaModelicaEditorPage->getColor("Quotes");
-  if (quotesRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::quotesRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::quotesRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/quotesRuleColor"), quotesRuleColor.rgba());
-  }
-
-  QColor commentRuleColor = mpMetaModelicaEditorPage->getColor("Comment");
-  if (commentRuleColor == OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::commentRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::commentRuleColor)) {
-    mpSettings->remove(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor"));
-  } else {
-    mpSettings->setValue(OptionsDialog::themeKey("metaModelicaEditor/commentRuleColor"), commentRuleColor.rgba());
-  }
-}
-
-/*!
  * \brief OptionsDialog::saveOMSimulatorEditorSettings
  * Saves the OMSimulatorEditor settings to omedit.ini
  */
@@ -2395,17 +2272,6 @@ void OptionsDialog::saveSimulationSettings()
   } else {
     mpSettings->setValue("simulation/parmodauto", parmodauto);
   }
-  // save old instantiation
-  bool newInst = !mpSimulationPage->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->isChecked();
-  if (mOldInstantiation != newInst) {
-    mOldInstantiation = newInst;
-    changed = true;
-  }
-  if (newInst == !simulationOptions.getOldInstantiation()) {
-    mpSettings->remove("simulation/newInst");
-  } else {
-    mpSettings->setValue("simulation/newInst", newInst);
-  }
   // save enable FMU Import
   bool enableFMUImport = mpSimulationPage->getTranslationFlagsWidget()->getEnableFMUImportCheckBox()->isChecked();
   if (mEnableFMUImport != enableFMUImport) {
@@ -2536,24 +2402,18 @@ void OptionsDialog::saveGlobalSimulationSettings()
   MainWindow::instance()->getOMCProxy()->setCommandLineOptions(QString("--target=%1").arg(target));
   // save compiler
   QString compiler = mpSimulationPage->getCompilerComboBox()->lineEdit()->text();
-  if (compiler.isEmpty() || compiler.compare(OptionsDefaults::Simulation::cCompiler) == 0) {
+  if (compiler.isEmpty()) {
     mpSettings->remove("simulation/compiler");
   } else {
     mpSettings->setValue("simulation/compiler", compiler);
   }
-  if (compiler.isEmpty()) {
-    compiler = mpSimulationPage->getCompilerComboBox()->lineEdit()->placeholderText();
-  }
   MainWindow::instance()->getOMCProxy()->setCompiler(compiler);
   // save cxxcompiler
   QString cxxCompiler = mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->text();
-  if (cxxCompiler.isEmpty() || cxxCompiler.compare(OptionsDefaults::Simulation::cxxCompiler) == 0) {
+  if (cxxCompiler.isEmpty()) {
     mpSettings->remove("simulation/cxxCompiler");
   } else {
     mpSettings->setValue("simulation/cxxCompiler", cxxCompiler);
-  }
-  if (cxxCompiler.isEmpty()) {
-    cxxCompiler = mpSimulationPage->getCXXCompilerComboBox()->lineEdit()->placeholderText();
   }
   MainWindow::instance()->getOMCProxy()->setCXXCompiler(cxxCompiler);
 #ifdef Q_OS_WIN
@@ -3181,56 +3041,6 @@ void OptionsDialog::saveSensitivityOptimizationSettings()
 }
 
 /*!
- * \brief OptionsDialog::saveTraceabilitySettings
- * Saves the traceability settings in omedit.ini
- */
-void OptionsDialog::saveTraceabilitySettings()
-{
-  // save traceability checkBox
-  bool traceability = mpTraceabilityPage->getTraceabilityGroupBox()->isChecked();
-  if (traceability == OptionsDefaults::Traceability::traceability) {
-    mpSettings->remove("traceability/Traceability");
-  } else {
-    mpSettings->setValue("traceability/Traceability", traceability);
-  }
-  // save user name
-  QString username = mpTraceabilityPage->getUserName()->text();
-  if (username.compare(OptionsDefaults::Traceability::username) == 0) {
-    mpSettings->remove("traceability/UserName");
-  } else {
-    mpSettings->setValue("traceability/UserName", username);
-  }
-  // save email
-  QString email = mpTraceabilityPage->getEmail()->text();
-  if (email.compare(OptionsDefaults::Traceability::email) == 0) {
-    mpSettings->remove("traceability/Email");
-  } else {
-    mpSettings->setValue("traceability/Email", email);
-  }
-  // save Git repository
-  QString gitRepository = mpTraceabilityPage->getGitRepository()->text();
-  if (gitRepository.compare(OptionsDefaults::Traceability::gitRepository) == 0) {
-    mpSettings->remove("traceability/GitRepository");
-  } else {
-    mpSettings->setValue("traceability/GitRepository", gitRepository);
-  }
-  // save the traceability daemon IP-Adress
-  QString ipAdress = mpTraceabilityPage->getTraceabilityDaemonIpAdress()->text();
-  if (ipAdress.compare(OptionsDefaults::Traceability::ipAdress) == 0) {
-    mpSettings->remove("traceability/IPAdress");
-  } else {
-    mpSettings->setValue("traceability/IPAdress", ipAdress);
-  }
-  // save the traceability daemon port
-  QString port = mpTraceabilityPage->getTraceabilityDaemonPort()->text();
-  if (port.compare(OptionsDefaults::Traceability::port) == 0) {
-    mpSettings->remove("traceability/Port");
-  } else {
-    mpSettings->setValue("traceability/Port", port);
-  }
-}
-
-/*!
  * \brief OptionsDialog::readLanguageServerSettings
  * Reads language server settings from omedit.ini.
  */
@@ -3292,7 +3102,7 @@ void OptionsDialog::setUpDialog()
   mpOptionsList->setMovement(QListView::Static);
   mpOptionsList->setIconSize(QSize(24, 24));
   mpOptionsList->setCurrentRow(0, QItemSelectionModel::Select);
-  connect(mpOptionsList, SIGNAL(currentItemChanged(QListWidgetItem*,QListWidgetItem*)), SLOT(changePage(QListWidgetItem*,QListWidgetItem*)));
+  connect(mpOptionsList, &QListWidget::currentItemChanged, this, &OptionsDialog::changePage);
   // add items to options list
   addListItems();
   // get maximum width for options list
@@ -3309,13 +3119,13 @@ void OptionsDialog::setUpDialog()
   // Create the buttons
   mpOkButton = new QPushButton(Helper::ok);
   mpOkButton->setAutoDefault(true);
-  connect(mpOkButton, SIGNAL(clicked()), SLOT(saveSettings()));
+  connect(mpOkButton, &QPushButton::clicked, this, &OptionsDialog::saveSettings);
   mpCancelButton = new QPushButton(Helper::cancel);
   mpCancelButton->setAutoDefault(false);
-  connect(mpCancelButton, SIGNAL(clicked()), SLOT(reject()));
+  connect(mpCancelButton, &QPushButton::clicked, this, &OptionsDialog::reject);
   mpResetButton = new QPushButton(Helper::reset);
   mpResetButton->setAutoDefault(false);
-  connect(mpResetButton, SIGNAL(clicked()), SLOT(reset()));
+  connect(mpResetButton, &QPushButton::clicked, this, &OptionsDialog::reset);
   mpButtonBox = new QDialogButtonBox(Qt::Horizontal);
   mpButtonBox->addButton(mpOkButton, QDialogButtonBox::ActionRole);
   mpButtonBox->addButton(mpResetButton, QDialogButtonBox::ActionRole);
@@ -3355,10 +3165,6 @@ void OptionsDialog::addListItems()
   QListWidgetItem *pMOSEditorItem = new QListWidgetItem(mpOptionsList);
   pMOSEditorItem->setIcon(QIcon(":/Resources/icons/modeltext.svg"));
   pMOSEditorItem->setText(tr("Modelica Script Editor"));
-  // MetaModelica Editor Item
-  QListWidgetItem *pMetaModelicaEditorItem = new QListWidgetItem(mpOptionsList);
-  pMetaModelicaEditorItem->setIcon(QIcon(":/Resources/icons/modeltext.svg"));
-  pMetaModelicaEditorItem->setText(tr("MetaModelica Editor"));
   // SSP Editor Item
   QListWidgetItem *pOMSimulatorEditorItem = new QListWidgetItem(mpOptionsList);
   pOMSimulatorEditorItem->setIcon(QIcon(":/Resources/icons/modeltext.svg"));
@@ -3426,10 +3232,6 @@ void OptionsDialog::addListItems()
   // Sensitivity Optimization Item
   QListWidgetItem *pSensitivityOptimizationItem = new QListWidgetItem(mpOptionsList);
   pSensitivityOptimizationItem->setText(Helper::sensitivityOptimization);
-  // Traceability Item
-  QListWidgetItem *pTraceabilityItem = new QListWidgetItem(mpOptionsList);
-  pTraceabilityItem->setIcon(QIcon(":/Resources/icons/traceability.svg"));
-  pTraceabilityItem->setText(tr("Traceability"));
   // Language Server Item
   QListWidgetItem *pLanguageServerItem = new QListWidgetItem(mpOptionsList);
   pLanguageServerItem->setIcon(QIcon(":/Resources/icons/language-server.svg"));
@@ -3449,7 +3251,6 @@ void OptionsDialog::createPages()
   addPage(mpTextEditorPage);
   addPage(mpModelicaEditorPage);
   addPage(mpMOSEditorPage);
-  addPage(mpMetaModelicaEditorPage);
   addPage(mpOMSimulatorEditorPage);
   addPage(mpCRMLEditorPage);
   addPage(mpCEditorPage);
@@ -3467,7 +3268,6 @@ void OptionsDialog::createPages()
   addPage(mpFMIPage);
   addPage(mpOMSimulatorPage);
   addPage(mpSensitivityOptimizationPage);
-  addPage(mpTraceabilityPage);
   addPage(mpLanguageServerPage);
   addPage(mpCloudStoragePage);
 }
@@ -3551,8 +3351,6 @@ void OptionsDialog::saveSettings()
   emit modelicaEditorSettingsChanged();
   saveMOSEditorSettings();
   emit mosEditorSettingsChanged();
-  saveMetaModelicaEditorSettings();
-  emit metaModelicaEditorSettingsChanged();
   saveOMSimulatorEditorSettings();
   emit omsimulatorEditorSettingsChanged();
   saveCRMLEditorSettings();
@@ -3576,7 +3374,6 @@ void OptionsDialog::saveSettings()
   saveFMISettings();
   saveOMSimulatorSettings();
   saveSensitivityOptimizationSettings();
-  saveTraceabilitySettings();
   saveLanguageServerSettings();
   saveCloudStorageSettings();
   // emit the signal so that all text editors can set settings & line wrapping mode
@@ -3617,7 +3414,7 @@ CodeColorsWidget::CodeColorsWidget(QWidget *pParent)
   mpItemColorLabel = new Label(tr("Item Color:"));
   mpItemColorPickButton = new QPushButton(Helper::pickColor);
   mpItemColorPickButton->setAutoDefault(false);
-  connect(mpItemColorPickButton, SIGNAL(clicked()), SLOT(pickColor()));
+  connect(mpItemColorPickButton, &QPushButton::clicked, this, &CodeColorsWidget::pickColor);
   // Items list
   mpItemsLabel = new Label(tr("Items:"));
   mpItemsListWidget = new QListWidget;
@@ -3697,7 +3494,18 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   mpWorkingDirectoryTextBox->setPlaceholderText(OptionsDefaults::GeneralSettings::workingDirectory);
   mpWorkingDirectoryBrowseButton = new QPushButton(Helper::browse);
   mpWorkingDirectoryBrowseButton->setAutoDefault(false);
-  connect(mpWorkingDirectoryBrowseButton, SIGNAL(clicked()), SLOT(selectWorkingDirectory()));
+  connect(mpWorkingDirectoryBrowseButton, &QPushButton::clicked, this, &GeneralSettingsPage::selectWorkingDirectory);
+  mpWorkingDirectoryWarningLabel = new Label;
+  mpWorkingDirectoryWarningLabel->setTextFormat(Qt::PlainText);
+  mpWorkingDirectoryWarningLabel->setWordWrap(true);
+  mpWorkingDirectoryWarningLabel->setMargin(4);
+  mpWorkingDirectoryWarningLabel->setAutoFillBackground(true);
+  QPalette warningPalette = mpWorkingDirectoryWarningLabel->palette();
+  warningPalette.setColor(QPalette::Window, Style::warningBackgroundColor());
+  warningPalette.setColor(QPalette::WindowText, Style::warningTextColor());
+  mpWorkingDirectoryWarningLabel->setPalette(warningPalette);
+  mpWorkingDirectoryWarningLabel->hide();
+  connect(mpWorkingDirectoryTextBox, &QLineEdit::textChanged, this, &GeneralSettingsPage::updateWorkingDirectoryWarning);
   // toolbar icon size
   mpToolbarIconSizeLabel = new Label(tr("Toolbar Icon Size: *"));
   mpToolbarIconSizeSpinBox = new SpinBox;
@@ -3712,7 +3520,7 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   mpTerminalCommandTextBox->setText(OptionsDefaults::GeneralSettings::terminalCommand);
   mpTerminalCommandBrowseButton = new QPushButton(Helper::browse);
   mpTerminalCommandBrowseButton->setAutoDefault(false);
-  connect(mpTerminalCommandBrowseButton, SIGNAL(clicked()), SLOT(selectTerminalCommand()));
+  connect(mpTerminalCommandBrowseButton, &QPushButton::clicked, this, &GeneralSettingsPage::selectTerminalCommand);
   // terminal command args
   mpTerminalCommandArgumentsLabel = new Label(tr("Terminal Command Arguments:"));
   mpTerminalCommandArgumentsTextBox = new QLineEdit;
@@ -3759,23 +3567,24 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   pGeneralSettingsLayout->addWidget(mpWorkingDirectoryLabel, 1, 0);
   pGeneralSettingsLayout->addWidget(mpWorkingDirectoryTextBox, 1, 1);
   pGeneralSettingsLayout->addWidget(mpWorkingDirectoryBrowseButton, 1, 2);
-  pGeneralSettingsLayout->addWidget(mpToolbarIconSizeLabel, 2, 0);
-  pGeneralSettingsLayout->addWidget(mpToolbarIconSizeSpinBox, 2, 1, 1, 2);
-  pGeneralSettingsLayout->addWidget(mpPreserveUserCustomizations, 3, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpTerminalCommandLabel, 4, 0);
-  pGeneralSettingsLayout->addWidget(mpTerminalCommandTextBox, 4, 1);
-  pGeneralSettingsLayout->addWidget(mpTerminalCommandBrowseButton, 4, 2);
-  pGeneralSettingsLayout->addWidget(mpTerminalCommandArgumentsLabel, 5, 0);
-  pGeneralSettingsLayout->addWidget(mpTerminalCommandArgumentsTextBox, 5, 1, 1, 2);
-  pGeneralSettingsLayout->addWidget(mpHideVariablesBrowserCheckBox, 6, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpActivateAccessAnnotationsLabel, 7, 0);
-  pGeneralSettingsLayout->addWidget(mpActivateAccessAnnotationsComboBox, 7, 1, 1, 2);
-  pGeneralSettingsLayout->addWidget(mpCreateBackupFileCheckbox, 8, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpDisplayNFAPIErrorsWarningsCheckBox, 9, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpEnableInstanceApiNoJsonCheckBox, 10, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpEnableCRMLSupportCheckBox, 11, 0, 1, 3);
-  pGeneralSettingsLayout->addWidget(mpColorSchemeLabel, 12, 0);
-  pGeneralSettingsLayout->addWidget(mpColorSchemeComboBox, 12, 1, 1, 2);
+  pGeneralSettingsLayout->addWidget(mpWorkingDirectoryWarningLabel, 2, 1, 1, 2);
+  pGeneralSettingsLayout->addWidget(mpToolbarIconSizeLabel, 3, 0);
+  pGeneralSettingsLayout->addWidget(mpToolbarIconSizeSpinBox, 3, 1, 1, 2);
+  pGeneralSettingsLayout->addWidget(mpPreserveUserCustomizations, 4, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpTerminalCommandLabel, 5, 0);
+  pGeneralSettingsLayout->addWidget(mpTerminalCommandTextBox, 5, 1);
+  pGeneralSettingsLayout->addWidget(mpTerminalCommandBrowseButton, 5, 2);
+  pGeneralSettingsLayout->addWidget(mpTerminalCommandArgumentsLabel, 6, 0);
+  pGeneralSettingsLayout->addWidget(mpTerminalCommandArgumentsTextBox, 6, 1, 1, 2);
+  pGeneralSettingsLayout->addWidget(mpHideVariablesBrowserCheckBox, 7, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpActivateAccessAnnotationsLabel, 8, 0);
+  pGeneralSettingsLayout->addWidget(mpActivateAccessAnnotationsComboBox, 8, 1, 1, 2);
+  pGeneralSettingsLayout->addWidget(mpCreateBackupFileCheckbox, 9, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpDisplayNFAPIErrorsWarningsCheckBox, 10, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpEnableInstanceApiNoJsonCheckBox, 11, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpEnableCRMLSupportCheckBox, 12, 0, 1, 3);
+  pGeneralSettingsLayout->addWidget(mpColorSchemeLabel, 13, 0);
+  pGeneralSettingsLayout->addWidget(mpColorSchemeComboBox, 13, 1, 1, 2);
   mpGeneralSettingsGroupBox->setLayout(pGeneralSettingsLayout);
   // Library Browser group box
   mpLibraryBrowserGroupBox = new QGroupBox(tr("Library Browser"));
@@ -3796,6 +3605,11 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   // synchronize library browser with ModelWidget
   mpSynchronizeWithModelWidgetCheckBox = new QCheckBox(tr("Synchronize with Model Widget"));
   mpSynchronizeWithModelWidgetCheckBox->setChecked(OptionsDefaults::GeneralSettings::synchronizeWithModelWidget);
+  // reload libraries when files change on disk
+  mpReloadLibraryOnFileChangeCheckBox = new QCheckBox(tr("Reload libraries when files change on disk"));
+  mpReloadLibraryOnFileChangeCheckBox->setToolTip(tr("Reload a loaded library when its files are changed outside OMEdit. "
+                                                     "When unchecked, OMEdit asks before reloading."));
+  mpReloadLibraryOnFileChangeCheckBox->setChecked(OptionsDefaults::GeneralSettings::reloadLibraryOnFileChange);
   // Library browser group box layout
   QGridLayout *pLibraryBrowserLayout = new QGridLayout;
   pLibraryBrowserLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -3807,6 +3621,7 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   pLibraryBrowserLayout->addWidget(mpShowProtectedClasses, 2, 0, 1, 2);
   pLibraryBrowserLayout->addWidget(mpShowHiddenClasses, 3, 0, 1, 2);
   pLibraryBrowserLayout->addWidget(mpSynchronizeWithModelWidgetCheckBox, 4, 0, 1, 2);
+  pLibraryBrowserLayout->addWidget(mpReloadLibraryOnFileChangeCheckBox, 5, 0, 1, 2);
   mpLibraryBrowserGroupBox->setLayout(pLibraryBrowserLayout);
   // Auto Save
   mpEnableAutoSaveGroupBox = new QGroupBox(tr("Enable Auto Save"));
@@ -3820,7 +3635,7 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
   mpAutoSaveIntervalSpinBox->setSingleStep(30);
   mpAutoSaveIntervalSpinBox->setValue(OptionsDefaults::GeneralSettings::autoSaveInterval);
   mpAutoSaveSecondsLabel = new Label;
-  connect(mpAutoSaveIntervalSpinBox, SIGNAL(valueChanged(int)), SLOT(autoSaveIntervalValueChanged(int)));
+  connect(mpAutoSaveIntervalSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &GeneralSettingsPage::autoSaveIntervalValueChanged);
   // calculate the auto save interval seconds.
   autoSaveIntervalValueChanged(mpAutoSaveIntervalSpinBox->value());
   // Auto Save layout
@@ -3870,16 +3685,64 @@ GeneralSettingsPage::GeneralSettingsPage(OptionsDialog *pOptionsDialog)
 
 /*!
  * \brief GeneralSettingsPage::getWorkingDirectory
- * Returns the working directory.
+ * Returns the working directory, or the default one if the given directory cannot be used.
  * \return
  */
 QString GeneralSettingsPage::getWorkingDirectory()
 {
-  if (mpWorkingDirectoryTextBox->text().isEmpty()) {
+  if (mpWorkingDirectoryTextBox->text().isEmpty() || !workingDirectoryWarning().isEmpty()) {
     return mpWorkingDirectoryTextBox->placeholderText();
   } else {
     return mpWorkingDirectoryTextBox->text();
   }
+}
+
+/*!
+ * \brief GeneralSettingsPage::warnIfWorkingDirectoryUnusable
+ * Adds a warning to the Messages Browser if the given working directory cannot be used.
+ */
+void GeneralSettingsPage::warnIfWorkingDirectoryUnusable()
+{
+  const QString warning = workingDirectoryWarning();
+  if (!warning.isEmpty()) {
+    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("%1 Change it in <b>%2->General->Working Directory</b>.")
+                                                          .arg(warning, Helper::toolsOptionsPath), Helper::scriptingKind, Helper::warningLevel));
+  }
+}
+
+/*!
+ * \brief GeneralSettingsPage::workingDirectoryWarning
+ * Returns why the given working directory cannot be used, or an empty string.
+ * \return
+ */
+QString GeneralSettingsPage::workingDirectoryWarning() const
+{
+  const QString directory = mpWorkingDirectoryTextBox->text();
+  if (directory.isEmpty()) {
+    return QString();
+  }
+  const QString defaultDirectory = mpWorkingDirectoryTextBox->placeholderText();
+  if (QDir::isRelativePath(directory)) {
+    return tr("The working directory %1 is not an absolute path. OMEdit uses %2 instead.").arg(directory, defaultDirectory);
+  }
+#if !defined(__EMSCRIPTEN__)
+  // The web file system creates a directory when a file is written to it.
+  if (!QFileInfo(directory).isDir()) {
+    return tr("The working directory %1 does not exist. OMEdit uses %2 instead.").arg(directory, defaultDirectory);
+  }
+#endif
+  return QString();
+}
+
+/*!
+ * \brief GeneralSettingsPage::updateWorkingDirectoryWarning
+ * Shows or hides the warning below the working directory.
+ */
+void GeneralSettingsPage::updateWorkingDirectoryWarning()
+{
+  const QString warning = workingDirectoryWarning();
+  mpWorkingDirectoryWarningLabel->setText(warning);
+  mpWorkingDirectoryWarningLabel->setVisible(!warning.isEmpty());
 }
 
 /*!
@@ -3963,7 +3826,7 @@ LibrariesPage::LibrariesPage(OptionsDialog *pOptionsDialog)
   mpModelicaPathTextBox->setToolTip(Helper::modelicaPathTip);
   mpModelicaPathBrowseButton = new QPushButton(Helper::browse);
   mpModelicaPathBrowseButton->setAutoDefault(false);
-  connect(mpModelicaPathBrowseButton, SIGNAL(clicked()), SLOT(selectModelicaPath()));
+  connect(mpModelicaPathBrowseButton, &QPushButton::clicked, this, &LibrariesPage::selectModelicaPath);
   // general groupbox layout
   QGridLayout *pGeneralGroupBoxGridLayout = new QGridLayout;
   pGeneralGroupBoxGridLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -3988,17 +3851,17 @@ LibrariesPage::LibrariesPage(OptionsDialog *pOptionsDialog)
   QStringList systemLabels;
   systemLabels << tr("Name") << Helper::version;
   mpSystemLibrariesTree->setHeaderLabels(systemLabels);
-  connect(mpSystemLibrariesTree, SIGNAL(itemDoubleClicked(QTreeWidgetItem*,int)), SLOT(openEditSystemLibrary()));
+  connect(mpSystemLibrariesTree, &QTreeWidget::itemDoubleClicked, this, &LibrariesPage::openEditSystemLibrary);
   // system libraries buttons
   mpAddSystemLibraryButton = new QPushButton(Helper::add);
   mpAddSystemLibraryButton->setAutoDefault(false);
-  connect(mpAddSystemLibraryButton, SIGNAL(clicked()), SLOT(openAddSystemLibrary()));
+  connect(mpAddSystemLibraryButton, &QPushButton::clicked, this, &LibrariesPage::openAddSystemLibrary);
   mpEditSystemLibraryButton = new QPushButton(Helper::edit);
   mpEditSystemLibraryButton->setAutoDefault(false);
-  connect(mpEditSystemLibraryButton, SIGNAL(clicked()), SLOT(openEditSystemLibrary()));
+  connect(mpEditSystemLibraryButton, &QPushButton::clicked, this, &LibrariesPage::openEditSystemLibrary);
   mpRemoveSystemLibraryButton = new QPushButton(Helper::remove);
   mpRemoveSystemLibraryButton->setAutoDefault(false);
-  connect(mpRemoveSystemLibraryButton, SIGNAL(clicked()), SLOT(removeSystemLibrary()));
+  connect(mpRemoveSystemLibraryButton, &QPushButton::clicked, this, &LibrariesPage::removeSystemLibrary);
   // system libraries button box
   mpSystemLibrariesButtonBox = new QDialogButtonBox(Qt::Vertical);
   mpSystemLibrariesButtonBox->addButton(mpAddSystemLibraryButton, QDialogButtonBox::ActionRole);
@@ -4023,17 +3886,17 @@ LibrariesPage::LibrariesPage(OptionsDialog *pOptionsDialog)
   QStringList userLabels;
   userLabels << tr("Path") << tr("Encoding");
   mpUserLibrariesTree->setHeaderLabels(userLabels);
-  connect(mpUserLibrariesTree, SIGNAL(itemDoubleClicked(QTreeWidgetItem*,int)), SLOT(openEditUserLibrary()));
+  connect(mpUserLibrariesTree, &QTreeWidget::itemDoubleClicked, this, &LibrariesPage::openEditUserLibrary);
   // user libraries buttons
   mpAddUserLibraryButton = new QPushButton(Helper::add);
   mpAddUserLibraryButton->setAutoDefault(false);
-  connect(mpAddUserLibraryButton, SIGNAL(clicked()), SLOT(openAddUserLibrary()));
+  connect(mpAddUserLibraryButton, &QPushButton::clicked, this, &LibrariesPage::openAddUserLibrary);
   mpEditUserLibraryButton = new QPushButton(Helper::edit);
   mpEditUserLibraryButton->setAutoDefault(false);
-  connect(mpEditUserLibraryButton, SIGNAL(clicked()), SLOT(openEditUserLibrary()));
+  connect(mpEditUserLibraryButton, &QPushButton::clicked, this, &LibrariesPage::openEditUserLibrary);
   mpRemoveUserLibraryButton = new QPushButton(Helper::remove);
   mpRemoveUserLibraryButton->setAutoDefault(false);
-  connect(mpRemoveUserLibraryButton, SIGNAL(clicked()), SLOT(removeUserLibrary()));
+  connect(mpRemoveUserLibraryButton, &QPushButton::clicked, this, &LibrariesPage::removeUserLibrary);
   // user libraries button box
   mpUserLibrariesButtonBox = new QDialogButtonBox(Qt::Vertical);
   mpUserLibrariesButtonBox->addButton(mpAddUserLibraryButton, QDialogButtonBox::ActionRole);
@@ -4152,20 +4015,20 @@ AddSystemLibraryDialog::AddSystemLibraryDialog(LibrariesPage *pLibrariesPage, bo
   setMinimumWidth(300);
   mpNameLabel = new Label(Helper::name);
   mpNameComboBox = new QComboBox;
-  connect(mpNameComboBox, SIGNAL(currentIndexChanged(int)), SLOT(getLibraryVersions(int)));
+  connect(mpNameComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &AddSystemLibraryDialog::getLibraryVersions);
   mpValueLabel = new Label(Helper::version + ":");
   mpVersionsComboBox = new QComboBox;
   mpVersionsComboBox->setEditable(true);
   mpOkButton = new QPushButton(Helper::ok);
   mpOkButton->setAutoDefault(true);
-  connect(mpOkButton, SIGNAL(clicked()), SLOT(addSystemLibrary()));
+  connect(mpOkButton, &QPushButton::clicked, this, &AddSystemLibraryDialog::addSystemLibrary);
   mpCancelButton = new QPushButton(Helper::cancel);
   mpCancelButton->setAutoDefault(false);
-  connect(mpCancelButton, SIGNAL(clicked()), SLOT(reject()));
+  connect(mpCancelButton, &QPushButton::clicked, this, &AddSystemLibraryDialog::reject);
   // install library button
   mpInstallLibraryButton = new QPushButton(Helper::installLibrary);
   mpInstallLibraryButton->setAutoDefault(false);
-  connect(mpInstallLibraryButton, SIGNAL(clicked()), SLOT(openInstallLibraryDialog()));
+  connect(mpInstallLibraryButton, &QPushButton::clicked, this, &AddSystemLibraryDialog::openInstallLibraryDialog);
   // add buttons
   mpButtonBox = new QDialogButtonBox(Qt::Horizontal);
   mpButtonBox->addButton(mpOkButton, QDialogButtonBox::ActionRole);
@@ -4307,16 +4170,16 @@ AddUserLibraryDialog::AddUserLibraryDialog(LibrariesPage *pLibrariesPage)
   mpPathTextBox = new QLineEdit;
   mpPathBrowseButton = new QPushButton(Helper::browse);
   mpPathBrowseButton->setAutoDefault(false);
-  connect(mpPathBrowseButton, SIGNAL(clicked()), SLOT(browseUserLibraryPath()));
+  connect(mpPathBrowseButton, &QPushButton::clicked, this, &AddUserLibraryDialog::browseUserLibraryPath);
   mpEncodingLabel = new Label(Helper::encoding);
   mpEncodingComboBox = new QComboBox;
   StringHandler::fillEncodingComboBox(mpEncodingComboBox);
   mpOkButton = new QPushButton(Helper::ok);
   mpOkButton->setAutoDefault(true);
-  connect(mpOkButton, SIGNAL(clicked()), SLOT(addUserLibrary()));
+  connect(mpOkButton, &QPushButton::clicked, this, &AddUserLibraryDialog::addUserLibrary);
   mpCancelButton = new QPushButton(Helper::cancel);
   mpCancelButton->setAutoDefault(false);
-  connect(mpCancelButton, SIGNAL(clicked()), SLOT(reject()));
+  connect(mpCancelButton, &QPushButton::clicked, this, &AddUserLibraryDialog::reject);
   // add buttons
   mpButtonBox = new QDialogButtonBox(Qt::Horizontal);
   mpButtonBox->addButton(mpOkButton, QDialogButtonBox::ActionRole);
@@ -4552,7 +4415,7 @@ ModelicaEditorPage::ModelicaEditorPage(OptionsDialog *pOptionsDialog)
   mpPreserveTextIndentationCheckBox->setChecked(OptionsDefaults::ModelicaEditor::preserveTextIndentation);
   // code colors widget
   mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
+  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &ModelicaEditorPage::updatePreview);
   // Add items to list
   // number (purple)
   new ListWidgetItem("Number", OptionsDialog::themeColor(OptionsDefaults::ModelicaEditor::numberRuleColor, OptionsDefaults::ModelicaEditor::DarkMode::numberRuleColor), mpCodeColorsWidget->getItemsListWidget());
@@ -4580,10 +4443,10 @@ ModelicaEditorPage::ModelicaEditorPage(OptionsDialog *pOptionsDialog)
   mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
   // highlight preview textbox
   ModelicaHighlighter *pModelicaTextHighlighter = new ModelicaHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pModelicaTextHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)), pModelicaTextHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)), pModelicaTextHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
+  connect(this, &ModelicaEditorPage::updatePreview, pModelicaTextHighlighter, &ModelicaHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled, pModelicaTextHighlighter, &ModelicaHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled, pModelicaTextHighlighter, &ModelicaHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &ModelicaEditorPage::setLineWrapping);
   // set the layout
   QVBoxLayout *pMainLayout = new QVBoxLayout;
   pMainLayout->addWidget(mpPreserveTextIndentationCheckBox);
@@ -4642,110 +4505,6 @@ void ModelicaEditorPage::setLineWrapping(bool enabled)
 }
 
 /*!
- * \class MetaModelicaEditorPage
- * \brief Creates an interface for MetaModelica Text settings.
- */
-/*!
- * \brief MetaModelicaEditorPage::MetaModelicaEditorPage
- * \param pOptionsDialog is the pointer to OptionsDialog
- */
-MetaModelicaEditorPage::MetaModelicaEditorPage(OptionsDialog *pOptionsDialog)
-  : QWidget(pOptionsDialog)
-{
-  mpOptionsDialog = pOptionsDialog;
-  // code colors widget
-  mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
-  // Add items to list
-  // number (purple)
-  new ListWidgetItem("Number", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::numberRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::numberRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // keyword (dark red)
-  new ListWidgetItem("Keyword", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::keywordRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::keywordRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // type (red)
-  new ListWidgetItem("Type", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::typeRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::typeRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // Quotes (dark green)
-  new ListWidgetItem("Quotes", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::quotesRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::quotesRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // comment (dark green)
-  new ListWidgetItem("Comment", OptionsDialog::themeColor(OptionsDefaults::MetaModelicaEditor::commentRuleColor, OptionsDefaults::MetaModelicaEditor::DarkMode::commentRuleColor), mpCodeColorsWidget->getItemsListWidget());
-  // preview text
-  QString previewText;
-  previewText.append("function HelloWorld /* block\n"
-                     "comment */\n"
-                     "\tinput Integer request; // Line comment\n"
-                     "\toutput String str;\n"
-                     "algorithm\n"
-                     "\tstr := match (request)\n"
-                     "\t\tcase (1) then \"Hi\";\n"
-                     "\t\tcase (2) then \"Hey\";\n"
-                     "\t\tcase (3) then \"Hello\";\n"
-                     "\tend match;\n"
-                     "end HelloWorld;\n");
-  mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
-  // highlight preview textbox
-  MetaModelicaHighlighter *pMetaModelicaHighlighter = new MetaModelicaHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pMetaModelicaHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)),
-          pMetaModelicaHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)),
-          pMetaModelicaHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
-  // set the layout
-  QVBoxLayout *pMainLayout = new QVBoxLayout;
-  pMainLayout->addWidget(mpCodeColorsWidget);
-  setLayout(pMainLayout);
-}
-
-/*!
- * \brief MetaModelicaEditorPage::setColor
- * Sets the color of an item.
- * \param item
- * \param color
- */
-void MetaModelicaEditorPage::setColor(QString item, QColor color)
-{
-  QList<QListWidgetItem*> items = mpCodeColorsWidget->getItemsListWidget()->findItems(item, Qt::MatchExactly);
-  if (items.size() > 0) {
-    ListWidgetItem *pListWidgetItem = dynamic_cast<ListWidgetItem*>(items.at(0));
-    if (pListWidgetItem) {
-      pListWidgetItem->setColor(color);
-      pListWidgetItem->setForeground(color);
-    }
-  }
-}
-
-/*!
- * \brief MetaModelicaEditorPage::getColor
- * Returns the color of an item.
- * \param item
- * \return
- */
-QColor MetaModelicaEditorPage::getColor(QString item)
-{
-  QList<QListWidgetItem*> items = mpCodeColorsWidget->getItemsListWidget()->findItems(item, Qt::MatchExactly);
-  if (items.size() > 0) {
-    ListWidgetItem *pListWidgetItem = dynamic_cast<ListWidgetItem*>(items.at(0));
-    if (pListWidgetItem) {
-      return pListWidgetItem->getColor();
-    }
-  }
-  return QColor(0, 0, 0);
-}
-
-/*!
- * \brief MetaModelicaEditorPage::setLineWrapping
- * Slot activated when mpLineWrappingCheckbox toggled SIGNAL is raised.
- * Sets the mpPreviewPlainTextBox line wrapping mode.
- */
-void MetaModelicaEditorPage::setLineWrapping(bool enabled)
-{
-  if (enabled) {
-    mpCodeColorsWidget->getPreviewPlainTextEdit()->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-  } else {
-    mpCodeColorsWidget->getPreviewPlainTextEdit()->setLineWrapMode(QPlainTextEdit::NoWrap);
-  }
-}
-
-/*!
  * \class CRMLEditorPage
  * \brief Creates an interface for CRML Text settings.
  */
@@ -4759,7 +4518,7 @@ CRMLEditorPage::CRMLEditorPage(OptionsDialog *pOptionsDialog)
   mpOptionsDialog = pOptionsDialog;
   // code colors widget
   mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
+  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &CRMLEditorPage::updatePreview);
   // Add items to list
   // number (purple)
   new ListWidgetItem("Number", OptionsDialog::themeColor(OptionsDefaults::CRMLEditor::numberRuleColor, OptionsDefaults::CRMLEditor::DarkMode::numberRuleColor), mpCodeColorsWidget->getItemsListWidget());
@@ -4778,12 +4537,12 @@ CRMLEditorPage::CRMLEditorPage(OptionsDialog *pOptionsDialog)
   mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
   // highlight preview textbox
   CRMLHighlighter *pCRMLHighlighter = new CRMLHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pCRMLHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)),
-          pCRMLHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)),
-          pCRMLHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
+  connect(this, &CRMLEditorPage::updatePreview, pCRMLHighlighter, &CRMLHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled,
+          pCRMLHighlighter, &CRMLHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled,
+          pCRMLHighlighter, &CRMLHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &CRMLEditorPage::setLineWrapping);
   // set the layout
   QVBoxLayout *pMainLayout = new QVBoxLayout;
   pMainLayout->addWidget(mpCodeColorsWidget);
@@ -4854,7 +4613,7 @@ MOSEditorPage::MOSEditorPage(OptionsDialog *pOptionsDialog)
   mpOptionsDialog = pOptionsDialog;
   // code colors widget
   mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
+  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &MOSEditorPage::updatePreview);
   // Add items to list
   // number (purple)
   new ListWidgetItem("Number", OptionsDialog::themeColor(OptionsDefaults::MOSEditor::numberRuleColor, OptionsDefaults::MOSEditor::DarkMode::numberRuleColor), mpCodeColorsWidget->getItemsListWidget());
@@ -4876,12 +4635,12 @@ MOSEditorPage::MOSEditorPage(OptionsDialog *pOptionsDialog)
   mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
   // highlight preview textbox
   MOSHighlighter *pMOSHighlighter = new MOSHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pMOSHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)),
-          pMOSHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)),
-          pMOSHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
+  connect(this, &MOSEditorPage::updatePreview, pMOSHighlighter, &MOSHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled,
+          pMOSHighlighter, &MOSHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled,
+          pMOSHighlighter, &MOSHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &MOSEditorPage::setLineWrapping);
   // set the layout
   QVBoxLayout *pMainLayout = new QVBoxLayout;
   pMainLayout->addWidget(mpCodeColorsWidget);
@@ -4952,7 +4711,7 @@ OMSimulatorEditorPage::OMSimulatorEditorPage(OptionsDialog *pOptionsDialog)
   mpOptionsDialog = pOptionsDialog;
   // code colors widget
   mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
+  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &OMSimulatorEditorPage::updatePreview);
   // Add items to list
   // tag (blue)
   new ListWidgetItem("Tag", OptionsDialog::themeColor(OptionsDefaults::OMSimulatorEditor::tagRuleColor, OptionsDefaults::OMSimulatorEditor::DarkMode::tagRuleColor), mpCodeColorsWidget->getItemsListWidget());
@@ -4978,12 +4737,12 @@ OMSimulatorEditorPage::OMSimulatorEditorPage(OptionsDialog *pOptionsDialog)
   mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
   // highlight preview textbox
   OMSimulatorHighlighter *pOMSimulatorHighlighter = new OMSimulatorHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pOMSimulatorHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)),
-          pOMSimulatorHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)),
-          pOMSimulatorHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
+  connect(this, &OMSimulatorEditorPage::updatePreview, pOMSimulatorHighlighter, &OMSimulatorHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled,
+          pOMSimulatorHighlighter, &OMSimulatorHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled,
+          pOMSimulatorHighlighter, &OMSimulatorHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &OMSimulatorEditorPage::setLineWrapping);
   // set the layout
   QVBoxLayout *pMainLayout = new QVBoxLayout;
   pMainLayout->addWidget(mpCodeColorsWidget);
@@ -5054,7 +4813,7 @@ CEditorPage::CEditorPage(OptionsDialog *pOptionsDialog)
   mpOptionsDialog = pOptionsDialog;
   // code colors widget
   mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
+  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &CEditorPage::updatePreview);
   // Add items to list
   // number (purple)
   new ListWidgetItem("Number", OptionsDialog::themeColor(OptionsDefaults::CEditor::numberRuleColor, OptionsDefaults::CEditor::DarkMode::numberRuleColor), mpCodeColorsWidget->getItemsListWidget());
@@ -5077,12 +4836,12 @@ CEditorPage::CEditorPage(OptionsDialog *pOptionsDialog)
   mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
   // highlight preview textbox
   CHighlighter *pCHighlighter = new CHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pCHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)),
-          pCHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)),
-          pCHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
+  connect(this, &CEditorPage::updatePreview, pCHighlighter, &CHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled,
+          pCHighlighter, &CHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled,
+          pCHighlighter, &CHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &CEditorPage::setLineWrapping);
   // set the layout
   QVBoxLayout *pMainLayout = new QVBoxLayout;
   pMainLayout->addWidget(mpCodeColorsWidget);
@@ -5153,7 +4912,7 @@ HTMLEditorPage::HTMLEditorPage(OptionsDialog *pOptionsDialog)
   mpOptionsDialog = pOptionsDialog;
   // code colors widget
   mpCodeColorsWidget = new CodeColorsWidget(this);
-  connect(mpCodeColorsWidget, SIGNAL(colorUpdated()), SIGNAL(updatePreview()));
+  connect(mpCodeColorsWidget, &CodeColorsWidget::colorUpdated, this, &HTMLEditorPage::updatePreview);
   // Add items to list
   // tag (blue)
   new ListWidgetItem("Tag", OptionsDialog::themeColor(OptionsDefaults::HTMLEditor::tagRuleColor, OptionsDefaults::HTMLEditor::DarkMode::tagRuleColor), mpCodeColorsWidget->getItemsListWidget());
@@ -5175,12 +4934,12 @@ HTMLEditorPage::HTMLEditorPage(OptionsDialog *pOptionsDialog)
   mpCodeColorsWidget->getPreviewPlainTextEdit()->setPlainText(previewText);
   // highlight preview textbox
   HTMLHighlighter *pHTMLHighlighter = new HTMLHighlighter(this, mpCodeColorsWidget->getPreviewPlainTextEdit());
-  connect(this, SIGNAL(updatePreview()), pHTMLHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), SIGNAL(toggled(bool)),
-          pHTMLHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), SIGNAL(toggled(bool)),
-          pHTMLHighlighter, SLOT(settingsChanged()));
-  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), SIGNAL(toggled(bool)), this, SLOT(setLineWrapping(bool)));
+  connect(this, &HTMLEditorPage::updatePreview, pHTMLHighlighter, &HTMLHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getSyntaxHighlightingGroupBox(), &QGroupBox::toggled,
+          pHTMLHighlighter, &HTMLHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getMatchParenthesesCommentsQuotesCheckBox(), &QCheckBox::toggled,
+          pHTMLHighlighter, &HTMLHighlighter::settingsChanged);
+  connect(mpOptionsDialog->getTextEditorPage()->getLineWrappingCheckbox(), &QCheckBox::toggled, this, &HTMLEditorPage::setLineWrapping);
   // set the layout
   QVBoxLayout *pMainLayout = new QVBoxLayout;
   pMainLayout->addWidget(mpCodeColorsWidget);
@@ -5401,21 +5160,21 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
   mpTargetBuildLabel = new Label(tr("Target Build:"));
   mpTargetBuildComboBox = new ComboBox;
 #ifdef Q_OS_WIN
-  // Whichever toolchain this was built with: the simulation runtime it ships
-  // is that toolchain's ABI, so the other one could not link a model anyway.
-  // No versioned msvc10..msvc19 - Compile.bat builds with whichever Visual
-  // Studio vswhere reports.
+  // The simulation runtime of a MinGW build has its ABI, so MSVC cannot link a
+  // model. That of an MSVC build uses the UCRT, which MinGW compilers for the
+  // UCRT link too.
 #ifdef __MINGW32__
-  mpTargetBuildComboBox->addItem("MinGW", "gcc");
+  mpTargetBuildComboBox->addItem("MinGW", "clang");
 #else
   mpTargetBuildComboBox->addItem("Visual Studio (msvc)", "msvc");
+  mpTargetBuildComboBox->addItem("MinGW (MSYS2, llvm-mingw)", "clang");
 #endif
+  // Built and run in the Windows Subsystem for Linux, against the Linux runtime.
+  mpTargetBuildComboBox->addItem("WSL (Linux)", "wsl");
 #else
-  mpTargetBuildComboBox->addItem("GNU Make", "gcc");
+  mpTargetBuildComboBox->addItem("GNU Make", "clang");
 #endif
-  mpTargetBuildComboBox->addItem("vxworks69", "vxworks69");
-  mpTargetBuildComboBox->addItem("debugrt", "debugrt");
-  connect(mpTargetBuildComboBox, SIGNAL(currentIndexChanged(int)), SLOT(targetBuildChanged(int)));
+  connect(mpTargetBuildComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SimulationPage::targetBuildChanged);
   // C Compiler
   mpCompilerLabel = new Label(tr("C Compiler:"));
   mpCompilerComboBox = new ComboBox;
@@ -5423,19 +5182,30 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
   mpCompilerComboBox->addItem("");
   mpCompilerComboBox->addItem("gcc");
   mpCompilerComboBox->addItem("clang");
-  OptionsDefaults::Simulation::cCompiler = MainWindow::instance()->getOMCProxy()->getCompiler();
-  mpCompilerComboBox->lineEdit()->setPlaceholderText(OptionsDefaults::Simulation::cCompiler);
+#if defined(_WIN32) && !defined(__MINGW32__)
+  mpCompilerComboBox->addItem("cl");
+  mpCompilerComboBox->addItem("clang-cl");
+#endif
   // CXX Compiler
   mpCXXCompilerLabel = new Label(tr("CXX Compiler:"));
   mpCXXCompilerComboBox = new ComboBox;
   mpCXXCompilerComboBox->setEditable(true);
   mpCXXCompilerComboBox->addItem("");
   mpCXXCompilerComboBox->addItem("g++");
-#ifdef Q_OS_UNIX
   mpCXXCompilerComboBox->addItem("clang++");
+#if defined(_WIN32) && !defined(__MINGW32__)
+  mpCXXCompilerComboBox->addItem("cl");
+  mpCXXCompilerComboBox->addItem("clang-cl");
 #endif
-  OptionsDefaults::Simulation::cxxCompiler = MainWindow::instance()->getOMCProxy()->getCXXCompiler();
-  mpCXXCompilerComboBox->lineEdit()->setPlaceholderText(OptionsDefaults::Simulation::cxxCompiler);
+  // An empty field means the default compilers of the target, which omc knows.
+  // saveSimulationSettings sets the target afterwards.
+  OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
+  for (int i = 0; i < mpTargetBuildComboBox->count(); ++i) {
+    const QString target = mpTargetBuildComboBox->itemData(i).toString();
+    pOMCProxy->setCommandLineOptions(QString("--target=%1").arg(target));
+    mDefaultCompilers.insert(target, qMakePair(pOMCProxy->getCompiler(), pOMCProxy->getCXXCompiler()));
+  }
+  targetBuildChanged(mpTargetBuildComboBox->currentIndex());
 #ifdef Q_OS_WIN
   mpUseStaticLinkingCheckBox = new QCheckBox(tr("Use static Linking"));
   mpUseStaticLinkingCheckBox->setToolTip(tr("Enables static linking for the simulation executable. Default is dynamic linking."));
@@ -5486,7 +5256,7 @@ SimulationPage::SimulationPage(OptionsDialog *pOptionsDialog)
   mpDisplayLimitSpinBox->setSingleStep(100);
   mpDisplayLimitSpinBox->setValue(OptionsDefaults::Simulation::displayLimit);
   mpDisplayLimitMBLabel = new Label;
-  connect(mpDisplayLimitSpinBox, SIGNAL(valueChanged(int)), SLOT(displayLimitValueChanged(int)));
+  connect(mpDisplayLimitSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &SimulationPage::displayLimitValueChanged);
   // calculate the display limit in MBs.
   displayLimitValueChanged(mpDisplayLimitSpinBox->value());
   // set the layout of output view mode group
@@ -5550,18 +5320,14 @@ QString SimulationPage::getOutputMode()
 
 /*!
  * \brief SimulationPage::targetBuildChanged
- * Enable/Disable the Compiler and CXX Compiler fields.
+ * Shows the default compilers of the target.
  * \param index
  */
 void SimulationPage::targetBuildChanged(int index)
 {
-  if (mpTargetBuildComboBox->itemData(index).toString() == "gcc") {
-    mpCompilerComboBox->setEnabled(true);
-    mpCXXCompilerComboBox->setEnabled(true);
-  } else {
-    mpCompilerComboBox->setEnabled(false);
-    mpCXXCompilerComboBox->setEnabled(false);
-  }
+  const QPair<QString, QString> compilers = mDefaultCompilers.value(mpTargetBuildComboBox->itemData(index).toString());
+  mpCompilerComboBox->lineEdit()->setPlaceholderText(compilers.first);
+  mpCXXCompilerComboBox->lineEdit()->setPlaceholderText(compilers.second);
 }
 
 /*!
@@ -5630,21 +5396,21 @@ MessagesPage::MessagesPage(OptionsDialog *pOptionsDialog)
   mpNotificationColorLabel = new Label(tr("Notification Color:"));
   mpNotificationColorButton = new QPushButton(Helper::pickColor);
   mpNotificationColorButton->setAutoDefault(false);
-  connect(mpNotificationColorButton, SIGNAL(clicked()), SLOT(pickNotificationColor()));
+  connect(mpNotificationColorButton, &QPushButton::clicked, this, &MessagesPage::pickNotificationColor);
   setNotificationColor(OptionsDialog::themeColor(OptionsDefaults::Messages::notificationColor, OptionsDefaults::Messages::DarkMode::notificationColor));
   setNotificationPickColorButtonIcon();
   // Warning Color
   mpWarningColorLabel = new Label(tr("Warning Color:"));
   mpWarningColorButton = new QPushButton(Helper::pickColor);
   mpWarningColorButton->setAutoDefault(false);
-  connect(mpWarningColorButton, SIGNAL(clicked()), SLOT(pickWarningColor()));
+  connect(mpWarningColorButton, &QPushButton::clicked, this, &MessagesPage::pickWarningColor);
   setWarningColor(OptionsDialog::themeColor(OptionsDefaults::Messages::warningColor, OptionsDefaults::Messages::DarkMode::warningColor));
   setWarningPickColorButtonIcon();
   // Error Color
   mpErrorColorLabel = new Label(tr("Error Color:"));
   mpErrorColorButton = new QPushButton(Helper::pickColor);
   mpErrorColorButton->setAutoDefault(false);
-  connect(mpErrorColorButton, SIGNAL(clicked()), SLOT(pickErrorColor()));
+  connect(mpErrorColorButton, &QPushButton::clicked, this, &MessagesPage::pickErrorColor);
   setErrorColor(OptionsDialog::themeColor(OptionsDefaults::Messages::errorColor, OptionsDefaults::Messages::DarkMode::errorColor));
   setErrorPickColorButtonIcon();
   // set the layout of FontColors group
@@ -5844,7 +5610,7 @@ LineStylePage::LineStylePage(OptionsDialog *pOptionsDialog)
   mpLinePickColorButton = new QPushButton(Helper::pickColor);
   mpLinePickColorButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   mpLinePickColorButton->setAutoDefault(false);
-  connect(mpLinePickColorButton, SIGNAL(clicked()), SLOT(linePickColor()));
+  connect(mpLinePickColorButton, &QPushButton::clicked, this, &LineStylePage::linePickColor);
   setLineColor(OptionsDefaults::LineStyle::color);
   setLinePickColorButtonIcon();
   // Line Pattern
@@ -6018,7 +5784,7 @@ FillStylePage::FillStylePage(OptionsDialog *pOptionsDialog)
   mpFillPickColorButton = new QPushButton(Helper::pickColor);
   mpFillPickColorButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   mpFillPickColorButton->setAutoDefault(false);
-  connect(mpFillPickColorButton, SIGNAL(clicked()), SLOT(fillPickColor()));
+  connect(mpFillPickColorButton, &QPushButton::clicked, this, &FillStylePage::fillPickColor);
   setFillColor(OptionsDefaults::FillStyle::color);
   setFillPickColorButtonIcon();
   // Fill Pattern
@@ -6307,24 +6073,24 @@ FigaroPage::FigaroPage(OptionsDialog *pOptionsDialog)
   mpFigaroDatabaseFileTextBox = new QLineEdit;
   mpBrowseFigaroDatabaseFileButton = new QPushButton(Helper::browse);
   mpBrowseFigaroDatabaseFileButton->setAutoDefault(false);
-  connect(mpBrowseFigaroDatabaseFileButton, SIGNAL(clicked()), SLOT(browseFigaroLibraryFile()));
+  connect(mpBrowseFigaroDatabaseFileButton, &QPushButton::clicked, this, &FigaroPage::browseFigaroLibraryFile);
   // Figaro options file
   mpFigaroOptionsFileLabel = new Label(tr("Tree generation options:"));
   mpFigaroOptionsFileTextBox = new QLineEdit;
   mpBrowseFigaroOptionsFileButton = new QPushButton(Helper::browse);
   mpBrowseFigaroOptionsFileButton->setAutoDefault(false);
-  connect(mpBrowseFigaroOptionsFileButton, SIGNAL(clicked()), SLOT(browseFigaroOptionsFile()));
+  connect(mpBrowseFigaroOptionsFileButton, &QPushButton::clicked, this, &FigaroPage::browseFigaroOptionsFile);
   // figaro process
   mpFigaroProcessLabel = new Label(tr("Figaro Processor:"));
   OptionsDefaults::Figaro::process = QString(Helper::OpenModelicaHome).append("/share/jEdit4.5_VisualFigaro/VisualFigaro/figp.exe");
   mpFigaroProcessTextBox = new QLineEdit(OptionsDefaults::Figaro::process);
   mpBrowseFigaroProcessButton = new QPushButton(Helper::browse);
   mpBrowseFigaroProcessButton->setAutoDefault(false);
-  connect(mpBrowseFigaroProcessButton, SIGNAL(clicked()), SLOT(browseFigaroProcessFile()));
+  connect(mpBrowseFigaroProcessButton, &QPushButton::clicked, this, &FigaroPage::browseFigaroProcessFile);
   mpResetFigaroProcessButton = new QPushButton(Helper::reset);
   mpResetFigaroProcessButton->setToolTip(tr("Resets to default Figaro Processor path"));
   mpResetFigaroProcessButton->setAutoDefault(false);
-  connect(mpResetFigaroProcessButton, SIGNAL(clicked()), SLOT(resetFigaroProcessPath()));
+  connect(mpResetFigaroProcessButton, &QPushButton::clicked, this, &FigaroPage::resetFigaroProcessPath);
   // set the layout
   QGridLayout *pFigaroLayout = new QGridLayout;
   pFigaroLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -6387,7 +6153,7 @@ DebuggerPage::DebuggerPage(OptionsDialog *pOptionsDialog)
   mpGDBPathTextBox->setPlaceholderText(Utilities::getGDBPath());
   mpGDBPathBrowseButton = new QPushButton(Helper::browse);
   mpGDBPathBrowseButton->setAutoDefault(false);
-  connect(mpGDBPathBrowseButton, SIGNAL(clicked()), SLOT(browseGDBPath()));
+  connect(mpGDBPathBrowseButton, &QPushButton::clicked, this, &DebuggerPage::browseGDBPath);
   /* GDB Command Timeout */
   mpGDBCommandTimeoutLabel = new Label(tr("GDB Command Timeout:"));
   mpGDBCommandTimeoutSpinBox = new SpinBox;
@@ -6502,14 +6268,12 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   mpExportGroupBox = new QGroupBox(Helper::exportt);
   // FMI export version
   mpVersionGroupBox = new QGroupBox(Helper::version);
-  mpVersion1RadioButton = new QRadioButton(tr("1.0 (deprecated)"));
   mpVersion2RadioButton = new QRadioButton("2.0");
   mpVersion3RadioButton = new QRadioButton("3.0");
   setFMIExportVersion(OptionsDefaults::FMI::version);
   // set the version groupbox layout
   QVBoxLayout *pVersionLayout = new QVBoxLayout;
   pVersionLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-  pVersionLayout->addWidget(mpVersion1RadioButton);
   pVersionLayout->addWidget(mpVersion2RadioButton);
   pVersionLayout->addWidget(mpVersion3RadioButton);
   mpVersionGroupBox->setLayout(pVersionLayout);
@@ -6536,7 +6300,7 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   mpMoveFMUTextBox->setPlaceholderText(tr("<directory name or full file name with placeholders>"));
   mpBrowseFMUDirectoryButton = new QPushButton(Helper::browse);
   mpBrowseFMUDirectoryButton->setAutoDefault(false);
-  connect(mpBrowseFMUDirectoryButton, SIGNAL(clicked()), SLOT(selectFMUDirectory()));
+  connect(mpBrowseFMUDirectoryButton, &QPushButton::clicked, this, &FMIPage::selectFMUDirectory);
   // placeholder count may change, don't invalidate translation
   mpMoveFMUTextBox->setToolTip(tr("Placeholders:\n") +
                                FMIPage::FMU_FULL_CLASS_NAME_DOTS_PLACEHOLDER + tr(" i.e.,") + " Modelica.Electrical.Analog.Examples.ChuaCircuit\n" +
@@ -6569,9 +6333,7 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   pNativePlatformCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, "static");
   pPlatformsLayout->addWidget(pNativePlatformCheckBox);
   // docker platforms
-  // Referenced by tag, omc resolves the digest and checks it against the one it trusts.
-  // See https://github.com/OpenModelica/openmodelica-crossbuild/pkgs/container/crossbuild/1293204639?tag=v1.28.0
-  const QString dockerImage = "ghcr.io/openmodelica/crossbuild:v1.28.0";
+  const QString dockerImage = OptionsDefaults::FMI::crossbuildImage;
   QStringList dockerPlarforms;
   dockerPlarforms << ("x86_64-linux-gnu docker run " + dockerImage)
                   << ("i686-linux-gnu docker run " + dockerImage)
@@ -6628,7 +6390,7 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   mpModelDescriptionFiltersComboBox->addItems(fmiFilters.validOptions);
   mpModelDescriptionFiltersComboBox->setCurrentIndex(mpModelDescriptionFiltersComboBox->findText(OptionsDefaults::FMI::modelDescriptionFilter));
   Utilities::setToolTip(mpModelDescriptionFiltersComboBox, fmiFilters.mainDescription, fmiFilters.descriptions);
-  connect(mpModelDescriptionFiltersComboBox, SIGNAL(currentIndexChanged(int)), SLOT(enableIncludeSourcesCheckBox(int)));
+  connect(mpModelDescriptionFiltersComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &FMIPage::enableIncludeSourcesCheckBox);
   // include resources checkbox
   mpIncludeResourcesCheckBox = new QCheckBox(tr("Include Modelica based resources via loadResource"));
   // include source code checkbox
@@ -6683,9 +6445,7 @@ const QString FMIPage::FMU_SHORT_CLASS_NAME_PLACEHOLDER = "{shortName}";
  */
 void FMIPage::setFMIExportVersion(QString version)
 {
-  if (version == "1.0" || version == "1") {
-    mpVersion1RadioButton->setChecked(true);
-  } else if (version == "3.0" || version == "3") {
+  if (version == "3.0" || version == "3") {
     mpVersion3RadioButton->setChecked(true);
   } else {
     mpVersion2RadioButton->setChecked(true);
@@ -6699,9 +6459,7 @@ void FMIPage::setFMIExportVersion(QString version)
  */
 QString FMIPage::getFMIExportVersion()
 {
-  if (mpVersion1RadioButton->isChecked()) {
-    return "1.0";
-  } else if (mpVersion3RadioButton->isChecked()) {
+  if (mpVersion3RadioButton->isChecked()) {
     return "3.0";
   } else {
     return "2.0";
@@ -6829,7 +6587,7 @@ OMSimulatorPage::OMSimulatorPage(OptionsDialog *pOptionsDialog)
   mpOMUQPythonTextBox = new QLineEdit(OptionsDefaults::OMSimulator::omuqPython);
   mpOMUQPythonBrowseButton = new QPushButton(Helper::browse);
   mpOMUQPythonBrowseButton->setAutoDefault(false);
-  connect(mpOMUQPythonBrowseButton, SIGNAL(clicked()), SLOT(browseOMUQPython()));
+  connect(mpOMUQPythonBrowseButton, &QPushButton::clicked, this, &OMSimulatorPage::browseOMUQPython);
   QGridLayout *pOMUQGroupBoxLayout = new QGridLayout;
   pOMUQGroupBoxLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
   pOMUQGroupBoxLayout->addWidget(pOMUQInfoLabel, 0, 0, 1, 3);
@@ -6882,13 +6640,13 @@ SensitivityOptimizationPage::SensitivityOptimizationPage(OptionsDialog *pOptions
   mpOMSensBackendPathTextBox = new QLineEdit;
   mpOMSensBackendBrowseButton = new QPushButton(Helper::browse);
   mpOMSensBackendBrowseButton->setAutoDefault(false);
-  connect(mpOMSensBackendBrowseButton, SIGNAL(clicked()), SLOT(browseOMSensBackendPath()));
+  connect(mpOMSensBackendBrowseButton, &QPushButton::clicked, this, &SensitivityOptimizationPage::browseOMSensBackendPath);
   // python executable
   mpPythonLabel = new Label(tr("Python:"));
   mpPythonTextBox = new QLineEdit(OptionsDefaults::SensitivityOptimization::python);
   mpPythonBrowseButton = new QPushButton(Helper::browse);
   mpPythonBrowseButton->setAutoDefault(false);
-  connect(mpPythonBrowseButton, SIGNAL(clicked()), SLOT(browsePythonExecutable()));
+  connect(mpPythonBrowseButton, &QPushButton::clicked, this, &SensitivityOptimizationPage::browsePythonExecutable);
   // set the layout
   QGridLayout *pGeneralGroupBoxLayout = new QGridLayout;
   pGeneralGroupBoxLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
@@ -6925,76 +6683,6 @@ void SensitivityOptimizationPage::browsePythonExecutable()
 }
 
 /*!
- * \class TraceabilityPage
- * Creates an interface for Traceability settings.
- */
-TraceabilityPage::TraceabilityPage(OptionsDialog *pOptionsDialog)
-  : QWidget(pOptionsDialog)
-{
-  mpOptionsDialog = pOptionsDialog;
-  mpTraceabilityGroupBox = new QGroupBox(tr("Traceability"));
-  mpTraceabilityGroupBox->setCheckable(true);
-  mpTraceabilityGroupBox->setChecked(false);
-  // User name
-  mpUserNameLabel = new Label(tr("User Name:"));
-  mpUserNameTextBox = new QLineEdit;
-  // Email
-  mpEmailLabel = new Label(tr("Email:"));
-  mpEmailTextBox = new QLineEdit;
-  // Git repository
-  mpGitRepositoryLabel = new Label(tr("Git Repository:"));
-  mpGitRepositoryTextBox = new QLineEdit;
-  mpBrowseGitRepositoryButton = new QPushButton(Helper::browse);
-  mpBrowseGitRepositoryButton->setAutoDefault(false);
-  connect(mpBrowseGitRepositoryButton, SIGNAL(clicked()), SLOT(browseGitRepository()));
-  // Traceability Daemon Ip Adress
-  mpTraceabilityDaemonIpAdressLabel = new Label(tr("Traceability Daemon IP Address:"));
-  mpTraceabilityDaemonIpAdressTextBox = new QLineEdit;
-  // Traceability Daemon Port
-  mpTraceabilityDaemonPortLabel = new Label(tr("Traceability Daemon Port:"));
-  mpTraceabilityDaemonPortTextBox = new QLineEdit;
-   // set the layout
-  QGridLayout *pTraceabilityGroupBoxLayout = new QGridLayout;
-  pTraceabilityGroupBoxLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-  pTraceabilityGroupBoxLayout->addWidget(mpUserNameLabel, 0, 0);
-  pTraceabilityGroupBoxLayout->addWidget(mpUserNameTextBox, 0, 1);
-  pTraceabilityGroupBoxLayout->addWidget(mpEmailLabel, 1, 0);
-  pTraceabilityGroupBoxLayout->addWidget(mpEmailTextBox, 1, 1);
-  pTraceabilityGroupBoxLayout->addWidget(mpGitRepositoryLabel, 2, 0);
-  pTraceabilityGroupBoxLayout->addWidget(mpGitRepositoryTextBox, 2, 1);
-  pTraceabilityGroupBoxLayout->addWidget(mpBrowseGitRepositoryButton, 2, 2);
-  pTraceabilityGroupBoxLayout->addWidget(mpTraceabilityDaemonIpAdressLabel, 3, 0);
-  pTraceabilityGroupBoxLayout->addWidget(mpTraceabilityDaemonIpAdressTextBox, 3, 1);
-  pTraceabilityGroupBoxLayout->addWidget(mpTraceabilityDaemonPortLabel, 4, 0);
-  pTraceabilityGroupBoxLayout->addWidget(mpTraceabilityDaemonPortTextBox, 4, 1);
-  mpTraceabilityGroupBox->setLayout(pTraceabilityGroupBoxLayout);
-  QVBoxLayout *pMainLayout = new QVBoxLayout;
-  pMainLayout->setAlignment(Qt::AlignTop);
-  pMainLayout->addWidget(mpTraceabilityGroupBox);
-  setLayout(pMainLayout);
-}
-
-/*!
- * \brief TraceabilityPage::browseFMUOutputDirectory
- * Browse FMU Output Directory.
- */
-//void TraceabilityPage::browseFMUOutputDirectory()
-//{
-//  mpFMUOutputDirectoryTextBox->setText(StringHandler::getExistingDirectory(this, QString("%1 - %2").arg(Helper::applicationName)
-//                                                                         .arg(Helper::chooseDirectory), NULL));
-//}
-
-/*!
- * \brief TraceabilityPage::browseFMUOutputDirectory
- * Browse FMU Output Directory.
- */
-void TraceabilityPage::browseGitRepository()
-{
-  mpGitRepositoryTextBox->setText(StringHandler::getExistingDirectory(this, QString("%1 - %2").arg(Helper::applicationName)
-                                                                         .arg(Helper::chooseDirectory), NULL));
-}
-
-/*!
  * \brief DiscardLocalTranslationFlagsDialog::DiscardLocalTranslationFlagsDialog
  * \param pParent
  */
@@ -7017,20 +6705,20 @@ DiscardLocalTranslationFlagsDialog::DiscardLocalTranslationFlagsDialog(QWidget *
   mpClassesWithLocalTranslationFlagsListWidget = new QListWidget;
   mpClassesWithLocalTranslationFlagsListWidget->setObjectName("ClassesWithLocalTranslationFlagsListWidget");
   mpClassesWithLocalTranslationFlagsListWidget->setItemDelegate(new ItemDelegate(mpClassesWithLocalTranslationFlagsListWidget));
-  connect(mpClassesWithLocalTranslationFlagsListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), SLOT(showLocalTranslationFlags(QListWidgetItem*)));
+  connect(mpClassesWithLocalTranslationFlagsListWidget, &QListWidget::itemDoubleClicked, this, &DiscardLocalTranslationFlagsDialog::showLocalTranslationFlags);
   listLocalTranslationFlagsClasses(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->getRootLibraryTreeItem());
   QCheckBox *pSelectUnSelectAll = new QCheckBox(tr("Select/Unselect All"));
   pSelectUnSelectAll->setChecked(true);
-  connect(pSelectUnSelectAll, SIGNAL(toggled(bool)), SLOT(selectUnSelectAll(bool)));
+  connect(pSelectUnSelectAll, &QCheckBox::toggled, this, &DiscardLocalTranslationFlagsDialog::selectUnSelectAll);
   // Create the buttons
   // create the Yes button
   mpYesButton = new QPushButton(tr("Yes"));
   mpYesButton->setAutoDefault(true);
-  connect(mpYesButton, SIGNAL(clicked()), SLOT(discardLocalTranslationFlags()));
+  connect(mpYesButton, &QPushButton::clicked, this, &DiscardLocalTranslationFlagsDialog::discardLocalTranslationFlags);
   // create the No button
   mpNoButton = new QPushButton(tr("No"));
   mpNoButton->setAutoDefault(false);
-  connect(mpNoButton, SIGNAL(clicked()), SLOT(reject()));
+  connect(mpNoButton, &QPushButton::clicked, this, &DiscardLocalTranslationFlagsDialog::reject);
   // create buttons box
   mpButtonBox = new QDialogButtonBox(Qt::Horizontal);
   mpButtonBox->addButton(mpYesButton, QDialogButtonBox::ActionRole);
@@ -7113,7 +6801,7 @@ void DiscardLocalTranslationFlagsDialog::showLocalTranslationFlags(QListWidgetIt
     TranslationFlagsWidget *pTranslationFlagsWidget = new TranslationFlagsWidget;
     pTranslationFlagsWidget->applySimulationOptions(pLibraryTreeItem->mSimulationOptions);
     QPushButton *pOkButton = new QPushButton(Helper::ok);
-    connect(pOkButton, SIGNAL(clicked()), pLocalTranslationFlagsDialog, SLOT(accept()));
+    connect(pOkButton, &QPushButton::clicked, pLocalTranslationFlagsDialog, &QDialog::accept);
     QVBoxLayout *pMainLayout = new QVBoxLayout;
     pMainLayout->addWidget(pTranslationFlagsWidget);
     pMainLayout->addWidget(pOkButton, 0, Qt::AlignRight);
@@ -7153,7 +6841,7 @@ CRMLPage::CRMLPage(OptionsDialog *pOptionsDialog)
   mpCompilerJarTextBox = new QLineEdit(OptionsDefaults::CRML::compilerJar);
   mpBrowseCompilerJarButton = new QPushButton(Helper::browse);
   mpBrowseCompilerJarButton->setAutoDefault(false);
-  connect(mpBrowseCompilerJarButton, SIGNAL(clicked()), SLOT(browseCompilerJar()));
+  connect(mpBrowseCompilerJarButton, &QPushButton::clicked, this, &CRMLPage::browseCompilerJar);
   // CRML CommandLine arguments
   mpCompilerCommandLineOptionsLabel = new Label(tr("Compiler Arguments:"));
   mpCompilerCommandLineOptionsTextBox = new QLineEdit;
@@ -7162,11 +6850,11 @@ CRMLPage::CRMLPage(OptionsDialog *pOptionsDialog)
   mpCompilerProcessTextBox = new QLineEdit(OptionsDefaults::CRML::process);
   mpBrowseCompilerProcessButton = new QPushButton(Helper::browse);
   mpBrowseCompilerProcessButton->setAutoDefault(false);
-  connect(mpBrowseCompilerProcessButton, SIGNAL(clicked()), SLOT(browseCompilerProcessFile()));
+  connect(mpBrowseCompilerProcessButton, &QPushButton::clicked, this, &CRMLPage::browseCompilerProcessFile);
   mpResetCompilerProcessButton = new QPushButton(Helper::reset);
   mpResetCompilerProcessButton->setToolTip(tr("Resets to the default Java executable"));
   mpResetCompilerProcessButton->setAutoDefault(false);
-  connect(mpResetCompilerProcessButton, SIGNAL(clicked()), SLOT(resetCompilerProcessPath()));
+  connect(mpResetCompilerProcessButton, &QPushButton::clicked, this, &CRMLPage::resetCompilerProcessPath);
   mpModelicaLibraries = new DirectoryOrFileSelector(false, tr("Modelica Library Paths:"), pOptionsDialog);
   // set the layout
   QGridLayout *pCRMLLayout = new QGridLayout;
@@ -7244,10 +6932,10 @@ LanguageServerPage::LanguageServerPage(OptionsDialog *pOptionsDialog)
                                            "installed with OMEdit.\n\n%1").arg(placeholder));
   mpBrowseServerExecutableButton = new QPushButton(Helper::browse);
   mpBrowseServerExecutableButton->setAutoDefault(false);
-  connect(mpBrowseServerExecutableButton, SIGNAL(clicked()), SLOT(browseServerExecutable()));
+  connect(mpBrowseServerExecutableButton, &QPushButton::clicked, this, &LanguageServerPage::browseServerExecutable);
   mpAutoDetectButton = new QPushButton(tr("Auto Detect"));
   mpAutoDetectButton->setAutoDefault(false);
-  connect(mpAutoDetectButton, SIGNAL(clicked()), SLOT(autoDetectServerExecutable()));
+  connect(mpAutoDetectButton, &QPushButton::clicked, this, &LanguageServerPage::autoDetectServerExecutable);
   // Restarting reloads the libraries from scratch. The library list is kept in
   // step automatically, so this is for the cases that leaves out: a server that
   // gave up after repeated crashes, or libraries changed on disk behind OMEdit.
@@ -7259,7 +6947,7 @@ LanguageServerPage::LanguageServerPage(OptionsDialog *pOptionsDialog)
   // saved until the dialog is accepted, and restarting from it would start a
   // server the settings still say is disabled, which nothing would then stop.
   mpRestartServerButton->setEnabled(false);
-  connect(mpRestartServerButton, SIGNAL(clicked()), SLOT(restartServer()));
+  connect(mpRestartServerButton, &QPushButton::clicked, this, &LanguageServerPage::restartServer);
   // Offers the standalone server for platforms where OMEdit does not bundle one.
   //
   // The version is a choice rather than always the newest release: the language
@@ -7279,7 +6967,7 @@ LanguageServerPage::LanguageServerPage(OptionsDialog *pOptionsDialog)
                                         "from the selected GitHub release."));
   mpDownloadServerButton->setEnabled(!platformServerAsset().isEmpty());
   mpDownloadVersionComboBox->setEnabled(!platformServerAsset().isEmpty());
-  connect(mpDownloadServerButton, SIGNAL(clicked()), SLOT(downloadServerExecutable()));
+  connect(mpDownloadServerButton, &QPushButton::clicked, this, &LanguageServerPage::downloadServerExecutable);
   // The server is told about the libraries OMC has loaded; there is no separate
   // list to maintain here.
   // Layout inside group box
@@ -7419,8 +7107,8 @@ bool LanguageServerPage::fetchAssetDigests(const QString &tag, QHash<QString, QS
 
   pProgressDialog->setLabelText(tr("Checking the release contents..."));
   QEventLoop eventLoop;
-  connect(pReply, SIGNAL(finished()), &eventLoop, SLOT(quit()));
-  connect(pProgressDialog, SIGNAL(canceled()), pReply, SLOT(abort()));
+  connect(pReply, &QNetworkReply::finished, &eventLoop, &QEventLoop::quit);
+  connect(pProgressDialog, &QProgressDialog::canceled, pReply, &QNetworkReply::abort);
   eventLoop.exec();
 
   if (pReply->error() != QNetworkReply::NoError) {
@@ -7478,8 +7166,8 @@ bool LanguageServerPage::downloadReleaseAsset(const QString &tag, const QString 
   QNetworkReply *pReply = networkAccessManager.get(request);
 
   QEventLoop eventLoop;
-  connect(pReply, SIGNAL(finished()), &eventLoop, SLOT(quit()));
-  connect(pProgressDialog, SIGNAL(canceled()), pReply, SLOT(abort()));
+  connect(pReply, &QNetworkReply::finished, &eventLoop, &QEventLoop::quit);
+  connect(pProgressDialog, &QProgressDialog::canceled, pReply, &QNetworkReply::abort);
   connect(pReply, &QNetworkReply::downloadProgress, pProgressDialog, [pProgressDialog, asset](qint64 received, qint64 total) {
     pProgressDialog->setLabelText(tr("Downloading %1 (%2 MB)...").arg(asset).arg(received / 1024 / 1024));
     if (total > 0) {
@@ -7715,11 +7403,11 @@ CloudStoragePage::CloudStoragePage(OptionsDialog *pOptionsDialog)
   mpAccountsListWidget = new QListWidget;
   mpAccountsListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
   mpAddGoogleDriveButton = new QPushButton(tr("Add Google Drive Account"));
-  connect(mpAddGoogleDriveButton, SIGNAL(clicked()), SLOT(addGoogleDriveAccount()));
+  connect(mpAddGoogleDriveButton, &QPushButton::clicked, this, &CloudStoragePage::addGoogleDriveAccount);
   mpAddOneDriveButton = new QPushButton(tr("Add OneDrive Account"));
-  connect(mpAddOneDriveButton, SIGNAL(clicked()), SLOT(addOneDriveAccount()));
+  connect(mpAddOneDriveButton, &QPushButton::clicked, this, &CloudStoragePage::addOneDriveAccount);
   mpSignOutButton = new QPushButton(tr("Sign Out"));
-  connect(mpSignOutButton, SIGNAL(clicked()), SLOT(signOutAccount()));
+  connect(mpSignOutButton, &QPushButton::clicked, this, &CloudStoragePage::signOutAccount);
   mpStatusLabel = new Label;
   mpStatusLabel->setElideMode(Qt::ElideMiddle);
   mpStatusLabel->setWordWrap(true);
@@ -7798,9 +7486,9 @@ CloudStoragePage::CloudStoragePage(OptionsDialog *pOptionsDialog)
   pMountsNoteLabel->setWordWrap(true);
   mpMountsListWidget = new QListWidget;
   mpMountsListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
-  connect(mpMountsListWidget, SIGNAL(itemChanged(QListWidgetItem*)), SLOT(mountAutoPushChanged(QListWidgetItem*)));
+  connect(mpMountsListWidget, &QListWidget::itemChanged, this, &CloudStoragePage::mountAutoPushChanged);
   mpForgetMountButton = new QPushButton(tr("Forget Folder"));
-  connect(mpForgetMountButton, SIGNAL(clicked()), SLOT(forgetMount()));
+  connect(mpForgetMountButton, &QPushButton::clicked, this, &CloudStoragePage::forgetMount);
 
   QGridLayout *pMountsLayout = new QGridLayout;
   pMountsLayout->addWidget(pMountsNoteLabel, 0, 0, 1, 2);
@@ -7817,9 +7505,9 @@ CloudStoragePage::CloudStoragePage(OptionsDialog *pOptionsDialog)
   pMainLayout->addStretch();
   setLayout(pMainLayout);
 
-  connect(CloudAccountManager::instance(), SIGNAL(accountAdded(QString)), SLOT(onAccountAdded(QString)));
+  connect(CloudAccountManager::instance(), &CloudAccountManager::accountAdded, this, &CloudStoragePage::onAccountAdded);
   connect(CloudAccountManager::instance(), &CloudAccountManager::addAccountPhase, mpStatusLabel, &Label::setText);
-  connect(CloudAccountManager::instance(), SIGNAL(addAccountFailed(CloudError)), SLOT(onAddAccountFailed(CloudError)));
+  connect(CloudAccountManager::instance(), &CloudAccountManager::addAccountFailed, this, &CloudStoragePage::onAddAccountFailed);
 }
 
 void CloudStoragePage::showEvent(QShowEvent *pEvent)

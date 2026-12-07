@@ -247,6 +247,34 @@ public
       end match;
     end getFrames;
 
+    function sliceSubscripts
+      "Replaces the subscripts that are iterators of iters by slices of their ranges.
+      Mapped iterators are kept."
+      input output list<Subscript> subs;
+      input list<Iterator> iters;
+    protected
+      list<ComponentRef> names;
+      list<Expression> ranges;
+      list<Option<Iterator>> maps;
+      UnorderedMap<ComponentRef, Expression> slices = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    algorithm
+      for iter in iters loop
+        (names, ranges, maps) := getFrames(iter);
+        for frame in List.zip3(names, ranges, maps) loop
+          if isNone(Util.tuple33(frame)) then
+            UnorderedMap.add(Util.tuple31(frame), Util.tuple32(frame), slices);
+          end if;
+        end for;
+      end for;
+      subs := list(match sub
+          local
+            ComponentRef name;
+          case Subscript.INDEX(index = Expression.CREF(cref = name)) guard(UnorderedMap.contains(name, slices))
+          then Subscript.SLICE(UnorderedMap.getOrFail(name, slices));
+          else sub;
+        end match for sub in subs);
+    end sliceSubscripts;
+
     function merge
       "merges multiple iterators to one NESTED() iterator"
       input list<Iterator> iterators;
@@ -684,8 +712,19 @@ public
       input UnorderedMap<list<Dimension>, CrefLst> dims_map = UnorderedMap.new<CrefLst>(Dimension.hashList, function List.isEqualOnTrue(inCompFunc = Dimension.isEqual));
     protected
       UnorderedMap<ComponentRef, Expression> replacements = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+      UnorderedSet<VariablePointer> iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
+      Pointer<Boolean> indexable = Pointer.create(true);
+      Expression orig = exp;
     algorithm
-      (exp, iter) := extractFromCall(exp, EMPTY(), replacements, new_iters, dims_map);
+      (exp, iter) := extractFromCall(exp, EMPTY(), replacements, iters, dims_map, indexable);
+      if not isEmpty(iter) and not Pointer.access(indexable) then
+        iter := EMPTY();
+        exp := orig;
+        return;
+      end if;
+      for v in UnorderedSet.toList(iters) loop
+        UnorderedSet.add(v, new_iters);
+      end for;
       exp := Expression.map(exp, function Replacements.applySimpleExp(replacements = replacements));
       exp := Typing.typeExp(exp, NFInstContext.RHS, sourceInfo(), true);
     end extract;
@@ -697,6 +736,7 @@ public
       input UnorderedMap<ComponentRef, Expression> replacements   "replacement rules";
       input UnorderedSet<VariablePointer> new_iters;
       input UnorderedMap<list<Dimension>, list<ComponentRef>> dims_map;
+      input Pointer<Boolean> indexable "false if an array operand is not an array constructor, e.g. p in p .* {1 for i in 1:3}";
     algorithm
       (exp, iter) := match exp
         local
@@ -740,16 +780,49 @@ public
         then (call.exp, iter);
 
         // do not iterate call arguments
-        case Expression.CALL() then (exp, iter);
+        case Expression.CALL() algorithm
+          checkIndexable(exp, indexable);
+        then (exp, iter);
 
         // only consider if expressions if all sub-expressions contain an array constructor
-        case Expression.IF() guard(extractFromCallIfException(exp)) then (exp, iter);
+        case Expression.IF() guard(extractFromCallIfException(exp)) algorithm
+          checkIndexable(exp, indexable);
+        then (exp, iter);
 
         else algorithm
-          (exp, iter) := Expression.mapFoldShallow(exp, function extractFromCall(replacements = replacements, new_iters = new_iters, dims_map = dims_map), iter);
+          if not isOperation(exp) then
+            checkIndexable(exp, indexable);
+          end if;
+          (exp, iter) := Expression.mapFoldShallow(exp, function extractFromCall(replacements = replacements, new_iters = new_iters, dims_map = dims_map, indexable = indexable), iter);
         then (exp, iter);
       end match;
     end extractFromCall;
+
+    function checkIndexable
+      input Expression exp;
+      input Pointer<Boolean> indexable;
+    algorithm
+      if Type.isArray(Expression.typeOf(exp)) then
+        Pointer.update(indexable, false);
+      end if;
+    end checkIndexable;
+
+    function isOperation
+      input Expression exp;
+      output Boolean b;
+    algorithm
+      b := match exp
+        case Expression.BINARY()   then true;
+        case Expression.UNARY()    then true;
+        case Expression.MULTARY()  then true;
+        case Expression.LBINARY()  then true;
+        case Expression.LUNARY()   then true;
+        case Expression.RELATION() then true;
+        case Expression.CAST()     then true;
+        case Expression.IF()       then true;
+        else false;
+      end match;
+    end isOperation;
 
     function extractFromCallIfException
       "returns true if any branch is not an array constructor"
@@ -1346,11 +1419,105 @@ public
       list<Subscript> subs;
       Type ty;
     algorithm
-      subs := list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in Slice.indexToLocation(index, Equation.sizes(eqn_ptr)));
+      subs := Slice.indexToSubscripts(index, Equation.sizes(eqn_ptr));
       ty := Type.arrayElementType(Equation.getType(eqn));
       row := Equation.SCALAR_EQUATION(ty, rowElement(Util.getOption(Equation.getLHS(eqn)), subs),
         rowElement(Util.getOption(Equation.getRHS(eqn)), subs), Equation.getSource(eqn), Equation.getAttributes(eqn));
     end arrayRow;
+
+    function forBodyRow
+      "the for-equation over one row of its array body, if all scalar indices are in that row.
+      The indices of the result are the frame indices. Unchanged otherwise."
+      input output Pointer<Equation> eqn_ptr;
+      input output list<Integer> indices "zero based";
+    protected
+      Equation eqn = Pointer.access(eqn_ptr), body;
+      Integer iter_size, row, body_size;
+      Option<Equation> if_row;
+    algorithm
+      () := match eqn
+        case FOR_EQUATION(body = {body as ARRAY_EQUATION()}) guard(not listEmpty(indices) and not Type.isResizable(body.ty)) algorithm
+          // the body row is the outer part of the scalar index
+          iter_size := Iterator.size(eqn.iter, Flags.getConfigBool(Flags.RESIZABLE_ARRAYS));
+          row := intDiv(listHead(indices), iter_size);
+          if List.all(indices, function rowIs(iter_size = iter_size, row = row)) then
+            eqn.body := {arrayRow(Pointer.create(body), row)};
+            eqn_ptr := Pointer.create(eqn);
+            indices := list(i - row * iter_size for i in indices);
+          end if;
+        then ();
+        // the scalar indices of an if-equation body are iteration major
+        case FOR_EQUATION(body = {body as IF_EQUATION()}) guard(not listEmpty(indices) and body.size > 1) algorithm
+          body_size := body.size;
+          row := mod(listHead(indices), body_size);
+          if List.all(indices, function rowIsMod(size = body_size, row = row)) then
+            if_row := ifRow(body, row);
+            if isSome(if_row) then
+              eqn.body := {Util.getOption(if_row)};
+              eqn_ptr := Pointer.create(eqn);
+              indices := list(intDiv(i, body_size) for i in indices);
+            end if;
+          end if;
+        then ();
+        else ();
+      end match;
+    end forBodyRow;
+
+    function rowIs
+      input Integer index;
+      input Integer iter_size;
+      input Integer row;
+      output Boolean b = intDiv(index, iter_size) == row;
+    end rowIs;
+
+    function rowIsMod
+      input Integer index;
+      input Integer size;
+      input Integer row;
+      output Boolean b = mod(index, size) == row;
+    end rowIsMod;
+
+    function ifRow
+      "the if-equation over one row of the array equations in its branches.
+      NONE() if a branch has not exactly one such equation."
+      input Equation eqn;
+      input Integer row "zero based";
+      output Option<Equation> row_eqn;
+    protected
+      Option<IfEquationBody> body;
+    algorithm
+      row_eqn := match eqn
+        case ARRAY_EQUATION() guard(not Type.isResizable(eqn.ty)) then SOME(arrayRow(Pointer.create(eqn), row));
+        case IF_EQUATION() algorithm
+          body := ifBodyRow(eqn.body, row);
+        then if isSome(body) then SOME(IF_EQUATION(1, Util.getOption(body), eqn.source, eqn.attr)) else NONE();
+        else NONE();
+      end match;
+    end ifRow;
+
+    function ifBodyRow
+      input IfEquationBody body;
+      input Integer row;
+      output Option<IfEquationBody> row_body = NONE();
+    protected
+      Option<Equation> then_row;
+      Option<IfEquationBody> else_row = NONE();
+    algorithm
+      if not List.hasOneElement(body.then_eqns) then
+        return;
+      end if;
+      then_row := ifRow(Pointer.access(listHead(body.then_eqns)), row);
+      if isNone(then_row) then
+        return;
+      end if;
+      if isSome(body.else_if) then
+        else_row := ifBodyRow(Util.getOption(body.else_if), row);
+        if isNone(else_row) then
+          return;
+        end if;
+      end if;
+      row_body := SOME(IfEquationBody.IF_EQUATION_BODY(body.condition, {Pointer.create(Util.getOption(then_row))}, else_row));
+    end ifBodyRow;
 
     function rowElement
       "the element of an array expression, expanded to make it solvable"
@@ -2112,10 +2279,9 @@ public
         case IF_EQUATION() algorithm
           new_eq := match IfEquationBody.simplify(SOME(eq.body))
             case SOME(if_body) algorithm
-              if isNone(if_body.else_if) and not List.hasSeveralElements(if_body.then_eqns) then
-                // first if-branch is true and has only one equation
-                // just replace if-equation with body
-                new_eq := Pointer.access(listHead(if_body.then_eqns));
+              if isNone(if_body.else_if) and Expression.isEnd(if_body.condition) and not List.hasSeveralElements(if_body.then_eqns) then
+                // the only branch left is unconditional and has at most one equation
+                new_eq := if listEmpty(if_body.then_eqns) then Equation.DUMMY_EQUATION() else Pointer.access(listHead(if_body.then_eqns));
               else
                 eq.body := if_body;
                 try
@@ -2440,14 +2606,11 @@ public
       input Pointer<Equation> eqn_ptr;
       output Option<Expression> residual;
     algorithm
-      residual := matchcontinue eqn_ptr
-        local
-          Expression exp;
-        case _ algorithm
-          exp := getResidualExp(Pointer.access(eqn_ptr), throwOnFail = false);
-        then SOME(exp);
-        else NONE();
-      end matchcontinue;
+      try
+        residual := SOME(getResidualExp(Pointer.access(eqn_ptr), throwOnFail = false));
+      else
+        residual := NONE();
+      end try;
     end tryGetResidualExp;
 
     function getType
@@ -2628,6 +2791,18 @@ public
         else false;
       end match;
     end isArrayEquation;
+
+    function isArrayEquationForScalar
+      "an array equation of more than one element and a scalar cref"
+      input Equation eqn;
+      input ComponentRef cref;
+      output Boolean b;
+    algorithm
+      b := match eqn
+        case ARRAY_EQUATION() then Type.sizeOf(eqn.ty) > 1 and not Type.isArray(ComponentRef.getSubscriptedType(cref, true));
+        else false;
+      end match;
+    end isArrayEquationForScalar;
 
     function isRecordOrTupleEquation extends checkEqn;
     algorithm
@@ -2863,25 +3038,77 @@ public
     end splitIterators;
 
     function renameIterators
+      "renames the for-loop iterators to newBaseName + index and the iterators
+      of array constructors and reductions to newBaseName + _ + name, so that
+      they cannot have the name of a variable or of a for-loop iterator"
       input Pointer<Equation> eqn_ptr;
       input String newBaseName;
     protected
       Equation eqn = Pointer.access(eqn_ptr);
+      UnorderedMap<ComponentRef, Expression> replacements;
     algorithm
-      () := match eqn
-        local
-          UnorderedMap<ComponentRef, Expression> replacements;
-
+      eqn := match eqn
         case FOR_EQUATION() algorithm
           replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
           eqn.iter := Iterator.rename(eqn.iter, newBaseName, replacements);
           eqn.body := list(map(body_eqn, function Replacements.applySimpleExp(replacements = replacements)) for body_eqn in eqn.body);
-          Pointer.update(eqn_ptr, eqn);
-        then ();
-
-        else ();
+        then eqn;
+        else eqn;
       end match;
+      eqn := map(eqn, function renameCallIterators(prefix = newBaseName + "_"));
+      Pointer.update(eqn_ptr, eqn);
     end renameIterators;
+
+    function renameCallIterators
+      input output Expression exp;
+      input String prefix;
+    algorithm
+      exp := match exp
+        local
+          Call call;
+          list<tuple<InstNode, Expression>> iters;
+        case Expression.CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR()) algorithm
+          (exp, iters) := renameCallIteratorList(call.exp, call.iters, prefix);
+          call.exp := exp;
+          call.iters := iters;
+        then Expression.CALL(call);
+        case Expression.CALL(call = call as Call.TYPED_REDUCTION()) algorithm
+          (exp, iters) := renameCallIteratorList(call.exp, call.iters, prefix);
+          call.exp := exp;
+          call.iters := iters;
+        then Expression.CALL(call);
+        else exp;
+      end match;
+    end renameCallIterators;
+
+    function renameCallIteratorList
+      input output Expression exp;
+      input output list<tuple<InstNode, Expression>> iters;
+      input String prefix;
+    protected
+      UnorderedMap<String, Expression> values = UnorderedMap.new<Expression>(stringHashDjb2, stringEq);
+      list<tuple<InstNode, Expression>> new_iters = {};
+      InstNode node;
+      Expression range;
+      String name;
+      Type ty;
+    algorithm
+      for iter in iters loop
+        (node, range) := iter;
+        range := Expression.replaceIteratorsByName(range, values);
+        name := InstNode.name(node);
+        if not StringUtil.startsWith(name, prefix) then
+          ty := Type.arrayElementType(Expression.typeOf(range));
+          node := InstNode.newIterator(prefix + name, ty, InstNode.info(node));
+          UnorderedMap.add(name, Expression.fromCref(ComponentRef.makeIterator(node, ty)), values);
+        end if;
+        new_iters := (node, range) :: new_iters;
+      end for;
+      iters := listReverse(new_iters);
+      if not UnorderedMap.isEmpty(values) then
+        exp := Expression.replaceIteratorsByName(exp, values);
+      end if;
+    end renameCallIteratorList;
 
     function entwine
       input list<Equation> eqn_lst        "has to be for-loops with combinable ranges";
@@ -3602,8 +3829,11 @@ public
     algorithm
       (lhs, success) := getLHS(body);
       if success then
-        rhs := SimplifyExp.simplify(getRHS(body));
-        eqn := Equation.makeAssignmentUpdate(eqn, lhs, rhs, Equation.getForIterator(eqn), Equation.getAttributes(eqn));
+        (rhs, success) := getRHS(body);
+        if success then
+          rhs := SimplifyExp.simplify(rhs);
+          eqn := Equation.makeAssignmentUpdate(eqn, lhs, rhs, Equation.getForIterator(eqn), Equation.getAttributes(eqn));
+        end if;
       end if;
     end inline;
 
@@ -3684,7 +3914,8 @@ public
               new_exp := Expression.END();
             end if;
           else
-            success := true;
+            // initial if-equations can have no else branch
+            success := Expression.isEnd(body.condition);
           end if;
         then new_exp;
         else algorithm
@@ -4659,6 +4890,17 @@ public
       attr.clock_idx := clock_idx;
     end setKind;
 
+    function element
+      "the attributes of an element of a record or tuple equation. a discrete element
+      of a continuous equation is discrete, other kinds (e.g. clocked) stay."
+      input output EquationAttributes attr;
+      input Type ty "the type of the element";
+    algorithm
+      if attr.kind == EquationKind.CONTINUOUS and Type.isDiscrete(ty) then
+        attr.kind := EquationKind.DISCRETE;
+      end if;
+    end element;
+
     function setResidualVar
       input output EquationAttributes attr;
       input Pointer<Variable> residualVar;
@@ -4903,6 +5145,7 @@ public
     protected
       list<Pointer<Equation>> eqns;
     algorithm
+      // TODO make this more efficient by not building an intermediate list
       eqns := list(eqn for eqn guard(not func(eqn)) in toList(equations));
       equations := fromList(eqns);
     end removeCheck;
@@ -5334,6 +5577,7 @@ public
       eqData := match eqData
         case EqData.EQ_DATA_SIM() algorithm
           // we do not want to traverse removed equations, otherwise we could break them
+          // FIXME but we do traverse removed, just traverse eqData.equations once?
           (_, changed) := EquationPointers.mapExp(eqData.simulation, func, funcCrefOpt, changed = changed);
           (_, changed) := EquationPointers.mapExp(eqData.continuous, func, funcCrefOpt, changed = changed);
           (_, changed) := EquationPointers.mapExp(eqData.clocked, func, funcCrefOpt, changed = changed);

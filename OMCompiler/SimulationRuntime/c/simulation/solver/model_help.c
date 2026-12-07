@@ -169,10 +169,68 @@ void saveZeroCrossings(DATA* data, threadData_t *threadData)
 {
   long i = 0;
 
+  /* the previous marked evaluation was at the point the solver accepted */
+  updateRelationsSettled(data);
+
   for(i=0;i<data->modelData->nZeroCrossings;i++)
     data->simulationInfo->zeroCrossingsPre[i] = data->simulationInfo->zeroCrossings[i];
 
+  functionZeroCrossingsMarked(data, threadData);
+}
+
+/**
+ * @brief Evaluate the zero crossings at a point that may be accepted and mark
+ * on which side the operands of each relation left the hysteresis band.
+ */
+void functionZeroCrossingsMarked(DATA* data, threadData_t *threadData)
+{
+  discardRelationsOutside(data);
+  data->simulationInfo->markRelationsOutside = 1;
   data->callback->function_ZeroCrossings(data, threadData, data->simulationInfo->zeroCrossings);
+  data->simulationInfo->markRelationsOutside = 0;
+}
+
+/**
+ * @brief A relation is settled once its operands left the hysteresis band
+ * after its last switch, and stays settled until it switches again.
+ */
+void updateRelationsSettled(DATA* data)
+{
+  long i;
+  /* an unfinished marked evaluation may have left marks from rejected points */
+  modelica_boolean finished = !data->simulationInfo->markRelationsOutside;
+
+  data->simulationInfo->markRelationsOutside = 0;
+  for(i=0; i<data->modelData->nRelations; i++)
+  {
+    modelica_boolean value = data->simulationInfo->storedRelations[i];
+    if(data->simulationInfo->relationsSettled[i] != value)
+      data->simulationInfo->relationsSettled[i] = finished && data->simulationInfo->relationsOutside[i] == value ? value : RELATION_NONE;
+  }
+}
+
+/**
+ * @brief Forget the marks of the last marked evaluation.
+ */
+void discardRelationsOutside(DATA* data)
+{
+  long i;
+
+  for(i=0; i<data->modelData->nRelations; i++)
+    data->simulationInfo->relationsOutside[i] = RELATION_NONE;
+  data->simulationInfo->markRelationsOutside = 0;
+}
+
+/**
+ * @brief Forget the settled state, e.g. when initialization starts again.
+ */
+void resetRelationsSettled(DATA* data)
+{
+  long i;
+
+  for(i=0; i<data->modelData->nRelations; i++)
+    data->simulationInfo->relationsSettled[i] = RELATION_NONE;
+  discardRelationsOutside(data);
 }
 
 /*! \fn copyStartValuestoInitValues
@@ -1071,7 +1129,12 @@ void updateNextSampleEvent(DATA *data, threadData_t *threadData)
     next = fmin(next, data->simulationInfo->nextSampleTimes[i]);
   }
   if (data->callback->function_nextTimeEvent) {
-    next = fmin(next, data->callback->function_nextTimeEvent(data, threadData));
+    double t = data->callback->function_nextTimeEvent(data, threadData);
+    /* As in the Rust driver, a simulation schedules no relation event at or
+       after stopTime: `time > stopTime` switches after the run. */
+    if (!data->simulationInfo->useStopTime || t < data->simulationInfo->stopTime) {
+      next = fmin(next, t);
+    }
   }
   data->simulationInfo->nextSampleEvent = next;
 }
@@ -1254,9 +1317,7 @@ void freeModelDataVars(MODEL_DATA* modelData)
 /**
  * @brief Free the var data arrays allocated by `allocModelDataVars`.
  *
- * Leaves the VAR_INFO strings alone. Use this instead of `freeModelDataVars`
- * when the strings were not allocated by `read_var_info`, e.g. for FMUs, where
- * `read_input_fmu` points them at string literals in the generated code.
+ * Leaves the VAR_INFO strings alone; `freeModelDataVars` frees both.
  *
  * @param modelData   Pointer to model data.
  */
@@ -1550,6 +1611,9 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   data->simulationInfo->relations = (modelica_boolean*) calloc(data->modelData->nRelations, sizeof(modelica_boolean));
   data->simulationInfo->relationsPre = (modelica_boolean*) calloc(data->modelData->nRelations, sizeof(modelica_boolean));
   data->simulationInfo->storedRelations = (modelica_boolean*) calloc(data->modelData->nRelations, sizeof(modelica_boolean));
+  data->simulationInfo->relationsSettled = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+  data->simulationInfo->relationsOutside = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+  resetRelationsSettled(data);
   data->simulationInfo->mathEventsValuePre = (modelica_real*) malloc(data->modelData->nMathEvents*sizeof(modelica_real));
   data->simulationInfo->zeroCrossingIndex = (long*) malloc(data->modelData->nZeroCrossings*sizeof(long));
   /* initialize zeroCrossingsIndex with corresponding index is used by events lists */
@@ -1724,13 +1788,7 @@ void deInitializeDataStruc(DATA *data)
   omc_alloc_interface.free_uncollectable(data->localData);
   freeRingBuffer(data->simulationData);
 
-  if (data->callback->read_input_fmu) {
-    /* FMI 1.0: `read_input_fmu` points the VAR_INFO strings at literals in the generated code,
-     * but the arrays were still allocated by `allocModelDataVars` in `fmi2Instantiate`. */
-    freeModelDataVarArrays(data->modelData);
-  } else {
-    freeModelDataVars(data->modelData);
-  }
+  freeModelDataVars(data->modelData);
 
   omc_alloc_interface.free_uncollectable(data->modelData->samplesInfo);
   free(data->simulationInfo->nextSampleTimes);
@@ -1750,6 +1808,8 @@ void deInitializeDataStruc(DATA *data)
   free(data->simulationInfo->relations);
   free(data->simulationInfo->relationsPre);
   free(data->simulationInfo->storedRelations);
+  free(data->simulationInfo->relationsSettled);
+  free(data->simulationInfo->relationsOutside);
   free(data->simulationInfo->mathEventsValuePre);
   free(data->simulationInfo->zeroCrossingIndex);
   free(data->simulationInfo->states_left);
@@ -1916,12 +1976,12 @@ modelica_integer _event_integer(modelica_real x, modelica_integer index, DATA *d
   modelica_real value;
   if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
   {
-    data->simulationInfo->mathEventsValuePre[index] = (modelica_integer)floor(x);
+    data->simulationInfo->mathEventsValuePre[index] = floor(x);
   }
 
   value = data->simulationInfo->mathEventsValuePre[index];
 
-  return value;
+  return modelica_integer_from_real(value);
 }
 
 /*! \fn _event_floor

@@ -88,7 +88,7 @@ subsystems, as depicted in :numref:`systemoverview`.
   Arrows denote data and control flow.
   The interactive session handler receives commands and shows results from evaluating commands and expressions that are translated and executed.
   Several subsystems provide different forms of browsing and textual editing of Modelica code.
-  The debugger currently provides debugging of an extended algorithmic subset of Modelica.
+  The debugger currently provides debugging of an algorithmic subset of Modelica.
 
 The following subsystems are currently integrated in the OpenModelica
 environment:
@@ -114,14 +114,6 @@ environment:
    facilities will be included for the discrete and hybrid parts of
    the Modelica language.
 
--  *Eclipse plugin editor/browser*. The Eclipse plugin called MDT
-   (Modelica Development Tooling) provides file and class hierarchy
-   browsing and text editing capabilities, rather analogous to
-   previously described Emacs editor/browser. Some syntax
-   highlighting facilities are also included. The Eclipse framework
-   has the advantage of making it easier to add future extensions
-   such as refactoring and cross referencing support.
-
 -  *OMNotebook DrModelica model editor*. This subsystem provides a
    lightweight notebook editor, compared to the more advanced
    Mathematica notebooks available in MathModelica. This basic
@@ -141,14 +133,6 @@ environment:
    class definitions, and a window for interactive Modelica command
    evaluation.
 
--  *Optimization subsystem OMOptim*. This is an optimization subsystem
-   for OpenModelica, currently for design optimization choosing an
-   optimal set of design parameters for a model. The current version
-   has a graphical user interface, provides genetic optimization
-   algorithms and Pareto front optimization, works integrated with
-   the simulators and automatically accesses variables and design
-   parameters from the Modelica model.
-
 -  *Dynamic Optimization subsystem*. This is dynamic optimization using
    collocation methods, for Modelica models extended with
    optimization specifications with goal functions and additional
@@ -162,15 +146,11 @@ environment:
    explains which transformations have been done.
 
 -  *Modelica algorithmic code debugger*. The algorithmic code Modelica
-   debugger provides debugging for an extended algorithmic subset of
+   debugger provides debugging for an algorithmic subset of
    Modelica, excluding equation-based models and some other
-   features, but including some meta-programming and model
-   transformation extensions to Modelica. This is a conventional
-   full-feature debugger, using Eclipse for displaying the source
-   code during stepping, setting breakpoints, etc. Various
-   back-trace and inspection commands are available. The debugger
-   also includes a data-view browser for browsing hierarchical data
-   such as tree- or list structures in extended Modelica.
+   features. This is a conventional full-feature debugger in OMEdit,
+   which shows the source code during stepping, sets breakpoints,
+   etc. Various back-trace and inspection commands are available.
 
 Interactive Session with Examples
 ---------------------------------
@@ -321,7 +301,7 @@ can be done through the File->Load Modelica Library menu item:
 
 .. omc-mos::
 
-  loadModel(Modelica, {"3.2.3"})
+  loadModel(Modelica, {"4.1.0"})
 
 We also load a file containing the dcmotor model:
 
@@ -349,13 +329,16 @@ We test code instantiation of the model to flat code:
 
   instantiateModel(dcmotor)
 
-We plot part of the simulated result:
+We plot part of the simulated result. The rotational velocity and the
+rotation have different units, so they get a plot each in one figure:
 
-.. omc-gnuplot :: dcmotor
+.. omc-plot :: dcmotor
+  :figure:
   :caption: Rotation and rotational velocity of the DC motor
 
-  load.w
-  load.phi
+  Figure(title = "DC motor", plots = {
+    Plot(title = "Rotational velocity", curves = {Curve(y = "load.w")}),
+    Plot(title = "Rotation", curves = {Curve(y = "load.phi")})})
 
 The val() function
 ~~~~~~~~~~~~~~~~~~
@@ -432,7 +415,7 @@ val(variableName, time) function:
 
 Plot itot and open:
 
-.. omc-gnuplot :: switch
+.. omc-plot :: switch
   :caption: Plot when the switch opens
 
   itot
@@ -476,7 +459,7 @@ It is simulated:
 
 It is plotted:
 
-.. omc-gnuplot :: VanDerPol
+.. omc-plot :: VanDerPol
   :caption: VanDerPol plotParametric(x,y)
   :parametric:
 
@@ -734,24 +717,24 @@ Loading Specific Library Version
 There exist many different versiosn of Modelica libraries which are not
 compatible. It is possible to keep multiple versions of the same library
 stored in the directory given by calling getModelicaPath(). By calling
-loadModel(Modelica,{"3.2"}), OpenModelica will search for a directory
-called "Modelica 3.2" or a file called "Modelica 3.2.mo". It is possible
+loadModel(Modelica,{"4.1.0"}), OpenModelica will search for a directory
+called "Modelica 4.1.0" or a file called "Modelica 4.1.0.mo". It is possible
 to give several library versions to search for, giving preference for a
 pre-release version of a library if it is installed. If the searched
 version is "default", the priority is: no version name (Modelica), main
-release version (Modelica 3.1), pre-release version (Modelica 3.1Beta 1)
+release version (Modelica 4.1.0), pre-release version (Modelica 4.1.0-beta.1)
 and unordered versions (Modelica Special Release).
 
 The loadModel command will also look at the uses annotation of the
 top-level class after it has been loaded. Given the following package,
-Complex 1.0 and ModelicaServices 1.1 will also be loaded into the AST
+Complex 4.1.0 and ModelicaServices 4.1.0 will also be loaded into the AST
 automatically.
 
 .. omc-loadstring ::
 
   package Modelica
-    annotation(uses(Complex(version="1.0"),
-    ModelicaServices(version="1.1")));
+    annotation(uses(Complex(version="4.1.0"),
+    ModelicaServices(version="4.1.0")));
   end Modelica;
 
 .. omc-mos ::
@@ -763,7 +746,7 @@ Packages will also be loaded if a model has a uses-annotation:
 .. omc-loadstring ::
 
   model M
-    annotation(uses(Modelica(version="3.2.1")));
+    annotation(uses(Modelica(version="4.1.0")));
   end M;
 
 .. omc-mos ::
@@ -782,23 +765,20 @@ Packages will also be loaded by looking at the first identifier in the path:
 Calling the Model Query and Manipulation API
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In the OpenModelica System Documentation, an external API (application
-programming interface) is described which returns information about
-models and/or allows manipulation of models. Calls to these functions
-can be done interactively as below, but more typically by program
-clients to the OpenModelica Compiler (OMC) server. Current examples of
-such clients are the OpenModelica MDT Eclipse plugin, OMNotebook, the
-OMEdit graphic model editor, etc. This API is untyped for performance
-reasons, i.e., no type checking and minimal error checking is done on
-the calls. The results of a call is returned as a text string in
-Modelica syntax form, which the client has to parse. An example parser
-in C++ is available in the OMNotebook source code, whereas another
-example parser in Java is available in the MDT Eclipse plugin.
+OpenModelica has an external API (application programming interface)
+which returns information about models and/or allows manipulation of
+models. Calls to these functions can be done interactively as below, but
+more typically by program clients to the OpenModelica Compiler (OMC)
+server. Current examples of such clients are OMNotebook, the OMEdit
+graphic model editor, etc. This API is untyped for performance reasons,
+i.e., no type checking and minimal error checking is done on the calls.
+The results of a call is returned as a text string in Modelica syntax
+form, which the client has to parse. An example parser in C++ is
+available in the OMNotebook source code.
 
 Below we show a few calls on the previously simulated BouncingBall
-model. The full documentation on this API is available in the system
-documentation. First we load and list the model again to show its
-structure:
+model. The full documentation on this API is in :ref:`scripting-api`.
+First we load and list the model again to show its structure:
 
 .. omc-mos ::
   :clear:
@@ -868,8 +848,8 @@ it.
   intervals or steps for which the simulation results will be computed.
   More intervals will give higher time resolution, but occupy more space
   and take longer to compute. The default number of intervals is 500. It
-  is possible to choose solving method, default is “auto”, “dassl”, “ida”,
-  “cvode”, gbode and “euler” are also available. Output format “mat” is default. “plt”
+  is possible to choose solving method, default is “auto”, “cvode”, “dassl”,
+  “ida”, gbode and “euler” are also available. Output format “mat” is default. “plt”
   and “mat” (MATLAB) are the only ones that work with the val() command,
   “csv” (comma separated values) and “empty” (no output) are also
   available (see section :ref:`alternative-output-formats`).
@@ -929,6 +909,192 @@ val(\ *variable,timePoint*) Return the (interpolated) value of the
 help() Print this helptext (returned as a string).
 
 quit() Leave and quit the OpenModelica environment
+
+.. _multiple-installations :
+
+Installing Several OpenModelica Versions on Windows
+---------------------------------------------------
+
+Different OpenModelica versions can be installed side by side on Windows, for example the latest
+release and a nightly build. Each version has its own installation directory, its own folder in the
+Start Menu and its own entry in the list of installed programs, so start the OMEdit of the version you
+want to work with from its Start Menu folder. The libraries installed with the
+:ref:`package manager <packagemanagement>` are shared by all versions.
+
+When a version is installed, the installer looks at what is already there:
+
+- the same version is uninstalled first,
+- a release from before side by side installations were possible can be uninstalled or kept. If it
+  is kept, uninstalling it later removes the :code:`OPENMODELICAHOME` environment variable and the
+  association of the :code:`.mo` files, also if they belong to another version,
+- another nightly build can be uninstalled or kept when a nightly build is installed,
+- any other version is kept.
+
+The component *Default installation* of the installer, which is selected by default, makes the
+installed version the default one: the :code:`.mo` and :code:`.onb` files are opened with it and the
+environment variable :code:`OPENMODELICAHOME` points to it. When the default version is uninstalled,
+one of the remaining versions takes over.
+
+OpenModelica itself does not need :code:`OPENMODELICAHOME`: omc and OMEdit use the installation
+they are started from. The variable is used by the clients which have to find OpenModelica, such as
+:ref:`OMPython <ompython>`, :ref:`OMJulia <omjulia>` and :ref:`OMMatlab <ommatlab>`. To let them use
+another version than the default one, the installer also sets one environment variable for each
+installed version, :code:`OPENMODELICAHOME_<version>`, where every character of the version that is
+not a letter or a digit is replaced by an underscore:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Version
+     - Environment variable
+   * - 1.27.0
+     - :code:`OPENMODELICAHOME_1_27_0`
+   * - 1.28.0-dev-1962-g6e348e217c
+     - :code:`OPENMODELICAHOME_1_28_0_dev_1962_g6e348e217c`
+
+OMPython, OMJulia and OMMatlab accept the version to use, see their chapters. They look for
+OpenModelica in this order: the installation or omc given explicitly, the version given explicitly,
+:code:`OPENMODELICAHOME`, the newest version found in the :code:`OPENMODELICAHOME_<version>`
+variables, and omc in the :code:`PATH`.
+
+The installer can be run without user interaction with the options:
+
+- :code:`/S` silent installation for all users. The same version and a release from before side by
+  side installations were possible are uninstalled, anything else is kept.
+- :code:`/REMOVENIGHTLIES` together with :code:`/S`: uninstall the other nightly builds when a nightly build is installed.
+- :code:`/DEFAULT=0` do not make the installed version the default one.
+- :code:`/D=<directory>` the installation directory; it has to be the last option and is not quoted.
+
+.. _windows-c-compilers :
+
+C Compilers on Windows
+----------------------
+
+To simulate a model, omc generates C code and compiles it with a C compiler. On Windows, there are
+several ways to compile it, and the target :code:`wasm-jit` needs no C compiler at all. Select the
+compiler with the flag :ref:`--target <omcflag-target>` of omc, e.g.
+:code:`setCommandLineOptions("--target=clang")` in a script, or in OMEdit with *Target Build* in
+*Tools > Options > Simulation* (see :ref:`omedit-options-simulation`). When the selected compiler is
+not installed, the simulation stops with a message that lists the ways this installation of
+OpenModelica can build the model.
+
+An FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit) is built with CMake and the
+compiler of the selected target. With :code:`--target=wsl`, it is built in WSL and has binaries for
+Linux.
+
+.. list-table::
+   :header-rows: 1
+
+   * - omc flag
+     - OMEdit
+     - Needs
+   * - :code:`--target=msvc` (the default)
+     - Target Build *Visual Studio (msvc)*
+     - :ref:`Visual Studio or the Build Tools for Visual Studio <windows-c-compiler-msvc>`
+   * - :code:`--target=clang`
+     - Target Build *MinGW (MSYS2, llvm-mingw)*
+     - :ref:`MSYS2 or llvm-mingw <windows-c-compiler-clang>`
+   * - :code:`--target=wsl`
+     - Target Build *WSL (Linux)*
+     - :ref:`WSL and the Linux runtime for WSL <windows-c-compiler-wsl>`
+   * - :code:`--simCodeTarget=wasm-jit`
+     - Target Language *wasm-jit*
+     - :ref:`Nothing <windows-c-compiler-wasm-jit>`
+
+.. _windows-c-compiler-msvc :
+
+Visual Studio (msvc)
+~~~~~~~~~~~~~~~~~~~~
+
+1. Download Visual Studio Community or the Build Tools for Visual Studio from
+   https://visualstudio.microsoft.com/downloads/.
+2. In the Visual Studio Installer, select the workload *Desktop development with C++*. For FMU
+   export, keep its component *C++ CMake tools for Windows*, which is selected by default:
+   OpenModelica uses the cmake of Visual Studio.
+
+OpenModelica finds Visual Studio with :code:`vswhere` and sets up its environment. When :code:`cl`
+and :code:`nmake` are on the :code:`PATH` already, e.g. in a *Developer Command Prompt for Visual
+Studio*, it uses them.
+
+The C compiler is :code:`cl`, or the one set with *C Compiler* in OMEdit or with :code:`setCompiler`.
+To compile with :code:`clang-cl`, add clang to Visual Studio in the Visual Studio Installer and set
+the C compiler to :code:`clang-cl`. For the C++ runtime, set *CXX Compiler* or
+:code:`setCXXCompiler` as well.
+
+The C++ runtime (:code:`--simCodeTarget=Cpp`) works only with this target, and it needs Visual
+Studio 2022 version 17.14 or newer.
+
+.. _windows-c-compiler-clang :
+
+MinGW (clang)
+~~~~~~~~~~~~~
+
+The simulation runtime of OpenModelica uses the Universal C Runtime (UCRT). MinGW toolchains that
+use the UCRT can link it. Install one of them:
+
+- MSYS2 from https://www.msys2.org, in the default directory :code:`C:\\msys64`. In the *MSYS2
+  UCRT64* shell, install clang, make and cmake:
+
+  .. code-block:: bash
+
+    pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-cmake
+
+  Or in the *MSYS2 CLANG64* shell:
+
+  .. code-block:: bash
+
+    pacman -S mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-make mingw-w64-clang-x86_64-cmake
+
+- llvm-mingw from https://github.com/mstorsjo/llvm-mingw/releases. Unzip the archive for the UCRT,
+  :code:`llvm-mingw-<version>-ucrt-x86_64.zip`, and add its :code:`bin` directory to the
+  :code:`PATH`.
+
+The C compiler is clang, or the one set with *C Compiler* in OMEdit or with :code:`setCompiler`.
+OpenModelica looks for it in this order:
+
+1. :code:`clang64\\bin` and :code:`ucrt64\\bin` of :code:`%OMDEV%\\tools\\msys` and of :code:`C:\\msys64`,
+2. the :code:`PATH`. A clang on the :code:`PATH` that compiles for MSVC, such as that of Visual Studio
+   or of the LLVM installer, is skipped.
+
+When there is no clang, gcc is used. :code:`mingw32-make` and, for FMU export, :code:`cmake` come
+from the same directory or from the :code:`PATH`. Toolchains that use :code:`msvcrt.dll` instead of
+the UCRT, such as MSYS2 MINGW64, cannot link the simulation runtime. With them, the compilation stops
+with an error.
+
+.. _windows-c-compiler-wsl :
+
+WSL (wsl)
+~~~~~~~~~
+
+The model is compiled and simulated in Linux, in the Windows Subsystem for Linux (WSL), with the
+Linux runtime of OpenModelica. This needs:
+
+1. The Linux runtime for WSL. In the installer, it is the component *Linux runtime for WSL*, which
+   is not selected by default.
+2. WSL with Ubuntu 22.04 or a newer Linux distribution. In PowerShell:
+
+   .. code-block:: powershell
+
+     wsl --install Ubuntu
+
+3. make, the C compiler and, for FMU export, cmake in the distribution. In Ubuntu:
+
+   .. code-block:: bash
+
+     sudo apt install make clang cmake
+
+The external C libraries of Modelica libraries must have Linux binaries
+(:code:`Resources/Library/linux64`).
+
+.. _windows-c-compiler-wasm-jit :
+
+wasm-jit (no C compiler)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The target :code:`--simCodeTarget=wasm-jit` (*Target Language* in OMEdit) compiles the model to
+WebAssembly inside omc and simulates it there, without a C compiler. *Target Build* has no effect.
+This is also the target of :ref:`OpenModelica in the web browser <webbrowser>`. A model with an
+external function that wasm-jit cannot call needs one of the C compilers above.
 
 Running the compiler from command line
 --------------------------------------

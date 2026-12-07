@@ -91,6 +91,9 @@ pub(crate) struct FnCtx<'a> {
     /// resolver that maps model component references not bound as wasm locals to
     /// slots in the shared `SimData` block. `None` for ordinary function bodies.
     pub(crate) sim: Option<SimCtx>,
+    /// The function whose body this is and its scalar inputs, which a failed
+    /// assertion reports (C's `FUNCTION_CONTEXT` name and inputs).
+    pub(super) assert_fn: Option<(String, Vec<DAE::Exp>)>,
     /// Dynamic tearing: set while lowering the *casual* tearing set's residual, where
     /// a violated `localCon` constraint ends the evaluation (C's
     /// `residualFuncConstraints` returning 1 — see `createLocalConstraints`).
@@ -197,6 +200,8 @@ pub(crate) struct SimCtx {
     /// `SimGenericCall` index -> the shared for-loop body it runs (C's
     /// `sc.generic_loop_calls`).
     pub(crate) generic_calls: Arc<HashMap<i32, SimCode::SimGenericCall>>,
+    /// The divisors a parameter equation checks; dividing by one needs no check.
+    pub(crate) checked_divisors: Arc<HashSet<String>>,
     /// Number of `sample(...)` time events, bounding the `active` flag region.
     pub(crate) n_samples: u32,
     /// `SimData` byte offset of the per-sample `active` flags.
@@ -210,6 +215,15 @@ pub(crate) struct SimCtx {
     pub(crate) stored_rel_off: SimOff,
     /// `SimData` byte offset of `relationsPre` (held-mode relation values).
     pub(crate) relations_pre_off: SimOff,
+    /// `SimData` byte offset of `relationsSettled` (C's settled state per relation).
+    pub(crate) rel_settled_off: SimOff,
+    /// `SimData` byte offset of `relationsOutside` (marks of a marked evaluation).
+    pub(crate) rel_outside_off: SimOff,
+    /// `SimData` byte offset of the `markRelationsOutside` flag.
+    pub(crate) mark_rel_outside_off: SimOff,
+    /// Scratch i32 locals of the hysteresis relation state; no expression is
+    /// lowered while they are live, so one set serves every relation in the body.
+    pub(crate) rel_state_tmp: Option<[u32; 5]>,
     /// Number of indexed relations.
     pub(crate) n_relations: u32,
     /// `SimData` byte offset of the held math-event values (`mathEventsValuePre`).
@@ -229,6 +243,9 @@ pub(crate) struct SimCtx {
     /// True while lowering a when-body, which runs only at its event: a violated
     /// `assert()` there is never held (`rt_assert_when`).
     pub(crate) when_body: bool,
+    /// True while lowering a Jacobian, C's `JACOBIAN_CONTEXT`: a division is
+    /// `DIVISION`, not `DIVISION_SIM`.
+    pub(crate) jacobian: bool,
     /// `SimData` byte offset of the zero-crossing hysteresis tolerance, written by
     /// the driver at run start from the run's tolerance. Continuous (Real) indexed
     /// relations use a ±`tolZC*(max(|a|,|b|)+max(nom))` band at events and in
@@ -331,13 +348,12 @@ pub(crate) struct DynPattern {
     pub(crate) n_params: u32,
 }
 
-/// Per-system solver state for `n` unknowns: a count (padded to 8), C's
-/// `lastTimeSolved`, the residual scaling carried between calls, C's
-/// `nlsxExtrapolation`, and `HIST_DEPTH` stored solutions (time + `n`). Matches
+/// Per-system solver state for `n` unknowns: the address of the stored solutions
+/// and flags, C's `lastTimeSolved`, the residual scaling carried between calls,
+/// C's `nlsxExtrapolation`, and C's `latestTimeSolved` + `latestSolution`. Matches
 /// `rt_solve_nls`'s layout.
 pub(crate) fn nls_hist_bytes(n: u32) -> u32 {
-    const DEPTH: u32 = 10; // = the runtime's `nls::HIST_DEPTH`
-    16 + 8 * n + 8 * n + DEPTH * (8 + 8 * n)
+    24 + 24 * n
 }
 
 /// Model global holding the base address of the NLS extrapolation-history block
@@ -851,6 +867,17 @@ impl<'a> FnCtx<'a> {
             }
         }
     }
+    pub(super) fn rel_state_temps(&mut self) -> Result<[u32; 5]> {
+        if let Some(p) = self.sim()?.rel_state_tmp {
+            return Ok(p);
+        }
+        let p = [(); 5].map(|_| self.alloc_temp(WTy::I32));
+        self.sim
+            .as_mut()
+            .ok_or("CodegenWasmJit: sim context missing (internal error)")?
+            .rel_state_tmp = Some(p);
+        Ok(p)
+    }
 
     /// Build a context for lowering one *simulation* equation function (see
     /// `CodegenWasmJit`). The function takes the `SimData` base pointer as its
@@ -886,7 +913,12 @@ impl<'a> FnCtx<'a> {
             elem_ptr_tmp: None,
             src_loc: None,
             eq: 0,
-            sim: Some(sim),
+            // The scratch locals belong to this function, whatever `sim` was cloned from.
+            sim: Some(SimCtx {
+                rel_state_tmp: None,
+                ..sim
+            }),
+            assert_fn: None,
             dt_local_cons: false,
             dt_fallback: None,
             flat: HashMap::default(),
@@ -1362,10 +1394,19 @@ impl<'a> FnCtx<'a> {
         for (i, rel) in relations.iter().enumerate() {
             let Some(rel) = rel else { continue };
             let DAE::Exp::RELATION {
-                exp1, operator, exp2, ..
+                exp1,
+                operator,
+                exp2,
+                index,
+                optionExpisASUB,
             } = &**rel
             else {
                 return Err("CodegenWasmJit: non-relation in the relations list");
+            };
+            let timed = time_event_relation(exp1, operator, exp2, *index, optionExpisASUB);
+            let (exp1, operator, exp2) = match &timed {
+                Some((a, o, b)) => (a, o, b),
+                None => (exp1, operator, exp2),
             };
             self.emit(we::Instruction::LocalGet(data));
             let w = compile_relation_fresh(self, exp1, operator, exp2)?;
@@ -1379,8 +1420,9 @@ impl<'a> FnCtx<'a> {
     }
 
     /// Emit `functionNextTimeEvent`: replace the time in `SimData` by the earliest
-    /// later `trigger`, or `f64::MAX`.
-    pub(crate) fn emit_next_time_event(&mut self, triggers: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+    /// later `trigger` (C's `nextafter(trigger, DBL_MAX)` when flagged), or
+    /// `f64::MAX`.
+    pub(crate) fn emit_next_time_event(&mut self, triggers: &[(metamodelica::Ref<DAE::Exp>, bool)]) -> Result<()> {
         use we::Instruction as I;
         let data = self.sim()?.data_local;
         let now = self.alloc_temp(WTy::F64);
@@ -1391,10 +1433,28 @@ impl<'a> FnCtx<'a> {
         self.emit(I::LocalSet(now));
         self.emit(I::F64Const(f64::MAX.into()));
         self.emit(I::LocalSet(next));
-        for e in triggers {
+        for (e, after) in triggers {
             let w = compile_exp(self, e)?;
             coerce(self, w, WTy::F64);
             self.emit(I::LocalSet(te));
+            if *after {
+                self.emit(I::F64Const(f64::from_bits(1).into()));
+                self.emit(I::LocalGet(te));
+                self.emit(I::I64ReinterpretF64);
+                self.emit(I::I64Const(1));
+                self.emit(I::I64Const(-1));
+                self.emit(I::LocalGet(te));
+                self.emit(I::F64Const(0.0.into()));
+                self.emit(I::F64Gt);
+                self.emit(I::Select);
+                self.emit(I::I64Add);
+                self.emit(I::F64ReinterpretI64);
+                self.emit(I::LocalGet(te));
+                self.emit(I::F64Const(0.0.into()));
+                self.emit(I::F64Eq);
+                self.emit(I::Select);
+                self.emit(I::LocalSet(te));
+            }
             self.emit(I::LocalGet(te));
             self.emit(I::LocalGet(now));
             self.emit(I::F64Gt);
@@ -1439,7 +1499,7 @@ impl<'a> FnCtx<'a> {
     }
 
     /// Emit `functionStoreSpatialDistribution`: `rt_spatial_store(idx, time, in0,
-    /// in1, x, positiveVelocity)` per `spatialDistribution(...)` operator (C's
+    /// in1, x, positiveVelocity, mode)` per `spatialDistribution(...)` operator (C's
     /// `function_storeSpatialDistribution`).
     ///
     /// An operator inside an `if`-branch is guarded by the same condition as the
@@ -1461,6 +1521,9 @@ impl<'a> FnCtx<'a> {
             }
             let w = compile_exp(self, &sd.dir)?;
             coerce(self, w, WTy::I32);
+            let mode = self.sim()?.rel_fresh_off;
+            self.emit(we::Instruction::LocalGet(data));
+            self.emit(we::Instruction::I32Load(sim_mem(mode, 2)?));
             self.emit(we::Instruction::Call(rt_index("rt_spatial_store")?));
             if sd.condition.is_some() {
                 self.emit(we::Instruction::End);

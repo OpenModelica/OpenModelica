@@ -215,36 +215,6 @@ template contextIteratorName(Ident name, Context context)
   System.unquoteIdentifier(name) + "_"
 end contextIteratorName;
 
-template crefWithIndex(ComponentRef cr, Context context, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
-                       Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Return cref with index for the lhs of a for loop, i.e., _resistori_P_i."
-::=
-  match cr
-    case CREF_QUAL(__) then
-      "_" + crefToCStrWithIndex(cr, context, varDecls, simCode, extraFuncs, extraFuncsDecl, extraFuncsNamespace, stateDerVectorName /*=__zDot*/, useFlatArrayNotation)
-  end match
-end crefWithIndex;
-
-template crefToCStrWithIndex(ComponentRef cr, Context context, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
-                             Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Helper function to crefWithIndex."
-::=
-  let &preExp = buffer ""
-  let tmp = ""
-  match cr
-    case CREF_QUAL(__) then
-      let identTmp = '<%System.unquoteIdentifier(ident)%>'
-      match listHead(subscriptLst)
-        case INDEX(__) then
-          match exp case e as CREF(__) then
-            let tmp = daeExpCrefRhs(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-            '<%identTmp%><%tmp%><%subscriptsToCStrForArray(subscriptLst)%>_P_<%crefToCStr(componentRef,useFlatArrayNotation)%>'
-          end match
-      end match
-  else "CREF_NOT_IDENT_OR_QUAL"
-end crefToCStrWithIndex;
-
-
 template cref1(ComponentRef cr, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Text &varDecls, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation) ::=
   match cr
   case CREF_QUAL(ident = "$PRE") then
@@ -321,16 +291,6 @@ template arraycref2(ComponentRef cr, Text& dims)
   case WILD(__) then ''
   else "_"+crefToCStrForArray(cr,dims)
 end arraycref2;
-
-template cref2(ComponentRef cr, Boolean useFlatArrayNotation)
- "Generates C equivalent name for component reference."
-::=
-  match cr
-  case CREF_IDENT(ident = "xloc") then '<%crefStr(cr)%>'
-  case CREF_IDENT(ident = "time") then "_simTime"
-  case WILD(__) then ''
-  else "_"+crefToCStr(cr,useFlatArrayNotation)
-end cref2;
 
 template crefToCStr(ComponentRef cr, Boolean useFlatArrayNotation)
  "Helper function to cref."
@@ -541,15 +501,6 @@ case T_COMPLEX(complexClassType = record_state, varLst = var_lst) then
   '<%ret_var%>'
 end daeExpRecordCrefRhs;
 
-template crefST(ComponentRef cr, Boolean useFlatArrayNotation)
- "Generates C equivalent name for component reference."
-::=
-  match cr
-  case CREF_IDENT(ident = "time") then "_simTime"
-  case WILD(__) then ''
-  else crefToCStr(cr, useFlatArrayNotation)
-end crefST;
-
 template contextArrayCref(ComponentRef cr, Context context)
  "Generates code for an array component reference depending on the context."
 ::=
@@ -582,35 +533,6 @@ else
 let& dims = buffer "" /*BUFD*/
 '_<%crefToCStrForArray(cr,dims)%>'
 end arrayCrefCStr;
-
-template arrayCrefCStr2(ComponentRef cr)
-::=
-  match cr
-  case CREF_IDENT(__) then '<%unquoteIdentifier(ident)%>'
-  case CREF_QUAL(__) then '<%unquoteIdentifier(ident)%>_P_<%arrayCrefCStr2(componentRef)%>'
-  else "CREF_NOT_IDENT_OR_QUAL"
-end arrayCrefCStr2;
-
-template crefTypeST(ComponentRef cr) "template crefType
-  Like cref but with cast if type is integer."
-::=
-  match cr
-    case CREF_IDENT(__) then '<%expTypeShortSPS(identType)%>'
-    case CREF_QUAL(__)  then '<%crefTypeST(componentRef)%>'
-    else "crefType:ERROR"
-  end match
-end crefTypeST;
-
-template crefTypeMLPI(ComponentRef cr) "template crefType
-  Like cref but with cast if type is integer."
-::=
-  match cr
-    case CREF_IDENT(__) then '<%expTypeShortMLPI(identType)%>'
-    case CREF_QUAL(__)  then '<%crefTypeMLPI(componentRef)%>'
-    else "crefType:ERROR"
-  end match
-end crefTypeMLPI;
-
 
 template crefStartValueType(ComponentRef cr)
  "Returns type string for get/set<type>StartValue methods."
@@ -662,11 +584,6 @@ template checkDimension(Dimensions dims)
     ""
 end checkDimension;
 
-template checkExpDimension(list<DAE.Exp> dims)
-::=
-  expDimensionsList(dims) |> dim as Integer   =>  '<%dim%>';separator=","
-end checkExpDimension;
-
 template listDimsFlat(Dimensions dims, Type elty)
  "return list of dimensions of form 'd1, d2, ..., dn', flattening subarrays"
 ::=
@@ -704,7 +621,7 @@ template expTypeShort(DAE.Type type)
   match type
   case T_INTEGER(__)     then "int"
   case T_REAL(__)        then "double"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "metatype" else "string"
+  case T_STRING(__)      then "string"
   case T_BOOL(__)        then "bool"
   case T_ENUMERATION(__) then "int"
   case T_UNKNOWN(__)     then "double /*W1*/" // assumming real for unknown type
@@ -713,7 +630,6 @@ template expTypeShort(DAE.Type type)
   case T_ARRAY(__)       then expTypeShort(ty)
   case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__)) then "void*"
   case T_COMPLEX(__)     then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>Type'
-  case T_METATYPE(__)
   case T_METABOXED(__)   then "metatype"
   case T_FUNCTION(__)
   case T_FUNCTION_REFERENCE_FUNC(__)
@@ -794,16 +710,6 @@ template expTypeFlag(DAE.Type ty, Integer flag)
 
 end expTypeFlag;
 
-template crefType(ComponentRef cr) "template crefType
-  Like cref but with cast if type is integer."
-::=
-  match cr
-    case CREF_IDENT(__) then expTypeArrayIf(identType)
-    case CREF_QUAL(__)  then crefType(componentRef)
-    else "crefType:ERROR"
-  end match
-end crefType;
-
 template expTypeFromExpShort(Exp exp)
 
 ::=
@@ -822,50 +728,6 @@ template expTypeFromExpArray(Exp exp)
   expTypeFromExpFlag(exp, 4)
 end expTypeFromExpArray;
 
-template expTypeShortSPS(DAE.Type type)
-::=
-  match type
-  case T_INTEGER(__)         then "INT"
-  case T_REAL(__)        then "LREAL"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "metatype" else "string"
-  case T_BOOL(__)        then "BOOL"
-  case T_ENUMERATION(__) then "INT"
-  /* assumming real for uknown type! */
-  case T_UNKNOWN(__)     then "LREAL"
-  case T_ANYTYPE(__)     then "type not supported"
-  case T_ARRAY(__)       then expTypeShortSPS(ty)
-  case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
-                      then "type not supported"
-  case T_COMPLEX(__)     then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>Type'
-  case T_METATYPE(__) case T_METABOXED(__)    then "type not supported"
-  case T_FUNCTION(__)
-  case T_FUNCTION_REFERENCE_FUNC(__)
-  case T_FUNCTION_REFERENCE_VAR(__) then "type not supported"
-  else "expTypeShort:ERROR"
-end expTypeShortSPS;
-
-template expTypeShortMLPI(DAE.Type type)
-::=
-  match type
-  case T_INTEGER(__)     then "MLPI_IEC_INT"
-  case T_REAL(__)        then "MLPI_IEC_LREAL"
-  case T_STRING(__)      then if acceptMetaModelicaGrammar() then "metatype" else "string"
-  case T_BOOL(__)        then "MLPI_IEC_BOOL"
-  case T_ENUMERATION(__) then "MLPI_IEC_INT"
-  /* assumming real for uknown type! */
-  case T_UNKNOWN(__)     then "MLPI_IEC_LREAL"
-  case T_ANYTYPE(__)     then "type not supported"
-  case T_ARRAY(__)       then expTypeShortSPS(ty)
-  case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
-                      then "type not supported"
-  case T_COMPLEX(__)     then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>Type'
-  case T_METATYPE(__) case T_METABOXED(__)    then "type not supported"
-  case T_FUNCTION(__)
-  case T_FUNCTION_REFERENCE_FUNC(__)
-  case T_FUNCTION_REFERENCE_VAR(__) then "type not supported"
-  else "expTypeShort:ERROR"
-end expTypeShortMLPI;
-
 template expType(DAE.Type ty, Boolean isArray)
  "Generate type helper."
 ::=
@@ -873,18 +735,6 @@ template expType(DAE.Type ty, Boolean isArray)
   then 'expType_<%expTypeArray1(ty,0)%>_NOT_YET'
   else expTypeShort(ty)
 end expType;
-
-template expTypeModelica(DAE.Type ty)
- "Generate type helper."
-::=
-  expTypeFlag(ty, 2)
-end expTypeModelica;
-
-template expTypeArray(DAE.Type ty)
-  "Returns the array type"
-::=
-  expTypeFlag(ty, 3)
-end expTypeArray;
 
 template expTypeArrayIf(DAE.Type ty)
  "Generate type helper."
@@ -911,19 +761,6 @@ template expTypeArrayDims(DAE.Type elty, DAE.Dimensions dims)
   end match
 end expTypeArrayDims;
 
-template allocateDimensions(DAE.Type ty,Context context)
-::=
- match ty
-     case T_ARRAY(dims=dims) then
-     let dimstr = dims |> dim =>  '<%dimension(dim,context)%>'  ;separator=','
-    <<
-    <%dimstr%>
-    >>
-
-end allocateDimensions;
-
-
-
 /*******************************************************************************************************************************************************
 * end of type to string template functions
 ********************************************************************************************************************************************************/
@@ -940,14 +777,6 @@ template tempDecl(String ty, Text &varDecls /*BUFP*/)
   let &varDecls += '<%ty%> <%newVar%>;<%\n%>'
   newVar
 end tempDecl;
-
-template tempDeclAssign(String ty, Text &varDecls /*BUFP*/,String assign)
- "Declares a temporary variable in varDecls and returns the name."
-::=
-  let newVar = 'tmp<%System.tmpTick()%>'
-  let &varDecls += '<%ty%> <%newVar%> = <%assign%>;<%\n%>'
-  newVar
-end tempDeclAssign;
 
 template tempDecl1(String ty, String exp, Text &varDecls /*BUFP*/)
  "Declares a temporary variable in varDecls and returns the name."
@@ -978,15 +807,6 @@ template dimensionExp(DAE.Exp dimExp,Context context,Boolean useFlatArrayNotatio
   else '/* fehler dimensionExp: INVALID_DIMENSION <%ExpressionDumpTpl.dumpExp(dimExp,"\"")%>*/' //error(sourceInfo(), 'dimensionExp: INVALID_DIMENSION <%ExpressionDumpTpl.dumpExp(dimExp,"\"")%>')
 end dimensionExp;
 
-template daeDimensionExp(Exp exp)
- "Generates code for an expression."
-::=
-  match exp
-  case e as ICONST(__)          then '<%integer%>'
-  else '-1'
-end daeDimensionExp;
-
-
 template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls /*BUFP*/,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates code for an expression."
 ::=
@@ -999,7 +819,6 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as ENUM_LITERAL(__)    then index
   case e as CREF(__)            then daeExpCrefRhs(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as CAST(__)            then daeExpCast(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case e as CONS(__)            then error(sourceInfo(), 'Unsupported CONS exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
   case e as UNARY(__)           then daeExpUnary(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as LBINARY(__)         then daeExpLbinary(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as LUNARY(__)          then daeExpLunary(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
@@ -1021,10 +840,8 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as BOX(__)             then daeExpBox(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as UNBOX(__)           then daeExpUnbox(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as RSUB(__)            then daeExpRSub(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
+  case e as LET(__)             then daeExp(expandLets(e), context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as METARECORDCALL(__)  then daeExpRecordCall(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case e as META_TUPLE(__)      then error(sourceInfo(), 'Unsupported META_TUPLE exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
-  case e as META_OPTION(__)     then error(sourceInfo(), 'Unsupported META_OPTION exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
-  case e as MATCHEXPRESSION(__) then error(sourceInfo(), 'Unsupported MATCHEXPRESSION exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
   else error(sourceInfo(), 'Unknown exp:<%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
 end daeExp;
 
@@ -1063,8 +880,7 @@ end daeExpRange;
 
 template daeExpReduction(Exp exp, Context context, Text &preExp,
                          Text &varDecls,SimCode simCode, Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates code for a reduction expression. The code is quite messy because it handles all
-  special reduction functions (list, listReverse, array) and handles both list and array as input"
+ "Generates code for a reduction expression."
 ::=
   match exp
   case r as REDUCTION(reductionInfo=ri as REDUCTIONINFO(iterType=THREAD()),iterators=iterators)
@@ -1081,7 +897,6 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   let &tmpVarDecls += '<%resType%> <%res%>;<%\n%>'
   let resTmp = tempDecl(resType,&varDecls)
   let &preDefault = buffer ""
-  let resTail = (match ri.path case IDENT(name="list") then tempDecl("modelica_metatype*",&tmpVarDecls))
   let defaultValue = (match ri.path
     case IDENT(name="array") then ""
     else (match ri.defaultValue
@@ -1092,13 +907,6 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   let &tmpVarDecls += '<%bodyExprType%> <%reductionBodyExpr%>;<%\n%>'
   let &bodyExpPre += '<%reductionBodyExpr%> = <%reductionBodyExprWork%>;<%\n%>'
   let foldExp = (match ri.path
-    case IDENT(name="list") then
-    <<
-    *<%resTail%> = mmc_mk_cons(<%reductionBodyExpr%>,0);
-    <%resTail%> = &MMC_CDR(*<%resTail%>);
-    >>
-    case IDENT(name="listReverse") then // This is too easy; the damn list is already in the correct order
-      '<%res%> = mmc_mk_cons(<%reductionBodyExpr%>,<%res%>);'
     case IDENT(name="array") then
       match typeof(r.expr)
         case T_ARRAY(__) then
@@ -1227,10 +1035,8 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
     <%&tmpVarDecls%>
     <%&rangeExpPre%>
     <%firstValue%>
-    <% if resTail then '<%resTail%> = &<%res%>;' %>
     <%loop%>
     <% if foundFirst then 'if (!<%foundFirst%>) throw ModelicaSimulationError(MODEL_ARRAY_FUNCTION,"Internal error");' %>
-    <% if resTail then '*<%resTail%> = NULL;' %>
     <% resTmp %> = <% res %>;
   }<%\n%>
   >>
@@ -1366,53 +1172,6 @@ template daeExpMatrixRow(list<Exp> row,
 end daeExpMatrixRow;
 /////////////////////////////////////////////////NonCED functions
 */
-
-////////////////////////////////////////////////////////////////////////CED Functions
-template daeExpMatrixRow(list<list<Exp>> matrix,Context context,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace,Text stateDerVectorName /*=__zDot*/)
- "Helper to daeExpMatrix."
-::=
-if isCrefListWithEqualIdents(List.flatten(matrix)) then
-  match matrix
-  case row::_ then
-      daeExpMatrixName(row,context,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName)
-  else
-   "NO_ASSIGN"
-   end match
-  else
-   "NO_ASSIGN"
-end daeExpMatrixRow;
-
-template daeExpMatrixName(list<Exp> row,Context context,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl, Text stateDerVectorName /*=__zDot*/, Text extraFuncsNamespace)
-::=
-  let &varDecls = buffer "" /*BUFD*/
-  let &preExp = buffer "" /*BUFD*/
-  match row
-   case CREF(componentRef = cr)::_ then
-      contextCref(crefStripLastSubs(cr),context,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, false)
-   /*
-   match context
-   case FUNCTION_CONTEXT(__) then
-    cref2(cr,false) //daeExpMatrixName2(cr) //assign array complete to the function therefore false as second argument
-   else
-   "_"+cref2(cr,false)//daeExpMatrixName2(cr) //assign array complete to function therefore false as second argument
-  else
-  "NO_ASSIGN"
-  */
-end daeExpMatrixName;
-
-
-template daeExpMatrixName2(ComponentRef cr)
-::=
-
-  match cr
-  case CREF_IDENT(__) then
-    '<%System.unquoteIdentifier(ident)%>'
-  case CREF_QUAL(__) then
-    '<%System.unquoteIdentifier(ident)%><%subscriptsToCStrForArray(subscriptLst)%>_P_<%daeExpMatrixName2(componentRef)%>'
-  case WILD(__) then ' '
-  else "CREF_NOT_IDENT_OR_QUAL"
-end daeExpMatrixName2;
-
 
 template daeExpArray(Exp exp, Context context, Text &preExp, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
                      Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -1844,7 +1603,7 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
 
   case CALL(path=IDENT(name="print"), expLst={e1}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    if acceptMetaModelicaGrammar() then 'print(<%var1%>)' else 'puts(<%var1%>)'
+    'puts(<%var1%>)'
 
 
   case CALL(path=IDENT(name="integer"), expLst={inExp,index}) then
@@ -2115,11 +1874,18 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
     let &preExp += 'assign_array(<%tvar%>,cross_array<<%type%>>(<%var1%>,<%var2%>));<%\n%>'
     '<%tvar%>'
 
-  case CALL(path=IDENT(name="identity"), expLst={A}) then
+  case CALL(path=IDENT(name="identity"), expLst={A}, attr=CALL_ATTR(ty=ty)) then
     let var1 = daeExp(A, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
     let tvar = tempDecl('DynArrayDim2<int>', &varDecls)
     let &preExp += 'identity_alloc(<%var1%>, <%tvar%>);<%\n%>'
-    '<%tvar%>'
+    match ty
+    case T_ARRAY(ty=T_REAL(__)) then
+      let rvar = tempDecl('DynArrayDim2<double>', &varDecls)
+      let &preExp += 'cast_array<int, double>(<%tvar%>, <%rvar%>);<%\n%>'
+      '<%rvar%>'
+    else
+      '<%tvar%>'
+    end match
 
   case CALL(path=IDENT(name="diagonal"), expLst={v}, attr=CALL_ATTR(ty=ty as T_ARRAY(ty=elty))) then
     let var1 = daeExp(v, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
@@ -2196,9 +1962,6 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
             expLst={e1}) then
     daeExp(e1, context, &preExp, &varDecls,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
 
-  case CALL(path=IDENT(name="anyString"),
-            expLst={e1}) then
-    'mmc_anyString(<%daeExp(e1, context, &preExp, &varDecls,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>)'
 
   case CALL(path=IDENT(name="mmc_get_field"),
             expLst={s1, ICONST(integer=i)}) then
@@ -2294,18 +2057,12 @@ template expTypeFromExpFlag(Exp exp, Integer flag)
   case c as RANGE(__)
   case c as CAST(__)
   case c as TSUB(__)
-  case c as CREF(__)
-  case c as CODE(__)     then expTypeFlag(c.ty, flag)
+  case c as CREF(__)     then expTypeFlag(c.ty, flag)
   case c as ASUB(__)     then expTypeFlag(typeof(c), flag)
   case REDUCTION(__)     then expTypeFlag(typeof(exp), flag)
-  case e as CONS(__)
-  case e as LIST(__)
   case e as SIZE(__)     then expTypeFlag(typeof(e), flag)
   case c as RSUB(ix=-1)  then expTypeFlag(c.ty, flag)
 
-  case META_TUPLE(__)
-  case META_OPTION(__)
-  case MATCHEXPRESSION(__)
   case METARECORDCALL(__)
   case RSUB(__)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"
@@ -2703,88 +2460,6 @@ end expTypeFromExpArrayIf;
 
 
 
-template expTypeFromExp(Exp it) ::=
-  match it
-  case ICONST(__)    then "int"
-  case ENUM_LITERAL(__)    then "int"
-  case RCONST(__)    then "double"
-  case SCONST(__)    then "string"
-  case BCONST(__)    then "bool"
-  case BINARY(__)
-  case UNARY(__)
-  case LBINARY(__)
-  case LUNARY(__)     then expTypeFromOp(operator)
-  case RELATION(__)   then "bool" //TODO: a HACK, it was expTypeFromOp(operator)
-  case IFEXP(__)      then expTypeFromExp(expThen)
-  case CALL(attr=CALL_ATTR(__))       then expTypeShort(attr.ty)
-  case ARRAY(__)
-  case MATRIX(__)
-  case RANGE(__)
-  case CAST(__)
-  case CREF(__)
-  case CODE(__)       then expTypeShort(ty)
-  case ASUB(__)       then expTypeFromExp(exp)
-  case REDUCTION(__)  then expTypeFromExp(expr)
-
-  case TUPLE(__) then "expTypeFromExp:ERROR TUPLE unsupported"
-  case TSUB(__) then "expTypeFromExp:ERROR TSUB unsupported"
-  case SIZE(__) then "expTypeFromExp:ERROR SIZE unsupported"
-
-  /* Part of MetaModelica extension. KS */
-  case LIST(__) then "expTypeFromExp:ERROR LIST unsupported"
-  case CONS(__) then "expTypeFromExp:ERROR CONS unsupported"
-  case META_TUPLE(__) then "expTypeFromExp:ERROR META_TUPLE unsupported"
-  case META_OPTION(__) then "expTypeFromExp:ERROR META_OPTION unsupported"
-  case METARECORDCALL(__) then "expTypeFromExp:ERROR METARECORDCALL unsupported"
-  case MATCHEXPRESSION(__) then "expTypeFromExp:ERROR MATCHEXPRESSION unsupported"
-  case BOX(__) then "expTypeFromExp:ERROR BOX unsupported"
-  case UNBOX(__) then "expTypeFromExp:ERROR UNBOX unsupported"
-  case SHARED_LITERAL(__) then expTypeFromExp(exp)
-  case PATTERN(__) then "expTypeFromExp:ERROR PATTERN unsupported"
-
-  case _          then "expTypeFromExp:ERROR"
-end expTypeFromExp;
-
-
-template expTypeFromOp(Operator it) ::=
-  match it
-  case ADD(__)
-  case SUB(__)
-  case MUL(__)
-  case DIV(__)
-  case POW(__)
-  case UMINUS(__)
-  case UMINUS_ARR(__)
-  case ADD_ARR(__)
-  case SUB_ARR(__)
-  case MUL_ARR(__)
-  case DIV_ARR(__)
-  case MUL_ARRAY_SCALAR(__)
-  case ADD_ARRAY_SCALAR(__)
-  case SUB_SCALAR_ARRAY(__)
-  case MUL_SCALAR_PRODUCT(__)
-  case MUL_MATRIX_PRODUCT(__)
-  case DIV_ARRAY_SCALAR(__)
-  case DIV_SCALAR_ARRAY(__)
-  case POW_ARRAY_SCALAR(__)
-  case POW_SCALAR_ARRAY(__)
-  case POW_ARR(__)
-  case POW_ARR2(__)
-  case LESS(__)
-  case LESSEQ(__)
-  case GREATER(__)
-  case GREATEREQ(__)
-  case EQUAL(__)
-  case NEQUAL(__)       then  expTypeShort(ty)
-  case AND(__)
-  case OR(__)
-  case NOT(__) then "bool"
-  case _ then "expTypeFromOp:ERROR"
-end expTypeFromOp;
-
-
-
-
 template algStmtTupleAssign(DAE.Statement stmt, Context context, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates a tuple assigment algorithm statement."
 ::=
@@ -2821,17 +2496,6 @@ let() = Tpl.addSourceTemplateError(errMessage, srcInfo)
 #error "<% Error.infoStr(srcInfo) %> <% errMessage %>"<%\n%>
 >>
 end error;
-
-//for completeness; although the error() template above is preferable
-template errorMsg(String errMessage)
-"Example template error reporting template
- that is reporting only the error message without the usage of source infotmation."
-::=
-let() = Tpl.addTemplateError(errMessage)
-<<
-#error "<% errMessage %>"<%\n%>
->>
-end errorMsg;
 
 template encloseInParantheses(String expStr)
  "Encloses expression in paranthesis if not yet given"

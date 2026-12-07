@@ -46,6 +46,7 @@ encapsulated package ExpressionSolve
 public import Absyn;
 public import AbsynUtil;
 public import DAE;
+public import AvlTreePathFunction;
 
 // protected imports
 protected import ComponentReference;
@@ -159,7 +160,7 @@ algorithm
   if (Types.isIntegerOrRealOrSubTypeOfEither(Expression.typeof(e1)) and Types.isIntegerOrRealOrSubTypeOfEither(Expression.typeof(e2))) then
     e1 := inlineCallsWithRecordOfX(e1, varexp, SOME(shared.functionTree));
     e2 := inlineCallsWithRecordOfX(e2, varexp, SOME(shared.functionTree));
-    (e1, e2) := preprocessingSolve(e1, e2, varexp, NONE(), SOME(shared.functionTree), NONE(), 0,  false);
+    (e1, e2) := preprocessingSolve(e1, e2, varexp, SOME(shared.functionTree), NONE(), 0,  false);
   end if;
 
   try
@@ -201,8 +202,9 @@ protected function checkSolveCoefficient
   "Checks the coefficient that solving lhs = rhs for cr divides by. If it only
    depends on parameters and is zero for their compile-time values, the
    parameters are added to Global.structuralParameters, so that translateModel
-   evaluates them and translates the model again. Otherwise an assert that the
-   coefficient stays nonzero is added to the parameter asserts."
+   evaluates them and translates the model again. Otherwise, or if the frontend
+   does not evaluate them, an assert that the coefficient stays nonzero is
+   added to the parameter asserts."
   input DAE.Exp lhs;
   input DAE.Exp rhs;
   input DAE.ComponentRef cr "$DER-prefixed for a state";
@@ -210,11 +212,12 @@ protected function checkSolveCoefficient
   input output BackendDAE.Shared shared;
 protected
   DAE.Exp coef, value, cond;
-  list<DAE.ComponentRef> params, zeroParams;
-  list<String> names;
+  list<DAE.ComponentRef> params, zeroParams, keptParams = {};
+  list<String> names, newNames;
   BackendDAE.Var v;
   DAE.Type ty;
-  String msg;
+  String coefStr, msg;
+  Boolean recompile;
   DAE.Statement stmt;
 algorithm
   try
@@ -226,6 +229,9 @@ algorithm
     for p in params loop
       (v :: _, _) := BackendVariable.getVar(p, shared.globalKnownVars);
       true := BackendVariable.isParam(v) and BackendVariable.varFixed(v);
+      if BackendVariable.hasVarEvaluateAnnotationFalse(v) then
+        keptParams := p :: keptParams;
+      end if;
     end for;
     value := evaluateParameterExp(coef, shared.globalKnownVars);
     true := Expression.isConst(value);
@@ -238,21 +244,35 @@ algorithm
     if listEmpty(zeroParams) then
       zeroParams := params;
     end if;
+    // A parameter that is already in the list was not evaluated by the frontend.
     names := getGlobalRoot(Global.structuralParameters);
+    newNames := names;
     for p in zeroParams loop
-      names := List.unionElt(ComponentReferenceBasics.printComponentRefStr(ComponentReference.crefStripSubs(p)), names);
+      if not List.isMemberOnTrue(p, keptParams, ComponentReferenceBasics.crefEqual) then
+        newNames := List.unionElt(ComponentReferenceBasics.printComponentRefStr(ComponentReference.crefStripSubs(p)), newNames);
+      end if;
     end for;
-    setGlobalRoot(Global.structuralParameters, names);
-  else
-    ty := Expression.typeof(coef);
-    cond := DAE.RELATION(coef, DAE.NEQUAL(ty), Expression.makeConstZero(ty), -1, NONE());
-    msg := if Expression.isCref(coef)
-      then "Parameter " + ExpressionBasics.printExpStr(coef) + " cannot be set to zero at run time, because that causes a structural change in the equations; set " + ExpressionBasics.printExpStr(coef) + " = 0 in the model and recompile it."
-      else "The parameters in " + ExpressionBasics.printExpStr(coef) + " cannot be set so that it is zero at run time, because that causes a structural change in the equations; set their values in the model and recompile it.";
-    stmt := DAE.STMT_ASSERT(cond, DAE.SCONST(msg), DAE.ASSERTIONLEVEL_ERROR, source);
-    if not List.any(shared.parameterAsserts, function assertCondEqual(stmt2 = stmt)) then
-      shared.parameterAsserts := stmt :: shared.parameterAsserts;
+    if listLength(newNames) > listLength(names) then
+      setGlobalRoot(Global.structuralParameters, newNames);
+      return;
     end if;
+  end if;
+
+  recompile := not Expression.isZero(value) and listEmpty(keptParams);
+  coefStr := ExpressionBasics.printExpStr(coef);
+  msg := if Expression.isCref(coef) then
+      (if recompile
+       then "Parameter " + coefStr + " cannot be set to zero at run time, because that causes a structural change in the equations; set " + coefStr + " = 0 in the model and recompile it."
+       else "Parameter " + coefStr + " must not be zero, because an equation is solved by dividing by it.")
+    else
+      (if recompile
+       then "The parameters in " + coefStr + " cannot be set so that it is zero at run time, because that causes a structural change in the equations; set their values in the model and recompile it."
+       else "The parameters in " + coefStr + " must not make it zero, because an equation is solved by dividing by it.");
+  ty := Expression.typeof(coef);
+  cond := DAE.RELATION(coef, DAE.NEQUAL(ty), Expression.makeConstZero(ty), -1, NONE());
+  stmt := DAE.STMT_ASSERT(cond, DAE.SCONST(msg), DAE.ASSERTIONLEVEL_ERROR, source);
+  if not List.any(shared.parameterAsserts, function assertCondEqual(stmt2 = stmt)) then
+    shared.parameterAsserts := stmt :: shared.parameterAsserts;
   end if;
 end checkSolveCoefficient;
 
@@ -276,18 +296,6 @@ algorithm
   end match;
 end assertCondEqual;
 
-protected function printTryToSolve
-  "for debugging"
-  input String instanceName "getInstanceName from caller";
-  input DAE.Exp inExp1 "lhs";
-  input DAE.Exp inExp2 "rhs";
-  input DAE.Exp inExp3 "DAE.CREF or 'der(DAE.CREF())'";
-algorithm
-  print(instanceName + " tries to solve: " +
-    ExpressionBasics.printExpStr(inExp1) + " = " + ExpressionBasics.printExpStr(inExp2) +
-    "\nwith respect to: " + ExpressionBasics.printExpStr(inExp3) + "\n");
-end printTryToSolve;
-
 public function solve
 "Solves an equation consisting of a right hand side (rhs) and a
   left hand side (lhs), with respect to the expression given as
@@ -308,7 +316,9 @@ algorithm
   (outExp,outAsserts,dummy1, dummy2, dummyI) := matchcontinue inExp1
     case _ then solveSimple(inExp1, inExp2, inExp3, 0);
     case _ then solveSimple(inExp2, inExp1, inExp3, 0);
-    case _ then solveWork(inExp1, inExp2, inExp3, NONE(), functions, NONE(), 0, false, false);
+    case _ then solveWork(inExp1, inExp2, inExp3, functions, NONE(), 0, false, false);
+    case _ guard Expression.hasLetCref(inExp1) or Expression.hasLetCref(inExp2)
+      then solveWork(Expression.expandLets(inExp1), Expression.expandLets(inExp2), inExp3, functions, NONE(), 0, false, false);
     else algorithm
       if Flags.isSet(Flags.FAILTRACE) then
         Error.addInternalError("Failed to solve \"" + ExpressionBasics.printExpStr(inExp1) + " = " + ExpressionBasics.printExpStr(inExp2) + "\" w.r.t. \"" + ExpressionBasics.printExpStr(inExp3) + "\"", sourceInfo());
@@ -344,7 +354,9 @@ algorithm
   (outExp,outAsserts,eqnForNewVars,newVarsCrefs,dummyI) := matchcontinue inExp1
     case _ then solveSimple(inExp1, inExp2, inExp3, 0);
     case _ then solveSimple(inExp2, inExp1, inExp3, 0);
-    case _ then solveWork(inExp1, inExp2, inExp3, NONE(), functions, uniqueEqIndex, 0, doInline, isContinuousIntegration);
+    case _ then solveWork(inExp1, inExp2, inExp3, functions, uniqueEqIndex, 0, doInline, isContinuousIntegration);
+    case _ guard Expression.hasLetCref(inExp1) or Expression.hasLetCref(inExp2)
+      then solveWork(Expression.expandLets(inExp1), Expression.expandLets(inExp2), inExp3, functions, uniqueEqIndex, 0, doInline, isContinuousIntegration);
     else algorithm
       if Flags.isSet(Flags.FAILTRACE) then
         Error.addInternalError("Failed to solve \"" + ExpressionBasics.printExpStr(inExp1) + " = " + ExpressionBasics.printExpStr(inExp2) + "\" w.r.t. \"" + ExpressionBasics.printExpStr(inExp3) + "\"", sourceInfo());
@@ -358,7 +370,6 @@ protected function solveWork
   input DAE.Exp inExp1 "lhs";
   input DAE.Exp inExp2 "rhs";
   input DAE.Exp inExp3 "DAE.CREF or 'der(DAE.CREF())'";
-  input Option<DAE.Exp> optCond "condition from an if expression";
   input Option<AvlTreePathFunction.Tree> functions;
   input Option<Integer> uniqueEqIndex "offset for tmp vars";
   input Integer idepth;
@@ -375,7 +386,7 @@ protected
   list<DAE.ComponentRef> newVarsCrefs1, newVarsCrefs2;
 algorithm
   (e1, e2, eqnForNewVars1, newVarsCrefs1, depth) := matchcontinue inExp1
-    case _ then preprocessingSolve(inExp1, inExp2, inExp3, optCond, functions, uniqueEqIndex, idepth, doInline);
+    case _ then preprocessingSolve(inExp1, inExp2, inExp3, functions, uniqueEqIndex, idepth, doInline);
     else
       algorithm
         if Flags.isSet(Flags.FAILTRACE) then
@@ -387,13 +398,13 @@ algorithm
   end matchcontinue;
 
   (outExp, outAsserts, eqnForNewVars2, newVarsCrefs2, depth) := matchcontinue e1
-    case _ then solveIfExp(e1, e2, inExp3, optCond, functions, uniqueEqIndex, depth, doInline, isContinuousIntegration);
+    case _ then solveIfExp(e1, e2, inExp3, functions, uniqueEqIndex, depth, doInline, isContinuousIntegration);
     case _ then solveSimple(e1, e2, inExp3, depth);
     case _ then solveLinearSystem(e1, e2, inExp3, functions, depth);
    end matchcontinue;
 
-  eqnForNewVars := listAppend(eqnForNewVars1, eqnForNewVars2);
-  newVarsCrefs := listAppend(newVarsCrefs1, newVarsCrefs2);
+  eqnForNewVars := listAppend(eqnForNewVars2, eqnForNewVars1);
+  newVarsCrefs := listAppend(newVarsCrefs2, newVarsCrefs1);
 end solveWork;
 
 protected function solveSimple
@@ -515,7 +526,6 @@ public function preprocessingSolve
   input output DAE.Exp x "lhs";
   input output DAE.Exp y "rhs";
   input DAE.Exp inExp3 "DAE.CREF or 'der(DAE.CREF())'";
-  input Option<DAE.Exp> optCond "condition from an if expression";
   input Option<AvlTreePathFunction.Tree> functions;
   input Option<Integer> uniqueEqIndex "offset for tmp vars";
   input Integer idepth;
@@ -563,7 +573,7 @@ algorithm
      con := new_x or con;
      // TODO: use new defined function, which missing in the cpp runtime
      if isSome(uniqueEqIndex) and not stringEqual(Config.simCodeTarget(), "Cpp") then
-       (x, y, new_x, eqnForNewVars, newVarsCrefs, depth) := preprocessingSolveTmpVars(x, y, inExp3, optCond, Util.getOption(uniqueEqIndex), eqnForNewVars, newVarsCrefs, depth);
+       (x, y, new_x, eqnForNewVars, newVarsCrefs, depth) := preprocessingSolveTmpVars(x, y, inExp3, Util.getOption(uniqueEqIndex), eqnForNewVars, newVarsCrefs, depth);
        con := new_x or con;
      end if;
 
@@ -871,6 +881,11 @@ algorithm
 
           case(DAE.BINARY(e2, DAE.SUB(_),DAE.CALL(path = Absyn.IDENT("sqrt"), expLst={e1})), DAE.RCONST(0.0))
           then (e1, Expression.expPow(e2, DAE.RCONST(2.0)), true);
+
+          // c*f(x) - c*g(x) = 0 -> f(x) - g(x) = 0
+          case(DAE.BINARY(DAE.BINARY(e3, DAE.MUL(), e1), DAE.SUB(tp), DAE.BINARY(e4, DAE.MUL(), e2)), DAE.RCONST(0.0))
+            guard ExpressionBasics.expEqual(e3,e4) and not expHasCref(e3,inExp3) and not Expression.isZero(e3)
+          then (DAE.BINARY(e1, DAE.SUB(tp), e2), inExp2, true);
 
           // f(x)^n - g(x)^n = 0 -> (f(x)/g(x))^n = 1
           case(DAE.BINARY(DAE.BINARY(e1, DAE.POW(), e2), DAE.SUB(tp), DAE.BINARY(e3, DAE.POW(), e4)), DAE.RCONST(0.0))
@@ -1439,7 +1454,6 @@ e.g. for solve abs
   input DAE.Exp inExp1;
   input DAE.Exp inExp2;
   input DAE.Exp inExp3;
-  input Option<DAE.Exp> optCond "condition from an if expression";
   input Integer uniqueEqIndex "offset for tmp vars";
   input list<BackendDAE.Equation> ieqnForNewVars;
   input list<DAE.ComponentRef> inewVarsCrefs;
@@ -1466,20 +1480,8 @@ algorithm
     case DAE.CALL(path = Absyn.IDENT(name = name),expLst = {arg})
       guard expHasCref(arg, inExp3) and not expHasCref(inExp2, inExp3)
       algorithm
-        (y, new_x, eqnForNewVars_, newVarsCrefs_, odepth) := preprocessingSolveFunctionCall(name, arg, inExp2, inExp3, optCond, uniqueEqIndex, idepth);
-
-        if listEmpty(eqnForNewVars_) then
-          eqnForNewVars_ := ieqnForNewVars;
-        else
-          eqnForNewVars_ := match optCond
-            local
-              DAE.Exp cond;
-            case SOME(cond)
-            then BackendDAE.IF_EQUATION({cond}, {eqnForNewVars_}, {}, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_UNKNOWN) :: ieqnForNewVars;
-            else listAppend(eqnForNewVars_, ieqnForNewVars);
-          end match;
-        end if;
-      then (if new_x then arg else inExp1, y, new_x, eqnForNewVars_, listAppend(newVarsCrefs_, inewVarsCrefs), odepth);
+        (y, new_x, eqnForNewVars_, newVarsCrefs_, odepth) := preprocessingSolveFunctionCall(name, arg, inExp2, inExp3, uniqueEqIndex, idepth);
+      then (if new_x then arg else inExp1, y, new_x, listAppend(eqnForNewVars_, ieqnForNewVars), listAppend(newVarsCrefs_, inewVarsCrefs), odepth);
 
     // x^n = y -> x = y^(1/n)
     case DAE.BINARY(e1, DAE.POW(tp), e2)
@@ -1526,7 +1528,6 @@ protected function preprocessingSolveFunctionCall
   input DAE.Exp arg "ument of the function";
   input DAE.Exp rhs;
   input DAE.Exp inExp3 "solve for this";
-  input Option<DAE.Exp> optCond "condition from an if expression";
   input Integer uniqueEqIndex "offset for tmp vars";
   input Integer idepth "depth of tmp var";
   output DAE.Exp result;
@@ -1895,7 +1896,6 @@ protected function solveIfExp
   input DAE.Exp inExp1;
   input DAE.Exp inExp2;
   input DAE.Exp inExp3;
-  input Option<DAE.Exp> inCond;
   input Option<AvlTreePathFunction.Tree> functions;
   input Option<Integer> uniqueEqIndex "offset for tmp vars";
   input Integer idepth;
@@ -1909,36 +1909,31 @@ protected function solveIfExp
 algorithm
   (outExp, outAsserts, eqnForNewVars, newVarsCrefs, odepth) := match inExp1
     local
-      DAE.Exp eCond, eThen, eElse, res, lhs, rhs, cond1, cond2;
-      list<DAE.Statement> asserts, asserts1;
-      list<BackendDAE.Equation> eqns, eqns1;
-      list<DAE.ComponentRef> var, var1;
+      DAE.Exp eCond, eThen, eElse, res, lhs, rhs;
+      list<DAE.Statement> asserts, asserts1, asserts2;
+      list<BackendDAE.Equation> eqns, eqns1, eqns2;
+      list<DAE.ComponentRef> var1, var2;
       Integer depth;
 
     //  f(a) if(g(b)) then f1(a) else f2(a) =>
     //  a1 = solve f(a),f1(a) for a
     //  a2 = solve f(a),f2(a) for a
     //  => a = if g(b) then a1 else a2
+    // The tmp equations and asserts of a branch are only valid in that branch.
     case DAE.IFEXP(eCond, eThen, eElse)
       guard
         isContinuousIntegration or not expHasCref(eCond, inExp3)
       algorithm
-
-        // nested if expressions need to combine their conditions
-        (cond1, cond2) := match inCond
-          local DAE.Exp theCond;
-          case SOME(theCond)
-            then (DAE.LBINARY(theCond, DAE.AND(Expression.typeof(eCond)), eCond), DAE.LBINARY(theCond, DAE.AND(Expression.typeof(eCond)), Expression.negate(eCond)));
-          else (eCond, Expression.negate(eCond));
-        end match;
-
-        (lhs, asserts1, eqns, var, depth) := solveWork(eThen, inExp2, inExp3, SOME(cond1), functions, uniqueEqIndex, idepth, doInline, isContinuousIntegration);
-        (rhs, _, eqns1, var1, depth) := solveWork(eElse, inExp2, inExp3, SOME(cond2), functions, uniqueEqIndex, depth, doInline, isContinuousIntegration);
+        (lhs, asserts1, eqns1, var1, depth) := solveWork(eThen, inExp2, inExp3, functions, uniqueEqIndex, idepth, doInline, isContinuousIntegration);
+        (rhs, asserts2, eqns2, var2, depth) := solveWork(eElse, inExp2, inExp3, functions, uniqueEqIndex, depth, doInline, isContinuousIntegration);
 
         res := DAE.IFEXP(eCond, lhs, rhs);
-        asserts := listAppend(asserts1, asserts1);
+        eqns := if listEmpty(eqns1) and listEmpty(eqns2) then {} else
+          {BackendDAE.IF_EQUATION({eCond}, {listReverse(eqns1)}, listReverse(eqns2), DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_UNKNOWN)};
+        asserts := if listEmpty(asserts1) and listEmpty(asserts2) then {} else
+          {DAE.STMT_IF(eCond, asserts1, DAE.ELSE(asserts2), DAE.emptyElementSource)};
       then
-        (res, asserts, listAppend(eqns1, eqns), listAppend(var1, var), depth);
+        (res, asserts, eqns, listAppend(var2, var1), depth);
     else fail();
   end match;
 end solveIfExp;

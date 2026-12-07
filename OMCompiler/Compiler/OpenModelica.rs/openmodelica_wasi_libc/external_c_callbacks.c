@@ -32,7 +32,7 @@
  * memory, an allocated string is a plain pointer the model reads directly — no
  * marshalling. They report through the runtime, as
  * `SimulationRuntime/c/util/ModelicaUtilities.c` does: an FMU has no stdout, and
- * its simulation log is the FMI logger. An error ends the run (C's MMC_THROW).
+ * its simulation log is the FMI logger. An error ends the run (C's longjmp).
  *
  * `OM_EXT_HOST_ALLOC`: the web build's side module has a memory of its own, so
  * the host allocates the returned strings and records the offsets it frees after

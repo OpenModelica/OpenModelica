@@ -1,7 +1,6 @@
 // name: GetReplaceableChoices1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the getReplaceableChoices API function.
 //

@@ -16,7 +16,7 @@ parameter of the :ref:`simulate` command or the :ref:`-s simflag <simflag-s>`.
 
 The default method ``auto`` chooses a solver from the model:
 :ref:`explicit Euler <euler>` for a model without states, `IDA`_ for a model
-compiled with ``--daeMode``, otherwise `DASSL`_. A model without states has
+compiled with ``--daeMode``, otherwise `CVODE`_. A model without states has
 nothing to integrate, so it is simulated with explicit Euler also when a
 method is given explicitly (``-lv=LOG_SOLVER`` shows this). Otherwise a
 method that is given explicitly is always used. If it cannot simulate the
@@ -35,17 +35,17 @@ their characteristic:
 +----------+---------+------+------------+----------+----------+-----------+
 | Solver   | Method  | Type | System     | Sparsity | Order    | Step Size |
 +==========+=========+======+============+==========+==========+===========+
-| `DASSL`_ | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
-|          |         |      |            | dense    | 1-5      |           |
-+----------+---------+------+------------+----------+----------+-----------+
-| `IDA`_   | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
+| `CVODE`_ | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
 |          |         |      |            | dense    | 1-5      |           |
 +----------+---------+------+------------+----------+----------+-----------+
 | `CVODE`_ | Adams-  | imp. | non-stiff  | dense    | adaptive | adaptive  |
 |          | Moulton |      |            |          | 1-12     |           |
 +----------+---------+------+------------+----------+----------+-----------+
-| `CVODE`_ | BDF     | imp. | stiff      | dense    | adaptive | adaptive  |
-|          |         |      |            |          | 1-5      |           |
+| `IDA`_   | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
+|          |         |      |            | dense    | 1-5      |           |
++----------+---------+------+------------+----------+----------+-----------+
+| `DASSL`_ | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
+|          |         |      |            | dense    | 1-5      |           |
 +----------+---------+------+------------+----------+----------+-----------+
 | `GBODE`_ | RK      | exp. | non-stiff  | sparse / | 1-14     | adaptive  |
 |          |         |      |            | dense    |          |           |
@@ -62,35 +62,55 @@ their characteristic:
 A good introduction on this topic may be found in :cite:`Cellier:2006`
 and a more mathematical approach can be found in :cite:`Hairer:1993`.
 
-.. _dassl :
+.. _sundials_cvode :
 
-DASSL
+CVODE
 ~~~~~
 
-DASSL is the solver that ``auto`` chooses for most models, because of several reasons. It
-is an implicit, higher order, multi-step solver with a step-size control and
-with these properties it is quite stable for a wide range of models. Furthermore
-it has a mature source code, which was originally developed in the eighties an
-initial description may be found in :cite:`PetzoldDASSL:1982`.
+The CVODE solver is part of sundials: SUite of Nonlinear and
+DIfferential/ALgebraic equation Solvers :cite:`Hindmarsh:2005`.
+CVODE solves initial value problems for ordinary differential equation (ODE)
+systems with variable-order, variable-step multistep methods.
 
-This solver is based on backward differentiation formula (BDF), which is
-a family of implicit methods for numerical integration. The used implementation
-is called DASPK2.0 (see [#f1]_) and it is translated automatically to C
-by f2c (see [#f2]_).
+CVODE is the solver that ``auto`` chooses for most models. It uses the same BDF methods as
+:ref:`dassl` and :ref:`IDA <sundials_ida>`, but it integrates the ODE
+representation that OpenModelica generates directly, without the overhead of a
+DAE formulation. With its sparse linear solver, the time to solve the linear
+systems does not increase with the cube of the number of states, as it does
+for a dense solver. Thus, CVODE is much faster than DASSL for large models.
 
-Internal non-linear and linear equation systems are solved using dense methods.
-If the target model is known to have a sparse structure one of the sparse
-solvers might be a better alternative.
+CVODE and DASSL use different strategies to select the step size and the
+order of the method. At the same tolerance, the results of the two solvers
+are therefore not identical. To get the results of earlier OpenModelica
+versions, select DASSL with ``method="dassl"`` in :ref:`simulate` or with
+``__OpenModelica_simulationFlags(s="dassl")``.
 
-The following simulation flags can be used to adjust the behavior of the
-solver for specific simulation problems:
+In OpenModelica, CVODE uses a combination of Backward Differentiation
+Formulas (varying order 1 to 5) as linear multi-step method and a modified
+Newton iteration with fixed Jacobian as non-linear solver per default.
+This setting is advised for stiff problems which are very common for Modelica
+models.
+For non-stiff problems an combination of an Adams-Moulton formula (varying
+order 1 to 12) as linear multi-step method together with a fixed-point
+iteration as non-linear solver method can be chosen.
+
+The Newton iteration solves its linear systems with the sparse linear solver
+KLU :cite:`Davis:2010` when the sparsity pattern of the ODE Jacobian is
+available, which is the default (see the compiler flag
+``--generateDynamicJacobian``). The Jacobian is then computed with a colored
+numerical or symbolic method, selected with the
+:ref:`jacobian <simflag-jacobian>` flag. Without a sparsity pattern, CVODE
+uses its internal dense linear solver and a dense difference quotient
+approximation of the Jacobian.
+
+The following simulation flags of :ref:`dassl` are also valid for CVODE:
 :ref:`jacobian <simflag-jacobian>`,
 :ref:`noRootFinding <simflag-norootfinding>`,
-:ref:`noRestart <simflag-norestart>`,
 :ref:`initialStepSize <simflag-initialstepsize>`,
-:ref:`maxStepSize <simflag-maxstepsize>`,
-:ref:`maxIntegrationOrder <simflag-maxintegrationorder>`,
-:ref:`noEquidistantTimeGrid <simflag-noequidistanttimegrid>`.
+:ref:`maxIntegrationOrder <simflag-maxintegrationorder>`.
+CVODE has the following solver specific flags:
+:ref:`cvodeNonlinearSolverIteration <simflag-cvodeNonlinearSolverIteration>`,
+:ref:`cvodeLinearMultistepMethod <simflag-cvodeLinearMultistepMethod>`.
 
 .. _sundials_ida :
 
@@ -112,33 +132,38 @@ solver and furthermore it has the following IDA specific flags:
 :ref:`idaMaxErrorTestFails <simflag-idaMaxErrorTestFails>`.
 
 
-.. _sundials_cvode :
+.. _dassl :
 
-CVODE
+DASSL
 ~~~~~
 
-The CVODE solver is part of sundials: SUite of Nonlinear and
-DIfferential/ALgebraic equation Solvers :cite:`Hindmarsh:2005`.
-CVODE solves initial value problems for ordinary differential equation (ODE)
-systems with variable-order, variable-step multistep methods.
+DASSL was the solver that ``auto`` chose for most models up to version 1.27. It
+is an implicit, higher order, multi-step solver with a step-size control and
+with these properties it is quite stable for a wide range of models. Furthermore
+it has a mature source code, which was originally developed in the eighties an
+initial description may be found in :cite:`PetzoldDASSL:1982`.
 
-In OpenModelica, CVODE uses a combination of Backward Differentiation
-Formulas (varying order 1 to 5) as linear multi-step method and a modified
-Newton iteration with fixed Jacobian as non-linear solver per default.
-This setting is advised for stiff problems which are very common for Modelica
-models.
-For non-stiff problems an combination of an Adams-Moulton formula (varying
-order 1 to 12) as linear multi-step method together with a fixed-point
-iteration as non-linear solver method can be chosen.
+DASSL is deprecated and will be removed in OpenModelica 2.0.0. Use
+:ref:`IDA <sundials_ida>` instead, which uses the same BDF methods.
 
-Both non-linear solver methods are internal functions of CVODE and use its
-internal direct dense linear solver CVDense.
-For the Jacobian of the ODE CVODE will use its internal dense difference
-quotient approximation.
+This solver is based on backward differentiation formula (BDF), which is
+a family of implicit methods for numerical integration. The used implementation
+is called DASPK2.0 (see [#f1]_) and it is translated automatically to C
+by f2c (see [#f2]_).
 
-CVODE has the following solver specific flags:
-:ref:`cvodeNonlinearSolverIteration <simflag-cvodeNonlinearSolverIteration>`,
-:ref:`cvodeLinearMultistepMethod <simflag-cvodeLinearMultistepMethod>`.
+Internal non-linear and linear equation systems are solved using dense methods.
+If the target model is known to have a sparse structure one of the sparse
+solvers might be a better alternative.
+
+The following simulation flags can be used to adjust the behavior of the
+solver for specific simulation problems:
+:ref:`jacobian <simflag-jacobian>`,
+:ref:`noRootFinding <simflag-norootfinding>`,
+:ref:`noRestart <simflag-norestart>`,
+:ref:`initialStepSize <simflag-initialstepsize>`,
+:ref:`maxStepSize <simflag-maxstepsize>`,
+:ref:`maxIntegrationOrder <simflag-maxintegrationorder>`,
+:ref:`noEquidistantTimeGrid <simflag-noequidistanttimegrid>`.
 
 GBODE
 ~~~~~
@@ -291,7 +316,7 @@ setCommandLineOptions("-d=initialization")
 
 .. omc-mos ::
 
-  loadModel(Modelica);
+  loadModel(Modelica, {"4.1.0"});
   setCommandLineOptions("-d=initialization");
   buildModel(piston);
 
@@ -318,7 +343,7 @@ system.
   simulate(pistonInitialize, stopTime=2.0);
 
 
-.. omc-gnuplot :: piston
+.. omc-plot :: piston
   :caption: Vertical movement of mass body2.
 
   body2.frame_a.r_0[1]

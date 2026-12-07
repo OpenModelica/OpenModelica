@@ -46,6 +46,7 @@ import Restriction = NFRestriction;
 
 protected
 
+import Absyn;
 import Algorithm = NFAlgorithm;
 import Array;
 import Attributes = NFAttributes;
@@ -876,9 +877,9 @@ algorithm
         e2 := Expression.toDAE(eq.rhs);
       then
         (if Type.isComplex(eq.ty) then
-           DAE.Element.INITIAL_COMPLEX_EQUATION(e1, e2, eq.source)
+           DAE.Element.INITIAL_COMPLEX_EQUATION(e1, e2, eq.source, eq.origin)
          elseif Type.isArray(eq.ty) then
-           DAE.Element.INITIAL_ARRAY_EQUATION(list(Dimension.toDAE(d) for d in Type.arrayDims(eq.ty)), e1, e2, eq.source)
+           DAE.Element.INITIAL_ARRAY_EQUATION(list(Dimension.toDAE(d) for d in Type.arrayDims(eq.ty)), e1, e2, eq.source, eq.origin)
          else
            DAE.Element.INITIALEQUATION(e1, e2, eq.source)) :: elements;
 
@@ -986,9 +987,6 @@ algorithm
 
     case Statement.BREAK()
       then DAE.Statement.STMT_BREAK(stmt.source);
-
-    case Statement.FAILURE()
-      then DAE.Statement.STMT_FAILURE(convertStatements(stmt.body), stmt.source);
 
     else
       algorithm
@@ -1325,7 +1323,7 @@ algorithm
       algorithm
         args := list(convertExternalDeclArg(e) for e in extDecl.args);
         ret_arg := convertExternalDeclOutput(extDecl.outputRef);
-        decl := DAE.ExternalDecl.EXTERNALDECL(extDecl.name, args, ret_arg, extDecl.language, extDecl.ann);
+        decl := DAE.ExternalDecl.EXTERNALDECL(extDecl.name, args, ret_arg, extDecl.language, extDecl.ann, extDecl.structs);
       then
         DAE.FunctionDefinition.FUNCTION_EXT(parameters, decl);
   end match;

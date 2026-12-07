@@ -47,6 +47,7 @@ encapsulated package DAE
 // public imports
 import Absyn;
 import ClassInf;
+import Pointer;
 import SCode;
 import Values;
 
@@ -189,6 +190,11 @@ public uniontype EquationExp "An equation on residual or equality form has 1 or 
   end EQUALITY_EXPS;
 end EquationExp;
 
+public type EquationOrigin = enumeration(
+  EQUATION, // Written in an equation section
+  BINDING   // The binding of a component, moved to an equation by the frontend
+);
+
 public uniontype Element
   record VAR
     ComponentRef componentRef " The variable name";
@@ -243,6 +249,7 @@ public uniontype Element
     Exp exp;
     Exp array;
     ElementSource source "the origin of the component/equation/algorithm" ;
+    EquationOrigin origin;
   end INITIAL_ARRAY_EQUATION;
 
   record CONNECT_EQUATION "a connect equation"
@@ -263,6 +270,7 @@ public uniontype Element
     Exp lhs;
     Exp rhs;
     ElementSource source "the origin of the component/equation/algorithm" ;
+    EquationOrigin origin;
   end INITIAL_COMPLEX_EQUATION;
 
   record WHEN_EQUATION " a when equation"
@@ -414,12 +422,13 @@ public uniontype Function
     list<FunctionDefinition> functions "contains the body and an optional function derivative mapping";
     Type type_;
     SCode.Visibility visibility;
-    Boolean partialPrefix "MetaModelica extension";
+    Boolean partialPrefix;
     Boolean isImpure "Modelica 3.3 impure/pure, by default isImpure = false all the time only if prefix *impure* function is specified";
     InlineType inlineType;
     list<Integer> unusedInputs "The indices of any inputs not used in the function.";
     ElementSource source "the origin of the component/equation/algorithm" ;
     Option<SCode.Comment> comment;
+    Pointer<SideEffects> sideEffects;
   end FUNCTION;
 
   record RECORD_CONSTRUCTOR "A Modelica record constructor. The function can be generated from the Path and Type alone."
@@ -428,6 +437,13 @@ public uniontype Function
     ElementSource source "the origin of the component/equation/algorithm" ;
   end RECORD_CONSTRUCTOR;
 end Function;
+
+type SideEffects = enumeration(
+  UNKNOWN  "Not analysed yet.",
+  PENDING  "Being analysed.",
+  ABSENT   "A call can only return the outputs.",
+  POSSIBLE "A call can do more than return the outputs."
+);
 
 public uniontype InlineType
   record NORM_INLINE "Normal inline, inline as soon as possible"
@@ -630,8 +646,20 @@ public uniontype ExternalDecl
     ExtArg returnArg;
     String language;
     Option<SCode.Annotation> ann;
+    list<ExternalStruct> structs "The C mapping of the records the call passes";
   end EXTERNALDECL;
 end ExternalDecl;
+
+public uniontype ExternalStruct
+  "The C struct of a record, MLS 3.7, section 12.9.1.3."
+  record EXTERNAL_STRUCT
+    Absyn.Path path "The path of the record type";
+    String tag "The CStructTag, else the name of the record class; empty if the record has neither an Include nor a CStructTag annotation";
+    list<tuple<String, String>> cNames "Components with a CName annotation";
+    Option<SCode.Annotation> ann "The record's annotation, for Include and IncludeDirectory";
+    SourceInfo info;
+  end EXTERNAL_STRUCT;
+end ExternalStruct;
 
 public uniontype DAElist "A DAElist is a list of Elements. Variables, equations, functions,
   algorithms, etc. are all found in this list.
@@ -786,11 +814,6 @@ uniontype Statement "There are four kinds of statements:
     ElementSource source "the origin of the component/equation/algorithm" ;
   end STMT_ARRAY_INIT;
 
-  // MetaModelica extension. KS
-  record STMT_FAILURE
-    list<Statement> body;
-    ElementSource source "the origin of the component/equation/algorithm" ;
-  end STMT_FAILURE;
 end Statement;
 
 public
@@ -886,25 +909,11 @@ constant Type T_INTEGER_BOXED       = T_METABOXED(T_INTEGER_DEFAULT);
 constant Type T_STRING_BOXED        = T_METABOXED(T_STRING_DEFAULT);
 constant Type T_BOOL_BOXED          = T_METABOXED(T_BOOL_DEFAULT);
 constant Type T_METABOXED_DEFAULT   = T_METABOXED(T_UNKNOWN_DEFAULT);
-constant Type T_METALIST_DEFAULT    = T_METALIST(T_UNKNOWN_DEFAULT);
-constant Type T_NONE_DEFAULT        = T_METAOPTION(T_UNKNOWN_DEFAULT);
 constant Type T_ANYTYPE_DEFAULT     = T_ANYTYPE(NONE());
 constant Type T_UNKNOWN_DEFAULT     = T_UNKNOWN();
 constant Type T_NORETCALL_DEFAULT   = T_NORETCALL();
-constant Type T_METATYPE_DEFAULT    = T_METATYPE(T_UNKNOWN_DEFAULT);
-constant Type T_COMPLEX_DEFAULT     = T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("")), {}, NONE(), false) "default complex with unknown CiState";
-constant Type T_COMPLEX_DEFAULT_RECORD = T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("")), {}, NONE(), false) "default complex with record CiState";
-
-constant Type T_SOURCEINFO_DEFAULT_METARECORD = T_METARECORD(Absyn.QUALIFIED("SourceInfo",Absyn.IDENT("SOURCEINFO")), Absyn.IDENT("SourceInfo"), {}, 1, {
-    TYPES_VAR("fileName", dummyAttrVar, T_STRING_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("isReadOnly", dummyAttrVar, T_BOOL_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("lineNumberStart", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("columnNumberStart", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("lineNumberEnd", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("columnNumberEnd", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("lastModification", dummyAttrVar, T_REAL_DEFAULT, UNBOUND(), false, NONE())
-  }, true);
-constant Type T_SOURCEINFO_DEFAULT  = T_METAUNIONTYPE({Absyn.QUALIFIED("SourceInfo",Absyn.IDENT("SOURCEINFO"))},{},true,EVAL_SINGLETON_KNOWN_TYPE(T_SOURCEINFO_DEFAULT_METARECORD),Absyn.IDENT("SourceInfo"));
+constant Type T_COMPLEX_DEFAULT     = T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("")), {}, NONE()) "default complex with unknown CiState";
+constant Type T_COMPLEX_DEFAULT_RECORD = T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("")), {}, NONE()) "default complex with record CiState";
 
 // Arrays of unknown dimension, eg. Real[:]
 public constant Type T_ARRAY_REAL_NODIM    = T_ARRAY(T_REAL_DEFAULT,{DIM_UNKNOWN()});
@@ -962,7 +971,6 @@ public uniontype Type "models the different front-end and back-end types"
     ClassInf.State complexClassType "The type of a class";
     list<Var> varLst "The variables of a complex type";
     EqualityConstraint equalityConstraint;
-    Boolean usedExternally "If the record is passed to an external function at any point, we need to generate conversion functions for it (for instance to convert 'modelica_integer' to 'int')";
   end T_COMPLEX;
 
   record T_SUBTYPE_BASIC
@@ -979,11 +987,11 @@ public uniontype Type "models the different front-end and back-end types"
     Absyn.Path path;
   end T_FUNCTION;
 
-  record T_FUNCTION_REFERENCE_VAR "MetaModelica Function Reference that is a variable"
+  record T_FUNCTION_REFERENCE_VAR "Function reference that is a variable"
     Type functionType "the type of the function";
   end T_FUNCTION_REFERENCE_VAR;
 
-  record T_FUNCTION_REFERENCE_FUNC "MetaModelica Function Reference that is a direct reference to a function"
+  record T_FUNCTION_REFERENCE_FUNC "Function reference that is a direct reference to a function"
     Boolean builtin;
     Type functionType "type of the non-boxptr function";
   end T_FUNCTION_REFERENCE_FUNC;
@@ -1001,54 +1009,13 @@ public uniontype Type "models the different front-end and back-end types"
     Option<ClassInf.State> anyClassType "anyClassType - used for generic types. When class state present the type is assumed to be a complex type which has that restriction.";
   end T_ANYTYPE;
 
-  // MetaModelica extensions
-  record T_METALIST "MetaModelica list type"
-    Type ty "listType";
-  end T_METALIST;
-
-  record T_METATUPLE "MetaModelica tuple type"
-    list<Type> types;
-  end T_METATUPLE;
-
-  record T_METAOPTION "MetaModelica option type"
-    Type ty;
-  end T_METAOPTION;
-
-  record T_METAUNIONTYPE "MetaModelica Uniontype, added by simbj"
-    // TODO: You can't trust these fields as it seems MetaUtil.fixUniontype is sent empty elements when running dependency analysis
-    list<Absyn.Path> paths;
-    list<Type> typeVars;
-    Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-    EvaluateSingletonType singletonType;
-    Absyn.Path path;
-  end T_METAUNIONTYPE;
-
-  record T_METARECORD "MetaModelica Record, used by Uniontypes. added by simbj"
-    Absyn.Path path "the path to the record";
-    Absyn.Path utPath "the path to its uniontype; this is what we match the type against";
-    // If the metarecord constructor was added to the FunctionTree, this would
-    // not be needed. They are used to create the datatype in the runtime...
-    list<Type> typeVars;
-    Integer index; //The index in the uniontype
-    list<Var> fields;
-    Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-  end T_METARECORD;
-
-  record T_METAARRAY
-    Type ty;
-  end T_METAARRAY;
-
-  record T_METABOXED "Used for MetaModelica generic types"
+  record T_METABOXED "A boxed value, e.g. an argument of a function reference"
     Type ty;
   end T_METABOXED;
 
   record T_METAPOLYMORPHIC
     String name;
   end T_METAPOLYMORPHIC;
-
-  record T_METATYPE "this type contains all the meta types"
-    Type ty;
-  end T_METATYPE;
 
 end Type;
 
@@ -1071,24 +1038,6 @@ public uniontype CodeType
   record C_VARIABLENAMES "Array of VariableName"
   end C_VARIABLENAMES;
 end CodeType;
-
-uniontype EvaluateSingletonType "Is here because constants are not allowed to contain function pointers for some reason"
-  record EVAL_SINGLETON_TYPE_FUNCTION
-    EvaluateSingletonTypeFunction fun;
-    annotation(__OpenModelica_Retired = true);
-  end EVAL_SINGLETON_TYPE_FUNCTION;
-
-  record EVAL_SINGLETON_KNOWN_TYPE
-    Type ty;
-  end EVAL_SINGLETON_KNOWN_TYPE;
-
-  record NOT_SINGLETON
-  end NOT_SINGLETON;
-end EvaluateSingletonType;
-
-partial function EvaluateSingletonTypeFunction
-  output Type ty;
-end EvaluateSingletonTypeFunction;
 
 public constant FunctionAttributes FUNCTION_ATTRIBUTES_BUILTIN = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.PURE,false,FUNCTION_BUILTIN(NONE(), false),FP_NON_PARALLEL(),NoReturn.RETURNS);
 public constant FunctionAttributes FUNCTION_ATTRIBUTES_DEFAULT = FUNCTION_ATTRIBUTES(DEFAULT_INLINE(),false,Purity.PURE,false,FUNCTION_NOT_BUILTIN(),FP_NON_PARALLEL(),NoReturn.RETURNS);
@@ -1480,11 +1429,6 @@ uniontype Exp "Expressions
     Option<Exp> sz;
   end SIZE;
 
-  record CODE "Modelica AST constructor"
-    Absyn.CodeNode code;
-    Type ty;
-  end CODE;
-
   record EMPTY
     "an empty expression, meaning a constant without a binding. is used to be able to continue the evaluation of a model even if there are
      constants with no bindings. at the end, when we have the DAE we should have no EMPTY values or expressions in it when we need to simulate
@@ -1502,29 +1446,7 @@ uniontype Exp "Expressions
     ReductionIterators iterators;
   end REDUCTION;
 
-  /* Part of MetaModelica extension. KS */
-  record LIST "MetaModelica list"
-    list<Exp> valList;
-  end LIST;
-
-  record CONS "MetaModelica list cons"
-    Exp car;
-    Exp cdr;
-  end CONS;
-
-  record META_TUPLE
-    list<Exp> listExp;
-  end META_TUPLE;
-
-  record META_OPTION
-    Option<Exp> exp;
-  end META_OPTION;
-
-  /*
-    Holds a metarecord call
-     <metarecord>(<args>)
-  */
-  record METARECORDCALL //Metamodelica extension, simbj
+  record METARECORDCALL "A boxed record, e.g. a record argument of a partial function application"
     Absyn.Path path;
     list<Exp> args;
     list<String> fieldNames;
@@ -1532,36 +1454,29 @@ uniontype Exp "Expressions
     list<Type> typeVars;
   end METARECORDCALL;
 
-  record MATCHEXPRESSION
-    MatchType matchType;
-    list<Exp> inputs;
-    list<list<String>> aliases "input aliases (input as-bindings)";
-    list<Element> localDecls;
-    list<MatchCase> cases;
-    Type et;
-  end MATCHEXPRESSION;
-
-  record BOX "MetaModelica boxed value"
+  record BOX "Boxed value"
     Exp exp;
   end BOX;
 
-  record UNBOX "MetaModelica value unboxing (similar to a cast)"
+  record UNBOX "Value unboxing (similar to a cast)"
     Exp exp;
     Type ty;
   end UNBOX;
 
   record SHARED_LITERAL
     "Before code generation, we make a pass that replaces constant literals
-    with a SHARED_LITERAL expression. Any immutable type can be shared:
-    basic MetaModelica types and Modelica strings are fine. There is no point
-    to share Real, Integer, Boolean or Enum though."
+    with a SHARED_LITERAL expression. Any immutable type can be shared, e.g.
+    strings. There is no point to share Real, Integer, Boolean or Enum though."
     Integer index "A unique indexing that can be used to point to a single shared literal in generated code";
     Exp exp "For printing strings, code generators that do not support this kind of literal, or for getting the type in case the code generator needs that";
   end SHARED_LITERAL;
 
-  record PATTERN "(x,1,ROOT(a as _,false,_)) := rhs; MetaModelica extension"
-    Pattern pattern;
-  end PATTERN;
+  record LET "let name = binding in body. The binding is evaluated one
+    time, and references to name in body have its value."
+    Ident name;
+    Exp binding;
+    Exp body;
+  end LET;
 
   /* --- */
 
@@ -1627,71 +1542,6 @@ public uniontype ReductionIterator
 end ReductionIterator;
 
 public type ReductionIterators = list<ReductionIterator> "NOTE: OMC only handles one iterator for now";
-
-public uniontype MatchCase
-  record CASE
-    list<Pattern> patterns "ELSE is handled by not doing pattern-matching";
-    Option<Exp> patternGuard "Guard-expression";
-    list<Element> localDecls;
-    list<Statement> body;
-    Option<Exp> result;
-    SourceInfo resultInfo "We need to keep the line info here so we can set a breakpoint at the last statement of a match-expression";
-    Integer jump "the number of iterations we should skip if we succeed with pattern-matching, but don't succeed";
-    SourceInfo info;
-  end CASE;
-end MatchCase;
-
-public uniontype MatchType
-  record MATCHCONTINUE end MATCHCONTINUE;
-  record TRY_STACKOVERFLOW end TRY_STACKOVERFLOW;
-  record MATCH
-    Option<tuple<Integer,Type,Integer>> switch "The index of the pattern to switch over, its type and the value to divide string hashes with";
-  end MATCH;
-end MatchType;
-
-public uniontype Pattern "Patterns deconstruct expressions"
-  record PAT_WILD "_"
-  end PAT_WILD;
-  record PAT_CONSTANT "compare to this constant value using equality"
-    Option<Type> ty "so we can unbox if needed";
-    Exp exp;
-  end PAT_CONSTANT;
-  record PAT_AS "id as pat"
-    String id;
-    Option<Type> ty "so we can unbox if needed";
-    Attributes attr "so we know if the ident is parameter or assignable";
-    Pattern pat;
-  end PAT_AS;
-  record PAT_AS_FUNC_PTR "id as pat"
-    String id;
-    Pattern pat;
-  end PAT_AS_FUNC_PTR;
-  record PAT_META_TUPLE "(pat1,...,patn)"
-    list<Pattern> patterns;
-  end PAT_META_TUPLE;
-  record PAT_CALL_TUPLE "(pat1,...,patn)"
-    list<Pattern> patterns;
-  end PAT_CALL_TUPLE;
-  record PAT_CONS "head::tail"
-    Pattern head;
-    Pattern tail;
-  end PAT_CONS;
-  record PAT_CALL "RECORD(pat1,...,patn); all patterns are positional"
-    Absyn.Path name;
-    Integer index;
-    list<Pattern> patterns;
-    list<Var> fields; // Needed to be able to bind a variable to the fields
-    list<Type> typeVars;
-    Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-  end PAT_CALL;
-  record PAT_CALL_NAMED "RECORD(pat1,...,patn); all patterns are named"
-    Absyn.Path name;
-    list<tuple<Pattern,String,Type>> patterns;
-  end PAT_CALL_NAMED;
-  record PAT_SOME "SOME(pat)"
-    Pattern pat;
-  end PAT_SOME;
-end Pattern;
 
 public
 uniontype Operator "Operators which are overloaded in the abstract syntax are here

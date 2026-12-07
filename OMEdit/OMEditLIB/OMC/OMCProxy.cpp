@@ -47,35 +47,20 @@
 #include "Options/OptionsDialog.h"
 #include "Modeling/MessagesWidget.h"
 #include "util/simulation_options.h"
-#ifdef OMC_RUST_ABI
-// Rust omc port in-process: the self-contained MMC-replacement (mmc_mk_*,
-// MMC_STRINGDATA, the MMC_TRY no-op control flow, the full threadData_t with the
-// callback fields, printStacktraceMessages) plus the JSON walker, with no OMC
-// MMC runtime / Boehm GC. omc_error.h would otherwise pull in the real MMC ABI.
 #include "omc_rust_embedding.h"
-#else
-#include "util/omc_error.h"
-#endif
 #include "FlatModelica/Expression.h"
 
 extern "C" {
 int omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
 void* omc_Main_init(void *threadData, void *args);
-void omc_System_initGarbageCollector(void *threadData);
 #if defined(_WIN32)
 void omc_Main_setWindowsPaths(threadData_t *threadData, void* _inOMHome);
 #endif
-#if !defined(__EMSCRIPTEN__) && defined(OMC_RUST_ABI)
+#if !defined(__EMSCRIPTEN__)
 void omc_compiler_clear_cancel();                       // Rust in-process: reset the cancel flag per op
 void omc_compiler_set_pump_callback(void (*cb)(void));  // register the event-pump callback
 int omc_compiler_progress_permille();                   // 0..1000, or <0 for indeterminate
 int omc_compiler_progress_phase();                      // PHASE_* (0 idle)
-#elif !defined(__EMSCRIPTEN__)
-void System_clearCancel();                              // classic C omc runtime
-void System_setPumpCallback(void (*cb)(void));
-int System_progressPermille();
-int System_progressPhase();
-const char* System_progressMessage();                   // label of the step in progress, "" if none
 #endif
 }
 
@@ -855,19 +840,9 @@ static void omcDriveNativeProgress()
 {
   MainWindow *w = MainWindow::instance();
   if (!w || !w->getProgressBar() || !w->getStatusBar()) return;
-#if defined(OMC_RUST_ABI)
   int phase = omc_compiler_progress_phase();
   int permille = omc_compiler_progress_permille();
-  // The Rust runtime has no message channel yet, so the phase label is all there is.
   const QString label = omcPhaseLabel(phase);
-#else
-  int phase = System_progressPhase();
-  int permille = System_progressPermille();
-  // A step that names itself, e.g. which FMU platform is being built, says more
-  // than the generic phase label.
-  const char *message = System_progressMessage();
-  const QString label = (message && *message) ? QString::fromUtf8(message) : omcPhaseLabel(phase);
-#endif
   if (phase == 0) return; // nothing reported yet
   QProgressBar *bar = w->getProgressBar();
   if (!bar->isVisible()) {
@@ -907,11 +882,7 @@ extern "C" void omedit_pump_events()
 
 static void omedit_set_pump(bool install)
 {
-#if defined(OMC_RUST_ABI)
   omc_compiler_set_pump_callback(install ? omedit_pump_events : nullptr);
-#else
-  System_setPumpCallback(install ? omedit_pump_events : nullptr);
-#endif
 }
 #endif // !__EMSCRIPTEN__
 
@@ -927,11 +898,7 @@ OMCLongOperation::OMCLongOperation()
   if (g_omcLongOperationDepth > 1) {
     return;
   }
-#if defined(OMC_RUST_ABI)
   omc_compiler_clear_cancel();
-#else
-  System_clearCancel();
-#endif
   omedit_set_pump(true);
   if (MainWindow::instance()) {
     MainWindow::instance()->setOmcOperationRunning(true);
@@ -974,12 +941,9 @@ int OMCProxy::simulationProgress()
 #if defined(__EMSCRIPTEN__)
   const int phase = omedit_progress_phase();
   const int permille = omedit_progress_permille();
-#elif defined(OMC_RUST_ABI)
+#else
   const int phase = omc_compiler_progress_phase();
   const int permille = omc_compiler_progress_permille();
-#else
-  const int phase = System_progressPhase();
-  const int permille = System_progressPermille();
 #endif
   return phase == 5 ? permille : -1;
 }
@@ -1011,9 +975,9 @@ OMCProxy::OMCProxy(threadData_t* threadData, QWidget *pParent)
   mpOMCLoggerTextBox->setUseTimer(false);
   mpOMCLoggerTextBox->setFont(QFont(Helper::monospacedFontInfo.family()));
   mpExpressionTextBox = new CustomExpressionBox(this);
-  connect(mpExpressionTextBox, SIGNAL(returnPressed()), SLOT(sendCustomExpression()));
+  connect(mpExpressionTextBox, &CustomExpressionBox::returnPressed, this, &OMCProxy::sendCustomExpression);
   mpOMCLoggerSendButton = new QPushButton(Helper::send);
-  connect(mpOMCLoggerSendButton, SIGNAL(clicked()), SLOT(sendCustomExpression()));
+  connect(mpOMCLoggerSendButton, &QPushButton::clicked, this, &OMCProxy::sendCustomExpression);
   // Set the OMC Logger widget Layout
   QHBoxLayout *pHorizontalLayout = new QHBoxLayout;
   pHorizontalLayout->setContentsMargins(0, 0, 0, 0);
@@ -1195,8 +1159,6 @@ bool OMCProxy::initializeOMC(threadData_t *threadData)
   void *args = mmc_mk_nil();
   QString locale = "+locale=" + settingsLocale.name();
   args = mmc_mk_cons(mmc_mk_scon(locale.toUtf8().constData()), args);
-  // initialize garbage collector
-  omc_System_initGarbageCollector(NULL);
   MMC_TRY_TOP_INTERNAL()
   omc_Main_init(threadData, args);
   threadData->plotClassPointer = MainWindow::instance();
@@ -1206,9 +1168,9 @@ bool OMCProxy::initializeOMC(threadData_t *threadData)
   MMC_CATCH_TOP(return false;)
   mpOMCInterface = new OMCInterface(threadData);
 #endif
-  connect(mpOMCInterface, SIGNAL(logCommand(QString)), this, SLOT(logCommand(QString)));
-  connect(mpOMCInterface, SIGNAL(logResponse(QString,QString,double)), this, SLOT(logResponse(QString,QString,double)));
-  connect(mpOMCInterface, SIGNAL(throwException(QString)), SLOT(showException(QString)));
+  connect(mpOMCInterface, &OMCInterface::logCommand, this, QOverload<QString>::of(&OMCProxy::logCommand));
+  connect(mpOMCInterface, &OMCInterface::logResponse, this, [this](QString command, QString response, double elapsed) { logResponse(command, response, elapsed); });
+  connect(mpOMCInterface, &OMCInterface::throwException, this, &OMCProxy::showException);
   mHasInitialized = true;
   setOMEditDebugFlag();
   // get OpenModelica version
@@ -3438,7 +3400,7 @@ int OMCProxy::readSimulationResultSize(QString fileName)
  */
 QStringList OMCProxy::readSimulationResultVars(QString fileName)
 {
-  QStringList variablesList = mpOMCInterface->readSimulationResultVars(fileName, true, false);
+  QStringList variablesList = mpOMCInterface->readSimulationResultVars(fileName, true, false, true);
   printMessagesStringInternal();
   // close the simulation result file.
   closeSimulationResultFile();
@@ -3574,12 +3536,16 @@ OMCInterface::getSimulationOptions_res OMCProxy::getSimulationOptions(QString cl
  * \param fileNamePrefix
  * \param platforms
  * \param includeResources
+ * \param method
+ * \param experiment
  * \return
  */
-QString OMCProxy::buildModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources, QString method)
+QString OMCProxy::buildModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources,
+                                QString method, const FMUDefaultExperiment &experiment)
 {
   fileNamePrefix = fileNamePrefix.isEmpty() ? "<default>" : fileNamePrefix;
-  QString fmuFileName = mpOMCInterface->buildModelFMU(className, version, type, fileNamePrefix, platforms, includeResources, method);
+  QString fmuFileName = mpOMCInterface->buildModelFMU(className, version, type, fileNamePrefix, platforms, includeResources, method, experiment.startTime,
+                                                      experiment.stopTime, experiment.numberOfIntervals, experiment.stepSize, experiment.tolerance);
   printMessagesStringInternal();
   return fmuFileName;
 }
@@ -3593,12 +3559,16 @@ QString OMCProxy::buildModelFMU(QString className, QString version, QString type
  * \param fileNamePrefix
  * \param platforms
  * \param includeResources
+ * \param method
+ * \param experiment
  * \return
  */
-bool OMCProxy::translateModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources)
+bool OMCProxy::translateModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources,
+                                 QString method, const FMUDefaultExperiment &experiment)
 {
   fileNamePrefix = fileNamePrefix.isEmpty() ? "<default>" : fileNamePrefix;
-  bool result = mpOMCInterface->translateModelFMU(className, version, type, fileNamePrefix, platforms, includeResources);
+  bool result = mpOMCInterface->translateModelFMU(className, version, type, fileNamePrefix, platforms, includeResources, method, experiment.startTime,
+                                                  experiment.stopTime, experiment.numberOfIntervals, experiment.stepSize, experiment.tolerance);
   printMessagesStringInternal();
   return result;
 }
@@ -3781,16 +3751,6 @@ bool OMCProxy::clearCommandLineOptions()
 void OMCProxy::setOMEditDebugFlag()
 {
   setCommandLineOptions("-d=omedit");
-}
-
-bool OMCProxy::enableNewInstantiation()
-{
-  return mpOMCInterface->enableNewInstantiation();
-}
-
-bool OMCProxy::disableNewInstantiation()
-{
-  return mpOMCInterface->disableNewInstantiation();
 }
 
 /*!
@@ -4525,9 +4485,8 @@ QList<QString> OMCProxy::getAvailablePackageConversionsFrom(const QString &pkg, 
 }
 
 /*
- * Accessors exported by the compiler runtime (Compiler/runtime/ModelInstanceReference_omc.c)
- * for the getModelInstanceReference (issue #15219) handle registry. They are linked in via
- * OpenModelicaCompiler. _get returns the boxed (list-form) JSON value for a handle and
+ * Accessors exported by OpenModelicaCompiler for the getModelInstanceReference (issue #15219)
+ * handle registry. _get returns the boxed (list-form) JSON value for a handle and
  * _release frees the registry slot.
  */
 #if !defined(__EMSCRIPTEN__)
@@ -4544,27 +4503,12 @@ extern "C" int ModelInstanceReference_release(int handle);
  * \param value boxed JSON uniontype value
  * \return
  */
-/* Converts a boxed MetaModelica string to a QString.
- * MMC_STRINGDATA expands to a struct member declared as `char data[1]` (a flexible array
- * member with a bogus size of 1), so its type is char[1], not char*. Passed directly to
- * QString::fromUtf8 that array binds Qt's QByteArrayView overload using the *declared* size
- * (1 byte), truncating every string to its first character. The explicit (const char*) cast
- * forces array-to-pointer decay so the strlen-based fromUtf8(const char*) overload is used. */
-#ifndef OMC_RUST_ABI
-static QString stringFromMM(void *mmString)
-{
-  return QString::fromUtf8((const char*) MMC_STRINGDATA(mmString));
-}
-#endif
-
 // Not on wasm: the boxed value lives in the worker, so getModelInstance() uses
 // the JSON-string path instead and this walker is never referenced.
-#if defined(OMC_RUST_ABI) && !defined(__EMSCRIPTEN__)
-// Rust omc port: the boxed value is the port's own JSON tree, walked through the
-// typed omc_json_* C ABI (openmodelica_backend_main::ModelInstanceReference)
-// rather than MMC record/cons-cell macros. Node kinds match the MMC version's
-// JSON.* constructors; the value reaches here normalised to list form
-// (LIST_OBJECT/LIST), so only those aggregates appear.
+#if !defined(__EMSCRIPTEN__)
+// The boxed value is the Rust omc's JSON tree
+// (openmodelica_backend_main::ModelInstanceReference), walked through the
+// omc_json_* C ABI.
 QJsonValue OMCProxy::jsonValueFromMM(void *value)
 {
   switch (omc_json_kind(value)) {
@@ -4607,46 +4551,6 @@ QJsonValue OMCProxy::jsonValueFromMM(void *value)
       // OMC_JSON_NULL, and defensively OBJECT/ARRAY which should never reach here after normalisation.
       return QJsonValue(QJsonValue::Null);
   }
-}
-#elif !defined(OMC_RUST_ABI)
-QJsonValue OMCProxy::jsonValueFromMM(void *value)
-{
-  // A boxed uniontype record stores its record_description in slot 0 and its fields in slots 1..n.
-  struct record_description *desc = (struct record_description*) MMC_STRUCTDATA(value)[0];
-  const char *name = desc->name;
-  if (strcmp(name, "JSON.LIST_OBJECT") == 0) {
-    QJsonObject object;
-    void *lst = MMC_STRUCTDATA(value)[1];
-    while (!MMC_NILTEST(lst)) {
-      // each element is a tuple<String, JSON>: slot 0 is the key, slot 1 is the value (tuples carry no descriptor).
-      void *pair = MMC_CAR(lst);
-      object.insert(stringFromMM(MMC_STRUCTDATA(pair)[0]), jsonValueFromMM(MMC_STRUCTDATA(pair)[1]));
-      lst = MMC_CDR(lst);
-    }
-    return object;
-  } else if (strcmp(name, "JSON.LIST") == 0) {
-    QJsonArray array;
-    void *lst = MMC_STRUCTDATA(value)[1];
-    while (!MMC_NILTEST(lst)) {
-      array.append(jsonValueFromMM(MMC_CAR(lst)));
-      lst = MMC_CDR(lst);
-    }
-    return array;
-  } else if (strcmp(name, "JSON.STRING") == 0) {
-    return QJsonValue(stringFromMM(MMC_STRUCTDATA(value)[1]));
-  } else if (strcmp(name, "JSON.INTEGER") == 0) {
-    // qint64 (not double) so the value is integer-typed, matching QJsonDocument::fromJson
-    // which parses whole numbers as integers (Qt distinguishes integer vs double QJsonValues).
-    return QJsonValue((qint64) MMC_UNTAGFIXNUM(MMC_STRUCTDATA(value)[1]));
-  } else if (strcmp(name, "JSON.NUMBER") == 0) {
-    return QJsonValue(mmc_prim_get_real(MMC_STRUCTDATA(value)[1]));
-  } else if (strcmp(name, "JSON.TRUE") == 0) {
-    return QJsonValue(true);
-  } else if (strcmp(name, "JSON.FALSE") == 0) {
-    return QJsonValue(false);
-  }
-  // JSON.NULL, and defensively JSON.OBJECT/JSON.ARRAY which should never reach here after normalisation.
-  return QJsonValue(QJsonValue::Null);
 }
 #endif // jsonValueFromMM (not on wasm)
 

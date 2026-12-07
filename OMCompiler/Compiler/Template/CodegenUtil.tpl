@@ -102,18 +102,6 @@ template replaceDotAndUnderscore(String str)
   System.unquoteIdentifier(str_underscores)
 end replaceDotAndUnderscore;
 
-template getGeneralTarget(String str)
-::=
-  match str
-  case "msvc10"
-  case "msvc12"
-  case "msvc13"
-  case "msvc15"
-  case "msvc19"
-  then "msvc"
-  else str
-end getGeneralTarget;
-
 template underscorePath(Absyn.Path path)
  "Generate paths with components separated by underscores.
   Replaces also the . in identifiers with _.
@@ -315,17 +303,6 @@ template variabilityString(BackendDAE.VarKind varKind)
   end match
 end variabilityString;
 
-template getAliasVar(AliasVariable aliasvar)
- "Returns the alias Attribute of ScalarVariable."
-::=
-  match aliasvar
-    case NOALIAS(__) then '"noAlias"'
-    case ALIAS(__) then '"alias" aliasVariable="<%crefStrNoUnderscore(varName)%>"'
-    case NEGATEDALIAS(__) then '"negatedAlias" aliasVariable="<%crefStrNoUnderscore(varName)%>"'
-    else '"noAlias"'
-end getAliasVar;
-
-
 /*********************************************************************
  *********************************************************************
  *                       Paths
@@ -358,18 +335,6 @@ let() = Tpl.addSourceTemplateError(errMessage, srcInfo)
 #error "<% Error.infoStr(srcInfo) %> <% errMessage %>"<%\n%>
 >>
 end error;
-
-//for completeness; although the error() template above is preferable
-template errorMsg(String errMessage)
-"Example template error reporting template
- that is reporting only the error message without the usage of source infotmation."
-::=
-let() = Tpl.addTemplateError(errMessage)
-<<
-
-#error "<% errMessage %>"<%\n%>
->>
-end errorMsg;
 
 /* public */ template extFunctionName(String name, String language) "used in Compiler/Template/CodegenFMU.tpl"
 ::=

@@ -76,6 +76,8 @@
 #include <QToolButton>
 #include <QStringBuilder>
 
+#include <algorithm>
+
 const QString cutCopyPasteComponentsConnectionsFormat("application/OMEdit.cut-copy-paste-components-connections");
 const QString cutCopyPasteComponentsFormat("application/OMEdit.cut-copy-paste-components");
 const QString cutCopyPasteConnectionsFormat("application/OMEdit.cut-copy-paste-connections");
@@ -135,6 +137,7 @@ GraphicsScene::GraphicsScene(StringHandler::ViewType viewType, ModelWidget *pMod
   : QGraphicsScene(pModelWidget), mViewType(viewType)
 {
   mpModelWidget = pModelWidget;
+  connect(this, &QGraphicsScene::selectionChanged, mpModelWidget, &ModelWidget::updatePositionLabel);
 }
 
 /*!
@@ -175,6 +178,8 @@ GraphicsView::GraphicsView(StringHandler::ViewType viewType, ModelWidget *pModel
   mIsCreatingBitmapShape = false;
   mIsPanning = false;
   mLastMouseEventPos = QPoint(0, 0);
+  mLastMouseScenePosition = QPoint(0, 0);
+  mHasLastMouseScenePosition = false;
   mpClickedComponent = 0;
   mpClickedState = 0;
   setIsMovingComponentsAndShapes(false);
@@ -1034,17 +1039,25 @@ void GraphicsView::addElementToClass(Element *pElement)
  * \param insertedClassName - the name of the class that is dragged or duplicated.
  * \param containingClassName - the name of the containing class where the component is dropped or duplicated model is added.
  * \param updateParentText - update the text of the parent.
+ * \param version - the version of the package. If empty, the version of the loaded package is used.
  */
-void GraphicsView::addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText)
+void GraphicsView::addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText, const QString &version)
 {
   LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
   // get the toplevel class of dragged component or duplicated model
   QString packageName = StringHandler::getFirstWordBeforeDot(insertedClassName);
-  LibraryTreeItem *pPackageLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(packageName);
+  QString packageVersion = version;
+  if (packageVersion.isEmpty()) {
+    LibraryTreeItem *pPackageLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(packageName);
+    if (!pPackageLibraryTreeItem) {
+      return;
+    }
+    packageVersion = pPackageLibraryTreeItem->mClassInformation.version;
+  }
   // get the top level class of containing class
   QString topLevelClassName = StringHandler::getFirstWordBeforeDot(containingClassName);
   LibraryTreeItem *pTopLevelLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(topLevelClassName);
-  if (pPackageLibraryTreeItem && pTopLevelLibraryTreeItem) {
+  if (pTopLevelLibraryTreeItem) {
     // get uses annotation of the toplevel class
     QList<QList<QString > > usesAnnotation = MainWindow::instance()->getOMCProxy()->getUses(pTopLevelLibraryTreeItem->getNameStructure());
     QStringList newUsesAnnotation;
@@ -1056,10 +1069,10 @@ void GraphicsView::addUsesAnnotation(const QString &insertedClassName, const QSt
       }
     }
     // if the package has version only then add the uses annotation
-    if (!pPackageLibraryTreeItem->mClassInformation.version.isEmpty() &&
+    if (!packageVersion.isEmpty() &&
         // Do not add a uses-annotation to itself
         pTopLevelLibraryTreeItem->getNameStructure() != packageName) {
-      newUsesAnnotation.append(QString("%1(version=\"%2\")").arg(packageName).arg(pPackageLibraryTreeItem->mClassInformation.version));
+      newUsesAnnotation.append(QString("%1(version=\"%2\")").arg(packageName).arg(packageVersion));
       QString usesAnnotationString = QString("annotate=$annotation(uses(%1))").arg(newUsesAnnotation.join(","));
       MainWindow::instance()->getOMCProxy()->addClassAnnotation(pTopLevelLibraryTreeItem->getNameStructure(), usesAnnotationString);
       // if save folder structure then update the parent package
@@ -1517,12 +1530,10 @@ bool GraphicsView::addConnectionToClass(LineAnnotation *pConnectionLineAnnotatio
     }
   } else {
     MainWindow *pMainWindow = MainWindow::instance();
-    // update connectorSizing on start component if exists
-    bool isStartComponentConnectorSizing = GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pConnectionLineAnnotation->getStartElement());
-    // update connectorSizing on end component if exists
-    bool isEndComponentConnectorSizing = GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pConnectionLineAnnotation->getEndElement());
+    Element *pStartElement = pConnectionLineAnnotation->getStartElement();
+    Element *pEndElement = pConnectionLineAnnotation->getEndElement();
     if (deleteUndo) {
-      if (isStartComponentConnectorSizing) {
+      if (pStartElement && pStartElement->isConnectorSizing()) {
         int connectionIndex = numberOfElementConnections(pConnectionLineAnnotation->getStartElement(), pConnectionLineAnnotation) + 1;
         QString newStartComponentName = updateConnectionIndexes(pConnectionLineAnnotation->getStartElementName(), connectionIndex);
         if (!newStartComponentName.isEmpty()) {
@@ -1530,7 +1541,7 @@ bool GraphicsView::addConnectionToClass(LineAnnotation *pConnectionLineAnnotatio
           pConnectionLineAnnotation->updateToolTip();
         }
       }
-      if (isEndComponentConnectorSizing) {
+      if (pEndElement && pEndElement->isConnectorSizing()) {
         int connectionIndex = numberOfElementConnections(pConnectionLineAnnotation->getEndElement(), pConnectionLineAnnotation) + 1;
         QString newEndComponentName = updateConnectionIndexes(pConnectionLineAnnotation->getEndElementName(), connectionIndex);
         if (!newEndComponentName.isEmpty()) {
@@ -1549,6 +1560,9 @@ bool GraphicsView::addConnectionToClass(LineAnnotation *pConnectionLineAnnotatio
                                                             Helper::scriptingKind, Helper::errorLevel));
       return false;
     }
+    // update connectorSizing only after omc accepts the connection
+    GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pStartElement, pConnectionLineAnnotation);
+    GraphicsView::updateElementConnectorSizingParameter(this, mpModelWidget->getLibraryTreeItem()->getNameStructure(), pEndElement, pConnectionLineAnnotation);
   }
   return true;
 }
@@ -1736,20 +1750,33 @@ int GraphicsView::numberOfElementConnections(Element *pElement, LineAnnotation *
     if (pExcludeConnectionLineAnnotation && pExcludeConnectionLineAnnotation == pConnectionLineAnnotation) {
       continue;
     }
-    if (pConnectionLineAnnotation->getStartElement() == pElement || pConnectionLineAnnotation->getEndElement() == pElement) {
-      // always count one connection if we are in here. Then look for array connections.
-      connections++;
-      QString connectionElementName;
-      if (pConnectionLineAnnotation->getStartElement() == pElement) {
-        connectionElementName = pConnectionLineAnnotation->getStartElementName();
-      } else {
-        connectionElementName = pConnectionLineAnnotation->getEndElementName();
-      }
-      QStringList range = elementIndexesRangeInConnection(connectionElementName);
-      if (range.size() > 1) {
-        connections += (range.at(1).toInt() - range.at(0).toInt());
-      }
-    }
+    connections += numberOfElementConnectionsInConnection(pElement, pConnectionLineAnnotation);
+  }
+  return connections;
+}
+
+/*!
+ * \brief GraphicsView::numberOfElementConnectionsInConnection
+ * Counts the connections of the element in one connection, e.g., 3 for element[2:4].
+ * \param pElement
+ * \param pConnectionLineAnnotation
+ * \return
+ */
+int GraphicsView::numberOfElementConnectionsInConnection(Element *pElement, LineAnnotation *pConnectionLineAnnotation)
+{
+  QString connectionElementName;
+  if (pConnectionLineAnnotation->getStartElement() == pElement) {
+    connectionElementName = pConnectionLineAnnotation->getStartElementName();
+  } else if (pConnectionLineAnnotation->getEndElement() == pElement) {
+    connectionElementName = pConnectionLineAnnotation->getEndElementName();
+  } else {
+    return 0;
+  }
+  // A connection counts as one, e.g., element or element[2]. A range counts each index in it, e.g., element[2:4] counts as three.
+  int connections = 1;
+  QStringList range = elementIndexesRangeInConnection(connectionElementName);
+  if (range.size() > 1) {
+    connections += range.at(1).toInt() - range.at(0).toInt();
   }
   return connections;
 }
@@ -2878,50 +2905,50 @@ void GraphicsView::createActions()
   // parameters Action
   mpParametersAction = new QAction(Helper::parameters, this);
   mpParametersAction->setStatusTip(tr("Shows the class parameters"));
-  connect(mpParametersAction, SIGNAL(triggered()), SLOT(showParameters()));
+  connect(mpParametersAction, &QAction::triggered, this, &GraphicsView::showParameters);
   // Graphics View Properties Action
   if (mpModelWidget->getLibraryTreeItem()->isSSP()) {
     mpPropertiesAction = new QAction(Helper::systemSimulationInformation, this);
   } else {
     mpPropertiesAction = new QAction(Helper::properties, this);
   }
-  connect(mpPropertiesAction, SIGNAL(triggered()), SLOT(showGraphicsViewProperties()));
+  connect(mpPropertiesAction, &QAction::triggered, this, &GraphicsView::showGraphicsViewProperties);
   // rename Action
   mpRenameAction = new QAction(Helper::rename, this);
   mpRenameAction->setStatusTip(Helper::renameTip);
-  connect(mpRenameAction, SIGNAL(triggered()), SLOT(showRenameDialog()));
+  connect(mpRenameAction, &QAction::triggered, this, &GraphicsView::showRenameDialog);
   // Actions for shapes and Components
   // Manhattanize Action
   mpManhattanizeAction = new QAction(tr("Manhattanize"), this);
   mpManhattanizeAction->setStatusTip(tr("Manhattanize the lines"));
   mpManhattanizeAction->setDisabled(isSystemLibrary);
-  connect(mpManhattanizeAction, SIGNAL(triggered()), SLOT(manhattanizeItems()));
+  connect(mpManhattanizeAction, &QAction::triggered, this, &GraphicsView::manhattanizeItems);
   // Delete Action
   mpDeleteAction = new QAction(ResourceCache::getIcon(":/Resources/icons/delete.svg"), Helper::deleteStr, this);
   mpDeleteAction->setStatusTip(tr("Deletes the item"));
   mpDeleteAction->setShortcut(QKeySequence::Delete);
   mpDeleteAction->setDisabled(isSystemLibrary);
-  connect(mpDeleteAction, SIGNAL(triggered()), SLOT(deleteItems()));
+  connect(mpDeleteAction, &QAction::triggered, this, &GraphicsView::deleteItems);
   // cut action
   mpCutAction = new QAction(ResourceCache::getIcon(":/Resources/icons/cut.svg"), tr("Cut"), this);
   mpCutAction->setShortcut(QKeySequence("Ctrl+x"));
   mpCutAction->setDisabled(isSystemLibrary);
-  connect(mpCutAction, SIGNAL(triggered()), SLOT(cutItems()));
+  connect(mpCutAction, &QAction::triggered, this, &GraphicsView::cutItems);
   // copy action
   mpCopyAction = new QAction(ResourceCache::getIcon(":/Resources/icons/copy.svg"), Helper::copy, this);
   mpCopyAction->setShortcut(QKeySequence("Ctrl+c"));
-  connect(mpCopyAction, SIGNAL(triggered()), SLOT(copyItems()));
+  connect(mpCopyAction, &QAction::triggered, this, QOverload<>::of(&GraphicsView::copyItems));
   // paste action
   mpPasteAction = new QAction(ResourceCache::getIcon(":/Resources/icons/paste.svg"), tr("Paste"), this);
   mpPasteAction->setShortcut(QKeySequence("Ctrl+v"));
   mpPasteAction->setDisabled(isSystemLibrary);
-  connect(mpPasteAction, SIGNAL(triggered()), SLOT(pasteItems()));
+  connect(mpPasteAction, &QAction::triggered, this, [this]() { pasteItems(); });
   // Duplicate Action
   mpDuplicateAction = new QAction(ResourceCache::getIcon(":/Resources/icons/duplicate.svg"), Helper::duplicate, this);
   mpDuplicateAction->setStatusTip(Helper::duplicateTip);
   mpDuplicateAction->setShortcut(QKeySequence("Ctrl+d"));
   mpDuplicateAction->setDisabled(isSystemLibrary);
-  connect(mpDuplicateAction, SIGNAL(triggered()), SLOT(duplicateItems()));
+  connect(mpDuplicateAction, &QAction::triggered, this, QOverload<>::of(&GraphicsView::duplicateItems));
   // Bring To Front Action
   mpBringToFrontAction = new QAction(ResourceCache::getIcon(":/Resources/icons/bring-to-front.svg"), tr("Bring to Front"), this);
   mpBringToFrontAction->setStatusTip(tr("Brings the item to front"));
@@ -2947,41 +2974,45 @@ void GraphicsView::createActions()
   mpRotateClockwiseAction->setStatusTip(tr("Rotates the item clockwise"));
   mpRotateClockwiseAction->setShortcut(QKeySequence("Ctrl+r"));
   mpRotateClockwiseAction->setDisabled(isSystemLibrary);
-  connect(mpRotateClockwiseAction, SIGNAL(triggered()), SLOT(rotateClockwise()));
+  connect(mpRotateClockwiseAction, &QAction::triggered, this, &GraphicsView::rotateClockwise);
   // Rotate Anti-ClockWise Action
   mpRotateAntiClockwiseAction = new QAction(ResourceCache::getIcon(":/Resources/icons/rotateanticlockwise.svg"), tr("Rotate Anticlockwise"), this);
   mpRotateAntiClockwiseAction->setStatusTip(tr("Rotates the item anticlockwise"));
   mpRotateAntiClockwiseAction->setShortcut(QKeySequence("Ctrl+Shift+r"));
   mpRotateAntiClockwiseAction->setDisabled(isSystemLibrary);
-  connect(mpRotateAntiClockwiseAction, SIGNAL(triggered()), SLOT(rotateAntiClockwise()));
+  connect(mpRotateAntiClockwiseAction, &QAction::triggered, this, &GraphicsView::rotateAntiClockwise);
   // Flip Horizontal Action
   mpFlipHorizontalAction = new QAction(ResourceCache::getIcon(":/Resources/icons/flip-horizontal.svg"), tr("Flip Horizontal"), this);
   mpFlipHorizontalAction->setStatusTip(tr("Flips the item horizontally"));
   mpFlipHorizontalAction->setShortcut(QKeySequence("h"));
   mpFlipHorizontalAction->setDisabled(isSystemLibrary);
-  connect(mpFlipHorizontalAction, SIGNAL(triggered()), SLOT(flipHorizontal()));
+  connect(mpFlipHorizontalAction, &QAction::triggered, this, &GraphicsView::flipHorizontal);
   // Flip Vertical Action
   mpFlipVerticalAction = new QAction(ResourceCache::getIcon(":/Resources/icons/flip-vertical.svg"), tr("Flip Vertical"), this);
   mpFlipVerticalAction->setStatusTip(tr("Flips the item vertically"));
   mpFlipVerticalAction->setShortcut(QKeySequence("v"));
   mpFlipVerticalAction->setDisabled(isSystemLibrary);
-  connect(mpFlipVerticalAction, SIGNAL(triggered()), SLOT(flipVertical()));
+  connect(mpFlipVerticalAction, &QAction::triggered, this, &GraphicsView::flipVertical);
   // create connector Action
   mpCreateConnectorAction = new QAction(tr("Create Connector"), this);
   mpCreateConnectorAction->setStatusTip(tr("Creates a connector"));
-  connect(mpCreateConnectorAction, SIGNAL(triggered()), SLOT(createConnector()));
+  connect(mpCreateConnectorAction, &QAction::triggered, this, &GraphicsView::createConnector);
   // cancel connection Action
   mpCancelConnectionAction = new QAction(tr("Cancel Connection"), this);
   mpCancelConnectionAction->setStatusTip(tr("Cancels the current connection"));
-  connect(mpCancelConnectionAction, SIGNAL(triggered()), SLOT(cancelConnection()));
+  connect(mpCancelConnectionAction, &QAction::triggered, this, &GraphicsView::cancelConnection);
   // set initial state Action
   mpSetInitialStateAction = new QAction(tr("Set Initial State"), this);
   mpSetInitialStateAction->setStatusTip(tr("Sets the state as initial state"));
-  connect(mpSetInitialStateAction, SIGNAL(triggered()), SLOT(setInitialState()));
+  connect(mpSetInitialStateAction, &QAction::triggered, this, &GraphicsView::setInitialState);
   // cancel transition Action
   mpCancelTransitionAction = new QAction(tr("Cancel Transition"), this);
   mpCancelTransitionAction->setStatusTip(tr("Cancels the current transition"));
-  connect(mpCancelTransitionAction, SIGNAL(triggered()), SLOT(cancelTransition()));
+  connect(mpCancelTransitionAction, &QAction::triggered, this, &GraphicsView::cancelTransition);
+  // create new model from selection Action
+  mpCreateModelFromSelectionAction = new QAction(tr("Create New Model from Selection"), this);
+  mpCreateModelFromSelectionAction->setStatusTip(tr("Moves the selected items to a new model and connects it through new connectors"));
+  connect(mpCreateModelFromSelectionAction, &QAction::triggered, this, QOverload<>::of(&GraphicsView::createModelFromSelection));
 }
 
 /*!
@@ -3194,16 +3225,20 @@ Element* GraphicsView::stateElementAtPosition(QPoint position)
  * \param pGraphicsView
  * \param className
  * \param pElement
+ * \param pConnectionLineAnnotation - the connection being added. It is counted also if it is not in the view yet.
  * \return
  */
-bool GraphicsView::updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement)
+bool GraphicsView::updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement, LineAnnotation *pConnectionLineAnnotation)
 {
   // if connectorSizing then set a new value for the connectorSizing parameter.
   if (pElement && pElement->isConnectorSizing()) {
     QStringList parameters = pElement->getAbsynArrayIndexes();
     if (!parameters.isEmpty()) {
       QString parameter = parameters.at(0);
-      int numberOfElementConnections = pGraphicsView->numberOfElementConnections(pElement);
+      int numberOfElementConnections = pGraphicsView->numberOfElementConnections(pElement, pConnectionLineAnnotation);
+      if (pConnectionLineAnnotation) {
+        numberOfElementConnections += numberOfElementConnectionsInConnection(pElement, pConnectionLineAnnotation);
+      }
       // if the connectorSizing parameter is in this class
       if (pGraphicsView->getModelWidget()->getModelInstance()->isParameterConnectorSizing(parameter)) {
         MainWindow::instance()->getOMCProxy()->setParameterValue(className, parameter, QString::number(numberOfElementConnections));
@@ -3532,6 +3567,19 @@ void GraphicsView::resetZoom()
   resizeEvent(new QResizeEvent(QSize(0,0), QSize(0,0)));
 }
 
+/*!
+ * \brief GraphicsView::scaleUnderMouse
+ * Scales the view towards the mouse cursor, or towards the view center when the cursor is not over the view.
+ * \param factor
+ */
+void GraphicsView::scaleUnderMouse(qreal factor)
+{
+  const ViewportAnchor anchor = transformationAnchor();
+  setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
+  scale(factor, factor);
+  setTransformationAnchor(anchor);
+}
+
 //! Increases zoom factor by 12%.
 //! @see resetZoom()
 //! @see zoomOut()
@@ -3540,7 +3588,7 @@ void GraphicsView::zoomIn()
   // zoom in limitation max: 1000%
   if (transform().m11() < 34 && transform().m22() > -34) {
     setIsCustomScale(true);
-    scale(1.12, 1.12);
+    scaleUnderMouse(1.12);
   }
 }
 
@@ -3552,7 +3600,7 @@ void GraphicsView::zoomOut()
   // zoom out limitation min: 10%
   if (transform().m11() > 0.2 && transform().m22() < -0.2) {
     setIsCustomScale(true);
-    scale(1/1.12, 1/1.12);
+    scaleUnderMouse(1/1.12);
   }
 }
 
@@ -3777,6 +3825,10 @@ void GraphicsView::modelicaOneComponentContextMenu(Element *pComponent, QMenu *p
   pMenu->addAction(mpRotateAntiClockwiseAction);
   pMenu->addAction(mpFlipHorizontalAction);
   pMenu->addAction(mpFlipVerticalAction);
+  if (isDiagramView()) {
+    pMenu->addSeparator();
+    pMenu->addAction(mpCreateModelFromSelectionAction);
+  }
 }
 
 /*!
@@ -3794,6 +3846,10 @@ void GraphicsView::modelicaMultipleItemsContextMenu(QMenu *pMenu)
   pMenu->addSeparator();
   pMenu->addAction(mpRotateClockwiseAction);
   pMenu->addAction(mpRotateAntiClockwiseAction);
+  if (isDiagramView()) {
+    pMenu->addSeparator();
+    pMenu->addAction(mpCreateModelFromSelectionAction);
+  }
 }
 
 /*!
@@ -4420,6 +4476,401 @@ void GraphicsView::cancelTransition()
 }
 
 /*!
+ * \brief GraphicsView::getElementsToMoveToNewModel
+ * Returns the selected components that createModelFromSelection moves to the new model.
+ * Connectors of the current class are not moved since they define its interface.
+ * \return
+ */
+QList<Element*> GraphicsView::getElementsToMoveToNewModel() const
+{
+  QList<Element*> elements;
+  foreach (Element *pElement, mElementsList) {
+    if (pElement->isSelected() && !pElement->isInheritedElement() && !pElement->isConnector() && pElement->getModelComponent()) {
+      elements.append(pElement);
+    }
+  }
+  return elements;
+}
+
+/*!
+ * \brief GraphicsView::createModelFromSelection
+ * Slot activated when mpCreateModelFromSelectionAction triggered SIGNAL is raised.
+ * Asks for the name of the new model and creates it from the selection.
+ */
+void GraphicsView::createModelFromSelection()
+{
+  LibraryTreeItem *pLibraryTreeItem = mpModelWidget->getLibraryTreeItem();
+  if (!isDiagramView() || !pLibraryTreeItem->isModelica() || pLibraryTreeItem->isSystemLibrary() || mpModelWidget->isElementMode()) {
+    return;
+  }
+  QStringList movedNames;
+  foreach (Element *pElement, getElementsToMoveToNewModel()) {
+    movedNames.append(pElement->getName());
+  }
+  if (movedNames.isEmpty()) {
+    QMessageBox::information(MainWindow::instance(), QString("%1 - %2").arg(Helper::applicationName, Helper::information),
+                             tr("Select at least one component that is not a connector of <b>%1</b>.").arg(pLibraryTreeItem->getName()), QMessageBox::Ok);
+    return;
+  }
+  QStringList usedElementNames;
+  foreach (Element *pElement, mElementsList) {
+    if (!movedNames.contains(pElement->getName())) {
+      usedElementNames.append(pElement->getName());
+    }
+  }
+  foreach (Element *pElement, mInheritedElementsList) {
+    usedElementNames.append(pElement->getName());
+  }
+  QString parentClass;
+  if (pLibraryTreeItem->parent() && !pLibraryTreeItem->parent()->isRootItem()) {
+    parentClass = pLibraryTreeItem->parent()->getNameStructure();
+  }
+  CreateModelFromSelectionDialog *pCreateModelFromSelectionDialog = new CreateModelFromSelectionDialog(parentClass, usedElementNames, MainWindow::instance());
+  if (pCreateModelFromSelectionDialog->exec() == QDialog::Accepted) {
+    createModelFromSelection(pCreateModelFromSelectionDialog->getName(), pCreateModelFromSelectionDialog->getDescription(),
+                             pCreateModelFromSelectionDialog->getParentClass(), pCreateModelFromSelectionDialog->getComponentName(),
+                             pCreateModelFromSelectionDialog->replaceSelection());
+  }
+  pCreateModelFromSelectionDialog->deleteLater();
+}
+
+/*!
+ * \brief GraphicsView::createModelFromSelection
+ * Moves the selected components, the connections between them and the selected shapes to a new model.
+ * A connector is added to the new model for each connector that is connected to an element outside the selection.
+ * The selection is optionally replaced by a component of the new model, connected as the selection was.
+ * \param name - the name of the new model.
+ * \param description - the description of the new model.
+ * \param parentClass - the class to insert the new model in. Empty for the top level.
+ * \param componentName - the name of the component that replaces the selection.
+ * \param replaceSelection - replace the selection with a component of the new model.
+ * \return true on success.
+ */
+bool GraphicsView::createModelFromSelection(const QString &name, const QString &description, const QString &parentClass, const QString &componentName,
+                                            bool replaceSelection)
+{
+  LibraryTreeItem *pLibraryTreeItem = mpModelWidget->getLibraryTreeItem();
+  if (!isDiagramView() || !pLibraryTreeItem->isModelica() || pLibraryTreeItem->isSystemLibrary() || mpModelWidget->isElementMode()
+      || name.isEmpty() || (replaceSelection && (componentName.isEmpty() || componentName.compare(name) == 0))) {
+    return false;
+  }
+  const QList<Element*> elements = getElementsToMoveToNewModel();
+  if (elements.isEmpty()) {
+    return false;
+  }
+  QStringList movedNames;
+  QRectF boundingRect;
+  foreach (Element *pElement, elements) {
+    movedNames.append(pElement->getName());
+    boundingRect = boundingRect.united(pElement->sceneBoundingRect());
+  }
+  QList<ShapeAnnotation*> shapes;
+  foreach (ShapeAnnotation *pShapeAnnotation, mShapesList) {
+    if (pShapeAnnotation->isSelected() && !pShapeAnnotation->isInheritedShape()) {
+      shapes.append(pShapeAnnotation);
+      boundingRect = boundingRect.united(pShapeAnnotation->sceneBoundingRect());
+    }
+  }
+
+  struct Port {
+    QString name;
+    QString declaration;
+    QString innerName;
+    QPointF innerPosition;
+    QColor color;
+    bool left;
+    QPointF diagramPosition;
+    QPointF iconPosition;
+  };
+  struct BoundaryConnection {
+    int port;
+    QString outerName;
+    QPointF outerPosition;
+    bool innerIsStart;
+    QColor color;
+  };
+  QList<Port> ports;
+  QList<BoundaryConnection> boundaryConnections;
+  QStringList connections;
+  QStringList usedNames = movedNames;
+  foreach (LineAnnotation *pConnection, mConnectionsList) {
+    if (pConnection->isInheritedShape() || !pConnection->getStartElement() || !pConnection->getEndElement()) {
+      continue;
+    }
+    const bool startMoved = elements.contains(pConnection->getStartElement()->getRootParentElement());
+    const bool endMoved = elements.contains(pConnection->getEndElement()->getRootParentElement());
+    if (startMoved && endMoved) {
+      connections << "connect(" % pConnection->getStartElementName() % ", " % pConnection->getEndElementName() % ") annotation (" % pConnection->getShapeAnnotation() % ");";
+    } else if (startMoved || endMoved) {
+      const PointArrayAnnotation &points = pConnection->getPoints();
+      if (points.size() < 2) {
+        continue;
+      }
+      BoundaryConnection boundaryConnection;
+      boundaryConnection.innerIsStart = startMoved;
+      boundaryConnection.color = pConnection->getLineColor();
+      Element *pInnerConnector = startMoved ? pConnection->getStartElement() : pConnection->getEndElement();
+      const QString innerName = startMoved ? pConnection->getStartElementName() : pConnection->getEndElementName();
+      boundaryConnection.outerName = startMoved ? pConnection->getEndElementName() : pConnection->getStartElementName();
+      const QPointF innerPosition = pConnection->mapToScene(startMoved ? points.at(0) : points.at(points.size() - 1));
+      boundaryConnection.outerPosition = pConnection->mapToScene(startMoved ? points.at(points.size() - 1) : points.at(0));
+      // several connections to the same connector share one port
+      boundaryConnection.port = -1;
+      for (int i = 0; i < ports.size(); ++i) {
+        if (ports.at(i).innerName.compare(innerName) == 0) {
+          boundaryConnection.port = i;
+          break;
+        }
+      }
+      if (boundaryConnection.port < 0) {
+        Port port;
+        port.innerName = innerName;
+        port.innerPosition = innerPosition;
+        port.color = boundaryConnection.color;
+        port.name = pInnerConnector->getName();
+        if (usedNames.contains(port.name)) {
+          port.name = QString("%1_%2").arg(pInnerConnector->getRootParentElement()->getName(), pInnerConnector->getName());
+        }
+        const QString baseName = port.name;
+        for (int i = 1; usedNames.contains(port.name); ++i) {
+          port.name = QString("%1%2").arg(baseName).arg(i);
+        }
+        usedNames.append(port.name);
+        // a connection to the whole connector array needs an array port
+        QString dimensions;
+        if (pInnerConnector->isArray() && !innerName.endsWith("]")) {
+          const QStringList arrayIndexes = pInnerConnector->getTypedArrayIndexes();
+          if (!arrayIndexes.isEmpty()) {
+            dimensions = "[" % arrayIndexes.join(", ") % "]";
+          }
+        }
+        port.declaration = pInnerConnector->getClassName() % " " % port.name % dimensions;
+        boundaryConnection.port = ports.size();
+        ports.append(port);
+      }
+      boundaryConnections.append(boundaryConnection);
+    }
+  }
+
+  // The new model is centered at the origin.
+  const QPointF center = snapPointToGrid(boundingRect.center());
+  const QPointF offset(-qRound(center.x()), -qRound(center.y()));
+  QRectF extent = boundingRect.translated(offset).adjusted(-20, -20, 20, 20).united(QRectF(-100, -100, 200, 200));
+  extent = QRectF(QPointF(qFloor(extent.left() / 10) * 10, qFloor(extent.top() / 10) * 10),
+                  QPointF(qCeil(extent.right() / 10) * 10, qCeil(extent.bottom() / 10) * 10));
+  // Place the ports on the left and right border of the diagram at the height of the connector they are connected to.
+  QList<int> leftPorts, rightPorts;
+  for (int i = 0; i < ports.size(); ++i) {
+    Port &port = ports[i];
+    const QPointF innerPosition = port.innerPosition + offset;
+    port.left = innerPosition.x() <= 0;
+    QList<int> &sidePorts = port.left ? leftPorts : rightPorts;
+    qreal y = snapPointToGrid(innerPosition).y();
+    bool overlaps = true;
+    while (overlaps) {
+      overlaps = false;
+      foreach (int j, sidePorts) {
+        if (qAbs(ports.at(j).diagramPosition.y() - y) < 20) {
+          y -= 20;
+          overlaps = true;
+          break;
+        }
+      }
+    }
+    extent.setTop(qMin(extent.top(), qFloor((y - 20) / 10) * 10.0));
+    port.diagramPosition = QPointF(0, y);
+    sidePorts.append(i);
+  }
+  for (int i = 0; i < ports.size(); ++i) {
+    ports[i].diagramPosition.setX(ports.at(i).left ? extent.left() : extent.right());
+  }
+  // Distribute the ports evenly on the left and right side of the icon, keeping their vertical order from the diagram.
+  auto placeIconPorts = [&ports](QList<int> sidePorts, qreal x) {
+    std::sort(sidePorts.begin(), sidePorts.end(), [&ports](int a, int b) {return ports.at(a).diagramPosition.y() > ports.at(b).diagramPosition.y();});
+    for (int i = 0; i < sidePorts.size(); ++i) {
+      ports[sidePorts.at(i)].iconPosition = QPointF(x, qRound((100 - 200 * (i + 0.5) / sidePorts.size()) / 10) * 10);
+    }
+  };
+  placeIconPorts(leftPorts, -110);
+  placeIconPorts(rightPorts, 110);
+
+  auto pointString = [](const QPointF &point) {
+    return QString("{%1, %2}").arg(point.x()).arg(point.y());
+  };
+  auto colorString = [](const QColor &color) {
+    return QString("{%1, %2, %3}").arg(color.red()).arg(color.green()).arg(color.blue());
+  };
+  auto linePoints = [&pointString](const QPointF &start, const QPointF &end) -> QString {
+    QStringList points;
+    points << pointString(start);
+    if (start.y() != end.y()) {
+      const qreal x = qRound((start.x() + end.x()) / 2);
+      points << pointString(QPointF(x, start.y())) << pointString(QPointF(x, end.y()));
+    }
+    points << pointString(end);
+    return "{" % points.join(", ") % "}";
+  };
+  auto lineString = [&linePoints, &colorString](const QPointF &start, const QPointF &end, const QColor &color) {
+    return QString("Line(points=%1, color=%2)").arg(linePoints(start, end), colorString(color));
+  };
+
+  // Create the new model.
+  OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
+  LibraryTreeModel *pLibraryTreeModel = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel();
+  LibraryTreeItem *pParentLibraryTreeItem = pLibraryTreeModel->getRootLibraryTreeItem();
+  if (!parentClass.isEmpty()) {
+    pParentLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(parentClass);
+    if (!pParentLibraryTreeItem) {
+      return false;
+    }
+  }
+  mpModelWidget->processPendingModelUpdate();
+  QString classText = "model " % name;
+  if (!description.isEmpty()) {
+    classText += " \"" % StringHandler::escapeString(description) % "\"";
+  }
+  classText += " end " % name % ";";
+  QString fileName = name;
+  if (!pParentLibraryTreeItem->isRootItem()) {
+    classText = "within " % pParentLibraryTreeItem->getNameStructure() % "; " % classText;
+    fileName = pParentLibraryTreeItem->isSaveInOneFile() ? pParentLibraryTreeItem->mClassInformation.fileName : pParentLibraryTreeItem->getNameStructure() % "." % name;
+  }
+  const QString newClassName = pParentLibraryTreeItem->isRootItem() ? name : pParentLibraryTreeItem->getNameStructure() % "." % name;
+  if (!pOMCProxy->loadString(classText, fileName, Helper::utf8, false, false)) {
+    QMessageBox::critical(MainWindow::instance(), QString("%1 - %2").arg(Helper::applicationName, Helper::error),
+                          GUIMessages::getMessage(GUIMessages::ERROR_OCCURRED).arg(pOMCProxy->getErrorString()), QMessageBox::Ok);
+    return false;
+  }
+  QStringList movedItems;
+  foreach (Element *pElement, elements) {
+    movedItems << pElement->getModelComponent()->toString(false, true) % " annotation(" % pElement->getPlacementAnnotation(true) % ");";
+  }
+  if (!connections.isEmpty()) {
+    movedItems << "equation" << connections;
+  }
+  if (!shapes.isEmpty()) {
+    QStringList graphics;
+    foreach (ShapeAnnotation *pShapeAnnotation, shapes) {
+      graphics << pShapeAnnotation->getShapeAnnotation();
+    }
+    movedItems << "annotation (Diagram(graphics={" % graphics.join(", ") % "}));";
+  }
+  pOMCProxy->loadClassContentString(movedItems.join("\n"), newClassName, qRound(offset.x()), qRound(offset.y()));
+  QStringList portItems, portConnections;
+  foreach (const Port &port, ports) {
+    portItems << port.declaration % " annotation(Placement(transformation(origin=" % pointString(port.diagramPosition) % ", extent={{-10, -10}, {10, 10}}), "
+                 % "iconTransformation(origin=" % pointString(port.iconPosition) % ", extent={{-10, -10}, {10, 10}})));";
+    portConnections << "connect(" % port.name % ", " % port.innerName % ") annotation ("
+                       % lineString(port.diagramPosition, port.innerPosition + offset, port.color) % ");";
+  }
+  if (!portConnections.isEmpty()) {
+    portItems << "equation" << portConnections;
+  }
+  /* A new top level class uses the same libraries as the top level class of the model it is created from,
+   * and that top level class if the model is in a package that has a version.
+   */
+  QString usesAnnotation;
+  if (pParentLibraryTreeItem->isRootItem()) {
+    const QString topLevelClassName = StringHandler::getFirstWordBeforeDot(pLibraryTreeItem->getNameStructure());
+    QStringList uses;
+    bool topLevelClassInUses = false;
+    foreach (const QList<QString> &library, pOMCProxy->getUses(topLevelClassName)) {
+      if (library.size() > 1) {
+        uses.append(QString("%1(version=\"%2\")").arg(library.at(0), library.at(1)));
+        topLevelClassInUses = topLevelClassInUses || library.at(0).compare(topLevelClassName) == 0;
+      }
+    }
+    LibraryTreeItem *pTopLevelLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(topLevelClassName);
+    if (pTopLevelLibraryTreeItem && pTopLevelLibraryTreeItem != pLibraryTreeItem && !topLevelClassInUses
+        && !pTopLevelLibraryTreeItem->mClassInformation.version.isEmpty()) {
+      uses.append(QString("%1(version=\"%2\")").arg(topLevelClassName, pTopLevelLibraryTreeItem->mClassInformation.version));
+    }
+    if (!uses.isEmpty()) {
+      usesAnnotation = ", uses(" % uses.join(", ") % ")";
+    }
+  }
+  portItems << QString("annotation (Icon(graphics={Rectangle(extent={{-100, 100}, {100, -100}}, lineColor={0, 0, 127}, fillColor={255, 255, 255}, "
+                       "fillPattern=FillPattern.Solid), Text(extent={{-150, 150}, {150, 110}}, textString=\"%name\", textColor={0, 0, 255})}), "
+                       "Diagram(coordinateSystem(extent={%1, %2}))%3);").arg(pointString(extent.topLeft()), pointString(extent.bottomRight()), usesAnnotation);
+  pOMCProxy->loadClassContentString(portItems.join("\n"), newClassName);
+  // Add the new model to the Libraries Browser.
+  LibraryTreeItem *pNewLibraryTreeItem = pLibraryTreeModel->createLibraryTreeItem(name, pParentLibraryTreeItem, false, false, true);
+  pNewLibraryTreeItem->setSaveContentsType(LibraryTreeItem::SaveInOneFile);
+  if (pParentLibraryTreeItem->isSaveFolderStructure()) {
+    pParentLibraryTreeItem->setIsSaved(false);
+    pLibraryTreeModel->updateLibraryTreeItem(pParentLibraryTreeItem);
+  }
+  pLibraryTreeModel->updateLibraryTreeItemClassText(pNewLibraryTreeItem);
+
+  if (!replaceSelection) {
+    pLibraryTreeModel->showModelWidget(pNewLibraryTreeItem, true);
+    return true;
+  }
+  // Replace the selection with a component of the new model.
+  const QString action = "Create new model from selection";
+  mpModelWidget->beginMacro(action);
+  clearSelection();
+  foreach (Element *pElement, elements) {
+    pElement->setSelected(true);
+  }
+  foreach (ShapeAnnotation *pShapeAnnotation, shapes) {
+    pShapeAnnotation->setSelected(true);
+  }
+  deleteItems();
+  mpModelWidget->processPendingModelUpdate();
+  ModelInfo oldModelInfo = mpModelWidget->createModelInfo();
+  QStringList componentItems;
+  componentItems << newClassName % " " % componentName % " annotation(Placement(transformation(origin=" % pointString(center) % ", extent={{-10, -10}, {10, 10}})));";
+  if (!boundaryConnections.isEmpty()) {
+    componentItems << "equation";
+  }
+  struct NewConnection {
+    QString from;
+    QString to;
+    QString points;
+    QColor color;
+  };
+  QList<NewConnection> newConnections;
+  foreach (const BoundaryConnection &boundaryConnection, boundaryConnections) {
+    const Port &port = ports.at(boundaryConnection.port);
+    const QString portName = componentName % "." % port.name;
+    // the icon of the component is scaled from {{-100, -100}, {100, 100}} to {{-10, -10}, {10, 10}}
+    const QPointF portPosition = center + port.iconPosition / 10;
+    NewConnection newConnection;
+    if (boundaryConnection.innerIsStart) {
+      newConnection = {portName, boundaryConnection.outerName, linePoints(portPosition, boundaryConnection.outerPosition), boundaryConnection.color};
+    } else {
+      newConnection = {boundaryConnection.outerName, portName, linePoints(boundaryConnection.outerPosition, portPosition), boundaryConnection.color};
+    }
+    componentItems << "connect(" % newConnection.from % ", " % newConnection.to % ") annotation (Line(points=" % newConnection.points
+                      % ", color=" % colorString(newConnection.color) % "));";
+    newConnections.append(newConnection);
+  }
+  if (!pOMCProxy->loadClassContentString(componentItems.join("\n"), pLibraryTreeItem->getNameStructure())) {
+    mpModelWidget->endMacro();
+    return false;
+  }
+  /* Add the new component and connections to the view before creating the ModelInfo.
+   * OMCUndoCommand redraws the model by matching the elements and connections of the ModelInfo by position.
+   */
+  ModelInstance::Component *pComponent = GraphicsView::createModelInstanceComponent(mpModelWidget->getModelInstance(), componentName, newClassName, false);
+  addElementToView(pComponent, false, false, false, QPointF(0, 0), QString("Placement(true,%1,%2,-10,-10,10,10,0,-,-,-,-,-,-,)").arg(center.x()).arg(center.y()), false);
+  foreach (const NewConnection &newConnection, newConnections) {
+    const QString lineShape = QString("true, {0, 0}, 0, %1, %2, LinePattern.Solid, 0.25, {Arrow.None, Arrow.None}, 3, Smooth.None")
+                              .arg(newConnection.points, colorString(newConnection.color));
+    LineAnnotation *pConnectionLineAnnotation = new LineAnnotation(lineShape, 0, 0, this);
+    pConnectionLineAnnotation->setStartElementName(newConnection.from);
+    pConnectionLineAnnotation->setEndElementName(newConnection.to);
+    addConnectionToView(pConnectionLineAnnotation, false);
+  }
+  ModelInfo newModelInfo = mpModelWidget->createModelInfo();
+  mpModelWidget->getUndoStack()->push(new OMCUndoCommand(pLibraryTreeItem, oldModelInfo, newModelInfo, action));
+  mpModelWidget->updateModelText();
+  mpModelWidget->endMacro();
+  return true;
+}
+
+/*!
  * \brief GraphicsView::dragMoveEvent
  * Defines what happens when dragged and moved an object in a GraphicsView.
  * \param event - contains information of the drag operation.
@@ -4670,10 +5121,8 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
     QGraphicsView::mouseMoveEvent(event);
     return;
   }
-  // update the position label
-  Label *pPositionLabel = MainWindow::instance()->getPositionLabel();
-  pPositionLabel->setText(QString("X: %1, Y: %2").arg(QString::number(qRound(mapToScene(event->pos()).x())))
-                          .arg(QString::number(qRound(mapToScene(event->pos()).y()))));
+  mLastMouseScenePosition = mapToScene(event->pos()).toPoint();
+  mHasLastMouseScenePosition = true;
   QPointF snappedPoint = snapPointToGrid(mapToScene(event->pos()));
   // if user mouse over connector show Qt::CrossCursor.
   bool setCrossCursor = false;
@@ -4724,6 +5173,8 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
     }
   }
   QGraphicsView::mouseMoveEvent(event);
+  // after the base class has moved the dragged items
+  updatePositionLabel();
 }
 
 void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
@@ -5232,6 +5683,7 @@ void GraphicsView::contextMenuEvent(QContextMenuEvent *event)
     mpRotateAntiClockwiseAction->setEnabled(noInheritedItemSelected && !isSystemLibrary && !isElementMode);
     mpFlipHorizontalAction->setEnabled(noInheritedItemSelected && !isSystemLibrary && !isElementMode);
     mpFlipVerticalAction->setEnabled(noInheritedItemSelected && !isSystemLibrary && !isElementMode);
+    mpCreateModelFromSelectionAction->setEnabled(noInheritedItemSelected && !isSystemLibrary && !isElementMode && !isVisualizationView());
     menu.exec(event->globalPos());
     return; // return from it because at a time we only want one context menu.
   }
@@ -5280,17 +5732,72 @@ void GraphicsView::wheelEvent(QWheelEvent *event)
   }
 }
 
-/*!
- * \brief GraphicsView::leaveEvent
- * Reimplementation of QGraphicsView::leaveEvent.
- * Clears the position label in the status bar.
- * \param event
- */
-void GraphicsView::leaveEvent(QEvent *event)
+static QString positionLabelNumber(qreal value)
 {
-  // clear the position label
-  MainWindow::instance()->getPositionLabel()->clear();
-  QGraphicsView::leaveEvent(event);
+  // two decimals at most; also hides rounding noise of rotations and -0
+  return QString::number(qRound(value * 100) / 100.0);
+}
+
+/*!
+ * \brief GraphicsView::updatePositionLabel
+ * Shows the last mouse position of the view in the status bar.
+ * If items are selected, also shows the origin and size of their placement and the distance they are dragged.
+ */
+void GraphicsView::updatePositionLabel()
+{
+  QStringList fields;
+  int selectedItemsCount = 0;
+  QPointF origin;
+  QRectF selectionRect;
+  QPointF delta;
+  foreach (QGraphicsItem *pItem, scene()->selectedItems()) {
+    if (pItem->parentItem()) {
+      continue;
+    }
+    QPointF itemOrigin;
+    qreal rotation;
+    QRectF rect;
+    if (Element *pElement = dynamic_cast<Element*>(pItem)) {
+      if (!pElement->mTransformation.isValid()) {
+        continue;
+      }
+      const ExtentAnnotation extent = pElement->mTransformation.getExtent();
+      itemOrigin = pElement->mTransformation.getOrigin();
+      rotation = pElement->mTransformation.getRotateAngle();
+      rect = QRectF(extent.at(0), extent.at(1)).normalized();
+    } else if (ShapeAnnotation *pShapeAnnotation = dynamic_cast<ShapeAnnotation*>(pItem)) {
+      const QVector<QPointF> &points = pShapeAnnotation->getPoints();
+      itemOrigin = pShapeAnnotation->getOrigin();
+      rotation = pShapeAnnotation->getRotation();
+      rect = points.isEmpty() ? pShapeAnnotation->getBoundingRect().normalized() : QPolygonF(points).boundingRect();
+    } else {
+      continue;
+    }
+    // pos() is the offset of an item that is dragged but not yet moved in the annotation.
+    itemOrigin += pItem->pos();
+    if (!pItem->pos().isNull()) {
+      delta = pItem->pos();
+    }
+    // Placement points are relative to the origin and rotated around it.
+    rect = QTransform().translate(itemOrigin.x(), itemOrigin.y()).rotate(rotation).mapRect(rect);
+    selectionRect = selectedItemsCount == 0 ? rect : selectionRect.united(rect);
+    origin = itemOrigin;
+    selectedItemsCount++;
+  }
+  if (selectedItemsCount > 0) {
+    if (selectedItemsCount > 1) {
+      origin = selectionRect.center();
+    }
+    fields << QString("Origin: %1, %2").arg(positionLabelNumber(origin.x()), positionLabelNumber(origin.y()));
+    fields << QString("Size: %1 x %2").arg(positionLabelNumber(selectionRect.width()), positionLabelNumber(selectionRect.height()));
+    if (isMovingComponentsAndShapes() && !delta.isNull()) {
+      fields << QString("Delta: %1, %2").arg(positionLabelNumber(delta.x()), positionLabelNumber(delta.y()));
+    }
+  }
+  if (mHasLastMouseScenePosition) {
+    fields << QString("X: %1, Y: %2").arg(mLastMouseScenePosition.x()).arg(mLastMouseScenePosition.y());
+  }
+  MainWindow::instance()->getPositionLabel()->setText(fields.join(" | "));
 }
 
 WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
@@ -5340,7 +5847,7 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   mpRecentItemsListWidget->setCurrentRow(0, QItemSelectionModel::Select);
   QPushButton *pClearRecentFilesListButton = new QPushButton(tr("Clear Recent Files"));
   pClearRecentFilesListButton->setStyleSheet("QPushButton{padding: 5px 15px 5px 15px;}");
-  connect(pClearRecentFilesListButton, SIGNAL(clicked()), MainWindow::instance(), SLOT(clearRecentFilesList()));
+  connect(pClearRecentFilesListButton, &QPushButton::clicked, MainWindow::instance(), &MainWindow::clearRecentFilesList);
   // RecentFiles Frame layout. The clear button sits in the heading row so that the list gets the whole frame.
   QHBoxLayout *recentFilesHeadingHBLayout = new QHBoxLayout;
   recentFilesHeadingHBLayout->addWidget(pRecentFilesLabel, 1, Qt::AlignLeft);
@@ -5366,10 +5873,10 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   mpRecentModelItemsListWidget->setMovement(QListView::Static);
   mpRecentModelItemsListWidget->setIconSize(Helper::iconSize);
   mpRecentModelItemsListWidget->setCurrentRow(0, QItemSelectionModel::Select);
-  connect(mpRecentModelItemsListWidget, SIGNAL(itemClicked(QListWidgetItem*)), SLOT(openRecentModelItem(QListWidgetItem*)));
+  connect(mpRecentModelItemsListWidget, &QListWidget::itemClicked, this, &WelcomePageWidget::openRecentModelItem);
   QPushButton *pClearRecentModelsListButton = new QPushButton(Helper::clearRecentModels);
   pClearRecentModelsListButton->setStyleSheet("QPushButton{padding: 5px 15px 5px 15px;}");
-  connect(pClearRecentModelsListButton, SIGNAL(clicked()), MainWindow::instance(), SLOT(clearRecentModelsList()));
+  connect(pClearRecentModelsListButton, &QPushButton::clicked, MainWindow::instance(), &MainWindow::clearRecentModelsList);
   // RecentModels Frame layout. The clear button sits in the heading row so that the list gets the whole frame.
   QHBoxLayout *recentModelsHeadingHBLayout = new QHBoxLayout;
   recentModelsHeadingHBLayout->addWidget(pRecentModelsLabel, 1, Qt::AlignLeft);
@@ -5400,12 +5907,12 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   mpLatestNewsListWidget->setCurrentRow(0, QItemSelectionModel::Select);
   QPushButton *pReloadLatestNewsButton = new QPushButton(Helper::reload);
   pReloadLatestNewsButton->setStyleSheet("QPushButton{padding: 5px 15px 5px 15px;}");
-  connect(pReloadLatestNewsButton, SIGNAL(clicked()), SLOT(addLatestNewsListItems()));
+  connect(pReloadLatestNewsButton, &QPushButton::clicked, this, &WelcomePageWidget::addLatestNewsListItems);
   Label *pVisitWebsiteLabel = new Label(tr("For more details visit our website <u><a href=\"http://www.openmodelica.org\">www.openmodelica.org</a></u>"));
   pVisitWebsiteLabel->setTextFormat(Qt::RichText);
   pVisitWebsiteLabel->setTextInteractionFlags(pVisitWebsiteLabel->textInteractionFlags() | Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
   pVisitWebsiteLabel->setOpenExternalLinks(true);
-  connect(mpLatestNewsListWidget, SIGNAL(itemClicked(QListWidgetItem*)), SLOT(openLatestNewsItem(QListWidgetItem*)));
+  connect(mpLatestNewsListWidget, &QListWidget::itemClicked, this, &WelcomePageWidget::openLatestNewsItem);
   // Latest News Frame layout
   QVBoxLayout *latestNewsFrameVBLayout = new QVBoxLayout;
   latestNewsFrameVBLayout->addWidget(pLatestNewsLabel);
@@ -5418,7 +5925,7 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   mpLatestNewsFrame->setLayout(latestNewsFrameVBLayout);
   // create http object for request
   mpLatestNewsNetworkAccessManager = new NetworkAccessManager;
-  connect(mpLatestNewsNetworkAccessManager, SIGNAL(finished(QNetworkReply*)), SLOT(readLatestNewsXML(QNetworkReply*)));
+  connect(mpLatestNewsNetworkAccessManager, &QNetworkAccessManager::finished, this, &WelcomePageWidget::readLatestNewsXML);
   addLatestNewsListItems();
   // splitter
   mpSplitter = new QSplitter;
@@ -5456,16 +5963,16 @@ WelcomePageWidget::WelcomePageWidget(QWidget *pParent)
   const QString buttonStyleSheet = "QPushButton{padding: 5px 15px 5px 15px;}";
   QPushButton *pCreateModelButton = new QPushButton(Helper::createNewModelicaClass);
   pCreateModelButton->setStyleSheet(buttonStyleSheet);
-  connect(pCreateModelButton, SIGNAL(clicked()), MainWindow::instance(), SLOT(createNewModelicaClass()));
+  connect(pCreateModelButton, &QPushButton::clicked, MainWindow::instance(), &MainWindow::createNewModelicaClass);
   QPushButton *pOpenModelButton = new QPushButton(Helper::openModelicaFiles);
   pOpenModelButton->setStyleSheet(buttonStyleSheet);
-  connect(pOpenModelButton, SIGNAL(clicked()), MainWindow::instance(), SLOT(openModelicaFile()));
+  connect(pOpenModelButton, &QPushButton::clicked, MainWindow::instance(), &MainWindow::openModelicaFile);
   QPushButton *pSystemLibrariesButton = new QPushButton(tr("System Libraries"));
   pSystemLibrariesButton->setStyleSheet(buttonStyleSheet);
   pSystemLibrariesButton->setMenu(MainWindow::instance()->getLibrariesMenu());
   QPushButton *pInstallLibraryButton = new QPushButton(Helper::installLibrary);
   pInstallLibraryButton->setStyleSheet(buttonStyleSheet);
-  connect(pInstallLibraryButton, SIGNAL(clicked()), MainWindow::instance(), SLOT(openInstallLibraryDialog()));
+  connect(pInstallLibraryButton, &QPushButton::clicked, MainWindow::instance(), &MainWindow::openInstallLibraryDialog);
   // bottom frame layout
   QHBoxLayout *pBottomFrameLayout = new QHBoxLayout;
   pBottomFrameLayout->setAlignment(Qt::AlignLeft);
@@ -5780,7 +6287,7 @@ ModelWidget::ModelWidget(LibraryTreeItem* pLibraryTreeItem, ModelWidgetContainer
      */
     mUpdateModelTimer.setSingleShot(true);
     mUpdateModelTimer.setInterval(500);
-    connect(&mUpdateModelTimer, SIGNAL(timeout()), SLOT(updateModel()));
+    connect(&mUpdateModelTimer, &QTimer::timeout, this, &ModelWidget::updateModel);
   } else if (mpLibraryTreeItem->isSSP()) {
     // icon graphics framework
     if (mpLibraryTreeItem->isSystemElement() || mpLibraryTreeItem->isComponentElement() || mpLibraryTreeItem->isTableComponent()) {
@@ -5812,6 +6319,21 @@ ModelWidget::ModelWidget(LibraryTreeItem* pLibraryTreeItem, ModelWidgetContainer
 
 ModelWidget::~ModelWidget()
 {
+  /* The children are deleted after this destructor and can emit signals connected to this object,
+   * e.g., the scenes emit selectionChanged() while they remove their items and QUndoStack emits indexChanged() when it is cleared.
+   */
+  if (mpIconGraphicsScene) {
+    mpIconGraphicsScene->disconnect(this);
+  }
+  if (mpDiagramGraphicsScene) {
+    mpDiagramGraphicsScene->disconnect(this);
+  }
+  if (mpUndoStack) {
+    mpUndoStack->disconnect(this);
+  }
+  if (mpEditor) {
+    mpEditor->getPlainTextEdit()->document()->disconnect(this);
+  }
   if (mpModelInstance) {
     delete mpModelInstance;
   }
@@ -5821,8 +6343,8 @@ void ModelWidget::addDependsOnModel(const QString &dependsOnModel)
 {
   if (!mDependsOnModelsList.contains(dependsOnModel)) {
     mDependsOnModelsList.append(dependsOnModel);
-    connect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), SIGNAL(modelStateChanged(QString,bool)),
-            SLOT(updateModelIfDependsOn(QString,bool)), Qt::UniqueConnection);
+    connect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), &LibraryTreeModel::modelStateChanged,
+            this, &ModelWidget::updateModelIfDependsOn, Qt::UniqueConnection);
   }
 }
 
@@ -5879,7 +6401,7 @@ void ModelWidget::drawModel(const ModelInfo &modelInfo)
   mpIconGraphicsView->drawCoordinateSystem(modelInfo.mName.isEmpty());
   mpDiagramGraphicsView->drawCoordinateSystem(modelInfo.mName.isEmpty());
   clearDependsOnModels();
-  disconnect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), SIGNAL(modelStateChanged(QString,bool)), this, SLOT(updateModelIfDependsOn(QString,bool)));
+  disconnect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), &LibraryTreeModel::modelStateChanged, this, &ModelWidget::updateModelIfDependsOn);
   // if we are drawing the model inside the element mode and the parent element is extends so draw the element as inherited.
   ModelInstance::Element *pElement = mpModelInstance->getRootParentElement();
   if (pElement && pElement->isExtend()) {
@@ -6062,7 +6584,7 @@ void ModelWidget::createModelWidgetComponents()
     mpBackToolButton->setToolTip(tr("Back"));
     mpBackToolButton->setAutoRaise(true);
     mpBackToolButton->setEnabled(false);
-    connect(mpBackToolButton, SIGNAL(clicked()), SLOT(backElement()));
+    connect(mpBackToolButton, &QToolButton::clicked, this, &ModelWidget::backElement);
     // forward tool button
     mpForwardToolButton = new QToolButton;
     mpForwardToolButton->setText(tr("Forward"));
@@ -6070,7 +6592,7 @@ void ModelWidget::createModelWidgetComponents()
     mpForwardToolButton->setToolTip(tr("Forward"));
     mpForwardToolButton->setAutoRaise(true);
     mpForwardToolButton->setEnabled(false);
-    connect(mpForwardToolButton, SIGNAL(clicked()), SLOT(forwardElement()));
+    connect(mpForwardToolButton, &QToolButton::clicked, this, &ModelWidget::forwardElement);
     // exit tool button
     mpExitToolButton = new QToolButton;
     mpExitToolButton->setText(tr("Exit"));
@@ -6078,7 +6600,7 @@ void ModelWidget::createModelWidgetComponents()
     mpExitToolButton->setToolTip(tr("Exit Element"));
     mpExitToolButton->setAutoRaise(true);
     mpExitToolButton->setEnabled(false);
-    connect(mpExitToolButton, SIGNAL(clicked()), SLOT(exitElement()));
+    connect(mpExitToolButton, &QToolButton::clicked, this, &ModelWidget::exitElement);
     // description label for element mode
     mpElementModeLabel = new Label;
     // frame to contain element mode buttons
@@ -6105,7 +6627,7 @@ void ModelWidget::createModelWidgetComponents()
     mpFileLockToolButton->setToolTip(mpFileLockToolButton->text());
     mpFileLockToolButton->setEnabled(mpLibraryTreeItem->isReadOnly() && !mpLibraryTreeItem->isSystemLibrary());
     mpFileLockToolButton->setAutoRaise(true);
-    connect(mpFileLockToolButton, SIGNAL(clicked()), SLOT(makeFileWritAble()));
+    connect(mpFileLockToolButton, &QToolButton::clicked, this, &ModelWidget::makeFileWritAble);
     // create project status bar
     mpModelStatusBar = new QStatusBar;
     mpModelStatusBar->setObjectName("ModelStatusBar");
@@ -6119,10 +6641,10 @@ void ModelWidget::createModelWidgetComponents()
     MainWindow *pMainWindow = MainWindow::instance();
     // show hide widgets based on library type
     if (mpLibraryTreeItem->isModelica()) {
-      connect(mpIconViewToolButton, SIGNAL(toggled(bool)), SLOT(showIconView(bool)));
-      connect(mpDiagramViewToolButton, SIGNAL(toggled(bool)), SLOT(showDiagramView(bool)));
-      connect(mpTextViewToolButton, SIGNAL(toggled(bool)), SLOT(showTextView(bool)));
-      connect(mpDocumentationViewToolButton, SIGNAL(clicked()), SLOT(showDocumentationView()));
+      connect(mpIconViewToolButton, &QToolButton::toggled, this, &ModelWidget::showIconView);
+      connect(mpDiagramViewToolButton, &QToolButton::toggled, this, &ModelWidget::showDiagramView);
+      connect(mpTextViewToolButton, &QToolButton::toggled, this, &ModelWidget::showTextView);
+      connect(mpDocumentationViewToolButton, &QToolButton::clicked, this, &ModelWidget::showDocumentationView);
       pViewButtonsHorizontalLayout->addWidget(mpIconViewToolButton);
       pViewButtonsHorizontalLayout->addWidget(mpDiagramViewToolButton);
       pViewButtonsHorizontalLayout->addWidget(mpTextViewToolButton);
@@ -6136,7 +6658,7 @@ void ModelWidget::createModelWidgetComponents()
       ModelicaEditor *pModelicaEditor = dynamic_cast<ModelicaEditor*>(mpEditor);
       pModelicaEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()), false);
       mpEditor->hide(); // set it hidden so that Find/Replace action can get correct value.
-      connect(OptionsDialog::instance(), SIGNAL(modelicaEditorSettingsChanged()), pModelicaTextHighlighter, SLOT(settingsChanged()));
+      connect(OptionsDialog::instance(), &OptionsDialog::modelicaEditorSettingsChanged, pModelicaTextHighlighter, &ModelicaHighlighter::settingsChanged);
       mpModelStatusBar->addPermanentWidget(mpReadOnlyLabel, 0);
       mpModelStatusBar->addPermanentWidget(mpModelicaTypeLabel, 0);
       mpModelStatusBar->addPermanentWidget(mpViewTypeLabel, 0);
@@ -6158,7 +6680,7 @@ void ModelWidget::createModelWidgetComponents()
         CEditor *pCEditor = dynamic_cast<CEditor*>(mpEditor);
         pCEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
         mpEditor->hide();
-        connect(OptionsDialog::instance(), SIGNAL(cEditorSettingsChanged()), pCHighlighter, SLOT(settingsChanged()));
+        connect(OptionsDialog::instance(), &OptionsDialog::cEditorSettingsChanged, pCHighlighter, &CHighlighter::settingsChanged);
       } else if (mpLibraryTreeItem->isCRMLFile()) {
         mpEditor = new CRMLEditor(this);
         CRMLHighlighter *pCRMLHighlighter;
@@ -6166,7 +6688,7 @@ void ModelWidget::createModelWidgetComponents()
         CRMLEditor *pCRMLEditor = dynamic_cast<CRMLEditor*>(mpEditor);
         pCRMLEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
         mpEditor->hide();
-        connect(OptionsDialog::instance(), SIGNAL(crmlEditorSettingsChanged()), pCRMLHighlighter, SLOT(settingsChanged()));
+        connect(OptionsDialog::instance(), &OptionsDialog::crmlEditorSettingsChanged, pCRMLHighlighter, &CRMLHighlighter::settingsChanged);
       } else if (mpLibraryTreeItem->isMOSFile()) {
         mpEditor = new MOSEditor(this);
         MOSHighlighter *pMOSHighlighter;
@@ -6174,15 +6696,14 @@ void ModelWidget::createModelWidgetComponents()
         MOSEditor *pMOSEditor = dynamic_cast<MOSEditor*>(mpEditor);
         pMOSEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
         mpEditor->hide();
-        connect(OptionsDialog::instance(), SIGNAL(mosEditorSettingsChanged()), pMOSHighlighter, SLOT(settingsChanged()));
+        connect(OptionsDialog::instance(), &OptionsDialog::mosEditorSettingsChanged, pMOSHighlighter, &MOSHighlighter::settingsChanged);
       } else if (Utilities::isModelicaFile(fileInfo.suffix())) {
-        mpEditor = new MetaModelicaEditor(this);
-        MetaModelicaHighlighter *pMetaModelicaHighlighter;
-        pMetaModelicaHighlighter = new MetaModelicaHighlighter(OptionsDialog::instance()->getMetaModelicaEditorPage(), mpEditor->getPlainTextEdit());
-        MetaModelicaEditor *pMetaModelicaEditor = dynamic_cast<MetaModelicaEditor*>(mpEditor);
-        pMetaModelicaEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
+        mpEditor = new ModelicaFileEditor(this);
+        ModelicaHighlighter *pModelicaHighlighter = new ModelicaHighlighter(OptionsDialog::instance()->getModelicaEditorPage(), mpEditor->getPlainTextEdit());
+        ModelicaFileEditor *pModelicaFileEditor = dynamic_cast<ModelicaFileEditor*>(mpEditor);
+        pModelicaFileEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()));
         mpEditor->hide();
-        connect(OptionsDialog::instance(), SIGNAL(metaModelicaEditorSettingsChanged()), pMetaModelicaHighlighter, SLOT(settingsChanged()));
+        connect(OptionsDialog::instance(), &OptionsDialog::modelicaEditorSettingsChanged, pModelicaHighlighter, &ModelicaHighlighter::settingsChanged);
       } else {
         mpEditor = new TextEditor(this);
         TextEditor *pTextEditor = dynamic_cast<TextEditor*>(mpEditor);
@@ -6194,14 +6715,14 @@ void ModelWidget::createModelWidgetComponents()
       mpModelStatusBar->addPermanentWidget(mpFileLockToolButton, 0);
     } else if (mpLibraryTreeItem->isSSP()) {
       if (mpLibraryTreeItem->isSystemElement() || mpLibraryTreeItem->isComponentElement()) {
-        connect(mpIconViewToolButton, SIGNAL(toggled(bool)), SLOT(showIconView(bool)));
+        connect(mpIconViewToolButton, &QToolButton::toggled, this, &ModelWidget::showIconView);
         pViewButtonsHorizontalLayout->addWidget(mpIconViewToolButton);
       }
-      connect(mpDiagramViewToolButton, SIGNAL(toggled(bool)), SLOT(showDiagramView(bool)));
+      connect(mpDiagramViewToolButton, &QToolButton::toggled, this, &ModelWidget::showDiagramView);
       pViewButtonsHorizontalLayout->addWidget(mpDiagramViewToolButton);
       // Only the top level OMSimualtor models or systems or components will have the editor.
       if (mpLibraryTreeItem->isTopLevel() || mpLibraryTreeItem->isSystemElement() || mpLibraryTreeItem->isComponentElement()) {
-        connect(mpTextViewToolButton, SIGNAL(toggled(bool)), SLOT(showTextView(bool)));
+        connect(mpTextViewToolButton, &QToolButton::toggled, this, &ModelWidget::showTextView);
         pViewButtonsHorizontalLayout->addWidget(mpTextViewToolButton);
         // create an editor
         mpEditor = new OMSimulatorEditor(this);
@@ -6209,7 +6730,7 @@ void ModelWidget::createModelWidgetComponents()
         pOMSimulatorEditor->setPlainText(mpLibraryTreeItem->getClassText(pMainWindow->getLibraryWidget()->getLibraryTreeModel()), false);
         OMSimulatorHighlighter *pOMSimulatorHighlighter = new OMSimulatorHighlighter(OptionsDialog::instance()->getOMSimulatorEditorPage(), mpEditor->getPlainTextEdit());
         mpEditor->hide(); // set it hidden so that Find/Replace action can get correct value.
-        connect(OptionsDialog::instance(), SIGNAL(omsimulatorEditorSettingsChanged()), pOMSimulatorHighlighter, SLOT(settingsChanged()));
+        connect(OptionsDialog::instance(), &OptionsDialog::omsimulatorEditorSettingsChanged, pOMSimulatorHighlighter, &OMSimulatorHighlighter::settingsChanged);
       }
       drawOMSModelDiagramElements();
       drawOMSModelConnections();
@@ -6228,8 +6749,8 @@ void ModelWidget::createModelWidgetComponents()
       }
     }
     if (mpEditor) {
-      connect(mpEditor->getPlainTextEdit()->document(), SIGNAL(undoAvailable(bool)), SLOT(handleCanUndoChanged(bool)));
-      connect(mpEditor->getPlainTextEdit()->document(), SIGNAL(redoAvailable(bool)), SLOT(handleCanRedoChanged(bool)));
+      connect(mpEditor->getPlainTextEdit()->document(), &QTextDocument::undoAvailable, this, &ModelWidget::handleCanUndoChanged);
+      connect(mpEditor->getPlainTextEdit()->document(), &QTextDocument::redoAvailable, this, &ModelWidget::handleCanRedoChanged);
       mpMainLayout->addWidget(mpEditor, 1);
     }
     setLayout(mpMainLayout);
@@ -6588,7 +7109,7 @@ bool ModelWidget::modelicaEditorTextChanged(LibraryTreeItem **pLibraryTreeItem)
       MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->emitModelStateChanged(mpLibraryTreeItem->getNameStructure(), false);
     }
     // update child classes
-    updateChildClasses(mpLibraryTreeItem);
+    pLibraryTreeModel->updateChildClasses(mpLibraryTreeItem);
   } else {
     /* if user has changed the class name then delete this class.
      * Update the LibraryTreeItem with new class name and then refresh it.
@@ -6597,7 +7118,7 @@ bool ModelWidget::modelicaEditorTextChanged(LibraryTreeItem **pLibraryTreeItem)
     /* if a class inside a package one file is renamed then it is already deleted by calling loadString using the whole package contents
      * so we tell unloadLibraryTreeItem to don't try deleteClass since it will only produce error
      */
-    disconnect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), SIGNAL(modelStateChanged(QString,bool)), this, SLOT(updateModelIfDependsOn(QString,bool)));
+    disconnect(MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel(), &LibraryTreeModel::modelStateChanged, this, &ModelWidget::updateModelIfDependsOn);
     // set this to null before calling unloadLibraryTreeItem to this ModelWidget is not deleted.
     mpLibraryTreeItem->setModelWidget(0);
     const QString nameStructure = mpLibraryTreeItem->getNameStructure();
@@ -6630,47 +7151,6 @@ bool ModelWidget::modelicaEditorTextChanged(LibraryTreeItem **pLibraryTreeItem)
     *pLibraryTreeItem = pNewLibraryTreeItem;
   }
   return true;
-}
-
-void ModelWidget::updateChildClasses(LibraryTreeItem *pLibraryTreeItem)
-{
-  MainWindow *pMainWindow = MainWindow::instance();
-  LibraryTreeModel *pLibraryTreeModel = pMainWindow->getLibraryWidget()->getLibraryTreeModel();
-  QStringList classNames = pMainWindow->getOMCProxy()->getClassNames(pLibraryTreeItem->getNameStructure());
-  // first remove the classes that are removed by the user
-  int i = 0;
-  while(i != pLibraryTreeItem->childrenSize()) {
-    LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeItem->child(i);
-    if (!classNames.contains(pChildLibraryTreeItem->getName())) {
-      pLibraryTreeModel->removeLibraryTreeItem(pChildLibraryTreeItem, false);
-      i = 0;  //Restart iteration if list has changed
-    } else {
-      i++;
-    }
-  }
-  // update and create any new classes
-  int index = 0;
-  foreach (QString className, classNames) {
-    QString classNameStructure = QString("%1.%2").arg(pLibraryTreeItem->getNameStructure()).arg(className);
-    LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeModel->findLibraryTreeItem(classNameStructure);
-    // if the class already exists then we update it if needed.
-    if (pChildLibraryTreeItem) {
-      if (pChildLibraryTreeItem->isInPackageOneFile()) {
-        // update the class information
-        pChildLibraryTreeItem->updateClassInformation();
-        if (pLibraryTreeItem->isExpanded()) {
-          if (pChildLibraryTreeItem->getModelWidget()) {
-            pChildLibraryTreeItem->getModelWidget()->reDrawModelWidget();
-            pLibraryTreeModel->readLibraryTreeItemClassText(pChildLibraryTreeItem);
-          }
-          updateChildClasses(pChildLibraryTreeItem);
-        }
-      }
-    } else if (!pChildLibraryTreeItem) {  // if the class doesn't exists then create one.
-      pLibraryTreeModel->createLibraryTreeItem(className, pLibraryTreeItem, false, false, true, index);
-    }
-    index++;
-  }
 }
 
 /*!
@@ -7257,9 +7737,11 @@ void ModelWidget::createUndoStack()
     }
   } else {
     mpUndoStack = new UndoStack(this);
-    connect(mpUndoStack, SIGNAL(canUndoChanged(bool)), SLOT(handleCanUndoChanged(bool)));
-    connect(mpUndoStack, SIGNAL(canRedoChanged(bool)), SLOT(handleCanRedoChanged(bool)));
+    connect(mpUndoStack, &QUndoStack::canUndoChanged, this, &ModelWidget::handleCanUndoChanged);
+    connect(mpUndoStack, &QUndoStack::canRedoChanged, this, &ModelWidget::handleCanRedoChanged);
   }
+  // items moved, rotated or resized by keys, dialogs, undo or redo
+  connect(mpUndoStack, &QUndoStack::indexChanged, this, &ModelWidget::updatePositionLabel);
   if (MainWindow::instance()->isDebug()) {
     mpUndoView = new QUndoView(mpUndoStack);
   }
@@ -7630,7 +8112,6 @@ void ModelWidget::showIconView(bool checked)
   mpIconGraphicsView->setFocus();
   mpModelWidgetContainer->setPreviousViewType(StringHandler::Icon);
   mpModelWidgetContainer->currentModelWidgetChanged(mpModelWidgetContainer->getCurrentMdiSubWindow());
-  MainWindow::instance()->getPositionLabel()->clear();
 }
 
 /*!
@@ -7667,7 +8148,6 @@ void ModelWidget::showDiagramView(bool checked)
   mpDiagramGraphicsView->setFocus();
   mpModelWidgetContainer->setPreviousViewType(StringHandler::Diagram);
   mpModelWidgetContainer->currentModelWidgetChanged(mpModelWidgetContainer->getCurrentMdiSubWindow());
-  MainWindow::instance()->getPositionLabel()->clear();
 }
 
 /*!
@@ -7832,6 +8312,17 @@ void ModelWidget::handleCanRedoChanged(bool canRedo)
   handleCanUndoRedoChanged();
 }
 
+/*!
+ * \brief ModelWidget::updatePositionLabel
+ * Updates the position label in the status bar if this ModelWidget is shown.
+ */
+void ModelWidget::updatePositionLabel()
+{
+  if (mpModelWidgetContainer->getCurrentModelWidget() == this) {
+    mpModelWidgetContainer->updatePositionLabel(this);
+  }
+}
+
 void ModelWidget::closeEvent(QCloseEvent *event)
 {
   Q_UNUSED(event);
@@ -7874,7 +8365,7 @@ ModelWidgetContainer::ModelWidgetContainer(QWidget *pParent)
   mpRecentModelsList->setTextElideMode(Qt::ElideMiddle);
   mpRecentModelsList->setViewMode(QListView::ListMode);
   mpRecentModelsList->setMovement(QListView::Static);
-  connect(mpRecentModelsList, SIGNAL(itemClicked(QListWidgetItem*)), SLOT(openRecentModelWidget(QListWidgetItem*)));
+  connect(mpRecentModelsList, &QListWidget::itemClicked, this, &ModelWidgetContainer::openRecentModelWidget);
   QGridLayout *pModelSwitcherLayout = new QGridLayout;
   pModelSwitcherLayout->setContentsMargins(0, 0, 0, 0);
   pModelSwitcherLayout->addWidget(mpRecentModelsList, 0, 0);
@@ -7882,19 +8373,19 @@ ModelWidgetContainer::ModelWidgetContainer(QWidget *pParent)
   mpLastActiveSubWindow = 0;
   // install QApplication event filter to handle the ctrl+tab and ctrl+shift+tab
   QApplication::instance()->installEventFilter(this);
-  connect(this, SIGNAL(subWindowActivated(QMdiSubWindow*)), SLOT(currentModelWidgetChanged(QMdiSubWindow*)));
-  connect(this, SIGNAL(subWindowActivated(QMdiSubWindow*)), MainWindow::instance(), SLOT(updateModelSwitcherMenu(QMdiSubWindow*)));
+  connect(this, &QMdiArea::subWindowActivated, this, &ModelWidgetContainer::currentModelWidgetChanged);
+  connect(this, &QMdiArea::subWindowActivated, MainWindow::instance(), &MainWindow::updateModelSwitcherMenu);
   // add actions
-  connect(MainWindow::instance()->getSaveAction(), SIGNAL(triggered()), SLOT(saveModelWidget()));
-  connect(MainWindow::instance()->getSaveAsAction(), SIGNAL(triggered()), SLOT(saveAsModelWidget()));
-  connect(MainWindow::instance()->getSaveTotalAction(), SIGNAL(triggered()), SLOT(saveTotalModelWidget()));
-  connect(MainWindow::instance()->getPrintModelAction(), SIGNAL(triggered()), SLOT(printModel()));
-  connect(MainWindow::instance()->getFitToDiagramAction(), SIGNAL(triggered()), SLOT(fitToDiagram()));
-  connect(MainWindow::instance()->getAddSystemAction(), SIGNAL(triggered()), SLOT(addSystem()));
-  connect(MainWindow::instance()->getAddOrEditIconAction(), SIGNAL(triggered()), SLOT(addOrEditIcon()));
-  connect(MainWindow::instance()->getDeleteIconAction(), SIGNAL(triggered()), SLOT(deleteIcon()));
-  connect(MainWindow::instance()->getAddConnectorAction(), SIGNAL(triggered()), SLOT(addConnector()));
-  connect(MainWindow::instance()->getAddSubModelAction(), SIGNAL(triggered()), SLOT(addSubModel()));
+  connect(MainWindow::instance()->getSaveAction(), &QAction::triggered, this, &ModelWidgetContainer::saveModelWidget);
+  connect(MainWindow::instance()->getSaveAsAction(), &QAction::triggered, this, &ModelWidgetContainer::saveAsModelWidget);
+  connect(MainWindow::instance()->getSaveTotalAction(), &QAction::triggered, this, &ModelWidgetContainer::saveTotalModelWidget);
+  connect(MainWindow::instance()->getPrintModelAction(), &QAction::triggered, this, &ModelWidgetContainer::printModel);
+  connect(MainWindow::instance()->getFitToDiagramAction(), &QAction::triggered, this, &ModelWidgetContainer::fitToDiagram);
+  connect(MainWindow::instance()->getAddSystemAction(), &QAction::triggered, this, &ModelWidgetContainer::addSystem);
+  connect(MainWindow::instance()->getAddOrEditIconAction(), &QAction::triggered, this, &ModelWidgetContainer::addOrEditIcon);
+  connect(MainWindow::instance()->getDeleteIconAction(), &QAction::triggered, this, &ModelWidgetContainer::deleteIcon);
+  connect(MainWindow::instance()->getAddConnectorAction(), &QAction::triggered, this, &ModelWidgetContainer::addConnector);
+  connect(MainWindow::instance()->getAddSubModelAction(), &QAction::triggered, this, &ModelWidgetContainer::addSubModel);
 }
 
 void ModelWidgetContainer::addModelWidget(ModelWidget *pModelWidget, bool checkPreferedView)
@@ -7979,6 +8470,29 @@ ModelWidget* ModelWidgetContainer::getCurrentModelWidget()
   } else {
     return qobject_cast<ModelWidget*>(subWindowList(QMdiArea::ActivationHistoryOrder).last()->widget());
   }
+}
+
+/*!
+ * \brief ModelWidgetContainer::updatePositionLabel
+ * Shows the cursor position of the text view or the last mouse position of the icon or diagram view in the status bar.
+ * Clears the position if no model is shown.
+ * \param pModelWidget
+ */
+void ModelWidgetContainer::updatePositionLabel(ModelWidget *pModelWidget)
+{
+  if (pModelWidget && MainWindow::instance()->isModelingPerspectiveActive()) {
+    if (pModelWidget->getTextViewToolButton()->isChecked() && pModelWidget->getEditor()) {
+      pModelWidget->getEditor()->getPlainTextEdit()->updatePositionLabel();
+      return;
+    } else if (pModelWidget->getIconViewToolButton()->isChecked() && pModelWidget->getIconGraphicsView()) {
+      pModelWidget->getIconGraphicsView()->updatePositionLabel();
+      return;
+    } else if (pModelWidget->getDiagramViewToolButton()->isChecked() && pModelWidget->getDiagramGraphicsView()) {
+      pModelWidget->getDiagramGraphicsView()->updatePositionLabel();
+      return;
+    }
+  }
+  MainWindow::instance()->getPositionLabel()->clear();
 }
 
 /*!
@@ -8388,7 +8902,6 @@ void ModelWidgetContainer::currentModelWidgetChanged(QMdiSubWindow *pSubWindow)
   bool omsSystem = false;
   bool omsSubmodel = false;
   bool omsConnector = false;
-  bool gitWorkingDirectory = false;
   bool iconGraphicsView = false;
   bool diagramGraphicsView = false;
   bool textView = false;
@@ -8402,12 +8915,6 @@ void ModelWidgetContainer::currentModelWidgetChanged(QMdiSubWindow *pSubWindow)
     iconGraphicsView = pModelWidget->getIconViewToolButton()->isChecked();
     diagramGraphicsView = pModelWidget->getDiagramViewToolButton()->isChecked();
     textView = pModelWidget->getTextViewToolButton()->isChecked();
-    // check for git working directory
-    /* ticket:5646 Crash when importing SSP files with TLM systems
-     * Disable the Git features until we have them implemented properly.
-     * GitCommands::getGitStdout causes crash in Linux.
-     */
-    //gitWorkingDirectory = !pLibraryTreeItem->getFileName().isEmpty() && GitCommands::instance()->isSavedUnderGitRepository(pLibraryTreeItem->getFileName());
     if (pLibraryTreeItem->isModelica()) {
       modelica = true;
     } else if (pLibraryTreeItem->isSSP()) {
@@ -8430,6 +8937,7 @@ void ModelWidgetContainer::currentModelWidgetChanged(QMdiSubWindow *pSubWindow)
     zoomEnabled = true;
     plottingDiagram = true;
   }
+  updatePositionLabel(pModelWidget);
   // update the actions of the menu and toolbars
   MainWindow::instance()->getSaveAction()->setEnabled(enabled);
   MainWindow::instance()->getSaveAsAction()->setEnabled(enabled && pLibraryTreeItem && pLibraryTreeItem->isTopLevel());
@@ -8484,25 +8992,12 @@ void ModelWidgetContainer::currentModelWidgetChanged(QMdiSubWindow *pSubWindow)
   MainWindow::instance()->getDeleteIconAction()->setEnabled(enabled && !diagramGraphicsView && !textView && (omsSystem || omsSubmodel));
   MainWindow::instance()->getAddConnectorAction()->setEnabled(enabled && !textView && omsSystem);
   MainWindow::instance()->getAddSubModelAction()->setEnabled(enabled && !iconGraphicsView && !textView && omsSystem);
-  MainWindow::instance()->getLogCurrentFileAction()->setEnabled(enabled && gitWorkingDirectory);
-  MainWindow::instance()->getStageCurrentFileForCommitAction()->setEnabled(enabled && gitWorkingDirectory);
-  MainWindow::instance()->getUnstageCurrentFileFromCommitAction()->setEnabled(enabled && gitWorkingDirectory);
-  MainWindow::instance()->getCommitFilesAction()->setEnabled(enabled && gitWorkingDirectory);
-  MainWindow::instance()->getRevertCommitAction()->setEnabled(enabled && gitWorkingDirectory);
-  MainWindow::instance()->getCleanWorkingDirectoryAction()->setEnabled(enabled && gitWorkingDirectory);
   /* disable the save actions if class is a system library class. */
   if (pModelWidget) {
     if (pModelWidget->getLibraryTreeItem()->isSystemLibrary()) {
       MainWindow::instance()->getSaveAction()->setEnabled(false);
       MainWindow::instance()->getSaveAsAction()->setEnabled(false);
       MainWindow::instance()->getSaveAllAction()->setEnabled(false);
-      // Disable also Git actions
-      MainWindow::instance()->getLogCurrentFileAction()->setEnabled(false);
-      MainWindow::instance()->getStageCurrentFileForCommitAction()->setEnabled(false);
-      MainWindow::instance()->getUnstageCurrentFileFromCommitAction()->setEnabled(false);
-      MainWindow::instance()->getCommitFilesAction()->setEnabled(false);
-      MainWindow::instance()->getRevertCommitAction()->setEnabled(false);
-      MainWindow::instance()->getCleanWorkingDirectoryAction()->setEnabled(false);
     }
     // update the Undo/Redo actions
     pModelWidget->updateUndoRedoActions();

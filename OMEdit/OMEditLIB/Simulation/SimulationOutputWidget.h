@@ -159,6 +159,7 @@ private:
   // wasm-jit in-process run (no QProcess): whether simulate() is in flight, and
   // whether the user asked to cancel it (shared-flag cooperative cancel).
   bool mIsWasmJitSimulationRunning = false;
+  bool mIsWslSimulation = false;
   bool mWasmJitCancelled = false;
   bool mIsWasmJit = false;
   bool mWasmJitSimulationSucceeded = false;

@@ -1,26 +1,39 @@
-use metamodelica::Result;
-use std::sync::Arc;
-use metamodelica::*;
-use arcstr::ArcStr;
 use crate::List as L;
+use arcstr::ArcStr;
+use metamodelica::Result;
+use metamodelica::*;
+use std::sync::Arc;
 
 // ── helper predicates (must be fn pointers) ──
-fn is_positive(x: i32) -> Result<bool> { Ok(x > 0) }
-fn is_even(x: i32) -> Result<bool> { Ok(x % 2 == 0) }
-fn double(x: i32) -> Result<i32> { Ok(x * 2) }
-fn to_string_i32(x: i32) -> Result<ArcStr> { Ok(arcstr::format!("{}", x)) }
-fn add_i(a: i32, b: i32) -> Result<i32> { Ok(a + b) }
-fn less_i(a: i32, b: i32) -> Result<bool> { Ok(a < b) }
-fn eq_i(a: i32, b: i32) -> Result<bool> { Ok(a == b) }
-fn cmp_i(a: i32, b: i32) -> Result<i32> { Ok(if a < b { -1 } else if a > b { 1 } else { 0 }) }
-
-// ── AccumulateMapAccum ──
-#[test]
-fn test_accumulate_map_accum() {
-    let lst = list![1i32, 2, 3];
-    // accumulates: each call gets (element, accumulated_so_far), must return new accumulator
-    let result = L::accumulateMapAccum(&lst, &|x, acc| Ok(cons(*x, acc))).unwrap();
-    assert_eq!(result.len(), 3);
+fn is_positive(x: i32) -> Result<bool> {
+    Ok(x > 0)
+}
+fn is_even(x: i32) -> Result<bool> {
+    Ok(x % 2 == 0)
+}
+fn double(x: i32) -> Result<i32> {
+    Ok(x * 2)
+}
+fn to_string_i32(x: i32) -> Result<ArcStr> {
+    Ok(arcstr::format!("{}", x))
+}
+fn add_i(a: i32, b: i32) -> Result<i32> {
+    Ok(a + b)
+}
+fn less_i(a: i32, b: i32) -> Result<bool> {
+    Ok(a < b)
+}
+fn eq_i(a: i32, b: i32) -> Result<bool> {
+    Ok(a == b)
+}
+fn cmp_i(a: i32, b: i32) -> Result<i32> {
+    Ok(if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        0
+    })
 }
 
 // ── All ──
@@ -44,19 +57,28 @@ fn test_all_empty() {
 #[test]
 fn test_all_equal_true() -> Result<()> {
     let lst = list![5i32, 5, 5];
-    assert!(L::allEqual(&lst, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?);
+    assert!(L::allEqual(&lst, &|a0, a1| eq_i(
+        ::std::clone::Clone::clone(a0),
+        ::std::clone::Clone::clone(a1)
+    ))?);
     Ok(())
 }
 #[test]
 fn test_all_equal_false() -> Result<()> {
     let lst = list![5i32, 3, 5];
-    assert!(!L::allEqual(&lst, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?);
+    assert!(!L::allEqual(&lst, &|a0, a1| eq_i(
+        ::std::clone::Clone::clone(a0),
+        ::std::clone::Clone::clone(a1)
+    ))?);
     Ok(())
 }
 #[test]
 fn test_all_equal_empty() -> Result<()> {
     let lst: List<i32> = nil();
-    assert!(L::allEqual(&lst, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?);
+    assert!(L::allEqual(&lst, &|a0, a1| eq_i(
+        ::std::clone::Clone::clone(a0),
+        ::std::clone::Clone::clone(a1)
+    ))?);
     Ok(())
 }
 
@@ -103,17 +125,6 @@ fn test_append_elt() {
     assert_eq!(result, list![1i32, 2, 3]);
 }
 
-// ── AppendLastList ──
-#[test]
-fn test_append_last_list() -> Result<()> {
-    let lst1 = list![1i32, 2];
-    let lst2 = list![3i32, 4];
-    let list_of_lists = list![lst1.clone(), lst2.clone()];
-    let result = L::appendLastList(&list_of_lists, list![5i32, 6])?;
-    assert_eq!(result.len(), 2);
-    Ok(())
-}
-
 // ── Append_reverse ──
 #[test]
 fn test_append_reverse() {
@@ -134,7 +145,17 @@ fn test_apply_and_fold() {
 #[test]
 fn test_apply_and_fold1() {
     let lst = list![1i32];
-    let result = L::applyAndFold1(&lst, &|acc, x| Ok(*acc + *x), &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x) }, 10i32, 0i32).unwrap();
+    let result = L::applyAndFold1(
+        &lst,
+        &|acc, x| Ok(*acc + *x),
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(*x)
+        },
+        10i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, 1);
 }
 
@@ -157,7 +178,9 @@ fn test_combination() -> Result<()> {
 }
 
 // ── CombinationMap ──
-fn combination_map_fn(pair: metamodelica::List<i32>) -> Result<i32> { Ok(pair.len()) }
+fn combination_map_fn(pair: metamodelica::List<i32>) -> Result<i32> {
+    Ok(pair.len())
+}
 #[test]
 fn test_combination_map() -> Result<()> {
     let lst = list![list![1i32, 2], list![3i32, 4]];
@@ -171,21 +194,39 @@ fn test_combination_map() -> Result<()> {
 fn test_compare_equal() -> Result<()> {
     let a = list![1i32, 2, 3];
     let b = list![1i32, 2, 3];
-    assert_eq!(L::compare(a.clone(), b.clone(), &|a0, a1| cmp_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?, 0);
+    assert_eq!(
+        L::compare(a.clone(), b.clone(), &|a0, a1| cmp_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))?,
+        0
+    );
     Ok(())
 }
 #[test]
 fn test_compare_less() -> Result<()> {
     let a = list![1i32, 2];
     let b = list![1i32, 3];
-    assert_eq!(L::compare(a.clone(), b.clone(), &|a0, a1| cmp_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?, -1);
+    assert_eq!(
+        L::compare(a.clone(), b.clone(), &|a0, a1| cmp_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))?,
+        -1
+    );
     Ok(())
 }
 #[test]
 fn test_compare_greater() -> Result<()> {
     let a = list![1i32, 4];
     let b = list![1i32, 3];
-    assert_eq!(L::compare(a.clone(), b.clone(), &|a0, a1| cmp_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?, 1);
+    assert_eq!(
+        L::compare(a.clone(), b.clone(), &|a0, a1| cmp_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))?,
+        1
+    );
     Ok(())
 }
 
@@ -250,28 +291,34 @@ fn test_consr() {
 #[test]
 fn test_contains_true() {
     let lst = list![1i32, 2, 3];
-    assert!(L::contains(&lst, 2, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
+    assert!(
+        L::contains(&lst, 2, &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
 }
 #[test]
 fn test_contains_false() {
     let lst = list![1i32, 2, 3];
-    assert!(!L::contains(&lst, 4, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
+    assert!(
+        !L::contains(&lst, 4, &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
 }
 
 // ── Count ──
 #[test]
 fn test_count() {
     let lst = list![1i32, 2, 3, 4, 5, 6];
-    assert_eq!(L::count(&lst, &|a0| is_even(::std::clone::Clone::clone(a0))).unwrap(), 3);
-}
-
-// ── CountingSort ──
-#[test]
-fn test_counting_sort() -> Result<()> {
-    let lst = list![3i32, 1, 4, 1, 5, 9, 2, 6];
-    let result = L::countingSort(lst.clone(), 9)?;
-    assert_eq!(result, list![1i32, 1, 2, 3, 4, 5, 6, 9]);
-    Ok(())
+    assert_eq!(
+        L::count(&lst, &|a0| is_even(::std::clone::Clone::clone(a0))).unwrap(),
+        3
+    );
 }
 
 // ── Create ──
@@ -285,7 +332,9 @@ fn test_create() {
 #[test]
 fn test_delete_member_on_true() -> Result<()> {
     let lst = list![1i32, 2, 3, 4];
-    let (result, deleted) = L::deleteMemberOnTrue(2i32, lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?;
+    let (result, deleted) = L::deleteMemberOnTrue(2i32, lst.clone(), &|a0, a1| {
+        eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))
+    })?;
     assert_eq!(deleted, Some(2));
     assert_eq!(result, list![1i32, 3, 4]);
     Ok(())
@@ -314,11 +363,31 @@ fn test_delete_positions_sorted() -> Result<()> {
 // ── Exist1 ──
 #[test]
 fn test_exist1_true() {
-    assert!(L::exist1(&list![1i32, 2, 3], &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x > 0) }, 0i32).unwrap());
+    assert!(
+        L::exist1(
+            &list![1i32, 2, 3],
+            &|x, __b1: &_| {
+                let _arg: i32 = ::std::clone::Clone::clone(__b1);
+                Ok(*x > 0)
+            },
+            0i32
+        )
+        .unwrap()
+    );
 }
 #[test]
 fn test_exist1_false() {
-    assert!(!L::exist1(&list![-1i32, -2], &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x > 0) }, 0i32).unwrap());
+    assert!(
+        !L::exist1(
+            &list![-1i32, -2],
+            &|x, __b1: &_| {
+                let _arg: i32 = ::std::clone::Clone::clone(__b1);
+                Ok(*x > 0)
+            },
+            0i32
+        )
+        .unwrap()
+    );
 }
 
 // ── ExtractOnTrue ──
@@ -333,7 +402,15 @@ fn test_extract_on_true() {
 #[test]
 fn test_extract1_on_true() {
     let lst = list![1i32, 2, 3];
-    let (matched, _unmatched) = L::extract1OnTrue(&lst, &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(x % 2 == 0) }, 0i32).unwrap();
+    let (matched, _unmatched) = L::extract1OnTrue(
+        &lst,
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(x % 2 == 0)
+        },
+        0i32,
+    )
+    .unwrap();
     assert_eq!(matched, list![2i32]);
 }
 
@@ -342,22 +419,6 @@ fn test_extract1_on_true() {
 fn test_fill() {
     let result = L::fill(42i32, 5);
     assert_eq!(result, list![42i32, 42, 42, 42, 42]);
-}
-
-// ── Filter ──
-#[test]
-fn test_filter() {
-    let lst = list![1i32, 2, 3, 4, 5, 6];
-    let result = L::filter(&lst, &|x| { if x % 2 == 0 { Ok(()) } else { return Err("skip") } });
-    assert_eq!(result, list![2i32, 4, 6]);
-}
-
-// ── Filter1 ──
-#[test]
-fn test_filter1() {
-    let lst = list![1i32];
-    let result = L::filter1(&lst, &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); { if *x > 0 { Ok(()) } else { return Err("skip") } } }, 0i32);
-    assert_eq!(result, list![1i32]);
 }
 
 // ── Filter1OnTrue ──
@@ -372,7 +433,19 @@ fn test_filter1_on_true() {
 #[test]
 fn test_filter1_on_true_and_update() {
     let lst = list![1i32, 2, 3];
-    let result = L::filter1OnTrueAndUpdate(lst.clone(), &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x > 1) }, &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x * 10) }, 0i32).unwrap();
+    let result = L::filter1OnTrueAndUpdate(
+        lst.clone(),
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(*x > 1)
+        },
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(*x * 10)
+        },
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![20i32, 30i32]);
 }
 
@@ -381,7 +454,15 @@ fn test_filter1_on_true_and_update() {
 fn test_filter1_on_true_sync() -> Result<()> {
     let lst = list![1i32, 2, 3];
     let sync = list![10i32, 20, 30];
-    let (kept, _removed) = L::filter1OnTrueSync(&lst, &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(x % 2 == 0) }, 0i32, sync.clone())?;
+    let (kept, _removed) = L::filter1OnTrueSync(
+        &lst,
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(x % 2 == 0)
+        },
+        0i32,
+        sync.clone(),
+    )?;
     assert_eq!(kept, list![2i32]);
     Ok(())
 }
@@ -422,7 +503,14 @@ fn test_filter_map() {
 #[test]
 fn test_filter_map1() {
     let lst = list![2i32];
-    let result = L::filterMap1(&lst, &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); if *x > 0 { Ok(*x * 2) } else { return Err("skip") } }, 0i32);
+    let result = L::filterMap1(
+        &lst,
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            if *x > 0 { Ok(*x * 2) } else { return Err("skip") }
+        },
+        0i32,
+    );
     assert_eq!(result, list![4i32]);
 }
 
@@ -470,7 +558,14 @@ fn test_find_not_found() {
 #[test]
 fn test_find1_found() -> Result<()> {
     let lst = list![1i32];
-    let result = L::find1(&lst, &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x > 0) }, 0i32)?;
+    let result = L::find1(
+        &lst,
+        &|x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(*x > 0)
+        },
+        0i32,
+    )?;
     assert_eq!(result, 1);
     Ok(())
 }
@@ -494,26 +589,6 @@ fn test_find_and_remove() -> Result<()> {
     Ok(())
 }
 
-// ── FindAndRemove1 ──
-#[test]
-fn test_find_and_remove1() -> Result<()> {
-    let lst = list![1i32, 2];
-    let (found, rest) = L::findAndRemove1(lst.clone(), &|x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(*x == 2) }, 0i32)?;
-    assert_eq!(found, 2);
-    assert_eq!(rest, list![1i32]);
-    Ok(())
-}
-
-// ── FindBoolList ──
-#[test]
-fn test_find_bool_list() -> Result<()> {
-    let bools = list![true, false, false];
-    let lst = list![10i32, 20, 30];
-    let result = L::findBoolList(&bools, lst.clone(), 99i32)?;
-    assert_eq!(result, 10);
-    Ok(())
-}
-
 // ── FindMap ──
 #[test]
 fn test_find_map() -> Result<()> {
@@ -531,13 +606,21 @@ fn test_find_map() -> Result<()> {
 #[test]
 fn test_find_option_some() {
     let lst = list![Some(1i32), None, Some(3)];
-    let result = L::findOption(&lst, &|__b0: &_| { let x: Option<i32> = ::std::clone::Clone::clone(__b0); Ok(x.unwrap_or(0) > 0) }).unwrap();
+    let result = L::findOption(&lst, &|__b0: &_| {
+        let x: Option<i32> = ::std::clone::Clone::clone(__b0);
+        Ok(x.unwrap_or(0) > 0)
+    })
+    .unwrap();
     assert!(result.is_some());
 }
 #[test]
 fn test_find_option_none() {
     let lst: List<Option<i32>> = nil();
-    let result = L::findOption(&lst, &|__b0: &_| { let x: Option<i32> = ::std::clone::Clone::clone(__b0); Ok(x.is_some()) }).unwrap();
+    let result = L::findOption(&lst, &|__b0: &_| {
+        let x: Option<i32> = ::std::clone::Clone::clone(__b0);
+        Ok(x.is_some())
+    })
+    .unwrap();
     assert_eq!(result, None);
 }
 
@@ -602,7 +685,16 @@ fn test_fold() {
 #[test]
 fn test_fold1() {
     let lst = list![1i32, 2, 3];
-    let result = L::fold1(&lst, &|x, __b1: &_, acc| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(acc + x) }, 0i32, 0i32).unwrap();
+    let result = L::fold1(
+        &lst,
+        &|x, __b1: &_, acc| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(acc + x)
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, 6);
 }
 
@@ -610,7 +702,16 @@ fn test_fold1() {
 #[test]
 fn test_fold1r() {
     let lst = list![1i32, 2, 3];
-    let result = L::fold1r(&lst, &|acc, x, __b2: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b2); Ok(acc + x) }, 0i32, 0i32).unwrap();
+    let result = L::fold1r(
+        &lst,
+        &|acc, x, __b2: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(acc + x)
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, 6);
 }
 
@@ -618,15 +719,18 @@ fn test_fold1r() {
 #[test]
 fn test_fold2() {
     let lst = list![1i32, 2];
-    let result = L::fold2(&lst, &|x, __b1: &_, __b2: &_, acc| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok(acc + x) }, 0i32, 0i32, 0i32).unwrap();
-    assert_eq!(result, 3);
-}
-
-// ── Fold2r ──
-#[test]
-fn test_fold2r() {
-    let lst = list![1i32, 2];
-    let result = L::fold2r(&lst, &|acc, x, __b2: &_, __b3: &_| { let _a: i32 = ::std::clone::Clone::clone(__b2); let _b: i32 = ::std::clone::Clone::clone(__b3); Ok(acc + x) }, 0i32, 0i32, 0i32).unwrap();
+    let result = L::fold2(
+        &lst,
+        &|x, __b1: &_, __b2: &_, acc| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(acc + x)
+        },
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, 3);
 }
 
@@ -634,7 +738,20 @@ fn test_fold2r() {
 #[test]
 fn test_fold3() {
     let lst = list![1i32];
-    let result = L::fold3(&lst, &|x, __b1: &_, __b2: &_, __b3: &_, acc| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); let _c: i32 = ::std::clone::Clone::clone(__b3); Ok(acc + x) }, 0i32, 0i32, 0i32, 0i32).unwrap();
+    let result = L::fold3(
+        &lst,
+        &|x, __b1: &_, __b2: &_, __b3: &_, acc| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            let _c: i32 = ::std::clone::Clone::clone(__b3);
+            Ok(acc + x)
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, 1);
 }
 
@@ -642,14 +759,41 @@ fn test_fold3() {
 #[test]
 fn test_fold31() {
     let lst = list![1i32, 2];
-    let (_r1, _r2, _r3) = L::fold31(&lst, &|x, __b1: &_, s1: i32, s2: i32, __b4: &_| { let _a: i32 = ::std::clone::Clone::clone(__b1); let s3: i32 = ::std::clone::Clone::clone(__b4); Ok((s1 + x, s2 + x, s3 + x)) }, 0i32, 0i32, 0i32, 0i32).unwrap();
+    let (_r1, _r2, _r3) = L::fold31(
+        &lst,
+        &|x, __b1: &_, s1: i32, s2: i32, __b4: &_| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let s3: i32 = ::std::clone::Clone::clone(__b4);
+            Ok((s1 + x, s2 + x, s3 + x))
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
 }
 
 // ── Fold4 ──
 #[test]
 fn test_fold4() {
     let lst = list![1i32];
-    let result = L::fold4(&lst, &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_, acc| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); let _c: i32 = ::std::clone::Clone::clone(__b3); let _d: i32 = ::std::clone::Clone::clone(__b4); Ok(acc + x) }, 0i32, 0i32, 0i32, 0i32, 0i32).unwrap();
+    let result = L::fold4(
+        &lst,
+        &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_, acc| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            let _c: i32 = ::std::clone::Clone::clone(__b3);
+            let _d: i32 = ::std::clone::Clone::clone(__b4);
+            Ok(acc + x)
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, 1);
 }
 
@@ -682,7 +826,16 @@ fn test_foldr() {
 #[test]
 fn test_fold20() {
     let lst = list![1i32, 2];
-    let (s1, s2) = L::fold20(&lst, &|x, acc1: i32, __b2: &_| { let acc2: i32 = ::std::clone::Clone::clone(__b2); Ok((acc1 + x, acc2 + x)) }, 0i32, 0i32).unwrap();
+    let (s1, s2) = L::fold20(
+        &lst,
+        &|x, acc1: i32, __b2: &_| {
+            let acc2: i32 = ::std::clone::Clone::clone(__b2);
+            Ok((acc1 + x, acc2 + x))
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(s1, 3);
     assert_eq!(s2, 3);
 }
@@ -691,32 +844,20 @@ fn test_fold20() {
 #[test]
 fn test_fold21() {
     let lst = list![1i32, 2];
-    let (s1, s2) = L::fold21(&lst, &|x, __b1: &_, acc1: i32, __b3: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); let acc2: i32 = ::std::clone::Clone::clone(__b3); Ok((acc1 + x, acc2 + x)) }, 0i32, 0i32, 0i32).unwrap();
+    let (s1, s2) = L::fold21(
+        &lst,
+        &|x, __b1: &_, acc1: i32, __b3: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            let acc2: i32 = ::std::clone::Clone::clone(__b3);
+            Ok((acc1 + x, acc2 + x))
+        },
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(s1, 3);
     assert_eq!(s2, 3);
-}
-
-// ── Fold22 ──
-#[test]
-fn test_fold22() {
-    let lst = list![1i32, 2];
-    let (s1, s2) = L::fold22(&lst, &|x, __b1: &_, __b2: &_, acc1: i32, acc2: i32| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok((acc1 + x, acc2 + x)) }, 0i32, 0i32, 0i32, 0i32).unwrap();
-    assert_eq!(s1, 3);
-    assert_eq!(s2, 3);
-}
-
-// ── FromOption ──
-#[test]
-fn test_from_option_some() -> Result<()> {
-    let result = L::fromOption(Some(42i32));
-    assert_eq!(result, list![42i32]);
-    Ok(())
-}
-#[test]
-fn test_from_option_none() -> Result<()> {
-    let result = L::fromOption(Option::<i32>::None);
-    assert!(result.is_empty());
-    Ok(())
 }
 
 // ── GetAtIndexLst ──
@@ -751,7 +892,13 @@ fn test_get_member() -> Result<()> {
 #[test]
 fn test_get_member_on_true() -> Result<()> {
     let lst = list![1i32, 2, 3];
-    assert_eq!(L::getMemberOnTrue(2i32, &lst, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?, 2);
+    assert_eq!(
+        L::getMemberOnTrue(2i32, &lst, &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))?,
+        2
+    );
     Ok(())
 }
 
@@ -804,7 +951,9 @@ fn test_insert() -> Result<()> {
 fn test_insert_list_sorted() -> Result<()> {
     let lst = list![1i32, 3, 5];
     let to_insert = list![2i32, 4];
-    let result = L::insertListSorted(&lst, &to_insert, &|a0, a1| less_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?;
+    let result = L::insertListSorted(&lst, &to_insert, &|a0, a1| {
+        less_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))
+    })?;
     assert_eq!(result, list![1i32, 2, 3, 4, 5]);
     Ok(())
 }
@@ -876,8 +1025,20 @@ fn test_is_equal_false() -> Result<()> {
 // ── IsEqualOnTrue ──
 #[test]
 fn test_is_equal_on_true() -> Result<()> {
-    assert!(L::isEqualOnTrue(list![1i32, 2], list![1i32, 2], &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
-    assert!(!L::isEqualOnTrue(list![1i32, 2], list![1i32, 3], &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
+    assert!(
+        L::isEqualOnTrue(list![1i32, 2], list![1i32, 2], &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
+    assert!(
+        !L::isEqualOnTrue(list![1i32, 2], list![1i32, 3], &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
     Ok(())
 }
 
@@ -885,18 +1046,20 @@ fn test_is_equal_on_true() -> Result<()> {
 #[test]
 fn test_is_member_on_true() {
     let lst = list![1i32, 2, 3];
-    assert!(L::isMemberOnTrue(2i32, &lst, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
-    assert!(!L::isMemberOnTrue(4i32, &lst, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
-}
-
-// ── IsPrefixOnTrue ──
-#[test]
-fn test_is_prefix_on_true() -> Result<()> {
-    let prefix = list![1i32, 2];
-    let full = list![1i32, 2, 3, 4];
-    assert!(L::isPrefixOnTrue(prefix.clone(), full.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
-    assert!(!L::isPrefixOnTrue(list![1i32, 3], full, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
-    Ok(())
+    assert!(
+        L::isMemberOnTrue(2i32, &lst, &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
+    assert!(
+        !L::isMemberOnTrue(4i32, &lst, &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
 }
 
 // ── KeepPositions ──
@@ -925,14 +1088,6 @@ fn test_last() -> Result<()> {
     let lst = list![1i32, 2, 3];
     assert_eq!(L::last(&lst)?, 3);
     Ok(())
-}
-
-// ── LastListOrEmpty ──
-#[test]
-fn test_last_list_or_empty() {
-    let lst = list![list![1i32], list![2i32, 3]];
-    let result = L::lastListOrEmpty(&lst);
-    assert_eq!(result, list![2i32, 3]);
 }
 
 // ── LastN ──
@@ -983,7 +1138,15 @@ fn test_map() {
 #[test]
 fn test_map1() {
     let lst = list![1i32, 2, 3];
-    let result = L::map1(lst.clone(), &|x, __b1: &_| { let factor: i32 = ::std::clone::Clone::clone(__b1); Ok(x * factor) }, 2i32).unwrap();
+    let result = L::map1(
+        lst.clone(),
+        &|x, __b1: &_| {
+            let factor: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(x * factor)
+        },
+        2i32,
+    )
+    .unwrap();
     assert_eq!(result, list![2i32, 4, 6]);
 }
 
@@ -992,7 +1155,16 @@ fn test_map1() {
 #[test]
 fn test_map1_fold() {
     let lst = list![1i32, 2, 3];
-    let (result, acc) = L::map1Fold(&lst, &|x, __b1: &_, fold: i32| { let _const: i32 = ::std::clone::Clone::clone(__b1); Ok((x + fold, fold + 1)) }, 0i32, 0i32).unwrap();
+    let (result, acc) = L::map1Fold(
+        &lst,
+        &|x, __b1: &_, fold: i32| {
+            let _const: i32 = ::std::clone::Clone::clone(__b1);
+            Ok((x + fold, fold + 1))
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![1i32, 3, 5]);
     assert_eq!(acc, 3);
 }
@@ -1001,7 +1173,16 @@ fn test_map1_fold() {
 #[test]
 fn test_map1_list() {
     let lst = list![list![1i32, 2]];
-    let result = L::map1List(lst.clone(), &|__b0: &_, __b1: &_| { let x: i32 = ::std::clone::Clone::clone(__b0); let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(x * 2) }, 0i32).unwrap();
+    let result = L::map1List(
+        lst.clone(),
+        &|__b0: &_, __b1: &_| {
+            let x: i32 = ::std::clone::Clone::clone(__b0);
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(x * 2)
+        },
+        0i32,
+    )
+    .unwrap();
     // map1List reverses inner list due to cons-accumulation
     assert_eq!(result.len(), 1);
 }
@@ -1011,7 +1192,14 @@ fn test_map1_list() {
 #[test]
 fn test_map1_option() -> Result<()> {
     let lst = list![Some(1i32), Some(2)];
-    let result = L::map1Option(&lst, &|x, __b1: &_| { let factor: i32 = ::std::clone::Clone::clone(__b1); Ok(x * factor) }, 2i32)?;
+    let result = L::map1Option(
+        &lst,
+        &|x, __b1: &_| {
+            let factor: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(x * factor)
+        },
+        2i32,
+    )?;
     assert_eq!(result, list![2i32, 4]);
     Ok(())
 }
@@ -1021,7 +1209,15 @@ fn test_map1_option() -> Result<()> {
 #[test]
 fn test_map1_0() {
     let lst = list![1i32, 2, 3];
-    L::map1_0(&lst, &|_x, __b1: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b1); Ok(()) }, 0i32).unwrap();
+    L::map1_0(
+        &lst,
+        &|_x, __b1: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(())
+        },
+        0i32,
+    )
+    .unwrap();
 }
 
 // ── Map1_2 ──
@@ -1029,7 +1225,15 @@ fn test_map1_0() {
 #[test]
 fn test_map1_2() {
     let lst = list![1i32, 2];
-    let (r1, r2) = L::map1_2(&lst, &|x, __b1: &_| { let _: i32 = ::std::clone::Clone::clone(__b1); Ok((x * 2, x * 3)) }, 0i32).unwrap();
+    let (r1, r2) = L::map1_2(
+        &lst,
+        &|x, __b1: &_| {
+            let _: i32 = ::std::clone::Clone::clone(__b1);
+            Ok((x * 2, x * 3))
+        },
+        0i32,
+    )
+    .unwrap();
     assert_eq!(r1, list![2i32, 4]);
     assert_eq!(r2, list![3i32, 6]);
 }
@@ -1039,7 +1243,16 @@ fn test_map1_2() {
 #[test]
 fn test_map1r() {
     let lst = list![1i32, 2, 3];
-    let result = L::map1r(lst.clone(), &|__b0: &_, __b1: &_| { let factor: i32 = ::std::clone::Clone::clone(__b0); let x = ::std::clone::Clone::clone(__b1); Ok(x * factor) }, 2i32).unwrap();
+    let result = L::map1r(
+        lst.clone(),
+        &|__b0: &_, __b1: &_| {
+            let factor: i32 = ::std::clone::Clone::clone(__b0);
+            let x = ::std::clone::Clone::clone(__b1);
+            Ok(x * factor)
+        },
+        2i32,
+    )
+    .unwrap();
     assert_eq!(result, list![2i32, 4, 6]);
 }
 
@@ -1048,7 +1261,17 @@ fn test_map1r() {
 #[test]
 fn test_map2() {
     let lst = list![1i32, 2, 3];
-    let result = L::map2(lst.clone(), &|x, __b1: &_, __b2: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); Ok(x + a + b) }, 10i32, 100i32).unwrap();
+    let result = L::map2(
+        lst.clone(),
+        &|x, __b1: &_, __b2: &_| {
+            let a: i32 = ::std::clone::Clone::clone(__b1);
+            let b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(x + a + b)
+        },
+        10i32,
+        100i32,
+    )
+    .unwrap();
     assert_eq!(result, list![111i32, 112, 113]);
 }
 
@@ -1057,7 +1280,19 @@ fn test_map2() {
 #[test]
 fn test_map2_fold() {
     let lst = list![1i32, 2];
-    let (result, acc) = L::map2Fold(&lst, &|x, __b1: &_, __b2: &_, fold: i32| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok((x * 2, fold + 1)) }, 0i32, 0i32, 0i32, nil()).unwrap();
+    let (result, acc) = L::map2Fold(
+        &lst,
+        &|x, __b1: &_, __b2: &_, fold: i32| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok((x * 2, fold + 1))
+        },
+        0i32,
+        0i32,
+        0i32,
+        nil(),
+    )
+    .unwrap();
     assert_eq!(result, list![2i32, 4]);
     assert_eq!(acc, 2);
 }
@@ -1066,49 +1301,53 @@ fn test_map2_fold() {
 #[test]
 fn test_map2_fold_check_reference_eq() {
     let lst = list![1i32, 2];
-    let (result, _acc) = L::map2FoldCheckReferenceEq(lst.clone(), &|x, __b1: &_, __b2: &_, fold: i32| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok((x * 2, fold + 1)) }, 0i32, 0i32, 0i32).unwrap();
+    let (result, _acc) = L::map2FoldCheckReferenceEq(
+        lst.clone(),
+        &|x, __b1: &_, __b2: &_, fold: i32| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok((x * 2, fold + 1))
+        },
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![2i32, 4]);
-}
-
-// ── Map2List ──
-// map2List(list_of_lists, fn, arg1, arg2) where fn is (TI, ArgT1, ArgT2) -> TO
-#[test]
-fn test_map2_list() {
-    let lst = list![list![1i32, 2]];
-    let result = L::map2List(lst.clone(), &|x, __b1: &_, __b2: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); Ok(x + a + b) }, 10i32, 100i32).unwrap();
-    assert_eq!(result, list![list![111i32, 112]]);
-}
-
-// ── Map2Option ──
-// map2Option(list_of_options, fn, arg1, arg2) where fn is (TI, ArgT1, ArgT2) -> TO
-#[test]
-fn test_map2_option() -> Result<()> {
-    let lst = list![Some(1i32), Some(2)];
-    let result = L::map2Option(&lst, &|x, __b1: &_, __b2: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); Ok(x + a + b) }, 10i32, 100i32)?;
-    assert_eq!(result, list![111i32, 112]);
-    Ok(())
-}
-
-// ── Map2Reverse ──
-#[test]
-fn test_map2_reverse() {
-    let lst = list![1i32, 2, 3];
-    let result = L::map2Reverse(lst.clone(), &|x, __b1: &_, __b2: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); Ok(x + a + b) }, 10i32, 100i32).unwrap();
-    assert_eq!(result, list![113i32, 112, 111]);
 }
 
 // ── Map2_0 ──
 #[test]
 fn test_map2_0() {
     let lst = list![1i32, 2, 3];
-    L::map2_0(&lst, &|_x, __b1: &_, __b2: &_| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok(()) }, 0i32, 0i32).unwrap();
+    L::map2_0(
+        &lst,
+        &|_x, __b1: &_, __b2: &_| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(())
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
 }
 
 // ── Map2_2 ──
 #[test]
 fn test_map2_2() {
     let lst = list![1i32, 2];
-    let (r1, r2) = L::map2_2(&lst, &|x, __b1: &_, __b2: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok((x + a, x * 2)) }, 10i32, 0i32).unwrap();
+    let (r1, r2) = L::map2_2(
+        &lst,
+        &|x, __b1: &_, __b2: &_| {
+            let a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok((x + a, x * 2))
+        },
+        10i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(r1, list![11i32, 12]);
     assert_eq!(r2, list![2i32, 4]);
 }
@@ -1117,7 +1356,19 @@ fn test_map2_2() {
 #[test]
 fn test_map3() {
     let lst = list![1i32];
-    let result = L::map3(lst.clone(), &|x, __b1: &_, __b2: &_, __b3: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); let c: i32 = ::std::clone::Clone::clone(__b3); Ok(x + a + b + c) }, 10i32, 100i32, 1000i32).unwrap();
+    let result = L::map3(
+        lst.clone(),
+        &|x, __b1: &_, __b2: &_, __b3: &_| {
+            let a: i32 = ::std::clone::Clone::clone(__b1);
+            let b: i32 = ::std::clone::Clone::clone(__b2);
+            let c: i32 = ::std::clone::Clone::clone(__b3);
+            Ok(x + a + b + c)
+        },
+        10i32,
+        100i32,
+        1000i32,
+    )
+    .unwrap();
     assert_eq!(result, list![1111i32]);
 }
 
@@ -1125,7 +1376,20 @@ fn test_map3() {
 #[test]
 fn test_map3_fold() {
     let lst = list![1i32];
-    let (result, acc) = L::map3Fold(&lst, &|x, __b1: &_, __b2: &_, __b3: &_, fold: i32| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); let _c: i32 = ::std::clone::Clone::clone(__b3); Ok((x * 2, fold + 1)) }, 0i32, 0i32, 0i32, 0i32).unwrap();
+    let (result, acc) = L::map3Fold(
+        &lst,
+        &|x, __b1: &_, __b2: &_, __b3: &_, fold: i32| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            let _c: i32 = ::std::clone::Clone::clone(__b3);
+            Ok((x * 2, fold + 1))
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![2i32]);
     assert_eq!(acc, 1);
 }
@@ -1134,7 +1398,21 @@ fn test_map3_fold() {
 #[test]
 fn test_map4() {
     let lst = list![1i32];
-    let result = L::map4(lst.clone(), &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); let c: i32 = ::std::clone::Clone::clone(__b3); let d: i32 = ::std::clone::Clone::clone(__b4); Ok(x + a + b + c + d) }, 1i32, 2i32, 3i32, 4i32).unwrap();
+    let result = L::map4(
+        lst.clone(),
+        &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_| {
+            let a: i32 = ::std::clone::Clone::clone(__b1);
+            let b: i32 = ::std::clone::Clone::clone(__b2);
+            let c: i32 = ::std::clone::Clone::clone(__b3);
+            let d: i32 = ::std::clone::Clone::clone(__b4);
+            Ok(x + a + b + c + d)
+        },
+        1i32,
+        2i32,
+        3i32,
+        4i32,
+    )
+    .unwrap();
     assert_eq!(result, list![11i32]);
 }
 
@@ -1142,14 +1420,44 @@ fn test_map4() {
 #[test]
 fn test_map4_0() {
     let lst = list![1i32];
-    L::map4_0(&lst, &|_x, __b1: &_, __b2: &_, __b3: &_, __b4: &_| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); let _c: i32 = ::std::clone::Clone::clone(__b3); let _d: i32 = ::std::clone::Clone::clone(__b4); Ok(()) }, 0i32, 0i32, 0i32, 0i32).unwrap();
+    L::map4_0(
+        &lst,
+        &|_x, __b1: &_, __b2: &_, __b3: &_, __b4: &_| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            let _c: i32 = ::std::clone::Clone::clone(__b3);
+            let _d: i32 = ::std::clone::Clone::clone(__b4);
+            Ok(())
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
 }
 
 // ── Map5 ──
 #[test]
 fn test_map5() {
     let lst = list![1i32];
-    let result = L::map5(lst.clone(), &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_, __b5: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); let c: i32 = ::std::clone::Clone::clone(__b3); let d: i32 = ::std::clone::Clone::clone(__b4); let e: i32 = ::std::clone::Clone::clone(__b5); Ok(x + a + b + c + d + e) }, 1i32, 2i32, 3i32, 4i32, 5i32).unwrap();
+    let result = L::map5(
+        lst.clone(),
+        &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_, __b5: &_| {
+            let a: i32 = ::std::clone::Clone::clone(__b1);
+            let b: i32 = ::std::clone::Clone::clone(__b2);
+            let c: i32 = ::std::clone::Clone::clone(__b3);
+            let d: i32 = ::std::clone::Clone::clone(__b4);
+            let e: i32 = ::std::clone::Clone::clone(__b5);
+            Ok(x + a + b + c + d + e)
+        },
+        1i32,
+        2i32,
+        3i32,
+        4i32,
+        5i32,
+    )
+    .unwrap();
     assert_eq!(result, list![16i32]);
 }
 
@@ -1157,7 +1465,25 @@ fn test_map5() {
 #[test]
 fn test_map6() {
     let lst = list![1i32];
-    let result = L::map6(lst.clone(), &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_, __b5: &_, __b6: &_| { let a: i32 = ::std::clone::Clone::clone(__b1); let b: i32 = ::std::clone::Clone::clone(__b2); let c: i32 = ::std::clone::Clone::clone(__b3); let d: i32 = ::std::clone::Clone::clone(__b4); let e: i32 = ::std::clone::Clone::clone(__b5); let f: i32 = ::std::clone::Clone::clone(__b6); Ok(x + a + b + c + d + e + f) }, 1i32, 2i32, 3i32, 4i32, 5i32, 6i32).unwrap();
+    let result = L::map6(
+        lst.clone(),
+        &|x, __b1: &_, __b2: &_, __b3: &_, __b4: &_, __b5: &_, __b6: &_| {
+            let a: i32 = ::std::clone::Clone::clone(__b1);
+            let b: i32 = ::std::clone::Clone::clone(__b2);
+            let c: i32 = ::std::clone::Clone::clone(__b3);
+            let d: i32 = ::std::clone::Clone::clone(__b4);
+            let e: i32 = ::std::clone::Clone::clone(__b5);
+            let f: i32 = ::std::clone::Clone::clone(__b6);
+            Ok(x + a + b + c + d + e + f)
+        },
+        1i32,
+        2i32,
+        3i32,
+        4i32,
+        5i32,
+        6i32,
+    )
+    .unwrap();
     assert_eq!(result, list![22i32]);
 }
 
@@ -1174,7 +1500,7 @@ fn test_map_array() {
 #[test]
 fn test_map_check_reference_eq() {
     let lst = list![1i32, 2, 3];
-    let result = L::mapCheckReferenceEq(lst.clone(), &|x| Ok(x)).unwrap();
+    let result = L::mapCheckReferenceEq(lst.clone(), &|x| Ok(*x)).unwrap();
     assert_eq!(result, list![1i32, 2, 3]);
 }
 
@@ -1208,7 +1534,13 @@ fn test_map_fold() {
 #[test]
 fn test_map_fold2() {
     let lst = list![1i32, 2];
-    let (result, a, b) = L::mapFold2(&lst, &|x, acc1: i32, acc2: i32| Ok((x * 2, acc1 + x, acc2 + x)), 0i32, 0i32).unwrap();
+    let (result, a, b) = L::mapFold2(
+        &lst,
+        &|x, acc1: i32, acc2: i32| Ok((x * 2, acc1 + x, acc2 + x)),
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![2i32, 4]);
     assert_eq!(a, 3);
     assert_eq!(b, 3);
@@ -1218,7 +1550,17 @@ fn test_map_fold2() {
 #[test]
 fn test_map_fold3() {
     let lst = list![1i32];
-    let (result, a, b, c) = L::mapFold3(&lst, &|x, f1: i32, f2: i32, __b3: &_| { let f3: i32 = ::std::clone::Clone::clone(__b3); Ok((x * 2, f1 + x, f2 + x, f3 + x)) }, 0i32, 0i32, 0i32).unwrap();
+    let (result, a, b, c) = L::mapFold3(
+        &lst,
+        &|x, f1: i32, f2: i32, __b3: &_| {
+            let f3: i32 = ::std::clone::Clone::clone(__b3);
+            Ok((x * 2, f1 + x, f2 + x, f3 + x))
+        },
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![2i32]);
     assert_eq!(a, 1);
     assert_eq!(b, 1);
@@ -1229,7 +1571,20 @@ fn test_map_fold3() {
 #[test]
 fn test_map_fold5() {
     let lst = list![1i32];
-    let (result, a, b, c, d, e) = L::mapFold5(&lst, &|x, f1: i32, f2: i32, __b3: &_, __b4: &_, f5: i32| { let f3: i32 = ::std::clone::Clone::clone(__b3); let f4: i32 = ::std::clone::Clone::clone(__b4); Ok((x.clone(), f1+1, f2+1, f3+1, f4+1, f5+1)) }, 0i32, 0i32, 0i32, 0i32, 0i32).unwrap();
+    let (result, a, b, c, d, e) = L::mapFold5(
+        &lst,
+        &|x, f1: i32, f2: i32, __b3: &_, __b4: &_, f5: i32| {
+            let f3: i32 = ::std::clone::Clone::clone(__b3);
+            let f4: i32 = ::std::clone::Clone::clone(__b4);
+            Ok((x.clone(), f1 + 1, f2 + 1, f3 + 1, f4 + 1, f5 + 1))
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![1i32]);
     assert_eq!(a, 1);
     assert_eq!(e, 1);
@@ -1273,7 +1628,12 @@ fn test_map_list_reverse() {
 #[test]
 fn test_map_map() {
     let lst = list![1i32, 2, 3];
-    let result = L::mapMap(lst.clone(), &|a0| double(::std::clone::Clone::clone(a0)), &|x| Ok(x + 1)).unwrap();
+    let result = L::mapMap(
+        lst.clone(),
+        &|a0| double(::std::clone::Clone::clone(a0)),
+        &|x| Ok(x + 1),
+    )
+    .unwrap();
     assert_eq!(result, list![3i32, 5, 7]);
 }
 
@@ -1338,17 +1698,10 @@ fn test_map_3() {
 #[test]
 fn test_max_element() -> Result<()> {
     let lst = list![3i32, 1, 4, 1, 5, 9, 2, 6];
-    assert_eq!(L::maxElement(&lst, &|a0, a1| less_i(a0, ::std::clone::Clone::clone(a1)))?, 9);
-    Ok(())
-}
-
-// ── MergeSorted ──
-#[test]
-fn test_merge_sorted() -> Result<()> {
-    let a = list![1i32, 3, 5];
-    let b = list![2i32, 4, 6];
-    let result = L::mergeSorted(a.clone(), b.clone(), &|a0, a1| less_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?;
-    assert_eq!(result, list![1i32, 2, 3, 4, 5, 6]);
+    assert_eq!(
+        L::maxElement(&lst, &|a0, a1| less_i(a0, ::std::clone::Clone::clone(a1)))?,
+        9
+    );
     Ok(())
 }
 
@@ -1356,22 +1709,11 @@ fn test_merge_sorted() -> Result<()> {
 #[test]
 fn test_min_element() -> Result<()> {
     let lst = list![3i32, 1, 4, 1, 5];
-    assert_eq!(L::minElement(&lst, &|a0, a1| less_i(::std::clone::Clone::clone(a0), a1))?, 1);
+    assert_eq!(
+        L::minElement(&lst, &|a0, a1| less_i(::std::clone::Clone::clone(a0), a1))?,
+        1
+    );
     Ok(())
-}
-
-// ── MkOption ──
-#[test]
-fn test_mk_option_some() {
-    let lst = list![1i32, 2];
-    let result = L::mkOption(lst.clone());
-    assert!(result.is_some());
-}
-#[test]
-fn test_mk_option_none() {
-    let lst: List<i32> = nil();
-    let result = L::mkOption(lst.clone());
-    assert!(result.is_none());
 }
 
 // ── None ──
@@ -1421,21 +1763,37 @@ fn test_position_not_found() {
 #[test]
 fn test_position1_on_true() {
     let lst = list![1i32, 2, 3];
-    assert_eq!(L::position1OnTrue(&lst, &|x, __b1: &_| { let _: i32 = ::std::clone::Clone::clone(__b1); Ok(*x == 2) }, 0i32).unwrap(), 2);
+    assert_eq!(
+        L::position1OnTrue(
+            &lst,
+            &|x, __b1: &_| {
+                let _: i32 = ::std::clone::Clone::clone(__b1);
+                Ok(*x == 2)
+            },
+            0i32
+        )
+        .unwrap(),
+        2
+    );
 }
 
 // ── PositionOnTrue ──
 #[test]
 fn test_position_on_true() {
     let lst = list![1i32, 2, 3];
-    assert_eq!(L::positionOnTrue(&lst, &|a0| is_even(::std::clone::Clone::clone(a0))).unwrap(), 2);
+    assert_eq!(
+        L::positionOnTrue(&lst, &|a0| is_even(::std::clone::Clone::clone(a0))).unwrap(),
+        2
+    );
 }
 
 // ── Reduce ──
 #[test]
 fn test_reduce() -> Result<()> {
     let lst = list![1i32, 2, 3, 4];
-    let result = L::reduce(&lst, &|a0, a1| add_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?;
+    let result = L::reduce(&lst, &|a0, a1| {
+        add_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))
+    })?;
     assert_eq!(result, 10);
     Ok(())
 }
@@ -1444,7 +1802,12 @@ fn test_reduce() -> Result<()> {
 #[test]
 fn test_remove_on_true() {
     let lst = list![1i32, 2, 3, 4];
-    let result = L::removeOnTrue(2i32, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)), lst.clone()).unwrap();
+    let result = L::removeOnTrue(
+        2i32,
+        &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)),
+        lst.clone(),
+    )
+    .unwrap();
     assert_eq!(result, list![1i32, 3, 4]);
 }
 
@@ -1522,7 +1885,15 @@ fn test_second() -> Result<()> {
 #[test]
 fn test_separate1_on_true() {
     let lst = list![1i32, 2, 3];
-    let (a, b) = L::separate1OnTrue(&lst, &|x, __b1: &_| { let _: i32 = ::std::clone::Clone::clone(__b1); Ok(x % 2 == 0) }, 0i32).unwrap();
+    let (a, b) = L::separate1OnTrue(
+        &lst,
+        &|x, __b1: &_| {
+            let _: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(x % 2 == 0)
+        },
+        0i32,
+    )
+    .unwrap();
     // separate functions use cons-accumulation (reversed output)
     assert_eq!(a.len(), 1);
     assert_eq!(b.len(), 2);
@@ -1582,7 +1953,13 @@ fn test_set_difference_on_true() -> Result<()> {
 fn test_set_equal_on_true() {
     let a = list![1i32, 2, 3];
     let b = list![3i32, 1, 2];
-    assert!(L::setEqualOnTrue(&a, &b, &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))).unwrap());
+    assert!(
+        L::setEqualOnTrue(&a, &b, &|a0, a1| eq_i(
+            ::std::clone::Clone::clone(a0),
+            ::std::clone::Clone::clone(a1)
+        ))
+        .unwrap()
+    );
 }
 
 // ── Sort ──
@@ -1603,38 +1980,12 @@ fn test_sorted_duplicates() -> Result<()> {
     Ok(())
 }
 
-// ── SortedListAllUnique ──
-#[test]
-fn test_sorted_list_all_unique() -> Result<()> {
-    let lst = list![1i32, 2, 3];
-    assert!(L::sortedListAllUnique(lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?);
-    Ok(())
-}
-
 // ── SortedUnique ──
 #[test]
 fn test_sorted_unique() -> Result<()> {
     let lst = list![1i32, 1, 2, 3, 3, 4];
     let result = L::sortedUnique(lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), a1))?;
     assert_eq!(result, list![1i32, 2, 3, 4]);
-    Ok(())
-}
-
-// ── SortedUniqueAndDuplicates ──
-#[test]
-fn test_sorted_unique_and_duplicates() -> Result<()> {
-    let lst = list![1i32, 1, 2, 3, 3, 4];
-    let (unique, _dups) = L::sortedUniqueAndDuplicates(lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)))?;
-    assert_eq!(unique, list![1i32, 2, 3, 4]);
-    Ok(())
-}
-
-// ── SortedUniqueOnlyDuplicates ──
-#[test]
-fn test_sorted_unique_only_duplicates() -> Result<()> {
-    let lst = list![1i32, 1, 2, 3, 3, 4];
-    let result = L::sortedUniqueOnlyDuplicates(lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), a1))?;
-    assert!(result.len() >= 0);
     Ok(())
 }
 
@@ -1652,7 +2003,15 @@ fn test_split() -> Result<()> {
 #[test]
 fn test_split1_on_true() {
     let lst = list![1i32, 2, 3];
-    let (before, after) = L::split1OnTrue(&lst, &|x, __b1: &_| { let _: i32 = ::std::clone::Clone::clone(__b1); Ok(*x == 2) }, 0i32).unwrap();
+    let (before, after) = L::split1OnTrue(
+        &lst,
+        &|x, __b1: &_| {
+            let _: i32 = ::std::clone::Clone::clone(__b1);
+            Ok(*x == 2)
+        },
+        0i32,
+    )
+    .unwrap();
     assert_eq!(before.len() + after.len(), 3);
 }
 
@@ -1660,7 +2019,17 @@ fn test_split1_on_true() {
 #[test]
 fn test_split2_on_true() {
     let lst = list![1i32, 2, 3, 4];
-    let (before, after) = L::split2OnTrue(&lst, &|x, __b1: &_, __b2: &_| { let _a: i32 = ::std::clone::Clone::clone(__b1); let _b: i32 = ::std::clone::Clone::clone(__b2); Ok(*x == 3) }, 0i32, 0i32).unwrap();
+    let (before, after) = L::split2OnTrue(
+        &lst,
+        &|x, __b1: &_, __b2: &_| {
+            let _a: i32 = ::std::clone::Clone::clone(__b1);
+            let _b: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(*x == 3)
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(before.len() + after.len(), 4);
 }
 
@@ -1670,16 +2039,6 @@ fn test_split_equal_parts() -> Result<()> {
     let lst = list![1i32, 2, 3, 4, 5, 6];
     let result = L::splitEqualParts(lst.clone(), 2)?;
     assert_eq!(result.len(), 2);
-    Ok(())
-}
-
-// ── SplitEqualPrefix ──
-#[test]
-fn test_split_equal_prefix() -> Result<()> {
-    let a = list![1i32, 2, 3];
-    let b = list![1i32, 2, 4];
-    let (prefix, _rest) = L::splitEqualPrefix(a.clone(), b.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1)), &nil())?;
-    assert_eq!(prefix.len(), 2);
     Ok(())
 }
 
@@ -1785,7 +2144,16 @@ fn test_thread3_map_fold() -> Result<()> {
     let a = list![1i32, 2];
     let b = list![10i32, 20];
     let c = list![100i32, 200];
-    let (result, acc) = L::thread3MapFold(&a, b.clone(), c.clone(), &|x, y, z, __b3: &_| { let fold: i32 = ::std::clone::Clone::clone(__b3); Ok((x + y + z, fold + 1)) }, 0i32)?;
+    let (result, acc) = L::thread3MapFold(
+        &a,
+        b.clone(),
+        c.clone(),
+        &|x, y, z, __b3: &_| {
+            let fold: i32 = ::std::clone::Clone::clone(__b3);
+            Ok((x + y + z, fold + 1))
+        },
+        0i32,
+    )?;
     assert_eq!(result, list![111i32, 222]);
     assert_eq!(acc, 2);
     Ok(())
@@ -1806,7 +2174,16 @@ fn test_thread_fold() -> Result<()> {
 fn test_thread_fold1() -> Result<()> {
     let a = list![1i32, 2];
     let b = list![3i32, 4];
-    let result = L::threadFold1(&a, b.clone(), &|x, y, __b2: &_, acc| { let _arg: i32 = ::std::clone::Clone::clone(__b2); Ok(acc + x + y) }, 0i32, 0i32)?;
+    let result = L::threadFold1(
+        &a,
+        b.clone(),
+        &|x, y, __b2: &_, acc| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(acc + x + y)
+        },
+        0i32,
+        0i32,
+    )?;
     assert_eq!(result, 10);
     Ok(())
 }
@@ -1816,7 +2193,18 @@ fn test_thread_fold1() -> Result<()> {
 fn test_thread_fold2() -> Result<()> {
     let a = list![1i32];
     let b = list![2i32];
-    let result = L::threadFold2(&a, b.clone(), &|x, y, __b2: &_, __b3: &_, acc| { let _a: i32 = ::std::clone::Clone::clone(__b2); let _b: i32 = ::std::clone::Clone::clone(__b3); Ok(acc + x + y) }, 0i32, 0i32, 0i32)?;
+    let result = L::threadFold2(
+        &a,
+        b.clone(),
+        &|x, y, __b2: &_, __b3: &_, acc| {
+            let _a: i32 = ::std::clone::Clone::clone(__b2);
+            let _b: i32 = ::std::clone::Clone::clone(__b3);
+            Ok(acc + x + y)
+        },
+        0i32,
+        0i32,
+        0i32,
+    )?;
     assert_eq!(result, 3);
     Ok(())
 }
@@ -1826,7 +2214,21 @@ fn test_thread_fold2() -> Result<()> {
 fn test_thread_fold3() -> Result<()> {
     let a = list![1i32];
     let b = list![2i32];
-    let result = L::threadFold3(&a, b.clone(), &|x, y, __b2: &_, __b3: &_, __b4: &_, __b5: &_| { let _a: i32 = ::std::clone::Clone::clone(__b2); let _b: i32 = ::std::clone::Clone::clone(__b3); let _c: i32 = ::std::clone::Clone::clone(__b4); let acc = ::std::clone::Clone::clone(__b5); Ok(acc + x + y) }, 0i32, 0i32, 0i32, 0i32)?;
+    let result = L::threadFold3(
+        &a,
+        b.clone(),
+        &|x, y, __b2: &_, __b3: &_, __b4: &_, __b5: &_| {
+            let _a: i32 = ::std::clone::Clone::clone(__b2);
+            let _b: i32 = ::std::clone::Clone::clone(__b3);
+            let _c: i32 = ::std::clone::Clone::clone(__b4);
+            let acc = ::std::clone::Clone::clone(__b5);
+            Ok(acc + x + y)
+        },
+        0i32,
+        0i32,
+        0i32,
+        0i32,
+    )?;
     assert_eq!(result, 3);
     Ok(())
 }
@@ -1845,7 +2247,16 @@ fn test_thread_map() {
 fn test_thread_map1() {
     let a = list![1i32, 2];
     let b = list![3i32, 4];
-    let result = L::threadMap1(a.clone(), b.clone(), &|x, y, __b2: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b2); Ok(x + y) }, 0i32).unwrap();
+    let result = L::threadMap1(
+        a.clone(),
+        b.clone(),
+        &|x, y, __b2: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(x + y)
+        },
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![4i32, 6]);
 }
 
@@ -1854,7 +2265,15 @@ fn test_thread_map1() {
 fn test_thread_map1_0() -> Result<()> {
     let a = list![1i32, 2];
     let b = list![3i32, 4];
-    L::threadMap1_0(&a, b.clone(), &|_x, _y, __b2: &_| { let _arg: i32 = ::std::clone::Clone::clone(__b2); Ok(()) }, 0i32)?;
+    L::threadMap1_0(
+        &a,
+        b.clone(),
+        &|_x, _y, __b2: &_| {
+            let _arg: i32 = ::std::clone::Clone::clone(__b2);
+            Ok(())
+        },
+        0i32,
+    )?;
     Ok(())
 }
 
@@ -1863,7 +2282,18 @@ fn test_thread_map1_0() -> Result<()> {
 fn test_thread_map2() {
     let a = list![1i32];
     let b = list![2i32];
-    let result = L::threadMap2(a.clone(), b.clone(), &|x, y, __b2: &_, __b3: &_| { let _a: i32 = ::std::clone::Clone::clone(__b2); let _b: i32 = ::std::clone::Clone::clone(__b3); Ok(x + y) }, 0i32, 0i32).unwrap();
+    let result = L::threadMap2(
+        a.clone(),
+        b.clone(),
+        &|x, y, __b2: &_, __b3: &_| {
+            let _a: i32 = ::std::clone::Clone::clone(__b2);
+            let _b: i32 = ::std::clone::Clone::clone(__b3);
+            Ok(x + y)
+        },
+        0i32,
+        0i32,
+    )
+    .unwrap();
     assert_eq!(result, list![3i32]);
 }
 
@@ -1872,39 +2302,17 @@ fn test_thread_map2() {
 fn test_thread_map_fold() -> Result<()> {
     let a = list![1i32, 2];
     let b = list![3i32, 4];
-    let (result, acc) = L::threadMapFold(&a, b.clone(), &|x, y, __b2: &_| { let fold: i32 = ::std::clone::Clone::clone(__b2); Ok((x + y, fold + 1)) }, 0i32)?;
+    let (result, acc) = L::threadMapFold(
+        &a,
+        b.clone(),
+        &|x, y, __b2: &_| {
+            let fold: i32 = ::std::clone::Clone::clone(__b2);
+            Ok((x + y, fold + 1))
+        },
+        0i32,
+    )?;
     assert_eq!(result, list![4i32, 6]);
     assert_eq!(acc, 2);
-    Ok(())
-}
-
-// ── ThreadMapList ──
-#[test]
-fn test_thread_map_list() {
-    let a = list![list![1i32, 2]];
-    let b = list![list![3i32, 4]];
-    let result = L::threadMapList(a.clone(), b.clone(), &|x, y| Ok(x + y)).unwrap();
-    assert_eq!(result, list![list![4i32, 6]]);
-}
-
-// ── ThreadMapList_2 ──
-#[test]
-fn test_thread_map_list_2() -> Result<()> {
-    let a = list![list![1i32, 2]];
-    let b = list![list![3i32, 4]];
-    let (r1, _r2) = L::threadMapList_2(&a, b.clone(), &|x, y| Ok((x + y, x * y)))?;
-    assert_eq!(r1, list![list![4i32, 6]]);
-    Ok(())
-}
-
-// ── ThreadMap_2 ──
-#[test]
-fn test_thread_map_2() -> Result<()> {
-    let a = list![1i32, 2];
-    let b = list![3i32, 4];
-    let (r1, r2) = L::threadMap_2(&a, b.clone(), &|x, y| Ok((x + y, x * y)))?;
-    assert_eq!(r1, list![4i32, 6]);
-    assert_eq!(r2, list![3i32, 8]);
     Ok(())
 }
 
@@ -1920,14 +2328,32 @@ fn test_to_list_with_positions() {
 #[test]
 fn test_to_string() -> Result<()> {
     let lst = list![1i32, 2, 3];
-    let result = L::toStringCustom(lst.clone(), &to_string_i32, arcstr::literal!(""), arcstr::literal!("{"), arcstr::literal!(", "), arcstr::literal!("}"), true, -1)?;
+    let result = L::toStringCustom(
+        lst.clone(),
+        &to_string_i32,
+        arcstr::literal!(""),
+        arcstr::literal!("{"),
+        arcstr::literal!(", "),
+        arcstr::literal!("}"),
+        true,
+        -1,
+    )?;
     assert_eq!(&*result, "{1, 2, 3}");
     Ok(())
 }
 #[test]
 fn test_to_string_empty() -> Result<()> {
     let lst: List<i32> = nil();
-    let result = L::toStringCustom(lst.clone(), &to_string_i32, arcstr::literal!(""), arcstr::literal!("{"), arcstr::literal!(", "), arcstr::literal!("}"), true, -1)?;
+    let result = L::toStringCustom(
+        lst.clone(),
+        &to_string_i32,
+        arcstr::literal!(""),
+        arcstr::literal!("{"),
+        arcstr::literal!(", "),
+        arcstr::literal!("}"),
+        true,
+        -1,
+    )?;
     assert_eq!(&*result, "{}");
     Ok(())
 }
@@ -1971,15 +2397,6 @@ fn test_union() {
     assert_eq!(result, list![1i32, 2, 3, 4, 5]);
 }
 
-// ── UnionAppendListOnTrue ──
-#[test]
-fn test_union_append_list_on_true() {
-    let a = list![1i32, 2];
-    let b = list![2i32, 3];
-    let result = L::unionAppendListOnTrue(&a, b.clone(), Arc::new(eq_i)).unwrap();
-    assert!(result.len() >= 2);
-}
-
 // ── UnionElt ──
 #[test]
 fn test_union_elt() {
@@ -2002,16 +2419,6 @@ fn test_union_elt_on_true() {
     let result = L::unionEltOnTrue(4, lst.clone(), &eq_i).unwrap();
     // unionEltOnTrue prepends new element if not present
     assert_eq!(result, list![4i32, 1, 2, 3]);
-}
-
-// ── UnionIntN ──
-#[test]
-fn test_union_int_n() -> Result<()> {
-    let a = list![1i32, 2, 3];
-    let b = list![3i32, 4];
-    let result = L::unionIntN(&a, &b, 4)?;
-    assert_eq!(result, list![1i32, 2, 3, 4]);
-    Ok(())
 }
 
 // ── UnionList ──
@@ -2169,13 +2576,6 @@ fn test_fold_empty() {
 }
 
 #[test]
-fn test_filter_empty_result() {
-    let lst = list![1i32, 3, 5];
-    let result = L::filter(&lst, &|x| { if x % 2 == 0 { Ok(()) } else { return Err("skip") } });
-    assert!(result.is_empty());
-}
-
-#[test]
 fn test_union_elt_duplicate() {
     let lst = list![1i32, 2, 3];
     let result = L::unionElt(2, lst.clone());
@@ -2218,7 +2618,10 @@ fn test_sort_single() -> Result<()> {
 #[test]
 fn test_count_zero() {
     let lst = list![1i32, 3, 5];
-    assert_eq!(L::count(&lst, &|a0| is_even(::std::clone::Clone::clone(a0))).unwrap(), 0);
+    assert_eq!(
+        L::count(&lst, &|a0| is_even(::std::clone::Clone::clone(a0))).unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -2231,7 +2634,13 @@ fn test_position_empty() {
 #[test]
 fn test_max_min_single() -> Result<()> {
     let lst = list![42i32];
-    assert_eq!(L::maxElement(&lst, &|a0, a1| less_i(a0, ::std::clone::Clone::clone(a1)))?, 42);
-    assert_eq!(L::minElement(&lst, &|a0, a1| less_i(::std::clone::Clone::clone(a0), a1))?, 42);
+    assert_eq!(
+        L::maxElement(&lst, &|a0, a1| less_i(a0, ::std::clone::Clone::clone(a1)))?,
+        42
+    );
+    assert_eq!(
+        L::minElement(&lst, &|a0, a1| less_i(::std::clone::Clone::clone(a0), a1))?,
+        42
+    );
     Ok(())
 }

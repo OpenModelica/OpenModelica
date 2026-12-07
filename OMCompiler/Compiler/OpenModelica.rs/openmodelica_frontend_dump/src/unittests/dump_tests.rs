@@ -1,30 +1,8 @@
-use std::sync::Arc;
+use crate::Dump;
 use metamodelica::Result;
 use metamodelica::*;
 use openmodelica_ast::Absyn;
-use crate::Dump;
-use openmodelica_util::{FlagsUtil, Flags};
-
-// Initialize flags with default values for the current thread.
-// Required by Config-using functions (printExpStr, WILD branch, etc.).
-fn init_flags() {
-    let config_vec: Vec<Flags::FlagData> = FlagsUtil::allConfigFlags
-        .clone()
-        .into_iter()
-        .cloned()
-        .map(|f| f.defaultValue.clone())
-        .collect();
-    let debug_vec: Vec<bool> = FlagsUtil::allDebugFlags
-        .clone()
-        .into_iter()
-        .cloned()
-        .map(|f| f.default)
-        .collect();
-    FlagsUtil::saveFlags(Flags::Flag::FLAGS {
-        debugFlags: metamodelica::arrayFromVec(debug_vec),
-        configFlags: metamodelica::arrayFromVec(config_vec),
-    });
-}
+use std::sync::Arc;
 
 fn ident_cref(name: &str) -> metamodelica::Ref<Absyn::ComponentRef> {
     metamodelica::Ref::new(Absyn::ComponentRef::CREF_IDENT {
@@ -49,7 +27,11 @@ fn integer_exp(v: i32) -> metamodelica::Ref<Absyn::Exp> {
     metamodelica::Ref::new(Absyn::Exp::INTEGER { value: v })
 }
 
-fn binary_exp(e1: metamodelica::Ref<Absyn::Exp>, op: Absyn::Operator, e2: metamodelica::Ref<Absyn::Exp>) -> metamodelica::Ref<Absyn::Exp> {
+fn binary_exp(
+    e1: metamodelica::Ref<Absyn::Exp>,
+    op: Absyn::Operator,
+    e2: metamodelica::Ref<Absyn::Exp>,
+) -> metamodelica::Ref<Absyn::Exp> {
     metamodelica::Ref::new(Absyn::Exp::BINARY { exp1: e1, op, exp2: e2 })
 }
 
@@ -295,11 +277,8 @@ fn print_component_ref_str_allwild() -> Result<()> {
     Ok(())
 }
 
-/// WILD branches on Config::acceptMetaModelicaGrammar() — needs flags.
-/// With default flags (grammar = Modelica), the result should be "".
 #[test]
-fn print_component_ref_str_wild_with_default_flags() -> Result<()> {
-    init_flags();
+fn print_component_ref_str_wild() -> Result<()> {
     let wild = metamodelica::Ref::new(Absyn::ComponentRef::WILD);
     assert_eq!(Dump::printComponentRefStr(&wild)?, "");
     Ok(())

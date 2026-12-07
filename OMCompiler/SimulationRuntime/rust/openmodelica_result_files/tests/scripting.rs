@@ -58,6 +58,33 @@ fn csv_booleans_are_numbers() {
 }
 
 #[test]
+fn csv_val() {
+    let d = dir("val");
+    let file = path(&d, "res.csv");
+    std::fs::write(&file, "\"time\",\"x\",\"der(b.x)\"\n0,0,1\n0.5,1,1\n0.5,3,1\n1,5,2\n").unwrap();
+    let mut m = Collect::default();
+    let val = |m: &mut Collect, var: &str, t: f64| scripting::val(m, &file, var, t);
+    assert_eq!(
+        [0.0, 0.25, 0.5, 0.75, 1.0].map(|t| val(&mut m, "x", t)),
+        [0.0, 0.5, 3.0, 4.0, 5.0]
+    );
+    assert_eq!(val(&mut m, "time", 0.3), 0.3);
+    assert_eq!(val(&mut m, "b.der(x)", 0.75), 1.5);
+    assert!(m.0.is_empty());
+    assert!(val(&mut m, "x", 1.5).is_nan());
+    assert!(val(&mut m, "y", 0.5).is_nan());
+    assert_eq!(
+        m.0.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>(),
+        [
+            "x not defined at time 1.5 (startTime=0, stopTime=1).".to_owned(),
+            format!("y not found in {file}\n"),
+        ]
+    );
+    scripting::close();
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn diff_all_finds_csv_names_as_in_mat_files() {
     let d = dir("names");
     let actual = path(&d, "actual.csv");
@@ -107,12 +134,49 @@ fn filter_without_descriptions_reads_back() {
     let vars = ["x", "k"].map(String::from);
     assert!(scripting::filter(&mut msgs, &input, &output, &vars, 0, true));
     assert_eq!(
-        scripting::read_variables(&mut msgs, &output, true, false),
+        scripting::read_variables(&mut msgs, &output, true, false, true),
         ["k", "time", "x"]
     );
     assert_eq!(scripting::val(&mut msgs, &output, "x", 1.0), 0.5);
     assert_eq!(scripting::val(&mut msgs, &output, "k", 1.0), 2.0);
     assert!(msgs.0.is_empty(), "{:?}", msgs.0);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn read_variables_without_derivatives() {
+    let d = dir("derivatives");
+    let mat = path(&d, "res.mat");
+    let csv = path(&d, "res.csv");
+    let column = |col| MatKind::Column { col, negate: Neg::None };
+    let var = |name, kind| MatVar {
+        name,
+        comment: "",
+        kind,
+        unvarying: false,
+    };
+    let vars = [
+        var("time", MatKind::Time),
+        var("x", column(1)),
+        var("der(x)", column(2)),
+        var("a.der(b)", column(3)),
+        var("k", MatKind::Param { negate: Neg::None }),
+    ];
+    let rows = [0.0, 1.0, -1.0, 0.0, 1.0, 0.5, -0.5, 1.0];
+    std::fs::write(&mat, write_mat4(&vars, 0.0, 1.0, &rows, 4, &[2.0], Precision::Double)).unwrap();
+    std::fs::write(&csv, "\"time\",\"x\",\"der(x)\",\"a.der(b)\"\n0,1,-1,0\n1,0.5,-0.5,1\n").unwrap();
+
+    let mut msgs = Collect::default();
+    let mut read =
+        |file: &str, omc_style, derivatives| scripting::read_variables(&mut msgs, file, true, omc_style, derivatives);
+    assert_eq!(read(&mat, false, true), ["a.der(b)", "der(x)", "k", "time", "x"]);
+    assert_eq!(read(&mat, true, true), ["der(a.b)", "der(x)", "k", "time", "x"]);
+    assert_eq!(read(&mat, false, false), ["k", "time", "x"]);
+    assert_eq!(read(&mat, true, false), ["k", "time", "x"]);
+    assert_eq!(read(&csv, false, false), ["time", "x"]);
+    assert_eq!(read(&csv, true, true), ["time", "x", "der(x)", "der(a.b)"]);
+    assert!(msgs.0.is_empty(), "{:?}", msgs.0);
+    scripting::close();
     std::fs::remove_dir_all(d).unwrap();
 }
 

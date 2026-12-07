@@ -48,7 +48,7 @@ public function iconSVGFromHandle
   input Integer handle;
   input String modelName;
   output String svg;
-  external "C" svg = OMGraphics_iconSVGFromHandle(handle, modelName) annotation(Library = "omcruntime");
+  external "C" svg = OMGraphics_iconSVGFromHandle(handle, modelName);
 end iconSVGFromHandle;
 
 public function graphicalRepresentationXMLFromHandle
@@ -56,7 +56,7 @@ public function graphicalRepresentationXMLFromHandle
   input Integer handle;
   input Real scaleToMm;
   output String xml;
-  external "C" xml = OMGraphics_graphicalRepresentationXMLFromHandle(handle, scaleToMm) annotation(Library = "omcruntime");
+  external "C" xml = OMGraphics_graphicalRepresentationXMLFromHandle(handle, scaleToMm);
 end graphicalRepresentationXMLFromHandle;
 
 public function writeIconPNGFromHandle
@@ -66,14 +66,14 @@ public function writeIconPNGFromHandle
   input String modelName;
   input String path;
   output Boolean ok;
-  external "C" ok = OMGraphics_writeIconPNGFromHandle(handle, modelName, path) annotation(Library = "omcruntime");
+  external "C" ok = OMGraphics_writeIconPNGFromHandle(handle, modelName, path);
 end writeIconPNGFromHandle;
 
 public function placedConnectorCount
   "Top-level connector components with a graphical placement."
   input Integer handle;
   output Integer n;
-  external "C" n = OMGraphics_placedConnectorCount(handle) annotation(Library = "omcruntime");
+  external "C" n = OMGraphics_placedConnectorCount(handle);
 end placedConnectorCount;
 
 public function placedConnectorInfo
@@ -82,7 +82,7 @@ public function placedConnectorInfo
   input Integer handle;
   input Integer index;
   output String info;
-  external "C" info = OMGraphics_placedConnectorInfo(handle, index) annotation(Library = "omcruntime");
+  external "C" info = OMGraphics_placedConnectorInfo(handle, index);
 end placedConnectorInfo;
 
 public function placedConnectorIconSVG
@@ -90,7 +90,7 @@ public function placedConnectorIconSVG
   input Integer handle;
   input Integer index;
   output String svg;
-  external "C" svg = OMGraphics_placedConnectorIconSVG(handle, index) annotation(Library = "omcruntime");
+  external "C" svg = OMGraphics_placedConnectorIconSVG(handle, index);
 end placedConnectorIconSVG;
 
 public function writePlacedConnectorIconPNG
@@ -99,7 +99,7 @@ public function writePlacedConnectorIconPNG
   input Integer index;
   input String path;
   output Boolean ok;
-  external "C" ok = OMGraphics_writePlacedConnectorIconPNG(handle, index, path) annotation(Library = "omcruntime");
+  external "C" ok = OMGraphics_writePlacedConnectorIconPNG(handle, index, path);
 end writePlacedConnectorIconPNG;
 
 annotation(__OpenModelica_Interface="omgraphics");

@@ -11,7 +11,7 @@ model Array2
   parameter Integer p;
   Real x[p](start = fill(0.0,p));
   Real y[p] = fill(0.0,p);
-  annotation(__OpenModelica_commandLineOptions="+a -d=-newInst");
+  annotation(__OpenModelica_commandLineOptions="+a");
 end Array2;
 
 // Result:

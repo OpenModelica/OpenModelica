@@ -39,21 +39,18 @@ encapsulated package BackendInterfaceImplementation
   description: Interface functions used to separate frontend and backend."
 
 public import Absyn;
+public import AvlTreePathFunction;
 public import DAE;
-public import FCore;
 public import Values;
 
 protected
 import BackendInterface;
 import BackendCevalInterface;
 import CevalScript;
-import FGraph;
 import NFApi;
 import NFInteractive;
 import RewriteRules;
-import StaticScript;
 import SymbolTable;
-import InstHashTable;
 
 public function initializeBackendInterface
 algorithm
@@ -61,67 +58,31 @@ algorithm
     noRewriteRulesFrontEnd,
     rewriteFrontEnd,
     appendLibrary,
-    InstHashTable.init,
     evalScriptingFunction,
     NFInteractive.lookupVariable));
   BackendCevalInterface.initializeBackendInterface(BackendCevalInterface.BACKEND_INTERFACE_FUNCTIONS(
-    cevalInteractiveFunctions,
-    cevalCallFunction,
-    elabCallInteractive));
+    cevalCallFunction));
 end initializeBackendInterface;
 
 protected
 
-function cevalInteractiveFunctions
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input DAE.Exp inExp;
-  input Absyn.Msg inMsg;
-  input Integer inNumIter;
-  output FCore.Cache outCache;
-  output Values.Value outValue;
-algorithm
-  (outCache, outValue) := CevalScript.cevalInteractiveFunctions( inCache, inEnv, inExp, inMsg, inNumIter);
-end cevalInteractiveFunctions;
-
 function cevalCallFunction
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree functions;
   input DAE.Exp inExp;
   input list<Values.Value> inValues;
   input Boolean inImplInst;
   input Absyn.Msg inMsg;
   input Integer inNumIter = 1;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) := CevalScript.cevalCallFunction(inCache, inEnv, inExp, inValues, inImplInst, inMsg, inNumIter);
+  outValue := CevalScript.cevalCallFunction(functions, inExp, inValues, inImplInst, inMsg, inNumIter);
 end cevalCallFunction;
-
-function elabCallInteractive "Note: elabCall_InteractiveFunction is set in the error buffer; the called function should pop it"
-  input FCore.Cache inCache;
-  input FCore.Graph inEnv;
-  input Absyn.ComponentRef inCref;
-  input list<Absyn.Exp> inExps;
-  input list<Absyn.NamedArg> inNamedArgs;
-  input Boolean inImplInst;
-  input DAE.Prefix inPrefix;
-  input SourceInfo inInfo;
-  output FCore.Cache outCache;
-  output DAE.Exp outExp;
-  output DAE.Properties outProperties;
-algorithm
-  (outCache, outExp, outProperties) :=
-    StaticScript.elabCallInteractive(inCache, inEnv, inCref, inExps, inNamedArgs, inImplInst, inPrefix, inInfo);
-end elabCallInteractive;
 
 function evalScriptingFunction
   input String name;
   input list<Values.Value> args;
   input SourceInfo info;
   output Values.Value result;
-protected
-  FCore.Graph env;
 algorithm
   // The script loop releases the nodes of the scope it evaluates in once the
   // statement is done, see NFInteractive.evaluate.
@@ -137,12 +98,7 @@ algorithm
     return;
   end if;
 
-  // Only these look classes up in the old frontend's environment.
-  env := if listMember(name, {"getExternalFunctions", "generateCode", "generateHeader",
-                              "generateSeparateCode", "generateSeparateCodeDependencies"})
-    then SymbolTable.buildEnv() else FGraph.empty();
-  (_, result) := CevalScript.cevalInteractiveFunctions2(FCore.emptyCache(), env,
-    name, args, Absyn.MSG(info));
+  result := CevalScript.cevalInteractiveFunctions2(name, args, Absyn.MSG(info));
 end evalScriptingFunction;
 
 function noRewriteRulesFrontEnd

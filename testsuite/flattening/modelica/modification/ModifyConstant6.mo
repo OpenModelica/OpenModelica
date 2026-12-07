@@ -21,7 +21,6 @@ end C;
 class ModifyConstant6
   B b;
   C c;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ModifyConstant6;
 
 

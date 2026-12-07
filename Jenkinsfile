@@ -6,7 +6,7 @@ def shouldWeBuildFedora
 def shouldWeEnableMacOSCMakeBuild
 def shouldWeBuildWindows
 def shouldWeRunTests
-def isPublishedBranch
+def shouldWeBuildRustGUI
 
 pipeline {
   agent none
@@ -74,61 +74,38 @@ pipeline {
           shouldWeEnableMacOSCMakeBuild = buildFlags.shouldWeEnableMacOSCMakeBuild
           shouldWeBuildWindows = buildFlags.shouldWeBuildWindows
           shouldWeRunTests = buildFlags.shouldWeRunTests
-          isPublishedBranch = buildFlags.isPublishedBranch
+          shouldWeBuildRustGUI = buildFlags.shouldWeBuildRustGUI
         }
       }
     }
     stage('setup') {
       parallel {
-        // Linux build stages
-        stage('noble-clang') {
+        // The Rust omc with the C/C++ simulation runtimes instrumented for
+        // coverage, for the 04/05 testsuite shards. See common.buildRustCoverageOMC().
+        stage('rust-coverage') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
-              label 'linux'
               alwaysPull true
-              args '''
-                --mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty \
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
+              image common.buildDepsImage('ubuntu-26.04-rust')
+              label 'linux && !slow'
+              args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
+                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
           steps {
             script { common.checkoutSCM() }
-            script { common.buildClangOMC() }
+            script { common.buildRustCoverageOMC() }
           }
         }
-        stage('noble-gcc') {
-          agent {
-            docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
-              label 'linux'
-              alwaysPull true
-              args '''
-                --mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty \
-                --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
-                -v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache
-              '''
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.buildGccOMC() }
-          }
-        }
+        // The other platforms build the simulation runtimes only: the Rust
+        // nightly builds and packages omc for them. See common.buildRuntime().
         stage('alpine-clang') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:alpine-3.24'
+              image common.buildDepsImage('alpine-3.24')
               label 'linux'
               alwaysPull true
               args '''
@@ -148,7 +125,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildOMC([
+              common.buildRuntime([
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DOM_USE_CCACHE=OFF",
                 "-DCMAKE_INSTALL_PREFIX=build",
@@ -160,7 +137,7 @@ pipeline {
         stage('enterprise-linux-gcc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:almalinux-10'
+              image common.buildDepsImage('almalinux-10')
               label 'linux'
               alwaysPull true
               args '''
@@ -181,7 +158,7 @@ pipeline {
             script { common.checkoutSCM() }
             script {
               common.withSccache {
-                common.buildOMC([
+                common.buildRuntime([
                   "-DCMAKE_BUILD_TYPE=Release",
                   "-DOM_COMPILER_CACHE=sccache",
                   "-DCMAKE_INSTALL_PREFIX=build",
@@ -195,7 +172,7 @@ pipeline {
         stage('fedora-gcc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:fedora-44'
+              image common.buildDepsImage('fedora-44')
               label 'linux'
               alwaysPull true
               args '''
@@ -216,7 +193,7 @@ pipeline {
             script { common.checkoutSCM() }
             script {
               common.withSccache {
-                common.buildOMC([
+                common.buildRuntime([
                   "-DCMAKE_BUILD_TYPE=Release",
                   "-DOM_COMPILER_CACHE=sccache",
                   "-DCMAKE_INSTALL_PREFIX=build",
@@ -245,7 +222,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildOMC([
+              common.buildRuntime([
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DOM_USE_CCACHE=OFF",
                 "-DCMAKE_INSTALL_PREFIX=build",
@@ -276,7 +253,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildOMC([
+              common.buildRuntime([
                 '-DCMAKE_BUILD_TYPE=Release',
                 '-DCMAKE_INSTALL_PREFIX=build',
                 '-G "MSYS Makefiles"'])
@@ -290,7 +267,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux && !slow'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -313,7 +290,7 @@ pipeline {
         stage('checks') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args '''
@@ -335,10 +312,10 @@ pipeline {
     }
     stage('tests + extras') {
       parallel {
-        // One testsuite per simulation runtime: gcc (coverage-instrumented) on
-        // --simCodeTarget=C, clang on --simCodeTarget=C+Rust without the C++
-        // runtime tests and with the old frontend's script loop.
-        stage('04 testsuite-gcc 1/2') {
+        // One testsuite per simulation runtime, all with the Rust omc: the
+        // coverage-instrumented build on --simCodeTarget=C, the rust-cmake
+        // build on --simCodeTarget=C+Rust without the C++ runtime tests.
+        stage('04 testsuite-rust C 1/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -359,15 +336,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
-                common.ctestStashed('omc-gcc', 1, 2)
+                common.ctestStashed('omc-rust-coverage', 1, 2)
               }
             }
           }
         }
 
-        stage('05 testsuite-gcc 2/2') {
+        stage('05 testsuite-rust C 2/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -388,15 +365,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
-                common.ctestStashed('omc-gcc', 2, 2)
+                common.ctestStashed('omc-rust-coverage', 2, 2)
               }
             }
           }
         }
 
-        stage('06 testsuite-clang C+Rust 1/2') {
+        stage('06 testsuite-rust C+Rust 1/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -417,15 +394,15 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-clang-cache')) {
-                common.partestStashed('omc-clang', 1, 2, 'C+Rust', common.rustRuntimeTestSuites(), common.ofScriptingArgs())
+                common.partestStashed('omc-rust', 1, 2, 'C+Rust', common.rustRuntimeTestSuites())
               }
             }
           }
         }
 
-        stage('07 testsuite-clang C+Rust 2/2') {
+        stage('07 testsuite-rust C+Rust 2/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -446,9 +423,9 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-clang-cache')) {
-                common.partestStashed('omc-clang', 2, 2, 'C+Rust', common.rustRuntimeTestSuites(), common.ofScriptingArgs())
+                common.partestStashed('omc-rust', 2, 2, 'C+Rust', common.rustRuntimeTestSuites())
               }
             }
           }
@@ -456,12 +433,13 @@ pipeline {
 
         // The WebAssembly/web bundle, embedding the wasm-jit runtime built by
         // the rust-clang stage (OM_OMC_WASM forces the Rust port and a
-        // wasm32 build of just the browser/Node deliverable).
+        // wasm32 build of just the browser/Node deliverable). Not uploaded:
+        // .CI/Jenkinsfile.rust-nightly uploads the playground.
         stage('10 web target') {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-wasm'
+              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
               label 'linux'
               // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
               // and the ASYNCIFY/memory-growth variants) is built once, not per run.
@@ -482,18 +460,17 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustWeb()
+              common.buildRustWeb(common.restoreRustWebInputs())
             }
           }
         }
 
-        // The slow Qt web pages (OMShell/OMNotebook/OMEdit-qt), in parallel;
-        // merged by upload-web.
+        // The slow Qt web pages (OMShell/OMNotebook/OMEdit-qt), in parallel.
         stage('10b qt-web target') {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-wasm'
+              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
               label 'linux&&!slow'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
@@ -501,40 +478,49 @@ pipeline {
                    "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
                    "-e EM_CACHE=/cache/emscripten " +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
           when {
             beforeAgent true
-            expression { shouldWeRunTests }
+            expression { shouldWeBuildRustGUI }
           }
           steps {
             script { common.checkoutSCM() }
             script {
-              common.buildRustWebQt()
+              common.buildRustWebQt(common.restoreRustWebInputs())
             }
           }
         }
 
-        // Qt GUI clients linked against the stage-1 cdylib (no cargo/codegen
-        // rerun), in parallel with the tests. See common.buildRustGUI().
-        stage('11 build-gui-rust') {
+        // Qt GUI clients linked against the stage-1 omc (no cargo/codegen
+        // rerun) and the OMEdit testsuite, in parallel with the tests. See
+        // common.buildRustGUI().
+        stage('11 build-gui-rust + omedit-testsuite') {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
+                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
+          environment {
+            LIBRARIES = "/cache/omlibrary"
+          }
+          options {
+            retry(count: 2, conditions: [nonresumable()])
+          }
           when {
             beforeAgent true
-            expression { shouldWeRunTests }
+            expression { shouldWeBuildRustGUI }
           }
           steps {
             script { common.checkoutSCM() }
@@ -550,7 +536,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
@@ -602,7 +588,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args '''
                 --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
@@ -634,7 +620,7 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args '''
                 --mount type=volume,source=omlibrary-cache,target=/cache/omlibrary \
@@ -657,35 +643,7 @@ pipeline {
           }
         }
 
-        stage('17 build-gui-clang + omedit-testsuite') {
-          agent {
-            docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
-              label 'linux'
-              alwaysPull true
-              args "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-                   "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
-                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          environment {
-            // makeLibsAndCache() only reads runtest.db from RUNTESTDB (and
-            // tolerates it being absent); the omlibrary cache is the one that
-            // matters here, so no runtest volume is mounted.
-            RUNTESTDB = "/cache/runtest/"
-            LIBRARIES = "/cache/omlibrary"
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.buildGUIAndRunOMEditTestsuite() }
-          }
-        }
-
-        // parmod, the Matlab translator, the icon generator and the C unit tests.
+        // parmod, the icon generator and the C unit tests.
         // Short runs sharing one image, so one node: split up, the
         // image pull and the git checkout cost more than the tests.
         stage('18 testsuite-misc') {
@@ -694,8 +652,7 @@ pipeline {
               // Intel only: ParModelica compiles its OpenCL kernels through the node's ICD,
               // which on AMD is PoCL. Jammy's PoCL 1.8 (LLVM 14) could not name a Zen CPU it
               // did not know and fell back to the target CPU 'generic', which LLVM
-              // rejects. Noble's PoCL 5.0 has the POCL_LLVM_CPU_NAME override, but it is
-              // still built against LLVM 14 and has not been tried on the AMD nodes.
+              // rejects. The PoCL of the 26.04 image has not been tried on the AMD nodes.
               label 'linux-intel-x64'
               customWorkspace 'ws/OpenModelica'
             }
@@ -714,7 +671,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-24.04',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-clang-icon-generator')) {
                 common.testMisc()
               }
@@ -753,7 +710,7 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              common.insideTestImage('docker.openmodelica.org/build-deps:ubuntu-26.04-rust',
+              common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-rust-cache')) {
                 common.partestRust('wasm-jit', 1, 1)
               }
@@ -761,43 +718,19 @@ pipeline {
           }
         }
 
-        // The smoke set (every test in '// suite: smoke', see
-        // testsuite/runWindowsTests.sh), against the install tree
-        // 'OMDev-gcc' stashed as 'omc-windows'. Its own stage, not
-        // part of that build, so a test failure here reads as a testsuite
-        // failure rather than a build failure.
-        stage('20 testsuite-windows') {
-          agent {
-            node {
-              label 'windows-no-release'
-            }
-          }
-          when {
-            beforeAgent true
-            expression { shouldWeBuildWindows }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script {
-              common.testWindowsSmoke()
-            }
-          }
-        }
-
-        // The C omc cross-compiled to Windows (MSVC) from the C sources
-        // 'noble-gcc' translated, and the Windows smoke set run against
-        // it under wine. See common.crossBuildOMCWindows().
+        // The Rust omc cross-compiled to Windows (MSVC) as the nightly does it,
+        // and the Windows smoke set run against it under wine. See
+        // common.crossBuildOMCWindows().
         stage('21 cross-build-omc-msvc') {
           agent {
             docker {
               alwaysPull true
-              image 'docker.openmodelica.org/build-deps:ubuntu-26.04-rust-qt-win-x86_64'
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -821,7 +754,7 @@ pipeline {
           agent {
             docker {
               label 'linux'
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-26.04')
               alwaysPull true
               customWorkspace 'ws/OpenModelica'
             }
@@ -834,7 +767,7 @@ pipeline {
             script { common.fmpyLinux() }
           }
         }
-        // Turns the coverage counters of the testsuite-gcc shards into a
+        // Turns the coverage counters of the 04/05 testsuite shards into a
         // report. Unlike the uploads it is not gated on !isPR: the point is to
         // get the number on every PR.
         stage('coverage-report') {
@@ -861,7 +794,7 @@ pipeline {
         stage('upload-compliance') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -880,10 +813,11 @@ pipeline {
             script { common.uploadCompliance() }
           }
         }
+        // The guide of master comes from .CI/Jenkinsfile.rust-nightly.
         stage('upload-doc') {
           agent {
             docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
+              image common.buildDepsImage('ubuntu-24.04')
               label 'linux'
               alwaysPull true
               args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -892,7 +826,7 @@ pipeline {
           }
           when {
             beforeAgent true
-            expression { !isPR }
+            expression { !isPR && env.BRANCH_NAME != 'master' }
           }
           options {
             retry(count: 2, conditions: [nonresumable()])
@@ -902,66 +836,21 @@ pipeline {
             script { common.uploadDoc() }
           }
         }
-        stage('upload-web') {
-          agent {
-            docker {
-              image 'docker.openmodelica.org/build-deps:ubuntu-24.04'
-              label 'linux'
-              alwaysPull true
-              args "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          when {
-            beforeAgent true
-            expression { isPublishedBranch }
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.uploadWeb() }
-          }
-        }
       }
     }
     stage('publish') {
       parallel {
-        stage('push-to-master') {
-          agent {
-            node {
-              label 'linux'
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          when {
-            beforeAgent true
-            branch 'omlib-staging'
-            expression { return currentBuild.currentResult == 'SUCCESS' }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.pushToMaster() }
-          }
-        }
-        stage('push-bibliography') {
-          agent {
-            node {
-              label 'linux'
-              customWorkspace 'ws/OpenModelica-Bibliography'
-            }
-          }
+        stage('update-website-bibliography') {
+          // www.openmodelica.org generates its bibliography pages from
+          // doc/bibliography/openmodelica.bib on master when it is built
           when {
             beforeAgent true
             branch 'master'
+            changeset 'doc/bibliography/openmodelica.bib'
             expression { return currentBuild.currentResult == 'SUCCESS' }
           }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
           steps {
-            script { common.pushBibliography() }
+            build job: '/www.openmodelica.org/main', wait: false
           }
         }
       }

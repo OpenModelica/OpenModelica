@@ -1,7 +1,6 @@
 // name: translateResidualsDAE2
 // keywords: separate compilation stream connector flow reversal
 // status: correct
-// cflags: -d=newInst
 // suite: cSources
 //
 // A component that models both stream directions (i.e. allows flow reversal)
@@ -11,7 +10,6 @@
 // (c1 = c2; c2 = c1) and make index reduction fail. See #15876.
 //
 
-setCommandLineOptions("-d=newInst"); getErrorString();
 loadString("connector FluidPort
   flow Real m_flow; Real p; stream Real h_outflow;
 end FluidPort;
@@ -27,8 +25,6 @@ end TwoPortStream;"); getErrorString();
 translateResidualsDAE(TwoPortStream); getErrorString();
 
 // Result:
-// true
-// ""
 // true
 // ""
 // true

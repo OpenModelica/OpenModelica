@@ -47,15 +47,11 @@ public import Absyn;
 public import AbsynUtil;
 public import DAE;
 public import ExpressionBasics;
-public import Graphviz;
 
 // protected imports
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import Config;
-protected import DAEDump;
-protected import Dump;
-protected import Error;
 protected import Expression;
 public import ExpressionDumpTpl;
 protected import List;
@@ -63,7 +59,6 @@ protected import Print;
 protected import System;
 protected import Tpl;
 protected import Types;
-protected import Util;
 
 /*
  * - Printing expressions
@@ -322,13 +317,6 @@ algorithm
   end matchcontinue;
 end printList;
 
-protected function printRow
-"Print a list of expressions to the Print buffer."
-  input list<DAE.Exp> es_1;
-algorithm
-  printList(es_1, printExp, ",");
-end printRow;
-
 public function debugPrintSubscriptStr "
   Print a Subscript into a String."
   input DAE.Subscript inSubscript;
@@ -376,15 +364,6 @@ algorithm
   res := stringDelimitList(List.map(expl,ExpressionBasics.printExpStr),", ");
 end printExpListStr;
 
-// stefan
-public function printExpListStrNoSpace
-"same as printExpListStr, but the string will not have any spaces or commas between expressions"
-  input list<DAE.Exp> expl;
-  output String res;
-algorithm
-  res := stringAppendList(List.map(expl,ExpressionBasics.printExpStr));
-end printExpListStrNoSpace;
-
 public function printOptExpStr "
 Returns a string if SOME otherwise ''"
   input Option<DAE.Exp> oexp;
@@ -396,13 +375,6 @@ algorithm
     else "";
   end match;
 end printOptExpStr;
-
-public function printCrefsFromExpStr
-  input DAE.Exp e;
-  output String s;
-algorithm
-  s := Tpl.tplString2(ExpressionDumpTpl.dumpExpCrefs, e, "");
-end printCrefsFromExpStr;
 
 public function printExp2Str
 "Helper function to printExpStr."
@@ -446,10 +418,6 @@ algorithm
       Boolean b;
       list<DAE.Exp> aexpl;
       list<list<DAE.Exp>> lstes;
-      DAE.MatchType matchTy;
-      list<DAE.MatchCase> cases;
-      DAE.Pattern pat;
-      Absyn.CodeNode code;
       DAE.ReductionIterators riters;
       String  scope, tyStr;
       list<DAE.Subscript> subs;
@@ -702,39 +670,6 @@ algorithm
       then
         str;
 
-    // MetaModelica tuple
-    case (DAE.META_TUPLE(es), _, _)
-      algorithm
-        s := "Tuple" + printExp2Str(DAE.TUPLE(es), stringDelimiter, opcreffunc, opcallfunc);
-      then
-        s;
-
-    // MetaModelica list
-    case (DAE.LIST(valList=es), _, _)
-      algorithm
-        s := stringDelimitList(List.map3(es,printExp2Str, stringDelimiter, opcreffunc, opcallfunc),",");
-        s := stringAppendList({"List(", s, ")"});
-      then
-        s;
-
-    // MetaModelica list cons
-    case (DAE.CONS(car=e1,cdr=e2), _, _)
-      algorithm
-        s1 := printExp2Str(e1, stringDelimiter, opcreffunc, opcallfunc);
-        s2 := printExp2Str(e2, stringDelimiter, opcreffunc, opcallfunc);
-        s_2 := stringAppendList({"listCons(", s1, ",", s2, ")"});
-      then
-        s_2;
-
-    // MetaModelica Option
-    case (DAE.META_OPTION(NONE()), _, _) then "NONE()";
-    case (DAE.META_OPTION(SOME(e1)), _, _)
-      algorithm
-        s1 := printExp2Str(e1, stringDelimiter, opcreffunc, opcallfunc);
-        s_1 := stringAppendList({"SOME(",s1,")"});
-      then
-        s_1;
-
     case (DAE.BOX(e1), _, _)
       algorithm
         s1 := printExp2Str(e1, stringDelimiter, opcreffunc, opcallfunc);
@@ -759,21 +694,8 @@ algorithm
       then
         s;
 
-    case (DAE.MATCHEXPRESSION(matchType=matchTy,inputs=es,cases=cases), _, _)
-      algorithm
-        s1 := printMatchType(matchTy);
-        s2 := printExp2Str(DAE.TUPLE(es), stringDelimiter, opcreffunc, opcallfunc);
-        s3 := stringAppendList(List.map(cases,printCase2Str));
-        s := stringAppendList({s1,s2,"\n",s3,"  end ",s1});
-      then s;
-
     case (DAE.SHARED_LITERAL(exp=e), _, _)
       then printExp2Str(e, stringDelimiter, opcreffunc, opcallfunc);
-
-    case (DAE.PATTERN(pattern=pat), _, _)
-      then patternStr(pat);
-
-    case (DAE.CODE(code=code), _, _) then "$Code(" + Dump.printCodeStr(code) + ")";
 
     else printExpTypeStr(inExp);
 
@@ -808,19 +730,12 @@ algorithm
     case DAE.ASUB() then "ASUB";
     case DAE.TSUB() then "TSUB";
     case DAE.SIZE() then "SIZE";
-    case DAE.CODE() then "CODE";
     case DAE.EMPTY() then "EMPTY";
     case DAE.REDUCTION() then "REDUCTION";
-    case DAE.LIST() then "LIST";
-    case DAE.CONS() then "CAR";
-    case DAE.META_TUPLE() then "META_TUPLE";
-    case DAE.META_OPTION() then "META_OPTION";
     case DAE.METARECORDCALL() then "METARECORDCALL";
-    case DAE.MATCHEXPRESSION() then "MATCHEXPRESSION";
     case DAE.BOX() then "BOX";
     case DAE.UNBOX() then "UNBOX";
     case DAE.SHARED_LITERAL() then "SHARED_LITERAL";
-    case DAE.PATTERN() then "PATTERN";
     else "#UNKNOWN EXPRESSION#";
   end match;
 end printExpTypeStr;
@@ -843,51 +758,6 @@ algorithm
       then str;
   end match;
 end reductionIteratorStr;
-
-protected function printMatchType
-  input DAE.MatchType ty;
-  output String str;
-algorithm
-  str := match ty
-    case DAE.MATCHCONTINUE() then "matchcontinue";
-    case DAE.MATCH(NONE()) then "match";
-    case DAE.MATCH(SOME(_)) then "match /* switch */";
-  end match;
-end printMatchType;
-
-protected function printCase2Str
-  "Prints a matchcase as string"
-  input DAE.MatchCase matchCase;
-  output String str;
-algorithm
-  str := match matchCase
-    local
-      list<DAE.Pattern> patterns;
-      list<DAE.Statement> body;
-      DAE.Exp result;
-      String resultStr,patternsStr,bodyStr;
-    case DAE.CASE(patterns=patterns, body={}, result=SOME(result))
-      algorithm
-        patternsStr := patternStr(DAE.PAT_META_TUPLE(patterns));
-        resultStr := ExpressionBasics.printExpStr(result);
-      then stringAppendList({"    case ",patternsStr," then ",resultStr,";\n"});
-    case DAE.CASE(patterns=patterns, body={}, result=NONE())
-      algorithm
-        patternsStr := patternStr(DAE.PAT_META_TUPLE(patterns));
-      then stringAppendList({"    case ",patternsStr," then fail();\n"});
-    case DAE.CASE(patterns=patterns, body=body, result=SOME(result))
-      algorithm
-        patternsStr := patternStr(DAE.PAT_META_TUPLE(patterns));
-        resultStr := ExpressionBasics.printExpStr(result);
-        bodyStr := stringAppendList(List.map1(body, DAEDump.ppStmtStr, 8));
-      then stringAppendList({"    case ",patternsStr,"\n      algorithm\n",bodyStr,"      then ",resultStr,";\n"});
-    case DAE.CASE(patterns=patterns, body=body, result=NONE())
-      algorithm
-        patternsStr := patternStr(DAE.PAT_META_TUPLE(patterns));
-        bodyStr := stringAppendList(List.map1(body, DAEDump.ppStmtStr, 8));
-      then stringAppendList({"    case ",patternsStr,"\n      algorithm\n",bodyStr,"      then fail();\n"});
-  end match;
-end printCase2Str;
 
 public function expPriority
 " Returns a priority number for an expression.
@@ -956,193 +826,6 @@ public function printRowStr
 algorithm
   s := stringDelimitList(List.map3(es_1, printExp2Str, stringDelimiter, NONE(), NONE()), ",");
 end printRowStr;
-
-public function dumpExpGraphviz
-"Creates a Graphviz Node from an Expression."
-  input DAE.Exp inExp;
-  output Graphviz.Node outNode;
-algorithm
-  outNode := matchcontinue inExp
-    local
-      String s,sym,fs,tystr,istr;
-      Integer i;
-      DAE.ComponentRef c;
-      Graphviz.Node lt,rt,ct,tt,ft,t1,t2,t3,crt,dimt,expt,itert;
-      DAE.Exp e1,e2,e,t,f,start,stop,step,cr,dim,exp,iterexp,cond;
-      DAE.Operator op;
-      list<Graphviz.Node> argnodes,nodes;
-      Absyn.Path fcn;
-      list<DAE.Exp> args,es;
-      DAE.Type ty;
-      Real r;
-      Boolean b;
-      list<list<DAE.Exp>> lstes;
-
-    case DAE.ICONST(integer = i)
-      algorithm
-        s := intString(i);
-      then
-        Graphviz.LNODE("ICONST",{s},{},{});
-
-    case DAE.RCONST(real = r)
-      algorithm
-        s := realString(r);
-      then
-        Graphviz.LNODE("RCONST",{s},{},{});
-
-    case DAE.SCONST(string = s)
-      algorithm
-        s := System.escapedString(s,true);
-        s := stringAppendList({"\"", s, "\""});
-      then
-        Graphviz.LNODE("SCONST",{s},{},{});
-
-    case DAE.BCONST(bool = b)
-      algorithm
-        s := boolString(b);
-      then
-        Graphviz.LNODE("BCONST",{s},{},{});
-
-    case DAE.CREF(componentRef = c)
-      algorithm
-        s := ComponentReferenceBasics.printComponentRefStr(c);
-      then
-        Graphviz.LNODE("CREF",{s},{},{});
-
-    case DAE.BINARY(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        sym := binopSymbol(op);
-        lt := dumpExpGraphviz(e1);
-        rt := dumpExpGraphviz(e2);
-      then
-        Graphviz.LNODE("BINARY",{sym},{},{lt,rt});
-
-    case DAE.UNARY(operator = op,exp = e)
-      algorithm
-        sym := unaryopSymbol(op);
-        ct := dumpExpGraphviz(e);
-      then
-        Graphviz.LNODE("UNARY",{sym},{},{ct});
-
-    case DAE.LBINARY(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        sym := lbinopSymbol(op);
-        lt := dumpExpGraphviz(e1);
-        rt := dumpExpGraphviz(e2);
-      then
-        Graphviz.LNODE("LBINARY",{sym},{},{lt,rt});
-
-    case DAE.LUNARY(operator = op,exp = e)
-      algorithm
-        sym := lunaryopSymbol(op);
-        ct := dumpExpGraphviz(e);
-      then
-        Graphviz.LNODE("LUNARY",{sym},{},{ct});
-
-    case DAE.RELATION(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        sym := relopSymbol(op);
-        lt := dumpExpGraphviz(e1);
-        rt := dumpExpGraphviz(e2);
-      then
-        Graphviz.LNODE("RELATION",{sym},{},{lt,rt});
-
-    case DAE.IFEXP(expCond = cond,expThen = t,expElse = f)
-      algorithm
-        ct := dumpExpGraphviz(cond);
-        tt := dumpExpGraphviz(t);
-        ft := dumpExpGraphviz(f);
-      then
-        Graphviz.NODE("IFEXP",{},{ct,tt,ft});
-
-    case DAE.CALL(path = fcn,expLst = args)
-      algorithm
-        fs := AbsynUtil.pathString(fcn);
-        argnodes := List.map(args, dumpExpGraphviz);
-      then
-        Graphviz.LNODE("CALL",{fs},{},argnodes);
-
-    case DAE.PARTEVALFUNCTION(expList = args)
-      algorithm
-        argnodes := List.map(args, dumpExpGraphviz);
-      then
-        Graphviz.NODE("PARTEVALFUNCTION",{},argnodes);
-
-    case DAE.ARRAY(array = es)
-      algorithm
-        nodes := List.map(es, dumpExpGraphviz);
-      then
-        Graphviz.NODE("ARRAY",{},nodes);
-
-    case DAE.TUPLE(PR = es)
-      algorithm
-        nodes := List.map(es, dumpExpGraphviz);
-      then
-        Graphviz.NODE("TUPLE",{},nodes);
-
-    case DAE.MATRIX(matrix = lstes)
-      algorithm
-        s := stringDelimitList(List.map1(lstes, printRowStr, "\""), "},{");
-        s := stringAppendList({"{{", s, "}}"});
-      then
-        Graphviz.LNODE("MATRIX",{s},{},{});
-
-    case DAE.RANGE(start = start,step = NONE(),stop = stop)
-      algorithm
-        t1 := dumpExpGraphviz(start);
-        t2 := Graphviz.NODE(":",{},{});
-        t3 := dumpExpGraphviz(stop);
-      then
-        Graphviz.NODE("RANGE",{},{t1,t2,t3});
-
-    case DAE.RANGE(start = start,step = SOME(step),stop = stop)
-      algorithm
-        t1 := dumpExpGraphviz(start);
-        t2 := dumpExpGraphviz(step);
-        t3 := dumpExpGraphviz(stop);
-      then
-        Graphviz.NODE("RANGE",{},{t1,t2,t3});
-
-    case DAE.CAST(ty = ty,exp = e)
-      algorithm
-        tystr := TypesDump.unparseType(ty);
-        ct := dumpExpGraphviz(e);
-      then
-        Graphviz.LNODE("CAST",{tystr},{},{ct});
-
-    case DAE.ASUB(exp = e,sub = (DAE.INDEX((DAE.ICONST(i)))::{}))
-      algorithm
-        ct := dumpExpGraphviz(e);
-        istr := intString(i);
-        s := stringAppendList({"[",istr,"]"});
-      then
-        Graphviz.LNODE("ASUB",{s},{},{ct});
-
-    case DAE.SIZE(exp = cr,sz = SOME(dim))
-      algorithm
-        crt := dumpExpGraphviz(cr);
-        dimt := dumpExpGraphviz(dim);
-      then
-        Graphviz.NODE("SIZE",{},{crt,dimt});
-
-    case DAE.SIZE(exp = cr,sz = NONE())
-      algorithm
-        crt := dumpExpGraphviz(cr);
-      then
-        Graphviz.NODE("SIZE",{},{crt});
-
-    case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(path = fcn),expr = exp,iterators = {DAE.REDUCTIONITER(exp=iterexp)})
-      algorithm
-        fs := AbsynUtil.pathString(fcn);
-        expt := dumpExpGraphviz(exp);
-        itert := dumpExpGraphviz(iterexp);
-      then
-        Graphviz.LNODE("REDUCTION",{fs},{},{expt,itert});
-
-    case _ then Graphviz.NODE("#UNKNOWN EXPRESSION# ----eeestr ",{},{});
-  end matchcontinue;
-end dumpExpGraphviz;
-
 
 public function dumpExpStr
 "Dumps expression to a string."
@@ -1523,74 +1206,6 @@ algorithm
   print("--------------------\n");
 end dumpExp;
 
-protected function printExpIfDiff ""
-  input DAE.Exp e1,e2;
-  output String s;
-algorithm
-  s := if ExpressionBasics.expEqual(e1,e2)
-       then ""
-       else ExpressionBasics.printExpStr(e1) + " =!= " + ExpressionBasics.printExpStr(e2) + "\n";
-end printExpIfDiff;
-
-public function printArraySizes "Function: printArraySizes"
-  input list<Option <Integer>> inLst;
-  output String out;
-algorithm
-  out := match inLst
-    local
-      Integer x;
-      list<Option<Integer>> lst;
-      String s,s2;
-
-    case {} then "";
-
-    case SOME(x) :: lst
-      algorithm
-        s := printArraySizes(lst);
-        s2 := intString(x);
-        s := stringAppendList({s2, s});
-      then s;
-
-    case _ :: lst
-      algorithm
-        s := printArraySizes(lst);
-      then s;
-  end match;
-end printArraySizes;
-
-public function typeOfString
-"Retrieves the Type of the Expression as a String"
-  input DAE.Exp inExp;
-  output String str;
-protected
-  DAE.Type ty;
-algorithm
-  ty := Expression.typeof(inExp);
-  str := TypesDump.unparseType(ty);
-end typeOfString;
-
-public function debugPrintComponentRefExp "
-This function takes an DAE.Exp and tries to print ComponentReferences.
-Uses debugPrint.ComponentRefTypeStr, which gives type information to stdout.
-NOTE Only used for debugging.
-"
-  input DAE.Exp inExp;
-  output String str;
-algorithm str := matchcontinue inExp
-  local
-    DAE.ComponentRef cr;
-    String s1;
-    list<DAE.Exp> expl;
-  case DAE.CREF(cr,_) then ComponentReference.debugPrintComponentRefTypeStr(cr);
-  case DAE.ARRAY(_,_,expl)
-    algorithm
-      s1 := "{" + stringAppendList(List.map(expl,debugPrintComponentRefExp)) + "}";
-    then
-      s1;
-  else ExpressionBasics.printExpStr(inExp); // when not cref, print expression anyways since it is used for some debugging.
-end matchcontinue;
-end debugPrintComponentRefExp;
-
 public function dimensionIntString
   "Returns a integer string representation of an array dimension."
   input DAE.Dimension dim;
@@ -1613,17 +1228,6 @@ algorithm
       then s;
   end match;
 end dimensionIntString;
-
-public function dumpExpWithTitle
-  input String title;
-  input DAE.Exp exp;
-  protected String str;
-algorithm
-  str := dumpExpStr(exp,0);
-  print(title);
-  print(str);
-  print("\n");
-end dumpExpWithTitle;
 
 public function printSubscript
 "Print a Subscript."
@@ -1748,63 +1352,6 @@ algorithm
     str := str + delim + constraintDTtoString(con);
   end for;
 end constraintDTlistToString;
-
-public function patternStr "Pattern to String unparsing"
-  input DAE.Pattern pattern;
-  output String str;
-algorithm
-  str := match pattern
-    local
-      list<DAE.Pattern> pats;
-      list<String> fields,patsStr;
-      DAE.Exp exp;
-      DAE.Pattern pat,head,tail;
-      String id;
-      list<tuple<DAE.Pattern,String,DAE.Type>> namedpats;
-      Absyn.Path name;
-    case DAE.PAT_WILD() then "_";
-    case DAE.PAT_AS(id=id,pat=DAE.PAT_WILD()) then id;
-    case DAE.PAT_AS_FUNC_PTR(id,DAE.PAT_WILD()) then id;
-    case DAE.PAT_SOME(pat)
-      algorithm
-        str := patternStr(pat);
-      then "SOME(" + str + ")";
-    case DAE.PAT_META_TUPLE(pats)
-      algorithm
-        str := stringDelimitList(List.map(pats,patternStr),",");
-      then "(" + str + ")";
-
-    case DAE.PAT_CALL_TUPLE(pats)
-      algorithm
-        str := stringDelimitList(List.map(pats,patternStr),",");
-      then "(" + str + ")";
-
-    case DAE.PAT_CALL(name=name, patterns=pats)
-      algorithm
-        id := AbsynUtil.pathString(name);
-        str := stringDelimitList(List.map(pats,patternStr),",");
-      then stringAppendList({id,"(",str,")"});
-
-    case DAE.PAT_CALL_NAMED(name=name, patterns=namedpats)
-      algorithm
-        id := AbsynUtil.pathString(name);
-        fields := List.map(namedpats, Util.tuple32);
-        patsStr := List.map1r(List.mapMap(namedpats, Util.tuple31, patternStr), stringAppend, "=");
-        str := stringDelimitList(List.threadMap(fields, patsStr, stringAppend), ",");
-      then stringAppendList({id,"(",str,")"});
-
-    case DAE.PAT_CONS(head,tail) then patternStr(head) + "::" + patternStr(tail);
-
-    case DAE.PAT_CONSTANT(exp=exp) then ExpressionBasics.printExpStr(exp);
-    // case DAE.PAT_CONSTANT(SOME(et),exp) then "(" + TypesDump.unparseType(et) + ")" + ExpressionBasics.printExpStr(exp);
-    case DAE.PAT_AS(id=id,pat=pat) then id + " as " + patternStr(pat);
-    case DAE.PAT_AS_FUNC_PTR(id, pat) then id + " as " + patternStr(pat);
-    else
-      algorithm
-        Error.addMessage(Error.INTERNAL_ERROR, {"ExpressionDump.patternStr not implemented correctly"});
-      then "*PATTERN*";
-  end match;
-end patternStr;
 
 annotation(__OpenModelica_Interface="frontend_base");
 end ExpressionDump;
