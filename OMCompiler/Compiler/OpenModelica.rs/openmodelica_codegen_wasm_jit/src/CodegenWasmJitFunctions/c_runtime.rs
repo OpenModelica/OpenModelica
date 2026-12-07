@@ -259,7 +259,10 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
 }
 
 fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
-    flat_fields(t).map(|f| Arc::new(c_struct(f)))
+    match c_arrays::scalar_array(t) {
+        Some(_) => Some(c_arrays::base_array()),
+        None => flat_fields(t).map(|f| Arc::new(c_struct(f))),
+    }
 }
 
 /// The C signature of a function of `_functions.c`: a record result returns by
@@ -320,7 +323,9 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
 /// Whether native code passes a value of this type: a scalar or a record of
 /// scalars.
 pub(crate) fn c_value(t: &SigTy) -> bool {
-    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool) || flat_fields(t).is_some()
+    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool)
+        || flat_fields(t).is_some()
+        || c_arrays::scalar_array(t).is_some()
 }
 
 /// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
@@ -448,7 +453,13 @@ pub(super) fn emit_function_call_values(
     let size = |t: &SigTy| flat_fields(t).map_or(8, |f| c_struct(f).size.max(8));
     let mut slots = Vec::new();
     for (k, r) in results.iter().enumerate() {
-        if k > 0 || flat_fields(r).is_some() {
+        // An array in a `base_array_t` that `_return:` releases.
+        if c_arrays::scalar_array(r).is_some() {
+            let slot = c_arrays::array_slot(ctx)?;
+            ctx.emit(we::Instruction::LocalGet(slot));
+            ctx.emit(c_arrays::call("omc_array_release", &[c_arrays::A::P], None));
+            slots.push((k, slot));
+        } else if k > 0 || flat_fields(r).is_some() {
             let slot = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(Op::CScratch(size(r)));
             ctx.emit(we::Instruction::LocalSet(slot));
@@ -461,6 +472,11 @@ pub(super) fn emit_function_call_values(
     }
     ctx.emit_thread_data();
     for (a, p) in argv.iter().zip(&f.params) {
+        if c_arrays::scalar_array(p).is_some() {
+            let arr = c_arrays::compile_array(ctx, a)?;
+            ctx.emit(we::Instruction::LocalGet(arr));
+            continue;
+        }
         match flat_fields(p) {
             Some(fields) => emit_struct_arg(ctx, a, &fields.clone())?,
             None => {
@@ -495,7 +511,10 @@ pub(super) fn emit_function_call_values(
                     .find(|(j, _)| *j == k)
                     .map(|(_, s)| *s)
                     .ok_or("CodegenNative: output slot missing (internal error)")?;
-                outs.push(load_value(ctx, slot, r));
+                match c_arrays::scalar_array(r) {
+                    Some(_) => outs.push(vec![slot]),
+                    None => outs.push(load_value(ctx, slot, r)),
+                }
             }
         }
     }
@@ -510,7 +529,11 @@ pub(super) fn emit_function_call(
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
 ) -> Result<Vec<SigTy>> {
-    if f.constructor || f.results.iter().any(|r| flat_fields(r).is_some()) {
+    if f.constructor
+        || f.results
+            .iter()
+            .any(|r| !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool))
+    {
         return Err("CodegenNative: a record value is not lowered here");
     }
     for v in emit_function_call_values(ctx, f, args, ty)?.into_iter().flatten() {

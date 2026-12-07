@@ -49,6 +49,11 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             if let Some(wty) = compile_sim_cref_read(ctx, componentRef)? {
                 return Ok(wty);
             }
+            if ctx.native_fn.is_some()
+                && let Some(wty) = c_arrays::compile_cref(ctx, componentRef)?
+            {
+                return Ok(wty);
+            }
             if let Some((v, i)) = flat_field_ref(ctx, componentRef) {
                 ctx.emit(we::Instruction::LocalGet(v.locals[i]));
                 return Ok(v.fields[i].1.wty());
@@ -215,8 +220,13 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             Ok(WTy::I32)
         }
         // Array subscription `a[i]` (single index into a 1-D array).
+        E::ASUB { exp, sub } if ctx.native_fn.is_some() => c_arrays::compile_asub(ctx, exp, sub),
         E::ASUB { exp, sub } => compile_index(ctx, exp, sub),
         // `size(a)` / `size(a, d)`.
+        E::SIZE { exp, sz } if ctx.native_fn.is_some() => {
+            c_arrays::compile_size(ctx, exp, sz.as_deref())?;
+            Ok(WTy::I32)
+        }
         E::SIZE { exp, sz } => {
             compile_size(ctx, exp, sz.as_deref())?;
             Ok(WTy::I32)
@@ -617,6 +627,9 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
         O::DIV_SCALAR_ARRAY { ty } => return compile_array_scalar(ctx, e1, e2, OP_DIV, true, ty),
         // `v1 * v2` dot product (scalar result) and `a * b` matrix product
         // (matrix·matrix / matrix·vector / vector·matrix → a fresh array).
+        O::MUL_SCALAR_PRODUCT { ty } if ctx.native_fn.is_some() => {
+            return c_arrays::compile_scalar_product(ctx, e1, e2, ty);
+        }
         O::MUL_SCALAR_PRODUCT { .. } => return compile_dot(ctx, e1, e2),
         O::MUL_MATRIX_PRODUCT { .. } => return compile_matmul(ctx, e1, e2),
         // Element-wise power: `a .^ b` (POW_ARR2), `a .^ s` (POW_ARRAY_SCALAR)

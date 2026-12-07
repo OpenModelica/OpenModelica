@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <stdarg.h>
+#include <string.h>
 
 
 /**
@@ -832,6 +833,28 @@ size_t calc_base_index_va(const base_array_t *source, int ndims, va_list ap)
     }
 
     return index;
+}
+
+void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    int i;
+    size_t c = 0, m;
+
+    check_base_array_dim_sizes(elts, n);
+    dest->ndims = elts[0].ndims + 1;
+    dest->dim_size = size_alloc(dest->ndims);
+    dest->dim_size[0] = n;
+    for (i = 0; i < elts[0].ndims; ++i) {
+        dest->dim_size[i + 1] = elts[0].dim_size[i];
+    }
+    dest->flexible = 0;
+    dest->owns_data = 1;
+    dest->data = generic_alloc(n * base_array_nr_of_elements(elts[0]), sze);
+    for (i = 0; i < n; ++i) {
+        m = base_array_nr_of_elements(elts[i]);
+        memcpy((char*)dest->data + c * sze, elts[i].data, m * sze);
+        c += m;
+    }
 }
 
 size_t omc_array_bounds_error(int dim, _index_t dim_size, _index_t sub)

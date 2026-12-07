@@ -33,6 +33,9 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
     if compile_sim_cref_assign(ctx, componentRef, RhsSource::Exp(rhs))? {
         return Ok(());
     }
+    if ctx.native_fn.is_some() && c_arrays::assign(ctx, componentRef, rhs)? {
+        return Ok(());
+    }
     if let Some(v) = flat_var_ref(ctx, lhs).cloned() {
         return assign_flat(ctx, &v, rhs);
     }
@@ -262,6 +265,7 @@ pub(super) fn compile_tuple_assign(
                         ctx.emit(we::Instruction::LocalSet(*dst));
                     }
                 }
+                None if c_arrays::scalar_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
                 None if flat_fields(r).is_some() => {
                     if !matches!(&***lhs_exp, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
                     {

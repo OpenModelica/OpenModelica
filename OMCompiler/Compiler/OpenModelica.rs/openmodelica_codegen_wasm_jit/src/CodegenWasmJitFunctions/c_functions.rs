@@ -9,6 +9,8 @@ pub(crate) struct NativeFn {
     pub(super) return_level: u32,
     /// The generated functions a call can reach.
     pub(super) functions: Arc<HashMap<String, c_runtime::CFunction>>,
+    /// The locals that point at the `base_array_t`s of the function.
+    pub(super) arrays: Vec<u32>,
 }
 
 pub(crate) struct NativeFunction {
@@ -20,7 +22,7 @@ pub(crate) struct NativeFunction {
     pub(crate) agg: Option<Arc<CAggSig>>,
 }
 
-const NOT_LOWERED: &str = "CodegenNative: function with a variable that is not a scalar or a record of scalars";
+const NOT_LOWERED: &str = "CodegenNative: function with a variable of a type that is not lowered";
 
 /// A variable of the function: a local, or one local per field of a record.
 fn variable(
@@ -30,6 +32,7 @@ fn variable(
     extra_locals: &mut Vec<VTy>,
     locals: &mut HashMap<String, (u32, SigTy)>,
     flat: &mut HashMap<String, FlatVar>,
+    arrays: &mut Vec<u32>,
 ) -> Result<Vec<u32>> {
     if let Some((slot, _)) = locals.get(name) {
         return Ok(vec![*slot]);
@@ -55,6 +58,9 @@ fn variable(
         }
         None if c_runtime::c_value(t) => {
             let slot = alloc(t.vty());
+            if c_arrays::scalar_array(t).is_some() {
+                arrays.push(slot);
+            }
             locals.insert(name.to_string(), (slot, t.clone()));
             Ok(vec![slot])
         }
@@ -171,13 +177,14 @@ pub(crate) fn compile_native_function(
     let mut locals: HashMap<String, (u32, SigTy)> = HashMap::default();
     let mut flat: HashMap<String, FlatVar> = HashMap::default();
     let mut struct_ins = Vec::new();
+    let mut arrays = Vec::new();
     for (k, (n, t)) in ins.iter().enumerate() {
         let p = first_in + k as u32;
         match flat_fields(t) {
             Some(_) => struct_ins.push((
                 p,
                 t.clone(),
-                variable(n, t, n_params, &mut extra_locals, &mut locals, &mut flat)?,
+                variable(n, t, n_params, &mut extra_locals, &mut locals, &mut flat, &mut arrays)?,
             )),
             None => {
                 locals.insert(n.clone(), (p, t.clone()));
@@ -186,11 +193,19 @@ pub(crate) fn compile_native_function(
     }
     let mut out_vals = Vec::new();
     for (n, t) in &outs {
-        out_vals.push(variable(n, t, n_params, &mut extra_locals, &mut locals, &mut flat)?);
+        out_vals.push(variable(
+            n,
+            t,
+            n_params,
+            &mut extra_locals,
+            &mut locals,
+            &mut flat,
+            &mut arrays,
+        )?);
     }
     for v in &**variableDeclarations {
         let (n, t) = var_name_ty(v)?;
-        variable(&n, &t, n_params, &mut extra_locals, &mut locals, &mut flat)?;
+        variable(&n, &t, n_params, &mut extra_locals, &mut locals, &mut flat, &mut arrays)?;
     }
     let mut ctx = FnCtx {
         locals,
@@ -230,17 +245,29 @@ pub(crate) fn compile_native_function(
     ctx.native_fn = Some(NativeFn {
         return_level: ctx.ctrl_depth,
         functions: functions.clone(),
+        arrays,
     });
     // C's `varInitLocal`, in the order of the declarations.
     let mut array_allocs = Vec::new();
     let mut done = Vec::new();
     for v in &**variableDeclarations {
-        init_var(&mut ctx, v, &mut array_allocs, &mut done, body)?;
+        let (n, t) = var_name_ty(v)?;
+        match ctx.locals.get(&n) {
+            Some((slot, _)) if c_arrays::scalar_array(&t).is_some() => {
+                let slot = *slot;
+                c_arrays::init_var(&mut ctx, v, slot)?;
+            }
+            _ => init_var(&mut ctx, v, &mut array_allocs, &mut done, body)?,
+        }
     }
     compile_stmts(&mut ctx, body)?;
     ctx.emit(I::End);
     // `_return:`
     for (k, ptr) in out_ptrs.iter().enumerate() {
+        if c_arrays::scalar_array(&out_tys[k + 1]).is_some() {
+            c_arrays::store_output(&mut ctx, out_vals[k + 1][0], *ptr, &out_tys[k + 1])?;
+            continue;
+        }
         ctx.emit(I::LocalGet(*ptr));
         ctx.emit(I::I32Eqz);
         ctx.emit(I::I32Eqz);
@@ -249,11 +276,15 @@ pub(crate) fn compile_native_function(
         ctx.emit(I::End);
     }
     match (out_tys.first(), dest) {
+        (Some(t), true) if c_arrays::scalar_array(t).is_some() => c_arrays::move_to(&mut ctx, out_vals[0][0], 0),
         (Some(t), true) => c_runtime::store_value(&mut ctx, 0, t, &out_vals[0]),
         (Some(_), false) => ctx.emit(I::LocalGet(out_vals[0][0])),
         (None, _) => {}
     }
-    let (locals, ops) = ctx.finish_native();
+    let slots = ctx.native_fn.as_ref().map(|f| f.arrays.clone()).unwrap_or_default();
+    c_arrays::release_slots(&mut ctx, &slots);
+    let (locals, mut ops) = ctx.finish_native();
+    ops.splice(0..0, c_arrays::slot_prologue(&slots));
     Ok(NativeFunction {
         name: c_name,
         params: sig.params.to_vec(),

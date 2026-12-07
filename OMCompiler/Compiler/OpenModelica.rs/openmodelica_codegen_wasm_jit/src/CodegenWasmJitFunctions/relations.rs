@@ -593,6 +593,12 @@ pub(super) fn compile_call(
     let name = AbsynUtil::pathLastIdent(&metamodelica::Ref::new(path.clone())).to_string();
     // `print(s)`: write the String to the model's stdout via the host `rt_print`.
     // A void procedure, so it yields no result; the owned handle is released after.
+    if ctx.native_fn.is_some() {
+        let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
+        if let Some(t) = c_arrays::compile_builtin(ctx, &name, &argv)? {
+            return Ok(vec![t]);
+        }
+    }
     if name == "print" {
         let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
         if argv.len() != 1 {
