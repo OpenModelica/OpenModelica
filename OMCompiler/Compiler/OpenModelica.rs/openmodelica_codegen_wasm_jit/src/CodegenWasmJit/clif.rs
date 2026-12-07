@@ -472,7 +472,16 @@ impl Translator<'_> {
     }
 
     fn icmp(&mut self, cc: IntCC) -> Result<()> {
-        let (x, y) = self.pop2(types::I32)?;
+        // Two pointers compare as pointers.
+        let pointers = self.stack.len() >= 2
+            && self.stack[self.stack.len() - 2..]
+                .iter()
+                .all(|v| self.b.func.dfg.value_type(*v) == types::I64);
+        let (x, y) = self.pop2(if pointers && matches!(cc, IntCC::Equal | IntCC::NotEqual) {
+            types::I64
+        } else {
+            types::I32
+        })?;
         let c = self.b.ins().icmp(cc, x, y);
         self.bool_result(c);
         Ok(())

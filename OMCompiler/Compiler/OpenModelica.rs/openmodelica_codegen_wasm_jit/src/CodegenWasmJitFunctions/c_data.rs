@@ -39,6 +39,8 @@ pub(crate) enum CRegion {
     JacSeed,
     JacTmp,
     JacResult,
+    /// `simulationInfo->extObjs`.
+    ExtObjs,
 }
 
 /// The context of the C templates that the code stands in for.
@@ -96,6 +98,7 @@ impl CRegion {
             CRegion::JacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
             CRegion::JacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
             CRegion::JacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
+            CRegion::ExtObjs => info(offset_of!(SIMULATION_INFO, extObjs)),
         };
         chain.into_iter().map(|o| o as u32).collect()
     }
@@ -164,6 +167,9 @@ pub(crate) struct CData {
     pub(crate) functions: std::sync::Arc<super::HashMap<String, super::c_runtime::CFunction>>,
     /// Where the other regions of the layout start, for the statistics.
     other: Vec<(u32, &'static str)>,
+    /// `(start, end, region)` of the regions of 4-byte handles that C holds as
+    /// pointers.
+    pointers: Vec<(u32, u32, CRegion)>,
 }
 
 impl CData {
@@ -232,11 +238,26 @@ impl CData {
             regions,
             functions: Default::default(),
             other,
+            pointers: vec![(l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs)],
         }
+    }
+
+    /// Whether the handle at layout offset `off` is a pointer in C.
+    pub(crate) fn is_pointer(&self, off: u32) -> bool {
+        self.pointers
+            .iter()
+            .any(|(start, end, _)| (*start..*end).contains(&off))
     }
 
     /// The region holding layout offset `off` and the byte offset past its base.
     pub(crate) fn resolve(&self, off: u32) -> Result<(CRegion, u32)> {
+        if let Some((start, _, region)) = self
+            .pointers
+            .iter()
+            .find(|(start, end, _)| (*start..*end).contains(&off))
+        {
+            return Ok((*region, 2 * (off - start)));
+        }
         self.regions
             .iter()
             .find(|(start, end, ..)| (*start..*end).contains(&off))

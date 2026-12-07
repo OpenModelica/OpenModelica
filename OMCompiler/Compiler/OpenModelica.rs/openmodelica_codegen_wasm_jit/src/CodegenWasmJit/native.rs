@@ -952,6 +952,7 @@ fn check_positions(vars: &SimCodeVar::SimVars, map: &SimVarMap, l: &openmodelica
         (&vars.intParamVars, l.iparam_off, 4),
         (&vars.boolAlgVars, l.bool_off, 4),
         (&vars.boolParamVars, l.bparam_off, 4),
+        (&vars.extObjVars, l.eobj_off, 4),
     ] {
         for sv in svs(list) {
             let slot = map.vars.get(&sim_cref_key(&sv.name)?);

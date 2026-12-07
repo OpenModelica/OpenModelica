@@ -36,6 +36,17 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
     if ctx.native_fn.is_some() && c_arrays::assign(ctx, componentRef, rhs)? {
         return Ok(());
     }
+    // A String variable of a function takes the new value and drops the old.
+    if ctx.native_fn.is_some()
+        && let DAE::ComponentRef::CREF_IDENT {
+            ident, subscriptLst, ..
+        } = &**componentRef
+        && subscriptLst.is_empty()
+        && let Some((local, SigTy::Str)) = ctx.locals.get(ident.as_str()).cloned()
+    {
+        let value = c_runtime::emit_string(ctx, rhs)?;
+        return c_runtime::store_string(ctx, lhs, value);
+    }
     if let Some(v) = flat_var_ref(ctx, lhs).cloned() {
         return assign_flat(ctx, &v, rhs);
     }
@@ -266,6 +277,7 @@ pub(super) fn compile_tuple_assign(
                     }
                 }
                 None if c_arrays::scalar_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
+                None if *r == SigTy::Str => c_runtime::store_string(ctx, lhs_exp, vals[0])?,
                 None if flat_fields(r).is_some() => {
                     if !matches!(&***lhs_exp, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
                     {

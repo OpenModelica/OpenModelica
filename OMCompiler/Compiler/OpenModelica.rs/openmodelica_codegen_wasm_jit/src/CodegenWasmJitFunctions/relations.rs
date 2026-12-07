@@ -23,6 +23,9 @@ pub(super) fn compile_relation(
         Ok(s) => s,
         Err(_) => operand_sigty(e1, e2)?,
     };
+    if sig == SigTy::Str && ctx.native_fn.is_some() {
+        return c_runtime::emit_string_relation(ctx, e1, op, e2);
+    }
     if sig == SigTy::Str {
         match op {
             O::EQUAL { .. } => str_binop(ctx, e1, e2, "rt_streq")?,

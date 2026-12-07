@@ -323,7 +323,7 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
 /// Whether native code passes a value of this type: a scalar or a record of
 /// scalars.
 pub(crate) fn c_value(t: &SigTy) -> bool {
-    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool)
+    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str)
         || flat_fields(t).is_some()
         || c_arrays::scalar_array(t).is_some()
 }
@@ -471,7 +471,14 @@ pub(super) fn emit_function_call_values(
         ctx.emit(we::Instruction::LocalGet(d));
     }
     ctx.emit_thread_data();
+    let mut strings = Vec::new();
     for (a, p) in argv.iter().zip(&f.params) {
+        if *p == SigTy::Str {
+            let s = emit_string(ctx, a)?;
+            ctx.emit(we::Instruction::LocalGet(s));
+            strings.push(s);
+            continue;
+        }
         if c_arrays::scalar_array(p).is_some() {
             let arr = c_arrays::compile_array(ctx, a)?;
             ctx.emit(we::Instruction::LocalGet(arr));
@@ -500,6 +507,9 @@ pub(super) fn emit_function_call_values(
         }
         _ => None,
     };
+    for s in strings {
+        release_string(ctx, s);
+    }
     ctx.emit_error_check();
     let mut outs = Vec::with_capacity(results.len());
     for (k, r) in results.iter().enumerate() {
@@ -532,7 +542,7 @@ pub(super) fn emit_function_call(
     if f.constructor
         || f.results
             .iter()
-            .any(|r| !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool))
+            .any(|r| !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str))
     {
         return Err("CodegenNative: a record value is not lowered here");
     }
@@ -553,7 +563,7 @@ fn runtime_call(name: &'static str, params: &'static [VTy], result: Option<VTy>)
     Op::CCall(Arc::new(CFn::runtime(name, params, result)))
 }
 
-fn release_string(ctx: &mut FnCtx, s: u32) {
+pub(super) fn release_string(ctx: &mut FnCtx, s: u32) {
     ctx.emit(we::Instruction::LocalGet(s));
     ctx.emit(runtime_call("omc_rc_release", &[VTy::Ptr], None));
 }
@@ -573,11 +583,57 @@ fn emit_string_literal(ctx: &mut FnCtx, text: &str) {
 }
 
 /// A String expression as an owned `modelica_string` in a new local.
-fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
+pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
     use we::Instruction as I;
     const NOT_LOWERED: &str = "CodegenWasmJit: String expression not lowered for a C model";
     let out = ctx.alloc_temp(VTy::Ptr);
     match e {
+        // A String variable of a function: one more reference to it.
+        DAE::Exp::CREF { componentRef, .. }
+            if ctx.native_fn.is_some()
+                && matches!(&**componentRef, DAE::ComponentRef::CREF_IDENT { subscriptLst, .. } if subscriptLst.is_empty()) =>
+        {
+            let name = cref_ident(componentRef)?;
+            let (local, SigTy::Str) = ctx.locals.get(&name).cloned().ok_or(NOT_LOWERED)? else {
+                return Err(NOT_LOWERED);
+            };
+            ctx.emit(I::LocalGet(local));
+            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
+        DAE::Exp::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
+            let mangled = mangle(path)?;
+            let functions = ctx.c_function(&mangled).ok_or(NOT_LOWERED)?;
+            let f = &functions[&mangled];
+            if f.results.first() != Some(&SigTy::Str) {
+                return Err(NOT_LOWERED);
+            }
+            let outs = emit_function_call_values(ctx, f, expLst, &attr.ty)?;
+            // The outputs after the first are dropped.
+            for (o, r) in outs.iter().zip(&f.results).skip(1) {
+                if *r == SigTy::Str {
+                    release_string(ctx, o[0]);
+                }
+            }
+            return Ok(outs[0][0]);
+        }
+        DAE::Exp::IFEXP {
+            expCond,
+            expThen,
+            expElse,
+        } => {
+            let c = compile_exp(ctx, expCond)?;
+            coerce(ctx, c, WTy::I32);
+            ctx.emit(I::If(we::BlockType::Empty));
+            let t = emit_string(ctx, expThen)?;
+            ctx.emit(I::LocalGet(t));
+            ctx.emit(I::LocalSet(out));
+            ctx.emit(I::Else);
+            let e = emit_string(ctx, expElse)?;
+            ctx.emit(I::LocalGet(e));
+            ctx.emit(I::LocalSet(out));
+            ctx.emit(I::End);
+            return Ok(out);
+        }
         DAE::Exp::SCONST { string } => emit_string_literal(ctx, string),
         DAE::Exp::SHARED_LITERAL { exp, .. } => return emit_string(ctx, exp),
         DAE::Exp::BINARY {
@@ -1559,4 +1615,76 @@ fn emit_div_mod_value(ctx: &mut FnCtx, name: &str, int: bool, ta: u32, tb: u32) 
             ctx.emit(I::F64Sub);
         }
     }
+}
+
+/// A relation of two Strings, as `daeExpRelation` writes it.
+pub(super) fn emit_string_relation(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator, e2: &DAE::Exp) -> Result<WTy> {
+    use DAE::Operator as O;
+    use we::Instruction as I;
+    let (a, b) = (emit_string(ctx, e1)?, emit_string(ctx, e2)?);
+    let compare = |ctx: &mut FnCtx| {
+        ctx.emit(I::LocalGet(a));
+        ctx.emit(I::LocalGet(b));
+        ctx.emit(runtime_call("stringCompare", &[VTy::Ptr, VTy::Ptr], Some(VTy::I32)));
+    };
+    match op {
+        // `stringEqual`: the lengths, then the bytes.
+        O::EQUAL { .. } | O::NEQUAL { .. } => {
+            ctx.emit(I::LocalGet(a));
+            ctx.emit(I::I32Load(mem_arg(0, 2)));
+            ctx.emit(I::LocalGet(b));
+            ctx.emit(I::I32Load(mem_arg(0, 2)));
+            ctx.emit(I::I32Eq);
+            ctx.emit(I::If(we::BlockType::Result(we::ValType::I32)));
+            compare(ctx);
+            ctx.emit(I::I32Eqz);
+            ctx.emit(I::Else);
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::End);
+            if matches!(op, O::NEQUAL { .. }) {
+                ctx.emit(I::I32Eqz);
+            }
+        }
+        O::LESS { .. } | O::LESSEQ { .. } | O::GREATER { .. } | O::GREATEREQ { .. } => {
+            compare(ctx);
+            ctx.emit(I::I32Const(0));
+            ctx.emit(match op {
+                O::LESS { .. } => I::I32LtS,
+                O::LESSEQ { .. } => I::I32LeS,
+                O::GREATER { .. } => I::I32GtS,
+                _ => I::I32GeS,
+            });
+        }
+        _ => return Err("CodegenNative: String relation not lowered"),
+    }
+    let r = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::LocalSet(r));
+    release_string(ctx, a);
+    release_string(ctx, b);
+    ctx.emit(I::LocalGet(r));
+    Ok(WTy::I32)
+}
+
+/// Store the owned String in `value` into the variable `target` of a function,
+/// releasing what it held; `_` drops it.
+pub(super) fn store_string(ctx: &mut FnCtx, target: &DAE::Exp, value: u32) -> Result<()> {
+    use we::Instruction as I;
+    let DAE::Exp::CREF { componentRef, .. } = target else {
+        return Err("CodegenNative: String into this target not lowered");
+    };
+    if matches!(&**componentRef, DAE::ComponentRef::WILD) {
+        release_string(ctx, value);
+        return Ok(());
+    }
+    let name = cref_ident(componentRef)?;
+    let Some((local, SigTy::Str)) = ctx.locals.get(&name).cloned() else {
+        return Err("CodegenNative: String into this target not lowered");
+    };
+    let old = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(local));
+    ctx.emit(I::LocalSet(old));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(I::LocalSet(local));
+    release_string(ctx, old);
+    Ok(())
 }

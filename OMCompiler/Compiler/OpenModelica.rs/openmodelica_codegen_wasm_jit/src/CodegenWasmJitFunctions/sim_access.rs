@@ -435,6 +435,17 @@ fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
             return Err("CodegenWasmJit: simulation reference to unknown variable");
         }
     };
+    // An external object of a C model is a pointer.
+    if let Some(c) = ctx.sim()?.c_data.clone()
+        && c.is_pointer(plain_off(slot.off)?)
+    {
+        if slot.negate != Neg::None || slot.heap {
+            return Err("CodegenNative: external object of this kind not lowered");
+        }
+        let rel = ctx.emit_sim_base(slot.off)?;
+        ctx.emit(Op::PtrLoad(rel));
+        return Ok(Some(WTy::I32));
+    }
     let rel = ctx.emit_sim_base(slot.off)?;
     match slot.wty {
         WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3))),
@@ -664,6 +675,22 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
                 return Err("CodegenWasmJit: array-valued expression assigned to a scalar slot");
             }
         }
+    }
+    // An external object of a C model: `extObjs[i] = constructor(...)`, as an
+    // equation of `updateBoundParameters` writes it.
+    if let Some(c) = ctx.sim()?.c_data.clone()
+        && c.is_pointer(plain_off(slot.off)?)
+    {
+        if slot.negate != Neg::None || slot.heap {
+            return Err("CodegenNative: external object of this kind not lowered");
+        }
+        let value = ctx.alloc_temp(VTy::Ptr);
+        rhs.push(ctx)?;
+        ctx.emit(we::Instruction::LocalSet(value));
+        let rel = ctx.emit_sim_base(slot.off)?;
+        ctx.emit(we::Instruction::LocalGet(value));
+        ctx.emit(Op::PtrStore(rel));
+        return Ok(true);
     }
     if slot.heap {
         // Release-on-overwrite *after* the rhs: `s := s + x` reads the slot, so

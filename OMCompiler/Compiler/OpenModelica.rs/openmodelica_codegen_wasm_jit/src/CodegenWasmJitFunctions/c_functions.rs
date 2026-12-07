@@ -207,6 +207,12 @@ pub(crate) fn compile_native_function(
         let (n, t) = var_name_ty(v)?;
         variable(&n, &t, n_params, &mut extra_locals, &mut locals, &mut flat, &mut arrays)?;
     }
+    // The String variables, which `_return:` releases.
+    let strings: Vec<u32> = locals
+        .values()
+        .filter(|(i, t)| *i >= n_params && *t == SigTy::Str)
+        .map(|(i, _)| *i)
+        .collect();
     let mut ctx = native_ctx(locals, extra_locals, n_params, by_name, literals, flat, thread_data);
     ctx.assert_fn = Some((function_path(f), assert_inputs(functionArguments)));
     // A record input passes by value: its fields into the locals.
@@ -244,6 +250,10 @@ pub(crate) fn compile_native_function(
             c_arrays::store_output(&mut ctx, out_vals[k + 1][0], *ptr, &out_tys[k + 1])?;
             continue;
         }
+        if out_tys[k + 1] == SigTy::Str {
+            store_string_output(&mut ctx, out_vals[k + 1][0], *ptr);
+            continue;
+        }
         ctx.emit(I::LocalGet(*ptr));
         ctx.emit(I::I32Eqz);
         ctx.emit(I::I32Eqz);
@@ -254,11 +264,21 @@ pub(crate) fn compile_native_function(
     match (out_tys.first(), dest) {
         (Some(t), true) if c_arrays::scalar_array(t).is_some() => c_arrays::move_to(&mut ctx, out_vals[0][0], 0),
         (Some(t), true) => c_runtime::store_value(&mut ctx, 0, t, &out_vals[0]),
-        (Some(_), false) => ctx.emit(I::LocalGet(out_vals[0][0])),
+        (Some(t), false) => {
+            ctx.emit(I::LocalGet(out_vals[0][0]));
+            // `omc_string_disown`: the caller owns the result.
+            if *t == SigTy::Str {
+                ctx.emit(Op::CSize(0));
+                ctx.emit(I::LocalSet(out_vals[0][0]));
+            }
+        }
         (None, _) => {}
     }
     let slots = ctx.native_fn.as_ref().map(|f| f.arrays.clone()).unwrap_or_default();
     c_arrays::release_slots(&mut ctx, &slots);
+    for s in &strings {
+        c_runtime::release_string(&mut ctx, *s);
+    }
     let (locals, mut ops) = ctx.finish_native();
     ops.splice(0..0, c_arrays::slot_prologue(&slots));
     Ok(NativeFunction {
@@ -307,4 +327,30 @@ pub(super) fn native_ctx<'a>(
         thread_data,
         native_fn: None,
     }
+}
+
+/// `varOutput` of a String output after the first: `omc_string_move(out, s);
+/// omc_string_disown(s);` if `out` is not NULL.
+pub(super) fn store_string_output(ctx: &mut FnCtx, value: u32, out: u32) {
+    use we::Instruction as I;
+    let old = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(out));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(out));
+    ctx.emit(Op::PtrLoad(0));
+    ctx.emit(I::LocalSet(old));
+    ctx.emit(I::LocalGet(out));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(Op::PtrStore(0));
+    ctx.emit(I::LocalGet(old));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(I::I32Ne);
+    ctx.emit(I::If(we::BlockType::Empty));
+    c_runtime::release_string(ctx, old);
+    ctx.emit(I::End);
+    ctx.emit(Op::CSize(0));
+    ctx.emit(I::LocalSet(value));
+    ctx.emit(I::End);
 }

@@ -7,7 +7,7 @@ use super::*;
 /// `sizeof(base_array_t)` and the offsets of `dim_size` and `data` (LP64).
 pub(crate) const BASE_ARRAY_SIZE: u32 = 32;
 const DIM_SIZE: u32 = 8;
-const DATA: u32 = 16;
+pub(super) const DATA: u32 = 16;
 const OWNS_DATA: u32 = 28;
 
 const NOT_LOWERED: &str = "CodegenNative: array expression not lowered";
@@ -464,6 +464,15 @@ fn compile_array_binary(
         _ => return Err(NOT_LOWERED),
     };
     let t = short(&elem)?;
+    // The C runtime has no Integer form of these.
+    if elem == SigTy::Int
+        && matches!(
+            op,
+            O::DIV_ARR { .. } | O::ADD_ARRAY_SCALAR { .. } | O::SUB_SCALAR_ARRAY { .. }
+        )
+    {
+        return Err(NOT_LOWERED);
+    }
     let name = form.replace("{t}", t);
     let is_array = |x: &DAE::Exp| exp_sigty(x).is_ok_and(|s| scalar_array(&s).is_some());
     // The array operand first for `mul_alloc_<t>_array_scalar` and

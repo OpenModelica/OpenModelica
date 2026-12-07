@@ -10,7 +10,7 @@ const NOT_LOWERED: &str = "CodegenNative: external function not lowered";
 
 /// Whether native code passes this variable of an external function.
 fn lowered(t: &SigTy) -> bool {
-    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr) || c_arrays::scalar_array(t).is_some()
+    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str) || c_arrays::scalar_array(t).is_some()
 }
 
 /// `extType` of a scalar.
@@ -18,7 +18,7 @@ fn ext_vty(t: &SigTy) -> Result<VTy> {
     match t {
         SigTy::Real => Ok(VTy::F64),
         SigTy::Int | SigTy::Bool => Ok(VTy::I32),
-        SigTy::Ptr => Ok(VTy::Ptr),
+        SigTy::Ptr | SigTy::Str => Ok(VTy::Ptr),
         _ => Err(NOT_LOWERED),
     }
 }
@@ -273,6 +273,7 @@ pub(crate) fn compile_native_external(
         // `extArg` of each argument; an output scalar goes through a slot.
         let mut kinds = Vec::new();
         let mut copies: Vec<(String, u32, VTy)> = Vec::new();
+        let mut strings = Vec::new();
         for a in &**extArgs {
             match &**a {
                 X::SIMEXTARG {
@@ -289,13 +290,10 @@ pub(crate) fn compile_native_external(
                         Some(p) => *p,
                         None => ctx.locals.get(&n).ok_or(NOT_LOWERED)?.0,
                     };
-                    let _ = outputIndex;
+                    let _ = (outputIndex, c_arrays::short(elem)?);
+                    // `data_of_<t>_c89_array` is `(arr).data`.
                     ctx.emit(I::LocalGet(src));
-                    ctx.emit(call(
-                        format!("data_of_{}_c89_array", c_arrays::short(elem)?),
-                        &[A::Arr],
-                        Some(A::P),
-                    ));
+                    ctx.emit(Op::PtrLoad(c_arrays::DATA));
                     kinds.push(VTy::Ptr);
                 }
                 X::SIMEXTARG {
@@ -309,8 +307,14 @@ pub(crate) fn compile_native_external(
                     let t = sig_ty_quiet(type_)?;
                     let vt = ext_vty(&t)?;
                     let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
-                    let by_pointer = *outputIndex > 0 || (!*isInput && t != SigTy::Ptr);
-                    if by_pointer {
+                    let by_pointer = *outputIndex > 0 || (!*isInput && t != SigTy::Ptr && t != SigTy::Str);
+                    if t == SigTy::Str && !by_pointer {
+                        // `omc_string_data`: the bytes follow the length.
+                        ctx.emit(I::LocalGet(local));
+                        ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                        ctx.emit(I::I32Add);
+                        kinds.push(VTy::Ptr);
+                    } else if by_pointer {
                         let slot = ctx.alloc_temp(VTy::Ptr);
                         ctx.emit(Op::CScratch(8));
                         ctx.emit(I::LocalTee(slot));
@@ -331,6 +335,15 @@ pub(crate) fn compile_native_external(
                 X::SIMEXTARGEXP { exp, type_ } => {
                     let t = sig_ty_quiet(type_)?;
                     let vt = ext_vty(&t)?;
+                    if t == SigTy::Str {
+                        let s = c_runtime::emit_string(&mut ctx, exp)?;
+                        ctx.emit(I::LocalGet(s));
+                        ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                        ctx.emit(I::I32Add);
+                        strings.push(s);
+                        kinds.push(VTy::Ptr);
+                        continue;
+                    }
                     if vt == VTy::Ptr {
                         return Err(NOT_LOWERED);
                     }
@@ -364,16 +377,27 @@ pub(crate) fn compile_native_external(
             result: ret.as_ref().map(|(_, vt)| *vt),
             agg: None,
         })));
-        // `extFunCallVarcopy`.
+        // `extFunCallVarcopy`; a String output is `omc_string_new` of the
+        // bytes.
+        let new_string = |ctx: &mut FnCtx, t: &SigTy| {
+            if *t == SigTy::Str {
+                ctx.emit(call("omc_string_new", &[A::P], Some(A::P)));
+            }
+        };
         if let Some((n, _)) = &ret {
-            let (local, _) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
+            let (local, t) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
+            new_string(&mut ctx, &t);
             ctx.emit(I::LocalSet(local));
         }
         for (n, slot, vt) in &copies {
-            let (local, _) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
+            let (local, t) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
             ctx.emit(I::LocalGet(*slot));
             ctx.emit(c_runtime::scalar_load(*vt, 0));
+            new_string(&mut ctx, &t);
             ctx.emit(I::LocalSet(local));
+        }
+        for s in strings {
+            c_runtime::release_string(&mut ctx, s);
         }
         for a in &**extArgs {
             if let X::SIMEXTARG {
@@ -408,6 +432,10 @@ pub(crate) fn compile_native_external(
             let (local, _) = ctx.locals[n].clone();
             if c_arrays::scalar_array(t).is_some() {
                 c_arrays::store_output(&mut ctx, local, *ptr, t)?;
+                continue;
+            }
+            if *t == SigTy::Str {
+                c_functions::store_string_output(&mut ctx, local, *ptr);
                 continue;
             }
             ctx.emit(I::LocalGet(*ptr));
