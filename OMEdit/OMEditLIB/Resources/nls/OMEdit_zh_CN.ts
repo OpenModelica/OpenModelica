@@ -4706,6 +4706,14 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>文件夹</translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">是</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">否</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>复位</translation>
     </message>

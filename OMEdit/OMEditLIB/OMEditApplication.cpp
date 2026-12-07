@@ -51,6 +51,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QTextCodec>
 #include <QTimer>
@@ -373,6 +374,7 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
   }
 #endif
   Helper::initHelperVariables();
+  installEventFilter(this);
   /* Force C-style doubles */
   setlocale(LC_NUMERIC, "C");
   // if user has requested to open the file by passing it in argument then,
@@ -554,4 +556,64 @@ bool OMEditApplication::event(QEvent *pEvent)
       break;
   }
   return QApplication::event(pEvent);
+}
+
+/*!
+ * \brief OMEditApplication::eventFilter
+ * Replaces the platform specific texts and icons of the standard buttons of QDialogButtonBox with the texts of Helper,
+ * so that the buttons look the same on all platforms. QMessageBox uses QDialogButtonBox for its buttons.
+ * A text set by the code is kept.
+ * \param pObject
+ * \param pEvent
+ * \return
+ */
+bool OMEditApplication::eventFilter(QObject *pObject, QEvent *pEvent)
+{
+  if (pEvent->type() == QEvent::Show) {
+    if (QDialogButtonBox *pDialogButtonBox = qobject_cast<QDialogButtonBox*>(pObject)) {
+      static QHash<int, QString> platformTexts;
+      const QList<QAbstractButton*> buttons = pDialogButtonBox->buttons();
+      for (QAbstractButton *pButton : buttons) {
+        const QDialogButtonBox::StandardButton standardButton = pDialogButtonBox->standardButton(pButton);
+        QString text;
+        switch (standardButton) {
+          case QDialogButtonBox::Ok:
+            text = Helper::ok;
+            break;
+          case QDialogButtonBox::Cancel:
+            text = Helper::cancel;
+            break;
+          case QDialogButtonBox::Yes:
+            text = Helper::yes;
+            break;
+          case QDialogButtonBox::No:
+            text = Helper::no;
+            break;
+          case QDialogButtonBox::Close:
+            text = Helper::close;
+            break;
+          case QDialogButtonBox::Save:
+            text = Helper::save;
+            break;
+          case QDialogButtonBox::Apply:
+            text = Helper::apply;
+            break;
+          case QDialogButtonBox::Reset:
+            text = Helper::reset;
+            break;
+          default:
+            continue;
+        }
+        if (!platformTexts.contains(standardButton)) {
+          QDialogButtonBox dialogButtonBox(standardButton);
+          platformTexts.insert(standardButton, dialogButtonBox.button(standardButton)->text());
+        }
+        if (pButton->text() == platformTexts.value(standardButton)) {
+          pButton->setText(text);
+          pButton->setIcon(QIcon());
+        }
+      }
+    }
+  }
+  return QApplication::eventFilter(pObject, pEvent);
 }
