@@ -29,6 +29,12 @@ fn ty(v: VTy) -> Type {
     }
 }
 
+/// What an entry of a table of constants points at.
+pub(crate) enum Target {
+    Bytes(Vec<u8>, u64),
+    Symbol(String),
+}
+
 /// A function `result name(params)` with its other locals and its body.
 pub(crate) struct Def<'a> {
     pub(crate) name: &'a str,
@@ -293,12 +299,32 @@ impl NativeModule {
     /// Define the exported constant `name`: the addresses of constant data, each
     /// `(bytes, alignment)`.
     pub(crate) fn define_pointers(&mut self, name: &str, targets: &[(Vec<u8>, u64)]) -> Result<()> {
+        let targets: Vec<Target> = targets.iter().map(|(b, a)| Target::Bytes(b.clone(), *a)).collect();
+        self.define_targets(name, &targets)
+    }
+
+    /// Define the exported constant `name`: the addresses of constant data and
+    /// of the data of other symbols.
+    pub(crate) fn define_targets(&mut self, name: &str, targets: &[Target]) -> Result<()> {
         const FAILED: &str = "CodegenNative: cannot define a table of constants";
         let mut data = DataDescription::new();
         data.define(vec![0u8; 8 * targets.len().max(1)].into_boxed_slice());
         data.set_align(8);
-        for (i, (bytes, align)) in targets.iter().enumerate() {
-            let id = constant_id(&mut self.module, &mut self.data, bytes, *align)?;
+        for (i, target) in targets.iter().enumerate() {
+            let id = match target {
+                Target::Bytes(bytes, align) => constant_id(&mut self.module, &mut self.data, bytes, *align)?,
+                Target::Symbol(symbol) => match self.symbols.get(symbol) {
+                    Some(id) => *id,
+                    None => {
+                        let id = self
+                            .module
+                            .declare_data(symbol, Linkage::Import, false, false)
+                            .map_err(|_| FAILED)?;
+                        self.symbols.insert(symbol.clone(), id);
+                        id
+                    }
+                },
+            };
             let gv = self.module.declare_data_in_data(id, &mut data);
             data.write_data_addr(8 * i as u32, gv, 0);
         }

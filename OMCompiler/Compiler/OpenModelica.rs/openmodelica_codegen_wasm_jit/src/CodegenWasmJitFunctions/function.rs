@@ -933,7 +933,7 @@ pub(super) fn release_heap_locals(ctx: &mut FnCtx) -> Result<()> {
 
 /// Name and Modelica type of a `VARIABLE` (combining `ty` and `instDims`; see
 /// [`variable_sigty`]). The name must be a plain `CREF_IDENT`.
-pub(super) fn var_name_ty(v: &SimCodeFunction::Variable::Variable) -> Result<(String, SigTy)> {
+pub(crate) fn var_name_ty(v: &SimCodeFunction::Variable::Variable) -> Result<(String, SigTy)> {
     match v {
         SimCodeFunction::Variable::Variable::VARIABLE { name, ty, instDims, .. } => {
             Ok((cref_ident(name)?, variable_sigty(ty, instDims)?))

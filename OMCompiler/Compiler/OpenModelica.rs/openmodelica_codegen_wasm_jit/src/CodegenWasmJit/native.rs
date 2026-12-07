@@ -220,9 +220,16 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
         files: Vec::new(),
         functions: Vec::new(),
     };
-    let (functions, objects) = native_functions(sim_code, &state, &by_name, &mut literals)?;
+    let (functions, objects, all_functions) = native_functions(sim_code, &state, &by_name, &mut literals)?;
     native.functions = functions;
     native.objects.extend(objects);
+    if all_functions {
+        native.files.push("_functions.c");
+    }
+    if let Some(objects) = native_records(sim_code, &state, &by_name, &mut literals)? {
+        native.objects.extend(objects);
+        native.files.push("_records.c");
+    }
     let (work, files) = super::native_glue::glue(sim_code, prefix, guid, &state, &done, &by_name, &mut literals);
     if !work.is_empty() {
         let glue = run_workers(
@@ -240,10 +247,93 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
             return Err("CodegenNative: a function of a native file did not compile (internal error)");
         }
         native.objects.extend(glue.objects);
-        native.files = files;
+        native.files.extend(files);
     }
     STATE.with(|s| *s.borrow_mut() = Some(state));
     Ok(native)
+}
+
+/// The functions and descriptions of `_records.c` as native code, all or
+/// none: the objects, or `None` to keep the C file.
+fn native_records(
+    sim_code: &SimCode::SimCode,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Result<Option<Vec<String>>> {
+    use crate::CodegenWasmJitFunctions::c_records;
+    let stats = std::env::var_os("OMC_NATIVE_STATS").is_some();
+    let callable = state
+        .sim
+        .c_data
+        .as_ref()
+        .map(|c| c.functions.clone())
+        .ok_or("CodegenNative: no C data (internal error)")?;
+    let file = match c_records::record_file(&sim_code.recordDecls, &callable, by_name, literals) {
+        Ok(file) => file,
+        Err(why) => {
+            if stats {
+                eprintln!("CodegenNative: {}: records stay C: {}", state.prefix, decline_key(why));
+            }
+            return Ok(None);
+        }
+    };
+    let jobs: Vec<Job> = file
+        .functions
+        .into_iter()
+        .map(|nf| Job {
+            name: nf.name,
+            params: nf.params,
+            result: nf.result,
+            locals: nf.locals,
+            ops: nf.ops,
+            agg: nf.agg,
+        })
+        .collect();
+    let mut objects = Vec::new();
+    if !jobs.is_empty() {
+        let made = run_workers(
+            &state.prefix,
+            &format!("{}_native_rec", state.file_prefix),
+            state.threads,
+            std::iter::once(Work::Group(0, jobs)),
+        )?;
+        if made.done.is_empty() {
+            if stats {
+                for why in made.declined.keys() {
+                    eprintln!("CodegenNative: {}: records stay C: {why}", state.prefix);
+                }
+            }
+            return Ok(None);
+        }
+        objects.extend(made.objects);
+    }
+    let mut tables = Vec::new();
+    for (name, names) in file.field_tables {
+        tables.push(Work::Pointers(name, names.into_iter().map(Pointee::Str).collect()));
+    }
+    for (symbol, enc, orig, fields) in file.descs {
+        tables.push(Work::Pointers(
+            symbol,
+            vec![Pointee::Str(enc), Pointee::Str(orig), Pointee::Symbol(fields)],
+        ));
+    }
+    if !tables.is_empty() {
+        let made = run_workers(
+            &state.prefix,
+            &format!("{}_native_desc", state.file_prefix),
+            1,
+            tables.into_iter(),
+        )?;
+        if made.declined.values().sum::<usize>() != 0 {
+            return Err("CodegenNative: a record description did not compile (internal error)");
+        }
+        objects.extend(made.objects);
+    }
+    if stats {
+        eprintln!("CodegenNative: {}: records native", state.prefix);
+    }
+    Ok(Some(objects))
 }
 
 /// What [`compile`] made: the native equations, the object files, the
@@ -263,7 +353,7 @@ fn native_functions(
     state: &State,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
-) -> Result<(Vec<String>, Vec<String>)> {
+) -> Result<(Vec<String>, Vec<String>, bool)> {
     use crate::CodegenWasmJitFunctions::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
     let callable = state
@@ -327,8 +417,41 @@ fn native_functions(
             eprintln!("CodegenNative:   {n} functions declined: {why}");
         }
     }
-    let functions = made.done.iter().map(|k| names[*k as usize].clone()).collect();
-    Ok((functions, made.objects))
+    let functions: Vec<String> = made.done.iter().map(|k| names[*k as usize].clone()).collect();
+    // `_functions.c` has nothing else that is used when every function is
+    // native and no function takes a function: only then are its `boxptr_`
+    // wrappers called.
+    let all = functions.len() == lst(&mi.functions).count()
+        && !lst(&mi.functions).any(|f| takes_function(f))
+        && sim_code.generic_loop_calls.is_empty();
+    Ok((functions, made.objects, all))
+}
+
+/// Whether a variable of the function is a function.
+fn takes_function(f: &SimCodeFunction::Function::Function) -> bool {
+    use SimCodeFunction::Function::Function as F;
+    let vars: Vec<&List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>> = match f {
+        F::FUNCTION {
+            functionArguments,
+            outVars,
+            variableDeclarations,
+            ..
+        } => vec![functionArguments, outVars, variableDeclarations],
+        F::EXTERNAL_FUNCTION {
+            funArgs,
+            outVars,
+            biVars,
+            variableDeclarations,
+            ..
+        } => vec![funArgs, outVars, biVars, variableDeclarations],
+        F::RECORD_CONSTRUCTOR { funArgs, locals, .. } => vec![funArgs, locals],
+        _ => return true,
+    };
+    vars.into_iter().flat_map(|l| lst(l)).any(|v| {
+        matches!(&**v, SimCodeFunction::Variable::Variable::FUNCTION_PTR { .. })
+            || crate::CodegenWasmJitFunctions::var_name_ty(v)
+                .is_ok_and(|(_, t)| matches!(t, crate::CodegenWasmJitFunctions::SigTy::Func { .. }))
+    })
 }
 
 /// What [`finish`] needs of [`compile`]'s model.
@@ -868,6 +991,8 @@ pub(super) enum Pointee {
     /// A C string.
     Str(String),
     Ints(Vec<i32>),
+    /// The data of another symbol.
+    Symbol(String),
 }
 
 impl Pointee {
@@ -879,6 +1004,7 @@ impl Pointee {
                 (bytes, 1)
             }
             Pointee::Ints(values) => (values.iter().flat_map(|v| v.to_ne_bytes()).collect(), 4),
+            Pointee::Symbol(_) => (Vec::new(), 8),
         }
     }
 }
@@ -922,8 +1048,17 @@ impl Worker {
             Work::Table(name, functions, params) => (self.module.define_table(name, functions, *params), None),
             Work::Zeroed(name, size) => (self.module.define_zeroed(name, *size), None),
             Work::Pointers(name, pointees) => {
-                let targets: Vec<(Vec<u8>, u64)> = pointees.iter().map(Pointee::bytes).collect();
-                (self.module.define_pointers(name, &targets), None)
+                let targets: Vec<clif::Target> = pointees
+                    .iter()
+                    .map(|p| match p {
+                        Pointee::Symbol(s) => clif::Target::Symbol(s.clone()),
+                        other => {
+                            let (bytes, align) = other.bytes();
+                            clif::Target::Bytes(bytes, align)
+                        }
+                    })
+                    .collect();
+                (self.module.define_targets(name, &targets), None)
             }
         };
         match defined {

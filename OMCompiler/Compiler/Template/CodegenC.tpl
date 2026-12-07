@@ -113,9 +113,9 @@ import ExpressionDumpTpl.*;
     let &includes += closeFile()
 
     let &records = buffer ""
-    let &records += redirectToFile('<%fileNamePrefix%>_records.c')
-    let &records += recordsFile(fileNamePrefix, recordDecls, true /*isSimulation*/)
-    let &records += closeFile()
+    let &records += if not System.nativeFile(fileNamePrefix, "_records.c") then redirectToFile('<%fileNamePrefix%>_records.c')
+    let &records += if not System.nativeFile(fileNamePrefix, "_records.c") then recordsFile(fileNamePrefix, recordDecls, true /*isSimulation*/)
+    let &records += if not System.nativeFile(fileNamePrefix, "_records.c") then closeFile()
 
     // adpro: write the main .c file last! Make on windows does not seem to realize that
     //        the .c file is newer than the .o file if we have succesive simulate commands

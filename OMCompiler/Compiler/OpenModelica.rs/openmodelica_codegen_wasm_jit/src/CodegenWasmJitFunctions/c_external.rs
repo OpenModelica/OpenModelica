@@ -485,30 +485,28 @@ fn emit_message_assert(ctx: &mut FnCtx, info: &metamodelica::SourceInfo, message
     ] {
         ctx.emit(I::I32Const(n));
     }
+    // Not a warning; no head: the message alone.
     ctx.emit(I::I32Const(0));
-    ctx.emit(I::I32Const(0));
+    ctx.emit(Op::CSize(0));
     ctx.emit(Op::CStr("".into()));
     ctx.emit(Op::CStr("".into()));
     ctx.emit(Op::CSize(0));
     ctx.emit(Op::CStr(message.into()));
-    ctx.emit(call(
-        "omc_assert_in_function",
-        &[
-            A::P,
-            A::P,
-            A::I,
-            A::I,
-            A::I,
-            A::I,
-            A::I,
-            A::I,
-            A::I,
-            A::P,
-            A::P,
-            A::P,
-            A::P,
-        ],
-        None,
-    ));
+    const PARAMS: &[A] = &[
+        A::P,
+        A::P,
+        A::I,
+        A::I,
+        A::I,
+        A::I,
+        A::I,
+        A::I,
+        A::P,
+        A::P,
+        A::P,
+        A::P,
+        A::P,
+    ];
+    ctx.emit(call("omc_assert_in_function", PARAMS, None));
     Ok(())
 }
