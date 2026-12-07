@@ -1675,7 +1675,7 @@ algorithm
   json := match absynExp
     case Absyn.Exp.INTEGER() then JSON.makeInteger(absynExp.value);
     case Absyn.Exp.REAL() then JSON.makeNumber(stringReal(absynExp.value));
-    case Absyn.Exp.STRING() then JSON.makeString(absynExp.value);
+    case Absyn.Exp.STRING() then JSON.makeString(System.unescapedString(absynExp.value));
     case Absyn.Exp.BOOL() then JSON.makeBoolean(absynExp.value);
 
     // For non-literal arrays, dump each element separately to avoid
@@ -1736,7 +1736,7 @@ algorithm
     case Absyn.Exp.INTEGER() then JSON.makeInteger(exp.value);
     case Absyn.Exp.REAL() then JSON.makeNumber(stringReal(exp.value));
     case Absyn.Exp.CREF() then dumpJSONAbsynCref(exp.componentRef);
-    case Absyn.Exp.STRING() then JSON.makeString(exp.value);
+    case Absyn.Exp.STRING() then JSON.makeString(System.unescapedString(exp.value));
     case Absyn.Exp.BOOL() then JSON.makeBoolean(exp.value);
 
     case Absyn.Exp.UNARY(op = Absyn.Operator.UMINUS(), exp = Absyn.Exp.INTEGER(value = i))
