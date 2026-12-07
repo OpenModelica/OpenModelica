@@ -3041,6 +3041,7 @@ dependencies = [
  "libc",
  "libmimalloc-sys",
  "metamodelica",
+ "openmodelica_ast",
  "openmodelica_backend_main",
  "openmodelica_codegen_wasm_jit",
  "openmodelica_fmi_guide",

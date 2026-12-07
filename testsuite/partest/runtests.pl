@@ -83,7 +83,7 @@ my $osname = $^O;
 # it belongs to are enabled. 'disabled' is such a tag: a test carrying it is not
 # part of the testsuite at all, see %suite_enabled.
 my @category_suites = qw(default cpp cppmsl tearing hpcom);
-my @tag_suites = qw(cSources fmuCSources wasm hdf5 arrow nativeSharedLib realTime smoke gbode disabled);
+my @tag_suites = qw(cSources fmuCSources wasm hdf5 arrow nativeSharedLib realTime smoke gbode encryption disabled);
 my %suite_enabled = (
   default      => 1,  # Everything not claimed by another category.
   cpp          => 1,  # */cppruntime/*
@@ -110,6 +110,8 @@ my %suite_enabled = (
                       # slow: testsuite/runWindowsTests.sh.
   gbode       => 1,  # Integrates with gbode, which the Rust simulation runtime
                       # (C+Rust, wasm-jit, wasm) has disabled.
+  encryption  => 0,  # Loads an encrypted package, which needs a build with
+                      # OM_ENABLE_ENCRYPTION (the private OMEncryption repository).
   # Not part of the testsuite: the tests a makefile lists as failing, not
   # compiling, not simulating or needing a manual setup. They are the tests that
   # fail, hang or eat the machine, so they are opt-in and rtest skips them too

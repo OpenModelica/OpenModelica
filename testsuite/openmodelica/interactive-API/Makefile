@@ -56,6 +56,7 @@ DefaultComponentName.mos \
 DeleteConnection.mos \
 deleteEquation1.mos \
 DialogAnnotation.mos \
+EncryptedPkg.mos \
 ErrorMessageFileName.mos \
 evaluateProbe1.mos \
 evaluateProbe2.mos \
@@ -246,6 +247,7 @@ FAILINGTESTFILES=differentiate.mos
 DEPENDENCIES = \
 *.mo \
 *.mos \
+EncryptedPkg \
 ReadOnlyPkg \
 TestDirPkg \
 TestTicket5871 \
