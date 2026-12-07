@@ -2595,6 +2595,16 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
           <%prebody%>
           <%body%>
           >>
+          if System.nativeEquation(modelNamePrefix, ls.index) then
+          <<
+          <%auxFunction%>
+          <%tmp%>
+
+          extern void residualFunc<%ls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);
+          OMC_DISABLE_OPT
+          <%initializeStaticLSVars(ls.vars, ls.index)%>
+          >>
+          else
           <<
           <%auxFunction%>
           <%tmp%>
@@ -2633,6 +2643,14 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
             let expPart = daeExp(exp, contextSimulationDiscrete, &preExp, &varDecls2, &varFrees2, &auxFunction)
               '<%preExp%>linearSystemData->setBElement(<%i0%>, <%expPart%>, linearSystemData, threadData);'
           ;separator="\n")
+          if System.nativeEquation(modelNamePrefix, ls.index) then
+          <<
+          extern void setLinearMatrixA<%ls.index%>(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+          extern void setLinearVectorb<%ls.index%>(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+          OMC_DISABLE_OPT
+          <%initializeStaticLSVars(ls.vars, ls.index)%>
+          >>
+          else
           <<
           <%auxFunction%>
           OMC_DISABLE_OPT
@@ -7184,7 +7202,9 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
       case SES_INVERSE_ALGORITHM(__)
       case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
       case SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing=NONE()) then
-        (if System.nativeEquation(modelNamePrefix, nls.index) then "native"))
+        (if System.nativeEquation(modelNamePrefix, nls.index) then "native")
+      case SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing=NONE()) then
+        (if System.nativeEquation(modelNamePrefix, ls.index) then "native"))
   match eq
 
     case SES_ALIAS(__) then 'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%aliasOf%>(DATA *data, threadData_t *threadData);<%\n%>'

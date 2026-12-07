@@ -920,6 +920,17 @@ void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const
   raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, equationIndexes, "residualFunc%d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
 }
 
+void omc_ls_solving_message(int index, double time)
+{
+  infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);
+}
+
+void omc_ls_failed(threadData_t *threadData, int index, double time)
+{
+  const int indexes[2] = {1, index};
+  raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, indexes, "Solving linear system %d failed at time=%.15g.\nFor more information please use -lv LOG_LS.", index, time);
+}
+
 void omc_division_by_zero(threadData_t *threadData, const char *desc)
 {
   raiseStreamPrint(threadData, "Division by zero %s", desc);

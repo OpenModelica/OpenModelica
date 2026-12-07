@@ -97,12 +97,14 @@ pub(crate) fn emit_nls_equation(
     Ok(())
 }
 
-/// The residual function of the nonlinear system `index`, with `xloc` and `res`
-/// in locals 2 and 3: the iteration variables, the calls of the inner equation
-/// functions `calls`, and `res[k] = exp` for `residuals`.
-pub(crate) fn emit_nls_residual(
+/// The residual function of the system `index`, with `xloc` and `res` in locals
+/// 2 and 3: the iteration variables, the calls of the inner equation functions
+/// `calls`, and `res[k] = exp` for `residuals`. A nonlinear system first checks
+/// that the iteration variables are finite.
+pub(crate) fn emit_residual(
     ctx: &mut FnCtx,
     index: i32,
+    nonlinear: bool,
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
     calls: &[String],
     residuals: &[(u32, metamodelica::Ref<DAE::Exp>)],
@@ -110,7 +112,7 @@ pub(crate) fn emit_nls_residual(
     use we::Instruction as I;
     ctx.eq = index;
     let value = ctx.alloc_temp(WTy::F64);
-    for (i, cref) in crefs.iter().enumerate() {
+    for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear) {
         let mut name = String::new();
         if !push_dumped_cref(cref, false, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
@@ -157,12 +159,14 @@ pub(crate) fn emit_nls_residual(
         coerce(ctx, w, WTy::F64);
         ctx.emit(I::F64Store(mem_arg(8 * *res_index, 3)));
     }
-    ctx.emit(I::LocalGet(1));
-    ctx.emit(I::I32Const(index));
-    ctx.emit(I::I32Store(mem_arg(
-        offset_of!(threadData_t, lastEquationSolved) as u32,
-        2,
-    )));
+    if nonlinear {
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(I::I32Const(index));
+        ctx.emit(I::I32Store(mem_arg(
+            offset_of!(threadData_t, lastEquationSolved) as u32,
+            2,
+        )));
+    }
     Ok(())
 }
 
@@ -178,7 +182,7 @@ pub(crate) fn emit_nls_iteration_vars(ctx: &mut FnCtx, crefs: &[metamodelica::Re
 
 /// `residualFunc(userData, xloc, res, iflag)`: a call of
 /// `body(userData->data, userData->threadData, xloc, res)`.
-pub(crate) fn nls_residual_entry(body: String) -> Vec<Op> {
+pub(crate) fn residual_entry(body: String) -> Vec<Op> {
     use we::Instruction as I;
     vec![
         I::LocalGet(0).into(),
@@ -194,4 +198,107 @@ pub(crate) fn nls_residual_entry(body: String) -> Vec<Op> {
         })),
         I::End.into(),
     ]
+}
+
+/// The equation function of the linear system `index`, number `system` of
+/// `linearSystemData`: `equationLinear`.
+pub(crate) fn emit_ls_equation(
+    ctx: &mut FnCtx,
+    index: i32,
+    system: u32,
+    vars: &[metamodelica::Ref<DAE::ComponentRef>],
+) -> Result<()> {
+    use we::Instruction as I;
+    const NOT_REAL: &str = "CodegenWasmJit: linear system variable is not a Real variable";
+    ctx.eq = index;
+    let aux = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(8 * vars.len().max(1) as u32));
+    ctx.emit(I::LocalSet(aux));
+    // `aux_x` starts from the values of the step before.
+    for (i, cref) in vars.iter().enumerate() {
+        let off = {
+            let sim = ctx.sim()?;
+            let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_REAL)?;
+            if slot.negate != Neg::None {
+                return Err(NOT_REAL);
+            }
+            slot.off
+        };
+        let c = ctx.sim()?.c_data.clone().ok_or(NOT_REAL)?;
+        let (region, rel) = c.resolve(plain_off(off)?)?;
+        if region != super::c_data::CRegion::RealVars {
+            return Err(NOT_REAL);
+        }
+        ctx.emit(I::LocalGet(aux));
+        ctx.emit_c_base(super::c_data::CRegion::RealVarsOld)?;
+        ctx.emit(I::F64Load(mem_arg(rel, 3)));
+        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    }
+    ctx.emit(I::I32Const(index));
+    emit_sim_time(ctx)?;
+    ctx.emit(runtime_call("omc_ls_solving_message", &[VTy::I32, VTy::F64], None));
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Const(system as i32));
+    ctx.emit(I::LocalGet(aux));
+    const SOLVE: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::Ptr];
+    ctx.emit(runtime_call("solve_linear_system", SOLVE, Some(VTy::I32)));
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::I32GtS);
+    emit_unlikely_if(ctx, we::BlockType::Empty);
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Const(index));
+    emit_sim_time(ctx)?;
+    ctx.emit(runtime_call("omc_ls_failed", &[VTy::Ptr, VTy::I32, VTy::F64], None));
+    emit_error_check(ctx);
+    ctx.emit(I::End);
+    for (i, cref) in vars.iter().enumerate() {
+        emit_assign_from(ctx, cref, aux, i)?;
+    }
+    Ok(())
+}
+
+/// `setLinearMatrixA`: `linearSystemData->setAElement(row, col, exp, n, ...)`
+/// for each `(row, col, exp)`, with `linearSystemData` in local 2.
+pub(crate) fn emit_ls_matrix(
+    ctx: &mut FnCtx,
+    index: i32,
+    entries: &[(i32, i32, metamodelica::Ref<DAE::Exp>)],
+) -> Result<()> {
+    use super::c_data::abi::LINEAR_SYSTEM_DATA;
+    use we::Instruction as I;
+    ctx.eq = index;
+    for (n, (row, col, exp)) in entries.iter().enumerate() {
+        ctx.emit(I::I32Const(*row));
+        ctx.emit(I::I32Const(*col));
+        let w = compile_exp(ctx, exp)?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::I32Const(n as i32));
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setAElement) as u32));
+        const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
+        ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
+    }
+    Ok(())
+}
+
+/// `setLinearVectorb`: `linearSystemData->setBElement(n, exp, ...)`.
+pub(crate) fn emit_ls_vector(ctx: &mut FnCtx, index: i32, exps: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+    use super::c_data::abi::LINEAR_SYSTEM_DATA;
+    use we::Instruction as I;
+    ctx.eq = index;
+    for (n, exp) in exps.iter().enumerate() {
+        ctx.emit(I::I32Const(n as i32));
+        let w = compile_exp(ctx, exp)?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setBElement) as u32));
+        const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
+        ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
+    }
+    Ok(())
 }

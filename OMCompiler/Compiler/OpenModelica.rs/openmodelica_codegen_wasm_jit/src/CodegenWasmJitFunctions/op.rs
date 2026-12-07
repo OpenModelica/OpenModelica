@@ -71,6 +71,9 @@ pub(crate) enum Op {
     PtrStore(u32),
     /// Native code only: call a C function.
     CCall(Arc<CFn>),
+    /// Native code only: call the C function whose address is on the stack, above
+    /// its arguments.
+    CCallPtr(Arc<CFn>),
     /// Native code only: push the address of a constant C string.
     CStr(Arc<str>),
     /// Native code only: push the address of a constant `int` array.
@@ -99,6 +102,7 @@ impl Op {
             Op::PtrLoad(off) => we::Instruction::I32Load(mem_arg(off, 2)),
             Op::PtrStore(off) => we::Instruction::I32Store(mem_arg(off, 2)),
             Op::CCall(_)
+            | Op::CCallPtr(_)
             | Op::CStr(_)
             | Op::CInts(_)
             | Op::CConst(_)

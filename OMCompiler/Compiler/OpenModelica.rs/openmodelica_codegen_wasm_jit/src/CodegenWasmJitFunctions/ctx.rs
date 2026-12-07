@@ -799,7 +799,9 @@ impl<'a> FnCtx<'a> {
 
     /// Whether the instructions from `from` on call a C function.
     pub(crate) fn calls_c_since(&self, from: usize) -> bool {
-        self.instrs[from..].iter().any(|op| matches!(op, Op::CCall(_)))
+        self.instrs[from..]
+            .iter()
+            .any(|op| matches!(op, Op::CCall(_) | Op::CCallPtr(_)))
     }
 
     pub(crate) fn emit(&mut self, i: impl Into<Op>) {

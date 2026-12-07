@@ -440,6 +440,24 @@ impl Translator<'_> {
             Op::PtrLoad(off) => return self.load(types::I64, *off as i32),
             Op::PtrStore(off) => return self.store(types::I64, *off as i32),
             Op::CCall(f) => return self.c_call(f),
+            Op::CCallPtr(f) => {
+                let callee = self.pop_ty(types::I64)?;
+                let mut sig = self.module.make_signature();
+                sig.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+                sig.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+                let sig = self.b.import_signature(sig);
+                let mut args = Vec::with_capacity(f.params.len());
+                for p in f.params.iter().rev() {
+                    args.push(self.pop_ty(ty(*p))?);
+                }
+                args.reverse();
+                let inst = self.b.ins().call_indirect(sig, callee, &args);
+                if f.result.is_some() {
+                    let v = self.b.inst_results(inst)[0];
+                    self.stack.push(v);
+                }
+                return Ok(());
+            }
             Op::CStr(s) => {
                 let mut bytes = s.as_bytes().to_vec();
                 bytes.push(0);

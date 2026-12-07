@@ -126,6 +126,13 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
                 alternativeTearing: None,
                 ..
             } => nlSystem.index,
+            E::SES_LINEAR {
+                lSystem,
+                alternativeTearing: None,
+                ..
+            } => lSystem.index,
+            // Parts of a system, and other names of an equation.
+            E::SES_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
             other => {
                 *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
                 return None;
@@ -138,6 +145,9 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
         let made = match &**eq {
             E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
                 .map(|jobs| Work::Group(index, jobs)),
+            E::SES_LINEAR { lSystem, .. } => {
+                lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem).map(|jobs| Work::Group(index, jobs))
+            }
             _ => {
                 let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
                 lower_one(&mut ctx, eq, index).map(|()| {
@@ -432,27 +442,17 @@ impl Job {
     }
 }
 
-/// The functions of a nonlinear system without dynamic tearing: the equation
-/// function, `residualFunc<index>` with its body, `getIterationVarsNLS<index>`.
-fn lower_nonlinear(
-    sim: &SimCtx,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
+/// The inner equations of a system as the residual function runs them: the
+/// equation functions to call, then `(res_index, exp)` of the residuals.
+fn system_parts(
     prefix: &str,
-    nls: &SimCode::NonlinearSystem,
-) -> Result<Vec<Job>> {
-    use crate::CodegenWasmJitFunctions::c_systems;
+    eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>,
+) -> Result<(Vec<String>, Vec<(u32, metamodelica::Ref<DAE::Exp>)>)> {
     use SimCode::SimEqSystem as E;
-    const NOT_LOWERED: &str = "CodegenNative: nonlinear system of this form is not lowered";
-    if nls.clockIndex.is_some() {
-        return Err(NOT_LOWERED);
-    }
-    let index = nls.index;
-    let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
-    let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
+    const NOT_LOWERED: &str = "CodegenNative: equation system of this form is not lowered";
     let mut calls = Vec::new();
     let mut residuals = Vec::new();
-    for eq in lst(&nls.eqs) {
+    for eq in lst(eqs) {
         match &**eq {
             E::SES_RESIDUAL { res_index, exp, .. } => {
                 residuals.push((u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?, exp.clone()))
@@ -478,6 +478,95 @@ fn lower_nonlinear(
             }
         }
     }
+    Ok((calls, residuals))
+}
+
+/// The functions of a linear system without dynamic tearing: the equation
+/// function, and `residualFunc<index>` with its body or
+/// `setLinearMatrixA<index>` and `setLinearVectorb<index>`.
+fn lower_linear(
+    sim: &SimCtx,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    prefix: &str,
+    ls: &SimCode::LinearSystem,
+) -> Result<Vec<Job>> {
+    use crate::CodegenWasmJitFunctions::c_systems;
+    const NOT_LOWERED: &str = "CodegenNative: linear system of this form is not lowered";
+    if ls.partOfJac {
+        return Err("CodegenNative: linear system of a Jacobian is not lowered");
+    }
+    let index = ls.index;
+    let system = u32::try_from(ls.indexLinearSystem).map_err(|_| NOT_LOWERED)?;
+    let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
+    let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
+    c_systems::emit_ls_equation(&mut ctx, index, system, &vars)?;
+    let (locals, ops) = ctx.finish_native();
+    let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
+    if ls.jacobianMatrix.is_some() {
+        let (calls, residuals) = system_parts(prefix, &ls.residual)?;
+        let body = format!("{prefix}_residualFunc{index}_body");
+        let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+        c_systems::emit_residual(&mut ctx, index, false, &vars, &calls, &residuals)?;
+        let (locals, ops) = ctx.finish_native();
+        jobs.push(Job {
+            name: body.clone(),
+            params: vec![VTy::Ptr; 4],
+            locals,
+            ops,
+        });
+        jobs.push(Job {
+            name: format!("residualFunc{index}"),
+            params: vec![VTy::Ptr; 4],
+            locals: Vec::new(),
+            ops: c_systems::residual_entry(body),
+        });
+        return Ok(jobs);
+    }
+    let mut entries = Vec::new();
+    for (row, col, eq) in lst(&ls.simJac) {
+        let SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } = &**eq else {
+            return Err(NOT_LOWERED);
+        };
+        entries.push((*row, *col, exp.clone()));
+    }
+    let beqs: Vec<metamodelica::Ref<DAE::Exp>> = lst(&ls.beqs).cloned().collect();
+    for (name, matrix) in [("setLinearMatrixA", true), ("setLinearVectorb", false)] {
+        let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 3);
+        match matrix {
+            true => c_systems::emit_ls_matrix(&mut ctx, index, &entries)?,
+            false => c_systems::emit_ls_vector(&mut ctx, index, &beqs)?,
+        }
+        let (locals, ops) = ctx.finish_native();
+        jobs.push(Job {
+            name: format!("{name}{index}"),
+            params: vec![VTy::Ptr; 3],
+            locals,
+            ops,
+        });
+    }
+    Ok(jobs)
+}
+
+/// The functions of a nonlinear system without dynamic tearing: the equation
+/// function, `residualFunc<index>` with its body, `getIterationVarsNLS<index>`.
+fn lower_nonlinear(
+    sim: &SimCtx,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    prefix: &str,
+    nls: &SimCode::NonlinearSystem,
+) -> Result<Vec<Job>> {
+    use crate::CodegenWasmJitFunctions::c_systems;
+    use SimCode::SimEqSystem as E;
+    const NOT_LOWERED: &str = "CodegenNative: nonlinear system of this form is not lowered";
+    if nls.clockIndex.is_some() {
+        return Err(NOT_LOWERED);
+    }
+    let index = nls.index;
+    let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
+    let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
+    let (calls, residuals) = system_parts(prefix, &nls.eqs)?;
     let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
     c_systems::emit_nls_equation(&mut ctx, index, system, &crefs)?;
     let (locals, ops) = ctx.finish_native();
@@ -485,7 +574,7 @@ fn lower_nonlinear(
 
     let body = format!("{prefix}_residualFunc{index}_body");
     let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-    c_systems::emit_nls_residual(&mut ctx, index, &crefs, &calls, &residuals)?;
+    c_systems::emit_residual(&mut ctx, index, true, &crefs, &calls, &residuals)?;
     let (locals, ops) = ctx.finish_native();
     let residual_body = Job {
         name: body.clone(),
@@ -497,7 +586,7 @@ fn lower_nonlinear(
         name: format!("residualFunc{index}"),
         params: vec![VTy::Ptr; 4],
         locals: Vec::new(),
-        ops: c_systems::nls_residual_entry(body),
+        ops: c_systems::residual_entry(body),
     };
 
     let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);

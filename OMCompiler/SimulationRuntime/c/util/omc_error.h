@@ -86,6 +86,8 @@ void omc_nls_solving_message(int index, double time);
 void omc_nls_failed(threadData_t *threadData, int index, double time);
 void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
                                       double *res, int size, double time);
+void omc_ls_solving_message(int index, double time);
+void omc_ls_failed(threadData_t *threadData, int index, double time);
 void omc_division_by_zero(threadData_t *threadData, const char *desc);
 void omc_start_message_real(const char *name, double value);
 void omc_start_message_integer(const char *name, int value);

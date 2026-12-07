@@ -15,6 +15,8 @@ pub(crate) enum CRegion {
     /// `localData[0]`, for `timeValue`.
     Local0,
     RealVars,
+    /// `localData[1]->realVars`.
+    RealVarsOld,
     IntegerVars,
     BooleanVars,
     RealParameter,
@@ -41,6 +43,11 @@ impl CRegion {
         let chain = match self {
             CRegion::Local0 => vec![offset_of!(DATA, localData), 0],
             CRegion::RealVars => local(offset_of!(SIMULATION_DATA, realVars)),
+            CRegion::RealVarsOld => vec![
+                offset_of!(DATA, localData),
+                core::mem::size_of::<usize>(),
+                offset_of!(SIMULATION_DATA, realVars),
+            ],
             CRegion::IntegerVars => local(offset_of!(SIMULATION_DATA, integerVars)),
             CRegion::BooleanVars => local(offset_of!(SIMULATION_DATA, booleanVars)),
             CRegion::RealParameter => info(offset_of!(SIMULATION_INFO, realParameter)),
