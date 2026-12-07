@@ -102,6 +102,37 @@ impl NativeModule {
             .map_err(|_| "CodegenNative: Cranelift failed to compile a function")
     }
 
+    /// Define the exported constant `name`: the addresses of `functions`, each
+    /// `void f(DATA*, threadData_t*)`.
+    pub(crate) fn define_table(&mut self, name: &str, functions: &[String]) -> Result<()> {
+        const FAILED: &str = "CodegenNative: cannot define a function table";
+        let mut sig = self.module.make_signature();
+        sig.params = vec![AbiParam::new(types::I64); 2];
+        let mut data = DataDescription::new();
+        data.define(vec![0u8; 8 * functions.len()].into_boxed_slice());
+        data.set_align(8);
+        for (i, f) in functions.iter().enumerate() {
+            let id = match self.imports.get(f) {
+                Some(id) => *id,
+                None => {
+                    let id = self
+                        .module
+                        .declare_function(f, Linkage::Import, &sig)
+                        .map_err(|_| FAILED)?;
+                    self.imports.insert(f.clone(), id);
+                    id
+                }
+            };
+            let fref = self.module.declare_func_in_data(id, &mut data);
+            data.write_function_addr(8 * i as u32, fref);
+        }
+        let id = self
+            .module
+            .declare_data(name, Linkage::Export, false, false)
+            .map_err(|_| FAILED)?;
+        self.module.define_data(id, &data).map_err(|_| FAILED)
+    }
+
     pub(crate) fn finish(self) -> Result<Vec<u8>> {
         self.module
             .finish()

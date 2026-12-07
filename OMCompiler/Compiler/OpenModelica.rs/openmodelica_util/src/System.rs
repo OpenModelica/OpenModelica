@@ -1186,6 +1186,11 @@ struct NativeModel {
     /// `<prefix>_eqRun_<position>`.
     runs: Vec<Vec<i32>>,
     run_ids: HashMap<Vec<i32>, usize>,
+    /// The call sequences made only of native equations, which the C templates
+    /// call as `<prefix>_eqList_<position>`: the equations, whether their code
+    /// is fused, and whether C indexes `<prefix>_eqList_<position>_table`.
+    lists: Vec<(Vec<i32>, bool, bool)>,
+    list_ids: HashMap<(Vec<i32>, bool, bool), usize>,
 }
 
 /// By model symbol prefix.
@@ -1218,6 +1223,41 @@ pub fn take_native_runs(prefix: &str) -> Vec<Vec<i32>> {
     native_model(prefix, |m| {
         m.run_ids.clear();
         core::mem::take(&mut m.runs)
+    })
+}
+
+/// The lists `nativeEquationList` handed out, in the order of their numbers.
+pub fn take_native_lists(prefix: &str) -> Vec<(Vec<i32>, bool, bool)> {
+    native_model(prefix, |m| {
+        m.list_ids.clear();
+        core::mem::take(&mut m.lists)
+    })
+}
+
+/// Whether a call sequence has equations and all of them are native code.
+pub fn nativeEquationsAll(modelNamePrefix: ArcStr, indices: List<i32>) -> bool {
+    native_model(modelNamePrefix.as_str(), |m| {
+        !indices.is_empty() && (&*indices).into_iter().all(|i| m.eqs.contains(i))
+    })
+}
+
+/// The function that runs a call sequence of native equations, or nothing when
+/// an equation of it is C code. With `fuse` the code of the equations is fused
+/// as in `nativeRuns`; with `table` there is also `<name>_table`, the equation
+/// functions in the order of the sequence.
+pub fn nativeEquationList(modelNamePrefix: ArcStr, indices: List<i32>, fuse: bool, table: bool) -> ArcStr {
+    let eqs: Vec<i32> = (&*indices).into_iter().copied().collect();
+    native_model(modelNamePrefix.as_str(), |m| {
+        if eqs.is_empty() || !eqs.iter().all(|i| m.eqs.contains(i)) {
+            return literal!("");
+        }
+        let key = (eqs, fuse, table);
+        let next = m.lists.len();
+        let id = *m.list_ids.entry(key.clone()).or_insert(next);
+        if id == next {
+            m.lists.push(key);
+        }
+        format!("{modelNamePrefix}_eqList_{id}").into()
     })
 }
 

@@ -4998,7 +4998,7 @@ template functionXXX_system(list<SimEqSystem> eqs, String name, Integer n, Strin
   let calls = equations_call(eqs, modelNamePrefix, contextSimulationNonDiscrete, 'data->simulationInfo->evalSelection', true, &chunks)
   <<
   /* forwarded equations */
-  <%eqs |> eq => equationForward_(eq, contextSimulationNonDiscrete, modelNamePrefix); separator="\n"%>
+  <%if SimCodeCodegenUtil.nativeEquationsAll(modelNamePrefix, eqs) then "" else (eqs |> eq => equationForward_(eq, contextSimulationNonDiscrete, modelNamePrefix); separator="\n")%>
 
   <%chunks%>
   static void function<%name%>_system<%n%>(DATA *data, threadData_t *threadData)
@@ -7375,6 +7375,29 @@ template equations_call(list<SimEqSystem> eqs, String modelNamePrefix, Context c
     let params = match context
       case JACOBIAN_CONTEXT() then 'DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian'
       else 'DATA *data, threadData_t *threadData'
+    // A call sequence of native equations only is one native function, with a
+    // table of the equation functions for a selection.
+    let listFn = match context
+      case JACOBIAN_CONTEXT() then ""
+      else SimCodeCodegenUtil.nativeEquationList(modelNamePrefix, eqs, optimize, boolNot(stringEq(selection, "")))
+    if listFn then
+      (let &chunks += 'extern void <%listFn%>(<%params%>);<%\n%>'
+      match selection
+        case "" then '<%listFn%>(<%args%>);'
+        else
+          let &chunks += 'extern void (*const <%listFn%>_table[])(<%argsType%>);<%\n%>'
+          <<
+          if (<%selection%>) {
+            for (int i = 0; i < <%selection%>->n; i++) {
+              <%listFn%>_table[<%selection%>->idx[i]](<%args%>);
+              if (OMC_ERROR_RAISED()) break;
+            }
+          } else {
+            <%listFn%>(<%args%>);
+          }
+          >>)
+    else
+    (
     // Stop at an equation that raised: the ones after it must not run and
     // report asserts of their own. Direct calls, since one indirect call site
     // with thousands of targets mispredicts; the cap bounds inlining.
@@ -7429,6 +7452,7 @@ template equations_call(list<SimEqSystem> eqs, String modelNamePrefix, Context c
           <%seq%>
         }
         >>
+    )
 end equations_call;
 
 template equation_withProfile(String index, String body)

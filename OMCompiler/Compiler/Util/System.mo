@@ -720,6 +720,26 @@ public function nativeRuns
   external "C" runs = System_nativeRuns(modelNamePrefix, indices);
 end nativeRuns;
 
+public function nativeEquationsAll
+  "Whether a call sequence has equations and all of them are native code."
+  input String modelNamePrefix;
+  input list<Integer> indices;
+  output Boolean native;
+  external "C" native = System_nativeEquationsAll(modelNamePrefix, indices);
+end nativeEquationsAll;
+
+public function nativeEquationList
+  "The function that runs a call sequence of native equations, or nothing when an
+   equation of it is C code. With table there is also <name>_table, the equation
+   functions in the order of the sequence."
+  input String modelNamePrefix;
+  input list<Integer> indices;
+  input Boolean fuse;
+  input Boolean table;
+  output String name;
+  external "C" name = System_nativeEquationList(modelNamePrefix, indices, fuse, table);
+end nativeEquationList;
+
 public function nativeObjects
   "The object files CodegenWasmJit.nativeEquations wrote for the model with this symbol prefix, separated by spaces."
   input String modelNamePrefix;

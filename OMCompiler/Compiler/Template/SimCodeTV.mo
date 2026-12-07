@@ -1328,6 +1328,20 @@ package SimCodeCodegenUtil
     output list<tuple<SimCode.SimEqSystem, String>> calls;
   end nativeEquationCalls;
 
+  function nativeEquationList
+    input String modelNamePrefix;
+    input list<SimCode.SimEqSystem> eqs;
+    input Boolean fuse;
+    input Boolean table;
+    output String name;
+  end nativeEquationList;
+
+  function nativeEquationsAll
+    input String modelNamePrefix;
+    input list<SimCode.SimEqSystem> eqs;
+    output Boolean native;
+  end nativeEquationsAll;
+
   function discreteChangeRanges
     input SimCodeVar.SimVars vars;
     output list<Integer> ranges;

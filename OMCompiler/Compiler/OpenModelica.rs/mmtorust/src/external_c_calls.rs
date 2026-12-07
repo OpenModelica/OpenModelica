@@ -440,6 +440,8 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_moFiles", Infallible);
         m.insert("System_mocFiles", Infallible);
         m.insert("System_nativeEquation", Infallible);
+        m.insert("System_nativeEquationList", Infallible);
+        m.insert("System_nativeEquationsAll", Infallible);
         m.insert("System_nativeObjects", Infallible);
         m.insert("System_nativeRuns", Infallible);
         m.insert("System_modelicaPlatform", Infallible);

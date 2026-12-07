@@ -149,7 +149,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
         lowering += t.elapsed();
         job
     };
-    let jobs = candidates.into_iter().filter_map(|eq| lower(eq));
+    let jobs = candidates.into_iter().filter_map(|eq| lower(eq)).map(Work::Function);
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
         *declined.entry(why).or_default() += n;
@@ -215,26 +215,69 @@ fn emit_error_return(ctx: &mut FnCtx) {
     ctx.emit(we::Instruction::End);
 }
 
-/// A call of the equation function of a native equation, as the C templates
-/// call it.
-fn emit_equation_call(ctx: &mut FnCtx, prefix: &str, index: i32) {
+/// A call of a function `void callee(DATA*, threadData_t*)`, as the C templates
+/// call an equation function.
+fn emit_call(ctx: &mut FnCtx, callee: String) {
     ctx.emit(we::Instruction::LocalGet(0));
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(Op::CCall(Arc::new(CFn {
-        name: format!("{prefix}_eqFunction_{index}").into(),
+        name: callee.into(),
         params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
         result: None,
     })));
     emit_error_return(ctx);
 }
 
-/// The object files of the run functions the C templates asked for.
+/// Equations in one function of a list whose code is fused, and calls in one
+/// function of a list that calls its equation functions.
+const FUSED_MAX: usize = 64;
+const CALLS_MAX: usize = 256;
+
+/// A function [`finish`] has to make.
+enum Spec {
+    /// The code of these equations, one after the other.
+    Fused(String, Vec<i32>),
+    /// Calls of these functions, one after the other.
+    Calls(String, Vec<String>),
+    Table(String, Vec<String>),
+}
+
+/// The object files of the functions the C templates asked for: the runs, and
+/// the lists with their tables.
 pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<String>> {
     let Some(state) = STATE.with(|s| s.borrow_mut().take()).filter(|s| s.prefix == prefix) else {
         return Ok(Vec::new());
     };
-    let runs = openmodelica_util::System::take_native_runs(prefix);
-    if runs.is_empty() {
+    let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
+    let mut specs: Vec<Spec> = openmodelica_util::System::take_native_runs(prefix)
+        .into_iter()
+        .enumerate()
+        .map(|(n, run)| Spec::Fused(format!("{prefix}_eqRun_{n}"), run))
+        .collect();
+    for (n, (eqs, fuse, table)) in openmodelica_util::System::take_native_lists(prefix)
+        .into_iter()
+        .enumerate()
+    {
+        let name = format!("{prefix}_eqList_{n}");
+        let pieces: Vec<&[i32]> = eqs.chunks(if fuse { FUSED_MAX } else { CALLS_MAX }).collect();
+        let piece_fn = |k: usize| match pieces.len() {
+            1 => name.clone(),
+            _ => format!("{name}_{k}"),
+        };
+        for (k, piece) in pieces.iter().enumerate() {
+            specs.push(match fuse {
+                true => Spec::Fused(piece_fn(k), piece.to_vec()),
+                false => Spec::Calls(piece_fn(k), piece.iter().map(eq_fn).collect()),
+            });
+        }
+        if pieces.len() > 1 {
+            specs.push(Spec::Calls(name.clone(), (0..pieces.len()).map(piece_fn).collect()));
+        }
+        if table {
+            specs.push(Spec::Table(format!("{name}_table"), eqs.iter().map(eq_fn).collect()));
+        }
+    }
+    if specs.is_empty() {
         return Ok(Vec::new());
     }
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
@@ -242,57 +285,70 @@ pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<St
     let by_name: HashMap<String, FnInfo> = HashMap::default();
     let mut literals = Literals::default();
     let start = std::time::Instant::now();
-    let mut lower = |(n, run): (usize, Vec<i32>)| -> Job {
-        let fused = (|| {
-            let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
-            for index in &run {
-                let eq = state
-                    .eqs
-                    .get(index)
-                    .ok_or("CodegenNative: a run names an equation that is not native")?;
-                // An assertion keeps "reported once" in its equation function.
-                if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
-                    emit_equation_call(&mut ctx, prefix, *index);
-                    continue;
+    let n_specs = specs.len();
+    let mut make = |spec: Spec| -> Work {
+        let (name, body) = match spec {
+            Spec::Table(name, functions) => return Work::Table(name, functions),
+            Spec::Calls(name, callees) => {
+                let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+                for callee in callees {
+                    emit_call(&mut ctx, callee);
                 }
-                let from = ctx.instr_len();
-                lower_one(&mut ctx, eq, *index)?;
-                // Only a call into the runtime raises an error.
-                if ctx.calls_c_since(from) {
-                    emit_error_return(&mut ctx);
-                }
+                (name, ctx.finish_native())
             }
-            Ok::<_, &'static str>(ctx.finish_native())
-        })();
-        // The templates call the run already: it must exist.
-        let (locals, ops) = fused.unwrap_or_else(|_| {
-            let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
-            for index in &run {
-                emit_equation_call(&mut ctx, prefix, *index);
+            Spec::Fused(name, eqs) => {
+                let fused = (|| {
+                    let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+                    for index in &eqs {
+                        let eq = state
+                            .eqs
+                            .get(index)
+                            .ok_or("CodegenNative: a run names an equation that is not native")?;
+                        // An assertion keeps "reported once" in its equation function.
+                        if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+                            emit_call(&mut ctx, eq_fn(index));
+                            continue;
+                        }
+                        let from = ctx.instr_len();
+                        lower_one(&mut ctx, eq, *index)?;
+                        // Only a call into the runtime raises an error.
+                        if ctx.calls_c_since(from) {
+                            emit_error_return(&mut ctx);
+                        }
+                    }
+                    Ok::<_, &'static str>(ctx.finish_native())
+                })();
+                // The templates call the function already: it must exist.
+                let body = fused.unwrap_or_else(|_| {
+                    let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+                    for index in &eqs {
+                        emit_call(&mut ctx, eq_fn(index));
+                    }
+                    ctx.finish_native()
+                });
+                (name, body)
             }
-            ctx.finish_native()
-        });
-        Job {
-            name: format!("{prefix}_eqRun_{n}"),
+        };
+        Work::Function(Job {
+            name,
             index: None,
-            locals,
-            ops,
-        }
+            locals: body.0,
+            ops: body.1,
+        })
     };
-    let n_runs = runs.len();
-    let jobs = runs.into_iter().enumerate().map(|r| lower(r));
+    let work = specs.into_iter().map(|s| make(s));
     let made = run_workers(
         prefix,
         &format!("{}_native_run", state.file_prefix),
         state.threads,
-        jobs,
+        work,
     )?;
     if made.declined.values().sum::<usize>() != 0 {
         return Err("CodegenNative: a run function did not compile (internal error)");
     }
     if std::env::var_os("OMC_NATIVE_STATS").is_some() {
         eprintln!(
-            "CodegenNative: {prefix}: {n_runs} runs compiled, {} objects; {:.2} s wall ({:.2} s compiling)",
+            "CodegenNative: {prefix}: {n_specs} run and list functions compiled, {} objects; {:.2} s wall ({:.2} s compiling)",
             made.objects.len(),
             start.elapsed().as_secs_f64(),
             made.busy.as_secs_f64(),
@@ -360,8 +416,14 @@ struct Compiled {
     objects: Vec<String>,
 }
 
+enum Work {
+    Function(Job),
+    /// The constant with this name: the addresses of these functions.
+    Table(String, Vec<String>),
+}
+
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
-fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Item = Job>) -> Result<Compiled> {
+fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Item = Work>) -> Result<Compiled> {
     let results: Vec<Result<Compiled>> = if threads == 1 {
         let mut w = Worker::new(prefix, format!("{file}0.o"))?;
         jobs.for_each(|j| w.compile(j));
@@ -371,7 +433,7 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
             let mut senders = Vec::new();
             let mut handles = Vec::new();
             for k in 0..threads {
-                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Job>>(2);
+                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Work>>(2);
                 senders.push(tx);
                 handles.push(s.spawn(move || {
                     let mut w = Worker::new(prefix, format!("{file}{k}.o"))?;
@@ -383,7 +445,7 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
             }
             let mut batch = Vec::with_capacity(BATCH);
             let mut next = 0;
-            let mut send = |batch: Vec<Job>| {
+            let mut send = |batch: Vec<Work>| {
                 // A worker that failed to start has dropped its receiver.
                 let _ = senders[next % threads].send(batch);
                 next += 1;
@@ -435,15 +497,20 @@ impl Worker {
         })
     }
 
-    fn compile(&mut self, job: Job) {
+    fn compile(&mut self, work: Work) {
         let t = std::time::Instant::now();
-        match self
-            .module
-            .define(&job.name, &[VTy::Ptr, VTy::Ptr], &job.locals, &job.ops)
-        {
+        let (defined, index) = match &work {
+            Work::Function(job) => (
+                self.module
+                    .define(&job.name, &[VTy::Ptr, VTy::Ptr], &job.locals, &job.ops),
+                job.index,
+            ),
+            Work::Table(name, functions) => (self.module.define_table(name, functions), None),
+        };
+        match defined {
             Ok(()) => {
                 self.defined += 1;
-                self.made.done.extend(job.index);
+                self.made.done.extend(index);
             }
             Err(why) => *self.made.declined.entry(why).or_default() += 1,
         }
