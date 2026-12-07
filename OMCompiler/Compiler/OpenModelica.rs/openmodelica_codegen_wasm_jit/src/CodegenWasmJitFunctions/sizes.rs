@@ -108,6 +108,13 @@ pub(crate) fn sim_mem(off: SimOff, align_log2: u32) -> Result<we::MemArg> {
     Ok(mem_arg(plain_off(off)?, align_log2))
 }
 
+/// Push the model's `time`.
+pub(crate) fn emit_sim_time(ctx: &mut FnCtx) -> Result<()> {
+    let rel = ctx.emit_sim_base(0)?;
+    ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
+    Ok(())
+}
+
 /// `off` as the meta records it ([`openmodelica_sim_meta::resize`]).
 pub(crate) fn meta_off(off: SimOff) -> Result<u32> {
     let Some(pair) = split_dyn(off) else {
@@ -212,6 +219,33 @@ impl FnCtx<'_> {
                 Ok(rel)
             }
         }
+    }
+
+    /// Start an element base that accesses to several regions share: push the
+    /// element's byte displacement next, then call [`Self::emit_sim_elem_end`].
+    pub(crate) fn emit_sim_elem_begin(&mut self) -> Result<()> {
+        let data = self.sim()?.data_local;
+        self.emit(we::Instruction::LocalGet(data));
+        Ok(())
+    }
+
+    pub(crate) fn emit_sim_elem_end(&mut self, elem: u32) {
+        self.emit(we::Instruction::I32Add);
+        self.emit(we::Instruction::LocalSet(elem));
+    }
+
+    /// [`Self::emit_sim_base`] for the element `elem` of the region at `off`.
+    pub(crate) fn emit_sim_elem_base(&mut self, elem: u32, off: SimOff) -> Result<u32> {
+        self.emit(we::Instruction::LocalGet(elem));
+        plain_off(off)
+    }
+
+    /// Turn the [`Self::emit_sim_rel`] value on the stack into an address.
+    pub(crate) fn emit_sim_rel_addr(&mut self) -> Result<()> {
+        let data = self.sim()?.data_local;
+        self.emit(we::Instruction::LocalGet(data));
+        self.emit(we::Instruction::I32Add);
+        Ok(())
     }
 
     /// Push the absolute address of `SimData` offset `off`.

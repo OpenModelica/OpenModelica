@@ -775,11 +775,10 @@ impl<'a> FnCtx<'a> {
     /// dynamic-state-selection `SES_LINEAR`/`SES_NONLINEAR` systems (`set.x = A·q`)
     /// are non-singular; without it `A` stays 0 and the selected-state rows vanish.
     pub(crate) fn emit_stateset_diag_init(&mut self, offs: &[u32]) -> Result<()> {
-        let data = self.sim()?.data_local;
         for &off in offs {
-            self.emit(we::Instruction::LocalGet(data));
+            let rel = self.emit_sim_base(SimOff::from(off))?;
             self.emit(we::Instruction::I32Const(1));
-            self.emit(we::Instruction::I32Store(mem_arg(off, 2)));
+            self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
         }
         Ok(())
     }
@@ -1041,14 +1040,13 @@ impl<'a> FnCtx<'a> {
         samples: &[(metamodelica::Ref<DAE::Exp>, metamodelica::Ref<DAE::Exp>)],
         sample_off: SimOff,
     ) -> Result<()> {
-        let data = self.sim()?.data_local;
         for (k, (start, interval)) in samples.iter().enumerate() {
             let base = sample_off + SimOff::from(k as u32 * 16);
             for (exp, off) in [(start, base), (interval, base + 8)] {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(off)?;
                 let w = compile_exp(self, exp)?;
                 coerce(self, w, WTy::F64);
-                self.emit(we::Instruction::F64Store(sim_mem(off, 3)?));
+                self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
             }
         }
         Ok(())
@@ -1058,9 +1056,8 @@ impl<'a> FnCtx<'a> {
     /// compile-time constants. Called after `functionParameters`, since
     /// `resolution` / `startInterval` may be parameter-dependent.
     pub(crate) fn emit_init_synchronous(&mut self, clocks: &[ClockInit]) -> Result<()> {
-        let data = self.sim()?.data_local;
         for c in clocks {
-            self.emit(we::Instruction::LocalGet(data));
+            let rel = self.emit_sim_base(c.off + SimOff::from(clock_field::RESOLUTION))?;
             match &c.resolution {
                 Some(e) => {
                     let w = compile_exp(self, e)?;
@@ -1068,12 +1065,9 @@ impl<'a> FnCtx<'a> {
                 }
                 None => self.emit(we::Instruction::I32Const(1)),
             }
-            self.emit(we::Instruction::I32Store(sim_mem(
-                c.off + SimOff::from(clock_field::RESOLUTION),
-                2,
-            )?));
+            self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
             // C's `(CLOCK_STATS){<startInterval>, 0, -1}`.
-            self.emit(we::Instruction::LocalGet(data));
+            let rel = self.emit_sim_base(c.off + SimOff::from(clock_field::PREV_INTERVAL))?;
             match &c.start_interval {
                 Some(e) => {
                     let w = compile_exp(self, e)?;
@@ -1081,45 +1075,33 @@ impl<'a> FnCtx<'a> {
                 }
                 None => self.emit(we::Instruction::F64Const(0.0.into())),
             }
-            self.emit(we::Instruction::F64Store(sim_mem(
-                c.off + SimOff::from(clock_field::PREV_INTERVAL),
-                3,
-            )?));
+            self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
             for (off, v) in [
                 (c.off + SimOff::from(clock_field::INTERVAL), -1.0),
                 (c.off + SimOff::from(clock_field::LAST_ACTIVATION), -1.0),
             ] {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(off)?;
                 self.emit(we::Instruction::F64Const(v.into()));
-                self.emit(we::Instruction::F64Store(sim_mem(off, 3)?));
+                self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
             }
             for (off, v) in [
                 (c.off + SimOff::from(clock_field::COUNT), 0),
                 (c.off + SimOff::from(clock_field::INTERVAL_COUNTER), -1),
             ] {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(off)?;
                 self.emit(we::Instruction::I32Const(v));
-                self.emit(we::Instruction::I32Store(sim_mem(off, 2)?));
+                self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
             }
             for &sub in &c.sub_offs {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(sub + SimOff::from(clock_field::SUB_PREV_INTERVAL))?;
                 self.emit(we::Instruction::F64Const(0.0.into()));
-                self.emit(we::Instruction::F64Store(sim_mem(
-                    sub + SimOff::from(clock_field::SUB_PREV_INTERVAL),
-                    3,
-                )?));
-                self.emit(we::Instruction::LocalGet(data));
+                self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
+                let rel = self.emit_sim_base(sub + SimOff::from(clock_field::SUB_LAST_ACTIVATION))?;
                 self.emit(we::Instruction::F64Const((-1.0).into()));
-                self.emit(we::Instruction::F64Store(sim_mem(
-                    sub + SimOff::from(clock_field::SUB_LAST_ACTIVATION),
-                    3,
-                )?));
-                self.emit(we::Instruction::LocalGet(data));
+                self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
+                let rel = self.emit_sim_base(sub + SimOff::from(clock_field::SUB_COUNT))?;
                 self.emit(we::Instruction::I32Const(0));
-                self.emit(we::Instruction::I32Store(sim_mem(
-                    sub + SimOff::from(clock_field::SUB_COUNT),
-                    2,
-                )?));
+                self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
             }
         }
         Ok(())
@@ -1128,59 +1110,37 @@ impl<'a> FnCtx<'a> {
     /// One base clock's arm of `functionUpdateSynchronous` (C's `updatePartition`):
     /// re-evaluate the clock's interval, which may depend on a variable.
     pub(crate) fn emit_update_synchronous(&mut self, off: SimOff, update: &ClockUpdate) -> Result<()> {
-        let data = self.sim()?.data_local;
         match update {
             ClockUpdate::Nothing => {}
             ClockUpdate::Rational(counter) => {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(off + SimOff::from(clock_field::INTERVAL_COUNTER))?;
                 let w = compile_exp(self, counter)?;
                 coerce(self, w, WTy::I32);
-                self.emit(we::Instruction::I32Store(sim_mem(
-                    off + SimOff::from(clock_field::INTERVAL_COUNTER),
-                    2,
-                )?));
-                self.emit(we::Instruction::LocalGet(data));
-                self.emit(we::Instruction::LocalGet(data));
-                self.emit(we::Instruction::I32Load(sim_mem(
-                    off + SimOff::from(clock_field::INTERVAL_COUNTER),
-                    2,
-                )?));
+                self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
+                let interval = self.emit_sim_base(off + SimOff::from(clock_field::INTERVAL))?;
+                let rel = self.emit_sim_base(off + SimOff::from(clock_field::INTERVAL_COUNTER))?;
+                self.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
                 self.emit(we::Instruction::F64ConvertI32S);
-                self.emit(we::Instruction::LocalGet(data));
-                self.emit(we::Instruction::I32Load(sim_mem(
-                    off + SimOff::from(clock_field::RESOLUTION),
-                    2,
-                )?));
+                let rel = self.emit_sim_base(off + SimOff::from(clock_field::RESOLUTION))?;
+                self.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
                 self.emit(we::Instruction::F64ConvertI32S);
                 self.emit(we::Instruction::F64Div);
-                self.emit(we::Instruction::F64Store(sim_mem(
-                    off + SimOff::from(clock_field::INTERVAL),
-                    3,
-                )?));
+                self.emit(we::Instruction::F64Store(mem_arg(interval, 3)));
             }
             ClockUpdate::Real(interval) => {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(off + SimOff::from(clock_field::INTERVAL))?;
                 let w = compile_exp(self, interval)?;
                 coerce(self, w, WTy::F64);
-                self.emit(we::Instruction::F64Store(sim_mem(
-                    off + SimOff::from(clock_field::INTERVAL),
-                    3,
-                )?));
+                self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
             }
             // C's `INFERRED_CLOCK` default `Clock(intervalCounter=1, resolution=1)`.
             ClockUpdate::Inferred => {
-                self.emit(we::Instruction::LocalGet(data));
+                let rel = self.emit_sim_base(off + SimOff::from(clock_field::INTERVAL_COUNTER))?;
                 self.emit(we::Instruction::I32Const(1));
-                self.emit(we::Instruction::I32Store(sim_mem(
-                    off + SimOff::from(clock_field::INTERVAL_COUNTER),
-                    2,
-                )?));
-                self.emit(we::Instruction::LocalGet(data));
+                self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
+                let rel = self.emit_sim_base(off + SimOff::from(clock_field::INTERVAL))?;
                 self.emit(we::Instruction::F64Const(1.0.into()));
-                self.emit(we::Instruction::F64Store(sim_mem(
-                    off + SimOff::from(clock_field::INTERVAL),
-                    3,
-                )?));
+                self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
             }
         }
         Ok(())
@@ -1199,7 +1159,6 @@ impl<'a> FnCtx<'a> {
         masks: &[Option<u32>],
         budget: usize,
     ) -> Result<usize> {
-        let data = self.sim()?.data_local;
         emit_const_slots(self, defaults)?;
         for (off, n, v, stride) in dyn_defaults {
             emit_fill_slots(self, *off, n, *v, *stride)?;
@@ -1213,7 +1172,7 @@ impl<'a> FnCtx<'a> {
             if let Some(k) = mask {
                 self.sim_mask_guard(k);
             }
-            self.emit_bound_attr(*attr, exp, targets, *log_off, *var, data, raw, val)?;
+            self.emit_bound_attr(*attr, exp, targets, *log_off, *var, raw, val)?;
             if mask.is_some() {
                 self.sim_end_block();
             }
@@ -1232,7 +1191,6 @@ impl<'a> FnCtx<'a> {
         targets: &AttrTargets,
         log_off: SimOff,
         var: Option<SimSlot>,
-        data: u32,
         raw: u32,
         val: u32,
     ) -> Result<()> {
@@ -1259,9 +1217,9 @@ impl<'a> FnCtx<'a> {
             raw
         };
         // C prints the value from inside this function; the driver reads it here.
-        self.emit(we::Instruction::LocalGet(data));
+        let rel = self.emit_sim_base(log_off)?;
         self.emit(we::Instruction::LocalGet(raw));
-        self.emit(we::Instruction::F64Store(sim_mem(log_off, 3)?));
+        self.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
         if matches!(attr, Attr::Nominal) {
             for off in &targets.nom_offs {
                 let rel = self.emit_sim_base(*off)?;
@@ -1390,7 +1348,6 @@ impl<'a> FnCtx<'a> {
         relations: &[Option<metamodelica::Ref<DAE::Exp>>],
         relations_off: SimOff,
     ) -> Result<()> {
-        let data = self.sim()?.data_local;
         if relations.len() > self.sim()?.n_relations as usize {
             return Err("CodegenWasmJit: relations list longer than the relations[] region");
         }
@@ -1411,13 +1368,10 @@ impl<'a> FnCtx<'a> {
                 Some((a, o, b)) => (a, o, b),
                 None => (exp1, operator, exp2),
             };
-            self.emit(we::Instruction::LocalGet(data));
+            let rel = self.emit_sim_base(relations_off + SimOff::from(i as u32 * 4))?;
             let w = compile_relation_fresh(self, exp1, operator, exp2)?;
             coerce(self, w, WTy::I32);
-            self.emit(we::Instruction::I32Store(sim_mem(
-                relations_off + SimOff::from(i as u32 * 4),
-                2,
-            )?));
+            self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
         }
         Ok(())
     }
@@ -1427,12 +1381,10 @@ impl<'a> FnCtx<'a> {
     /// `f64::MAX`.
     pub(crate) fn emit_next_time_event(&mut self, triggers: &[(metamodelica::Ref<DAE::Exp>, bool)]) -> Result<()> {
         use we::Instruction as I;
-        let data = self.sim()?.data_local;
         let now = self.alloc_temp(WTy::F64);
         let next = self.alloc_temp(WTy::F64);
         let te = self.alloc_temp(WTy::F64);
-        self.emit(I::LocalGet(data));
-        self.emit(I::F64Load(mem_arg(0, 3)));
+        emit_sim_time(self)?;
         self.emit(I::LocalSet(now));
         self.emit(I::F64Const(f64::MAX.into()));
         self.emit(I::LocalSet(next));
@@ -1470,9 +1422,9 @@ impl<'a> FnCtx<'a> {
             self.emit(I::LocalSet(next));
             self.emit(I::End);
         }
-        self.emit(I::LocalGet(data));
+        let rel = self.emit_sim_base(0)?;
         self.emit(I::LocalGet(next));
-        self.emit(I::F64Store(mem_arg(0, 3)));
+        self.emit(I::F64Store(mem_arg(rel, 3)));
         Ok(())
     }
 
@@ -1487,11 +1439,9 @@ impl<'a> FnCtx<'a> {
             metamodelica::Ref<DAE::Exp>,
         )],
     ) -> Result<()> {
-        let data = self.sim()?.data_local;
         for (idx, e, d, dmax) in delayed {
             self.emit(we::Instruction::I32Const(*idx));
-            self.emit(we::Instruction::LocalGet(data)); // time (TIME_OFF = 0)
-            self.emit(we::Instruction::F64Load(mem_arg(0, 3)));
+            emit_sim_time(self)?;
             for exp in [e, d, dmax] {
                 let w = compile_exp(self, exp)?;
                 coerce(self, w, WTy::F64);
@@ -1509,15 +1459,13 @@ impl<'a> FnCtx<'a> {
     /// branch: storing while it is inactive would advance a profile the model is not
     /// reading (#16099).
     pub(crate) fn emit_store_spatial(&mut self, spatial: &[SimCode::SpatialDistribution]) -> Result<()> {
-        let data = self.sim()?.data_local;
         for sd in spatial {
             if let Some(cond) = &sd.condition {
                 compile_bool_operand(self, cond)?;
                 self.emit(we::Instruction::If(we::BlockType::Empty));
             }
             self.emit(we::Instruction::I32Const(sd.index));
-            self.emit(we::Instruction::LocalGet(data)); // time (TIME_OFF = 0)
-            self.emit(we::Instruction::F64Load(mem_arg(0, 3)));
+            emit_sim_time(self)?;
             for exp in [&sd.in0, &sd.in1, &sd.pos] {
                 let w = compile_exp(self, exp)?;
                 coerce(self, w, WTy::F64);
@@ -1525,8 +1473,8 @@ impl<'a> FnCtx<'a> {
             let w = compile_exp(self, &sd.dir)?;
             coerce(self, w, WTy::I32);
             let mode = self.sim()?.rel_fresh_off;
-            self.emit(we::Instruction::LocalGet(data));
-            self.emit(we::Instruction::I32Load(sim_mem(mode, 2)?));
+            let rel = self.emit_sim_base(mode)?;
+            self.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             self.emit(we::Instruction::Call(rt_index("rt_spatial_store")?));
             if sd.condition.is_some() {
                 self.emit(we::Instruction::End);
@@ -1568,10 +1516,9 @@ impl<'a> FnCtx<'a> {
 
     /// Clear the rejected-residual index, so a re-run never reports a stale verdict.
     pub(crate) fn emit_removed_init_reset(&mut self, idx_off: SimOff) -> Result<()> {
-        let data = self.sim()?.data_local;
-        self.emit(we::Instruction::LocalGet(data));
+        let rel = self.emit_sim_base(idx_off)?;
         self.emit(we::Instruction::I32Const(0));
-        self.emit(we::Instruction::I32Store(sim_mem(idx_off, 2)?));
+        self.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
         Ok(())
     }
 
@@ -1586,7 +1533,6 @@ impl<'a> FnCtx<'a> {
         idx_off: SimOff,
     ) -> Result<()> {
         use we::Instruction as I;
-        let data = self.sim()?.data_local;
         let res = self.alloc_temp(WTy::F64);
         let w = compile_exp(self, exp)?;
         coerce(self, w, WTy::F64);
@@ -1595,12 +1541,12 @@ impl<'a> FnCtx<'a> {
         self.emit(I::F64Const(1e-5f64.into()));
         self.emit(I::F64Gt);
         self.emit(I::If(we::BlockType::Empty));
-        self.emit(I::LocalGet(data));
+        let rel = self.emit_sim_base(res_off)?;
         self.emit(I::LocalGet(res));
-        self.emit(I::F64Store(sim_mem(res_off, 3)?));
-        self.emit(I::LocalGet(data));
+        self.emit(I::F64Store(mem_arg(rel, 3)));
+        let rel = self.emit_sim_base(idx_off)?;
         self.emit(I::I32Const(index as i32 + 1));
-        self.emit(I::I32Store(sim_mem(idx_off, 2)?));
+        self.emit(I::I32Store(mem_arg(rel, 2)));
         self.emit(I::Return);
         self.emit(I::End);
         Ok(())

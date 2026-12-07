@@ -849,9 +849,7 @@ fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(I::LocalGet(ta));
     ctx.emit(I::LocalGet(tb));
     emit_shared_str(ctx, &dumped_exp(e2)?);
-    let data = ctx.sim()?.data_local;
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // `time` — `SimData` offset 0
+    emit_sim_time(ctx)?;
     emit_initial_flag(ctx)?;
     ctx.emit(I::Call(rt_index("rt_div_sim")?));
     ctx.emit(I::Else);
@@ -874,9 +872,7 @@ fn emit_div_jac(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(I::LocalGet(ta));
     ctx.emit(I::LocalGet(tb));
     emit_shared_str(ctx, &dumped_exp(e2)?);
-    let data = ctx.sim()?.data_local;
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // `time` — `SimData` offset 0
+    emit_sim_time(ctx)?;
     ctx.emit(I::Call(rt_index("rt_div_jac")?));
     ctx.emit(I::Else);
     ctx.emit(I::LocalGet(ta));

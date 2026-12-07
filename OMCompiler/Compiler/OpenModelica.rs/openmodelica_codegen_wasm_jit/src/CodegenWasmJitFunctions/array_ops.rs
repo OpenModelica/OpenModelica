@@ -203,9 +203,7 @@ pub(super) fn compile_array_scalar(
     if op_code == OP_DIV && arr_first && elem_wty == WTy::F64 && ctx.sim.is_some() {
         // an equation divides with the checks of C's DIVISION_SIM, as a scalar division does
         emit_shared_str(ctx, &dumped_exp(scal_e)?);
-        let data = ctx.sim()?.data_local;
-        ctx.emit(we::Instruction::LocalGet(data));
-        ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))); // `time` — `SimData` offset 0
+        emit_sim_time(ctx)?;
         emit_initial_flag(ctx)?;
         ctx.emit(we::Instruction::Call(rt_index("rt_array_div_sim_f64")?));
         release_temp_array(ctx, at)?;

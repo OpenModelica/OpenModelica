@@ -23,20 +23,19 @@ pub(crate) fn take_unlikely_ifs() -> bool {
 /// after each communication point, and fill C's `TermMsg`/`TermInfo` slots.
 /// Shared by `STMT_TERMINATE` and the `when`-body `TERMINATE`.
 pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::ElementSource) -> Result<()> {
-    let data = ctx.sim()?.data_local;
     let off = ctx.sim()?.terminate_off;
     let info_off = ctx.sim()?.term_info_off;
     let info = &source.info;
     let file = openmodelica_util::Testsuite::friendly(info.fileName.clone())?;
-    ctx.emit(we::Instruction::LocalGet(data));
+    let rel = ctx.emit_sim_base(info_off)?;
     let mw = compile_exp(ctx, message)?;
     if mw != WTy::I32 {
         return Err("CodegenWasmJit: terminate message is not a String");
     }
-    ctx.emit(we::Instruction::I32Store(sim_mem(info_off, 2)?));
-    ctx.emit(we::Instruction::LocalGet(data));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
+    let rel = ctx.emit_sim_base(info_off + 4)?;
     emit_str_literal(ctx, file.as_bytes())?;
-    ctx.emit(we::Instruction::I32Store(sim_mem(info_off + 4, 2)?));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     let pos = [
         info.lineNumberStart,
         info.columnNumberStart,
@@ -45,16 +44,13 @@ pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::
         info.isReadOnly as i32,
     ];
     for (i, v) in pos.iter().enumerate() {
-        ctx.emit(we::Instruction::LocalGet(data));
+        let rel = ctx.emit_sim_base(info_off + 8 + SimOff::from(i as u32 * 4))?;
         ctx.emit(we::Instruction::I32Const(*v));
-        ctx.emit(we::Instruction::I32Store(sim_mem(
-            info_off + 8 + SimOff::from(i as u32 * 4),
-            2,
-        )?));
+        ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     }
-    ctx.emit(we::Instruction::LocalGet(data));
+    let rel = ctx.emit_sim_base(off)?;
     ctx.emit(we::Instruction::I32Const(1));
-    ctx.emit(we::Instruction::I32Store(sim_mem(off, 2)?));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     Ok(())
 }
 
@@ -387,10 +383,10 @@ fn emit_model_error(ctx: &mut FnCtx) -> Result<()> {
 
 /// 0 outside a simulation: C's `FUNCTION_CONTEXT` arm prints no header at all.
 pub(super) fn emit_initial_flag(ctx: &mut FnCtx) -> Result<()> {
-    match ctx.sim.as_ref().map(|s| (s.data_local, s.initial_off)) {
-        Some((data, off)) => {
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(off, 2)?));
+    match ctx.sim.as_ref().map(|s| s.initial_off) {
+        Some(off) => {
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
         }
         None => ctx.emit(we::Instruction::I32Const(0)),
     }

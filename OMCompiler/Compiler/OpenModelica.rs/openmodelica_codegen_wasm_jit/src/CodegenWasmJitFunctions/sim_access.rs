@@ -205,7 +205,6 @@ fn emit_sim_scatter_elem(
     if addr_only && negated {
         return Err("CodegenWasmJit: assignment to negated alias");
     }
-    let data = ctx.sim()?.data_local;
     let tagged = group.elems.iter().any(|(off, _)| sizes::is_dyn(*off));
     let dims: Vec<Sz> = group.dims.iter().map(|&d| Sz::lit(d as i64)).collect();
     emit_sim_flat_index(ctx, &dims, sub_exps)?;
@@ -223,7 +222,7 @@ fn emit_sim_scatter_elem(
         } else if tagged {
             ctx.emit_sim_addr(off)?;
         } else {
-            ctx.emit(I::I32Const(plain_off(off)? as i32));
+            ctx.emit_sim_rel(off)?;
         }
         if k > 0 {
             ctx.emit(I::LocalGet(flat));
@@ -234,8 +233,7 @@ fn emit_sim_scatter_elem(
     }
     if !negated {
         if !tagged {
-            ctx.emit(I::LocalGet(data));
-            ctx.emit(I::I32Add);
+            ctx.emit_sim_rel_addr()?;
         }
         if !addr_only {
             match group.wty {
@@ -264,18 +262,13 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
     {
         if subscriptLst.is_empty() {
             if ident.as_str() == "time" {
-                let data = ctx.sim()?.data_local;
-                ctx.emit(we::Instruction::LocalGet(data));
-                ctx.emit(we::Instruction::F64Load(mem_arg(0, 3)));
+                emit_sim_time(ctx)?;
                 return Ok(Some(WTy::F64));
             }
             if ident.as_str() == openmodelica_backend_types::BackendDAE::homotopyLambda {
-                let (data, lambda_off) = {
-                    let s = ctx.sim()?;
-                    (s.data_local, s.lambda_off)
-                };
-                ctx.emit(we::Instruction::LocalGet(data));
-                ctx.emit(we::Instruction::F64Load(sim_mem(lambda_off, 3)?));
+                let lambda_off = ctx.sim()?.lambda_off;
+                let rel = ctx.emit_sim_base(lambda_off)?;
+                ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
                 return Ok(Some(WTy::F64));
             }
             // A real wasm local (e.g. a `for` iterator) shadows model lookup.
@@ -495,12 +488,9 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
     {
         if ident.as_str() == "$START" {
             // C's `skipStartEquations`: a global homotopy computes start values only at lambda = 0.
-            let (data, skip_off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.skip_start_off)
-            };
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(skip_off, 2)?));
+            let skip_off = ctx.sim()?.skip_start_off;
+            let rel = ctx.emit_sim_base(skip_off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             ctx.emit(we::Instruction::I32Eqz);
             ctx.emit(we::Instruction::If(we::BlockType::Empty));
             let assigned = compile_sim_start_assign(ctx, componentRef, rhs)?;

@@ -32,21 +32,17 @@ pub(super) fn compile_spatial_distribution(ctx: &mut FnCtx, args: &List<metamode
     let DAE::Exp::ICONST { integer: index } = &**argv[0] else {
         return Err("CodegenWasmJit: `spatialDistribution` index must be an integer literal");
     };
-    let (data, rel_fresh_off) = {
-        let s = ctx.sim()?;
-        (s.data_local, s.rel_fresh_off)
-    };
+    let rel_fresh_off = ctx.sim()?.rel_fresh_off;
     ctx.emit(I::I32Const(*index));
-    ctx.emit(I::LocalGet(data)); // time (TIME_OFF = 0)
-    ctx.emit(I::F64Load(mem_arg(0, 3)));
+    emit_sim_time(ctx)?;
     let w = compile_exp(ctx, argv[3])?;
     coerce(ctx, w, WTy::F64);
     let w = compile_exp(ctx, argv[4])?; // positiveVelocity
     coerce(ctx, w, WTy::I32);
     // C's `simulationInfo->discreteCall`: the relation mode is nonzero for an event
     // update and for the initial system, zero during continuous integration.
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::I32Load(sim_mem(rel_fresh_off, 2)?));
+    let rel = ctx.emit_sim_base(rel_fresh_off)?;
+    ctx.emit(I::I32Load(mem_arg(rel, 2)));
     ctx.emit(I::Call(rt_index("rt_spatial_value")?));
     // Do not evaluate later equations with missing transport history.
     ctx.emit(I::I32Const(SpatialHistory::Needed as i32));
@@ -106,18 +102,18 @@ pub(super) fn emit_math_test_fresh(
 /// Emit `test(mathEventsValuePre[idx])` as an f64 (held-value counterpart).
 pub(super) fn emit_math_test_pre(ctx: &mut FnCtx, kind: crate::CodegenWasmJit::MathEventKind, idx: u32) -> Result<()> {
     use crate::CodegenWasmJit::MathEventKind as K;
-    let (data, base) = {
+    let base = {
         let s = ctx.sim()?;
-        (s.data_local, s.mathevents_off + SimOff::from(idx * 8))
+        s.mathevents_off + SimOff::from(idx * 8)
     };
-    ctx.emit(we::Instruction::LocalGet(data));
-    ctx.emit(we::Instruction::F64Load(sim_mem(base, 3)?));
+    let rel = ctx.emit_sim_base(base)?;
+    ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
     match kind {
         K::Floor => ctx.emit(we::Instruction::F64Floor),
         K::Ceil => ctx.emit(we::Instruction::F64Ceil),
         K::Div | K::Mod => {
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::F64Load(sim_mem(base + 8, 3)?));
+            let rel = ctx.emit_sim_base(base + 8)?;
+            ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
             ctx.emit(we::Instruction::F64Div);
             ctx.emit(if kind == K::Div {
                 we::Instruction::F64Trunc
@@ -140,12 +136,12 @@ fn compile_math_event(
     result_wty: WTy,
 ) -> Result<SigTy> {
     use we::Instruction as I;
-    let (data, base, fresh_off) = {
+    let (base, fresh_off) = {
         let s = ctx.sim()?;
         if idx >= s.n_mathevents {
             return Err("CodegenWasmJit: math-event index out of range");
         }
-        (s.data_local, s.mathevents_off + SimOff::from(idx * 8), s.rel_fresh_off)
+        (s.mathevents_off + SimOff::from(idx * 8), s.rel_fresh_off)
     };
     match name {
         // integer(x): store floor(x), return (int)pre. floor/ceil: store x, return
@@ -155,18 +151,18 @@ fn compile_math_event(
             coerce(ctx, w, WTy::F64);
             let xt = ctx.alloc_temp(WTy::F64);
             ctx.emit(I::LocalSet(xt));
-            ctx.emit(I::LocalGet(data));
-            ctx.emit(I::I32Load(sim_mem(fresh_off, 2)?));
+            let rel = ctx.emit_sim_base(fresh_off)?;
+            ctx.emit(I::I32Load(mem_arg(rel, 2)));
             ctx.emit(I::If(we::BlockType::Empty));
-            ctx.emit(I::LocalGet(data));
+            let rel = ctx.emit_sim_base(base)?;
             ctx.emit(I::LocalGet(xt));
             if name == "integer" {
                 ctx.emit(I::F64Floor);
             }
-            ctx.emit(I::F64Store(sim_mem(base, 3)?));
+            ctx.emit(I::F64Store(mem_arg(rel, 3)));
             ctx.emit(I::End);
-            ctx.emit(I::LocalGet(data));
-            ctx.emit(I::F64Load(sim_mem(base, 3)?));
+            let rel = ctx.emit_sim_base(base)?;
+            ctx.emit(I::F64Load(mem_arg(rel, 3)));
             match name {
                 "integer" => {
                     ctx.emit(I::I32TruncSatF64S);
@@ -195,47 +191,47 @@ fn compile_math_event(
             coerce(ctx, b, wt);
             let bt = ctx.alloc_temp(wt);
             ctx.emit(I::LocalSet(bt));
-            ctx.emit(I::LocalGet(data));
-            ctx.emit(I::I32Load(sim_mem(fresh_off, 2)?));
+            let rel = ctx.emit_sim_base(fresh_off)?;
+            ctx.emit(I::I32Load(mem_arg(rel, 2)));
             ctx.emit(I::If(we::BlockType::Empty));
-            ctx.emit(I::LocalGet(data));
+            let rel = ctx.emit_sim_base(base)?;
             ctx.emit(I::LocalGet(at));
             if is_int {
                 ctx.emit(I::F64ConvertI32S);
             }
-            ctx.emit(I::F64Store(sim_mem(base, 3)?));
-            ctx.emit(I::LocalGet(data));
+            ctx.emit(I::F64Store(mem_arg(rel, 3)));
+            let rel = ctx.emit_sim_base(base + 8)?;
             ctx.emit(I::LocalGet(bt));
             if is_int {
                 ctx.emit(I::F64ConvertI32S);
             }
-            ctx.emit(I::F64Store(sim_mem(base + 8, 3)?));
+            ctx.emit(I::F64Store(mem_arg(rel, 3)));
             // mod on Reals uses a third slot for the held floor of the ratio
             // (C's _event_mod_real calls _event_floor(x1/x2, index+2)).
             if name == "mod" && !is_int {
-                ctx.emit(I::LocalGet(data));
+                let rel = ctx.emit_sim_base(base + 16)?;
                 ctx.emit(I::LocalGet(at));
                 ctx.emit(I::LocalGet(bt));
                 ctx.emit(I::F64Div);
-                ctx.emit(I::F64Store(sim_mem(base + 16, 3)?));
+                ctx.emit(I::F64Store(mem_arg(rel, 3)));
             }
             ctx.emit(I::End);
             match (name, is_int) {
                 ("div", true) => {
-                    ctx.emit(I::LocalGet(data));
-                    ctx.emit(I::F64Load(sim_mem(base, 3)?));
+                    let rel = ctx.emit_sim_base(base)?;
+                    ctx.emit(I::F64Load(mem_arg(rel, 3)));
                     ctx.emit(I::I32TruncF64S);
-                    ctx.emit(I::LocalGet(data));
-                    ctx.emit(I::F64Load(sim_mem(base + 8, 3)?));
+                    let rel = ctx.emit_sim_base(base + 8)?;
+                    ctx.emit(I::F64Load(mem_arg(rel, 3)));
                     ctx.emit(I::I32TruncF64S);
                     ctx.emit(I::I32DivS);
                     Ok(SigTy::Int)
                 }
                 ("div", false) => {
-                    ctx.emit(I::LocalGet(data));
-                    ctx.emit(I::F64Load(sim_mem(base, 3)?));
-                    ctx.emit(I::LocalGet(data));
-                    ctx.emit(I::F64Load(sim_mem(base + 8, 3)?));
+                    let rel = ctx.emit_sim_base(base)?;
+                    ctx.emit(I::F64Load(mem_arg(rel, 3)));
+                    let rel = ctx.emit_sim_base(base + 8)?;
+                    ctx.emit(I::F64Load(mem_arg(rel, 3)));
                     ctx.emit(I::F64Div);
                     ctx.emit(I::F64Trunc);
                     Ok(SigTy::Real)
@@ -251,8 +247,8 @@ fn compile_math_event(
                 // _event_mod_real: current a - floor(held a/b) * current b.
                 _ => {
                     ctx.emit(I::LocalGet(at));
-                    ctx.emit(I::LocalGet(data));
-                    ctx.emit(I::F64Load(sim_mem(base + 16, 3)?));
+                    let rel = ctx.emit_sim_base(base + 16)?;
+                    ctx.emit(I::F64Load(mem_arg(rel, 3)));
                     ctx.emit(I::F64Floor);
                     ctx.emit(I::LocalGet(bt));
                     ctx.emit(I::F64Mul);
@@ -630,10 +626,7 @@ pub(super) fn compile_math_builtin(
         // quantizing a residual whose simplified branch is much bigger than itself.
         "homotopy" => {
             need_args(&argv, 2, name)?;
-            let (data, lambda_off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.lambda_off)
-            };
+            let lambda_off = ctx.sim()?.lambda_off;
             let a = compile_exp(ctx, argv[0])?;
             coerce(ctx, a, WTy::F64);
             let at = ctx.alloc_temp(WTy::F64);
@@ -643,8 +636,8 @@ pub(super) fn compile_math_builtin(
             let st = ctx.alloc_temp(WTy::F64);
             ctx.emit(we::Instruction::LocalSet(st));
             let lam = ctx.alloc_temp(WTy::F64);
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::F64Load(sim_mem(lambda_off, 3)?));
+            let rel = ctx.emit_sim_base(lambda_off)?;
+            ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
             ctx.emit(we::Instruction::LocalSet(lam));
             ctx.emit(we::Instruction::LocalGet(st));
             ctx.emit(we::Instruction::F64Const(1.0.into()));
@@ -681,7 +674,6 @@ pub(super) fn compile_math_builtin(
         // In a for-loop the index depends on the iterators.
         "delay" => {
             need_args(&argv, 4, name)?;
-            let data = ctx.sim()?.data_local;
             match fold_int(argv[0]) {
                 Some(index) => ctx.emit(we::Instruction::I32Const(index)),
                 None => {
@@ -689,8 +681,7 @@ pub(super) fn compile_math_builtin(
                     coerce(ctx, w, WTy::I32);
                 }
             }
-            ctx.emit(we::Instruction::LocalGet(data)); // time (TIME_OFF = 0)
-            ctx.emit(we::Instruction::F64Load(mem_arg(0, 3)));
+            emit_sim_time(ctx)?;
             for a in &argv[1..4] {
                 let w = compile_exp(ctx, a)?;
                 coerce(ctx, w, WTy::F64);
@@ -712,20 +703,13 @@ pub(super) fn compile_math_builtin(
             let Some(rindex) = fold_int(argv[1]) else {
                 return Err("CodegenWasmJit: `delayZeroCrossing` relation index must be constant");
             };
-            let (data, zc_pre_off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.zc_pre_off)
-            };
+            let zc_pre_off = ctx.sim()?.zc_pre_off;
             ctx.emit(we::Instruction::I32Const(index));
-            ctx.emit(we::Instruction::LocalGet(data)); // time (TIME_OFF = 0)
-            ctx.emit(we::Instruction::F64Load(mem_arg(0, 3)));
+            emit_sim_time(ctx)?;
             let w = compile_exp(ctx, argv[2])?; // delay time
             coerce(ctx, w, WTy::F64);
-            ctx.emit(we::Instruction::LocalGet(data)); // zeroCrossingsPre[rindex]
-            ctx.emit(we::Instruction::F64Load(sim_mem(
-                zc_pre_off + SimOff::from(rindex as u32 * 8),
-                3,
-            )?));
+            let rel = ctx.emit_sim_base(zc_pre_off + SimOff::from(rindex as u32 * 8))?; // zeroCrossingsPre[rindex]
+            ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
             ctx.emit(we::Instruction::Call(rt_index("rt_delay_zc")?));
             Ok(SigTy::Real)
         }
@@ -745,20 +729,14 @@ pub(super) fn compile_math_builtin(
                     "CodegenWasmJit: `spatialDistributionZeroCrossing` relation index must be an integer literal",
                 );
             };
-            let (data, zc_pre_off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.zc_pre_off)
-            };
+            let zc_pre_off = ctx.sim()?.zc_pre_off;
             ctx.emit(we::Instruction::I32Const(*index));
             let w = compile_exp(ctx, argv[2])?; // x
             coerce(ctx, w, WTy::F64);
             let w = compile_exp(ctx, argv[3])?; // positiveVelocity
             coerce(ctx, w, WTy::I32);
-            ctx.emit(we::Instruction::LocalGet(data)); // zeroCrossingsPre[rindex]
-            ctx.emit(we::Instruction::F64Load(sim_mem(
-                zc_pre_off + SimOff::from(*rindex as u32 * 8),
-                3,
-            )?));
+            let rel = ctx.emit_sim_base(zc_pre_off + SimOff::from(*rindex as u32 * 8))?; // zeroCrossingsPre[rindex]
+            ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
             ctx.emit(we::Instruction::Call(rt_index("rt_spatial_zc")?));
             Ok(SigTy::Real)
         }
@@ -766,24 +744,18 @@ pub(super) fn compile_math_builtin(
         // run's final discrete update.
         "terminal" => {
             need_args(&argv, 0, name)?;
-            let (data, off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.terminal_off)
-            };
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(off, 2)?));
+            let off = ctx.sim()?.terminal_off;
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             Ok(SigTy::Bool)
         }
         // `initial()` — C's `simulationInfo->initial`, true for the whole
         // initialization phase.
         "initial" => {
             need_args(&argv, 0, name)?;
-            let (data, off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.initial_off)
-            };
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(off, 2)?));
+            let off = ctx.sim()?.initial_off;
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             Ok(SigTy::Bool)
         }
         "sample" => {
@@ -798,36 +770,29 @@ pub(super) fn compile_math_builtin(
                 .ok()
                 .filter(|k| *k < n_samples)
                 .ok_or_else(|| "CodegenWasmJit: `sample` index out of range")?;
-            let data = ctx.sim()?.data_local;
             let off = ctx.sim()?.sample_active_off + SimOff::from(k * 4);
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(off, 2)?));
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             Ok(SigTy::Bool)
         }
         // `interval()` and `interval(clk)` alike read the active sub-clock, as C's
         // `daeExpCall` does: the backend already put the reference in that partition.
         "interval" if argv.len() <= 1 => {
-            let (data, off) = {
+            let off = {
                 let s = ctx.sim()?;
-                (s.data_local, sub_clock_off(s, "interval")?)
+                sub_clock_off(s, "interval")?
             };
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::F64Load(sim_mem(
-                off + SimOff::from(clock_field::SUB_PREV_INTERVAL),
-                3,
-            )?));
+            let rel = ctx.emit_sim_base(off + SimOff::from(clock_field::SUB_PREV_INTERVAL))?;
+            ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
             Ok(SigTy::Real)
         }
         "firstTick" if argv.len() <= 1 => {
-            let (data, off) = {
+            let off = {
                 let s = ctx.sim()?;
-                (s.data_local, sub_clock_off(s, "firstTick")?)
+                sub_clock_off(s, "firstTick")?
             };
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(
-                off + SimOff::from(clock_field::SUB_COUNT),
-                2,
-            )?));
+            let rel = ctx.emit_sim_base(off + SimOff::from(clock_field::SUB_COUNT))?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             ctx.emit(we::Instruction::I32Const(1));
             ctx.emit(we::Instruction::I32Eq);
             Ok(SigTy::Bool)
@@ -854,13 +819,10 @@ pub(super) fn compile_math_builtin(
                 return Err("CodegenWasmJit: `$_clkfire` index must be an integer literal");
             };
             let base = (*integer - 1).max(0) as u32;
-            let (data, off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.clock_fire_off)
-            };
-            ctx.emit(we::Instruction::LocalGet(data));
+            let off = ctx.sim()?.clock_fire_off;
+            let rel = ctx.emit_sim_base(off + SimOff::from(base * 4))?;
             ctx.emit(we::Instruction::I32Const(1));
-            ctx.emit(we::Instruction::I32Store(sim_mem(off + SimOff::from(base * 4), 2)?));
+            ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
             // Only ever reached through `noReturnCall`, which drops one result.
             ctx.emit(we::Instruction::I32Const(0));
             Ok(SigTy::Bool)
