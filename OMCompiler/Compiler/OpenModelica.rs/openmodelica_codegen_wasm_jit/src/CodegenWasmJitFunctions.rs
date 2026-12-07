@@ -128,7 +128,7 @@ pub(crate) mod c_data;
 
 // The calls and macros of the C simulation runtime.
 #[path = "CodegenWasmJitFunctions/c_runtime.rs"]
-mod c_runtime;
+pub(crate) mod c_runtime;
 
 #[path = "CodegenWasmJitFunctions/sizes.rs"]
 pub(crate) mod sizes;

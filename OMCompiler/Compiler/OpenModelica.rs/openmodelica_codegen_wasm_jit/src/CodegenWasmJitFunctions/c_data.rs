@@ -68,6 +68,8 @@ pub(crate) const SOLVE_CONTINUOUS: u32 = offset_of!(SIMULATION_INFO, solveContin
 pub(crate) struct CData {
     /// `(start, end, region, offset of start past the region's base)`.
     regions: Vec<(u32, u32, CRegion, u32)>,
+    /// The Modelica functions an equation can call, by `compile_call`'s key.
+    pub(crate) functions: super::HashMap<String, super::c_runtime::CFunction>,
 }
 
 impl CData {
@@ -97,7 +99,10 @@ impl CData {
                 regions.push((start, start + bytes, region, 0));
             }
         }
-        CData { regions }
+        CData {
+            regions,
+            functions: Default::default(),
+        }
     }
 
     /// The region holding layout offset `off` and the byte offset past its base.

@@ -540,6 +540,11 @@ pub(super) fn compile_call(
         return closures::compile_fnptr_call(ctx, name, args);
     }
     let mangled = mangle(path)?;
+    if let Some(c) = ctx.sim.as_ref().and_then(|s| s.c_data.clone()) {
+        if let Some(f) = c.functions.get(&mangled) {
+            return c_runtime::emit_function_call(ctx, f, args);
+        }
+    }
     if let Some(outs) = compile_flat_call(ctx, &mangled, args)? {
         let results = ctx.by_name[&mangled].sig.results.clone();
         for (vals, r) in outs.iter().zip(&results) {

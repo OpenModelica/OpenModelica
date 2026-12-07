@@ -33,7 +33,7 @@ pub(crate) struct NativeModule {
     module: ObjectModule,
     ctx: cranelift_codegen::Context,
     fctx: FunctionBuilderContext,
-    imports: HashMap<&'static str, FuncId>,
+    imports: HashMap<String, FuncId>,
     /// Constant data by content.
     data: HashMap<Vec<u8>, DataId>,
 }
@@ -169,7 +169,7 @@ impl NativeModule {
 struct Translator<'a> {
     b: FunctionBuilder<'a>,
     module: &'a mut ObjectModule,
-    imports: &'a mut HashMap<&'static str, FuncId>,
+    imports: &'a mut HashMap<String, FuncId>,
     data: &'a mut HashMap<Vec<u8>, DataId>,
     vars: Vec<(Variable, Type)>,
     stack: Vec<Value>,
@@ -555,12 +555,12 @@ impl Translator<'_> {
         self.call_import(name, &params, Some(types::F64))
     }
 
-    fn c_call(&mut self, f: &'static CFn) -> Result<()> {
+    fn c_call(&mut self, f: &CFn) -> Result<()> {
         let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
-        self.call_import(f.name, &params, f.result.map(ty))
+        self.call_import(&f.name, &params, f.result.map(ty))
     }
 
-    fn call_import(&mut self, name: &'static str, params: &[Type], result: Option<Type>) -> Result<()> {
+    fn call_import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<()> {
         let id = match self.imports.get(name) {
             Some(id) => *id,
             None => {
@@ -571,7 +571,7 @@ impl Translator<'_> {
                     .module
                     .declare_function(name, Linkage::Import, &sig)
                     .map_err(|_| "CodegenNative: function declared twice (internal error)")?;
-                self.imports.insert(name, id);
+                self.imports.insert(name.to_string(), id);
                 id
             }
         };

@@ -5,30 +5,9 @@ use super::c_data::{CRegion, DISCRETE_CALL, INITIAL, NO_THROW_DIV_ZERO, SOLVE_CO
 use super::*;
 
 const ZC_PARAMS: &[VTy] = &[VTy::F64, VTy::F64, VTy::F64, VTy::F64, VTy::I32];
-static LESS_ZC: CFn = CFn {
-    name: "LessZC",
-    params: ZC_PARAMS,
-    result: Some(VTy::I32),
-};
-static LESS_EQ_ZC: CFn = CFn {
-    name: "LessEqZC",
-    params: ZC_PARAMS,
-    result: Some(VTy::I32),
-};
-static GREATER_ZC: CFn = CFn {
-    name: "GreaterZC",
-    params: ZC_PARAMS,
-    result: Some(VTy::I32),
-};
-static GREATER_EQ_ZC: CFn = CFn {
-    name: "GreaterEqZC",
-    params: ZC_PARAMS,
-    result: Some(VTy::I32),
-};
 
-static DIV_SIM_SLOW: CFn = CFn {
-    name: "__OMC_DIV_SIM_SLOW",
-    params: &[
+fn div_sim_slow() -> Op {
+    const PARAMS: &[VTy] = &[
         VTy::Ptr,
         VTy::F64,
         VTy::F64,
@@ -37,9 +16,9 @@ static DIV_SIM_SLOW: CFn = CFn {
         VTy::I32,
         VTy::F64,
         VTy::I32,
-    ],
-    result: Some(VTy::F64),
-};
+    ];
+    Op::CCall(Arc::new(CFn::runtime("__OMC_DIV_SIM_SLOW", PARAMS, Some(VTy::F64))))
+}
 
 /// `DIVISION_SIM` (util/division.h), with `a` and `b` on the stack.
 pub(super) fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
@@ -70,7 +49,7 @@ pub(super) fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(I::I32Load(mem_arg(NO_THROW_DIV_ZERO, 2)));
     emit_sim_time(ctx)?;
     emit_initial_flag(ctx)?;
-    ctx.emit(Op::CCall(&DIV_SIM_SLOW));
+    ctx.emit(div_sim_slow());
     ctx.emit(I::Else);
     ctx.emit(I::LocalGet(res));
     ctx.emit(I::End);
@@ -108,12 +87,13 @@ pub(super) fn emit_relation(
     use DAE::Operator as O;
     use we::Instruction as I;
     let (cmp, zc) = match op {
-        O::LESS { .. } => (I::F64Lt, &LESS_ZC),
-        O::LESSEQ { .. } => (I::F64Le, &LESS_EQ_ZC),
-        O::GREATER { .. } => (I::F64Gt, &GREATER_ZC),
-        O::GREATEREQ { .. } => (I::F64Ge, &GREATER_EQ_ZC),
+        O::LESS { .. } => (I::F64Lt, "LessZC"),
+        O::LESSEQ { .. } => (I::F64Le, "LessEqZC"),
+        O::GREATER { .. } => (I::F64Gt, "GreaterZC"),
+        O::GREATEREQ { .. } => (I::F64Ge, "GreaterEqZC"),
         _ => return compile_relation_fresh(ctx, e1, op, e2),
     };
+    let zc = Arc::new(CFn::runtime(zc, ZC_PARAMS, Some(VTy::I32)));
     let real = relation_is_real(op)? && !time_event;
     let at = mem_arg(index as u32 * 4, 2);
     let (a, b, res) = (
@@ -188,7 +168,7 @@ pub(super) fn emit_relation(
     banded(ctx);
     ctx.emit_c_base(CRegion::Relations)?;
     ctx.emit(I::I32Load(at));
-    ctx.emit(Op::CCall(zc));
+    ctx.emit(Op::CCall(zc.clone()));
     ctx.emit(I::LocalSet(res));
     ctx.emit(I::Else);
     ctx.emit(I::LocalGet(settled));
@@ -211,7 +191,7 @@ pub(super) fn emit_relation(
     ctx.emit(I::Else);
     banded(ctx);
     ctx.emit(I::LocalGet(direction));
-    ctx.emit(Op::CCall(zc));
+    ctx.emit(Op::CCall(zc.clone()));
     ctx.emit(I::LocalSet(res));
     ctx.emit(I::End);
     ctx.emit(I::End);
@@ -220,4 +200,88 @@ pub(super) fn emit_relation(
     ctx.emit(I::End);
     ctx.emit(I::LocalGet(res));
     Ok(WTy::I32)
+}
+
+/// A generated Modelica function that a native equation can call: scalar
+/// inputs and one scalar output.
+pub(crate) struct CFunction {
+    call: Arc<CFn>,
+    params: Vec<SigTy>,
+    result: SigTy,
+}
+
+/// `underscorePath` of the C templates.
+fn underscore_path(path: &Absyn::Path, out: &mut String) {
+    let ident = |name: &ArcStr, out: &mut String| {
+        let dots = match name.starts_with('\'') {
+            true => name.to_string(),
+            false => name.replace('.', "_"),
+        };
+        out.push_str(&openmodelica_util::System::unquoteIdentifier(
+            dots.replace('_', "__").into(),
+        ));
+    };
+    match path {
+        Absyn::Path::QUALIFIED { name, path } => {
+            ident(name, out);
+            out.push('_');
+            underscore_path(path, out);
+        }
+        Absyn::Path::IDENT { name } => ident(name, out),
+        Absyn::Path::FULLYQUALIFIED { path } => underscore_path(path, out),
+    }
+}
+
+/// `f`'s key for [`compile_call`] and how to call its C function `omc_<name>`,
+/// if its arguments and result are scalars.
+pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(String, CFunction)> {
+    use SimCodeFunction::Function::Function as F;
+    let (name, inputs, outputs) = match f {
+        F::FUNCTION {
+            name,
+            functionArguments,
+            outVars,
+            ..
+        } => (name, functionArguments, outVars),
+        F::EXTERNAL_FUNCTION {
+            name, funArgs, outVars, ..
+        } => (name, funArgs, outVars),
+        _ => return None,
+    };
+    let scalar = |t: &SigTy| matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool);
+    let params = var_sigtys(inputs).ok()?;
+    let [result] = <[SigTy; 1]>::try_from(var_sigtys(outputs).ok()?).ok()?;
+    if !params.iter().all(scalar) || !scalar(&result) {
+        return None;
+    }
+    let mut c_name = String::from("omc_");
+    underscore_path(name, &mut c_name);
+    let call = Arc::new(CFn {
+        name: c_name.into(),
+        params: std::iter::once(VTy::Ptr)
+            .chain(params.iter().map(|p| p.vty()))
+            .collect::<Vec<_>>()
+            .into(),
+        result: Some(result.vty()),
+    });
+    Some((mangle(name).ok()?, CFunction { call, params, result }))
+}
+
+/// A call of a generated Modelica function, with its result on the stack.
+pub(super) fn emit_function_call(
+    ctx: &mut FnCtx,
+    f: &CFunction,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+) -> Result<Vec<SigTy>> {
+    let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
+    if argv.len() != f.params.len() {
+        return Err("CodegenWasmJit: call argument count mismatch");
+    }
+    ctx.emit(we::Instruction::LocalGet(1));
+    for (a, p) in argv.iter().zip(&f.params) {
+        let w = compile_exp(ctx, a)?;
+        coerce(ctx, w, p.wty());
+    }
+    ctx.emit(Op::CCall(f.call.clone()));
+    Ok(vec![f.result.clone()])
 }

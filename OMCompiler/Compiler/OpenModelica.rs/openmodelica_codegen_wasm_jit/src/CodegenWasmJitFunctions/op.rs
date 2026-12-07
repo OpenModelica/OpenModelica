@@ -44,12 +44,22 @@ impl SigVTy for SigTy {
     }
 }
 
-/// A function of the C simulation runtime.
+/// A C function: of the simulation runtime, or a generated Modelica function.
 #[derive(Debug)]
 pub(crate) struct CFn {
-    pub(crate) name: &'static str,
-    pub(crate) params: &'static [VTy],
+    pub(crate) name: std::borrow::Cow<'static, str>,
+    pub(crate) params: std::borrow::Cow<'static, [VTy]>,
     pub(crate) result: Option<VTy>,
+}
+
+impl CFn {
+    pub(crate) const fn runtime(name: &'static str, params: &'static [VTy], result: Option<VTy>) -> Self {
+        CFn {
+            name: std::borrow::Cow::Borrowed(name),
+            params: std::borrow::Cow::Borrowed(params),
+            result,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -59,8 +69,8 @@ pub(crate) enum Op {
     PtrLoad(u32),
     /// Store a `Ptr` at the address plus the byte offset: `[address, value]`.
     PtrStore(u32),
-    /// Native code only: call a function of the C runtime.
-    CCall(&'static CFn),
+    /// Native code only: call a C function.
+    CCall(Arc<CFn>),
     /// Native code only: push the address of a constant C string.
     CStr(Arc<str>),
     /// Native code only: push the address of a constant `int` array.

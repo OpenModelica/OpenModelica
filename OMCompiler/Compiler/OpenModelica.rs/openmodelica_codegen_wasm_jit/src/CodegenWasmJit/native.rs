@@ -44,8 +44,12 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
     let (var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars)?;
     check_positions(&vars, &var_map, &l32)?;
 
+    let mut c_data = CData::new(&l32, &counts);
+    c_data.functions = lst(&mi.functions)
+        .filter_map(|f| crate::CodegenWasmJitFunctions::c_runtime::c_function(f))
+        .collect();
     let sim = SimCtx {
-        c_data: Some(Arc::new(CData::new(&l32, &counts))),
+        c_data: Some(Arc::new(c_data)),
         terminate_off: NOT_C_DATA,
         terminal_off: NOT_C_DATA,
         term_info_off: NOT_C_DATA,
