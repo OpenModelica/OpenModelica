@@ -920,6 +920,31 @@ void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const
   raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, equationIndexes, "residualFunc%d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
 }
 
+void omc_no_optimica(void)
+{
+  throwStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");
+}
+
+const char* omc_linearization_disabled(void)
+{
+  errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization disabled. Use compiler flag `--linearizationDumpLanguage` to change target language.");
+  return "";
+}
+
+void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized)
+{
+  assertStreamPrint(threadData, nBaseClocks == initialized, "Number of base clocks doesn't match number of clocks that are initialized! Code generation error!");
+}
+
+void omc_unknown_base_partition(int clock, long base_idx)
+{
+  if (clock) {
+    throwStreamPrint(NULL, "Internal Error: unknown base-clock partition %ld", base_idx);
+  } else {
+    throwStreamPrint(NULL, "Internal Error: unknown base partition %ld", base_idx);
+  }
+}
+
 void omc_ls_solving_message(int index, double time)
 {
   infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);

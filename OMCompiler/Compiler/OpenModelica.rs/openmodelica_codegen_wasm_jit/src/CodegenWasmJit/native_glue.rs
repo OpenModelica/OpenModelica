@@ -6,7 +6,7 @@ use core::mem::offset_of;
 
 use super::native::{Job, State, Work, list_specs, spec_work};
 use super::*;
-use crate::CodegenWasmJitFunctions::c_data::{ERROR_STATE, abi};
+use crate::CodegenWasmJitFunctions::c_data::{DISCRETE_CALL, ERROR_STATE, abi};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 use we::Instruction as I;
 
@@ -234,7 +234,175 @@ pub(super) fn glue(
         work.push(b.job(format!("{prefix}_functionAlgebraics"), Some(VTy::I32)));
         files.push("_09alg.c");
     }
+
+    // `simulationFile_inz` of a model without mixed systems.
+    let initial = [
+        &sim_code.initialEquations,
+        &sim_code.initialEquations_lambda0,
+        &sim_code.removedInitialEquations,
+    ];
+    let removed_ok = lst(&sim_code.removedInitialEquations).all(|eq| match &**eq {
+        // A residual is checked with other relations and divisions.
+        SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } => matches!(&**exp, DAE::Exp::SCONST { .. }),
+        SimCode::SimEqSystem::SES_FOR_RESIDUAL { .. } => false,
+        _ => true,
+    });
+    if sim_code.modelInfo.varInfo.numMixedSystems == 0
+        && removed_ok
+        && initial.iter().all(|eqs| lst(eqs).all(|eq| is_native(eq, done)))
+    {
+        for (eqs, name) in [
+            (&sim_code.initialEquations, "functionInitialEquations"),
+            (&sim_code.initialEquations_lambda0, "functionInitialEquations_lambda0"),
+        ] {
+            // The C templates define no function for an empty lambda0 system.
+            if eqs.is_empty() && name != "functionInitialEquations" {
+                continue;
+            }
+            let list = format!("{prefix}_native_{name}");
+            for spec in list_specs(prefix, list.clone(), &calls(eqs), false, false) {
+                work.push(spec_work(state, by_name, literals, prefix, spec));
+            }
+            let mut b = Body::model();
+            let info = b.simulation_info();
+            for (discrete, call) in [(1, true), (0, false)] {
+                b.op(I::LocalGet(info));
+                b.op(I::I32Const(discrete));
+                b.op(I::I32Store(mem_arg(DISCRETE_CALL, 2)));
+                if call {
+                    b.call_model(list.clone());
+                }
+            }
+            b.op(I::I32Const(0));
+            work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
+        }
+        let mut b = Body::model();
+        for index in calls(&sim_code.removedInitialEquations) {
+            b.call_model(eq_fn(index));
+        }
+        b.op(I::I32Const(0));
+        work.push(b.job(format!("{prefix}_functionRemovedInitialEquations"), Some(VTy::I32)));
+        files.push("_06inz.c");
+    }
+
+    // `optimizationComponents` of a model without an optimization goal.
+    if sim_code.classAttributes.is_empty() {
+        for (name, params) in [
+            ("mayer", 3),
+            ("lagrange", 4),
+            ("getInputVarIndicesInOptimization", 3),
+            ("pickUpBoundsForInputsInOptimization", 8),
+            ("setInputData", 1),
+            ("getTimeGrid", 3),
+        ] {
+            let mut b = Body::new(&vec![VTy::Ptr; params]);
+            b.call("omc_no_optimica", &[], None);
+            b.op(I::I32Const(0));
+            work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
+        }
+        files.push("_13opt.c");
+    }
+
+    // `simulationFile_lnz` without a language for the linear model.
+    let language =
+        openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::LINEARIZATION_DUMP_LANGUAGE.clone());
+    if language.is_ok_and(|l| l.as_str() == "none") {
+        for name in ["linear_model_frame", "linear_model_datarecovery_frame"] {
+            let mut b = Body::new(&[]);
+            b.call("omc_linearization_disabled", &[], Some(VTy::Ptr));
+            work.push(b.job(format!("{prefix}_{name}"), Some(VTy::Ptr)));
+        }
+        files.push("_14lnz.c");
+    }
+
+    // `simulationFile_syn` of a model without clocks.
+    if sim_code.clockedPartitions.is_empty() {
+        let long = match core::mem::size_of::<core::ffi::c_long>() {
+            8 => VTy::Ptr,
+            _ => VTy::I32,
+        };
+        let mut b = Body::model();
+        let zero = b.local(long);
+        b.op(I::LocalGet(1));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+        let clocks = offset_of!(abi::MODEL_DATA, nBaseClocks) as u32;
+        b.op(match long {
+            VTy::Ptr => Op::PtrLoad(clocks),
+            _ => I::I32Load(mem_arg(clocks, 2)).into(),
+        });
+        b.op(I::LocalGet(zero));
+        b.call("omc_assert_base_clocks", &[VTy::Ptr, long, long], None);
+        let info = b.simulation_info();
+        // `calloc(0, sizeof(BASECLOCK_DATA))`, with `size_t` zeros.
+        let none = b.local(VTy::Ptr);
+        b.op(I::LocalGet(info));
+        b.op(I::LocalGet(none));
+        b.op(I::LocalGet(none));
+        b.call("calloc", &[VTy::Ptr, VTy::Ptr], Some(VTy::Ptr));
+        b.op(Op::PtrStore(offset_of!(abi::SIMULATION_INFO, baseClocks) as u32));
+        work.push(b.job(format!("{prefix}_function_initSynchronous"), None));
+
+        let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, long]);
+        b.op(I::I32Const(0));
+        b.op(I::LocalGet(2));
+        b.call("omc_unknown_base_partition", &[VTy::I32, long], None);
+        work.push(b.job(format!("{prefix}_function_updateSynchronous"), None));
+
+        let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, long, long]);
+        b.op(I::I32Const(1));
+        b.op(I::LocalGet(2));
+        b.call("omc_unknown_base_partition", &[VTy::I32, long], None);
+        b.op(I::I32Const(1));
+        work.push(b.job(format!("{prefix}_function_equationsSynchronous"), Some(VTy::I32)));
+
+        let b = Body::model();
+        work.push(b.job(format!("{prefix}_function_savePreSynchronous"), None));
+        files.push("_15syn.c");
+    }
+
+    // `simulationFile_dae` of a model that is not in DAE mode.
+    if sim_code.daeModeData.is_none() {
+        let mut b = Body::model();
+        b.op(I::I32Const(-1));
+        work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
+        files.push("_16dae.c");
+    }
+
+    // `simulationFile_spd` of a model without `spatialDistribution`.
+    if sim_code.spatialInfo.spatialDistributions.is_empty() {
+        for name in ["function_storeSpatialDistribution", "function_initSpatialDistribution"] {
+            let mut b = Body::model();
+            b.op(I::I32Const(0));
+            work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
+        }
+        files.push("_18spd.c");
+    }
     (work, files)
+}
+
+/// Whether the function the C templates define for `eq` is native code, or they
+/// define none.
+fn is_native(eq: &SimCode::SimEqSystem, done: &HashSet<i32>) -> bool {
+    use SimCode::SimEqSystem as E;
+    match eq {
+        E::SES_ALIAS { .. } | E::SES_RESIDUAL { .. } => true,
+        E::SES_ALGORITHM { statements, .. } if statements.is_empty() => true,
+        other => general_index(other).is_some_and(|index| done.contains(&index)),
+    }
+}
+
+/// The equations whose functions `equations_call` calls for `eqs`.
+fn calls(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>) -> Vec<i32> {
+    use SimCode::SimEqSystem as E;
+    lst(eqs)
+        .filter(|eq| match &***eq {
+            E::SES_RESIDUAL { .. } => false,
+            E::SES_ALGORITHM { statements, .. } => !statements.is_empty(),
+            _ => true,
+        })
+        .filter_map(|eq| general_index(eq))
+        .collect()
 }
 
 /// `equations_call` with a selection: the equations of

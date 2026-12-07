@@ -86,6 +86,11 @@ void omc_nls_solving_message(int index, double time);
 void omc_nls_failed(threadData_t *threadData, int index, double time);
 void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
                                       double *res, int size, double time);
+/* What the generated code of a model without the feature does. */
+void omc_no_optimica(void);
+const char* omc_linearization_disabled(void);
+void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized);
+void omc_unknown_base_partition(int clock, long base_idx);
 void omc_ls_solving_message(int index, double time);
 void omc_ls_failed(threadData_t *threadData, int index, double time);
 void omc_division_by_zero(threadData_t *threadData, const char *desc);
