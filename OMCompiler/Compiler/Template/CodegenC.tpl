@@ -7165,10 +7165,13 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
   Residual equations are handled differently."
 ::=
   let OMC_NO_OPT = if noOpt then 'OMC_DISABLE_OPT<%\n%>' else (match eq case SES_LINEAR(__) then 'OMC_DISABLE_OPT<%\n%>')
+  let native = match eq case SES_SIMPLE_ASSIGN(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
   match eq
 
     case SES_ALIAS(__) then 'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%aliasOf%>(DATA *data, threadData_t *threadData);<%\n%>'
     case SES_ALGORITHM(statements={}) then ""
+    else if native then
+      'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA *data, threadData_t *threadData);<%\n%>'
     else
     (
     let ix = equationIndex(eq) /*System.tmpTickIndex(10)*/
@@ -8564,7 +8567,7 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   <%fileNamePrefix%>_08bnd.c <%fileNamePrefix%>_09alg.c <%fileNamePrefix%>_10asr.c <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
   <%fileNamePrefix%>_15syn.c <%fileNamePrefix%>_16dae.c <%fileNamePrefix%>_18spd.c <%extraFiles |> extraFile => ' \<%\n%>  <%extraFile%>'%>
 
-  OFILES=$(CFILES:.c=.o)
+  OFILES=$(CFILES:.c=.o) <%System.nativeObjects(makeC89Identifier(fileNamePrefix))%>
   GENERATEDFILES=$(MAINFILE) <%fileNamePrefix%>.makefile <%fileNamePrefix%>_literals.h <%fileNamePrefix%>_functions.h $(CFILES)
 
   .PHONY: omc_main_target clean bundle

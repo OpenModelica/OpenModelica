@@ -162,6 +162,14 @@ pub(crate) use util::*;
 mod registry;
 pub use registry::*;
 
+// Equations of a C model as native code.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/clif.rs"]
+mod clif;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/native.rs"]
+mod native;
+
 // MetaModelica-facing entry points: `translateModel`, `runSimulation`,
 // `finishCompile`, `emitStandalone`, `runSimulationWasmtime`.
 #[path = "CodegenWasmJit/entry.rs"]

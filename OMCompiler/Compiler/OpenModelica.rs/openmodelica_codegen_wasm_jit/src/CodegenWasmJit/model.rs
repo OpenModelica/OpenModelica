@@ -2856,6 +2856,8 @@ pub(super) fn lin_system_nnz(lsystem: &SimCode::LinearSystem) -> usize {
 /// `SimData` pointer, and every slot comes from the one variable map.
 pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
     SimCtx {
+        c_data: None,
+        c_bases: Vec::new(),
         data_local: 0,
         vars: SlotMap::new(var_map.vars.clone()),
         starts: var_map.starts.clone(),

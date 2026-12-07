@@ -2249,6 +2249,17 @@ package System
     input Integer start;
   end tmpTickReset;
 
+  function nativeEquation
+    input String modelNamePrefix;
+    input Integer index;
+    output Boolean native;
+  end nativeEquation;
+
+  function nativeObjects
+    input String modelNamePrefix;
+    output String objects;
+  end nativeObjects;
+
   function tmpTickIndex
     input Integer index;
     output Integer tickNo;

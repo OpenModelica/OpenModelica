@@ -209,6 +209,14 @@ algorithm
   methods := {};
 end fmuCsSolvers;
 
+function nativeEquations
+  " Compile the equations of a C model that can be lowered to
+    <simCode.fileNamePrefix>_native.o and register them, so that
+    System.nativeEquation answers for them. Implemented in Rust. "
+  input SimCode.SimCode simCode;
+algorithm
+end nativeEquations;
+
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty
     value for a flag that takes none). One it cannot is dropped rather than baked

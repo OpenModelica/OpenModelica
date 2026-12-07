@@ -151,6 +151,11 @@ impl ProfPlan {
 #[derive(Clone)]
 pub(crate) struct SimCtx {
     /// wasm local index holding the `SimData` base pointer.
+    /// Set when the model data is a C `DATA`: parameter 0 is the `DATA*`, and
+    /// `data_local` is a local that never holds an address.
+    pub(crate) c_data: Option<Arc<c_data::CData>>,
+    /// The locals that hold the base of each `DATA` region this function reads.
+    pub(crate) c_bases: Vec<(c_data::CRegion, u32)>,
     pub(crate) data_local: u32,
     /// Canonical cref key (`super::sim_cref_key`) -> slot in `SimData`.
     pub(crate) vars: SlotMap,
@@ -891,6 +896,17 @@ impl<'a> FnCtx<'a> {
         Self::new_sim_params(sim, by_name, literals, 1)
     }
 
+    /// An equation function of a C model, `(DATA*, threadData_t*)`: `sim.c_data`
+    /// is set, and `data_local` is a local no address is ever read from.
+    pub(crate) fn new_native(sim: SimCtx, by_name: &'a HashMap<String, FnInfo>, literals: &'a mut Literals) -> Self {
+        let mut ctx = Self::new_sim_params(sim, by_name, literals, 2);
+        let poison = ctx.alloc_temp(WTy::I32);
+        if let Some(sim) = ctx.sim.as_mut() {
+            sim.data_local = poison;
+        }
+        ctx
+    }
+
     /// Like [`new_sim`] but for a sim helper taking extra pointer parameters after
     /// the `SimData` pointer (wasm locals `1..n_params`) — the `rt_solve_nls`
     /// `residual(sim_data, x, r)` / `load(sim_data, x)` callbacks.
@@ -918,6 +934,7 @@ impl<'a> FnCtx<'a> {
             // The scratch locals belong to this function, whatever `sim` was cloned from.
             sim: Some(SimCtx {
                 rel_state_tmp: None,
+                c_bases: Vec::new(),
                 ..sim
             }),
             assert_fn: None,
@@ -1648,6 +1665,14 @@ impl<'a> FnCtx<'a> {
             self.extra_locals.into_iter().map(VTy::val).collect(),
             self.instrs.into_iter().map(Op::wasm).collect(),
         )
+    }
+
+    /// [`Self::finish_sim`] for a function over a C `DATA`, as `Op`s.
+    pub(crate) fn finish_native(mut self) -> (Vec<VTy>, Vec<Op>) {
+        self.emit(we::Instruction::End);
+        let prologue = self.c_prologue();
+        self.instrs.splice(0..0, prologue);
+        (self.extra_locals, self.instrs)
     }
 
     /// The body as emitted, without [`Self::finish_sim`]'s `end` and size prologue.

@@ -153,6 +153,7 @@ openmodelica_codegen_wasm_jit/Cargo.toml
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/artifact.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/aux_fns.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/clif.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/datarecon.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/dylink_fmi.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/entry.rs
@@ -171,6 +172,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/link_tests.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/lower_eq.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/model.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_ext.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_fmu.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/nls.rs
@@ -193,6 +195,8 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/array_literals.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/array_ops.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/assign.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/c_data.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/c_runtime.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/calls.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/closures.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/ctx.rs

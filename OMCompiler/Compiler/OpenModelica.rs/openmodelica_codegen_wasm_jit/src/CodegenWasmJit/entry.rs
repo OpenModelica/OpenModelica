@@ -255,6 +255,30 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
     if res.is_ok() { 0 } else { 1 }
 }
 
+/// `CodegenWasmJit.nativeEquations`: compile the equations of a C model that can
+/// be lowered to object files and register both for the C templates
+/// (`System.nativeEquation`, `System.nativeObjects`). An equation that cannot be
+/// lowered stays C code.
+pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<()> {
+    let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
+    openmodelica_util::System::set_native_equations(&prefix, Default::default(), Vec::new());
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let id: ArcStr = "CodegenNative".into();
+        openmodelica_error::ErrorExt::setCheckpoint(id.clone());
+        let done = native::compile(&simCode, &prefix);
+        openmodelica_error::ErrorExt::rollBack(id);
+        match done {
+            Ok((eqs, objects)) => {
+                openmodelica_util::System::set_native_equations(&prefix, eqs.into_iter().collect(), objects)
+            }
+            Err(e) if std::env::var_os("OMC_NATIVE_STATS").is_some() => eprintln!("CodegenNative: {prefix}: {e}"),
+            Err(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish
 /// compiling. Called from `buildModel`'s compile phase (the wasm-jit counterpart
 /// of `compileModel` building the C executable) so the JIT-compile cost is

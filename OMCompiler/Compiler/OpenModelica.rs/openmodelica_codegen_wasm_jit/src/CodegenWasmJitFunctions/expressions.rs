@@ -825,6 +825,9 @@ fn is_checked_divisor(ctx: &FnCtx, e: &DAE::Exp) -> Result<bool> {
 /// has what C does with those.
 fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     use we::Instruction as I;
+    if ctx.sim()?.c_data.is_some() {
+        return c_runtime::emit_div_sim(ctx, e2);
+    }
     let (ta, tb, res) = (
         ctx.alloc_temp(WTy::F64),
         ctx.alloc_temp(WTy::F64),

@@ -207,6 +207,11 @@ impl FnCtx<'_> {
     /// Push the base address `off` is relative to and return the offset for the
     /// access's memarg: `data` and `off` itself, unless `off` is tagged.
     pub(crate) fn emit_sim_base(&mut self, off: SimOff) -> Result<u32> {
+        if let Some(c) = self.sim()?.c_data.clone() {
+            let (region, rel) = c.resolve(plain_off(off)?)?;
+            self.emit_c_base(region)?;
+            return Ok(rel);
+        }
         match split_dyn(off) {
             None => {
                 let data = self.sim()?.data_local;
@@ -221,9 +226,47 @@ impl FnCtx<'_> {
         }
     }
 
+    /// Push the base of a region of a C model's `DATA`.
+    pub(crate) fn emit_c_base(&mut self, region: c_data::CRegion) -> Result<()> {
+        let cached = self.sim()?.c_bases.iter().find(|(r, _)| *r == region).map(|(_, l)| *l);
+        let base = match cached {
+            Some(l) => l,
+            None => {
+                let l = self.alloc_temp(VTy::Ptr);
+                let sim = self
+                    .sim
+                    .as_mut()
+                    .ok_or("CodegenWasmJit: sim context missing (internal error)")?;
+                sim.c_bases.push((region, l));
+                l
+            }
+        };
+        self.emit(we::Instruction::LocalGet(base));
+        Ok(())
+    }
+
+    fn wasm_data_only(&self) -> Result<()> {
+        match self.sim()?.c_data {
+            Some(_) => Err("CodegenWasmJit: not lowered for the C data layout"),
+            None => Ok(()),
+        }
+    }
+
+    /// The loads of the `DATA` region bases the body used, to run before it.
+    pub(crate) fn c_prologue(&self) -> Vec<Op> {
+        let mut out = Vec::new();
+        for (region, local) in self.sim.iter().flat_map(|s| &s.c_bases) {
+            out.push(we::Instruction::LocalGet(0).into());
+            out.extend(region.chain().into_iter().map(Op::PtrLoad));
+            out.push(we::Instruction::LocalSet(*local).into());
+        }
+        out
+    }
+
     /// Start an element base that accesses to several regions share: push the
     /// element's byte displacement next, then call [`Self::emit_sim_elem_end`].
     pub(crate) fn emit_sim_elem_begin(&mut self) -> Result<()> {
+        self.wasm_data_only()?;
         let data = self.sim()?.data_local;
         self.emit(we::Instruction::LocalGet(data));
         Ok(())
@@ -236,12 +279,14 @@ impl FnCtx<'_> {
 
     /// [`Self::emit_sim_base`] for the element `elem` of the region at `off`.
     pub(crate) fn emit_sim_elem_base(&mut self, elem: u32, off: SimOff) -> Result<u32> {
+        self.wasm_data_only()?;
         self.emit(we::Instruction::LocalGet(elem));
         plain_off(off)
     }
 
     /// Turn the [`Self::emit_sim_rel`] value on the stack into an address.
     pub(crate) fn emit_sim_rel_addr(&mut self) -> Result<()> {
+        self.wasm_data_only()?;
         let data = self.sim()?.data_local;
         self.emit(we::Instruction::LocalGet(data));
         self.emit(we::Instruction::I32Add);
@@ -260,6 +305,7 @@ impl FnCtx<'_> {
 
     /// Push `off` past `SimData` as an i32, for an offset table indexed at runtime.
     pub(crate) fn emit_sim_rel(&mut self, off: SimOff) -> Result<()> {
+        self.wasm_data_only()?;
         if !is_dyn(off) {
             self.emit(we::Instruction::I32Const(plain_off(off)? as i32));
             return Ok(());

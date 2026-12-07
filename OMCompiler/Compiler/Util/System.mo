@@ -703,6 +703,21 @@ public function tmpTickReset
   external "C" SystemImpl_tmpTickReset(OpenModelica.threadData(),start);
 end tmpTickReset;
 
+public function nativeEquation
+  "Whether CodegenWasmJit.nativeEquations compiled equation index of the model with this symbol prefix."
+  input String modelNamePrefix;
+  input Integer index;
+  output Boolean native;
+  external "C" native = System_nativeEquation(modelNamePrefix, index);
+end nativeEquation;
+
+public function nativeObjects
+  "The object files CodegenWasmJit.nativeEquations wrote for the model with this symbol prefix, separated by spaces."
+  input String modelNamePrefix;
+  output String objects;
+  external "C" objects = System_nativeObjects(modelNamePrefix);
+end nativeObjects;
+
 public function tmpTickIndex
   "returns a tick that can be reset. TODO: remove me when bootstrapped (default argument index=0)"
   input Integer index;

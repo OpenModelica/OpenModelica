@@ -1176,6 +1176,32 @@ pub fn tmpTickReset(start: i32) {
     });
 }
 
+/// Per model symbol prefix: the equations that are native code rather than C,
+/// and the object files that hold them (`CodegenWasmJit.nativeEquations`).
+static NATIVE_EQUATIONS: std::sync::Mutex<Option<HashMap<String, (std::collections::HashSet<i32>, Vec<String>)>>> =
+    std::sync::Mutex::new(None);
+
+pub fn set_native_equations(prefix: &str, eqs: std::collections::HashSet<i32>, objects: Vec<String>) {
+    let mut all = NATIVE_EQUATIONS.lock().unwrap_or_else(|e| e.into_inner());
+    all.get_or_insert_default().insert(prefix.to_string(), (eqs, objects));
+}
+
+pub fn nativeEquation(modelNamePrefix: ArcStr, index: i32) -> bool {
+    let all = NATIVE_EQUATIONS.lock().unwrap_or_else(|e| e.into_inner());
+    all.as_ref()
+        .and_then(|m| m.get(modelNamePrefix.as_str()))
+        .is_some_and(|(eqs, _)| eqs.contains(&index))
+}
+
+pub fn nativeObjects(modelNamePrefix: ArcStr) -> ArcStr {
+    let all = NATIVE_EQUATIONS.lock().unwrap_or_else(|e| e.into_inner());
+    all.as_ref()
+        .and_then(|m| m.get(modelNamePrefix.as_str()))
+        .map(|(_, objects)| objects.join(" "))
+        .unwrap_or_default()
+        .into()
+}
+
 pub fn tmpTickIndex(index: i32) -> i32 {
     let idx = index as usize;
     with(|s| {

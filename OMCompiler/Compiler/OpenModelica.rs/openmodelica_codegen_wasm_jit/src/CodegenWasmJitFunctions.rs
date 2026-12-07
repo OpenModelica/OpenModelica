@@ -122,6 +122,14 @@ pub(crate) use flat::*;
 mod ctx;
 pub(crate) use ctx::*;
 
+// The C data layout: `DATA`'s arrays behind the regions of the layout.
+#[path = "CodegenWasmJitFunctions/c_data.rs"]
+pub(crate) mod c_data;
+
+// The calls and macros of the C simulation runtime.
+#[path = "CodegenWasmJitFunctions/c_runtime.rs"]
+mod c_runtime;
+
 #[path = "CodegenWasmJitFunctions/sizes.rs"]
 pub(crate) mod sizes;
 pub(crate) use sizes::{SimOff, emit_sim_time, is_dyn, plain_off, sim_mem};

@@ -879,9 +879,8 @@ pub const MAX_LOCAL_ROOTS: usize = 20;
 /// `LOCAL_ROOT_SIMULATION_DATA` == `LOCAL_ROOT_ERROR_MO`.
 pub const LOCAL_ROOT_SIMULATION_DATA: usize = 9;
 
-/// Only the head of `threadData_s` is mirrored: everything past `parent` depends
-/// on build options (pthreads) the runtime never reads. `threadData_t` is only
-/// ever handled as a pointer that came from the generated `main`.
+/// `threadData_s` (gc/omc_gc.h). `threadData_t` is only ever handled as a pointer
+/// that came from the generated `main`.
 #[repr(C)]
 pub struct threadData_t {
     pub mmc_jumper: *mut c_void,
@@ -892,6 +891,17 @@ pub struct threadData_t {
     pub simulationJumpBuffer: *mut c_void,
     pub currentErrorStage: c_int,
     pub parent: *mut threadData_t,
+    /// `OM_HAVE_PTHREADS`.
+    #[cfg(unix)]
+    pub parentMutex: libc::pthread_mutex_t,
+    pub plotClassPointer: *mut c_void,
+    pub plotCB: *mut c_void,
+    pub loadModelClassPointer: *mut c_void,
+    pub loadModelCB: *mut c_void,
+    pub lastEquationSolved: c_int,
+    pub stackBottom: *mut c_void,
+    pub errorState: c_int,
+    pub externalJumpBuffer: *mut c_void,
 }
 
 pub type sim_fn = Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>;

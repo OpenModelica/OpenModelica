@@ -44,6 +44,14 @@ impl SigVTy for SigTy {
     }
 }
 
+/// A function of the C simulation runtime.
+#[derive(Debug)]
+pub(crate) struct CFn {
+    pub(crate) name: &'static str,
+    pub(crate) params: &'static [VTy],
+    pub(crate) result: Option<VTy>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Op {
     Wasm(we::Instruction<'static>),
@@ -51,6 +59,12 @@ pub(crate) enum Op {
     PtrLoad(u32),
     /// Store a `Ptr` at the address plus the byte offset: `[address, value]`.
     PtrStore(u32),
+    /// Native code only: call a function of the C runtime.
+    CCall(&'static CFn),
+    /// Native code only: push the address of a constant C string.
+    CStr(Arc<str>),
+    /// Native code only: push the address of a constant `int` array.
+    CInts(Arc<[i32]>),
 }
 
 impl From<we::Instruction<'static>> for Op {
@@ -65,6 +79,7 @@ impl Op {
             Op::Wasm(i) => i,
             Op::PtrLoad(off) => we::Instruction::I32Load(mem_arg(off, 2)),
             Op::PtrStore(off) => we::Instruction::I32Store(mem_arg(off, 2)),
+            Op::CCall(_) | Op::CStr(_) | Op::CInts(_) => unreachable!("native operation in a wasm module"),
         }
     }
 }

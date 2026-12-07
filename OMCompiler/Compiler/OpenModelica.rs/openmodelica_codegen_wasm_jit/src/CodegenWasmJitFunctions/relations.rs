@@ -55,6 +55,13 @@ pub(super) fn compile_relation(
     if !indexed {
         return compile_relation_fresh(ctx, e1, op, e2);
     }
+    if ctx.sim()?.c_data.is_some() {
+        if asub.is_some() {
+            return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
+        }
+        let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
+        return c_runtime::emit_relation(ctx, e1, op, e2, index, time_event);
+    }
     compile_relation_indexed(ctx, e1, op, e2, index, asub)
 }
 
@@ -287,7 +294,7 @@ fn compile_relation_hyst(
 }
 
 /// C's `RELATION_SWITCHED_EXACTLY` in `relationsSettled`.
-const RELATION_SWITCHED_EXACTLY: i32 = -2;
+pub(super) const RELATION_SWITCHED_EXACTLY: i32 = -2;
 
 /// Emit the band comparison with the direction in the i32 local `dir`, or its
 /// negation when `negate`, leaving an i32 boolean.
@@ -419,6 +426,14 @@ pub(crate) fn time_event_relation(
         } => Some((exp1.clone(), operator.clone(), exp2.clone())),
         _ => None,
     }
+}
+
+pub(super) fn relation_nominal(e: &metamodelica::Ref<DAE::Exp>) -> metamodelica::Ref<DAE::Exp> {
+    nominal_exp(e)
+}
+
+pub(super) fn relation_is_real(op: &DAE::Operator) -> Result<bool> {
+    Ok(operand_type_of_relation(op)? == WTy::F64)
 }
 
 fn nominal_exp(e: &metamodelica::Ref<DAE::Exp>) -> metamodelica::Ref<DAE::Exp> {

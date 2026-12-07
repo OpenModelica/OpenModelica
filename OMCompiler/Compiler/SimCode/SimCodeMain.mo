@@ -611,6 +611,9 @@ algorithm
         guid := System.getUUIDStr();
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
+        if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+          CodegenWasmJit.nativeEquations(simCode);
+        end if;
         codegenFuncs := {};
         codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
