@@ -152,6 +152,25 @@ impl NativeModule {
         self.module.define_data(id, &data).map_err(|_| FAILED)
     }
 
+    /// Define the exported constant `name`: the addresses of constant data, each
+    /// `(bytes, alignment)`.
+    pub(crate) fn define_pointers(&mut self, name: &str, targets: &[(Vec<u8>, u64)]) -> Result<()> {
+        const FAILED: &str = "CodegenNative: cannot define a table of constants";
+        let mut data = DataDescription::new();
+        data.define(vec![0u8; 8 * targets.len().max(1)].into_boxed_slice());
+        data.set_align(8);
+        for (i, (bytes, align)) in targets.iter().enumerate() {
+            let id = constant_id(&mut self.module, &mut self.data, bytes, *align)?;
+            let gv = self.module.declare_data_in_data(id, &mut data);
+            data.write_data_addr(8 * i as u32, gv, 0);
+        }
+        let id = self
+            .module
+            .declare_data(name, Linkage::Export, false, false)
+            .map_err(|_| FAILED)?;
+        self.module.define_data(id, &data).map_err(|_| FAILED)
+    }
+
     pub(crate) fn finish(self) -> Result<Vec<u8>> {
         self.module
             .finish()
@@ -811,26 +830,33 @@ impl Translator<'_> {
 
     /// Push the address of read-only data with these bytes.
     fn constant(&mut self, bytes: Vec<u8>, align: u64) -> Result<()> {
-        let id = match self.data.get(&bytes) {
-            Some(id) => *id,
-            None => {
-                let id = self
-                    .module
-                    .declare_anonymous_data(false, false)
-                    .map_err(|_| "CodegenNative: cannot declare constant data")?;
-                let mut d = DataDescription::new();
-                d.define(bytes.clone().into_boxed_slice());
-                d.set_align(align);
-                self.module
-                    .define_data(id, &d)
-                    .map_err(|_| "CodegenNative: cannot define constant data")?;
-                self.data.insert(bytes, id);
-                id
-            }
-        };
+        let id = constant_id(self.module, self.data, &bytes, align)?;
         let gv = self.module.declare_data_in_func(id, self.b.func);
         let v = self.b.ins().symbol_value(types::I64, gv);
         self.stack.push(v);
         Ok(())
     }
+}
+
+/// The read-only data with these bytes, made once for a module.
+fn constant_id(
+    module: &mut ObjectModule,
+    data: &mut HashMap<Vec<u8>, DataId>,
+    bytes: &[u8],
+    align: u64,
+) -> Result<DataId> {
+    if let Some(id) = data.get(bytes) {
+        return Ok(*id);
+    }
+    let id = module
+        .declare_anonymous_data(false, false)
+        .map_err(|_| "CodegenNative: cannot declare constant data")?;
+    let mut d = DataDescription::new();
+    d.define(bytes.to_vec().into_boxed_slice());
+    d.set_align(align);
+    module
+        .define_data(id, &d)
+        .map_err(|_| "CodegenNative: cannot define constant data")?;
+    data.insert(bytes.to_vec(), id);
+    Ok(id)
 }

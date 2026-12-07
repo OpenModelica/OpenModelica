@@ -327,6 +327,12 @@ pub(super) fn glue(
         }
     }
 
+    // `simulationFile_evt`.
+    if let Some(events) = events(sim_code, prefix, state, done, by_name, literals) {
+        work.extend(events);
+        files.push("_05evt.c");
+    }
+
     // `optimizationComponents` of a model without an optimization goal.
     if sim_code.classAttributes.is_empty() {
         for (name, params) in [
@@ -550,5 +556,177 @@ fn bound_parameters(
         locals,
         ops,
     }));
+    Some(work)
+}
+
+/// The functions of `simulationFile_evt`, or `None` when one of them is not
+/// lowered. Events in for-loops are not lowered.
+fn events(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
+    use super::native::Pointee;
+    use crate::CodegenWasmJitFunctions::{c_events, dumped_exp};
+    use openmodelica_backend_types::BackendDAE;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let mut work = Vec::new();
+    let pointer_job = |ctx: FnCtx, name: &str, params: Vec<VTy>, result: Option<VTy>| {
+        let (locals, ops) = ctx.finish_native();
+        Work::Function(Job {
+            name: format!("{prefix}_{name}"),
+            params,
+            result,
+            locals,
+            ops,
+        })
+    };
+
+    let mut samples = Vec::new();
+    for event in lst(&sim_code.timeEvents) {
+        if let BackendDAE::TimeEvent::SAMPLE_TIME_EVENT {
+            index,
+            startExp,
+            intervalExp,
+            iter,
+        } = event
+        {
+            if iter.is_some() {
+                return None;
+            }
+            samples.push((*index, startExp.clone(), intervalExp.clone()));
+        }
+    }
+    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    c_events::emit_init_sample(&mut ctx, &samples).ok()?;
+    work.push(pointer_job(ctx, "function_initSample", vec![VTy::Ptr; 2], None));
+
+    // The zero crossings and the relations, without the iterator of a loop
+    // that is not there.
+    let scalar = |list: &List<BackendDAE::ZeroCrossing>| {
+        lst(list)
+            .map(|zc| {
+                zc.iter
+                    .is_none()
+                    .then(|| SimCodeCodegenUtil::stripAsubIfNoIter(zc.relation_.clone(), false))
+            })
+            .collect::<Option<Vec<metamodelica::Ref<DAE::Exp>>>>()
+    };
+    let crossings = scalar(&sim_code.zeroCrossings)?;
+    let relations = scalar(&sim_code.relations)?;
+
+    // `const char *zeroCrossingDescription(int i, int **out_EquationIndexes)`.
+    let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
+    if crossings.is_empty() {
+        let null = b.local(VTy::Ptr);
+        b.op(I::LocalGet(1));
+        b.op(I::LocalGet(null));
+        b.op(Op::PtrStore(0));
+        b.op(Op::CStr("empty".into()));
+    } else {
+        let (texts, equations) = (
+            format!("{prefix}_native_zeroCrossingTexts"),
+            format!("{prefix}_native_zeroCrossingEquations"),
+        );
+        let mut text = Vec::new();
+        let mut occur = Vec::new();
+        for (zc, exp) in lst(&sim_code.zeroCrossings).zip(&crossings) {
+            text.push(Pointee::Str(dumped_exp(exp).ok()?));
+            let eqs: Vec<i32> = lst(&zc.occurEquLst).copied().collect();
+            occur.push(Pointee::Ints(core::iter::once(eqs.len() as i32).chain(eqs).collect()));
+        }
+        work.push(Work::Pointers(texts.clone(), text));
+        work.push(Work::Pointers(equations.clone(), occur));
+        let word = core::mem::size_of::<usize>() as u32;
+        b.op(I::LocalGet(1));
+        b.op(Op::CNamed(equations.as_str().into()));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrIndex(word));
+        b.op(Op::PtrLoad(0));
+        b.op(Op::PtrStore(0));
+        b.op(Op::CNamed(texts.as_str().into()));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrIndex(word));
+        b.op(Op::PtrLoad(0));
+    }
+    work.push(b.job(format!("{prefix}_zeroCrossingDescription"), Some(VTy::Ptr)));
+
+    // `function_ZeroCrossingsEquations`.
+    let eqs: Vec<i32> = lst(&sim_code.equationsForZeroCrossings)
+        .map(|eq| general_index(eq))
+        .collect::<Option<_>>()?;
+    let list = format!("{prefix}_native_zeroCrossingsEquations");
+    let fuse = eqs.iter().all(|index| done.contains(index));
+    for spec in list_specs(prefix, list.clone(), &eqs, fuse, false) {
+        work.push(spec_work(state, by_name, literals, prefix, spec));
+    }
+    let mut b = Body::model();
+    let info = b.simulation_info();
+    b.count(
+        info,
+        offset_of!(abi::SIMULATION_INFO, callStatistics.functionZeroCrossingsEquations),
+    );
+    b.call_model(list);
+    b.op(I::I32Const(0));
+    work.push(b.job(format!("{prefix}_function_ZeroCrossingsEquations"), Some(VTy::I32)));
+
+    // `function_ZeroCrossings(data, threadData, gout)`.
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+    c_events::emit_zero_crossings(&mut ctx, &crossings).ok()?;
+    ctx.emit(I::I32Const(0));
+    work.push(pointer_job(
+        ctx,
+        "function_ZeroCrossings",
+        vec![VTy::Ptr; 3],
+        Some(VTy::I32),
+    ));
+
+    // `const char *relationDescription(int i)`.
+    let mut b = Body::new(&[VTy::I32]);
+    if relations.is_empty() {
+        b.op(Op::CStr("empty".into()));
+    } else {
+        let texts = format!("{prefix}_native_relationTexts");
+        let mut text = Vec::new();
+        for exp in &relations {
+            text.push(Pointee::Str(dumped_exp(exp).ok()?));
+        }
+        work.push(Work::Pointers(texts.clone(), text));
+        b.op(Op::CNamed(texts.as_str().into()));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrIndex(core::mem::size_of::<usize>() as u32));
+        b.op(Op::PtrLoad(0));
+    }
+    work.push(b.job(format!("{prefix}_relationDescription"), Some(VTy::Ptr)));
+
+    // `function_updateRelations(data, threadData, evalforZeroCross)`.
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+    c_events::emit_update_relations(&mut ctx, &relations).ok()?;
+    ctx.emit(I::I32Const(0));
+    work.push(pointer_job(
+        ctx,
+        "function_updateRelations",
+        vec![VTy::Ptr, VTy::Ptr, VTy::I32],
+        Some(VTy::I32),
+    ));
+
+    // `function_nextTimeEvent`.
+    let mut triggers = Vec::new();
+    for exp in &relations {
+        if let Some(trigger) = SimCodeCodegenUtil::timeEventTrigger(exp).ok()? {
+            triggers.push(trigger);
+        }
+    }
+    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    c_events::emit_next_time_event(&mut ctx, &triggers).ok()?;
+    work.push(pointer_job(
+        ctx,
+        "function_nextTimeEvent",
+        vec![VTy::Ptr; 2],
+        Some(VTy::F64),
+    ));
     Some(work)
 }

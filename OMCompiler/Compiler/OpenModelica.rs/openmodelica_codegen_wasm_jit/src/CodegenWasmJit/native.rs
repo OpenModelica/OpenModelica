@@ -684,6 +684,8 @@ pub(super) enum Work {
     Group(i32, Vec<Job>),
     /// The constant with this name: the addresses of these functions.
     Table(String, Vec<String>),
+    /// The constant with this name: the addresses of these constants.
+    Pointers(String, Vec<Pointee>),
 }
 
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
@@ -743,6 +745,26 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
     Ok(all)
 }
 
+/// Constant data that a table of [`Work::Pointers`] points to.
+pub(super) enum Pointee {
+    /// A C string.
+    Str(String),
+    Ints(Vec<i32>),
+}
+
+impl Pointee {
+    fn bytes(&self) -> (Vec<u8>, u64) {
+        match self {
+            Pointee::Str(text) => {
+                let mut bytes = text.as_bytes().to_vec();
+                bytes.push(0);
+                (bytes, 1)
+            }
+            Pointee::Ints(values) => (values.iter().flat_map(|v| v.to_ne_bytes()).collect(), 4),
+        }
+    }
+}
+
 /// Translates functions into one object file.
 struct Worker {
     module: clif::NativeModule,
@@ -779,6 +801,10 @@ impl Worker {
                 Some(*index),
             ),
             Work::Table(name, functions) => (self.module.define_table(name, functions), None),
+            Work::Pointers(name, pointees) => {
+                let targets: Vec<(Vec<u8>, u64)> = pointees.iter().map(Pointee::bytes).collect();
+                (self.module.define_pointers(name, &targets), None)
+            }
         };
         match defined {
             Ok(()) => {

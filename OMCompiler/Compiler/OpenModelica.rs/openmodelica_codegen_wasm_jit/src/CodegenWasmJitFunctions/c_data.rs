@@ -33,6 +33,7 @@ pub(crate) enum CRegion {
     RelationsSettled,
     RelationsOutside,
     Samples,
+    MathEventsPre,
 }
 
 /// The context of the C templates that the code stands in for.
@@ -76,6 +77,7 @@ impl CRegion {
             CRegion::RelationsSettled => info(offset_of!(SIMULATION_INFO, relationsSettled)),
             CRegion::RelationsOutside => info(offset_of!(SIMULATION_INFO, relationsOutside)),
             CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
+            CRegion::MathEventsPre => info(offset_of!(SIMULATION_INFO, mathEventsValuePre)),
         };
         chain.into_iter().map(|o| o as u32).collect()
     }
