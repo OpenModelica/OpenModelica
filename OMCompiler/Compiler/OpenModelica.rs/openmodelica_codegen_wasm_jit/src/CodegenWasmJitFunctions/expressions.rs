@@ -743,6 +743,8 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
     if matches!(op, O::DIV { .. }) {
         if ctx.sim.is_none() {
             emit_div_zero_guard(ctx, e1, op, e2, wty)?;
+        } else if wty == WTy::F64 && ctx.c_mode() && ctx.sim()?.c_context != c_data::CContext::Simulation {
+            return c_runtime::emit_division(ctx, e2);
         } else if wty == WTy::F64 && !is_checked_divisor(ctx, e2)? {
             return match ctx.sim()?.jacobian {
                 true => emit_div_jac(ctx, e2),

@@ -60,7 +60,11 @@ pub(super) fn compile_relation(
             return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
         }
         let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
-        return c_runtime::emit_relation(ctx, e1, op, e2, index, time_event);
+        return match ctx.sim()?.c_context {
+            c_data::CContext::Simulation => c_runtime::emit_relation(ctx, e1, op, e2, index, time_event),
+            c_data::CContext::Other => compile_relation_fresh(ctx, e1, op, e2),
+            c_data::CContext::ZeroCrossings => c_runtime::emit_relation_zc(ctx, e1, op, e2, index, time_event),
+        };
     }
     compile_relation_indexed(ctx, e1, op, e2, index, asub)
 }

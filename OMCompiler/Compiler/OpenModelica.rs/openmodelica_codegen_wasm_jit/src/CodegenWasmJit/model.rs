@@ -2864,6 +2864,7 @@ pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
     SimCtx {
         c_data: None,
         c_bases: Vec::new(),
+        c_context: Default::default(),
         data_local: 0,
         vars: SlotMap::new(var_map.vars.clone()),
         starts: var_map.starts.clone(),

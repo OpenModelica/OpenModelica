@@ -31,7 +31,20 @@ pub(crate) enum CRegion {
     RelationsPre,
     StoredRelations,
     RelationsSettled,
+    RelationsOutside,
     Samples,
+}
+
+/// The context of the C templates that the code stands in for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum CContext {
+    /// `contextSimulationDiscrete`.
+    #[default]
+    Simulation,
+    /// `contextOther`.
+    Other,
+    /// `contextZeroCross`.
+    ZeroCrossings,
 }
 
 impl CRegion {
@@ -61,6 +74,7 @@ impl CRegion {
             CRegion::RelationsPre => info(offset_of!(SIMULATION_INFO, relationsPre)),
             CRegion::StoredRelations => info(offset_of!(SIMULATION_INFO, storedRelations)),
             CRegion::RelationsSettled => info(offset_of!(SIMULATION_INFO, relationsSettled)),
+            CRegion::RelationsOutside => info(offset_of!(SIMULATION_INFO, relationsOutside)),
             CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
         };
         chain.into_iter().map(|o| o as u32).collect()
@@ -75,6 +89,7 @@ pub(crate) const SOLVE_CONTINUOUS: u32 = offset_of!(SIMULATION_INFO, solveContin
 pub(crate) const NO_THROW_ASSERTS: u32 = offset_of!(SIMULATION_INFO, noThrowAsserts) as u32;
 pub(crate) const NEED_TO_RETHROW: u32 = offset_of!(SIMULATION_INFO, needToReThrow) as u32;
 pub(crate) const NEED_TO_ITERATE: u32 = offset_of!(SIMULATION_INFO, needToIterate) as u32;
+pub(crate) const MARK_RELATIONS_OUTSIDE: u32 = offset_of!(SIMULATION_INFO, markRelationsOutside) as u32;
 /// `threadData->errorState`.
 pub(crate) const ERROR_STATE: u32 = offset_of!(abi::threadData_t, errorState) as u32;
 

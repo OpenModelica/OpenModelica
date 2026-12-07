@@ -156,6 +156,7 @@ pub(crate) struct SimCtx {
     pub(crate) c_data: Option<Arc<c_data::CData>>,
     /// The locals that hold the base of each `DATA` region this function reads.
     pub(crate) c_bases: Vec<(c_data::CRegion, u32)>,
+    pub(crate) c_context: c_data::CContext,
     pub(crate) data_local: u32,
     /// Canonical cref key (`super::sim_cref_key`) -> slot in `SimData`.
     pub(crate) vars: SlotMap,

@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
-    Absent, CData, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
+    Absent, CContext, CData, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
 };
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 
@@ -100,10 +100,14 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
         &sim_code.removedEquations,
         &sim_code.algorithmAndEquationAsserts,
     ];
-    let mut candidates = Vec::new();
+    let mut nested = Vec::new();
     for eq in lists.into_iter().flat_map(lst) {
-        with_nested(eq, &mut candidates);
+        with_nested(eq, &mut nested);
     }
+    let candidates = nested
+        .into_iter()
+        .map(|eq| (eq, CContext::Simulation))
+        .chain(lst(&sim_code.startValueEquations).map(|eq| (eq, CContext::Other)));
     let by_name: HashMap<String, FnInfo> = HashMap::default();
     let mut literals = Literals::default();
     let mut seen: HashSet<i32> = HashSet::default();
@@ -113,9 +117,16 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
-    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>| -> Option<Work> {
+    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>, context: CContext| -> Option<Work> {
         use SimCode::SimEqSystem as E;
         let index = match &**eq {
+            // In another context only the assignments are lowered.
+            other if context != CContext::Simulation && !matches!(other, E::SES_SIMPLE_ASSIGN { .. }) => {
+                *declined
+                    .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
+                    .or_default() += 1;
+                return None;
+            }
             E::SES_SIMPLE_ASSIGN { index, .. } | E::SES_WHEN { index, .. } | E::SES_INVERSE_ALGORITHM { index, .. } => {
                 *index
             }
@@ -149,7 +160,11 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
                 lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem).map(|jobs| Work::Group(index, jobs))
             }
             _ => {
-                let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+                let sim = SimCtx {
+                    c_context: context,
+                    ..state.sim.clone()
+                };
+                let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
                 lower_one(&mut ctx, eq, index).map(|()| {
                     let (locals, ops) = ctx.finish_native();
                     Work::Group(
@@ -162,7 +177,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
         lowering += t.elapsed();
         match made {
             Ok(work) => {
-                lowered.insert(index, eq.clone());
+                // A run is in the simulation context.
+                if context == CContext::Simulation {
+                    lowered.insert(index, eq.clone());
+                }
                 Some(work)
             }
             Err(why) => {
@@ -171,7 +189,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
             }
         }
     };
-    let jobs = candidates.into_iter().filter_map(|eq| lower(eq));
+    let jobs = candidates.filter_map(|(eq, context)| lower(eq, context));
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
         *declined.entry(why).or_default() += n;

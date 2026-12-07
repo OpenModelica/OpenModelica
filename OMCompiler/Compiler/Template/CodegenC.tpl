@@ -8591,7 +8591,7 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   MAINFILE=$(FILEPREFIX).c
   CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
   <%cFile(fileNamePrefix, "_01exo.c")%> <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%cFile(fileNamePrefix, "_04set.c")%> <%fileNamePrefix%>_05evt.c <%cFile(fileNamePrefix, "_06inz.c")%> <%cFile(fileNamePrefix, "_07dly.c")%> \
-  <%fileNamePrefix%>_08bnd.c <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%cFile(fileNamePrefix, "_13opt.c")%> <%cFile(fileNamePrefix, "_14lnz.c")%> \
+  <%cFile(fileNamePrefix, "_08bnd.c")%> <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%cFile(fileNamePrefix, "_13opt.c")%> <%cFile(fileNamePrefix, "_14lnz.c")%> \
   <%cFile(fileNamePrefix, "_15syn.c")%> <%cFile(fileNamePrefix, "_16dae.c")%> <%cFile(fileNamePrefix, "_18spd.c")%> <%extraFiles |> extraFile => extraFile ;separator=" "%>
   GENERATEDFILES=$(MAINFILE) $(FILEPREFIX).makefile $(FILEPREFIX)_literals.h $(FILEPREFIX)_functions.h $(CFILES)
 
@@ -8647,7 +8647,7 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   MAINOBJ=<%fileNamePrefix%>.o
   CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
   <%cFile(fileNamePrefix, "_01exo.c")%> <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%cFile(fileNamePrefix, "_04set.c")%> <%fileNamePrefix%>_05evt.c <%cFile(fileNamePrefix, "_06inz.c")%> <%cFile(fileNamePrefix, "_07dly.c")%> \
-  <%fileNamePrefix%>_08bnd.c <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%cFile(fileNamePrefix, "_13opt.c")%> <%cFile(fileNamePrefix, "_14lnz.c")%> \
+  <%cFile(fileNamePrefix, "_08bnd.c")%> <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%cFile(fileNamePrefix, "_13opt.c")%> <%cFile(fileNamePrefix, "_14lnz.c")%> \
   <%cFile(fileNamePrefix, "_15syn.c")%> <%cFile(fileNamePrefix, "_16dae.c")%> <%cFile(fileNamePrefix, "_18spd.c")%> <%extraFiles |> extraFile => ' \<%\n%>  <%extraFile%>'%>
 
   OFILES=$(CFILES:.c=.o) <%System.nativeObjects(makeC89Identifier(fileNamePrefix))%>

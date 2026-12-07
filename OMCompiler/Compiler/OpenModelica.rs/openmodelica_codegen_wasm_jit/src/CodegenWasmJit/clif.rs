@@ -498,6 +498,15 @@ impl Translator<'_> {
             Op::CConst(bytes) => return self.constant(bytes.to_vec(), 8),
             Op::CSymbol(name) => return self.symbol(name, true),
             Op::CNamed(name) => return self.symbol(name, false),
+            Op::CLong(value) => {
+                let t = match core::mem::size_of::<core::ffi::c_long>() {
+                    8 => types::I64,
+                    _ => types::I32,
+                };
+                let v = self.b.ins().iconst(t, i64::from(*value));
+                self.stack.push(v);
+                return Ok(());
+            }
             Op::PtrIndex(scale) => {
                 let index = self.pop()?;
                 let index = match self.b.func.dfg.value_type(index) {

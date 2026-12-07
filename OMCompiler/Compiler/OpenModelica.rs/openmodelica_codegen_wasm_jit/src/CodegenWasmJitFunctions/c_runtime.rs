@@ -664,6 +664,24 @@ pub(super) fn emit_math_event(
     result_wty: WTy,
 ) -> Result<SigTy> {
     use we::Instruction as I;
+    // The zero-crossing functions take the value as it is now.
+    if ctx.sim()?.c_context == super::c_data::CContext::ZeroCrossings {
+        return match name {
+            "integer" | "floor" | "ceil" => {
+                let w = compile_exp(ctx, ops[0])?;
+                coerce(ctx, w, WTy::F64);
+                ctx.emit(if name == "ceil" { I::F64Ceil } else { I::F64Floor });
+                Ok(match name {
+                    "integer" => {
+                        ctx.emit(I::I32TruncSatF64S);
+                        SigTy::Int
+                    }
+                    _ => SigTy::Real,
+                })
+            }
+            _ => Err("CodegenWasmJit: div and mod in a zero crossing are not lowered for a C model"),
+        };
+    }
     match name {
         "integer" | "floor" | "ceil" => {
             let w = compile_exp(ctx, ops[0])?;
@@ -855,13 +873,21 @@ pub(super) fn emit_div_mod(
     Ok(if int { SigTy::Int } else { SigTy::Real })
 }
 
-/// The static data of the variable `cref`: pushes the array it is in
-/// (`modelData->realVarsData`, ...), and gives the value type and the offsets
-/// in that array of its name and of the data of its start value.
-fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<(WTy, u32, u32)> {
+/// Where the static data of a variable is: the value type, and the offsets in
+/// the array of static data (`modelData->realVarsData`, ...) of its name, of
+/// the data of its start value and of `time_unvarying`.
+struct StaticData {
+    wty: WTy,
+    name: u32,
+    start: u32,
+    time_unvarying: u32,
+}
+
+/// The static data of the variable `cref`; pushes the array it is in.
+fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticData> {
     use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
     use core::mem::{offset_of, size_of};
-    const NOT_LOWERED: &str = "CodegenWasmJit: start value of this variable is not lowered for a C model";
+    const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
     let (off, wty) = {
         let sim = ctx.sim()?;
         let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_LOWERED)?;
@@ -872,25 +898,29 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<(WTy, u
     };
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
     let (region, rel) = c.resolve(plain_off(off)?)?;
+    // (size, name, start data, time_unvarying, bytes of a value)
     let real = (
         size_of::<STATIC_REAL_DATA>(),
         offset_of!(STATIC_REAL_DATA, info.name),
         offset_of!(STATIC_REAL_DATA, attribute.start.data),
+        offset_of!(STATIC_REAL_DATA, time_unvarying),
         8,
     );
     let integer = (
         size_of::<STATIC_INTEGER_DATA>(),
         offset_of!(STATIC_INTEGER_DATA, info.name),
         offset_of!(STATIC_INTEGER_DATA, attribute.start.data),
+        offset_of!(STATIC_INTEGER_DATA, time_unvarying),
         4,
     );
     let boolean = (
         size_of::<STATIC_BOOLEAN_DATA>(),
         offset_of!(STATIC_BOOLEAN_DATA, info.name),
         offset_of!(STATIC_BOOLEAN_DATA, attribute.start.data),
+        offset_of!(STATIC_BOOLEAN_DATA, time_unvarying),
         4,
     );
-    let (array, (size, name, start, stride)) = match region {
+    let (array, (size, name, start, time_unvarying, stride)) = match region {
         CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), real),
         CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), real),
         CRegion::IntegerVars => (offset_of!(MODEL_DATA, integerVarsData), integer),
@@ -903,14 +933,19 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<(WTy, u
     ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(array as u32));
     let element = rel / stride * size as u32;
-    Ok((wty, element + name as u32, element + start as u32))
+    Ok(StaticData {
+        wty,
+        name: element + name as u32,
+        start: element + start as u32,
+        time_unvarying: element + time_unvarying as u32,
+    })
 }
 
 /// `$START.cref := rhs` of `equationSimpleAssign`: the start value, the
 /// variable, and the log line.
 pub(super) fn emit_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: RhsSource) -> Result<bool> {
     use we::Instruction as I;
-    let (wty, name, start) = emit_static_data(ctx, cref)?;
+    let StaticData { wty, name, start, .. } = emit_static_data(ctx, cref)?;
     let array = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalSet(array));
     let w = rhs.push(ctx)?;
@@ -940,11 +975,170 @@ pub(super) fn emit_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: 
 /// The value of `$START.cref`.
 pub(super) fn emit_start_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<WTy> {
     use we::Instruction as I;
-    let (wty, _, start) = emit_static_data(ctx, cref)?;
+    let StaticData { wty, start, .. } = emit_static_data(ctx, cref)?;
     ctx.emit(Op::PtrLoad(start));
     ctx.emit(match wty {
         WTy::F64 => I::F64Load(mem_arg(0, 3)),
         _ => I::I32Load(mem_arg(0, 2)),
     });
     Ok(wty)
+}
+
+/// The `DIVISION` macro (util/division.h) of the contexts other than the
+/// simulation context, with `a` and `b` on the stack.
+pub(super) fn emit_division(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
+    use we::Instruction as I;
+    let (ta, tb) = (ctx.alloc_temp(WTy::F64), ctx.alloc_temp(WTy::F64));
+    ctx.emit(I::LocalSet(tb));
+    ctx.emit(I::LocalSet(ta));
+    ctx.emit(I::LocalGet(ta));
+    ctx.emit(I::LocalGet(tb));
+    ctx.emit(I::F64Const(0.0f64.into()));
+    ctx.emit(I::F64Eq);
+    emit_unlikely_if(ctx, we::BlockType::Result(we::ValType::F64));
+    let (file, line) = match &ctx.src_loc {
+        Some(i) => (
+            openmodelica_util::Testsuite::friendly(i.fileName.clone()).unwrap_or_else(|_| i.fileName.clone()),
+            i.lineNumberStart,
+        ),
+        None => (Default::default(), 0),
+    };
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::LocalGet(tb));
+    ctx.emit(Op::CStr(dumped_exp(e2)?.as_str().into()));
+    emit_sim_time(ctx)?;
+    ctx.emit(Op::CStr(file.as_str().into()));
+    ctx.emit(Op::CLong(line));
+    // `noThrowDivZero ? 1 : 0`.
+    info_field(ctx, NO_THROW_DIV_ZERO)?;
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::I32Ne);
+    let long = match core::mem::size_of::<core::ffi::c_long>() {
+        8 => VTy::Ptr,
+        _ => VTy::I32,
+    };
+    ctx.emit(Op::CCall(Arc::new(CFn {
+        name: "division_error_time".into(),
+        params: vec![VTy::Ptr, VTy::F64, VTy::Ptr, VTy::F64, VTy::Ptr, long, VTy::I32].into(),
+        result: Some(VTy::F64),
+    })));
+    ctx.emit(I::Else);
+    ctx.emit(I::LocalGet(tb));
+    ctx.emit(I::End);
+    ctx.emit(I::F64Div);
+    Ok(WTy::F64)
+}
+
+/// A relation in a zero-crossing function: `relationhysteresisZC`
+/// (simulation/solver/model_help.h) for Reals, the stored value for a time
+/// event.
+pub(super) fn emit_relation_zc(
+    ctx: &mut FnCtx,
+    e1: &metamodelica::Ref<DAE::Exp>,
+    op: &DAE::Operator,
+    e2: &metamodelica::Ref<DAE::Exp>,
+    index: i32,
+    time_event: bool,
+) -> Result<WTy> {
+    use super::c_data::MARK_RELATIONS_OUTSIDE;
+    use DAE::Operator as O;
+    use we::Instruction as I;
+    let (cmp, zc) = match op {
+        O::LESS { .. } => (I::F64Lt, "LessZC"),
+        O::LESSEQ { .. } => (I::F64Le, "LessEqZC"),
+        O::GREATER { .. } => (I::F64Gt, "GreaterZC"),
+        O::GREATEREQ { .. } => (I::F64Ge, "GreaterEqZC"),
+        _ => return compile_relation_fresh(ctx, e1, op, e2),
+    };
+    let at = mem_arg(index as u32 * 4, 2);
+    if time_event {
+        ctx.emit_c_base(CRegion::StoredRelations)?;
+        ctx.emit(I::I32Load(at));
+        return Ok(WTy::I32);
+    }
+    if !relation_is_real(op)? {
+        return compile_relation_fresh(ctx, e1, op, e2);
+    }
+    let zc = Arc::new(CFn::runtime(zc, ZC_PARAMS, Some(VTy::I32)));
+    let (a, b, n1, n2) = (
+        ctx.alloc_temp(WTy::F64),
+        ctx.alloc_temp(WTy::F64),
+        ctx.alloc_temp(WTy::F64),
+        ctx.alloc_temp(WTy::F64),
+    );
+    let (direction, mark, res) = (
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+    );
+    for (e, t) in [(e1, n1), (e2, n2)] {
+        let w = compile_exp(ctx, &relation_nominal(e))?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::LocalSet(t));
+    }
+    for (e, t) in [(e1, a), (e2, b)] {
+        let w = compile_exp(ctx, e)?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::LocalSet(t));
+    }
+    ctx.emit_c_base(CRegion::StoredRelations)?;
+    ctx.emit(I::I32Load(at));
+    ctx.emit(I::LocalSet(direction));
+    info_field(ctx, MARK_RELATIONS_OUTSIDE)?;
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::I32Ne);
+    ctx.emit(I::LocalSet(mark));
+    let banded = |ctx: &mut FnCtx| {
+        for t in [a, b, n1, n2] {
+            ctx.emit(I::LocalGet(t));
+        }
+    };
+    // mark && relationsSettled[index] == direction && a == b
+    ctx.emit(I::LocalGet(mark));
+    ctx.emit_c_base(CRegion::RelationsSettled)?;
+    ctx.emit(I::I32Load(at));
+    ctx.emit(I::LocalGet(direction));
+    ctx.emit(I::I32Eq);
+    ctx.emit(I::I32And);
+    ctx.emit(I::LocalGet(a));
+    ctx.emit(I::LocalGet(b));
+    ctx.emit(I::F64Eq);
+    ctx.emit(I::I32And);
+    ctx.emit(I::If(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(a));
+    ctx.emit(I::LocalGet(b));
+    ctx.emit(cmp);
+    ctx.emit(I::LocalSet(res));
+    ctx.emit(I::Else);
+    banded(ctx);
+    ctx.emit(I::LocalGet(direction));
+    ctx.emit(Op::CCall(zc.clone()));
+    ctx.emit(I::LocalSet(res));
+    ctx.emit(I::End);
+    // if (mark && op_zc(..., !direction) == direction) relationsOutside[index] = direction;
+    ctx.emit(I::LocalGet(mark));
+    ctx.emit(I::If(we::BlockType::Empty));
+    banded(ctx);
+    ctx.emit(I::LocalGet(direction));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(Op::CCall(zc));
+    ctx.emit(I::LocalGet(direction));
+    ctx.emit(I::I32Eq);
+    ctx.emit(I::If(we::BlockType::Empty));
+    ctx.emit_c_base(CRegion::RelationsOutside)?;
+    ctx.emit(I::LocalGet(direction));
+    ctx.emit(I::I32Store(at));
+    ctx.emit(I::End);
+    ctx.emit(I::End);
+    ctx.emit(I::LocalGet(res));
+    Ok(WTy::I32)
+}
+
+/// `<type>ParameterData[i].time_unvarying = 1` (or `VarsData`) for the
+/// variable `cref`.
+pub(crate) fn emit_time_unvarying(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<()> {
+    let data = emit_static_data(ctx, cref)?;
+    ctx.emit(we::Instruction::I32Const(1));
+    ctx.emit(we::Instruction::I32Store(mem_arg(data.time_unvarying, 2)));
+    Ok(())
 }

@@ -285,6 +285,48 @@ pub(super) fn glue(
         files.push("_06inz.c");
     }
 
+    // `simulationFile_bnd`: no attribute equations, no external objects, no
+    // tunable parameters.
+    let literal = |eq: &SimCode::SimEqSystem| match eq {
+        SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { exp, .. } => matches!(
+            &**exp,
+            DAE::Exp::ICONST { .. } | DAE::Exp::RCONST { .. } | DAE::Exp::BCONST { .. } | DAE::Exp::ENUM_LITERAL { .. }
+        ),
+        _ => false,
+    };
+    let starts: Vec<i32> = lst(&sim_code.startValueEquations).map(|eq| eq_index_of(eq)).collect();
+    if sim_code.nominalValueEquations.is_empty()
+        && sim_code.minValueEquations.is_empty()
+        && sim_code.maxValueEquations.is_empty()
+        && sim_code.extObjInfo.vars.is_empty()
+        && lst(&sim_code.paramDeps.eqs).all(|e| e.eq.is_none())
+        && starts.iter().all(|index| done.contains(index))
+        && lst(&sim_code.parameterEquations).all(|eq| literal(eq) || is_native(eq, done))
+    {
+        if let Some(parameters) = bound_parameters(sim_code, prefix, state, by_name, literals, &literal) {
+            work.extend(parameters);
+            let mut b = Body::model();
+            for message in ["updating min-values", "updating max-values", "updating nominal-values"] {
+                b.op(Op::CStr(message.into()));
+                b.call("omc_init_message_open", &[VTy::Ptr], None);
+                b.call("omc_init_message_close", &[], None);
+            }
+            b.op(Op::CStr("updating primary start-values".into()));
+            b.call("omc_init_message_open", &[VTy::Ptr], None);
+            for index in &starts {
+                b.call_model(eq_fn(*index));
+            }
+            b.call("omc_init_message_close", &[], None);
+            b.op(I::I32Const(0));
+            work.push(b.job(format!("{prefix}_updateBoundVariableAttributes"), Some(VTy::I32)));
+
+            let mut b = Body::new(&[VTy::Ptr; 3]);
+            b.op(I::I32Const(0));
+            work.push(b.job(format!("{prefix}_updateTunableParameters"), Some(VTy::I32)));
+            files.push("_08bnd.c");
+        }
+    }
+
     // `optimizationComponents` of a model without an optimization goal.
     if sim_code.classAttributes.is_empty() {
         for (name, params) in [
@@ -456,4 +498,57 @@ fn emit_system(b: &mut Body, info: u32, list: String) {
     b.op(I::End);
     b.op(I::End);
     b.op(I::End);
+}
+
+/// `functionUpdateBoundParameters`: the assignments of literals with
+/// `time_unvarying = 1`, then the other parameter equations. `None` when an
+/// assignment cannot be lowered.
+fn bound_parameters(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    literal: &dyn Fn(&SimCode::SimEqSystem) -> bool,
+) -> Option<Vec<Work>> {
+    use crate::CodegenWasmJitFunctions::c_runtime::emit_time_unvarying;
+    let mut work = Vec::new();
+    let others: Vec<i32> = lst(&sim_code.parameterEquations)
+        .filter(|eq| !literal(eq))
+        .filter(|eq| !matches!(&***eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()))
+        .filter_map(|eq| general_index(eq))
+        .collect();
+    let list = format!("{prefix}_native_updateBoundParameters");
+    for spec in list_specs(prefix, list.clone(), &others, false, false) {
+        work.push(spec_work(state, by_name, literals, prefix, spec));
+    }
+    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    for eq in lst(&sim_code.parameterEquations).filter(|eq| literal(eq)) {
+        let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { cref, exp, .. } = &**eq else {
+            return None;
+        };
+        let lhs = DAE::Exp::CREF {
+            componentRef: cref.clone(),
+            ty: t_real(),
+        };
+        ctx.sim_assign(&lhs, exp).ok()?;
+        emit_time_unvarying(&mut ctx, cref).ok()?;
+    }
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(Op::CCall(Arc::new(CFn {
+        name: list.into(),
+        params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+        result: None,
+    })));
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: format!("{prefix}_updateBoundParameters"),
+        params: vec![VTy::Ptr; 2],
+        result: Some(VTy::I32),
+        locals,
+        ops,
+    }));
+    Some(work)
 }

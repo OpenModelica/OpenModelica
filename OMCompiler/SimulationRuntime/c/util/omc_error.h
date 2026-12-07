@@ -87,6 +87,9 @@ void omc_nls_failed(threadData_t *threadData, int index, double time);
 void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
                                       double *res, int size, double time);
 /* What the generated code of a model without the feature does. */
+/* A block of OMC_LOG_INIT messages. */
+void omc_init_message_open(const char *message);
+void omc_init_message_close(void);
 void omc_no_optimica(void);
 const char* omc_linearization_disabled(void);
 void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized);

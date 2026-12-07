@@ -920,6 +920,16 @@ void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const
   raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, equationIndexes, "residualFunc%d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
 }
 
+void omc_init_message_open(const char *message)
+{
+  infoStreamPrint(OMC_LOG_INIT, 1, "%s", message);
+}
+
+void omc_init_message_close(void)
+{
+  messageClose(OMC_LOG_INIT);
+}
+
 void omc_no_optimica(void)
 {
   throwStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");
