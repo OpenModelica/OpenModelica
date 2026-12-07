@@ -2491,7 +2491,30 @@ public
 
     // get all iterators from the equation body
     Equation.map(eqn, function collectIterators(variables = variables, set = set));
+
+    // for-statements need their iterator even if the body does not use it
+    () := match eqn
+      case Equation.ALGORITHM() algorithm
+        for stmt in eqn.alg.statements loop
+          Statement.apply(stmt, function collectStatementIterator(variables = variables, set = set));
+        end for;
+      then ();
+      else ();
+    end match;
   end lowerEquationIterators;
+
+  function collectStatementIterator
+    input Statement stmt;
+    input VariablePointers variables;
+    input UnorderedSet<VariablePointer> set;
+  algorithm
+    () := match stmt
+      case Statement.FOR() algorithm
+        collectIterator(stmt.iterator, variables, set);
+      then ();
+      else ();
+    end match;
+  end collectStatementIterator;
 
   function lowerIterator
     input ComponentRef iterator;
