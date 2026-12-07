@@ -948,9 +948,10 @@ uniontype BackendDAEModeData
     Integer numResVars;
 
     Option<Variables> modelVars;
+    list<Equation> algStateCSEEqns "the equations $cse = call of the $cse variables in algStateVars";
   end BDAE_MODE_DATA;
 end BackendDAEModeData;
-constant BackendDAEModeData emptyDAEModeData = BDAE_MODE_DATA({},{},0,NONE());
+constant BackendDAEModeData emptyDAEModeData = BDAE_MODE_DATA({},{},0,NONE(),{});
 
 annotation(__OpenModelica_Interface="backend_types");
 end BackendDAE;

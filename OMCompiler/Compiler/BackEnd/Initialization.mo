@@ -2771,7 +2771,6 @@ protected
   list<DAE.ComponentRef> crefs;
   list<BackendDAE.Var> vars = {};
   list<BackendDAE.Equation> eqns = {};
-  BackendDAE.BackendDAE dae;
 algorithm
   for syst in inSimDAE.eqs loop
     if not listEmpty(syst.stateSets) then
@@ -2782,6 +2781,19 @@ algorithm
       (vars, eqns) := simulationOnlyEquations(syst, crefs, inInitDAE, vars, eqns);
     end if;
   end for;
+  outInitDAE := appendEquations(inInitDAE, vars, eqns);
+end addStateSetJacobianInputs;
+
+public function appendEquations
+  "Adds a system of the given equations and the variables they solve to the
+   end of the initial system."
+  input BackendDAE.BackendDAE inInitDAE;
+  input list<BackendDAE.Var> vars;
+  input list<BackendDAE.Equation> eqns;
+  output BackendDAE.BackendDAE outInitDAE = inInitDAE;
+protected
+  BackendDAE.BackendDAE dae;
+algorithm
   if listEmpty(eqns) then
     return;
   end if;
@@ -2790,7 +2802,7 @@ algorithm
   dae := BackendDAEUtil.causalizeDAE(dae, SOME((BackendDAE.NO_INDEX_REDUCTION(), BackendDAE.EXACT())),
     BackendDAEUtil.getMatchingAlgorithm(NONE()), BackendDAEUtil.getIndexReductionMethod(SOME("none")), false);
   outInitDAE.eqs := listAppend(inInitDAE.eqs, dae.eqs);
-end addStateSetJacobianInputs;
+end appendEquations;
 
 protected function stateSetJacobianCrefs
   input BackendDAE.Jacobian inJacobian;
@@ -2809,7 +2821,7 @@ algorithm
   end match;
 end stateSetJacobianCrefs;
 
-protected function simulationOnlyEquations
+public function simulationOnlyEquations
   "Collects the equations of inSyst that solve the variables in inCrefs that
    the initial system does not have, and recursively those of the variables
    these equations use."
@@ -2828,6 +2840,7 @@ protected
   list<DAE.ComponentRef> work = inCrefs;
   DAE.ComponentRef cr;
   BackendDAE.Equation eqn;
+  list<BackendDAE.Var> solvedVars;
 algorithm
   for comp in BackendDAEUtil.getStrongComponents(inSyst) loop
     solved := solvedEquations(comp, solved);
@@ -2861,15 +2874,61 @@ algorithm
         arrayUpdate(seen, i, true);
         if not (added[e] or isInitialSystemVar(BackendVariable.varCref(BackendVariable.getVarAt(inSyst.orderedVars, i)), inInitDAE)) then
           arrayUpdate(added, e, true);
-          eqn := BackendEquation.get(inSyst.orderedEqs, e);
+          (eqn, solvedVars) := withoutInitialOutputs(BackendEquation.get(inSyst.orderedEqs, e),
+            list(BackendVariable.getVarAt(inSyst.orderedVars, v) for v in eqnVars[e]), inInitDAE);
           eqns := eqn :: eqns;
-          vars := List.append_reverse(list(BackendVariable.getVarAt(inSyst.orderedVars, v) for v in eqnVars[e]), vars);
+          vars := List.append_reverse(solvedVars, vars);
           work := List.append_reverse(BackendEquation.equationCrefs(eqn), work);
         end if;
       end if;
     end for;
   end while;
 end simulationOnlyEquations;
+
+public function withoutInitialOutputs
+  "Removes the variables that the initial system has from inVars, the
+   variables that inEqn solves, and makes their outputs wildcards. Only a
+   tuple equation can drop outputs; other equations keep all variables."
+  input BackendDAE.Equation inEqn;
+  input list<BackendDAE.Var> inVars;
+  input BackendDAE.BackendDAE inInitDAE;
+  output BackendDAE.Equation eqn = inEqn;
+  output list<BackendDAE.Var> vars = inVars;
+protected
+  list<BackendDAE.Var> newVars = {};
+  list<DAE.Exp> lhs;
+algorithm
+  for v in inVars loop
+    if not isInitialSystemVar(v.varName, inInitDAE) then
+      newVars := v :: newVars;
+    end if;
+  end for;
+  if listLength(newVars) == listLength(inVars) then
+    return;
+  end if;
+
+  () := match eqn
+    case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhs))
+      algorithm
+        eqn.left := DAE.TUPLE(list(if isInitialOutput(e, inInitDAE) then DAE.CREF(DAE.WILD(), DAE.T_UNKNOWN_DEFAULT) else e for e in lhs));
+        eqn.size := listLength(newVars);
+        vars := listReverse(newVars);
+      then ();
+    else ();
+  end match;
+end withoutInitialOutputs;
+
+protected function isInitialOutput
+  input DAE.Exp inExp;
+  input BackendDAE.BackendDAE inInitDAE;
+  output Boolean b;
+algorithm
+  b := match inExp
+    case DAE.CREF(componentRef = DAE.WILD()) then false;
+    case DAE.CREF() then isInitialSystemVar(inExp.componentRef, inInitDAE);
+    else false;
+  end match;
+end isInitialOutput;
 
 protected function solvedEquations
   input BackendDAE.StrongComponent inComp;
