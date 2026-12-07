@@ -56,7 +56,12 @@ const ROUTE_CASES::Vector{Pair{String, RouteCase}} = [
 ]
 
 if isempty(get(ENV, "OPENMODELICAHOME", ""))
+  #= CI must run them: a run without omc is not a pass there. =#
+  get(ENV, "CI", "") == "true" && error("OPENMODELICAHOME is not set: the OMCompiler tests need omc's install tree")
   @warn "OPENMODELICAHOME is not set; skipping the OMCompiler tests"
+  @testset "OMCompiler (skipped: no OPENMODELICAHOME)" begin
+    @test_skip false
+  end
 else
   OMCompiler.init()
 
@@ -137,6 +142,47 @@ else
       @test isapprox(OMBackend.variableValues(sol, "x")[end], exp(-1.0); rtol = 1e-6)
       local sol2 = OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0), reltol = 1e-8, abstol = 1e-10)
       @test isapprox(OMBackend.variableValues(sol2, "x")[end], exp(-2.0); rtol = 1e-6)
+      #= `parameters` without `tunableParameters`: compiled tunable. =#
+      local sol3 = OMCompiler.simulate(fm; tspan = (0, 1), parameters = Dict(:k => 3.0), reltol = 1e-8, abstol = 1e-10)
+      @test isapprox(OMBackend.variableValues(sol3, "x")[end], exp(-3.0); rtol = 1e-6)
+    end
+
+    #= A zeroDerivative input that changes (OMBackend's test/Models/ZeroFlow.mo ValveOpening): the Jacobian takes the
+       partial by k numerically. Lowered as noDerivative it is 0 and the solve takes 334717 steps instead of 60. =#
+    @testset "zeroDerivative input" begin
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate("Valve.M"; string = """
+        package Valve
+          function dp
+            input Real m;
+            input Real k;
+            output Real y;
+          protected
+            Real r = m / k;
+          algorithm
+            y := if m > 0 then r ^ 2 else -r ^ 2;
+            annotation(Inline = false, derivative(zeroDerivative = k) = dpDer);
+          end dp;
+          function dpDer
+            input Real m;
+            input Real k;
+            input Real der_m;
+            output Real der_y;
+          algorithm
+            der_y := 2 * abs(m) / k ^ 2 * der_m;
+          end dpDer;
+          model M
+            Real x(start = 0.1, fixed = true);
+            Real m(start = 0.3);
+            Real k;
+          equation
+            der(x) = -m;
+            k = 1 + m ^ 2;
+            x = dp(m, k);
+          end M;
+        end Valve;""")
+      local sol = OMCompiler.simulate(fm; tspan = (0, 0.5), reltol = 1e-8, abstol = 1e-8)
+      @test string(sol.retcode) == "Success"
+      @test length(sol.t) < 1000
     end
   end
 end

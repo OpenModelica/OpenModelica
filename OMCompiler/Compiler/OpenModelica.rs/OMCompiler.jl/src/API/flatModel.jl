@@ -142,7 +142,8 @@ function instantiate(model::String = ""; file::String = "", string::String = "",
   end
   local flat::Node = convertvalue(p)
   local functions::Vector{Node} = Node[f for f in something(convertvalue(fns[]), Node[])]
-  return FlatModel(name, flat, functions)
+  #= omc's name of the class, the name translate gives the model (LowerFlatModel), not the text passed. =#
+  return FlatModel(apply("Path.toString", flat.name), flat, functions)
 end
 
 """
@@ -194,7 +195,7 @@ end
 Translate `fm` (`translate`, with `tunableParameters`) and simulate it with `OMBackend.simulate`. `kwargs` go to
 the function they belong to: `warnMissingStartValues`, `eliminateNonDynamic`, `observedFilter` and `checkSimCode` to
 `OMBackend.translate`; `mode` to both; the rest (`reltol`, `solver`, `parameters`, ...) to `OMBackend.simulate`.
-Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
+The names in `parameters` are compiled tunable too. Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
 """
 function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
                   tunableParameters::Vector{String} = String[], kwargs...)
@@ -202,6 +203,9 @@ function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
     (:warnMissingStartValues, :eliminateNonDynamic, :observedFilter, :checkSimCode)
   local translateKwargs = (; (k => v for (k, v) in kwargs if k === :mode || k in translateOnly)...)
   local simulateKwargs = (; (k => v for (k, v) in kwargs if !(k in translateOnly))...)
-  translate(fm; tunableParameters, translateKwargs...)
+  #= OMBackend.simulate sets only parameters compiled tunable: those of `parameters` are. =#
+  local tunable::Vector{String} = haskey(kwargs, :parameters) ?
+    unique!(vcat(tunableParameters, String[string(k) for k in keys(kwargs[:parameters])])) : tunableParameters
+  translate(fm; tunableParameters = tunable, translateKwargs...)
   return OMBackend.simulate(fm.name; tspan = (Float64(tspan[1]), Float64(tspan[2])), simulateKwargs...)
 end

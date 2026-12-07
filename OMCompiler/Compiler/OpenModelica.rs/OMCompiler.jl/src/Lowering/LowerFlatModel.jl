@@ -38,8 +38,9 @@
 
 The flat model of omc's frontend (an `NFFlatModel` node) lowered into OMBackend's OMJLIR, as OMBackend's
 `OMBackendOMFrontendExt.LowerFlatModel` lowers OMFrontend.jl's. Its order and forms are that module's; the helpers on
-OMJLIR alone are `OMBackend.LowerUtil`'s. Moved from OMBackend 1.1.0 (`ext/OMBackendOMCompilerExt.jl`, b906108); the changes of OMBackend 2.0.1 and 2.0.2 to
-the OMFrontend lowering are not mirrored (see the README's Limits).
+OMJLIR alone are `OMBackend.LowerUtil`'s. Moved from OMBackend 1.1.0 (`ext/OMBackendOMCompilerExt.jl`, b906108).
+Of OMBackend 2.0.1 and 2.0.2's changes to the OMFrontend lowering only `zeroInputs` is mirrored (see the README's
+Limits).
 """
 module LowerFlatModel
 
@@ -682,14 +683,19 @@ function cachedFunctionName(node::Node)::Union{Nothing, Symbol}
   return Symbol(apply("Function.name", first(cache.funcs)))
 end
 
-"A function's derivative annotations of order 1, as LowerFlatModel.lowerFunction takes them."
+"""
+A function's derivative annotations of order 1, as LowerFlatModel.lowerFunction takes them. omc's conditions are
+(input index, name, ZERO_DERIVATIVE or NO_DERIVATIVE); the zeroDerivative inputs also go to `zeroInputs` (OMBackend
+differentiates by them numerically in the Jacobian).
+"""
 function lowerDerivatives(fn::Node)::Vector{IR.FunctionDerivative}
   local out = IR.FunctionDerivative[]
   for d in fn.derivatives
     (ctor(d.order) === :INTEGER && d.order.value == 1) || continue
     local name = cachedFunctionName(d.derivativeFn)
     name === nothing && continue
-    push!(out, IR.FunctionDerivative(name, 1, Int[c[1] for c in d.conditions]))
+    push!(out, IR.FunctionDerivative(name, 1, Int[c[1] for c in d.conditions],
+                                     Int[c[1] for c in d.conditions if c[3].literal === :ZERO_DERIVATIVE]))
   end
   return out
 end

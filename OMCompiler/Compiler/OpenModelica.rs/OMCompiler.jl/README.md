@@ -43,7 +43,8 @@ OMBackend.variableValues(sol, "inertia3.w")
 Modelica. A model omc cannot instantiate raises a `ModelicaError` with omc's messages.
 `OMCompiler.translate(fm)` only translates; the model is then simulated by name with
 `OMBackend.simulate`. `tunableParameters` (in `translate` and `simulate`) keeps parameters
-tunable, as in `OM.translate`: a simulation of the same build sets them.
+tunable, as in `OM.translate`: a simulation of the same build sets them. `simulate(fm; parameters)`
+makes the parameters it sets tunable.
 
 ```julia
 OMCompiler.translate(fm; tunableParameters = ["spring.c"])
@@ -60,14 +61,20 @@ OMCompiler.apply("ComponentRef.toString", fm.model.variables[1].name)
 ## Tests
 
 `Pkg.test("OMCompiler")` with `OPENMODELICAHOME` set to an install tree of the Rust port. Without
-it the suite warns and runs nothing: it still reports success.
+it the suite warns and reports one skipped test; with `CI=true` it fails.
 
 ## Limits
 
-The lowering (`src/Lowering/LowerFlatModel.jl`) is OMBackend's omc lowering of 1.1.0. It has not been
-updated for OMBackend 2.0.1 and 2.0.2 changes to the OMFrontend lowering: a for-equation in a
-when-equation, `zeroDerivative` inputs of a function derivative (`zeroInputs` stays empty, so they
-count as `noDerivative`), parameter equations left in the equation section, and `y[:]` targets.
-One small model of each simulates correctly through omc (omc's frontend hands the lowering a form it
-handles); larger models with these shapes (Buildings) are untested. Tested: the 6 models in
-`test/runtests.jl` and 12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).
+The lowering (`src/Lowering/LowerFlatModel.jl`) is OMBackend's omc lowering of 1.1.0, with the
+`zeroDerivative` inputs of function derivatives added. Not ported from OMBackend's OMFrontend lowering
+(2.0.1, 2.0.2):
+
+- inverse annotations (`inverse(u = f_inv(y, ...))`): the lowered functions have none, so OMBackend
+  does not solve an equation by a function's inverse;
+- parameter equations in the equation section (a record parameter bound by an external function,
+  `fixed = false`): OMBackend's OMFrontend lowering moves them to the initial equations, this one does not.
+
+A for-equation in a when-equation and `y[:]` targets need no port: omc's frontend hands the lowering a
+form it handles (one small model each simulates correctly). Larger models with these shapes
+(Buildings) are untested. Tested with OMBackend 2.0.2 and 2.1.0: the 7 models `test/runtests.jl` simulates and
+12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).
