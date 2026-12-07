@@ -33,6 +33,8 @@
 #include "omc_init.h"
 #include "simulation_options.h"
 #include "ModelicaUtilitiesExtra.h"
+#include "real_array.h"
+#include "integer_array.h"
 
 const FILE_INFO omc_dummyFileInfo = omc_dummyFileInfo_val;
 
@@ -1081,6 +1083,21 @@ int omc_external_call(threadData_t *threadData, void (*body)(threadData_t*, void
     omc_external_error(threadData);
   }
   return omc_ext_threw_;
+}
+
+void omc_attribute_message(const char *attribute, const base_array_t *values, int isInteger, int isScalar,
+                           const char *name)
+{
+  char buffer[2048];
+  if (!omc_useStream[OMC_LOG_INIT_V]) {
+    return;
+  }
+  if (isInteger) {
+    integer_vector_to_string(values, isScalar, buffer, 2048);
+  } else {
+    real_vector_to_string(values, isScalar, buffer, 2048);
+  }
+  infoStreamPrint(OMC_LOG_INIT_V, 0, "%s(%s=%s)", name, attribute, buffer);
 }
 
 void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value)

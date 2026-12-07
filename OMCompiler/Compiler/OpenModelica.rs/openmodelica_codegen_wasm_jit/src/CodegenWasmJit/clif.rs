@@ -888,6 +888,12 @@ impl Translator<'_> {
             }
             I::F64Load(m) => self.load(types::F64, Self::offset(m)?)?,
             I::I32Load(m) => self.load(types::I32, Self::offset(m)?)?,
+            I::I32Load8U(m) => {
+                let off = Self::offset(m)?;
+                let a = self.address()?;
+                let v = self.b.ins().uload8(types::I32, ir::MemFlagsData::trusted(), a, off);
+                self.stack.push(v);
+            }
             I::F64Store(m) => self.store(types::F64, Self::offset(m)?)?,
             I::I32Store(m) => self.store(types::I32, Self::offset(m)?)?,
             I::Block(bt) => {

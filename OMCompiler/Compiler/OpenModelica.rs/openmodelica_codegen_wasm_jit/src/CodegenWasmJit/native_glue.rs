@@ -205,8 +205,8 @@ pub(super) fn glue(
         files.push("_07dly.c");
     }
 
-    // `functionCallExternalObjectDestructors` of a model without external objects.
-    if sim_code.extObjInfo.vars.is_empty() {
+    // `functionCallExternalObjectDestructors`.
+    if let Some(destructors) = ext_obj_destructors(sim_code) {
         let ext_objs = offset_of!(abi::SIMULATION_INFO, extObjs) as u32;
         let mut b = Body::model();
         let info = b.simulation_info();
@@ -216,6 +216,7 @@ pub(super) fn glue(
         b.op(I::I32Eqz);
         b.op(I::I32Eqz);
         b.op(I::If(we::BlockType::Empty));
+        emit_destructors(&mut |op| b.op(op), destructors.iter().rev());
         b.op(I::LocalGet(info));
         b.op(Op::PtrLoad(ext_objs));
         b.call("free", &[VTy::Ptr], None);
@@ -311,8 +312,7 @@ pub(super) fn glue(
         files.push("_06inz.c");
     }
 
-    // `simulationFile_bnd`: no attribute equations, no external objects, no
-    // tunable parameters.
+    // `simulationFile_bnd`.
     let literal = |eq: &SimCode::SimEqSystem| match eq {
         SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { exp, .. } => matches!(
             &**exp,
@@ -321,20 +321,38 @@ pub(super) fn glue(
         _ => false,
     };
     let starts: Vec<i32> = lst(&sim_code.startValueEquations).map(|eq| eq_index_of(eq)).collect();
-    if sim_code.nominalValueEquations.is_empty()
-        && sim_code.minValueEquations.is_empty()
-        && sim_code.maxValueEquations.is_empty()
-        && sim_code.extObjInfo.vars.is_empty()
-        && lst(&sim_code.paramDeps.eqs).all(|e| e.eq.is_none())
+    let attributes = attribute_equations(sim_code, prefix, state, by_name, literals);
+    let tunable: Option<Vec<(u32, i32)>> = lst(&sim_code.paramDeps.eqs)
+        .enumerate()
+        .filter_map(|(k, e)| e.eq.as_ref().map(|eq| (k, eq)))
+        .map(|(k, eq)| {
+            general_index(eq)
+                .filter(|index| done.contains(index))
+                .map(|index| (k as u32, index))
+        })
+        .collect();
+    if attributes.is_some()
+        && ext_obj_destructors(sim_code).is_some()
+        && let Some(tunable) = tunable
         && starts.iter().all(|index| done.contains(index))
         && lst(&sim_code.parameterEquations).all(|eq| literal(eq) || is_native(eq, done))
     {
-        if let Some(parameters) = bound_parameters(sim_code, prefix, state, by_name, literals, &literal) {
+        if let (Some(parameters), Some((attribute_work, calls))) = (
+            bound_parameters(sim_code, prefix, state, by_name, literals, &literal),
+            attributes,
+        ) {
             work.extend(parameters);
+            work.extend(attribute_work);
             let mut b = Body::model();
-            for message in ["updating min-values", "updating max-values", "updating nominal-values"] {
+            for (message, indices) in ["updating min-values", "updating max-values", "updating nominal-values"]
+                .into_iter()
+                .zip(&calls)
+            {
                 b.op(Op::CStr(message.into()));
                 b.call("omc_init_message_open", &[VTy::Ptr], None);
+                for index in indices {
+                    b.call_model(eq_fn(*index));
+                }
                 b.call("omc_init_message_close", &[], None);
             }
             b.op(Op::CStr("updating primary start-values".into()));
@@ -347,6 +365,19 @@ pub(super) fn glue(
             work.push(b.job(format!("{prefix}_updateBoundVariableAttributes"), Some(VTy::I32)));
 
             let mut b = Body::new(&[VTy::Ptr; 3]);
+            for (k, index) in &tunable {
+                b.op(I::LocalGet(2));
+                b.op(I::I32Load8U(mem_arg(*k, 0)));
+                b.op(I::If(we::BlockType::Empty));
+                b.call_model(eq_fn(*index));
+                b.op(I::LocalGet(1));
+                b.op(I::I32Load(mem_arg(ERROR_STATE, 2)));
+                b.op(I::If(we::BlockType::Empty));
+                b.op(I::I32Const(1));
+                b.op(I::Return);
+                b.op(I::End);
+                b.op(I::End);
+            }
             b.op(I::I32Const(0));
             work.push(b.job(format!("{prefix}_updateTunableParameters"), Some(VTy::I32)));
             files.push("_08bnd.c");
@@ -616,6 +647,18 @@ fn bound_parameters(
         ctx.sim_assign(&lhs, exp).ok()?;
         emit_time_unvarying(&mut ctx, cref).ok()?;
     }
+    let destructors = ext_obj_destructors(sim_code)?;
+    if !destructors.is_empty() {
+        let ext_objs = offset_of!(abi::SIMULATION_INFO, extObjs) as u32;
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
+        ctx.emit(Op::PtrLoad(ext_objs));
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::If(we::BlockType::Empty));
+        emit_destructors(&mut |op| ctx.emit(op), destructors.iter());
+        ctx.emit(I::End);
+    }
     ctx.emit(I::LocalGet(0));
     ctx.emit(I::LocalGet(1));
     ctx.emit(Op::CCall(Arc::new(CFn {
@@ -635,6 +678,100 @@ fn bound_parameters(
         agg: None,
     }));
     Some(work)
+}
+
+/// The external objects of the model: the index in `extObjs` and the C name
+/// of the destructor of each.
+fn ext_obj_destructors(sim_code: &SimCode::SimCode) -> Option<Vec<(u32, String)>> {
+    use openmodelica_backend_types::BackendDAE::VarKind;
+    let slots: HashMap<String, u32> = svs(&sim_code.modelInfo.vars.extObjVars)
+        .enumerate()
+        .map(|(i, v)| Some((sim_cref_key(&v.name).ok()?, i as u32)))
+        .collect::<Option<_>>()?;
+    svs(&sim_code.extObjInfo.vars)
+        .map(|v| {
+            let VarKind::EXTOBJ { fullClassName } = &v.varKind else {
+                return None;
+            };
+            let mut name = String::from("omc_");
+            crate::CodegenWasmJitFunctions::c_runtime::underscore_path(&fullClassName, &mut name);
+            Some((*slots.get(&sim_cref_key(&v.name).ok()?)?, format!("{name}_destructor")))
+        })
+        .collect()
+}
+
+/// `if (extObjs[i]) { <destructor>(threadData, extObjs[i]); }` for each.
+fn emit_destructors<'d>(emit: &mut dyn FnMut(Op), destructors: impl Iterator<Item = &'d (u32, String)>) {
+    let ext_obj = |emit: &mut dyn FnMut(Op), index: u32| {
+        emit(I::LocalGet(0).into());
+        emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
+        emit(Op::PtrLoad(offset_of!(abi::SIMULATION_INFO, extObjs) as u32));
+        emit(Op::PtrLoad(8 * index));
+    };
+    for (index, destructor) in destructors {
+        ext_obj(emit, *index);
+        emit(I::I32Eqz.into());
+        emit(I::I32Eqz.into());
+        emit(I::If(we::BlockType::Empty).into());
+        emit(I::LocalGet(1).into());
+        ext_obj(emit, *index);
+        emit(Op::CCall(Arc::new(CFn {
+            name: destructor.clone().into(),
+            params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+            result: None,
+            agg: None,
+        })));
+        emit(I::End.into());
+    }
+}
+
+/// The equations of the `min`, `max` and `nominal` attributes, as
+/// `functionUpdateBoundVariableAttributesFunctions` writes them in
+/// `contextOther`, and their indices in that order; `None` when one is not
+/// lowered.
+fn attribute_equations(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<(Vec<Work>, [Vec<i32>; 3])> {
+    use crate::CodegenWasmJitFunctions::c_runtime::emit_attribute_assign;
+    let mut work = Vec::new();
+    let mut calls: [Vec<i32>; 3] = Default::default();
+    let lists = [
+        (&sim_code.minValueEquations, "min"),
+        (&sim_code.maxValueEquations, "max"),
+        (&sim_code.nominalValueEquations, "nominal"),
+    ];
+    for (k, (list, attribute)) in lists.into_iter().enumerate() {
+        for eq in lst(list) {
+            let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, cref, exp, .. } = &**eq else {
+                return None;
+            };
+            let sim = SimCtx {
+                c_context: CContext::Other,
+                ..state.sim.clone()
+            };
+            let mut ctx = FnCtx::new_native(sim, by_name, literals);
+            ctx.eq = *index;
+            ctx.emit(I::Block(we::BlockType::Empty));
+            ctx.c_return = Some(ctx.ctrl_depth());
+            emit_attribute_assign(&mut ctx, cref, exp, attribute).ok()?;
+            ctx.emit(I::End);
+            ctx.c_return = None;
+            let slots = ctx.c_slots.clone();
+            crate::CodegenWasmJitFunctions::c_arrays::release_slots(&mut ctx, &slots);
+            let (locals, ops) = ctx.finish_native();
+            work.push(Work::Function(Job::equation(
+                format!("{prefix}_eqFunction_{index}"),
+                locals,
+                ops,
+            )));
+            calls[k].push(*index);
+        }
+    }
+    Some((work, calls))
 }
 
 /// The functions of `simulationFile_evt`, or `None` when one of them is not

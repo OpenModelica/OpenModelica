@@ -217,7 +217,7 @@ pub(crate) struct CFunction {
 }
 
 /// `underscorePath` of the C templates.
-pub(super) fn underscore_path(path: &Absyn::Path, out: &mut String) {
+pub(crate) fn underscore_path(path: &Absyn::Path, out: &mut String) {
     let ident = |name: &ArcStr, out: &mut String| {
         let dots = match name.starts_with('\'') {
             true => name.to_string(),
@@ -1720,5 +1720,150 @@ pub(super) fn store_string(ctx: &mut FnCtx, target: &DAE::Exp, value: u32) -> Re
     ctx.emit(I::LocalGet(value));
     ctx.emit(I::LocalSet(local));
     release_string(ctx, old);
+    Ok(())
+}
+
+/// `functionUpdateBoundVariableAttributesFunctionsSimpleAssign`: the value of
+/// the `min`, `max` or `nominal` attribute of the variable `cref`, which an
+/// array expression sets per element and a scalar one for all.
+pub(crate) fn emit_attribute_assign(
+    ctx: &mut FnCtx,
+    cref: &DAE::ComponentRef,
+    exp: &DAE::Exp,
+    attribute: &str,
+) -> Result<()> {
+    use super::c_arrays::{A, call};
+    use super::c_data::abi::{DATA, MODEL_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
+    use core::mem::{offset_of, size_of};
+    use we::Instruction as I;
+    const NOT_LOWERED: &str = "CodegenNative: attribute equation not lowered";
+    let off = {
+        let sim = ctx.sim()?;
+        let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_LOWERED)?;
+        if slot.heap || slot.negate != Neg::None {
+            return Err(NOT_LOWERED);
+        }
+        slot.off
+    };
+    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let (region, rel) = c.resolve(plain_off(off)?)?;
+    let real = |field: usize| (size_of::<STATIC_REAL_DATA>(), field);
+    let (array, (size, field), stride, ty) = match (region, attribute) {
+        (CRegion::RealVars | CRegion::RealParameter, _) => {
+            let field = match attribute {
+                "min" => offset_of!(STATIC_REAL_DATA, attribute.min),
+                "max" => offset_of!(STATIC_REAL_DATA, attribute.max),
+                "nominal" => offset_of!(STATIC_REAL_DATA, attribute.positiveNominal),
+                _ => return Err(NOT_LOWERED),
+            };
+            let array = match region {
+                CRegion::RealVars => offset_of!(MODEL_DATA, realVarsData),
+                _ => offset_of!(MODEL_DATA, realParameterData),
+            };
+            (array, real(field), 8, "real")
+        }
+        (CRegion::IntegerVars | CRegion::IntegerParameter, "min" | "max") => {
+            let field = match attribute {
+                "min" => offset_of!(STATIC_INTEGER_DATA, attribute.min),
+                _ => offset_of!(STATIC_INTEGER_DATA, attribute.max),
+            };
+            let array = match region {
+                CRegion::IntegerVars => offset_of!(MODEL_DATA, integerVarsData),
+                _ => offset_of!(MODEL_DATA, integerParameterData),
+            };
+            (array, (size_of::<STATIC_INTEGER_DATA>(), field), 4, "integer")
+        }
+        _ => return Err(NOT_LOWERED),
+    };
+    let integer = ty == "integer";
+    let (name_off, dims_off, attrs_off) = match integer {
+        false => (
+            offset_of!(STATIC_REAL_DATA, info.name),
+            offset_of!(STATIC_REAL_DATA, dimension.numberOfDimensions),
+            offset_of!(STATIC_REAL_DATA, attribute),
+        ),
+        true => (
+            offset_of!(STATIC_INTEGER_DATA, info.name),
+            offset_of!(STATIC_INTEGER_DATA, dimension.numberOfDimensions),
+            offset_of!(STATIC_INTEGER_DATA, attribute),
+        ),
+    };
+    let data = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(array as u32));
+    ctx.emit(I::I32Const((rel / stride * size as u32) as i32));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(data));
+    let attr = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(data));
+    ctx.emit(I::I32Const(field as i32));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(attr));
+    let elem = if integer { SigTy::Int } else { SigTy::Real };
+    let is_array = exp_sigty(exp).is_ok_and(|t| super::c_arrays::scalar_array(&t).is_some());
+    let len = ctx.alloc_temp(WTy::I32);
+    let (value, scalar) = match is_array {
+        true => {
+            let arr = super::c_arrays::compile_array(ctx, exp)?;
+            ctx.emit(I::LocalGet(arr));
+            ctx.emit(call("base_array_nr_of_elements", &[A::Arr], Some(A::I)));
+            ctx.emit(I::LocalSet(len));
+            (arr, None)
+        }
+        false => {
+            let w = compile_exp(ctx, exp)?;
+            coerce(ctx, w, elem.wty());
+            let v = ctx.alloc_temp(elem.vty());
+            ctx.emit(I::LocalSet(v));
+            ctx.emit(I::I32Const(1));
+            ctx.emit(I::LocalSet(len));
+            (v, Some(v))
+        }
+    };
+    ctx.emit(I::LocalGet(attr));
+    ctx.emit(call("base_array_nr_of_elements", &[A::Arr], Some(A::I)));
+    ctx.emit(I::LocalGet(len));
+    ctx.emit(I::I32Ne);
+    ctx.emit(I::If(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(attr));
+    ctx.emit(call("omc_array_release", &[A::P], None));
+    ctx.emit(I::LocalGet(attr));
+    ctx.emit(I::LocalGet(len));
+    ctx.emit(call(format!("simple_alloc_1d_{ty}_array"), &[A::P, A::I], None));
+    ctx.emit(I::End);
+    match scalar {
+        Some(v) => {
+            ctx.emit(I::LocalGet(v));
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::LocalGet(attr));
+            let kind = if integer { A::I } else { A::F };
+            ctx.emit(call(format!("put_{ty}_element"), &[kind, A::I, A::P], None));
+        }
+        None => {
+            ctx.emit(I::LocalGet(value));
+            ctx.emit(I::LocalGet(attr));
+            ctx.emit(Op::PtrLoad(16));
+            ctx.emit(call(format!("copy_{ty}_array_data_mem"), &[A::Arr, A::P], None));
+        }
+    }
+    if attribute == "nominal" {
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(I::I32Const(attrs_off as i32));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(Op::PtrLoad(name_off as u32));
+        ctx.emit(call("normalizeNominal", &[A::P, A::P], None));
+    }
+    ctx.emit(Op::CStr(attribute.into()));
+    ctx.emit(I::LocalGet(attr));
+    ctx.emit(I::I32Const(integer as i32));
+    // `numberOfDimensions == 0`, a size_t.
+    ctx.emit(I::LocalGet(data));
+    ctx.emit(Op::PtrLoad(dims_off as u32));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::LocalGet(data));
+    ctx.emit(Op::PtrLoad(name_off as u32));
+    ctx.emit(call("omc_attribute_message", &[A::P, A::P, A::I, A::I, A::P], None));
     Ok(())
 }

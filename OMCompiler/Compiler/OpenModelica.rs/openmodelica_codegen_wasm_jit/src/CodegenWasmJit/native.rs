@@ -730,7 +730,7 @@ pub(super) struct Job {
 
 impl Job {
     /// `void name(DATA*, threadData_t*)`.
-    fn equation(name: String, locals: Vec<VTy>, ops: Vec<Op>) -> Job {
+    pub(super) fn equation(name: String, locals: Vec<VTy>, ops: Vec<Op>) -> Job {
         Job {
             name,
             params: vec![VTy::Ptr; 2],

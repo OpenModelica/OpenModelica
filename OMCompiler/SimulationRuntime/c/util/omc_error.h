@@ -121,6 +121,10 @@ void omc_assert_in_function(threadData_t *threadData, const char *file, int line
    buffer for ModelicaError and the mark of the external Strings. Returns 1 if
    the external function raised. */
 int omc_external_call(threadData_t *threadData, void (*body)(threadData_t*, void*), void *frame);
+/* The log line of an equation for the min, max or nominal attribute of
+   variable `name`. */
+void omc_attribute_message(const char *attribute, const base_array_t *values, int isInteger, int isScalar,
+                           const char *name);
 /* A model error in a function: `format` has one conversion. */
 void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value);
 void omc_assert_warning_function(FILE_INFO info,  const char *msg, ...);
