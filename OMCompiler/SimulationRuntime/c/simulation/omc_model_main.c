@@ -45,13 +45,13 @@
 #include "arrayIndex.h"
 
 #define prefixedName_performSimulation omc_performSimulation
-#define prefixedName_updateContinuousSystem updateContinuousSystem
+#define prefixedName_updateContinuousSystem omc_loop_updateContinuousSystem
 #include "solver/perform_simulation.c.inc"
 
 /* The include defines this function for its own file only. */
 void omc_updateContinuousSystem(DATA *data, threadData_t *threadData)
 {
-  updateContinuousSystem(data, threadData);
+  omc_loop_updateContinuousSystem(data, threadData);
 }
 
 static int rml_execution_failed(void)

@@ -1518,8 +1518,7 @@ fn main_file(
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
     let flag = |f: &openmodelica_util::Flags::DebugFlag| Flags::isSet(f.clone()).unwrap_or(true);
-    if Config::simCodeRustRuntime().ok()?
-        || flag(&Flags::HPCOM)
+    if flag(&Flags::HPCOM)
         || Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?
         || info.numInVars != 0
         || info.numSetcVars != 0
