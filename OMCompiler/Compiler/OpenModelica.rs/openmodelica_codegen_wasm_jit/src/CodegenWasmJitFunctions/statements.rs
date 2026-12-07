@@ -43,6 +43,11 @@ pub(super) fn compile_stmt(ctx: &mut FnCtx, stmt: &DAE::Statement) -> Result<()>
             ctx.emit(we::Instruction::End); // block
             Ok(())
         }
+        S::STMT_RETURN { .. } if ctx.native_fn.is_some() => {
+            let level = ctx.native_fn.as_ref().map_or(0, |f| f.return_level);
+            ctx.branch_to(level);
+            Ok(())
+        }
         S::STMT_RETURN { .. } => {
             release_heap_locals(ctx)?;
             push_outputs(ctx)?;

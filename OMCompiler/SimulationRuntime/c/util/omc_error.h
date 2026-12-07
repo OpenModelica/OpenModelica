@@ -112,6 +112,13 @@ void omc_assert_equation(threadData_t *threadData, const char *file, int lineSta
                          modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
                          double time, const char *cond, const char *valueFormat, const double *values,
                          const char *msg);
+/* An assert of a function: `head` has one conversion per input, or is NULL for
+   the message alone. */
+void omc_assert_in_function(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, int warning, const char *head, const char *cond,
+                         const char *valueFormat, const double *values, const char *msg);
+/* A model error in a function: `format` has one conversion. */
+void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value);
 void omc_assert_warning_function(FILE_INFO info,  const char *msg, ...);
 /* omc reads its own copy of the message buffer, so an assert in a function
    library dlopened into it reports through these instead of to stderr. The

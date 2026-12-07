@@ -109,6 +109,10 @@ pub(crate) struct FnCtx<'a> {
     /// Flat outputs are returned field by field (a `$flat` variant), not boxed.
     pub(super) flat_results: bool,
     pub(super) size_locals: sizes::SizeLocals,
+    /// The local holding `threadData_t*` in native code.
+    pub(crate) thread_data: u32,
+    /// Set for a Modelica function with the ABI of `_functions.c`.
+    pub(crate) native_fn: Option<c_functions::NativeFn>,
 }
 
 #[derive(Clone)]
@@ -962,6 +966,8 @@ impl<'a> FnCtx<'a> {
             flat_outs: Vec::new(),
             flat_results: false,
             size_locals: Default::default(),
+            thread_data: 1,
+            native_fn: None,
         }
     }
 

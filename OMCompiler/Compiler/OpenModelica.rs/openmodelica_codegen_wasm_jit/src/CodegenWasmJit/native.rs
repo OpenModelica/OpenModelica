@@ -215,7 +215,11 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
         eqs: made.done,
         objects: made.objects,
         files: Vec::new(),
+        functions: Vec::new(),
     };
+    let (functions, objects) = native_functions(sim_code, &state, &by_name, &mut literals)?;
+    native.functions = functions;
+    native.objects.extend(objects);
     let (work, files) = super::native_glue::glue(sim_code, prefix, guid, &state, &done, &by_name, &mut literals);
     if !work.is_empty() {
         let glue = run_workers(
@@ -239,12 +243,70 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     Ok(native)
 }
 
-/// What [`compile`] made: the native equations, the object files, and the
-/// suffixes of the files of the C templates that are native as a whole.
+/// What [`compile`] made: the native equations, the object files, the
+/// suffixes of the files of the C templates that are native as a whole, and the
+/// C names of the native Modelica functions.
 pub(super) struct Native {
     pub(super) eqs: Vec<i32>,
     pub(super) objects: Vec<String>,
     pub(super) files: Vec<&'static str>,
+    pub(super) functions: Vec<String>,
+}
+
+/// The Modelica functions of `_functions.c` that can be native code: their C
+/// names and the objects.
+fn native_functions(
+    sim_code: &SimCode::SimCode,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Result<(Vec<String>, Vec<String>)> {
+    use crate::CodegenWasmJitFunctions::{c_functions, c_runtime};
+    let mi = &sim_code.modelInfo;
+    let callable: Arc<HashMap<String, c_runtime::CFunction>> =
+        Arc::new(lst(&mi.functions).filter_map(|f| c_runtime::c_function(f)).collect());
+    let mut names = Vec::new();
+    let mut jobs = Vec::new();
+    let mut declined: Declined = Default::default();
+    for f in lst(&mi.functions) {
+        match c_functions::compile_native_function(f, &callable, by_name, literals) {
+            Ok(nf) => {
+                jobs.push(Work::Group(
+                    names.len() as i32,
+                    vec![Job {
+                        name: nf.name.clone(),
+                        params: nf.params,
+                        result: nf.result,
+                        locals: nf.locals,
+                        ops: nf.ops,
+                    }],
+                ));
+                names.push(nf.name);
+            }
+            Err(why) => *declined.entry(decline_key(why)).or_default() += 1,
+        }
+    }
+    let made = run_workers(
+        &state.prefix,
+        &format!("{}_native_fn", state.file_prefix),
+        state.threads,
+        jobs.into_iter(),
+    )?;
+    for (why, n) in made.declined {
+        *declined.entry(why).or_default() += n;
+    }
+    if std::env::var_os("OMC_NATIVE_STATS").is_some() {
+        eprintln!(
+            "CodegenNative: {}: {} functions compiled",
+            state.prefix,
+            made.done.len()
+        );
+        for (why, n) in &declined {
+            eprintln!("CodegenNative:   {n} functions declined: {why}");
+        }
+    }
+    let functions = made.done.iter().map(|k| names[*k as usize].clone()).collect();
+    Ok((functions, made.objects))
 }
 
 /// What [`finish`] needs of [`compile`]'s model.

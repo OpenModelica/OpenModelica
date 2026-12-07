@@ -91,7 +91,7 @@ fn has_flat_locals(f: &SimCodeFunction::Function::Function) -> bool {
         .any(|v| var_name_ty(v).is_ok_and(|(_, t)| flat_fields(&t).is_some()))
 }
 
-fn function_path(f: &SimCodeFunction::Function::Function) -> String {
+pub(super) fn function_path(f: &SimCodeFunction::Function::Function) -> String {
     use SimCodeFunction::Function::Function as F;
     let path = match f {
         F::FUNCTION { name, .. }
@@ -106,7 +106,9 @@ fn function_path(f: &SimCodeFunction::Function::Function) -> String {
 }
 
 /// The scalar Real, Integer and Boolean inputs, as `SimCodeFunctionUtil.functionBodyContext`.
-fn assert_inputs(args: &metamodelica::List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>) -> Vec<DAE::Exp> {
+pub(super) fn assert_inputs(
+    args: &metamodelica::List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>,
+) -> Vec<DAE::Exp> {
     (&**args)
         .into_iter()
         .filter_map(|v| match &**v {
@@ -261,6 +263,8 @@ fn compile_function_body(
         flat_outs,
         flat_results: mode == FlatMode::Variant,
         size_locals: Default::default(),
+        thread_data: 1,
+        native_fn: None,
     };
     borrow_record_params(&mut ctx, functionArguments, Some(body))?;
     // In declaration order, like C's `varInit` loop: a declaration's dimensions
@@ -395,6 +399,8 @@ fn compile_external_function(
         flat_outs: Vec::new(),
         flat_results: false,
         size_locals: Default::default(),
+        thread_data: 1,
+        native_fn: None,
     };
     borrow_record_params(&mut ctx, funArgs, None)?;
     for v in &**variableDeclarations {

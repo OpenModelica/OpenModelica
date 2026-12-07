@@ -228,7 +228,27 @@ impl FnCtx<'_> {
 
     /// Whether the code is for a C model's `DATA`.
     pub(crate) fn c_mode(&self) -> bool {
-        self.sim.as_ref().is_some_and(|s| s.c_data.is_some())
+        self.native_fn.is_some() || self.sim.as_ref().is_some_and(|s| s.c_data.is_some())
+    }
+
+    pub(crate) fn emit_thread_data(&mut self) {
+        self.emit(we::Instruction::LocalGet(self.thread_data));
+    }
+
+    /// `OMC_ERROR_CHECK`: leave an equation function, or go to `_return:` of a
+    /// Modelica function.
+    pub(crate) fn emit_error_check(&mut self) {
+        use we::Instruction as I;
+        self.emit_thread_data();
+        self.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+        match self.native_fn.as_ref().map(|f| f.return_level) {
+            Some(level) => self.emit(I::BrIf(self.ctrl_depth - level)),
+            None => {
+                self.emit(I::If(we::BlockType::Empty));
+                self.emit(I::Return);
+                self.emit(I::End);
+            }
+        }
     }
 
     /// Push the base of a region of a C model's `DATA`.

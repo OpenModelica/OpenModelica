@@ -43,7 +43,7 @@ pub(super) fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(I::F64Const(0.0f64.into()));
     ctx.emit(I::F64Ne);
     emit_unlikely_if(ctx, we::BlockType::Result(we::ValType::F64));
-    ctx.emit(I::LocalGet(1));
+    ctx.emit_thread_data();
     ctx.emit(I::LocalGet(ta));
     ctx.emit(I::LocalGet(tb));
     ctx.emit(Op::CStr(dumped_exp(e2)?.as_str().into()));
@@ -208,13 +208,13 @@ pub(super) fn emit_relation(
 /// A generated Modelica function that a native equation can call: scalar
 /// inputs and one scalar output.
 pub(crate) struct CFunction {
-    call: Arc<CFn>,
-    params: Vec<SigTy>,
-    result: SigTy,
+    pub(super) call: Arc<CFn>,
+    pub(super) params: Vec<SigTy>,
+    pub(super) results: Vec<SigTy>,
 }
 
 /// `underscorePath` of the C templates.
-fn underscore_path(path: &Absyn::Path, out: &mut String) {
+pub(super) fn underscore_path(path: &Absyn::Path, out: &mut String) {
     let ident = |name: &ArcStr, out: &mut String| {
         let dots = match name.starts_with('\'') {
             true => name.to_string(),
@@ -238,6 +238,24 @@ fn underscore_path(path: &Absyn::Path, out: &mut String) {
 /// `f`'s key for [`compile_call`] and how to call its C function `omc_<name>`,
 /// if its arguments and result are scalars.
 pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(String, CFunction)> {
+    let (key, name, params, results) = c_function_sig(f)?;
+    let call = Arc::new(CFn {
+        name: name.into(),
+        params: std::iter::once(VTy::Ptr)
+            .chain(params.iter().map(|p| p.vty()))
+            .chain(results.iter().skip(1).map(|_| VTy::Ptr))
+            .collect::<Vec<_>>()
+            .into(),
+        result: results.first().map(|r| r.vty()),
+    });
+    Some((key, CFunction { call, params, results }))
+}
+
+/// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
+/// outputs, if they are all scalars.
+pub(crate) fn c_function_sig(
+    f: &SimCodeFunction::Function::Function,
+) -> Option<(String, String, Vec<SigTy>, Vec<SigTy>)> {
     use SimCodeFunction::Function::Function as F;
     let (name, inputs, outputs) = match f {
         F::FUNCTION {
@@ -253,21 +271,13 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
     };
     let scalar = |t: &SigTy| matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool);
     let params = var_sigtys(inputs).ok()?;
-    let [result] = <[SigTy; 1]>::try_from(var_sigtys(outputs).ok()?).ok()?;
-    if !params.iter().all(scalar) || !scalar(&result) {
+    let results = var_sigtys(outputs).ok()?;
+    if !params.iter().chain(&results).all(scalar) {
         return None;
     }
     let mut c_name = String::from("omc_");
     underscore_path(name, &mut c_name);
-    let call = Arc::new(CFn {
-        name: c_name.into(),
-        params: std::iter::once(VTy::Ptr)
-            .chain(params.iter().map(|p| p.vty()))
-            .collect::<Vec<_>>()
-            .into(),
-        result: Some(result.vty()),
-    });
-    Some((mangle(name).ok()?, CFunction { call, params, result }))
+    Some((mangle(name).ok()?, c_name, params, results))
 }
 
 /// A call of a generated Modelica function, with its result on the stack.
@@ -280,13 +290,37 @@ pub(super) fn emit_function_call(
     if argv.len() != f.params.len() {
         return Err("CodegenWasmJit: call argument count mismatch");
     }
-    ctx.emit(we::Instruction::LocalGet(1));
+    ctx.emit_thread_data();
     for (a, p) in argv.iter().zip(&f.params) {
         let w = compile_exp(ctx, a)?;
         coerce(ctx, w, p.wty());
     }
+    // The outputs after the first, through pointers to scratch slots.
+    let mut outs = Vec::new();
+    for _ in f.results.iter().skip(1) {
+        let slot = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(Op::CScratch(8));
+        ctx.emit(we::Instruction::LocalTee(slot));
+        outs.push(slot);
+    }
     ctx.emit(Op::CCall(f.call.clone()));
-    Ok(vec![f.result.clone()])
+    // C's `callSpillAndCheck`.
+    let result = f.results.first().map(|r| ctx.alloc_temp(r.vty()));
+    if let Some(r) = result {
+        ctx.emit(we::Instruction::LocalSet(r));
+    }
+    ctx.emit_error_check();
+    if let Some(r) = result {
+        ctx.emit(we::Instruction::LocalGet(r));
+    }
+    for (slot, r) in outs.iter().zip(f.results.iter().skip(1)) {
+        ctx.emit(we::Instruction::LocalGet(*slot));
+        ctx.emit(match r.vty() {
+            VTy::F64 => we::Instruction::F64Load(mem_arg(0, 3)),
+            _ => we::Instruction::I32Load(mem_arg(0, 2)),
+        });
+    }
+    Ok(f.results.clone())
 }
 
 /// An `if` whose condition almost never holds: the `nop` in front marks it, as
@@ -465,7 +499,7 @@ pub(super) fn emit_assert(
     }
     let info = &source.info;
     let file = openmodelica_util::Testsuite::friendly(info.fileName.clone())?;
-    ctx.emit(I::LocalGet(1));
+    ctx.emit_thread_data();
     ctx.emit(Op::CStr(file.as_str().into()));
     for n in [
         info.lineNumberStart,
@@ -525,13 +559,7 @@ pub(super) fn emit_assert(
             ctx.emit(I::I32Store(mem_arg(0, 2)));
         }
         // A violated assert leaves the equation, as `OMC_ERROR_CHECK` does.
-        None => {
-            ctx.emit(I::LocalGet(1));
-            ctx.emit(I::I32Load(mem_arg(ERROR_STATE, 2)));
-            ctx.emit(I::If(we::BlockType::Empty));
-            ctx.emit(I::Return);
-            ctx.emit(I::End);
-        }
+        None => ctx.emit_error_check(),
     }
     ctx.emit(I::End);
     if triggered.is_some() {
@@ -540,21 +568,142 @@ pub(super) fn emit_assert(
     Ok(())
 }
 
-/// `OMC_ERROR_CHECK` in an equation function.
 fn emit_error_check(ctx: &mut FnCtx) {
+    ctx.emit_error_check();
+}
+
+/// The `FUNCTION_CONTEXT` arm of `assertCommon`.
+pub(super) fn emit_function_assert(
+    ctx: &mut FnCtx,
+    cond: &metamodelica::Ref<DAE::Exp>,
+    msg: &DAE::Exp,
+    level: &DAE::Exp,
+    source: &DAE::ElementSource,
+) -> Result<()> {
     use we::Instruction as I;
-    ctx.emit(I::LocalGet(1));
-    ctx.emit(I::I32Load(mem_arg(ERROR_STATE, 2)));
+    let warning = matches!(level, DAE::Exp::ENUM_LITERAL { index: 1, .. });
+    let triggered = warning.then(|| ASSERT_SITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    if let Some(n) = triggered {
+        ctx.emit(Op::CStatic(n));
+        ctx.emit(I::I32Load(mem_arg(0, 2)));
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::If(we::BlockType::Empty));
+    }
+    let c = compile_exp(ctx, cond)?;
+    coerce(ctx, c, WTy::I32);
+    ctx.emit(I::I32Eqz);
     ctx.emit(I::If(we::BlockType::Empty));
-    ctx.emit(I::Return);
+    let message = emit_string(ctx, msg)?;
+    let (name, inputs) = ctx.assert_fn.clone().unwrap_or_default();
+    let message_only = inputs.is_empty() && matches!(&**cond, DAE::Exp::BCONST { bool: false });
+    let format = |e: &DAE::Exp, head: &str| -> Result<String> {
+        let conversion = match exp_sigty(e)? {
+            SigTy::Real => "%.16g",
+            SigTy::Int => "%d",
+            _ => "%s",
+        };
+        Ok(format!("{head}{}={conversion}", dumped_exp(e)?.replace('%', "%%")))
+    };
+    let (mut head, mut value_format) = (String::new(), String::new());
+    let mut values: Vec<DAE::Exp> = Vec::new();
+    if !message_only {
+        head = format!(
+            "The following assertion has been violated in function {}(",
+            name.replace('%', "%%")
+        );
+        for (k, e) in inputs.iter().enumerate() {
+            head.push_str(&format(e, if k == 0 { "" } else { ", " })?);
+            values.push(e.clone());
+        }
+        head.push_str(")\n(");
+        for v in Expression::assertConditionValues(cond.clone())?.iter() {
+            value_format.push_str(&format(v, ", ")?);
+            values.push((**v).clone());
+        }
+    }
+    let scratch = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(8 * values.len().max(1) as u32));
+    ctx.emit(I::LocalSet(scratch));
+    for (k, v) in values.iter().enumerate() {
+        ctx.emit(I::LocalGet(scratch));
+        let w = compile_exp(ctx, v)?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::F64Store(mem_arg(8 * k as u32, 3)));
+    }
+    let info = &source.info;
+    let file = openmodelica_util::Testsuite::friendly(info.fileName.clone())?;
+    ctx.emit_thread_data();
+    ctx.emit(Op::CStr(file.as_str().into()));
+    for n in [
+        info.lineNumberStart,
+        info.columnNumberStart,
+        info.lineNumberEnd,
+        info.columnNumberEnd,
+        info.isReadOnly as i32,
+    ] {
+        ctx.emit(I::I32Const(n));
+    }
+    ctx.emit(I::I32Const(warning as i32));
+    match message_only {
+        true => ctx.emit(I::I32Const(0)),
+        false => ctx.emit(Op::CStr(head.as_str().into())),
+    }
+    ctx.emit(Op::CStr(format!("({})", dumped_exp(cond)?).as_str().into()));
+    ctx.emit(Op::CStr(value_format.as_str().into()));
+    ctx.emit(I::LocalGet(scratch));
+    ctx.emit(I::LocalGet(message));
+    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(I::I32Add);
+    const PARAMS: &[VTy] = &[
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::Ptr,
+    ];
+    ctx.emit(runtime_call("omc_assert_in_function", PARAMS, None));
+    release_string(ctx, message);
+    match triggered {
+        Some(n) => {
+            ctx.emit(Op::CStatic(n));
+            ctx.emit(I::I32Const(1));
+            ctx.emit(I::I32Store(mem_arg(0, 2)));
+        }
+        None => ctx.emit_error_check(),
+    }
     ctx.emit(I::End);
+    if triggered.is_some() {
+        ctx.emit(I::End);
+    }
+    Ok(())
 }
 
 /// The simulation arm of `assertCommonVar`, for a violated condition: `format`
 /// has one conversion, for the value in local `value`.
 pub(super) fn emit_model_error(ctx: &mut FnCtx, format: &str, value: u32, integer: bool) -> Result<()> {
     use we::Instruction as I;
-    ctx.emit(I::LocalGet(1));
+    if ctx.native_fn.is_some() {
+        ctx.emit_thread_data();
+        ctx.emit(Op::CStr(format.into()));
+        ctx.emit(I::I32Const(integer as i32));
+        ctx.emit(I::LocalGet(value));
+        if integer {
+            ctx.emit(I::F64ConvertI32S);
+        }
+        const PARAMS: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::F64];
+        ctx.emit(runtime_call("omc_assert_value", PARAMS, None));
+        emit_error_check(ctx);
+        return Ok(());
+    }
+    ctx.emit_thread_data();
     ctx.emit(Op::CInts([1, ctx.eq].into()));
     ctx.emit(Op::CSymbol("omc_assert_warning"));
     ctx.emit(Op::PtrLoad(0));
@@ -601,7 +750,7 @@ pub(super) fn emit_invalid_root(ctx: &mut FnCtx) {
         ),
         None => (Default::default(), 0),
     };
-    ctx.emit(I::LocalGet(1));
+    ctx.emit_thread_data();
     ctx.emit(Op::CStr(file.as_str().into()));
     ctx.emit(I::I32Const(line));
     ctx.emit(I::LocalGet(base));
@@ -615,7 +764,7 @@ pub(super) fn emit_real_int_pow(ctx: &mut FnCtx, n: i32) {
     use we::Instruction as I;
     let base = ctx.alloc_temp(WTy::F64);
     ctx.emit(I::LocalSet(base));
-    ctx.emit(I::LocalGet(1));
+    ctx.emit_thread_data();
     ctx.emit(I::LocalGet(base));
     ctx.emit(I::I32Const(n));
     const PARAMS: &[VTy] = &[VTy::Ptr, VTy::F64, VTy::I32];
@@ -726,7 +875,7 @@ pub(super) fn emit_math_event(
             }
             ctx.emit(I::I32Const(idx as i32));
             ctx.emit(I::LocalGet(0));
-            ctx.emit(I::LocalGet(1));
+            ctx.emit_thread_data();
             const INT: &[VTy] = &[VTy::I32, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr];
             const REAL: &[VTy] = &[VTy::F64, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
             ctx.emit(match (name, int) {
@@ -805,6 +954,21 @@ pub(super) fn emit_discrete_call(ctx: &mut FnCtx) -> Result<()> {
     Ok(())
 }
 
+/// The `FUNCTION_CONTEXT` arm of `daeExpBinary` for a division whose operands
+/// are on the stack.
+pub(super) fn emit_function_division(ctx: &mut FnCtx, exp: &DAE::Exp, wty: WTy) -> Result<WTy> {
+    let divisor = ctx.alloc_temp(wty);
+    ctx.emit(we::Instruction::LocalSet(divisor));
+    emit_error_check(ctx);
+    emit_checked_divisor(ctx, divisor, wty, &format!("{} in function context", dumped_exp(exp)?));
+    ctx.emit(we::Instruction::LocalGet(divisor));
+    ctx.emit(match wty {
+        WTy::F64 => we::Instruction::F64Div,
+        WTy::I32 => we::Instruction::I32DivS,
+    });
+    Ok(wty)
+}
+
 /// `checkedDivisor`: a zero in local `divisor` raises "Division by zero".
 fn emit_checked_divisor(ctx: &mut FnCtx, divisor: u32, wty: WTy, desc: &str) {
     use we::Instruction as I;
@@ -816,7 +980,7 @@ fn emit_checked_divisor(ctx: &mut FnCtx, divisor: u32, wty: WTy, desc: &str) {
         ctx.emit(I::I32Eqz);
     }
     emit_unlikely_if(ctx, we::BlockType::Empty);
-    ctx.emit(I::LocalGet(1));
+    ctx.emit_thread_data();
     ctx.emit(Op::CStr(desc.into()));
     ctx.emit(runtime_call("omc_division_by_zero", &[VTy::Ptr, VTy::Ptr], None));
     emit_error_check(ctx);
@@ -975,7 +1139,7 @@ pub(super) fn emit_division(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
         ),
         None => (Default::default(), 0),
     };
-    ctx.emit(I::LocalGet(1));
+    ctx.emit_thread_data();
     ctx.emit(I::LocalGet(tb));
     ctx.emit(Op::CStr(dumped_exp(e2)?.as_str().into()));
     emit_sim_time(ctx)?;

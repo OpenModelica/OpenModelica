@@ -1027,3 +1027,47 @@ void omc_assert_equation(threadData_t *threadData, const char *file, int lineSta
   }
   free(valueText);
 }
+
+void omc_assert_in_function(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, int warning, const char *head, const char *cond,
+                         const char *valueFormat, const double *values, const char *msg)
+{
+  static const char format[] = "%s%s%s) --> \"%s\"";
+  FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
+  char *headText, *valueText;
+  size_t inputs = 0;
+  const char *p;
+  if (head == NULL) {
+    if (warning) {
+      omc_assert_warning(info, "%s", msg);
+    } else {
+      omc_assert(threadData, info, "%s", msg);
+    }
+    return;
+  }
+  for (p = head; *p; p++) {
+    if (*p == '%' && p[1] != '%') {
+      inputs++;
+    } else if (*p == '%') {
+      p++;
+    }
+  }
+  headText = assertValuesText(head, values);
+  valueText = assertValuesText(valueFormat, values + inputs);
+  if (warning) {
+    omc_assert_warning(info, format, headText, cond, valueText, msg);
+  } else {
+    omc_assert(threadData, info, format, headText, cond, valueText, msg);
+  }
+  free(headText);
+  free(valueText);
+}
+
+void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value)
+{
+  if (isInteger) {
+    omc_assert(threadData, omc_dummyFileInfo, format, (int) value);
+  } else {
+    omc_assert(threadData, omc_dummyFileInfo, format, value);
+  }
+}

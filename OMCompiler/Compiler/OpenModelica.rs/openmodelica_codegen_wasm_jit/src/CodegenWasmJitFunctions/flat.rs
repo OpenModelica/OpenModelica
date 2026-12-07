@@ -333,6 +333,8 @@ pub(crate) fn variant_wrapper(
         flat_outs: Vec::new(),
         flat_results: false,
         size_locals: Default::default(),
+        thread_data: 1,
+        native_fn: None,
     };
     let mut boxed_args = Vec::new();
     let mut idx = 0u32;

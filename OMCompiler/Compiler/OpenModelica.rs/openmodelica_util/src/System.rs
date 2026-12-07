@@ -1193,6 +1193,8 @@ struct NativeModel {
     list_ids: HashMap<(Vec<i32>, bool, bool), usize>,
     /// The suffixes of the files of the C templates that are native as a whole.
     files: Vec<&'static str>,
+    /// The C names of the Modelica functions that are native code.
+    functions: std::collections::HashSet<String>,
 }
 
 /// By model symbol prefix.
@@ -1211,15 +1213,26 @@ pub fn set_native_equations(
     eqs: std::collections::HashSet<i32>,
     objects: Vec<String>,
     files: Vec<&'static str>,
+    functions: std::collections::HashSet<String>,
 ) {
     native_model(prefix, |m| {
         *m = NativeModel {
             eqs,
             objects,
             files,
+            functions,
             ..Default::default()
         }
     });
+}
+
+/// Whether the Modelica function with this C name is native code in the model
+/// being generated.
+pub fn nativeFunction(name: ArcStr) -> bool {
+    let all = NATIVE_MODELS.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter()
+        .flat_map(|m| m.values())
+        .any(|m| m.functions.contains(name.as_str()))
 }
 
 pub fn nativeFile(modelNamePrefix: ArcStr, suffix: ArcStr) -> bool {

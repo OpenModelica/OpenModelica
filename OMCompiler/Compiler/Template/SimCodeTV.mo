@@ -2286,6 +2286,11 @@ package System
     output Boolean native;
   end nativeFile;
 
+  function nativeFunction
+    input String name;
+    output Boolean native;
+  end nativeFunction;
+
   function tmpTickIndex
     input Integer index;
     output Integer tickNo;

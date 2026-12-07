@@ -551,6 +551,11 @@ pub(super) fn compile_call(
             return c_runtime::emit_function_call(ctx, f, args);
         }
     }
+    if let Some(functions) = ctx.native_fn.as_ref().map(|f| f.functions.clone())
+        && let Some(f) = functions.get(&mangled)
+    {
+        return c_runtime::emit_function_call(ctx, f, args);
+    }
     if let Some(outs) = compile_flat_call(ctx, &mangled, args)? {
         let results = ctx.by_name[&mangled].sig.results.clone();
         for (vals, r) in outs.iter().zip(&results) {

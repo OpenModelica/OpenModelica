@@ -719,6 +719,13 @@ public function nativeFile
   external "C" native = System_nativeFile(modelNamePrefix, suffix);
 end nativeFile;
 
+public function nativeFunction
+  "Whether CodegenWasmJit.nativeEquations compiled the function with this C name."
+  input String name;
+  output Boolean native;
+  external "C" native = System_nativeFunction(name);
+end nativeFunction;
+
 public function nativeReset
   "Forgets the native code of the model with this symbol prefix."
   input String modelNamePrefix;

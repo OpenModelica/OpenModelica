@@ -6,6 +6,10 @@ use super::*;
 pub(super) fn compile_stmts(ctx: &mut FnCtx, stmts: &List<metamodelica::Ref<DAE::Statement>>) -> Result<()> {
     for s in &**stmts {
         compile_stmt(ctx, s)?;
+        // C's `algStatement` checks after every statement of a function.
+        if ctx.native_fn.is_some() {
+            ctx.emit_error_check();
+        }
     }
     Ok(())
 }
