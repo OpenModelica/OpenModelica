@@ -147,6 +147,7 @@ pub(crate) fn emit_residual(
             name: callee.clone().into(),
             params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
             result: None,
+            agg: None,
         })));
         emit_error_check(ctx);
     }
@@ -195,6 +196,7 @@ pub(crate) fn residual_entry(body: String) -> Vec<Op> {
             name: body.into(),
             params: (&[VTy::Ptr; 4][..]).into(),
             result: None,
+            agg: None,
         })),
         I::End.into(),
     ]

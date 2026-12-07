@@ -246,6 +246,33 @@ pub(super) fn compile_tuple_assign(
         return Err("CodegenWasmJit: tuple assignment rhs is not a function call");
     };
     let lhs_v: Vec<&metamodelica::Ref<DAE::Exp>> = (&**lhs).into_iter().collect();
+    if !attr.isFunctionPointerCall
+        && let Some(functions) = ctx.c_function(&mangle(path)?)
+    {
+        let f = &functions[&mangle(path)?];
+        let outs = c_runtime::emit_function_call_values(ctx, f, expLst, &attr.ty)?;
+        if outs.len() < lhs_v.len() {
+            return Err("CodegenWasmJit: tuple assignment names more targets than the call returns");
+        }
+        for ((lhs_exp, vals), r) in lhs_v.iter().zip(&outs).zip(&f.results) {
+            match flat_var_ref(ctx, lhs_exp).cloned() {
+                Some(v) => {
+                    for (src, dst) in vals.iter().zip(&v.locals) {
+                        ctx.emit(we::Instruction::LocalGet(*src));
+                        ctx.emit(we::Instruction::LocalSet(*dst));
+                    }
+                }
+                None if flat_fields(r).is_some() => {
+                    if !matches!(&***lhs_exp, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
+                    {
+                        return Err("CodegenNative: record output into this target is not lowered");
+                    }
+                }
+                None => store_fresh_into_tuple_target(ctx, lhs_exp, r, vals[0])?,
+            }
+        }
+        return Ok(());
+    }
     let results = compile_call(ctx, path, expLst, attr)?;
     // Trailing outputs the statement does not name are dropped, as in
     // `algStmtTupleAssign`.

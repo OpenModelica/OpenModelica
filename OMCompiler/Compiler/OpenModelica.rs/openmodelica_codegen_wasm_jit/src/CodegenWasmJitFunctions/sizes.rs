@@ -231,6 +231,16 @@ impl FnCtx<'_> {
         self.native_fn.is_some() || self.sim.as_ref().is_some_and(|s| s.c_data.is_some())
     }
 
+    /// The generated function `mangled`, when native code calls it as C does.
+    pub(crate) fn c_function(&self, mangled: &str) -> Option<Arc<HashMap<String, c_runtime::CFunction>>> {
+        let functions = match (&self.native_fn, self.sim.as_ref().and_then(|s| s.c_data.as_ref())) {
+            (Some(f), _) => f.functions.clone(),
+            (None, Some(c)) => c.functions.clone(),
+            (None, None) => return None,
+        };
+        functions.contains_key(mangled).then_some(functions)
+    }
+
     pub(crate) fn emit_thread_data(&mut self) {
         self.emit(we::Instruction::LocalGet(self.thread_data));
     }

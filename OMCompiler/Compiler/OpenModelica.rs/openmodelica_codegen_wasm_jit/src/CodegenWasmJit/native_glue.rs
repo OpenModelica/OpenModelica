@@ -48,6 +48,7 @@ impl Body {
             name: name.into(),
             params: params.to_vec().into(),
             result,
+            agg: None,
         })));
     }
 
@@ -115,6 +116,7 @@ impl Body {
             result,
             locals: self.locals,
             ops: self.ops,
+            agg: None,
         })
     }
 }
@@ -557,6 +559,7 @@ fn emit_selection(b: &mut Body, base: u32, field: usize, list: String, params: u
         name: "eqFunction".into(),
         params: vec![VTy::Ptr; params].into(),
         result: None,
+        agg: None,
     })));
     b.error_raised();
     b.op(I::BrIf(1));
@@ -619,6 +622,7 @@ fn bound_parameters(
         name: list.into(),
         params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
         result: None,
+        agg: None,
     })));
     ctx.emit(I::I32Const(0));
     let (locals, ops) = ctx.finish_native();
@@ -628,6 +632,7 @@ fn bound_parameters(
         result: Some(VTy::I32),
         locals,
         ops,
+        agg: None,
     }));
     Some(work)
 }
@@ -655,6 +660,7 @@ fn events(
             result,
             locals,
             ops,
+            agg: None,
         })
     };
 
@@ -1093,6 +1099,7 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
                 name: name.into(),
                 params: vec![VTy::Ptr; params].into(),
                 result,
+                agg: None,
             })));
             table.op(Op::PtrStore(field as u32));
         };
@@ -1115,6 +1122,7 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             name: format!("initializeStaticDataNLS{index}").into(),
             params: vec![VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32].into(),
             result: None,
+            agg: None,
         })));
         table.op(Op::PtrStore(offset_of!(S, initializeStaticNLSData) as u32));
         function(
@@ -1288,6 +1296,7 @@ fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, done: &HashSet<i32>) -
                     name: name.into(),
                     params: params.into(),
                     result,
+                    agg: None,
                 }))),
                 None => {
                     let null = table.local(VTy::Ptr);
@@ -1430,6 +1439,7 @@ fn jacobian_equations(
             result: None,
             locals,
             ops,
+            agg: None,
         })
     };
     let mut fused = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
@@ -1708,6 +1718,7 @@ fn function_address(name: String, params: Vec<VTy>, result: Option<VTy>) -> Op {
         name: name.into(),
         params: params.into(),
         result,
+        agg: None,
     }))
 }
 
@@ -1798,6 +1809,7 @@ fn main_file(
         result: Some(VTy::I32),
         locals,
         ops,
+        agg: None,
     }));
 
     // `functionDAE`.

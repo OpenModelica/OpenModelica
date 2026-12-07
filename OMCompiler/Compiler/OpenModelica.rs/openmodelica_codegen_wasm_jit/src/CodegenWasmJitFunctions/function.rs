@@ -701,7 +701,7 @@ fn var_slot(ctx: &FnCtx, v: &SimCodeFunction::Variable::Variable) -> Option<u32>
 /// construction (C's `<Rec>_construct`), then the default binding. A
 /// `bind_from_outside` variable gets only its allocation; an already-initialized
 /// slot is skipped.
-fn init_var(
+pub(super) fn init_var(
     ctx: &mut FnCtx,
     v: &SimCodeFunction::Variable::Variable,
     array_allocs: &mut Vec<(u32, Arc<SigTy>, Vec<metamodelica::Ref<DAE::Dimension>>)>,

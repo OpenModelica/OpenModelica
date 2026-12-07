@@ -17,9 +17,110 @@ pub(crate) struct NativeFunction {
     pub(crate) result: Option<VTy>,
     pub(crate) locals: Vec<VTy>,
     pub(crate) ops: Vec<Op>,
+    pub(crate) agg: Option<Arc<CAggSig>>,
 }
 
-const NOT_SCALAR: &str = "CodegenNative: function with a variable that is not a scalar";
+const NOT_LOWERED: &str = "CodegenNative: function with a variable that is not a scalar or a record of scalars";
+
+/// A variable of the function: a local, or one local per field of a record.
+fn variable(
+    name: &str,
+    t: &SigTy,
+    n_params: u32,
+    extra_locals: &mut Vec<VTy>,
+    locals: &mut HashMap<String, (u32, SigTy)>,
+    flat: &mut HashMap<String, FlatVar>,
+) -> Result<Vec<u32>> {
+    if let Some((slot, _)) = locals.get(name) {
+        return Ok(vec![*slot]);
+    }
+    if let Some(v) = flat.get(name) {
+        return Ok(v.locals.clone());
+    }
+    let mut alloc = |vt: VTy| {
+        extra_locals.push(vt);
+        n_params + extra_locals.len() as u32 - 1
+    };
+    match flat_fields(t) {
+        Some(fields) => {
+            let vars: Vec<u32> = fields.iter().map(|(_, ft)| alloc(ft.vty())).collect();
+            flat.insert(
+                name.to_string(),
+                FlatVar {
+                    fields: fields.clone(),
+                    locals: vars.clone(),
+                },
+            );
+            Ok(vars)
+        }
+        None if c_runtime::c_value(t) => {
+            let slot = alloc(t.vty());
+            locals.insert(name.to_string(), (slot, t.clone()));
+            Ok(vec![slot])
+        }
+        None => Err(NOT_LOWERED),
+    }
+}
+
+/// `functionBodyRecordConstructor`: the inputs into the fields of the record;
+/// the other fields are not set.
+fn compile_native_constructor(
+    name: &Absyn::Path,
+    fun_args: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>,
+) -> Result<NativeFunction> {
+    use we::Instruction as I;
+    let path = AbsynUtil::pathString(metamodelica::Ref::new(name.clone()), arcstr::literal!("."), true, false)?;
+    let decl = record_decl_fields(&path).ok_or("CodegenNative: record without a declaration")?;
+    let fields = decl
+        .iter()
+        .map(|f| Ok((f.name.clone(), sig_ty_quiet(&f.ty)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let record = SigTy::Record {
+        path: path.as_str().into(),
+        fields: Arc::new(fields.clone()),
+    };
+    let Some(flat) = flat_fields(&record).cloned() else {
+        return Err(NOT_LOWERED);
+    };
+    let layout = c_runtime::c_struct(&flat);
+    let ins = (&**fun_args)
+        .into_iter()
+        .map(|v| var_name_ty(v))
+        .collect::<Result<Vec<_>>>()?;
+    if !ins
+        .iter()
+        .all(|(_, t)| matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool))
+    {
+        return Err(NOT_LOWERED);
+    }
+    let mut c_name = String::from("omc_");
+    c_runtime::underscore_path(name, &mut c_name);
+    let in_tys: Vec<SigTy> = ins.iter().map(|(_, t)| t.clone()).collect();
+    let sig = c_runtime::c_signature(c_name.clone(), &in_tys, &[record]);
+    let mut ops: Vec<Op> = Vec::new();
+    for (k, (n, t)) in ins.iter().enumerate() {
+        let i = flat
+            .iter()
+            .position(|(f, _)| f.as_str() == n)
+            .ok_or("CodegenNative: constructor input is not a field")?;
+        let (off, vt) = layout.fields[i];
+        if vt != t.vty() {
+            return Err("CodegenNative: constructor input of another type than its field");
+        }
+        ops.push(I::LocalGet(0).into());
+        ops.push(I::LocalGet(2 + k as u32).into());
+        ops.push(c_runtime::scalar_store(vt, off));
+    }
+    ops.push(I::End.into());
+    Ok(NativeFunction {
+        name: c_name,
+        params: sig.params.to_vec(),
+        result: sig.result,
+        locals: Vec::new(),
+        ops,
+        agg: sig.agg.clone(),
+    })
+}
 
 pub(crate) fn compile_native_function(
     f: &SimCodeFunction::Function::Function,
@@ -28,64 +129,74 @@ pub(crate) fn compile_native_function(
     literals: &mut Literals,
 ) -> Result<NativeFunction> {
     use we::Instruction as I;
-    let SimCodeFunction::Function::Function::FUNCTION {
-        name,
-        outVars,
-        functionArguments,
-        variableDeclarations,
-        body,
-        ..
-    } = f
-    else {
-        return Err("CodegenNative: only a function with an algorithm is lowered");
-    };
-    let scalar = |t: &SigTy| matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool);
-    let mut locals: HashMap<String, (u32, SigTy)> = HashMap::default();
-    let mut params = vec![VTy::Ptr];
-    for v in &**functionArguments {
-        let (n, t) = var_name_ty(v)?;
-        if !scalar(&t) {
-            return Err(NOT_SCALAR);
+    let (name, outVars, functionArguments, variableDeclarations, body) = match f {
+        SimCodeFunction::Function::Function::FUNCTION {
+            name,
+            outVars,
+            functionArguments,
+            variableDeclarations,
+            body,
+            ..
+        } => (name, outVars, functionArguments, variableDeclarations, body),
+        SimCodeFunction::Function::Function::RECORD_CONSTRUCTOR { name, funArgs, .. } => {
+            return compile_native_constructor(name, funArgs);
         }
-        locals.insert(n, (params.len() as u32, t.clone()));
-        params.push(t.vty());
-    }
+        _ => return Err("CodegenNative: only a function with an algorithm is lowered"),
+    };
+    let ins = (&**functionArguments)
+        .into_iter()
+        .map(|v| var_name_ty(v))
+        .collect::<Result<Vec<_>>>()?;
     let outs = (&**outVars)
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    let mut out_ptrs = Vec::new();
-    for _ in outs.iter().skip(1) {
-        out_ptrs.push(params.len() as u32);
-        params.push(VTy::Ptr);
+    if !ins.iter().chain(&outs).all(|(_, t)| c_runtime::c_value(t)) {
+        return Err(NOT_LOWERED);
     }
-    let n_params = params.len() as u32;
+    let mut c_name = String::from("omc_");
+    c_runtime::underscore_path(name, &mut c_name);
+    let in_tys: Vec<SigTy> = ins.iter().map(|(_, t)| t.clone()).collect();
+    let out_tys: Vec<SigTy> = outs.iter().map(|(_, t)| t.clone()).collect();
+    let sig = c_runtime::c_signature(c_name.clone(), &in_tys, &out_tys);
+    let dest = sig.agg.as_ref().is_some_and(|a| a.result.is_some());
+    let thread_data = dest as u32;
+    let first_in = thread_data + 1;
+    let n_params = sig.params.len() as u32;
+    let out_ptrs: Vec<u32> = (1..outs.len() as u32)
+        .map(|k| first_in + ins.len() as u32 + k - 1)
+        .collect();
+
     let mut extra_locals = Vec::new();
-    let mut local = |n: &str, t: &SigTy, locals: &mut HashMap<String, (u32, SigTy)>| -> Result<u32> {
-        if !scalar(t) {
-            return Err(NOT_SCALAR);
+    let mut locals: HashMap<String, (u32, SigTy)> = HashMap::default();
+    let mut flat: HashMap<String, FlatVar> = HashMap::default();
+    let mut struct_ins = Vec::new();
+    for (k, (n, t)) in ins.iter().enumerate() {
+        let p = first_in + k as u32;
+        match flat_fields(t) {
+            Some(_) => struct_ins.push((
+                p,
+                t.clone(),
+                variable(n, t, n_params, &mut extra_locals, &mut locals, &mut flat)?,
+            )),
+            None => {
+                locals.insert(n.clone(), (p, t.clone()));
+            }
         }
-        if let Some((slot, _)) = locals.get(n) {
-            return Ok(*slot);
-        }
-        let slot = n_params + extra_locals.len() as u32;
-        extra_locals.push(t.vty());
-        locals.insert(n.to_string(), (slot, t.clone()));
-        Ok(slot)
-    };
-    let mut outputs = Vec::new();
+    }
+    let mut out_vals = Vec::new();
     for (n, t) in &outs {
-        outputs.push((local(n, t, &mut locals)?, t.clone()));
+        out_vals.push(variable(n, t, n_params, &mut extra_locals, &mut locals, &mut flat)?);
     }
     for v in &**variableDeclarations {
         let (n, t) = var_name_ty(v)?;
-        local(&n, &t, &mut locals)?;
+        variable(&n, &t, n_params, &mut extra_locals, &mut locals, &mut flat)?;
     }
     let mut ctx = FnCtx {
         locals,
         extra_locals,
         n_params,
-        outputs,
+        outputs: Vec::new(),
         by_name,
         literals,
         instrs: Vec::new(),
@@ -100,65 +211,55 @@ pub(crate) fn compile_native_function(
         assert_fn: Some((function_path(f), assert_inputs(functionArguments))),
         dt_local_cons: false,
         dt_fallback: None,
-        flat: HashMap::default(),
+        flat,
         flat_outs: Vec::new(),
         flat_results: false,
         size_locals: Default::default(),
-        thread_data: 0,
+        thread_data,
         native_fn: None,
     };
+    // A record input passes by value: its fields into the locals.
+    for (p, t, vars) in &struct_ins {
+        let loaded = c_runtime::load_value(&mut ctx, *p, t);
+        for (src, dst) in loaded.iter().zip(vars) {
+            ctx.emit(I::LocalGet(*src));
+            ctx.emit(I::LocalSet(*dst));
+        }
+    }
     ctx.emit(I::Block(we::BlockType::Empty));
     ctx.native_fn = Some(NativeFn {
         return_level: ctx.ctrl_depth,
         functions: functions.clone(),
     });
-    // C's `varInitLocal`: the bindings, in the order of the declarations.
+    // C's `varInitLocal`, in the order of the declarations.
+    let mut array_allocs = Vec::new();
+    let mut done = Vec::new();
     for v in &**variableDeclarations {
-        let SimCodeFunction::Variable::Variable::VARIABLE {
-            name,
-            ty,
-            value: Some(value),
-            bind_from_outside: false,
-            ..
-        } = &**v
-        else {
-            continue;
-        };
-        let lhs = DAE::Exp::CREF {
-            componentRef: name.clone(),
-            ty: ty.clone(),
-        };
-        compile_assign(&mut ctx, &lhs, value)?;
+        init_var(&mut ctx, v, &mut array_allocs, &mut done, body)?;
     }
     compile_stmts(&mut ctx, body)?;
     ctx.emit(I::End);
     // `_return:`
     for (k, ptr) in out_ptrs.iter().enumerate() {
-        let (slot, t) = ctx.outputs[k + 1].clone();
         ctx.emit(I::LocalGet(*ptr));
         ctx.emit(I::I32Eqz);
         ctx.emit(I::I32Eqz);
         ctx.emit(I::If(we::BlockType::Empty));
-        ctx.emit(I::LocalGet(*ptr));
-        ctx.emit(I::LocalGet(slot));
-        ctx.emit(match t.vty() {
-            VTy::F64 => I::F64Store(mem_arg(0, 3)),
-            _ => I::I32Store(mem_arg(0, 2)),
-        });
+        c_runtime::store_value(&mut ctx, *ptr, &out_tys[k + 1], &out_vals[k + 1]);
         ctx.emit(I::End);
     }
-    let result = ctx.outputs.first().map(|(slot, t)| (*slot, t.vty()));
-    if let Some((slot, _)) = result {
-        ctx.emit(I::LocalGet(slot));
+    match (out_tys.first(), dest) {
+        (Some(t), true) => c_runtime::store_value(&mut ctx, 0, t, &out_vals[0]),
+        (Some(_), false) => ctx.emit(I::LocalGet(out_vals[0][0])),
+        (None, _) => {}
     }
     let (locals, ops) = ctx.finish_native();
-    let mut c_name = String::from("omc_");
-    c_runtime::underscore_path(name, &mut c_name);
     Ok(NativeFunction {
         name: c_name,
-        params,
-        result: result.map(|(_, t)| t),
+        params: sig.params.to_vec(),
+        result: sig.result,
         locals,
         ops,
+        agg: sig.agg.clone(),
     })
 }

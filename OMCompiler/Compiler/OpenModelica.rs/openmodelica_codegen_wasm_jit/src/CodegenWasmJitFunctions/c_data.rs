@@ -161,7 +161,7 @@ pub(crate) struct CData {
     /// `(start, end, region, offset of start past the region's base)`.
     regions: Vec<(u32, u32, CRegion, u32)>,
     /// The Modelica functions an equation can call, by `compile_call`'s key.
-    pub(crate) functions: super::HashMap<String, super::c_runtime::CFunction>,
+    pub(crate) functions: std::sync::Arc<super::HashMap<String, super::c_runtime::CFunction>>,
     /// Where the other regions of the layout start, for the statistics.
     other: Vec<(u32, &'static str)>,
 }

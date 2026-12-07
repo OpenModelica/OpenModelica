@@ -10,7 +10,7 @@ use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
     Absent, CContext, CData, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
 };
-use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
+use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
@@ -49,9 +49,11 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
 
     let n_samples = collect_samples(&sim_code.timeEvents)?.len() as u32;
     let mut c_data = CData::new(&l32, &counts, n_samples);
-    c_data.functions = lst(&mi.functions)
-        .filter_map(|f| crate::CodegenWasmJitFunctions::c_runtime::c_function(f))
-        .collect();
+    c_data.functions = Arc::new(
+        lst(&mi.functions)
+            .filter_map(|f| crate::CodegenWasmJitFunctions::c_runtime::c_function(f))
+            .collect(),
+    );
     let sim = SimCtx {
         c_data: Some(Arc::new(c_data)),
         terminate_off: Absent::Terminate.off(),
@@ -263,8 +265,12 @@ fn native_functions(
 ) -> Result<(Vec<String>, Vec<String>)> {
     use crate::CodegenWasmJitFunctions::{c_functions, c_runtime};
     let mi = &sim_code.modelInfo;
-    let callable: Arc<HashMap<String, c_runtime::CFunction>> =
-        Arc::new(lst(&mi.functions).filter_map(|f| c_runtime::c_function(f)).collect());
+    let callable = state
+        .sim
+        .c_data
+        .as_ref()
+        .map(|c| c.functions.clone())
+        .ok_or("CodegenNative: no C data (internal error)")?;
     let mut names = Vec::new();
     let mut jobs = Vec::new();
     let mut declined: Declined = Default::default();
@@ -279,6 +285,7 @@ fn native_functions(
                         result: nf.result,
                         locals: nf.locals,
                         ops: nf.ops,
+                        agg: nf.agg,
                     }],
                 ));
                 names.push(nf.name);
@@ -358,6 +365,7 @@ fn emit_call(ctx: &mut FnCtx, callee: String) {
         name: callee.into(),
         params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
         result: None,
+        agg: None,
     })));
     emit_error_return(ctx);
 }
@@ -571,6 +579,7 @@ pub(super) struct Job {
     pub(super) result: Option<VTy>,
     pub(super) locals: Vec<VTy>,
     pub(super) ops: Vec<Op>,
+    pub(super) agg: Option<Arc<CAggSig>>,
 }
 
 impl Job {
@@ -582,6 +591,7 @@ impl Job {
             result: None,
             locals,
             ops,
+            agg: None,
         }
     }
 }
@@ -659,6 +669,7 @@ fn lower_linear(
             result: None,
             locals,
             ops,
+            agg: None,
         });
         jobs.push(Job {
             name: format!("residualFunc{index}"),
@@ -666,6 +677,7 @@ fn lower_linear(
             result: None,
             locals: Vec::new(),
             ops: c_systems::residual_entry(body),
+            agg: None,
         });
         return Ok(jobs);
     }
@@ -690,6 +702,7 @@ fn lower_linear(
             result: None,
             locals,
             ops,
+            agg: None,
         });
     }
     Ok(jobs)
@@ -729,6 +742,7 @@ fn lower_nonlinear(
         result: None,
         locals,
         ops,
+        agg: None,
     };
     let residual = Job {
         name: format!("residualFunc{index}"),
@@ -736,6 +750,7 @@ fn lower_nonlinear(
         result: None,
         locals: Vec::new(),
         ops: c_systems::residual_entry(body),
+        agg: None,
     };
 
     let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
@@ -872,6 +887,7 @@ impl Worker {
                 result: job.result,
                 locals: &job.locals,
                 ops: &job.ops,
+                agg: job.agg.as_deref(),
             }
         }
         let (defined, index) = match &work {

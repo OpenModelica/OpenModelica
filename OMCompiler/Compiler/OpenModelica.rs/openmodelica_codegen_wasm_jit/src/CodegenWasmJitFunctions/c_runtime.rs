@@ -205,12 +205,15 @@ pub(super) fn emit_relation(
     Ok(WTy::I32)
 }
 
-/// A generated Modelica function that a native equation can call: scalar
-/// inputs and one scalar output.
+/// A generated Modelica function that native code can call: its inputs and
+/// outputs are scalars and records of scalars.
 pub(crate) struct CFunction {
+    pub(super) name: String,
     pub(super) call: Arc<CFn>,
     pub(super) params: Vec<SigTy>,
     pub(super) results: Vec<SigTy>,
+    /// A record constructor, whose result is the record of the call.
+    pub(super) constructor: bool,
 }
 
 /// `underscorePath` of the C templates.
@@ -235,24 +238,93 @@ pub(super) fn underscore_path(path: &Absyn::Path, out: &mut String) {
     }
 }
 
-/// `f`'s key for [`compile_call`] and how to call its C function `omc_<name>`,
-/// if its arguments and result are scalars.
+/// The C struct of a record of scalars.
+pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
+    let (mut off, mut align) = (0, 1);
+    let mut out = Vec::with_capacity(fields.len());
+    for (_, t) in fields.iter() {
+        let (size, a) = match t.vty() {
+            VTy::F64 | VTy::Ptr => (8, 8),
+            VTy::I32 => (4, 4),
+        };
+        off = u32::next_multiple_of(off, a);
+        out.push((off, t.vty()));
+        off += size;
+        align = align.max(a);
+    }
+    CAgg {
+        size: off.next_multiple_of(align),
+        fields: out,
+    }
+}
+
+fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
+    flat_fields(t).map(|f| Arc::new(c_struct(f)))
+}
+
+/// The C signature of a function of `_functions.c`: a record result returns by
+/// value (through parameter 0), then `threadData`, the inputs and pointers to
+/// the outputs after the first.
+pub(crate) fn c_signature(name: String, params: &[SigTy], results: &[SigTy]) -> CFn {
+    let result_struct = results.first().and_then(c_struct_of);
+    let mut vtys = Vec::new();
+    let mut structs = Vec::new();
+    if result_struct.is_some() {
+        vtys.push(VTy::Ptr);
+        structs.push(None);
+    }
+    vtys.push(VTy::Ptr);
+    structs.push(None);
+    for p in params {
+        vtys.push(p.vty());
+        structs.push(c_struct_of(p));
+    }
+    for _ in results.iter().skip(1) {
+        vtys.push(VTy::Ptr);
+        structs.push(None);
+    }
+    let by_value = result_struct.is_some() || structs.iter().any(Option::is_some);
+    CFn {
+        name: name.into(),
+        params: vtys.into(),
+        result: match result_struct {
+            Some(_) => None,
+            None => results.first().map(|r| r.vty()),
+        },
+        agg: by_value.then(|| {
+            Arc::new(CAggSig {
+                params: structs,
+                result: result_struct,
+            })
+        }),
+    }
+}
+
+/// `f`'s key for [`compile_call`] and how to call its C function `omc_<name>`.
 pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(String, CFunction)> {
     let (key, name, params, results) = c_function_sig(f)?;
-    let call = Arc::new(CFn {
-        name: name.into(),
-        params: std::iter::once(VTy::Ptr)
-            .chain(params.iter().map(|p| p.vty()))
-            .chain(results.iter().skip(1).map(|_| VTy::Ptr))
-            .collect::<Vec<_>>()
-            .into(),
-        result: results.first().map(|r| r.vty()),
-    });
-    Some((key, CFunction { call, params, results }))
+    let constructor = matches!(f, SimCodeFunction::Function::Function::RECORD_CONSTRUCTOR { .. });
+    let call = Arc::new(c_signature(name.clone(), &params, &results));
+    Some((
+        key,
+        CFunction {
+            name,
+            call,
+            params,
+            results,
+            constructor,
+        },
+    ))
+}
+
+/// Whether native code passes a value of this type: a scalar or a record of
+/// scalars.
+pub(crate) fn c_value(t: &SigTy) -> bool {
+    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool) || flat_fields(t).is_some()
 }
 
 /// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
-/// outputs, if they are all scalars.
+/// outputs (none for a record constructor), if native code passes them all.
 pub(crate) fn c_function_sig(
     f: &SimCodeFunction::Function::Function,
 ) -> Option<(String, String, Vec<SigTy>, Vec<SigTy>)> {
@@ -263,16 +335,19 @@ pub(crate) fn c_function_sig(
             functionArguments,
             outVars,
             ..
-        } => (name, functionArguments, outVars),
+        } => (name, functionArguments, Some(outVars)),
         F::EXTERNAL_FUNCTION {
             name, funArgs, outVars, ..
-        } => (name, funArgs, outVars),
+        } => (name, funArgs, Some(outVars)),
+        F::RECORD_CONSTRUCTOR { name, funArgs, .. } => (name, funArgs, None),
         _ => return None,
     };
-    let scalar = |t: &SigTy| matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool);
     let params = var_sigtys(inputs).ok()?;
-    let results = var_sigtys(outputs).ok()?;
-    if !params.iter().chain(&results).all(scalar) {
+    let results = match outputs {
+        Some(o) => var_sigtys(o).ok()?,
+        None => Vec::new(),
+    };
+    if !params.iter().chain(&results).all(c_value) {
         return None;
     }
     let mut c_name = String::from("omc_");
@@ -280,45 +355,166 @@ pub(crate) fn c_function_sig(
     Some((mangle(name).ok()?, c_name, params, results))
 }
 
-/// A call of a generated Modelica function, with its result on the stack.
-pub(super) fn emit_function_call(
+/// Store the record value `e` in a new C struct on the stack; push its address.
+fn emit_struct_arg(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -> Result<()> {
+    let layout = c_struct(fields);
+    let vals = compile_flat(ctx, e, fields)?;
+    let slot = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(layout.size.max(8)));
+    ctx.emit(we::Instruction::LocalSet(slot));
+    for ((off, t), v) in layout.fields.iter().zip(&vals) {
+        ctx.emit(we::Instruction::LocalGet(slot));
+        ctx.emit(we::Instruction::LocalGet(*v));
+        ctx.emit(scalar_store(*t, *off));
+    }
+    ctx.emit(we::Instruction::LocalGet(slot));
+    Ok(())
+}
+
+pub(super) fn scalar_store(t: VTy, off: u32) -> Op {
+    match t {
+        VTy::F64 => we::Instruction::F64Store(mem_arg(off, 3)).into(),
+        VTy::I32 => we::Instruction::I32Store(mem_arg(off, 2)).into(),
+        VTy::Ptr => Op::PtrStore(off),
+    }
+}
+
+pub(super) fn scalar_load(t: VTy, off: u32) -> Op {
+    match t {
+        VTy::F64 => we::Instruction::F64Load(mem_arg(off, 3)).into(),
+        VTy::I32 => we::Instruction::I32Load(mem_arg(off, 2)).into(),
+        VTy::Ptr => Op::PtrLoad(off),
+    }
+}
+
+/// Load the value of type `t` at the address in local `addr` into new locals:
+/// one, or one per field of a record.
+pub(super) fn load_value(ctx: &mut FnCtx, addr: u32, t: &SigTy) -> Vec<u32> {
+    let fields: Vec<(u32, VTy)> = match flat_fields(t) {
+        Some(f) => c_struct(f).fields,
+        None => vec![(0, t.vty())],
+    };
+    fields
+        .into_iter()
+        .map(|(off, vt)| {
+            let local = ctx.alloc_temp(vt);
+            ctx.emit(we::Instruction::LocalGet(addr));
+            ctx.emit(scalar_load(vt, off));
+            ctx.emit(we::Instruction::LocalSet(local));
+            local
+        })
+        .collect()
+}
+
+/// Store the value in `vals` (one local, or one per field of a record) of type
+/// `t` at the address in local `addr`.
+pub(super) fn store_value(ctx: &mut FnCtx, addr: u32, t: &SigTy, vals: &[u32]) {
+    let fields: Vec<(u32, VTy)> = match flat_fields(t) {
+        Some(f) => c_struct(f).fields,
+        None => vec![(0, t.vty())],
+    };
+    for ((off, vt), v) in fields.into_iter().zip(vals) {
+        ctx.emit(we::Instruction::LocalGet(addr));
+        ctx.emit(we::Instruction::LocalGet(*v));
+        ctx.emit(scalar_store(vt, off));
+    }
+}
+
+/// A call of a generated Modelica function: the outputs in new locals, one per
+/// scalar and one per field of a record. `ty` is the type of the call.
+pub(super) fn emit_function_call_values(
     ctx: &mut FnCtx,
     f: &CFunction,
     args: &List<metamodelica::Ref<DAE::Exp>>,
-) -> Result<Vec<SigTy>> {
+    ty: &DAE::Type,
+) -> Result<Vec<Vec<u32>>> {
     let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
     if argv.len() != f.params.len() {
         return Err("CodegenWasmJit: call argument count mismatch");
     }
+    let (results, call) = match f.constructor {
+        false => (f.results.clone(), f.call.clone()),
+        true => {
+            let r = sig_ty_quiet(ty)?;
+            let results = vec![r];
+            let call = Arc::new(c_signature(f.name.clone(), &f.params, &results));
+            (results, call)
+        }
+    };
+    if !results.iter().all(c_value) {
+        return Err("CodegenNative: call of a function with an output that is not lowered");
+    }
+    // The struct result, then the outputs after the first, in stack slots.
+    let size = |t: &SigTy| flat_fields(t).map_or(8, |f| c_struct(f).size.max(8));
+    let mut slots = Vec::new();
+    for (k, r) in results.iter().enumerate() {
+        if k > 0 || flat_fields(r).is_some() {
+            let slot = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(Op::CScratch(size(r)));
+            ctx.emit(we::Instruction::LocalSet(slot));
+            slots.push((k, slot));
+        }
+    }
+    let dest = slots.first().filter(|(k, _)| *k == 0).map(|(_, s)| *s);
+    if let Some(d) = dest {
+        ctx.emit(we::Instruction::LocalGet(d));
+    }
     ctx.emit_thread_data();
     for (a, p) in argv.iter().zip(&f.params) {
-        let w = compile_exp(ctx, a)?;
-        coerce(ctx, w, p.wty());
+        match flat_fields(p) {
+            Some(fields) => emit_struct_arg(ctx, a, &fields.clone())?,
+            None => {
+                let w = compile_exp(ctx, a)?;
+                coerce(ctx, w, p.wty());
+            }
+        }
     }
-    // The outputs after the first, through pointers to scratch slots.
-    let mut outs = Vec::new();
-    for _ in f.results.iter().skip(1) {
-        let slot = ctx.alloc_temp(VTy::Ptr);
-        ctx.emit(Op::CScratch(8));
-        ctx.emit(we::Instruction::LocalTee(slot));
-        outs.push(slot);
+    for (k, slot) in &slots {
+        if *k > 0 {
+            ctx.emit(we::Instruction::LocalGet(*slot));
+        }
     }
-    ctx.emit(Op::CCall(f.call.clone()));
+    ctx.emit(Op::CCall(call));
     // C's `callSpillAndCheck`.
-    let result = f.results.first().map(|r| ctx.alloc_temp(r.vty()));
-    if let Some(r) = result {
-        ctx.emit(we::Instruction::LocalSet(r));
-    }
+    let first = match (results.first(), dest) {
+        (Some(r), None) => {
+            let t = ctx.alloc_temp(r.vty());
+            ctx.emit(we::Instruction::LocalSet(t));
+            Some(t)
+        }
+        _ => None,
+    };
     ctx.emit_error_check();
-    if let Some(r) = result {
-        ctx.emit(we::Instruction::LocalGet(r));
+    let mut outs = Vec::with_capacity(results.len());
+    for (k, r) in results.iter().enumerate() {
+        match (k, first) {
+            (0, Some(t)) => outs.push(vec![t]),
+            _ => {
+                let slot = slots
+                    .iter()
+                    .find(|(j, _)| *j == k)
+                    .map(|(_, s)| *s)
+                    .ok_or("CodegenNative: output slot missing (internal error)")?;
+                outs.push(load_value(ctx, slot, r));
+            }
+        }
     }
-    for (slot, r) in outs.iter().zip(f.results.iter().skip(1)) {
-        ctx.emit(we::Instruction::LocalGet(*slot));
-        ctx.emit(match r.vty() {
-            VTy::F64 => we::Instruction::F64Load(mem_arg(0, 3)),
-            _ => we::Instruction::I32Load(mem_arg(0, 2)),
-        });
+    Ok(outs)
+}
+
+/// A call of a generated Modelica function with scalar outputs, which are
+/// left on the stack.
+pub(super) fn emit_function_call(
+    ctx: &mut FnCtx,
+    f: &CFunction,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    ty: &DAE::Type,
+) -> Result<Vec<SigTy>> {
+    if f.constructor || f.results.iter().any(|r| flat_fields(r).is_some()) {
+        return Err("CodegenNative: a record value is not lowered here");
+    }
+    for v in emit_function_call_values(ctx, f, args, ty)?.into_iter().flatten() {
+        ctx.emit(we::Instruction::LocalGet(v));
     }
     Ok(f.results.clone())
 }
@@ -1157,6 +1353,7 @@ pub(super) fn emit_division(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
         name: "division_error_time".into(),
         params: vec![VTy::Ptr, VTy::F64, VTy::Ptr, VTy::F64, VTy::Ptr, long, VTy::I32].into(),
         result: Some(VTy::F64),
+        agg: None,
     })));
     ctx.emit(I::Else);
     ctx.emit(I::LocalGet(tb));

@@ -50,6 +50,24 @@ pub(crate) struct CFn {
     pub(crate) name: std::borrow::Cow<'static, str>,
     pub(crate) params: std::borrow::Cow<'static, [VTy]>,
     pub(crate) result: Option<VTy>,
+    /// The structs passed by value.
+    pub(crate) agg: Option<Arc<CAggSig>>,
+}
+
+/// A C struct: its size and the offsets and types of its scalar members.
+#[derive(Debug, PartialEq)]
+pub(crate) struct CAgg {
+    pub(crate) size: u32,
+    pub(crate) fields: Vec<(u32, VTy)>,
+}
+
+/// The structs of a C signature that pass by value. A `Ptr` parameter with a
+/// struct points at it; with a struct result, parameter 0 points at where the
+/// result goes and the function has no other result.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct CAggSig {
+    pub(crate) params: Vec<Option<Arc<CAgg>>>,
+    pub(crate) result: Option<Arc<CAgg>>,
 }
 
 impl CFn {
@@ -58,6 +76,7 @@ impl CFn {
             name: std::borrow::Cow::Borrowed(name),
             params: std::borrow::Cow::Borrowed(params),
             result,
+            agg: None,
         }
     }
 }

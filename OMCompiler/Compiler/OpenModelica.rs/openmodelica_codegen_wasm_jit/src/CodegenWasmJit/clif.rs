@@ -15,7 +15,7 @@ use wasm_encoder as we;
 
 use metamodelica::Result;
 
-use crate::CodegenWasmJitFunctions::{BUILTINS, CFn, HashMap, Op, VTy};
+use crate::CodegenWasmJitFunctions::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy};
 
 const UNSUPPORTED: &str = "CodegenNative: operation not lowered to native code";
 const BAD_TYPE: &str = "CodegenNative: operand type not lowered to native code";
@@ -36,6 +36,139 @@ pub(crate) struct Def<'a> {
     pub(crate) result: Option<VTy>,
     pub(crate) locals: &'a [VTy],
     pub(crate) ops: &'a [Op],
+    pub(crate) agg: Option<&'a CAggSig>,
+}
+
+/// How a parameter of a body reaches it.
+#[derive(Clone)]
+enum ParamPass {
+    Scalar,
+    /// A struct in registers: its eightbytes, `(type, offset, bytes)`.
+    Regs(Vec<(Type, u32, u32)>),
+    /// A struct the caller copied to the stack.
+    Memory,
+    /// The address of a struct result in memory, which the body returns.
+    Sret,
+    /// The address of a struct result that returns in registers: no parameter.
+    Hidden(u32),
+}
+
+#[derive(Clone)]
+enum ResultPass {
+    None,
+    Scalar(Type),
+    Regs(Vec<(Type, u32, u32)>),
+    Sret,
+}
+
+struct Abi {
+    params: Vec<AbiParam>,
+    returns: Vec<AbiParam>,
+    pass: Vec<ParamPass>,
+    result: ResultPass,
+}
+
+/// The eightbytes of a struct of at most 16 bytes, in the class of their
+/// members: SSE when all are doubles (System V x86-64).
+fn eightbytes(agg: &CAgg) -> Option<Vec<(Type, u32, u32)>> {
+    if agg.size == 0 || agg.size > 16 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut lo = 0;
+    while lo < agg.size {
+        let hi = (lo + 8).min(agg.size);
+        let mut fields = agg.fields.iter().filter(|(o, _)| *o >= lo && *o < hi).peekable();
+        fields.peek()?;
+        let sse = fields.all(|(_, t)| *t == VTy::F64);
+        out.push((if sse { types::F64 } else { types::I64 }, lo, hi - lo));
+        lo = hi;
+    }
+    Some(out)
+}
+
+/// The machine signature of a C function with these parameters and result.
+fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<Abi> {
+    let mut abi = Abi {
+        params: Vec::new(),
+        returns: Vec::new(),
+        pass: Vec::new(),
+        result: ResultPass::None,
+    };
+    let Some(agg) = agg else {
+        abi.params = params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+        abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+        abi.pass = vec![ParamPass::Scalar; params.len()];
+        abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        return Ok(abi);
+    };
+    if !cfg!(all(target_arch = "x86_64", not(windows))) {
+        return Err("CodegenNative: a struct passed by value is lowered only for System V x86-64");
+    }
+    let (mut ints, mut sses) = (6usize, 8usize);
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match eightbytes(r) {
+                Some(ebs) => {
+                    abi.returns = ebs.iter().map(|(t, ..)| AbiParam::new(*t)).collect();
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                // The hidden first argument, which the function returns.
+                None => {
+                    abi.params.push(AbiParam::new(types::I64));
+                    abi.returns.push(AbiParam::new(types::I64));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::Sret;
+                    ints -= 1;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    for (i, p) in params.iter().enumerate().skip(first) {
+        match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => {
+                abi.params.push(AbiParam::new(ty(*p)));
+                abi.pass.push(ParamPass::Scalar);
+                match p {
+                    VTy::F64 => sses = sses.saturating_sub(1),
+                    _ => ints = ints.saturating_sub(1),
+                }
+            }
+            Some(s) => {
+                let regs = eightbytes(s).filter(|ebs| {
+                    let n_sse = ebs.iter().filter(|(t, ..)| *t == types::F64).count();
+                    n_sse <= sses && ebs.len() - n_sse <= ints
+                });
+                match regs {
+                    Some(ebs) => {
+                        for (t, ..) in &ebs {
+                            abi.params.push(AbiParam::new(*t));
+                            match *t == types::F64 {
+                                true => sses -= 1,
+                                false => ints -= 1,
+                            }
+                        }
+                        abi.pass.push(ParamPass::Regs(ebs));
+                    }
+                    None => {
+                        abi.params.push(AbiParam::special(
+                            types::I64,
+                            ir::ArgumentPurpose::StructArgument(s.size.next_multiple_of(8)),
+                        ));
+                        abi.pass.push(ParamPass::Memory);
+                    }
+                }
+            }
+        }
+    }
+    Ok(abi)
 }
 
 pub(crate) struct NativeModule {
@@ -95,9 +228,10 @@ impl NativeModule {
         let mut built = Vec::with_capacity(functions.len());
         for f in functions {
             self.module.clear_context(&mut self.ctx);
-            self.ctx.func.signature.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
-            self.ctx.func.signature.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
-            let translated = self.translate(f).and_then(|()| {
+            let abi = c_abi(f.params, f.result, f.agg)?;
+            self.ctx.func.signature.params = abi.params.clone();
+            self.ctx.func.signature.returns = abi.returns.clone();
+            let translated = self.translate(f, &abi).and_then(|()| {
                 cranelift_codegen::verify_function(&self.ctx.func, self.module.isa())
                     .map_err(|_| "CodegenNative: generated IR does not verify (internal error)")
             });
@@ -191,15 +325,14 @@ impl NativeModule {
             .map_err(|_| "CodegenNative: failed to write the object file")
     }
 
-    fn translate(&mut self, f: &Def) -> Result<()> {
+    fn translate(&mut self, f: &Def, abi: &Abi) -> Result<()> {
         let Def {
-            params,
-            result,
-            locals,
-            ops,
-            ..
+            params, locals, ops, ..
         } = f;
-        let result = result.map(ty);
+        let result = match abi.result {
+            ResultPass::Scalar(t) => Some(t),
+            _ => None,
+        };
         let NativeModule {
             module,
             ctx,
@@ -214,9 +347,32 @@ impl NativeModule {
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
         let mut vars: Vec<(Variable, Type)> = Vec::with_capacity(params.len() + locals.len());
-        for (i, p) in params.iter().enumerate() {
+        let incoming: Vec<Value> = b.block_params(entry).to_vec();
+        let mut next = incoming.into_iter();
+        for (p, pass) in params.iter().zip(&abi.pass) {
             let var = b.declare_var(ty(*p));
-            let v = b.block_params(entry)[i];
+            let v = match pass {
+                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => next.next().ok_or(INTERNAL)?,
+                ParamPass::Regs(ebs) => {
+                    let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8);
+                    let slot =
+                        b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, size, 3));
+                    let addr = b.ins().stack_addr(types::I64, slot, 0);
+                    for (t, off, bytes) in ebs {
+                        let mut v = next.next().ok_or(INTERNAL)?;
+                        if *t == types::I64 && *bytes == 4 {
+                            v = b.ins().ireduce(types::I32, v);
+                        }
+                        b.ins().store(ir::MemFlagsData::trusted(), v, addr, *off as i32);
+                    }
+                    addr
+                }
+                ParamPass::Hidden(size) => {
+                    let slot =
+                        b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, *size, 3));
+                    b.ins().stack_addr(types::I64, slot, 0)
+                }
+            };
             b.def_var(var, v);
             vars.push((var, ty(*p)));
         }
@@ -251,6 +407,7 @@ impl NativeModule {
                 result,
             }],
             fn_result: result,
+            ret: abi.result.clone(),
             reachable: true,
             dead_depth: 0,
             after_nop: false,
@@ -262,15 +419,7 @@ impl NativeModule {
         if !t.frames.is_empty() {
             return Err(INTERNAL);
         }
-        match result {
-            Some(r) => {
-                let v = t.pop_ty(r)?;
-                t.b.ins().return_(&[v]);
-            }
-            None => {
-                t.b.ins().return_(&[]);
-            }
-        }
+        t.ret()?;
         t.b.seal_all_blocks();
         let config = t.module.target_config();
         t.b.finalize(config);
@@ -289,6 +438,7 @@ struct Translator<'a> {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     fn_result: Option<Type>,
+    ret: ResultPass,
     reachable: bool,
     /// Blocks opened in unreachable code.
     dead_depth: usize,
@@ -503,6 +653,7 @@ impl Translator<'_> {
             Op::PtrLoad(off) => return self.load(types::I64, *off as i32),
             Op::PtrStore(off) => return self.store(types::I64, *off as i32),
             Op::CCall(f) => return self.c_call(f),
+            Op::CCallPtr(f) | Op::CFnAddr(f) if f.agg.is_some() => return Err(UNSUPPORTED),
             Op::CCallPtr(f) => {
                 let callee = self.pop_ty(types::I64)?;
                 let mut sig = self.module.make_signature();
@@ -750,15 +901,7 @@ impl Translator<'_> {
                 self.b.switch_to_block(fall);
             }
             I::Return => {
-                match self.fn_result {
-                    Some(r) => {
-                        let v = self.pop_ty(r)?;
-                        self.b.ins().return_(&[v]);
-                    }
-                    None => {
-                        self.b.ins().return_(&[]);
-                    }
-                }
+                self.ret()?;
                 self.reachable = false;
             }
             I::Unreachable => {
@@ -812,19 +955,96 @@ impl Translator<'_> {
         Ok(())
     }
 
+    /// Return the result: a struct in registers is read from where parameter
+    /// 0 points.
+    fn ret(&mut self) -> Result<()> {
+        match self.ret.clone() {
+            ResultPass::None => {
+                self.b.ins().return_(&[]);
+            }
+            ResultPass::Scalar(t) => {
+                let v = self.pop_ty(t)?;
+                self.b.ins().return_(&[v]);
+            }
+            ResultPass::Sret => {
+                let v = self.b.use_var(self.vars[0].0);
+                self.b.ins().return_(&[v]);
+            }
+            ResultPass::Regs(ebs) => {
+                let addr = self.b.use_var(self.vars[0].0);
+                let vals = Self::load_eightbytes(&mut self.b, addr, &ebs);
+                self.b.ins().return_(&vals);
+            }
+        }
+        Ok(())
+    }
+
+    fn load_eightbytes(b: &mut FunctionBuilder, addr: Value, ebs: &[(Type, u32, u32)]) -> Vec<Value> {
+        ebs.iter()
+            .map(|(t, off, bytes)| match (*t, *bytes) {
+                (types::I64, 4) => {
+                    let v = b.ins().load(types::I32, ir::MemFlagsData::trusted(), addr, *off as i32);
+                    b.ins().uextend(types::I64, v)
+                }
+                _ => b.ins().load(*t, ir::MemFlagsData::trusted(), addr, *off as i32),
+            })
+            .collect()
+    }
+
     fn c_call(&mut self, f: &CFn) -> Result<()> {
-        let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
-        self.call_import(&f.name, &params, f.result.map(ty))
+        let Some(agg) = f.agg.as_deref() else {
+            let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
+            return self.call_import(&f.name, &params, f.result.map(ty));
+        };
+        let abi = c_abi(&f.params, f.result, Some(agg))?;
+        let fref = self.import_sig(&f.name, abi.params.clone(), abi.returns.clone())?;
+        let mut ops = Vec::with_capacity(f.params.len());
+        for p in f.params.iter().rev() {
+            ops.push(self.pop_ty(ty(*p))?);
+        }
+        ops.reverse();
+        let mut args = Vec::with_capacity(abi.params.len());
+        let mut dest = None;
+        for (v, pass) in ops.iter().zip(&abi.pass) {
+            match pass {
+                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => args.push(*v),
+                ParamPass::Regs(ebs) => args.extend(Self::load_eightbytes(&mut self.b, *v, ebs)),
+                ParamPass::Hidden(_) => dest = Some(*v),
+            }
+        }
+        let inst = self.b.ins().call(fref, &args);
+        let results = self.b.inst_results(inst).to_vec();
+        match &abi.result {
+            ResultPass::None | ResultPass::Sret => {}
+            ResultPass::Scalar(_) => self.stack.push(*results.first().ok_or(INTERNAL)?),
+            ResultPass::Regs(ebs) => {
+                let addr = dest.ok_or(INTERNAL)?;
+                for ((t, off, bytes), v) in ebs.iter().zip(results) {
+                    let v = match (*t, *bytes) {
+                        (types::I64, 4) => self.b.ins().ireduce(types::I32, v),
+                        _ => v,
+                    };
+                    self.b.ins().store(ir::MemFlagsData::trusted(), v, addr, *off as i32);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The function `name` of another object, for a call or its address.
     fn import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<ir::FuncRef> {
+        let params = params.iter().map(|p| AbiParam::new(*p)).collect();
+        let returns = result.iter().map(|r| AbiParam::new(*r)).collect();
+        self.import_sig(name, params, returns)
+    }
+
+    fn import_sig(&mut self, name: &str, params: Vec<AbiParam>, returns: Vec<AbiParam>) -> Result<ir::FuncRef> {
         let id = match self.imports.get(name) {
             Some(id) => *id,
             None => {
                 let mut sig = self.module.make_signature();
-                sig.params = params.iter().map(|p| AbiParam::new(*p)).collect();
-                sig.returns = result.iter().map(|r| AbiParam::new(*r)).collect();
+                sig.params = params;
+                sig.returns = returns;
                 let id = self
                     .module
                     .declare_function(name, Linkage::Import, &sig)
