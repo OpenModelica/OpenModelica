@@ -1486,6 +1486,10 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8407,6 +8411,10 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     </message>
     <message>
         <source>The model instance for %1 is not available; the figure was not saved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

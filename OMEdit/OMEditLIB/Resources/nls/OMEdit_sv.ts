@@ -1487,6 +1487,10 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation>Modellinstansen för %1 är inte tillgänglig; ändringarna i dokumentationen sparades inte.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8452,6 +8456,10 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
     <message>
         <source>The model instance for %1 is not available; the figure was not saved.</source>
         <translation>Modellinstansen för %1 är inte tillgänglig; figuren sparades inte.</translation>
+    </message>
+    <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Save Figure in model %1</source>
