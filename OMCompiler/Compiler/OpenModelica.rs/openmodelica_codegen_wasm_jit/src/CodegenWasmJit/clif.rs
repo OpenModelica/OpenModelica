@@ -36,6 +36,9 @@ pub(crate) struct NativeModule {
     imports: HashMap<String, FuncId>,
     /// Constant data by content.
     data: HashMap<Vec<u8>, DataId>,
+    /// `Op::CStatic` data by number.
+    statics: HashMap<u32, DataId>,
+    symbols: HashMap<&'static str, DataId>,
 }
 
 struct Frame {
@@ -72,6 +75,8 @@ impl NativeModule {
             fctx: FunctionBuilderContext::new(),
             imports: HashMap::default(),
             data: HashMap::default(),
+            statics: HashMap::default(),
+            symbols: HashMap::default(),
         })
     }
 
@@ -111,6 +116,8 @@ impl NativeModule {
             fctx,
             imports,
             data,
+            statics,
+            symbols,
         } = self;
         let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
         let entry = b.create_block();
@@ -139,6 +146,8 @@ impl NativeModule {
             module,
             imports,
             data,
+            statics,
+            symbols,
             vars,
             stack: Vec::new(),
             frames: vec![Frame {
@@ -171,6 +180,8 @@ struct Translator<'a> {
     module: &'a mut ObjectModule,
     imports: &'a mut HashMap<String, FuncId>,
     data: &'a mut HashMap<Vec<u8>, DataId>,
+    statics: &'a mut HashMap<u32, DataId>,
+    symbols: &'a mut HashMap<&'static str, DataId>,
     vars: Vec<(Variable, Type)>,
     stack: Vec<Value>,
     frames: Vec<Frame>,
@@ -391,6 +402,55 @@ impl Translator<'_> {
                 return self.constant(bytes, 1);
             }
             Op::CInts(v) => return self.constant(v.iter().flat_map(|i| i.to_ne_bytes()).collect(), 4),
+            Op::CConst(bytes) => return self.constant(bytes.to_vec(), 8),
+            Op::CSymbol(name) => {
+                let id = match self.symbols.get(name) {
+                    Some(id) => *id,
+                    None => {
+                        let id = self
+                            .module
+                            .declare_data(name, Linkage::Import, true, false)
+                            .map_err(|_| "CodegenNative: cannot declare a runtime variable")?;
+                        self.symbols.insert(name, id);
+                        id
+                    }
+                };
+                let gv = self.module.declare_data_in_func(id, self.b.func);
+                let v = self.b.ins().symbol_value(types::I64, gv);
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CScratch(size) => {
+                let slot =
+                    self.b
+                        .create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, *size, 3));
+                let v = self.b.ins().stack_addr(types::I64, slot, 0);
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CStatic(n) => {
+                let id = match self.statics.get(n) {
+                    Some(id) => *id,
+                    None => {
+                        let id = self
+                            .module
+                            .declare_anonymous_data(true, false)
+                            .map_err(|_| "CodegenNative: cannot declare static data")?;
+                        let mut d = DataDescription::new();
+                        d.define_zeroinit(4);
+                        d.set_align(4);
+                        self.module
+                            .define_data(id, &d)
+                            .map_err(|_| "CodegenNative: cannot define static data")?;
+                        self.statics.insert(*n, id);
+                        id
+                    }
+                };
+                let gv = self.module.declare_data_in_func(id, self.b.func);
+                let v = self.b.ins().symbol_value(types::I64, gv);
+                self.stack.push(v);
+                return Ok(());
+            }
         };
         match i {
             I::Nop => {}

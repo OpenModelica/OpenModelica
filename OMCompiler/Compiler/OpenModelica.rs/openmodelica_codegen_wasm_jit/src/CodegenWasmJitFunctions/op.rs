@@ -75,6 +75,15 @@ pub(crate) enum Op {
     CStr(Arc<str>),
     /// Native code only: push the address of a constant `int` array.
     CInts(Arc<[i32]>),
+    /// Native code only: push the address of constant bytes, aligned to 8.
+    CConst(Arc<[u8]>),
+    /// Native code only: push the address of a variable of the C runtime.
+    CSymbol(&'static str),
+    /// Native code only: push the address of this many bytes of the stack frame.
+    CScratch(u32),
+    /// Native code only: push the address of the `int` with this number, which
+    /// starts at 0 and lives as long as the program.
+    CStatic(u32),
 }
 
 impl From<we::Instruction<'static>> for Op {
@@ -89,7 +98,15 @@ impl Op {
             Op::Wasm(i) => i,
             Op::PtrLoad(off) => we::Instruction::I32Load(mem_arg(off, 2)),
             Op::PtrStore(off) => we::Instruction::I32Store(mem_arg(off, 2)),
-            Op::CCall(_) | Op::CStr(_) | Op::CInts(_) => unreachable!("native operation in a wasm module"),
+            Op::CCall(_)
+            | Op::CStr(_)
+            | Op::CInts(_)
+            | Op::CConst(_)
+            | Op::CSymbol(_)
+            | Op::CScratch(_)
+            | Op::CStatic(_) => {
+                unreachable!("native operation in a wasm module")
+            }
         }
     }
 }

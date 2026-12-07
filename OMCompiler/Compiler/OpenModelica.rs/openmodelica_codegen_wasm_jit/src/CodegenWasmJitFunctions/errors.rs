@@ -68,6 +68,9 @@ pub(super) fn emit_assert(
     level: &DAE::Exp,
     source: &DAE::ElementSource,
 ) -> Result<()> {
+    if ctx.sim.as_ref().is_some_and(|s| s.c_data.is_some()) {
+        return c_runtime::emit_assert(ctx, cond, msg, level, source);
+    }
     let is_warning = matches!(level, DAE::Exp::ENUM_LITERAL { index: 1, .. });
     // C's `FUNCTION_CONTEXT` arm gives no condition: a function body puts it in the message.
     let in_function = ctx.sim().is_err();

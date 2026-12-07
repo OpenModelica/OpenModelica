@@ -7165,7 +7165,9 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
   Residual equations are handled differently."
 ::=
   let OMC_NO_OPT = if noOpt then 'OMC_DISABLE_OPT<%\n%>' else (match eq case SES_LINEAR(__) then 'OMC_DISABLE_OPT<%\n%>')
-  let native = match eq case SES_SIMPLE_ASSIGN(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
+  let native = match eq
+    case SES_SIMPLE_ASSIGN(__)
+    case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
   match eq
 
     case SES_ALIAS(__) then 'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%aliasOf%>(DATA *data, threadData_t *threadData);<%\n%>'

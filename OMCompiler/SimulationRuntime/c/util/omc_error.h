@@ -68,6 +68,17 @@ void initDumpSystem(void);
 void deactivateLogging(void);
 void reactivateLogging(void);
 void omc_assert_function(threadData_t*,FILE_INFO info, const char *msg, ...);
+/* Reports an assertion that equation code other than C found violated, as
+ * assertCommon of the C templates does inline. Bit 0 of flags is the level
+ * warning, bit 1 an assertion that is never held (a when-body). raise is
+ * omc_assert_withEquationIndexes or, for a warning,
+ * omc_assert_warning_withEquationIndexes. valueFormat and values give the
+ * values of the variables in the condition. */
+void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, const int *equationIndexes, int flags, void *raise,
+                         modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
+                         double time, const char *cond, const char *valueFormat, const double *values,
+                         const char *msg);
 void omc_assert_warning_function(FILE_INFO info,  const char *msg, ...);
 /* omc reads its own copy of the message buffer, so an assert in a function
    library dlopened into it reports through these instead of to stderr. The

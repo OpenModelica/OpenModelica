@@ -27,6 +27,7 @@
 
 #include "setjmp.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include "omc_error.h"
 #include <string.h>
 #include "omc_init.h"
@@ -838,4 +839,59 @@ void throwStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO inf
   }
 #endif
   longjmp(*getBestJumpBuffer(threadData), 1);
+}
+
+/* The text of `values` as `format` lays them out: `%.16g` takes a value as a
+ * double, `%d` as an int and `%s` as true or false. */
+static char* assertValuesText(const char *format, const double *values)
+{
+  size_t size = strlen(format) + 1, len = 0;
+  const char *p;
+  char *out;
+  for (p = format; *p; p++) {
+    if (*p == '%') size += 32;
+  }
+  out = (char*) malloc(size);
+  for (p = format; *p; p++) {
+    if (*p != '%') {
+      out[len++] = *p;
+    } else if (p[1] == '%') {
+      out[len++] = *p++;
+    } else {
+      while (*p != 'g' && *p != 'd' && *p != 's') p++;
+      if (*p == 'g') {
+        len += snprintf(out + len, size - len, "%.16g", *values++);
+      } else if (*p == 'd') {
+        len += snprintf(out + len, size - len, "%d", (int) *values++);
+      } else {
+        len += snprintf(out + len, size - len, "%s", *values++ ? "true" : "false");
+      }
+    }
+  }
+  out[len] = '\0';
+  return out;
+}
+
+void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, const int *equationIndexes, int flags, void *raise,
+                         modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
+                         double time, const char *cond, const char *valueFormat, const double *values,
+                         const char *msg)
+{
+  static const char format[] = "The following assertion has been violated %sat time %f\n(%s%s) --> \"%s\"";
+  FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
+  const int warning = flags & 1, neverHeld = flags & 2;
+  const char *when = initial ? "during initialization " : "";
+  char *valueText = assertValuesText(valueFormat, values);
+  if (noThrowAsserts && !neverHeld) {
+    infoStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, equationIndexes, format, when, time, cond, valueText, msg);
+    if (!warning) {
+      *needToReThrow = 1;
+    }
+  } else if (warning) {
+    ((void (*)(FILE_INFO, const int*, const char*, ...)) raise)(info, equationIndexes, format, when, time, cond, valueText, msg);
+  } else {
+    ((void (*)(threadData_t*, FILE_INFO, const int*, const char*, ...)) raise)(threadData, info, equationIndexes, format, when, time, cond, valueText, msg);
+  }
+  free(valueText);
 }

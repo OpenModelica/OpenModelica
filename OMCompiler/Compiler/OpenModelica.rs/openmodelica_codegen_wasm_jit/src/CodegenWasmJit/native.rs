@@ -88,14 +88,23 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
         &sim_code.parameterEquations,
         &sim_code.removedEquations,
         &sim_code.startValueEquations,
+        &sim_code.algorithmAndEquationAsserts,
     ];
     let mut seen: HashSet<i32> = HashSet::default();
     let mut declined: Declined = Default::default();
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
     let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>| -> Option<Job> {
-        let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } = &**eq else {
-            return None;
+        let index = match &**eq {
+            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } => index,
+            // Other statements wait for the event and start-value rules of an
+            // algorithm section.
+            SimCode::SimEqSystem::SES_ALGORITHM { index, statements, .. }
+                if lst(statements).all(|s| matches!(&**s, DAE::Statement::STMT_ASSERT { .. })) =>
+            {
+                index
+            }
+            _ => return None,
         };
         if !seen.insert(*index) {
             return None;

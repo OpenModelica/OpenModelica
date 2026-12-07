@@ -63,6 +63,10 @@ pub(crate) const NO_THROW_DIV_ZERO: u32 = offset_of!(SIMULATION_INFO, noThrowDiv
 pub(crate) const INITIAL: u32 = offset_of!(SIMULATION_INFO, initial) as u32;
 pub(crate) const DISCRETE_CALL: u32 = offset_of!(SIMULATION_INFO, discreteCall) as u32;
 pub(crate) const SOLVE_CONTINUOUS: u32 = offset_of!(SIMULATION_INFO, solveContinuous) as u32;
+pub(crate) const NO_THROW_ASSERTS: u32 = offset_of!(SIMULATION_INFO, noThrowAsserts) as u32;
+pub(crate) const NEED_TO_RETHROW: u32 = offset_of!(SIMULATION_INFO, needToReThrow) as u32;
+/// `threadData->errorState`.
+pub(crate) const ERROR_STATE: u32 = offset_of!(abi::threadData_t, errorState) as u32;
 
 /// The regions of a layout that a C model keeps byte for byte the same.
 pub(crate) struct CData {

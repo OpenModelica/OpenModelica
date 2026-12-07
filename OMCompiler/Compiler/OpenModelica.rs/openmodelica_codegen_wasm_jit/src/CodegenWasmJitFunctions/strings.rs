@@ -220,7 +220,7 @@ fn emit_enum_string(ctx: &mut FnCtx, arg: &DAE::Exp, names: &[ArcStr]) -> Result
     Ok(())
 }
 
-fn exp_is_enumeration(exp: &DAE::Exp) -> bool {
+pub(super) fn exp_is_enumeration(exp: &DAE::Exp) -> bool {
     use DAE::Exp as E;
     let is_enum = |ty: &DAE::Type| matches!(ty, DAE::Type::T_ENUMERATION { .. });
     match exp {
