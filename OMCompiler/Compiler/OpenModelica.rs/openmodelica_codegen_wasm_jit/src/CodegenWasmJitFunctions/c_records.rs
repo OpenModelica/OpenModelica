@@ -66,10 +66,10 @@ pub(crate) fn struct_record(t: &SigTy) -> Option<Layout> {
 /// The C name of the record type, `underscorePath` of its path.
 fn c_type(t: &SigTy) -> Result<String> {
     let SigTy::Record { path, .. } = t else {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("c_type:69"));
     };
     if path.contains('\'') {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("c_type:72"));
     }
     Ok(path
         .split('.')
@@ -96,9 +96,9 @@ pub(super) fn emit_rc(ctx: &mut FnCtx, t: &SigTy, what: &str, ptr: u32) -> Resul
 /// A zeroed struct of the record on the stack, which `_return:` releases.
 pub(super) fn record_slot(ctx: &mut FnCtx, t: &SigTy) -> Result<u32> {
     if ctx.native_fn.is_none() && ctx.c_return.is_none() {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("record_slot:99"));
     }
-    let l = layout(t).ok_or(NOT_LOWERED)?;
+    let l = layout(t).ok_or_else(|| not_lowered("record_slot:101"))?;
     let local = ctx.alloc_temp(VTy::Ptr);
     let release = match trivial(t)? {
         true => None,
@@ -139,7 +139,7 @@ pub(super) fn copy_bytes(ctx: &mut FnCtx, src: u32, dst: u32, size: u32) {
 /// `omc_ret_ = r; <R>_disown(r);`: the struct to `*dst`, which takes what it
 /// holds.
 pub(super) fn move_to(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32) -> Result<()> {
-    let l = layout(t).ok_or(NOT_LOWERED)?;
+    let l = layout(t).ok_or_else(|| not_lowered("move_to:142"))?;
     copy_bytes(ctx, src, dst, l.size);
     emit_rc(ctx, t, "disown", src)
 }
@@ -169,19 +169,19 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
         ..
     } = v
     else {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("init_var:172"));
     };
     if *bind_from_outside {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("init_var:175"));
     }
     let (_, t) = var_name_ty(v)?;
     let path = match &t {
         SigTy::Record { path, .. } => path.clone(),
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("init_var:180")),
     };
     // A member bound from outside makes `<R>_construct_p` take it.
     if record_decl_fields(&path).is_none_or(|d| d.iter().any(|f| f.bind_outside)) {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("init_var:184"));
     }
     ctx.emit_thread_data();
     ctx.emit(we::Instruction::LocalGet(ptr));
@@ -206,7 +206,7 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         E::CREF { componentRef, .. } => {
             let (ptr, t, subs) = member_addr(ctx, componentRef)?;
             if !subs.is_empty() || struct_record(&t).is_none() {
-                return Err(NOT_LOWERED);
+                return Err(not_lowered("compile_struct:209"));
             }
             Ok(ptr)
         }
@@ -214,20 +214,22 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let t = exp_sigty(exp)?;
             let base = compile_struct(ctx, exp)?;
             let (ptr, ft) = field(ctx, &t, base, fieldName)?;
-            struct_record(&ft).ok_or(NOT_LOWERED)?;
+            struct_record(&ft).ok_or_else(|| not_lowered("compile_struct:217"))?;
             Ok(ptr)
         }
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;
-            let functions = ctx.c_function(&mangled).ok_or(NOT_LOWERED)?;
+            let functions = ctx
+                .c_function(&mangled)
+                .ok_or_else(|| not_lowered("compile_struct:222"))?;
             let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
             match outs.first().map(|o| o.as_slice()) {
                 Some([slot]) if struct_record(&sig_ty_quiet(&attr.ty)?).is_some() => Ok(*slot),
-                _ => Err(NOT_LOWERED),
+                _ => Err(not_lowered("compile_struct:226")),
             }
         }
         E::RECORD { ty, exps, comp, .. } => compile_record_exp(ctx, ty, exps, comp),
-        _ => Err(NOT_LOWERED),
+        _ => Err(not_lowered("compile_struct:230")),
     }
 }
 
@@ -240,16 +242,19 @@ fn compile_record_exp(
     comp: &List<ArcStr>,
 ) -> Result<u32> {
     let t = sig_ty_quiet(ty)?;
-    let l = struct_record(&t).ok_or(NOT_LOWERED)?;
+    let l = struct_record(&t).ok_or_else(|| not_lowered("compile_record_exp:243"))?;
     let exps: Vec<&metamodelica::Ref<DAE::Exp>> = (&**exps).into_iter().collect();
     let comp: Vec<&ArcStr> = (&**comp).into_iter().collect();
     if exps.len() != l.members.len() || comp.len() != l.members.len() {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("compile_record_exp:247"));
     }
     let tmp = record_slot(ctx, &t)?;
     release_before(ctx, &t, tmp)?;
     for (name, ft, off) in &l.members {
-        let k = comp.iter().position(|c| *c == name).ok_or(NOT_LOWERED)?;
+        let k = comp
+            .iter()
+            .position(|c| *c == name)
+            .ok_or_else(|| not_lowered("compile_record_exp:252"))?;
         let dst = ctx.alloc_temp(VTy::Ptr);
         ctx.emit(we::Instruction::LocalGet(tmp));
         ctx.emit(we::Instruction::I32Const(*off as i32));
@@ -262,8 +267,12 @@ fn compile_record_exp(
 
 /// The address of member `name` of the record of type `t` at `base`.
 fn field(ctx: &mut FnCtx, t: &SigTy, base: u32, name: &str) -> Result<(u32, SigTy)> {
-    let l = layout(t).ok_or(NOT_LOWERED)?;
-    let (_, ft, off) = l.members.iter().find(|(n, ..)| n.as_str() == name).ok_or(NOT_LOWERED)?;
+    let l = layout(t).ok_or_else(|| not_lowered("field:265"))?;
+    let (_, ft, off) = l
+        .members
+        .iter()
+        .find(|(n, ..)| n.as_str() == name)
+        .ok_or_else(|| not_lowered("field:266"))?;
     let ptr = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(we::Instruction::LocalGet(base));
     ctx.emit(we::Instruction::I32Const(*off as i32));
@@ -289,14 +298,18 @@ fn member_addr(
             componentRef,
             ..
         } => (ident, subscriptLst, Some(componentRef)),
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("member_addr:292")),
     };
-    let (local, t) = ctx.locals.get(ident.as_str()).cloned().ok_or(NOT_LOWERED)?;
+    let (local, t) = ctx
+        .locals
+        .get(ident.as_str())
+        .cloned()
+        .ok_or_else(|| not_lowered("member_addr:294"))?;
     let Some(rest) = rest else {
         return Ok((local, t, subs.clone()));
     };
     if !subs.is_empty() || struct_record(&t).is_none() {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("member_addr:299"));
     }
     let mut base = local;
     let mut ty = t;
@@ -316,12 +329,12 @@ fn member_addr(
                 ..
             } if subscriptLst.is_empty() => {
                 let (ptr, ft) = field(ctx, &ty, base, ident)?;
-                layout(&ft).ok_or(NOT_LOWERED)?;
+                layout(&ft).ok_or_else(|| not_lowered("member_addr:319"))?;
                 base = ptr;
                 ty = ft;
                 cur = componentRef;
             }
-            _ => return Err(NOT_LOWERED),
+            _ => return Err(not_lowered("member_addr:324")),
         }
     }
 }
@@ -342,7 +355,7 @@ pub(super) fn compile_member(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Resul
     let (ptr, t, subs) = member_addr(ctx, cref)?;
     if subs.is_empty() {
         if !matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool) {
-            return Err(NOT_LOWERED);
+            return Err(not_lowered("compile_member:345"));
         }
         ctx.emit(we::Instruction::LocalGet(ptr));
         ctx.emit(c_runtime::scalar_load(t.vty(), 0));
@@ -355,7 +368,7 @@ pub(super) fn compile_member(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Resul
 pub(super) fn member_value(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<(u32, SigTy)> {
     let (ptr, t, subs) = member_addr(ctx, cref)?;
     if !subs.is_empty() {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("member_value:358"));
     }
     Ok((ptr, t))
 }
@@ -420,14 +433,16 @@ fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bo
             }
         }
         SigTy::Record { .. } if flat_fields(t).is_some() => {
-            let fields = flat_fields(t).cloned().ok_or(NOT_LOWERED)?;
+            let fields = flat_fields(t)
+                .cloned()
+                .ok_or_else(|| not_lowered("assign_member:423"))?;
             let vals = compile_flat(ctx, rhs, &fields)?;
             c_runtime::store_value(ctx, dst, t, &vals);
         }
         SigTy::Record { .. } => {
             let src = compile_struct(ctx, rhs)?;
             if fresh {
-                let l = layout(t).ok_or(NOT_LOWERED)?;
+                let l = layout(t).ok_or_else(|| not_lowered("assign_member:430"))?;
                 copy_bytes(ctx, src, dst, l.size);
                 emit_rc(ctx, t, "retain", dst)?;
             } else {
@@ -436,7 +451,7 @@ fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bo
                 ctx.emit(call(format!("{}_copy_p", c_type(t)?), &[A::P, A::P], None));
             }
         }
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("assign_member:439")),
     }
     Ok(())
 }
@@ -447,7 +462,7 @@ pub(super) fn compile_rsub(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str) -> Resul
     let base = compile_struct(ctx, exp)?;
     let (ptr, ft) = field(ctx, &t, base, name)?;
     if !matches!(ft, SigTy::Real | SigTy::Int | SigTy::Bool) {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("compile_rsub:450"));
     }
     ctx.emit(we::Instruction::LocalGet(ptr));
     ctx.emit(c_runtime::scalar_load(ft.vty(), 0));
@@ -456,7 +471,7 @@ pub(super) fn compile_rsub(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str) -> Resul
 
 /// The stack struct of a record variable of a function.
 pub(super) fn slot(t: &SigTy, local: u32) -> Result<CSlot> {
-    let l = layout(t).ok_or(NOT_LOWERED)?;
+    let l = layout(t).ok_or_else(|| not_lowered("slot:459"))?;
     Ok(CSlot {
         local,
         size: l.size,
@@ -471,10 +486,10 @@ pub(super) fn slot(t: &SigTy, local: u32) -> Result<CSlot> {
 fn sim_members(cref: &DAE::ComponentRef) -> Result<(SigTy, Vec<(SigTy, u32, metamodelica::Ref<DAE::ComponentRef>)>)> {
     let leaf_ty = cref_leaf_value_type(cref)?;
     let t = sig_ty_quiet(&leaf_ty)?;
-    let l = layout(&t).ok_or(NOT_LOWERED)?;
-    let fields = record_fields(&leaf_ty)?.ok_or(NOT_LOWERED)?;
+    let l = layout(&t).ok_or_else(|| not_lowered("sim_members:474"))?;
+    let fields = record_fields(&leaf_ty)?.ok_or_else(|| not_lowered("sim_members:475"))?;
     if fields.len() != l.members.len() {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("sim_members:477"));
     }
     let members = l
         .members
@@ -502,7 +517,7 @@ fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result
         match &ft {
             SigTy::Real | SigTy::Int | SigTy::Bool => {
                 ctx.emit(I::LocalGet(at));
-                let w = compile_sim_cref_read(ctx, &field_cref)?.ok_or(NOT_LOWERED)?;
+                let w = compile_sim_cref_read(ctx, &field_cref)?.ok_or_else(|| not_lowered("fill_from_vars:505"))?;
                 coerce(ctx, w, ft.wty());
                 ctx.emit(c_runtime::scalar_store(ft.vty(), 0));
             }
@@ -537,7 +552,7 @@ fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result
                 ctx.emit(I::LocalGet(at));
                 ctx.emit(call("omc_array_retain", &[A::P], None));
             }
-            _ => return Err(NOT_LOWERED),
+            _ => return Err(not_lowered("fill_from_vars:540")),
         }
     }
     Ok(())
@@ -546,7 +561,7 @@ fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result
 /// A model record of a C model in a temporary struct.
 fn compile_sim_record(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
     let (t, _) = sim_members(cref)?;
-    struct_record(&t).ok_or(NOT_LOWERED)?;
+    struct_record(&t).ok_or_else(|| not_lowered("compile_sim_record:549"))?;
     let tmp = record_slot(ctx, &t)?;
     fill_from_vars(ctx, tmp, cref)?;
     Ok(tmp)
@@ -574,12 +589,12 @@ fn store_to_vars(ctx: &mut FnCtx, src: u32, cref: &DAE::ComponentRef) -> Result<
                     wty: ft.wty(),
                 };
                 if !compile_sim_cref_assign(ctx, &field_cref, rhs)? {
-                    return Err(NOT_LOWERED);
+                    return Err(not_lowered("store_to_vars:577"));
                 }
             }
             SigTy::Record { .. } => store_to_vars(ctx, at, &field_cref)?,
             _ if c_arrays::scalar_array(&ft).is_some() => c_arrays::sim_copy_into(ctx, &field_cref, at)?,
-            _ => return Err(NOT_LOWERED),
+            _ => return Err(not_lowered("store_to_vars:582")),
         }
     }
     Ok(())
@@ -603,7 +618,7 @@ pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::E
         Some(fields) => {
             let fields = fields.clone();
             let vals = compile_flat(ctx, rhs, &fields)?;
-            let l = layout(&t).ok_or(NOT_LOWERED)?;
+            let l = layout(&t).ok_or_else(|| not_lowered("sim_assign:606"))?;
             let tmp = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(Op::CScratch(l.size.max(8)));
             ctx.emit(we::Instruction::LocalSet(tmp));
@@ -614,4 +629,10 @@ pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::E
     };
     store_to_vars(ctx, src, cref)?;
     Ok(true)
+}
+
+/// `NOT_LOWERED`, and for the statistics where.
+fn not_lowered(site: &'static str) -> &'static str {
+    note_decline(|| format!("at {site}"));
+    NOT_LOWERED
 }

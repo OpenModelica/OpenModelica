@@ -91,7 +91,7 @@ fn has_flat_locals(f: &SimCodeFunction::Function::Function) -> bool {
         .any(|v| var_name_ty(v).is_ok_and(|(_, t)| flat_fields(&t).is_some()))
 }
 
-pub(super) fn function_path(f: &SimCodeFunction::Function::Function) -> String {
+pub(crate) fn function_path(f: &SimCodeFunction::Function::Function) -> String {
     use SimCodeFunction::Function::Function as F;
     let path = match f {
         F::FUNCTION { name, .. }

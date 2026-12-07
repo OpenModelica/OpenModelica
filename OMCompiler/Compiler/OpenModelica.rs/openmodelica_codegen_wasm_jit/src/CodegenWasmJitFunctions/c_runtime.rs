@@ -954,7 +954,7 @@ pub(super) fn emit_function_assert(
     }
     ctx.emit(I::I32Const(warning as i32));
     match message_only {
-        true => ctx.emit(I::I32Const(0)),
+        true => ctx.emit(Op::CSize(0)),
         false => ctx.emit(Op::CStr(head.as_str().into())),
     }
     ctx.emit(Op::CStr(format!("({})", dumped_exp(cond)?).as_str().into()));

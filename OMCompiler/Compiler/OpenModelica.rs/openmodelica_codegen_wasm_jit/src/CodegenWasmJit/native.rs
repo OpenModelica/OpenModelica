@@ -299,7 +299,13 @@ fn native_functions(
                 jobs.push(Work::Group(names.len() as i32, group));
                 names.push(name);
             }
-            Err(why) => *declined.entry(decline_key(why)).or_default() += 1,
+            Err(why) => {
+                let mut key = decline_key(why);
+                if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
+                    key = format!("{key}: {}", crate::CodegenWasmJitFunctions::function_path(f));
+                }
+                *declined.entry(key).or_default() += 1
+            }
         }
     }
     let made = run_workers(
@@ -926,8 +932,13 @@ impl Worker {
                 self.made.done.extend(index);
             }
             Err(why) => {
+                // `OMC_NATIVE_STATS=2` names the functions of a group too.
+                let named = std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2");
                 let key = match &work {
                     Work::Function(job) => format!("{}: {}", decline_key(why), job.name),
+                    Work::Group(_, jobs) if named => {
+                        format!("{}: {}", decline_key(why), jobs.first().map_or("", |j| j.name.as_str()))
+                    }
                     _ => decline_key(why),
                 };
                 *self.made.declined.entry(key).or_default() += 1

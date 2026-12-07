@@ -232,8 +232,12 @@ impl NativeModule {
             self.ctx.func.signature.params = abi.params.clone();
             self.ctx.func.signature.returns = abi.returns.clone();
             let translated = self.translate(f, &abi).and_then(|()| {
-                cranelift_codegen::verify_function(&self.ctx.func, self.module.isa())
-                    .map_err(|_| "CodegenNative: generated IR does not verify (internal error)")
+                cranelift_codegen::verify_function(&self.ctx.func, self.module.isa()).map_err(|e| {
+                    if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
+                        eprintln!("CodegenNative: {}: {e}", f.name);
+                    }
+                    "CodegenNative: generated IR does not verify (internal error)"
+                })
             });
             if let Err(e) = translated {
                 self.fctx = FunctionBuilderContext::new();

@@ -685,6 +685,25 @@ pub(super) fn compile_math_builtin(
         // and the driver, not evaluated here.
         // delay(index, e, d, delayMax): `e` at `time - d` from buffer `index`.
         // In a for-loop the index depends on the iterators.
+        // `delayImpl(data, threadData, index, e, d, delayMax)` in a C model.
+        "delay" if ctx.c_mode() => {
+            need_args(&argv, 4, name)?;
+            ctx.sim()?;
+            ctx.emit(we::Instruction::LocalGet(0));
+            ctx.emit_thread_data();
+            let w = compile_exp(ctx, argv[0])?;
+            coerce(ctx, w, WTy::I32);
+            for a in &argv[1..4] {
+                let w = compile_exp(ctx, a)?;
+                coerce(ctx, w, WTy::F64);
+            }
+            ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+                "delayImpl",
+                &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::F64, VTy::F64, VTy::F64],
+                Some(VTy::F64),
+            ))));
+            Ok(SigTy::Real)
+        }
         "delay" => {
             need_args(&argv, 4, name)?;
             match fold_int(argv[0]) {

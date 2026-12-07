@@ -112,7 +112,9 @@ pub(crate) fn scalar_array(t: &SigTy) -> Option<(&SigTy, u32)> {
 }
 
 fn elem_of(t: &SigTy) -> Result<SigTy> {
-    scalar_array(t).map(|(e, _)| e.clone()).ok_or(NOT_LOWERED)
+    scalar_array(t)
+        .map(|(e, _)| e.clone())
+        .ok_or_else(|| not_lowered("elem_of:115"))
 }
 
 /// A zeroed `base_array_t` that `_return:` releases: C's `tempDecl` of an
@@ -239,10 +241,10 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
         ..
     } = v
     else {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("init_var:242"));
     };
     if *bind_from_outside {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("init_var:245"));
     }
     let (_, t) = var_name_ty(v)?;
     let elem = elem_of(&t)?;
@@ -285,29 +287,38 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         E::CREF { componentRef, .. } if c_records::is_member(ctx, componentRef) => {
             match c_records::member_value(ctx, componentRef)? {
                 (ptr, t) if scalar_array(&t).is_some() => Ok(ptr),
-                _ => Err(NOT_LOWERED),
+                _ => Err(not_lowered("compile_array:288")),
             }
+        }
+        E::CREF { componentRef, .. }
+            if ctx.native_fn.is_none()
+                && ctx.sim.is_some()
+                && matches!(&**componentRef, DAE::ComponentRef::CREF_QUAL { .. }) =>
+        {
+            compile_sim_array(ctx, componentRef)
         }
         E::CREF { componentRef, .. } => {
             let DAE::ComponentRef::CREF_IDENT {
                 ident, subscriptLst, ..
             } = &**componentRef
             else {
-                return Err(NOT_LOWERED);
+                return Err(not_lowered("compile_array:296"));
             };
             match ctx.locals.get(ident.as_str()) {
                 Some((local, t)) if subscriptLst.is_empty() && scalar_array(t).is_some() => Ok(*local),
                 None if ctx.native_fn.is_none() && ctx.sim.is_some() => compile_sim_array(ctx, componentRef),
-                _ => Err(NOT_LOWERED),
+                _ => Err(not_lowered("compile_array:301")),
             }
         }
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;
-            let functions = ctx.c_function(&mangled).ok_or(NOT_LOWERED)?;
+            let functions = ctx
+                .c_function(&mangled)
+                .ok_or_else(|| not_lowered("compile_array:306"))?;
             let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
             match outs.first().map(|o| o.as_slice()) {
                 Some([slot]) if scalar_array(&functions[&mangled].results[0]).is_some() => Ok(*slot),
-                _ => Err(NOT_LOWERED),
+                _ => Err(not_lowered("compile_array:310")),
             }
         }
         E::CAST { ty, exp } => {
@@ -324,7 +335,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                     Ok(dst)
                 }
                 (Some((a, _)), Some((b, _))) if a == b => compile_array(ctx, exp),
-                _ => Err(NOT_LOWERED),
+                _ => Err(not_lowered("compile_array:327")),
             }
         }
         E::UNARY {
@@ -332,7 +343,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             exp,
         } => {
             let elem = match short(&elem_of(&sig_ty(ty)?)?)? {
-                "boolean" => return Err(NOT_LOWERED),
+                "boolean" => return Err(not_lowered("compile_array:335")),
                 s => s,
             };
             let src = compile_array(ctx, exp)?;
@@ -344,14 +355,56 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             Ok(dst)
         }
         E::BINARY { exp1, operator, exp2 } => compile_array_binary(ctx, e, exp1, operator, exp2),
+        // `smooth(p, a)` is `a`; `pre(a)` of a model array is its pre values.
+        E::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "smooth") => {
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            match args.as_slice() {
+                [_, a] => compile_array(ctx, a),
+                _ => Err(NOT_LOWERED),
+            }
+        }
+        E::CALL { path, expLst, .. }
+            if ctx.native_fn.is_none()
+                && ctx.sim.is_some()
+                && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "pre") =>
+        {
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            let [arg] = args.as_slice() else {
+                return Err(NOT_LOWERED);
+            };
+            let DAE::Exp::CREF { componentRef, .. } = &***arg else {
+                return Err(NOT_LOWERED);
+            };
+            compile_sim_array(ctx, &pre_cref(componentRef))
+        }
+        // `cond ? a : b`: the array of the branch taken.
+        E::IFEXP {
+            expCond,
+            expThen,
+            expElse,
+        } => {
+            let out = ctx.alloc_temp(VTy::Ptr);
+            let c = compile_exp(ctx, expCond)?;
+            coerce(ctx, c, WTy::I32);
+            ctx.emit(we::Instruction::If(we::BlockType::Empty));
+            let a = compile_array(ctx, expThen)?;
+            ctx.emit(we::Instruction::LocalGet(a));
+            ctx.emit(we::Instruction::LocalSet(out));
+            ctx.emit(we::Instruction::Else);
+            let b = compile_array(ctx, expElse)?;
+            ctx.emit(we::Instruction::LocalGet(b));
+            ctx.emit(we::Instruction::LocalSet(out));
+            ctx.emit(we::Instruction::End);
+            Ok(out)
+        }
         E::ARRAY {
             ty,
             scalar: true,
             array,
         } => {
             let t = sig_ty(ty)?;
-            let (elem, 1) = scalar_array(&t).ok_or(NOT_LOWERED)? else {
-                return Err(NOT_LOWERED);
+            let (elem, 1) = scalar_array(&t).ok_or_else(|| not_lowered("compile_array:353"))? else {
+                return Err(not_lowered("compile_array:354"));
             };
             let elem = elem.clone();
             let items: Vec<&metamodelica::Ref<DAE::Exp>> = (&**array).into_iter().collect();
@@ -413,7 +466,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 .collect();
             let cols = rows.first().map_or(0, |r| r.len());
             if rows.is_empty() || cols == 0 || rows.iter().any(|r| r.len() != cols) {
-                return Err(NOT_LOWERED);
+                return Err(not_lowered("compile_array:416"));
             }
             let dst = array_slot(ctx)?;
             release(ctx, dst);
@@ -444,7 +497,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let (name, w) = match elem {
                 SigTy::Real => ("real", WTy::F64),
                 SigTy::Int => ("integer", WTy::I32),
-                _ => return Err(NOT_LOWERED),
+                _ => return Err(not_lowered("compile_array:447")),
             };
             let dst = array_slot(ctx)?;
             release(ctx, dst);
@@ -466,7 +519,11 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             Ok(dst)
         }
         _ => {
-            note_decline(|| format!("array expression {}", exp_variant_name(e)));
+            let what = match e {
+                E::CALL { path, .. } => format!("call of {}", AbsynUtil::pathLastIdent(path)),
+                other => exp_variant_name(other).to_string(),
+            };
+            note_decline(|| format!("array expression {what}"));
             Err(NOT_LOWERED)
         }
     }
@@ -491,12 +548,12 @@ fn compile_array_binary(
         O::DIV_ARRAY_SCALAR { ty } => (ty, "division_alloc_{t}_array_scalar"),
         O::DIV_SCALAR_ARRAY { ty } => (ty, "div_alloc_scalar_{t}_array"),
         O::MUL_MATRIX_PRODUCT { ty } => (ty, "mul_alloc_{t}_matrix_product_smart"),
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("compile_array_binary:494")),
     };
     let elem = match elem_of(&sig_ty(ty)?)? {
         SigTy::Real => SigTy::Real,
         SigTy::Int => SigTy::Int,
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("compile_array_binary:499")),
     };
     let t = short(&elem)?;
     // The C runtime has no Integer form of these.
@@ -506,7 +563,7 @@ fn compile_array_binary(
             O::DIV_ARR { .. } | O::ADD_ARRAY_SCALAR { .. } | O::SUB_SCALAR_ARRAY { .. }
         )
     {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("compile_array_binary:509"));
     }
     let name = form.replace("{t}", t);
     let is_array = |x: &DAE::Exp| exp_sigty(x).is_ok_and(|s| scalar_array(&s).is_some());
@@ -575,7 +632,7 @@ pub(super) fn compile_scalar_product(ctx: &mut FnCtx, e1: &DAE::Exp, e2: &DAE::E
     let (name, r) = match elem {
         SigTy::Real => ("mul_real_scalar_product", A::F),
         SigTy::Int => ("mul_integer_scalar_product", A::I),
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("compile_scalar_product:578")),
     };
     let a = compile_array(ctx, e1)?;
     let b = compile_array(ctx, e2)?;
@@ -677,7 +734,7 @@ pub(super) fn compile_cref(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
     {
         return Ok(None);
     }
-    let (arr, elem, subs) = element_of(ctx, cref).ok_or(NOT_LOWERED)?;
+    let (arr, elem, subs) = element_of(ctx, cref).ok_or_else(|| not_lowered("compile_cref:680"))?;
     emit_element_addr(ctx, arr, &elem, &subs)?;
     ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
     Ok(Some(elem.wty()))
@@ -690,10 +747,10 @@ pub(super) fn compile_asub(
     sub: &List<metamodelica::Ref<DAE::Subscript>>,
 ) -> Result<WTy> {
     let t = exp_sigty(exp)?;
-    let (elem, rank) = scalar_array(&t).ok_or(NOT_LOWERED)?;
+    let (elem, rank) = scalar_array(&t).ok_or_else(|| not_lowered("compile_asub:693"))?;
     let elem = elem.clone();
     if !is_scalar_index(sub, rank) {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("compile_asub:696"));
     }
     let subs = index_subscripts(sub, rank)?;
     let arr = compile_array(ctx, exp)?;
@@ -705,7 +762,7 @@ pub(super) fn compile_asub(
 /// `size(a, d)` as `size_of_dimension_base_array`.
 pub(super) fn compile_size(ctx: &mut FnCtx, exp: &DAE::Exp, sz: Option<&DAE::Exp>) -> Result<()> {
     let Some(d) = sz else {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("compile_size:708"));
     };
     let arr = compile_array(ctx, exp)?;
     ctx.emit(we::Instruction::LocalGet(arr));
@@ -732,7 +789,7 @@ pub(super) fn compile_builtin(
     let r = match elem {
         SigTy::Real => A::F,
         SigTy::Int => A::I,
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("compile_builtin:735")),
     };
     let arr = compile_array(ctx, a)?;
     ctx.emit(we::Instruction::LocalGet(arr));
@@ -758,13 +815,13 @@ pub(super) fn assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) 
     if subscriptLst.is_empty() {
         let elem = elem_of(&t)?;
         if matches!(rhs, DAE::Exp::RANGE { .. }) {
-            return Err(NOT_LOWERED);
+            return Err(not_lowered("assign:761"));
         }
         let src = compile_array(ctx, rhs)?;
         copy_data(ctx, src, local, &elem);
         return Ok(true);
     }
-    let (arr, elem, subs) = element_of(ctx, cref).ok_or(NOT_LOWERED)?;
+    let (arr, elem, subs) = element_of(ctx, cref).ok_or_else(|| not_lowered("assign:767"))?;
     let w = compile_exp(ctx, rhs)?;
     coerce(ctx, w, elem.wty());
     let value = ctx.alloc_temp(elem.vty());
@@ -778,7 +835,7 @@ pub(super) fn assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) 
 /// Copy the array at `src` into the target of a tuple assignment.
 pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Result<()> {
     let DAE::Exp::CREF { componentRef, .. } = target else {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("assign_from:781"));
     };
     let DAE::ComponentRef::CREF_IDENT {
         ident, subscriptLst, ..
@@ -786,7 +843,7 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
     else {
         return match &**componentRef {
             DAE::ComponentRef::WILD => Ok(()),
-            _ => Err(NOT_LOWERED),
+            _ => Err(not_lowered("assign_from:789")),
         };
     };
     match ctx.locals.get(ident.as_str()).cloned() {
@@ -795,7 +852,7 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
             copy_data(ctx, src, local, &elem);
             Ok(())
         }
-        _ => Err(NOT_LOWERED),
+        _ => Err(not_lowered("assign_from:798")),
     }
 }
 
@@ -833,7 +890,7 @@ fn sim_contiguous(
     elem: &SigTy,
 ) -> Result<Option<(c_data::CRegion, u32)>> {
     let sim = ctx.sim()?;
-    let c = sim.c_data.clone().ok_or(NOT_LOWERED)?;
+    let c = sim.c_data.clone().ok_or_else(|| not_lowered("sim_contiguous:836"))?;
     let mut first = None;
     for (k, e) in elems.iter().enumerate() {
         let Some(slot) = sim_var_key(sim, e).ok().and_then(|key| sim.vars.get(&key)) else {
@@ -870,7 +927,7 @@ fn wrap_sim(ctx: &mut FnCtx, dst: u32, region: c_data::CRegion, rel: u32, dims: 
 /// A model array as `daeExpCrefRhsSimContext` passes it: an array over its
 /// data when the elements are one after the other, else a copy of them.
 pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
-    let (elems, dims, elem) = sim_elements(cref).ok_or(NOT_LOWERED)?;
+    let (elems, dims, elem) = sim_elements(cref).ok_or_else(|| not_lowered("compile_sim_array:873"))?;
     let dst = array_slot(ctx)?;
     release(ctx, dst);
     if let Some((region, rel)) = sim_contiguous(ctx, &elems, &elem)? {
@@ -880,7 +937,7 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
     let name = match dims.len() {
         1 => "1d",
         2 => "2d",
-        _ => return Err(NOT_LOWERED),
+        _ => return Err(not_lowered("compile_sim_array:883")),
     };
     ctx.emit(we::Instruction::LocalGet(dst));
     for d in &dims {
@@ -895,7 +952,7 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
     for (k, e) in elems.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(dst));
         ctx.emit(Op::PtrLoad(DATA));
-        let w = compile_sim_cref_read(ctx, e)?.ok_or(NOT_LOWERED)?;
+        let w = compile_sim_cref_read(ctx, e)?.ok_or_else(|| not_lowered("compile_sim_array:898"))?;
         coerce(ctx, w, elem.wty());
         ctx.emit(c_runtime::scalar_store(elem.vty(), k as u32 * elem_size(&elem)));
     }
@@ -910,7 +967,7 @@ pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::E
     let Some((elems, dims, elem)) = sim_elements(cref) else {
         return Ok(false);
     };
-    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or(NOT_LOWERED)?;
+    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or_else(|| not_lowered("sim_assign:913"))?;
     let src = compile_array(ctx, rhs)?;
     let dst = array_slot(ctx)?;
     release(ctx, dst);
@@ -986,10 +1043,10 @@ pub(super) fn compile_element(
     t: &SigTy,
     subs: &List<metamodelica::Ref<DAE::Subscript>>,
 ) -> Result<WTy> {
-    let (elem, rank) = scalar_array(t).ok_or(NOT_LOWERED)?;
+    let (elem, rank) = scalar_array(t).ok_or_else(|| not_lowered("compile_element:989"))?;
     let elem = elem.clone();
     if !is_scalar_index(subs, rank) {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("compile_element:992"));
     }
     let idx = index_subscripts(subs, rank)?;
     emit_element_addr(ctx, arr, &elem, &idx)?;
@@ -1005,10 +1062,10 @@ pub(super) fn assign_element(
     subs: &List<metamodelica::Ref<DAE::Subscript>>,
     rhs: &DAE::Exp,
 ) -> Result<()> {
-    let (elem, rank) = scalar_array(t).ok_or(NOT_LOWERED)?;
+    let (elem, rank) = scalar_array(t).ok_or_else(|| not_lowered("assign_element:1008"))?;
     let elem = elem.clone();
     if !is_scalar_index(subs, rank) {
-        return Err(NOT_LOWERED);
+        return Err(not_lowered("assign_element:1011"));
     }
     let idx = index_subscripts(subs, rank)?;
     let w = compile_exp(ctx, rhs)?;
@@ -1031,11 +1088,17 @@ pub(super) fn copy_into(ctx: &mut FnCtx, src: u32, dst: u32, t: &SigTy) -> Resul
 /// Copy the array at `src` into the elements of the model array `cref`, which
 /// must be one after the other.
 pub(super) fn sim_copy_into(ctx: &mut FnCtx, cref: &DAE::ComponentRef, src: u32) -> Result<()> {
-    let (elems, dims, elem) = sim_elements(cref).ok_or(NOT_LOWERED)?;
-    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or(NOT_LOWERED)?;
+    let (elems, dims, elem) = sim_elements(cref).ok_or_else(|| not_lowered("sim_copy_into:1034"))?;
+    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or_else(|| not_lowered("sim_copy_into:1035"))?;
     let dst = array_slot(ctx)?;
     release(ctx, dst);
     wrap_sim(ctx, dst, region, rel, &dims)?;
     copy_data(ctx, src, dst, &elem);
     Ok(())
+}
+
+/// `NOT_LOWERED`, and for the statistics where.
+fn not_lowered(site: &'static str) -> &'static str {
+    note_decline(|| format!("at {site}"));
+    NOT_LOWERED
 }
