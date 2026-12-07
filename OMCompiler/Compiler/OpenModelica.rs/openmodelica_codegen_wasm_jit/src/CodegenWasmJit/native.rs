@@ -77,6 +77,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
         zc_pre_off: NOT_C_DATA,
         clock_fire_off: NOT_C_DATA,
         prof: None,
+        checked_divisors: checked_divisors(sim_code)?,
         ..sim_ctx(&var_map)
     };
 
@@ -208,6 +209,7 @@ fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, inde
 fn emit_error_return(ctx: &mut FnCtx) {
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(we::Instruction::I32Load(mem_arg(ERROR_STATE, 2)));
+    ctx.emit(we::Instruction::Nop);
     ctx.emit(we::Instruction::If(we::BlockType::Empty));
     ctx.emit(we::Instruction::Return);
     ctx.emit(we::Instruction::End);

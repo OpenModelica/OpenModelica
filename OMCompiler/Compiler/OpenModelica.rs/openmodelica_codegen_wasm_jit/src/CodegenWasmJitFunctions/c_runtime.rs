@@ -42,7 +42,7 @@ pub(super) fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(I::F64Sub);
     ctx.emit(I::F64Const(0.0f64.into()));
     ctx.emit(I::F64Ne);
-    ctx.emit(I::If(we::BlockType::Result(we::ValType::F64)));
+    emit_unlikely_if(ctx, we::BlockType::Result(we::ValType::F64));
     ctx.emit(I::LocalGet(1));
     ctx.emit(I::LocalGet(ta));
     ctx.emit(I::LocalGet(tb));
@@ -289,6 +289,13 @@ pub(super) fn emit_function_call(
     Ok(vec![f.result.clone()])
 }
 
+/// An `if` whose condition almost never holds: the `nop` in front marks it, as
+/// `errors::emit_unlikely_if` does for a wasm module.
+fn emit_unlikely_if(ctx: &mut FnCtx, bt: we::BlockType) {
+    ctx.emit(we::Instruction::Nop);
+    ctx.emit(we::Instruction::If(bt));
+}
+
 fn runtime_call(name: &'static str, params: &'static [VTy], result: Option<VTy>) -> Op {
     Op::CCall(Arc::new(CFn::runtime(name, params, result)))
 }
@@ -432,7 +439,7 @@ pub(super) fn emit_assert(
     let c = compile_exp(ctx, cond)?;
     coerce(ctx, c, WTy::I32);
     ctx.emit(I::I32Eqz);
-    ctx.emit(I::If(we::BlockType::Empty));
+    emit_unlikely_if(ctx, we::BlockType::Empty);
     let message = emit_string(ctx, msg)?;
     // `<name>=<format>` per value of the condition, and the values as doubles.
     let mut format = String::new();

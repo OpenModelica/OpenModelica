@@ -159,6 +159,7 @@ impl NativeModule {
             }],
             reachable: true,
             dead_depth: 0,
+            after_nop: false,
             frefs: HashMap::default(),
         };
         for op in ops {
@@ -188,6 +189,8 @@ struct Translator<'a> {
     reachable: bool,
     /// Blocks opened in unreachable code.
     dead_depth: usize,
+    /// The last operation was a `nop`: an `if` that follows is unlikely.
+    after_nop: bool,
     frefs: HashMap<FuncId, ir::FuncRef>,
 }
 
@@ -391,6 +394,7 @@ impl Translator<'_> {
             }
             return Ok(());
         }
+        let unlikely = core::mem::replace(&mut self.after_nop, matches!(op, Op::Wasm(I::Nop)));
         let i = match op {
             Op::Wasm(i) => i,
             Op::PtrLoad(off) => return self.load(types::I64, *off as i32),
@@ -564,6 +568,9 @@ impl Translator<'_> {
                 let c = self.pop_ty(types::I32)?;
                 let mut frame = self.new_frame(bt)?;
                 let (then, els) = (self.b.create_block(), self.b.create_block());
+                if unlikely {
+                    self.b.set_cold_block(then);
+                }
                 self.b.ins().brif(c, then, &[], els, &[]);
                 self.b.switch_to_block(then);
                 frame.else_block = Some(els);

@@ -705,13 +705,7 @@ pub(super) fn build_sim_model(
             .map(|c| (generic_call_index(c), c.clone()))
             .collect(),
     );
-    if let Some(divisors) = &sim_code.checkedDivisors {
-        var_map.checked_divisors = Arc::new(
-            lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
-                .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
-                .collect::<Result<_>>()?,
-        );
-    }
+    var_map.checked_divisors = checked_divisors(sim_code)?;
 
     // --- Type section: one type per import, per model function, per equation
     // function (all take one i32 `SimData` ptr, no result), then `simulate`
@@ -2854,6 +2848,18 @@ pub(super) fn lin_system_nnz(lsystem: &SimCode::LinearSystem) -> usize {
 
 /// The lowering context every generated `SimData*` function shares: local 0 is the
 /// `SimData` pointer, and every slot comes from the one variable map.
+/// The divisors the model checks once, so a division by one needs no guard.
+pub(super) fn checked_divisors(sim_code: &SimCode::SimCode) -> Result<Arc<HashSet<String>>> {
+    let Some(divisors) = &sim_code.checkedDivisors else {
+        return Ok(Arc::default());
+    };
+    Ok(Arc::new(
+        lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
+            .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
+            .collect::<Result<_>>()?,
+    ))
+}
+
 pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
     SimCtx {
         c_data: None,
