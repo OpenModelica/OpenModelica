@@ -32,6 +32,7 @@
 #include <string.h>
 #include "omc_init.h"
 #include "simulation_options.h"
+#include "ModelicaUtilitiesExtra.h"
 
 const FILE_INFO omc_dummyFileInfo = omc_dummyFileInfo_val;
 
@@ -1061,6 +1062,25 @@ void omc_assert_in_function(threadData_t *threadData, const char *file, int line
   }
   free(headText);
   free(valueText);
+}
+
+int omc_external_call(threadData_t *threadData, void (*body)(threadData_t*, void*), void *frame)
+{
+  jmp_buf omc_ext_jmp_, *omc_ext_old_ = threadData->externalJumpBuffer;
+  size_t omc_ext_strings_ = omc_external_strings_mark();
+  volatile int omc_ext_threw_ = 0;
+  threadData->externalJumpBuffer = &omc_ext_jmp_;
+  if (setjmp(omc_ext_jmp_) == 0) {
+    body(threadData, frame);
+  } else {
+    omc_ext_threw_ = 1;
+  }
+  threadData->externalJumpBuffer = omc_ext_old_;
+  omc_external_strings_release(omc_ext_strings_);
+  if (omc_ext_threw_) {
+    omc_external_error(threadData);
+  }
+  return omc_ext_threw_;
 }
 
 void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value)

@@ -263,7 +263,7 @@ fn native_functions(
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
 ) -> Result<(Vec<String>, Vec<String>)> {
-    use crate::CodegenWasmJitFunctions::{c_functions, c_runtime};
+    use crate::CodegenWasmJitFunctions::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
     let callable = state
         .sim
@@ -275,20 +275,28 @@ fn native_functions(
     let mut jobs = Vec::new();
     let mut declined: Declined = Default::default();
     for f in lst(&mi.functions) {
-        match c_functions::compile_native_function(f, &callable, by_name, literals) {
-            Ok(nf) => {
-                jobs.push(Work::Group(
-                    names.len() as i32,
-                    vec![Job {
-                        name: nf.name.clone(),
+        let made = match &**f {
+            SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { .. } => {
+                c_external::compile_native_external(f, &callable, by_name, literals)
+            }
+            _ => c_functions::compile_native_function(f, &callable, by_name, literals).map(|nf| vec![nf]),
+        };
+        match made {
+            Ok(nfs) => {
+                let name = nfs[0].name.clone();
+                let group = nfs
+                    .into_iter()
+                    .map(|nf| Job {
+                        name: nf.name,
                         params: nf.params,
                         result: nf.result,
                         locals: nf.locals,
                         ops: nf.ops,
                         agg: nf.agg,
-                    }],
-                ));
-                names.push(nf.name);
+                    })
+                    .collect();
+                jobs.push(Work::Group(names.len() as i32, group));
+                names.push(name);
             }
             Err(why) => *declined.entry(decline_key(why)).or_default() += 1,
         }

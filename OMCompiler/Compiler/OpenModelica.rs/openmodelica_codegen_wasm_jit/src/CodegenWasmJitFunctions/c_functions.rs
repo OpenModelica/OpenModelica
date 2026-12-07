@@ -25,7 +25,7 @@ pub(crate) struct NativeFunction {
 const NOT_LOWERED: &str = "CodegenNative: function with a variable of a type that is not lowered";
 
 /// A variable of the function: a local, or one local per field of a record.
-fn variable(
+pub(super) fn variable(
     name: &str,
     t: &SigTy,
     n_params: u32,
@@ -207,32 +207,8 @@ pub(crate) fn compile_native_function(
         let (n, t) = var_name_ty(v)?;
         variable(&n, &t, n_params, &mut extra_locals, &mut locals, &mut flat, &mut arrays)?;
     }
-    let mut ctx = FnCtx {
-        locals,
-        extra_locals,
-        n_params,
-        outputs: Vec::new(),
-        by_name,
-        literals,
-        instrs: Vec::new(),
-        ctrl_depth: 0,
-        loops: Vec::new(),
-        borrowed_locals: Vec::new(),
-        null_locals: Vec::new(),
-        elem_ptr_tmp: None,
-        src_loc: None,
-        eq: 0,
-        sim: None,
-        assert_fn: Some((function_path(f), assert_inputs(functionArguments))),
-        dt_local_cons: false,
-        dt_fallback: None,
-        flat,
-        flat_outs: Vec::new(),
-        flat_results: false,
-        size_locals: Default::default(),
-        thread_data,
-        native_fn: None,
-    };
+    let mut ctx = native_ctx(locals, extra_locals, n_params, by_name, literals, flat, thread_data);
+    ctx.assert_fn = Some((function_path(f), assert_inputs(functionArguments)));
     // A record input passes by value: its fields into the locals.
     for (p, t, vars) in &struct_ins {
         let loaded = c_runtime::load_value(&mut ctx, *p, t);
@@ -293,4 +269,42 @@ pub(crate) fn compile_native_function(
         ops,
         agg: sig.agg.clone(),
     })
+}
+
+/// The context of a function body of `_functions.c` before its `_return:` block.
+pub(super) fn native_ctx<'a>(
+    locals: HashMap<String, (u32, SigTy)>,
+    extra_locals: Vec<VTy>,
+    n_params: u32,
+    by_name: &'a HashMap<String, FnInfo>,
+    literals: &'a mut Literals,
+    flat: HashMap<String, FlatVar>,
+    thread_data: u32,
+) -> FnCtx<'a> {
+    FnCtx {
+        locals,
+        extra_locals,
+        n_params,
+        outputs: Vec::new(),
+        by_name,
+        literals,
+        instrs: Vec::new(),
+        ctrl_depth: 0,
+        loops: Vec::new(),
+        borrowed_locals: Vec::new(),
+        null_locals: Vec::new(),
+        elem_ptr_tmp: None,
+        src_loc: None,
+        eq: 0,
+        sim: None,
+        assert_fn: None,
+        dt_local_cons: false,
+        dt_fallback: None,
+        flat,
+        flat_outs: Vec::new(),
+        flat_results: false,
+        size_locals: Default::default(),
+        thread_data,
+        native_fn: None,
+    }
 }

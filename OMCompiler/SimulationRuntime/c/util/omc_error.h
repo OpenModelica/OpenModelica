@@ -117,6 +117,10 @@ void omc_assert_equation(threadData_t *threadData, const char *file, int lineSta
 void omc_assert_in_function(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
                          int colEnd, int readonly, int warning, const char *head, const char *cond,
                          const char *valueFormat, const double *values, const char *msg);
+/* functionBodyExternalFunction around body(threadData, frame): the jump
+   buffer for ModelicaError and the mark of the external Strings. Returns 1 if
+   the external function raised. */
+int omc_external_call(threadData_t *threadData, void (*body)(threadData_t*, void*), void *frame);
 /* A model error in a function: `format` has one conversion. */
 void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value);
 void omc_assert_warning_function(FILE_INFO info,  const char *msg, ...);
