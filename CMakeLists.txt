@@ -156,7 +156,7 @@ endif()
 
 # GUI options
 omc_option(OM_ENABLE_GUI_CLIENTS "Enable, build, and install the qt based GUI clients." ON)
-# The OMOptim and OMSens_Qt submodules still spell their Qt targets
+# The OMSens_Qt submodule still spells its Qt targets
 # Qt${OM_QT_MAJOR_VERSION}::; everything else asks for Qt6 directly.
 set(OM_QT_MAJOR_VERSION 6)
 # The Qt clients are unused in the wasm build, so force them off when OM_OMC_WASM is set.
@@ -164,7 +164,6 @@ cmake_dependent_option(OM_ENABLE_OMSHELL    "Enable OMShell gui client"    ON "N
 cmake_dependent_option(OM_ENABLE_OMNOTEBOOK "Enable OMNotebook gui client" ON "NOT OM_OMC_WASM;OM_ENABLE_GUI_CLIENTS" OFF)
 cmake_dependent_option(OM_ENABLE_OMEDIT     "Enable OMEdit gui client"     ON "NOT OM_OMC_WASM;OM_ENABLE_GUI_CLIENTS" OFF)
 cmake_dependent_option(OM_ENABLE_OMSENS_QT  "Enable OMSens_Qt gui client"  ON "NOT OM_OMC_WASM;OM_ENABLE_GUI_CLIENTS" OFF)
-cmake_dependent_option(OM_OMOPTIM_ENABLE "Enable and build the (legacy) OMOptim optimization GUI." OFF "NOT OM_OMC_WASM" OFF)
 # Translations of the GUI clients. lupdate rewrites the *.ts files in the source tree on every
 # build; they are checked in, so after a normal build `git status` shows whether they were stale.
 # Source locations are not stored (-locations none), a small code change must not touch
@@ -175,7 +174,6 @@ omc_add_to_report(OM_ENABLE_OMSHELL)
 omc_add_to_report(OM_ENABLE_OMNOTEBOOK)
 omc_add_to_report(OM_ENABLE_OMEDIT)
 omc_add_to_report(OM_ENABLE_OMSENS_QT)
-omc_add_to_report(OM_OMOPTIM_ENABLE)
 
 ## Use ccache to speedup compilation! It is important to use ccache if you can.
 ## You get almost no op compilations (for unmodified files) at the cost of some memory.
@@ -412,9 +410,9 @@ if(OM_ENABLE_OMSIMULATOR)
   endif()
 endif()
 
-# OMPlot provides OMPlotLib and the omqwt target, needed by OMEdit, OMNotebook
-# and OMOptim, so build it whenever any of those clients is enabled.
-if(OM_ENABLE_OMEDIT OR OM_ENABLE_OMNOTEBOOK OR OM_OMOPTIM_ENABLE)
+# OMPlot provides OMPlotLib and the omqwt target, needed by OMEdit and
+# OMNotebook, so build it whenever one of those clients is enabled.
+if(OM_ENABLE_OMEDIT OR OM_ENABLE_OMNOTEBOOK)
   omc_add_subdirectory(OMPlot)
 endif()
 
@@ -433,10 +431,6 @@ endif()
 
 if(OM_ENABLE_OMSENS_QT)
   omc_add_subdirectory(OMSens_Qt)
-endif()
-
-if(OM_OMOPTIM_ENABLE)
-  omc_add_subdirectory(OMOptim)
 endif()
 
 # The Modelica libraries and the testsuite are not part of the wasm/web bundle;

@@ -133,14 +133,6 @@ environment:
    class definitions, and a window for interactive Modelica command
    evaluation.
 
--  *Optimization subsystem OMOptim*. This is an optimization subsystem
-   for OpenModelica, currently for design optimization choosing an
-   optimal set of design parameters for a model. The current version
-   has a graphical user interface, provides genetic optimization
-   algorithms and Pareto front optimization, works integrated with
-   the simulators and automatically accesses variables and design
-   parameters from the Modelica model.
-
 -  *Dynamic Optimization subsystem*. This is dynamic optimization using
    collocation methods, for Modelica models extended with
    optimization specifications with goal functions and additional

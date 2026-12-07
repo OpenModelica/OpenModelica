@@ -36,7 +36,6 @@ set(OM_PACKAGE_COMPONENTS
     omshell
     omedit
     omsens
-    omoptim
     omlibrary
     # Installed above. It holds no program, only dependencies on the components here.
     meta
@@ -186,13 +185,6 @@ cpack_add_component(omsens
                     DEPENDS omedit
                     GROUP GUIClients
                     DESCRIPTION "The OMSens sensitivity analysis plugin for OMEdit."
-                    )
-
-cpack_add_component(omoptim
-                    DISPLAY_NAME "OMOptim"
-                    DEPENDS simrt omplot
-                    GROUP GUIClients
-                    DESCRIPTION "The (legacy) OpenModelica optimization GUI. Off by default, see OM_OMOPTIM_ENABLE."
                     )
 
 cpack_add_component(omlibrary

@@ -1,6 +1,3 @@
-[submodule "OMOptim"]
-	path = OMOptim
-	url = ../OMOptim.git
 [submodule "OMSimulator"]
 	path = OMSimulator
 	url = ../OMSimulator.git
