@@ -17,6 +17,7 @@ GetModelInstanceAnnotation12.mos \
 GetModelInstanceAnnotation13.mos \
 GetModelInstanceAnnotation14.mos \
 GetModelInstanceAnnotation15.mos \
+GetModelInstanceAnnotation16.mos \
 GetModelInstanceFigures1.mos \
 GetModelInstanceFigures2.mos \
 GetModelInstanceFigures3.mos \
