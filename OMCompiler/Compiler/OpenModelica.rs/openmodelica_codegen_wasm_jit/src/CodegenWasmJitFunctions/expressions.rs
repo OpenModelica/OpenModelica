@@ -674,11 +674,15 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
             emit_unlikely_if(ctx, we::BlockType::Empty);
             ctx.emit(we::Instruction::LocalGet(bt));
             ctx.emit(we::Instruction::F64Const(0.5f64.into()));
-            emit_src_loc(ctx);
-            ctx.emit(we::Instruction::Call(rt_index("rt_invalid_root")?));
-            release_heap_locals(ctx)?;
-            push_outputs(ctx)?;
-            ctx.emit(we::Instruction::Return);
+            if ctx.c_mode() {
+                c_runtime::emit_invalid_root(ctx);
+            } else {
+                emit_src_loc(ctx);
+                ctx.emit(we::Instruction::Call(rt_index("rt_invalid_root")?));
+                release_heap_locals(ctx)?;
+                push_outputs(ctx)?;
+                ctx.emit(we::Instruction::Return);
+            }
             ctx.emit(we::Instruction::End);
             ctx.emit(we::Instruction::LocalGet(bt));
             ctx.emit(we::Instruction::F64Sqrt);
@@ -712,8 +716,14 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
         if let Some(n) = real_exp_int_lit(e2) {
             let a = compile_exp(ctx, e1)?;
             coerce(ctx, a, WTy::F64);
-            ctx.emit(we::Instruction::I32Const(n));
-            ctx.emit(we::Instruction::Call(rt_index("rt_real_int_pow")?));
+            if ctx.c_mode() {
+                c_runtime::emit_real_int_pow(ctx, n);
+            } else {
+                ctx.emit(we::Instruction::I32Const(n));
+                ctx.emit(we::Instruction::Call(rt_index("rt_real_int_pow")?));
+            }
+        } else if ctx.c_mode() {
+            c_runtime::emit_real_pow(ctx, e1, e2)?;
         } else {
             emit_real_pow(ctx, e1, e2)?;
         }

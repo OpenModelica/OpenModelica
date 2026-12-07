@@ -3123,7 +3123,7 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       let sparseData = if not inFile then generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
       let nonlinearData = if not inFile then generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
       let bodyStaticData = if not inFile then generateStaticInitialData(nls.crefs, indexName, useResizable)
-      let updateIterationVars = getIterationVars(nls.crefs, indexName)
+      let updateIterationVars = if System.nativeEquation(modelNamePrefix, nls.index) then "" else getIterationVars(nls.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
       <%residualFunction%>
@@ -3141,7 +3141,7 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       let sparseData = if not inFile then generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
       let nonlinearData = if not inFile then generateStaticEmptyNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA')
       let bodyStaticData = if not inFile then generateStaticInitialData(nls.crefs, indexName, '')
-      let updateIterationVars = getIterationVars(nls.crefs, indexName)
+      let updateIterationVars = if System.nativeEquation(modelNamePrefix, nls.index) then "" else getIterationVars(nls.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
       <%residualFunction%>
@@ -3369,6 +3369,17 @@ match system
       else
         'int residualFuncConstraints<%nls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag)'
     let returnValue = if intEq(whichSet, 1) then 'return 0;'
+    if System.nativeEquation(modelNamePrefix, nls.index) then
+    <<
+    <%innerNLSSystems%>
+
+    /* inner equations */
+    <%&innerEqns%>
+
+    extern void residualFunc<%nls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);
+    extern void getIterationVarsNLS<%nls.index%>(DATA* data, double *array);
+    >>
+    else
     <<
     <%innerNLSSystems%>
 
@@ -7169,7 +7180,11 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
     case JACOBIAN_CONTEXT(__) then ""
     else (match eq
       case SES_SIMPLE_ASSIGN(__)
-      case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native"))
+      case SES_WHEN(__)
+      case SES_INVERSE_ALGORITHM(__)
+      case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
+      case SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing=NONE()) then
+        (if System.nativeEquation(modelNamePrefix, nls.index) then "native"))
   match eq
 
     case SES_ALIAS(__) then 'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%aliasOf%>(DATA *data, threadData_t *threadData);<%\n%>'

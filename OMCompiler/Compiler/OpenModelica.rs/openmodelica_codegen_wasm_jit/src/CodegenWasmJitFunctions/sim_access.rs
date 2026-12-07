@@ -285,6 +285,7 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
     } = cref
     {
         match ident.as_str() {
+            "$START" if ctx.c_mode() => return c_runtime::emit_start_read(ctx, componentRef).map(Some),
             "$START" => {
                 let key = match sim_var_key(ctx.sim()?, componentRef) {
                     Ok(key) => key,
@@ -750,6 +751,9 @@ fn emit_extobj_construct(
 }
 
 fn compile_sim_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: RhsSource) -> Result<bool> {
+    if ctx.c_mode() {
+        return c_runtime::emit_start_assign(ctx, cref, rhs);
+    }
     let start_off = sim_var_key(ctx.sim()?, cref)
         .ok()
         .and_then(|k| ctx.sim().ok()?.start_slots.get(&k));

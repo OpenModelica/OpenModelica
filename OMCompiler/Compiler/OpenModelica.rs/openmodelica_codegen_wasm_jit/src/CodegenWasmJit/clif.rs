@@ -80,26 +80,35 @@ impl NativeModule {
         })
     }
 
-    /// Define the exported `void name(params)` from `ops`. Nothing is added to the
-    /// object when the body cannot be translated.
-    pub(crate) fn define(&mut self, name: &str, params: &[VTy], locals: &[VTy], ops: &[Op]) -> Result<()> {
-        self.module.clear_context(&mut self.ctx);
-        self.ctx.func.signature.params = params.iter().map(|p| AbiParam::new(ty(*p))).collect();
-        let translated = self.translate(params, locals, ops).and_then(|()| {
-            cranelift_codegen::verify_function(&self.ctx.func, self.module.isa())
-                .map_err(|_| "CodegenNative: generated IR does not verify (internal error)")
-        });
-        if let Err(e) = translated {
-            self.fctx = FunctionBuilderContext::new();
-            return Err(e);
+    /// Define the exported functions `void name(params)` from their `ops`, all or
+    /// none: nothing is added to the object when a body cannot be translated.
+    pub(crate) fn define(&mut self, functions: &[(&str, &[VTy], &[VTy], &[Op])]) -> Result<()> {
+        let mut built = Vec::with_capacity(functions.len());
+        for (_, params, locals, ops) in functions {
+            self.module.clear_context(&mut self.ctx);
+            self.ctx.func.signature.params = params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+            let translated = self.translate(params, locals, ops).and_then(|()| {
+                cranelift_codegen::verify_function(&self.ctx.func, self.module.isa())
+                    .map_err(|_| "CodegenNative: generated IR does not verify (internal error)")
+            });
+            if let Err(e) = translated {
+                self.fctx = FunctionBuilderContext::new();
+                return Err(e);
+            }
+            built.push(core::mem::replace(&mut self.ctx.func, ir::Function::new()));
         }
-        let id = self
-            .module
-            .declare_function(name, Linkage::Export, &self.ctx.func.signature)
-            .map_err(|_| "CodegenNative: duplicate function")?;
-        self.module
-            .define_function(id, &mut self.ctx)
-            .map_err(|_| "CodegenNative: Cranelift failed to compile a function")
+        for ((name, ..), func) in functions.iter().zip(built) {
+            self.module.clear_context(&mut self.ctx);
+            self.ctx.func = func;
+            let id = self
+                .module
+                .declare_function(name, Linkage::Export, &self.ctx.func.signature)
+                .map_err(|_| "CodegenNative: duplicate function")?;
+            self.module
+                .define_function(id, &mut self.ctx)
+                .map_err(|_| "CodegenNative: Cranelift failed to compile a function")?;
+        }
+        Ok(())
     }
 
     /// Define the exported constant `name`: the addresses of `functions`, each
@@ -520,7 +529,12 @@ impl Translator<'_> {
             I::I32RemS => self.i32_bin(|b, x, y| b.ins().srem(x, y))?,
             I::I32And => self.i32_bin(|b, x, y| b.ins().band(x, y))?,
             I::I32Or => self.i32_bin(|b, x, y| b.ins().bor(x, y))?,
+            I::I32DivU => self.i32_bin(|b, x, y| b.ins().udiv(x, y))?,
+            I::I32RemU => self.i32_bin(|b, x, y| b.ins().urem(x, y))?,
+            I::I32Xor => self.i32_bin(|b, x, y| b.ins().bxor(x, y))?,
             I::I32Shl => self.i32_bin(|b, x, y| b.ins().ishl(x, y))?,
+            I::I32ShrS => self.i32_bin(|b, x, y| b.ins().sshr(x, y))?,
+            I::I32ShrU => self.i32_bin(|b, x, y| b.ins().ushr(x, y))?,
             I::I32Eqz => {
                 let x = self.pop()?;
                 let c = self.b.ins().icmp_imm_s(IntCC::Equal, x, 0);
@@ -533,6 +547,8 @@ impl Translator<'_> {
             I::I32GtS => self.icmp(IntCC::SignedGreaterThan)?,
             I::I32GeS => self.icmp(IntCC::SignedGreaterThanOrEqual)?,
             I::I32LtU => self.icmp(IntCC::UnsignedLessThan)?,
+            I::I32LeU => self.icmp(IntCC::UnsignedLessThanOrEqual)?,
+            I::I32GtU => self.icmp(IntCC::UnsignedGreaterThan)?,
             I::I32GeU => self.icmp(IntCC::UnsignedGreaterThanOrEqual)?,
             I::F64Add => self.f64_bin(|b, x, y| b.ins().fadd(x, y))?,
             I::F64Sub => self.f64_bin(|b, x, y| b.ins().fsub(x, y))?,
@@ -547,6 +563,7 @@ impl Translator<'_> {
             I::F64Floor => self.f64_un(|b, x| b.ins().floor(x))?,
             I::F64Ceil => self.f64_un(|b, x| b.ins().ceil(x))?,
             I::F64Trunc => self.f64_un(|b, x| b.ins().trunc(x))?,
+            I::F64Nearest => self.f64_un(|b, x| b.ins().nearest(x))?,
             I::F64Eq => self.fcmp(FloatCC::Equal)?,
             I::F64Ne => self.fcmp(FloatCC::NotEqual)?,
             I::F64Lt => self.fcmp(FloatCC::LessThan)?,
@@ -641,14 +658,29 @@ impl Translator<'_> {
                 self.reachable = false;
             }
             I::Call(f) => self.call(*f)?,
-            _ => return Err(UNSUPPORTED),
+            other => {
+                crate::CodegenWasmJitFunctions::note_decline(|| {
+                    let text = format!("{other:?}");
+                    text.split(['(', ' ', '{']).next().unwrap_or_default().to_string()
+                });
+                return Err(UNSUPPORTED);
+            }
         }
         Ok(())
     }
 
     /// A call of one of the `libm` functions the wasm module imports first.
     fn call(&mut self, index: u32) -> Result<()> {
-        let (name, params, _) = BUILTINS.get(index as usize).ok_or(UNSUPPORTED)?;
+        let (name, params, _) = BUILTINS.get(index as usize).ok_or_else(|| {
+            crate::CodegenWasmJitFunctions::note_decline(|| {
+                let rt = index as usize - BUILTINS.len();
+                match crate::CodegenWasmJitFunctions::RT_BUILTINS.get(rt) {
+                    Some(f) => f.0.to_string(),
+                    None => "call of a wasm function".to_string(),
+                }
+            });
+            UNSUPPORTED
+        })?;
         let params = vec![types::F64; params.len()];
         self.call_import(name, &params, Some(types::F64))
     }

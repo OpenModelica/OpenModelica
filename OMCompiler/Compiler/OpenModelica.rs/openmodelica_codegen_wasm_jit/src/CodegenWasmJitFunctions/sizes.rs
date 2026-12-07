@@ -226,6 +226,11 @@ impl FnCtx<'_> {
         }
     }
 
+    /// Whether the code is for a C model's `DATA`.
+    pub(crate) fn c_mode(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.c_data.is_some())
+    }
+
     /// Push the base of a region of a C model's `DATA`.
     pub(crate) fn emit_c_base(&mut self, region: c_data::CRegion) -> Result<()> {
         let cached = self.sim()?.c_bases.iter().find(|(r, _)| *r == region).map(|(_, l)| *l);

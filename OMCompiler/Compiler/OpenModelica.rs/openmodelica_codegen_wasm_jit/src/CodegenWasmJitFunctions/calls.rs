@@ -136,6 +136,9 @@ fn compile_math_event(
     result_wty: WTy,
 ) -> Result<SigTy> {
     use we::Instruction as I;
+    if ctx.c_mode() {
+        return c_runtime::emit_math_event(ctx, name, ops, idx, result_wty);
+    }
     let (base, fresh_off) = {
         let s = ctx.sim()?;
         if idx >= s.n_mathevents {
@@ -431,6 +434,16 @@ pub(super) fn compile_math_builtin(
                 Ok(result_sig)
             }
         }
+        "div" | "mod" if ctx.c_mode() => {
+            need_args(&argv, 2, name)?;
+            let call = DAE::Exp::CALL {
+                path: metamodelica::Ref::new(Absyn::Path::IDENT { name: name.into() }),
+                expLst: args.clone(),
+                attr: metamodelica::Ref::new(attr.clone()),
+            };
+            c_runtime::emit_div_mod(ctx, name, &argv, result_wty == WTy::I32, &dumped_exp(&call)?)
+        }
+        "rem" if ctx.c_mode() => Err("CodegenWasmJit: rem is not lowered for a C model"),
         // div(a,b): integer division truncating toward zero.
         "div" if result_wty == WTy::I32 => {
             need_args(&argv, 2, name)?;
@@ -871,6 +884,7 @@ pub(super) fn compile_math_builtin(
                 crate::CodegenWasmJit::record_error(format!(
                     "CodegenWasmJit: builtin function not yet supported: {other}"
                 ));
+                note_decline(|| other.to_string());
                 Err("CodegenWasmJit: builtin function not yet supported")
             }
         },

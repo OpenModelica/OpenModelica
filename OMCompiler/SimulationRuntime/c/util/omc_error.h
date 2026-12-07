@@ -74,6 +74,26 @@ void omc_assert_function(threadData_t*,FILE_INFO info, const char *msg, ...);
  * omc_assert_withEquationIndexes or, for a warning,
  * omc_assert_warning_withEquationIndexes. valueFormat and values give the
  * values of the variables in the condition. */
+/* The simulation arm of the code generator's assertCommonVar, for native code:
+ * `format` has one conversion, %d when isInteger and else a double's. `warning`
+ * is omc_assert_warning. */
+void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, void *warning,
+                            modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow,
+                            modelica_boolean initial, double time, const char *format, int isInteger, double value);
+void omc_invalid_root(threadData_t *threadData, const char *file, int line, double base, double exponent);
+/* The messages of a nonlinear system's equation and residual function. */
+void omc_nls_solving_message(int index, double time);
+void omc_nls_failed(threadData_t *threadData, int index, double time);
+void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
+                                      double *res, int size, double time);
+void omc_division_by_zero(threadData_t *threadData, const char *desc);
+void omc_start_message_real(const char *name, double value);
+void omc_start_message_integer(const char *name, int value);
+/* The message of a reinit: `format` has one conversion for a double. */
+void omc_reinit_message(const char *format, double value);
+/* `terminate` is omc_terminate. */
+void omc_terminate_message(void *terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
+                           int readonly, const char *msg);
 void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
                          int colEnd, int readonly, const int *equationIndexes, int flags, void *raise,
                          modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,

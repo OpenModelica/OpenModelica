@@ -2,8 +2,8 @@
 //! runtime: the calls and macros of the C simulation runtime.
 
 use super::c_data::{
-    CRegion, DISCRETE_CALL, ERROR_STATE, INITIAL, NEED_TO_RETHROW, NO_THROW_ASSERTS, NO_THROW_DIV_ZERO,
-    SOLVE_CONTINUOUS,
+    CRegion, DISCRETE_CALL, ERROR_STATE, INITIAL, NEED_TO_ITERATE, NEED_TO_RETHROW, NO_THROW_ASSERTS,
+    NO_THROW_DIV_ZERO, SOLVE_CONTINUOUS,
 };
 use super::*;
 
@@ -538,4 +538,413 @@ pub(super) fn emit_assert(
         ctx.emit(I::End);
     }
     Ok(())
+}
+
+/// `OMC_ERROR_CHECK` in an equation function.
+fn emit_error_check(ctx: &mut FnCtx) {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Load(mem_arg(ERROR_STATE, 2)));
+    ctx.emit(I::If(we::BlockType::Empty));
+    ctx.emit(I::Return);
+    ctx.emit(I::End);
+}
+
+/// The simulation arm of `assertCommonVar`, for a violated condition: `format`
+/// has one conversion, for the value in local `value`.
+pub(super) fn emit_model_error(ctx: &mut FnCtx, format: &str, value: u32, integer: bool) -> Result<()> {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(Op::CInts([1, ctx.eq].into()));
+    ctx.emit(Op::CSymbol("omc_assert_warning"));
+    ctx.emit(Op::PtrLoad(0));
+    info_field(ctx, NO_THROW_ASSERTS)?;
+    ctx.emit_c_base(CRegion::Info)?;
+    ctx.emit(I::I32Const(NEED_TO_RETHROW as i32));
+    ctx.emit(I::I32Add);
+    emit_initial_flag(ctx)?;
+    emit_sim_time(ctx)?;
+    ctx.emit(Op::CStr(format.into()));
+    ctx.emit(I::I32Const(integer as i32));
+    ctx.emit(I::LocalGet(value));
+    if integer {
+        ctx.emit(I::F64ConvertI32S);
+    }
+    const PARAMS: &[VTy] = &[
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::I32,
+        VTy::Ptr,
+        VTy::I32,
+        VTy::F64,
+        VTy::Ptr,
+        VTy::I32,
+        VTy::F64,
+    ];
+    ctx.emit(runtime_call("omc_assert_model_error", PARAMS, None));
+    emit_error_check(ctx);
+    Ok(())
+}
+
+/// `raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", ...)` for the
+/// base and the exponent on the stack; the place is the equation's.
+pub(super) fn emit_invalid_root(ctx: &mut FnCtx) {
+    use we::Instruction as I;
+    let (base, exponent) = (ctx.alloc_temp(WTy::F64), ctx.alloc_temp(WTy::F64));
+    ctx.emit(I::LocalSet(exponent));
+    ctx.emit(I::LocalSet(base));
+    let (file, line) = match &ctx.src_loc {
+        Some(i) => (
+            openmodelica_util::Testsuite::friendly(i.fileName.clone()).unwrap_or_else(|_| i.fileName.clone()),
+            i.lineNumberStart,
+        ),
+        None => (Default::default(), 0),
+    };
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(Op::CStr(file.as_str().into()));
+    ctx.emit(I::I32Const(line));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(I::LocalGet(exponent));
+    const PARAMS: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::F64, VTy::F64];
+    ctx.emit(runtime_call("omc_invalid_root", PARAMS, None));
+}
+
+/// `real_int_pow(threadData, base, n)` for the base on the stack.
+pub(super) fn emit_real_int_pow(ctx: &mut FnCtx, n: i32) {
+    use we::Instruction as I;
+    let base = ctx.alloc_temp(WTy::F64);
+    ctx.emit(I::LocalSet(base));
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(I::I32Const(n));
+    const PARAMS: &[VTy] = &[VTy::Ptr, VTy::F64, VTy::I32];
+    ctx.emit(runtime_call("real_int_pow", PARAMS, Some(VTy::F64)));
+}
+
+/// The general power of `daeExpBinary`: `real_real_pow`, and an invalid root
+/// for a result that is not finite.
+pub(super) fn emit_real_pow(ctx: &mut FnCtx, e1: &DAE::Exp, e2: &DAE::Exp) -> Result<()> {
+    use we::Instruction as I;
+    let (base, exponent, r) = (
+        ctx.alloc_temp(WTy::F64),
+        ctx.alloc_temp(WTy::F64),
+        ctx.alloc_temp(WTy::F64),
+    );
+    let a = compile_exp(ctx, e1)?;
+    coerce(ctx, a, WTy::F64);
+    ctx.emit(I::LocalSet(base));
+    let b = compile_exp(ctx, e2)?;
+    coerce(ctx, b, WTy::F64);
+    ctx.emit(I::LocalSet(exponent));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(I::LocalGet(exponent));
+    ctx.emit(runtime_call("real_real_pow", &[VTy::F64, VTy::F64], Some(VTy::F64)));
+    ctx.emit(I::LocalTee(r));
+    ctx.emit(I::LocalGet(r));
+    ctx.emit(I::F64Sub);
+    ctx.emit(I::F64Const(0.0f64.into()));
+    ctx.emit(I::F64Ne);
+    emit_unlikely_if(ctx, we::BlockType::Empty);
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(I::LocalGet(exponent));
+    emit_invalid_root(ctx);
+    ctx.emit(I::End);
+    ctx.emit(I::LocalGet(r));
+    Ok(())
+}
+
+/// The `_event_*` functions (simulation/solver/model_help.h) of a math builtin
+/// that makes events.
+pub(super) fn emit_math_event(
+    ctx: &mut FnCtx,
+    name: &str,
+    ops: &[&metamodelica::Ref<DAE::Exp>],
+    idx: u32,
+    result_wty: WTy,
+) -> Result<SigTy> {
+    use we::Instruction as I;
+    match name {
+        "integer" | "floor" | "ceil" => {
+            let w = compile_exp(ctx, ops[0])?;
+            coerce(ctx, w, WTy::F64);
+            ctx.emit(I::I32Const(idx as i32));
+            ctx.emit(I::LocalGet(0));
+            const PARAMS: &[VTy] = &[VTy::F64, VTy::I32, VTy::Ptr];
+            Ok(match name {
+                "integer" => {
+                    ctx.emit(runtime_call("_event_integer", PARAMS, Some(VTy::I32)));
+                    SigTy::Int
+                }
+                "floor" => {
+                    ctx.emit(runtime_call("_event_floor", PARAMS, Some(VTy::F64)));
+                    SigTy::Real
+                }
+                _ => {
+                    ctx.emit(runtime_call("_event_ceil", PARAMS, Some(VTy::F64)));
+                    SigTy::Real
+                }
+            })
+        }
+        "div" | "mod" => {
+            let int = result_wty == WTy::I32;
+            let wt = if int { WTy::I32 } else { WTy::F64 };
+            for op in &ops[..2] {
+                let w = compile_exp(ctx, op)?;
+                coerce(ctx, w, wt);
+            }
+            ctx.emit(I::I32Const(idx as i32));
+            ctx.emit(I::LocalGet(0));
+            ctx.emit(I::LocalGet(1));
+            const INT: &[VTy] = &[VTy::I32, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr];
+            const REAL: &[VTy] = &[VTy::F64, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
+            ctx.emit(match (name, int) {
+                ("div", true) => runtime_call("_event_div_integer", INT, Some(VTy::I32)),
+                ("div", false) => runtime_call("_event_div_real", REAL, Some(VTy::F64)),
+                (_, true) => runtime_call("_event_mod_integer", INT, Some(VTy::I32)),
+                (_, false) => runtime_call("_event_mod_real", REAL, Some(VTy::F64)),
+            });
+            Ok(if int { SigTy::Int } else { SigTy::Real })
+        }
+        _ => Err("CodegenWasmJit: not a math-event builtin"),
+    }
+}
+
+/// `omc_terminate(info, "%s", omc_string_data(msg))`.
+pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::ElementSource) -> Result<()> {
+    use we::Instruction as I;
+    let msg = emit_string(ctx, message)?;
+    let info = &source.info;
+    let file = openmodelica_util::Testsuite::friendly(info.fileName.clone())?;
+    ctx.emit(Op::CSymbol("omc_terminate"));
+    ctx.emit(Op::PtrLoad(0));
+    ctx.emit(Op::CStr(file.as_str().into()));
+    for n in [
+        info.lineNumberStart,
+        info.columnNumberStart,
+        info.lineNumberEnd,
+        info.columnNumberEnd,
+        info.isReadOnly as i32,
+    ] {
+        ctx.emit(I::I32Const(n));
+    }
+    ctx.emit(I::LocalGet(msg));
+    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(I::I32Add);
+    const PARAMS: &[VTy] = &[
+        VTy::Ptr,
+        VTy::Ptr,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::I32,
+        VTy::Ptr,
+    ];
+    ctx.emit(runtime_call("omc_terminate_message", PARAMS, None));
+    release_string(ctx, msg);
+    Ok(())
+}
+
+/// What the C templates emit after the assignment of a `reinit`: the log line
+/// and `needToIterate`.
+pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Result<()> {
+    use we::Instruction as I;
+    let mut name = String::new();
+    if !push_dumped_cref(state, false, &mut name) {
+        return Err("CodegenWasmJit: reinit of this variable is not lowered for a C model");
+    }
+    ctx.emit(Op::CStr(format!("reinit {name} = %g").as_str().into()));
+    match compile_sim_cref_read(ctx, state)? {
+        Some(WTy::F64) => {}
+        _ => return Err("CodegenWasmJit: reinit of a variable that is not a Real"),
+    }
+    ctx.emit(runtime_call("omc_reinit_message", &[VTy::Ptr, VTy::F64], None));
+    ctx.emit_c_base(CRegion::Info)?;
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Store(mem_arg(NEED_TO_ITERATE, 2)));
+    Ok(())
+}
+
+/// `discreteCall == 1`, the guard of a when-statement.
+pub(super) fn emit_discrete_call(ctx: &mut FnCtx) -> Result<()> {
+    info_field(ctx, DISCRETE_CALL)?;
+    ctx.emit(we::Instruction::I32Const(1));
+    ctx.emit(we::Instruction::I32Eq);
+    Ok(())
+}
+
+/// `checkedDivisor`: a zero in local `divisor` raises "Division by zero".
+fn emit_checked_divisor(ctx: &mut FnCtx, divisor: u32, wty: WTy, desc: &str) {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(divisor));
+    if wty == WTy::F64 {
+        ctx.emit(I::F64Const(0.0f64.into()));
+        ctx.emit(I::F64Eq);
+    } else {
+        ctx.emit(I::I32Eqz);
+    }
+    emit_unlikely_if(ctx, we::BlockType::Empty);
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(Op::CStr(desc.into()));
+    ctx.emit(runtime_call("omc_division_by_zero", &[VTy::Ptr, VTy::Ptr], None));
+    emit_error_check(ctx);
+    ctx.emit(I::End);
+}
+
+/// `div(a, b)` and `mod(a, b)` without an event, as `daeExpCall` emits them.
+pub(super) fn emit_div_mod(
+    ctx: &mut FnCtx,
+    name: &str,
+    argv: &[&metamodelica::Ref<DAE::Exp>],
+    int: bool,
+    desc: &str,
+) -> Result<SigTy> {
+    use we::Instruction as I;
+    let wt = if int { WTy::I32 } else { WTy::F64 };
+    let (ta, tb) = (ctx.alloc_temp(wt), ctx.alloc_temp(wt));
+    let a = compile_exp(ctx, argv[0])?;
+    coerce(ctx, a, wt);
+    ctx.emit(I::LocalSet(ta));
+    let b = compile_exp(ctx, argv[1])?;
+    coerce(ctx, b, wt);
+    ctx.emit(I::LocalSet(tb));
+    emit_checked_divisor(ctx, tb, wt, desc);
+    ctx.emit(I::LocalGet(ta));
+    match (name, int) {
+        ("div", true) => {
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32DivS);
+        }
+        ("div", false) => {
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::F64Div);
+            ctx.emit(I::F64Trunc);
+        }
+        // `modelica_integer_mod`: the result has the sign of the divisor.
+        (_, true) => {
+            let res = ctx.alloc_temp(WTy::I32);
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32RemS);
+            ctx.emit(I::LocalTee(res));
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalGet(res));
+            // The signs differ and the remainder is not zero.
+            ctx.emit(I::LocalGet(res));
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32Xor);
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::I32LtS);
+            ctx.emit(I::LocalGet(res));
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::I32Ne);
+            ctx.emit(I::I32And);
+            ctx.emit(I::Select);
+        }
+        (_, false) => {
+            ctx.emit(I::LocalGet(ta));
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::F64Div);
+            ctx.emit(I::F64Floor);
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::F64Mul);
+            ctx.emit(I::F64Sub);
+        }
+    }
+    Ok(if int { SigTy::Int } else { SigTy::Real })
+}
+
+/// The static data of the variable `cref`: pushes the array it is in
+/// (`modelData->realVarsData`, ...), and gives the value type and the offsets
+/// in that array of its name and of the data of its start value.
+fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<(WTy, u32, u32)> {
+    use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
+    use core::mem::{offset_of, size_of};
+    const NOT_LOWERED: &str = "CodegenWasmJit: start value of this variable is not lowered for a C model";
+    let (off, wty) = {
+        let sim = ctx.sim()?;
+        let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_LOWERED)?;
+        if slot.heap || slot.negate != Neg::None {
+            return Err(NOT_LOWERED);
+        }
+        (slot.off, slot.wty)
+    };
+    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let (region, rel) = c.resolve(plain_off(off)?)?;
+    let real = (
+        size_of::<STATIC_REAL_DATA>(),
+        offset_of!(STATIC_REAL_DATA, info.name),
+        offset_of!(STATIC_REAL_DATA, attribute.start.data),
+        8,
+    );
+    let integer = (
+        size_of::<STATIC_INTEGER_DATA>(),
+        offset_of!(STATIC_INTEGER_DATA, info.name),
+        offset_of!(STATIC_INTEGER_DATA, attribute.start.data),
+        4,
+    );
+    let boolean = (
+        size_of::<STATIC_BOOLEAN_DATA>(),
+        offset_of!(STATIC_BOOLEAN_DATA, info.name),
+        offset_of!(STATIC_BOOLEAN_DATA, attribute.start.data),
+        4,
+    );
+    let (array, (size, name, start, stride)) = match region {
+        CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), real),
+        CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), real),
+        CRegion::IntegerVars => (offset_of!(MODEL_DATA, integerVarsData), integer),
+        CRegion::IntegerParameter => (offset_of!(MODEL_DATA, integerParameterData), integer),
+        CRegion::BooleanVars => (offset_of!(MODEL_DATA, booleanVarsData), boolean),
+        CRegion::BooleanParameter => (offset_of!(MODEL_DATA, booleanParameterData), boolean),
+        _ => return Err(NOT_LOWERED),
+    };
+    ctx.emit(we::Instruction::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(array as u32));
+    let element = rel / stride * size as u32;
+    Ok((wty, element + name as u32, element + start as u32))
+}
+
+/// `$START.cref := rhs` of `equationSimpleAssign`: the start value, the
+/// variable, and the log line.
+pub(super) fn emit_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: RhsSource) -> Result<bool> {
+    use we::Instruction as I;
+    let (wty, name, start) = emit_static_data(ctx, cref)?;
+    let array = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalSet(array));
+    let w = rhs.push(ctx)?;
+    coerce(ctx, w, wty);
+    let value = ctx.alloc_temp(wty);
+    ctx.emit(I::LocalSet(value));
+    ctx.emit(I::LocalGet(array));
+    ctx.emit(Op::PtrLoad(start));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(match wty {
+        WTy::F64 => I::F64Store(mem_arg(0, 3)),
+        _ => I::I32Store(mem_arg(0, 2)),
+    });
+    if !compile_sim_cref_assign(ctx, cref, RhsSource::Temp { local: value, wty })? {
+        return Err("CodegenWasmJit: start value of a variable that is not assigned");
+    }
+    ctx.emit(I::LocalGet(array));
+    ctx.emit(Op::PtrLoad(name));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(match wty {
+        WTy::F64 => runtime_call("omc_start_message_real", &[VTy::Ptr, VTy::F64], None),
+        _ => runtime_call("omc_start_message_integer", &[VTy::Ptr, VTy::I32], None),
+    });
+    Ok(true)
+}
+
+/// The value of `$START.cref`.
+pub(super) fn emit_start_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<WTy> {
+    use we::Instruction as I;
+    let (wty, _, start) = emit_static_data(ctx, cref)?;
+    ctx.emit(Op::PtrLoad(start));
+    ctx.emit(match wty {
+        WTy::F64 => I::F64Load(mem_arg(0, 3)),
+        _ => I::I32Load(mem_arg(0, 2)),
+    });
+    Ok(wty)
 }

@@ -7,11 +7,10 @@
 //! into their callers, and this stands in for that.
 
 use super::*;
-use crate::CodegenWasmJitFunctions::c_data::{CData, ERROR_STATE, abi};
+use crate::CodegenWasmJitFunctions::c_data::{
+    Absent, CData, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
+};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
-
-/// An offset no region holds, for what a C model keeps elsewhere.
-const NOT_C_DATA: SimOff = (1 << 31) - 8;
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
@@ -48,34 +47,35 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
     let (var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars)?;
     check_positions(&vars, &var_map, &l32)?;
 
-    let mut c_data = CData::new(&l32, &counts);
+    let n_samples = collect_samples(&sim_code.timeEvents)?.len() as u32;
+    let mut c_data = CData::new(&l32, &counts, n_samples);
     c_data.functions = lst(&mi.functions)
         .filter_map(|f| crate::CodegenWasmJitFunctions::c_runtime::c_function(f))
         .collect();
     let sim = SimCtx {
         c_data: Some(Arc::new(c_data)),
-        terminate_off: NOT_C_DATA,
-        terminal_off: NOT_C_DATA,
-        term_info_off: NOT_C_DATA,
-        nls_fail_off: NOT_C_DATA,
-        n_samples: 0,
-        sample_active_off: NOT_C_DATA,
-        relations_off: NOT_C_DATA,
-        rel_fresh_off: NOT_C_DATA,
-        stored_rel_off: NOT_C_DATA,
-        relations_pre_off: NOT_C_DATA,
-        rel_settled_off: NOT_C_DATA,
-        rel_outside_off: NOT_C_DATA,
-        mark_rel_outside_off: NOT_C_DATA,
+        terminate_off: Absent::Terminate.off(),
+        terminal_off: TERMINAL_OFF.into(),
+        term_info_off: Absent::TerminateInfo.off(),
+        nls_fail_off: Absent::NlsFail.off(),
+        n_samples,
+        sample_active_off: SAMPLES_OFF.into(),
+        relations_off: Absent::Relations.off(),
+        rel_fresh_off: Absent::Relations.off(),
+        stored_rel_off: Absent::Relations.off(),
+        relations_pre_off: Absent::Relations.off(),
+        rel_settled_off: Absent::Relations.off(),
+        rel_outside_off: Absent::Relations.off(),
+        mark_rel_outside_off: Absent::Relations.off(),
         n_relations: mi.varInfo.numRelations.max(0) as u32,
-        mathevents_off: NOT_C_DATA,
+        mathevents_off: Absent::MathEvents.off(),
         n_mathevents: 0,
-        lambda_off: NOT_C_DATA,
-        skip_start_off: NOT_C_DATA,
+        lambda_off: LAMBDA_OFF.into(),
+        skip_start_off: SKIP_START_OFF.into(),
         old_real: None,
-        zctol_off: NOT_C_DATA,
-        zc_pre_off: NOT_C_DATA,
-        clock_fire_off: NOT_C_DATA,
+        zctol_off: Absent::ZcTolerance.off(),
+        zc_pre_off: Absent::ZeroCrossingsPre.off(),
+        clock_fire_off: Absent::ClockFire.off(),
         prof: None,
         checked_divisors: checked_divisors(sim_code)?,
         ..sim_ctx(&var_map)
@@ -113,43 +113,55 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
-    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>| -> Option<Job> {
+    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>| -> Option<Work> {
+        use SimCode::SimEqSystem as E;
         let index = match &**eq {
-            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } => *index,
-            // Other statements wait for the event and start-value rules of an
-            // algorithm section.
-            SimCode::SimEqSystem::SES_ALGORITHM { index, statements, .. }
-                if lst(statements).all(|s| matches!(&**s, DAE::Statement::STMT_ASSERT { .. })) =>
-            {
+            E::SES_SIMPLE_ASSIGN { index, .. } | E::SES_WHEN { index, .. } | E::SES_INVERSE_ALGORITHM { index, .. } => {
                 *index
             }
-            _ => return None,
+            // The C templates emit nothing for an empty algorithm.
+            E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
+            E::SES_NONLINEAR {
+                nlSystem,
+                alternativeTearing: None,
+                ..
+            } => nlSystem.index,
+            other => {
+                *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
+                return None;
+            }
         };
         if !seen.insert(index) {
             return None;
         }
         let t = std::time::Instant::now();
-        let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
-        let job = match lower_one(&mut ctx, eq, index) {
-            Ok(()) => {
-                let (locals, ops) = ctx.finish_native();
-                lowered.insert(index, eq.clone());
-                Some(Job {
-                    name: format!("{prefix}_eqFunction_{index}"),
-                    index: Some(index),
-                    locals,
-                    ops,
+        let made = match &**eq {
+            E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
+                .map(|jobs| Work::Group(index, jobs)),
+            _ => {
+                let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+                lower_one(&mut ctx, eq, index).map(|()| {
+                    let (locals, ops) = ctx.finish_native();
+                    Work::Group(
+                        index,
+                        vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)],
+                    )
                 })
-            }
-            Err(why) => {
-                *declined.entry(why).or_default() += 1;
-                None
             }
         };
         lowering += t.elapsed();
-        job
+        match made {
+            Ok(work) => {
+                lowered.insert(index, eq.clone());
+                Some(work)
+            }
+            Err(why) => {
+                *declined.entry(decline_key(why)).or_default() += 1;
+                None
+            }
+        }
     };
-    let jobs = candidates.into_iter().filter_map(|eq| lower(eq)).map(Work::Function);
+    let jobs = candidates.into_iter().filter_map(|eq| lower(eq));
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
         *declined.entry(why).or_default() += n;
@@ -329,12 +341,7 @@ pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<St
                 (name, body)
             }
         };
-        Work::Function(Job {
-            name,
-            index: None,
-            locals: body.0,
-            ops: body.1,
-        })
+        Work::Function(Job::equation(name, body.0, body.1))
     };
     let work = specs.into_iter().map(|s| make(s));
     let made = run_workers(
@@ -392,18 +399,112 @@ fn with_nested<'a>(
     }
 }
 
-type Declined = std::collections::BTreeMap<&'static str, usize>;
+type Declined = std::collections::BTreeMap<String, usize>;
+
+/// `why`, with what the lowering noted about it.
+fn decline_key(why: &str) -> String {
+    match crate::CodegenWasmJitFunctions::take_decline_detail() {
+        Some(detail) => format!("{why}: {detail}"),
+        None => why.to_string(),
+    }
+}
 
 /// Functions sent to a worker at a time.
 const BATCH: usize = 64;
 
-/// A lowered function `void name(DATA*, threadData_t*)`.
+/// A lowered function `void name(params)`.
 struct Job {
     name: String,
-    /// The equation, for an equation function.
-    index: Option<i32>,
+    params: Vec<VTy>,
     locals: Vec<VTy>,
     ops: Vec<Op>,
+}
+
+impl Job {
+    /// `void name(DATA*, threadData_t*)`.
+    fn equation(name: String, locals: Vec<VTy>, ops: Vec<Op>) -> Job {
+        Job {
+            name,
+            params: vec![VTy::Ptr; 2],
+            locals,
+            ops,
+        }
+    }
+}
+
+/// The functions of a nonlinear system without dynamic tearing: the equation
+/// function, `residualFunc<index>` with its body, `getIterationVarsNLS<index>`.
+fn lower_nonlinear(
+    sim: &SimCtx,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    prefix: &str,
+    nls: &SimCode::NonlinearSystem,
+) -> Result<Vec<Job>> {
+    use crate::CodegenWasmJitFunctions::c_systems;
+    use SimCode::SimEqSystem as E;
+    const NOT_LOWERED: &str = "CodegenNative: nonlinear system of this form is not lowered";
+    if nls.clockIndex.is_some() {
+        return Err(NOT_LOWERED);
+    }
+    let index = nls.index;
+    let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
+    let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
+    let mut calls = Vec::new();
+    let mut residuals = Vec::new();
+    for eq in lst(&nls.eqs) {
+        match &**eq {
+            E::SES_RESIDUAL { res_index, exp, .. } => {
+                residuals.push((u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?, exp.clone()))
+            }
+            E::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
+            E::SES_SIMPLE_ASSIGN { .. }
+            | E::SES_ARRAY_CALL_ASSIGN { .. }
+            | E::SES_IFEQUATION { .. }
+            | E::SES_ALGORITHM { .. }
+            | E::SES_WHEN { .. }
+            | E::SES_MIXED { .. }
+            | E::SES_LINEAR {
+                alternativeTearing: None,
+                ..
+            }
+            | E::SES_NONLINEAR {
+                alternativeTearing: None,
+                ..
+            } => calls.push(format!("{prefix}_eqFunction_{}", eq_index_of(eq))),
+            other => {
+                crate::CodegenWasmJitFunctions::note_decline(|| eq_kind_name(other).to_string());
+                return Err(NOT_LOWERED);
+            }
+        }
+    }
+    let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
+    c_systems::emit_nls_equation(&mut ctx, index, system, &crefs)?;
+    let (locals, ops) = ctx.finish_native();
+    let equation = Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops);
+
+    let body = format!("{prefix}_residualFunc{index}_body");
+    let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+    c_systems::emit_nls_residual(&mut ctx, index, &crefs, &calls, &residuals)?;
+    let (locals, ops) = ctx.finish_native();
+    let residual_body = Job {
+        name: body.clone(),
+        params: vec![VTy::Ptr; 4],
+        locals,
+        ops,
+    };
+    let residual = Job {
+        name: format!("residualFunc{index}"),
+        params: vec![VTy::Ptr; 4],
+        locals: Vec::new(),
+        ops: c_systems::nls_residual_entry(body),
+    };
+
+    let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
+    c_systems::emit_nls_iteration_vars(&mut ctx, &crefs)?;
+    let (locals, ops) = ctx.finish_native();
+    let iteration_vars = Job::equation(format!("getIterationVarsNLS{index}"), locals, ops);
+    Ok(vec![equation, residual_body, residual, iteration_vars])
 }
 
 #[derive(Default)]
@@ -418,6 +519,8 @@ struct Compiled {
 
 enum Work {
     Function(Job),
+    /// The functions of the equation with this index: all or none.
+    Group(i32, Vec<Job>),
     /// The constant with this name: the addresses of these functions.
     Table(String, Vec<String>),
 }
@@ -499,11 +602,14 @@ impl Worker {
 
     fn compile(&mut self, work: Work) {
         let t = std::time::Instant::now();
+        fn parts(job: &Job) -> (&str, &[VTy], &[VTy], &[Op]) {
+            (&job.name, &job.params, &job.locals, &job.ops)
+        }
         let (defined, index) = match &work {
-            Work::Function(job) => (
-                self.module
-                    .define(&job.name, &[VTy::Ptr, VTy::Ptr], &job.locals, &job.ops),
-                job.index,
+            Work::Function(job) => (self.module.define(&[parts(job)]), None),
+            Work::Group(index, jobs) => (
+                self.module.define(&jobs.iter().map(parts).collect::<Vec<_>>()),
+                Some(*index),
             ),
             Work::Table(name, functions) => (self.module.define_table(name, functions), None),
         };
@@ -512,7 +618,7 @@ impl Worker {
                 self.defined += 1;
                 self.made.done.extend(index);
             }
-            Err(why) => *self.made.declined.entry(why).or_default() += 1,
+            Err(why) => *self.made.declined.entry(decline_key(why)).or_default() += 1,
         }
         self.made.busy += t.elapsed();
     }

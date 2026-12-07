@@ -23,6 +23,9 @@ pub(crate) fn take_unlikely_ifs() -> bool {
 /// after each communication point, and fill C's `TermMsg`/`TermInfo` slots.
 /// Shared by `STMT_TERMINATE` and the `when`-body `TERMINATE`.
 pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::ElementSource) -> Result<()> {
+    if ctx.c_mode() {
+        return c_runtime::emit_terminate(ctx, message, source);
+    }
     let off = ctx.sim()?.terminate_off;
     let info_off = ctx.sim()?.term_info_off;
     let info = &source.info;
@@ -539,7 +542,7 @@ fn push_dumped_path(path: &Absyn::Path, modelica_output: bool, s: &mut String) {
 
 /// `ExpressionDumpTpl.dumpCref` for crefs whose subscripts are all `:` or
 /// integer literals; false for anything else.
-fn push_dumped_cref(cr: &DAE::ComponentRef, modelica_output: bool, s: &mut String) -> bool {
+pub(super) fn push_dumped_cref(cr: &DAE::ComponentRef, modelica_output: bool, s: &mut String) -> bool {
     use DAE::ComponentRef as C;
     use std::fmt::Write;
     let (ident, subs, rest) = match cr {
@@ -650,6 +653,13 @@ pub(super) fn emit_math_domain_guard(
     ctx.emit(I::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
     let call = format!("{name}({})", dumped_exp(arg)?);
+    if ctx.c_mode() {
+        let format = format!("Model error: Argument of {call} {}%g{}", d.head, d.tail);
+        c_runtime::emit_model_error(ctx, &format, t, false)?;
+        ctx.emit(I::End);
+        ctx.emit(I::LocalGet(t));
+        return Ok(());
+    }
     emit_str_literal(ctx, format!("Model error: Argument of {call} {}", d.head).as_bytes())?;
     ctx.emit(I::LocalGet(t));
     ctx.emit(I::I32Const(6)); // significant digits (C's `%g`)
@@ -700,14 +710,19 @@ pub(super) fn emit_nth_root(ctx: &mut FnCtx, argv: &[&metamodelica::Ref<DAE::Exp
     ctx.emit(we::Instruction::I32GtS);
     ctx.emit(we::Instruction::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
-    emit_str_literal(
-        ctx,
-        format!("Model error: Second argument of nthRoot({vstr}, {nstr}) must be > 0, got ").as_bytes(),
-    )?;
-    ctx.emit(we::Instruction::LocalGet(nt));
-    ctx.emit(we::Instruction::Call(rt_index("rt_int_string")?));
-    emit_concat_owned(ctx)?;
-    emit_model_error(ctx)?;
+    if ctx.c_mode() {
+        let format = format!("Model error: Second argument of nthRoot({vstr}, {nstr}) must be > 0, got %d");
+        c_runtime::emit_model_error(ctx, &format, nt, true)?;
+    } else {
+        emit_str_literal(
+            ctx,
+            format!("Model error: Second argument of nthRoot({vstr}, {nstr}) must be > 0, got ").as_bytes(),
+        )?;
+        ctx.emit(we::Instruction::LocalGet(nt));
+        ctx.emit(we::Instruction::Call(rt_index("rt_int_string")?));
+        emit_concat_owned(ctx)?;
+        emit_model_error(ctx)?;
+    }
     ctx.emit(we::Instruction::End);
 
     // assert(mod(n, 2) != 0 or v >= 0, "…must be >= 0 if the second is even, got <v>")
@@ -722,18 +737,20 @@ pub(super) fn emit_nth_root(ctx: &mut FnCtx, argv: &[&metamodelica::Ref<DAE::Exp
     ctx.emit(we::Instruction::I32Or);
     ctx.emit(we::Instruction::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
-    emit_str_literal(
-        ctx,
-        format!("Model error: First argument of nthRoot({vstr}, {nstr}) must be >= 0 if the second is even, got ")
-            .as_bytes(),
-    )?;
-    ctx.emit(we::Instruction::LocalGet(vt));
-    ctx.emit(we::Instruction::I32Const(6)); // significant digits
-    ctx.emit(we::Instruction::I32Const(0)); // minimum length
-    ctx.emit(we::Instruction::I32Const(0)); // left justified
-    ctx.emit(we::Instruction::Call(rt_index("rt_real_format")?));
-    emit_concat_owned(ctx)?;
-    emit_model_error(ctx)?;
+    let first =
+        format!("Model error: First argument of nthRoot({vstr}, {nstr}) must be >= 0 if the second is even, got ");
+    if ctx.c_mode() {
+        c_runtime::emit_model_error(ctx, &format!("{first}%g"), vt, false)?;
+    } else {
+        emit_str_literal(ctx, first.as_bytes())?;
+        ctx.emit(we::Instruction::LocalGet(vt));
+        ctx.emit(we::Instruction::I32Const(6)); // significant digits
+        ctx.emit(we::Instruction::I32Const(0)); // minimum length
+        ctx.emit(we::Instruction::I32Const(0)); // left justified
+        ctx.emit(we::Instruction::Call(rt_index("rt_real_format")?));
+        emit_concat_owned(ctx)?;
+        emit_model_error(ctx)?;
+    }
     ctx.emit(we::Instruction::End);
 
     // copysign(pow(|v|, 1/n), v)

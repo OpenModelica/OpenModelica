@@ -94,7 +94,19 @@ pub(super) fn compile_stmt(ctx: &mut FnCtx, stmt: &DAE::Statement) -> Result<()>
             statementLst,
             elseWhen,
             ..
-        } => compile_stmt_when(ctx, conditions, statementLst, elseWhen),
+        } => {
+            // The C templates run a when-statement only in a discrete call.
+            let guarded = ctx.c_mode();
+            if guarded {
+                c_runtime::emit_discrete_call(ctx)?;
+                ctx.emit(we::Instruction::If(we::BlockType::Empty));
+            }
+            compile_stmt_when(ctx, conditions, statementLst, elseWhen)?;
+            if guarded {
+                ctx.emit(we::Instruction::End);
+            }
+            Ok(())
+        }
         other => {
             crate::CodegenWasmJit::record_error(format!(
                 "CodegenWasmJit: statement not yet supported: {}",

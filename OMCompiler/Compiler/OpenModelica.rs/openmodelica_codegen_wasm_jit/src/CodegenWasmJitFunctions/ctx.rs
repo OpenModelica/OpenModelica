@@ -904,7 +904,17 @@ impl<'a> FnCtx<'a> {
     /// An equation function of a C model, `(DATA*, threadData_t*)`: `sim.c_data`
     /// is set, and `data_local` is a local no address is ever read from.
     pub(crate) fn new_native(sim: SimCtx, by_name: &'a HashMap<String, FnInfo>, literals: &'a mut Literals) -> Self {
-        let mut ctx = Self::new_sim_params(sim, by_name, literals, 2);
+        Self::new_native_params(sim, by_name, literals, 2)
+    }
+
+    /// [`Self::new_native`] with parameters after `DATA*` and `threadData_t*`.
+    pub(crate) fn new_native_params(
+        sim: SimCtx,
+        by_name: &'a HashMap<String, FnInfo>,
+        literals: &'a mut Literals,
+        n_params: u32,
+    ) -> Self {
+        let mut ctx = Self::new_sim_params(sim, by_name, literals, n_params);
         let poison = ctx.alloc_temp(WTy::I32);
         if let Some(sim) = ctx.sim.as_mut() {
             sim.data_local = poison;

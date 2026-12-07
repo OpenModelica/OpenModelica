@@ -872,6 +872,81 @@ static char* assertValuesText(const char *format, const double *values)
   return out;
 }
 
+void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, void *warning,
+                            modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow,
+                            modelica_boolean initial, double time, const char *format, int isInteger, double value)
+{
+  static const char violated[] = "The following assertion has been violated %sat time %f";
+  FILE_INFO info = omc_dummyFileInfo;
+  const char *when = initial ? "during initialization " : "";
+  if (noThrowAsserts) {
+    infoStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, equationIndexes, violated, when, time);
+    *needToReThrow = 1;
+  } else {
+    ((void (*)(FILE_INFO, const char*, ...)) warning)(info, violated, when, time);
+    if (isInteger) {
+      raiseStreamPrintWithEquationIndexes(threadData, info, equationIndexes, format, (int) value);
+    } else {
+      raiseStreamPrintWithEquationIndexes(threadData, info, equationIndexes, format, value);
+    }
+  }
+}
+
+void omc_invalid_root(threadData_t *threadData, const char *file, int line, double base, double exponent)
+{
+  raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", file, line, base, exponent);
+}
+
+void omc_nls_solving_message(int index, double time)
+{
+  infoStreamPrint(OMC_LOG_DT, 0, "Solving nonlinear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);
+}
+
+void omc_nls_failed(threadData_t *threadData, int index, double time)
+{
+  const int indexes[2] = {1, index};
+  raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, indexes, "Solving non-linear system %d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
+}
+
+void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
+                                      double *res, int size, double time)
+{
+  const int equationIndexes[2] = {1, index};
+  int j;
+  errorStreamPrint(OMC_LOG_NLS, 0, "residualFunc%d: Iteration variable `%s` is %g.", index, name, value);
+  for (j = 0; j < size; j++) {
+    res[j] = NAN;
+  }
+  raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, equationIndexes, "residualFunc%d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
+}
+
+void omc_division_by_zero(threadData_t *threadData, const char *desc)
+{
+  raiseStreamPrint(threadData, "Division by zero %s", desc);
+}
+
+void omc_start_message_real(const char *name, double value)
+{
+  infoStreamPrint(OMC_LOG_INIT_V, 0, "updated start value: %s(start=%g)", name, value);
+}
+
+void omc_start_message_integer(const char *name, int value)
+{
+  infoStreamPrint(OMC_LOG_INIT_V, 0, "updated start value: %s(start=%d)", name, value);
+}
+
+void omc_reinit_message(const char *format, double value)
+{
+  infoStreamPrint(OMC_LOG_EVENTS, 0, format, value);
+}
+
+void omc_terminate_message(void *terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
+                           int readonly, const char *msg)
+{
+  FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
+  ((void (*)(FILE_INFO, const char*, ...)) terminate)(info, "%s", msg);
+}
+
 void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
                          int colEnd, int readonly, const int *equationIndexes, int flags, void *raise,
                          modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,

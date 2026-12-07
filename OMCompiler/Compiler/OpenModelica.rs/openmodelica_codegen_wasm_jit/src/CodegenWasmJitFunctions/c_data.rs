@@ -29,6 +29,7 @@ pub(crate) enum CRegion {
     RelationsPre,
     StoredRelations,
     RelationsSettled,
+    Samples,
 }
 
 impl CRegion {
@@ -53,6 +54,7 @@ impl CRegion {
             CRegion::RelationsPre => info(offset_of!(SIMULATION_INFO, relationsPre)),
             CRegion::StoredRelations => info(offset_of!(SIMULATION_INFO, storedRelations)),
             CRegion::RelationsSettled => info(offset_of!(SIMULATION_INFO, relationsSettled)),
+            CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
         };
         chain.into_iter().map(|o| o as u32).collect()
     }
@@ -65,8 +67,47 @@ pub(crate) const DISCRETE_CALL: u32 = offset_of!(SIMULATION_INFO, discreteCall) 
 pub(crate) const SOLVE_CONTINUOUS: u32 = offset_of!(SIMULATION_INFO, solveContinuous) as u32;
 pub(crate) const NO_THROW_ASSERTS: u32 = offset_of!(SIMULATION_INFO, noThrowAsserts) as u32;
 pub(crate) const NEED_TO_RETHROW: u32 = offset_of!(SIMULATION_INFO, needToReThrow) as u32;
+pub(crate) const NEED_TO_ITERATE: u32 = offset_of!(SIMULATION_INFO, needToIterate) as u32;
 /// `threadData->errorState`.
 pub(crate) const ERROR_STATE: u32 = offset_of!(abi::threadData_t, errorState) as u32;
+
+/// Layout offsets that stand for data a C model keeps outside the layout.
+pub(crate) const TERMINAL_OFF: u32 = 1 << 30;
+pub(crate) const LAMBDA_OFF: u32 = TERMINAL_OFF + 8;
+pub(crate) const SKIP_START_OFF: u32 = TERMINAL_OFF + 16;
+pub(crate) const SAMPLES_OFF: u32 = TERMINAL_OFF + (1 << 20);
+const ABSENT_OFF: u32 = 3 << 29;
+
+/// What the lowering does not reach in a C model.
+#[derive(Clone, Copy)]
+pub(crate) enum Absent {
+    Terminate,
+    TerminateInfo,
+    NlsFail,
+    Relations,
+    MathEvents,
+    ZcTolerance,
+    ZeroCrossingsPre,
+    ClockFire,
+}
+
+impl Absent {
+    const NAMES: [&'static str; 8] = [
+        "terminate",
+        "terminate message",
+        "nonlinear solver state",
+        "relations",
+        "math events",
+        "zero-crossing tolerance",
+        "zeroCrossingsPre",
+        "clocks",
+    ];
+
+    /// A layout offset no region holds.
+    pub(crate) fn off(self) -> super::SimOff {
+        super::SimOff::from(ABSENT_OFF + ((self as u32) << 20))
+    }
+}
 
 /// The regions of a layout that a C model keeps byte for byte the same.
 pub(crate) struct CData {
@@ -74,13 +115,24 @@ pub(crate) struct CData {
     regions: Vec<(u32, u32, CRegion, u32)>,
     /// The Modelica functions an equation can call, by `compile_call`'s key.
     pub(crate) functions: super::HashMap<String, super::c_runtime::CFunction>,
+    /// Where the other regions of the layout start, for the statistics.
+    other: Vec<(u32, &'static str)>,
 }
 
 impl CData {
-    pub(crate) fn new(l: &openmodelica_sim_meta::Layout<u32>, c: &openmodelica_sim_meta::LayoutCounts<u32>) -> Self {
+    pub(crate) fn new(
+        l: &openmodelica_sim_meta::Layout<u32>,
+        c: &openmodelica_sim_meta::LayoutCounts<u32>,
+        n_samples: u32,
+    ) -> Self {
         let n_real = 2 * c.n_states + c.n_real_alg;
+        let info = |off: u32, bytes: u32, field: usize| (off, off + bytes, CRegion::Info, field as u32);
         let mut regions = vec![
             (0, 8, CRegion::Local0, offset_of!(SIMULATION_DATA, timeValue) as u32),
+            info(TERMINAL_OFF, 4, offset_of!(SIMULATION_INFO, terminal)),
+            info(LAMBDA_OFF, 8, offset_of!(SIMULATION_INFO, lambda)),
+            info(SKIP_START_OFF, 4, offset_of!(SIMULATION_INFO, skipStartEquations)),
+            (SAMPLES_OFF, SAMPLES_OFF + 4 * n_samples, CRegion::Samples, 0),
             (
                 l.initial_off,
                 l.initial_off + 4,
@@ -103,9 +155,33 @@ impl CData {
                 regions.push((start, start + bytes, region, 0));
             }
         }
+        let mut other = vec![
+            (l.str_off, "String variables"),
+            (l.sparam_off, "String parameters"),
+            (l.eobj_off, "external objects"),
+            (l.old_real_off, "old reals"),
+            (l.terminate_off, "terminate"),
+            (l.terminal_off, "terminal"),
+            (l.lambda_off, "lambda"),
+            (l.sample_off, "samples"),
+            (l.zc_off, "zero crossings"),
+            (l.relations_off, "relations"),
+            (l.stateset_off, "state sets"),
+            (l.nls_jac_off, "Jacobian scratch"),
+            (l.mathevents_off, "math events"),
+            (l.start_off, "start values"),
+            (l.real_nom_off, "nominal values"),
+            (l.state_nom_off, "state nominal values"),
+            (l.linz_off, "linearization"),
+            (l.clock_off, "clocks"),
+            (l.attr_log_off, "attribute log"),
+            (l.total, "past the layout"),
+        ];
+        other.sort();
         CData {
             regions,
             functions: Default::default(),
+            other,
         }
     }
 
@@ -115,6 +191,16 @@ impl CData {
             .iter()
             .find(|(start, end, ..)| (*start..*end).contains(&off))
             .map(|(start, _, region, base)| (*region, base + off - start))
-            .ok_or("CodegenWasmJit: not a variable of the C data layout")
+            .ok_or_else(|| {
+                super::note_decline(|| {
+                    if off >= ABSENT_OFF {
+                        let name = Absent::NAMES.get(((off - ABSENT_OFF) >> 20) as usize);
+                        return name.copied().unwrap_or("unknown").to_string();
+                    }
+                    let at = self.other.iter().rev().find(|(start, _)| *start <= off);
+                    at.map_or("before the variables", |(_, name)| name).to_string()
+                });
+                "CodegenWasmJit: not a variable of the C data layout"
+            })
     }
 }

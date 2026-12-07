@@ -142,6 +142,9 @@ pub(super) fn emit_str_literal(ctx: &mut FnCtx, bytes: &[u8]) -> Result<()> {
 /// state with no static offset (`reinit(x[i], …)`) still reinitializes, just
 /// without the log line.
 pub(super) fn emit_reinit_note(ctx: &mut FnCtx, stateVar: &DAE::ComponentRef) -> Result<()> {
+    if ctx.c_mode() {
+        return c_runtime::emit_reinit_note(ctx, stateVar);
+    }
     let Ok(key) = sim_cref_key(stateVar) else { return Ok(()) };
     let Some(slot) = ctx.sim()?.vars.get(&key) else {
         return Ok(());
