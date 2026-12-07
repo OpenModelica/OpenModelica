@@ -204,26 +204,93 @@ protected
       Option<Pointer<Equation>> const_opt         "optional constant binding of one variable";
     end PRE_SET;
 
-    // record POST_SET
-    //   list<ComponentRef> simple_variables         "list of all variables in this set";
-    //   Option<Pointer<Equation>> const_opt         "optional constant binding of one variable";
-    // end POST_SET;
+    record POST_SET
+      list<ComponentRef> simple_variables         "list of all variables in this set";
+      Option<Pointer<Equation>> const_opt         "optional constant binding of one variable";
+      Option<Pointer<Variable>> first_var;
+    end POST_SET;
+
+    function getSimpleVariables
+      input AliasSet set;
+      output list<ComponentRef> simple_variables;
+    algorithm
+      simple_variables := match set
+        case PRE_SET() then set.simple_variables;
+        case POST_SET() then set.simple_variables;
+      end match;
+    end getSimpleVariables;
+
+    function setSimpleVariables
+      input AliasSet set;
+      input list<ComponentRef> simple_variables;
+      output AliasSet newSet;
+    algorithm
+      newSet := match set
+        case PRE_SET() then PRE_SET(simple_variables, set.simple_equations, set.const_opt);
+        case POST_SET() then POST_SET(simple_variables, set.const_opt, set.first_var);
+      end match;
+    end setSimpleVariables;
+
+    function getSimpleEquations
+      input AliasSet set;
+      output list<Pointer<Equation>> simple_equations;
+    algorithm
+      simple_equations := match set
+        case PRE_SET() then set.simple_equations;
+        else fail();
+      end match;
+    end getSimpleEquations;
+
+    function setSimpleEquations
+      input AliasSet set;
+      input list<Pointer<Equation>> simple_equations;
+      output AliasSet newSet;
+    algorithm
+      newSet := match set
+        case PRE_SET() then PRE_SET(set.simple_variables, simple_equations, set.const_opt);
+        else fail();
+      end match;
+    end setSimpleEquations;
+
+    function getConstOpt
+      input AliasSet set;
+      output Option<Pointer<Equation>> const_opt;
+    algorithm
+      const_opt := match set
+        case PRE_SET() then set.const_opt;
+        case POST_SET() then set.const_opt;
+      end match;
+    end getConstOpt;
+
+    function setConstOpt
+      input AliasSet set;
+      input Option<Pointer<Equation>> const_opt;
+      output AliasSet newSet;
+    algorithm
+      newSet := match set
+        case PRE_SET() then PRE_SET(set.simple_variables, set.simple_equations, const_opt);
+        case POST_SET() then POST_SET(set.simple_variables, const_opt, set.first_var);
+      end match;
+    end setConstOpt;
 
     function toString
       input AliasSet set;
       output String str;
+    protected
+      Option<Pointer<Equation>> const_opt = getConstOpt(set);
+      list<Pointer<Equation>> simple_equations = getSimpleEquations(set);
     algorithm
-      if isSome(set.const_opt) then
+      if isSome(const_opt) then
         str := "\tConstant/Parameter/Input Binding: "
-          + Equation.toString(Pointer.access(Util.getOption(set.const_opt))) + "\n";
+          + Equation.toString(Pointer.access(Util.getOption(const_opt))) + "\n";
       else
         str := "\t<No Constant/Parameter/Input Binding>\n";
       end if;
-      if listEmpty(set.simple_equations) then
+      if listEmpty(simple_equations) then
         str := str + "\t###<No Set Equations>\n";
       else
         str := str + "\t### Set Equations:\n";
-        for eq in set.simple_equations loop
+        for eq in simple_equations loop
           str := str + Equation.toString(Pointer.access(eq), "\t") + "\n";
         end for;
       end if;
@@ -1264,26 +1331,25 @@ protected
         AliasSet set, set1, set2;
         ComponentRef cr1, cr2;
         Pointer<Equation> new_eq_ptr;
+        list<ComponentRef> set1_simple_variables, set2_simple_variables;
 
       // one variable is connected to a parameter or constant
       case CREF_TPL(cr_lst = {cr1}) algorithm
         if not UnorderedMap.contains(cr1, map) then
           // the variable does not belong to a set -> create new one
-          set := EMPTY_PRE_SET;
-          set.simple_variables := {cr1};
-          set.const_opt := SOME(Pointer.create(eq));
+          set := PRE_SET({cr1}, {}, SOME(Pointer.create(eq)));
           UnorderedMap.add(cr1, Pointer.create(set), map);
         else
           // it already belongs to a set, try to update it and throw error if there already is a const binding
           set_ptr := UnorderedMap.getOrFail(cr1, map);
           set := Pointer.access(set_ptr);
-          if isSome(set.const_opt) then
+          if isSome(AliasSet.getConstOpt(set)) then
             Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to add Equation:\n"
               + Equation.toString(eq) + "\n because the set already contains a constant binding.
               Overdetermined Set!:" + AliasSet.toString(set)});
             fail();
           else
-            set.const_opt := SOME(Pointer.create(eq));
+            set := AliasSet.setConstOpt(set, SOME(Pointer.create(eq)));
             Pointer.update(set_ptr, set);
           end if;
         end if;
@@ -1299,7 +1365,7 @@ protected
 
           if referenceEq(set1_ptr, set2_ptr) then
             // check if there is a constant binding
-            if isSome(set1.const_opt) then
+            if isSome(AliasSet.getConstOpt(set1)) then
               set2 := Pointer.access(set2_ptr);
               Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to merge following sets " +
                 "because they would create a loop and both have a constant binding. This would create an underdetermined Set!:\n\n" +
@@ -1308,42 +1374,44 @@ protected
             end if;
             // add eq to set1
             new_eq_ptr := Pointer.create(eq);
-            set1.simple_equations := new_eq_ptr :: set1.simple_equations;
+            set1 := AliasSet.setSimpleEquations(set1, new_eq_ptr :: AliasSet.getSimpleEquations(set1));
             // update pointer of set1 -> set1
             Pointer.update(set1_ptr, set1);
 
           else
             set2 := Pointer.access(set2_ptr);
             set := EMPTY_PRE_SET;
-            if (isSome(set1.const_opt) and isSome(set2.const_opt)) then
+            if (isSome(AliasSet.getConstOpt(set1)) and isSome(AliasSet.getConstOpt(set2))) then
               Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to merge following sets " +
                   "because both have a constant binding. This would create an overdetermined Set!:\n\n" +
                   AliasSet.toString(set1) + "\n" + AliasSet.toString(set2)});
               fail();
-            elseif isSome(set1.const_opt) then
-              set.const_opt := set1.const_opt;
-            elseif isSome(set2.const_opt) then
-              set.const_opt := set2.const_opt;
+            elseif isSome(AliasSet.getConstOpt(set1)) then
+              set := AliasSet.setConstOpt(set, AliasSet.getConstOpt(set1));
+            elseif isSome(AliasSet.getConstOpt(set2)) then
+              AliasSet.setConstOpt(set, AliasSet.getConstOpt(set2));
             end if;
 
             // try to append the shorter to the longer lists
-            if List.compareLength(set1.simple_equations, set2.simple_equations) > 0 then
-              set.simple_equations := Pointer.create(eq) :: Dangerous.listAppendDestroy(set2.simple_equations, set1.simple_equations);
+            if List.compareLength(AliasSet.getSimpleEquations(set1), AliasSet.getSimpleEquations(set2)) > 0 then
+              set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: Dangerous.listAppendDestroy(AliasSet.getSimpleEquations(set2), AliasSet.getSimpleEquations(set1)));
             else
-              set.simple_equations := Pointer.create(eq) :: Dangerous.listAppendDestroy(set1.simple_equations, set2.simple_equations);
+              set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: Dangerous.listAppendDestroy(AliasSet.getSimpleEquations(set1), AliasSet.getSimpleEquations(set2)));
             end if;
 
             // try to change as few pointer entries as possible
-            if List.compareLength(set1.simple_variables, set2.simple_variables) > 0 then
-              set.simple_variables := Dangerous.listAppendDestroy(set2.simple_variables, set1.simple_variables);
+            if List.compareLength(AliasSet.getSimpleVariables(set1), AliasSet.getSimpleVariables(set2)) > 0 then
+              set := AliasSet.setSimpleVariables(set, Dangerous.listAppendDestroy(AliasSet.getSimpleVariables(set2), AliasSet.getSimpleVariables(set1)));
               Pointer.update(set1_ptr, set);
-              for cr in set2.simple_variables loop
+              set2_simple_variables := AliasSet.getSimpleVariables(set2);
+              for cr in set2_simple_variables loop
                 UnorderedMap.add(cr, set1_ptr, map);
               end for;
             else
-              set.simple_variables := Dangerous.listAppendDestroy(set2.simple_variables, set1.simple_variables);
+              set := AliasSet.setSimpleVariables(set, Dangerous.listAppendDestroy(AliasSet.getSimpleVariables(set2), AliasSet.getSimpleVariables(set1)));
               Pointer.update(set2_ptr, set);
-              for cr in set1.simple_variables loop
+              set1_simple_variables := AliasSet.getSimpleVariables(set1);
+              for cr in set1_simple_variables loop
                 UnorderedMap.add(cr, set2_ptr, map);
               end for;
             end if;
@@ -1353,8 +1421,8 @@ protected
           set_ptr := UnorderedMap.getOrFail(cr1, map);
           set := Pointer.access(set_ptr);
           // add cr2 to variables and add new equation pointer
-          set.simple_variables := cr2 :: set.simple_variables;
-          set.simple_equations := Pointer.create(eq) :: set.simple_equations;
+          set := AliasSet.setSimpleVariables(set, cr2 :: AliasSet.getSimpleVariables(set));
+          set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: AliasSet.getSimpleEquations(set));
           Pointer.update(set_ptr, set);
           // add new hash entry for c2
           UnorderedMap.add(cr2, set_ptr, map);
@@ -1363,21 +1431,25 @@ protected
           set_ptr := UnorderedMap.getOrFail(cr2, map);
           set := Pointer.access(set_ptr);
           // add cr1 to variables and add new equation pointer
-          set.simple_variables := cr1 :: set.simple_variables;
-          set.simple_equations := Pointer.create(eq) :: set.simple_equations;
+          set := AliasSet.setSimpleVariables(set, cr1 :: AliasSet.getSimpleVariables(set));
+          set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: AliasSet.getSimpleEquations(set));
           Pointer.update(set_ptr, set);
           // add new hash entry for c1
           UnorderedMap.add(cr1, set_ptr, map);
         else
           // create new set
-          set := EMPTY_PRE_SET;
-          // add both variables and add new equation pointer
-          set.simple_variables := {cr1, cr2};
-          set.simple_equations := {Pointer.create(eq)};
-          set_ptr := Pointer.create(set);
-          // add new hash entry for both variables
-          UnorderedMap.add(cr1, set_ptr, map);
-          UnorderedMap.add(cr2, set_ptr, map);
+          if isPost then
+            set := POST_SET({cr1, cr2}, NONE(), SOME(BVariable.getVarPointer(cr1, sourceInfo())));
+            set_ptr := Pointer.create(set);
+            UnorderedMap.add(cr1, set_ptr, map);
+          else
+            // add both variables and add new equation pointer
+            set := PRE_SET({cr1, cr2}, {Pointer.create(eq)}, NONE());
+            set_ptr := Pointer.create(set);
+            // add new hash entry for both variables
+            UnorderedMap.add(cr1, set_ptr, map);
+            UnorderedMap.add(cr2, set_ptr, map);
+          end if;
         end if;
       then (map, true);
 
@@ -1928,6 +2000,7 @@ protected
     ComponentRef simple_cref;
     SetPtr set_ptr;
     AliasSet set;
+    list<ComponentRef> simple_variables;
   algorithm
     entry_lst := UnorderedMap.toList(map);
     for entry in entry_lst loop
@@ -1935,7 +2008,8 @@ protected
       if not UnorderedSet.contains(simple_cref, cref_marks) then
         set := Pointer.access(set_ptr);
         sets := set :: sets;
-        for cr in set.simple_variables loop
+        simple_variables := AliasSet.getSimpleVariables(set);
+        for cr in simple_variables loop
           try
             UnorderedSet.addUnique(cr, cref_marks);
           else
@@ -1952,8 +2026,15 @@ protected
     input Pointer<Integer> index;
     input output UnorderedMap<ComponentRef, Expression> replacements;
     input Partition.Kind kind;
+  protected
+    Option<Pointer<Equation>> const_opt;
+    list<ComponentRef> simple_variables;
+    list<Pointer<Equation>> simple_equations;
   algorithm
-    replacements := match set.const_opt
+    const_opt := AliasSet.getConstOpt(set);
+    simple_variables := AliasSet.getSimpleVariables(set);
+    simple_equations := AliasSet.getSimpleEquations(set);
+    replacements := match const_opt
       local
         Expression rhs;
         Pointer<Equation> const_eq;
@@ -1974,18 +2055,18 @@ protected
 
       case SOME(const_eq) algorithm
         // there is a constant binding -> no variable will be kept and all will be replaced by a constant
-        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in set.simple_variables), true);
-        eqs := EquationPointers.fromList(const_eq :: set.simple_equations);
+        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), true);
+        eqs := EquationPointers.fromList(const_eq :: simple_equations);
         // causalize the system
         (_, comps) := Causalize.simple(vars, eqs, kind);
         // create replacements from strong components
         Replacements.simple(comps, replacements);
       then replacements;
 
-      case NONE() guard(listLength(set.simple_variables) == listLength(set.simple_equations)) algorithm
-        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in set.simple_variables), true);
+      case NONE() guard(listLength(simple_variables) == listLength(simple_equations)) algorithm
+        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), true);
         // solve the equation system by performing analytical-to-structural singularity conversion
-        eqns := ASSC.main(set.simple_equations, set.simple_variables, index);
+        eqns := ASSC.main(simple_equations, simple_variables, index);
         eqs := EquationPointers.fromList(eqns);
         // causalize the system
         (_, comps) := Causalize.simple(vars, eqs, kind);
@@ -1994,10 +2075,11 @@ protected
       then replacements;
 
       else algorithm
+        print("createReplacementRules else part\n");
         // there is no constant binding -> all others will be replaced by one variable
-        (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in set.simple_variables), var_to_keep);
+        (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), var_to_keep);
         vars := VariablePointers.fromList(alias_vars);
-        eqs := EquationPointers.fromList(set.simple_equations);
+        eqs := EquationPointers.fromList(simple_equations);
 
         // causalize the system
         (_, comps) := Causalize.simple(vars, eqs, kind);
