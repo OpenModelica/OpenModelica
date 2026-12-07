@@ -87,6 +87,9 @@ void omc_nls_failed(threadData_t *threadData, int index, double time);
 void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
                                       double *res, int size, double time);
 /* What the generated code of a model without the feature does. */
+/* The count that omc_fread gave for a sparsity pattern, for its index list
+ * (rows) or its lead index list. */
+void omc_sparse_pattern_check(threadData_t *threadData, int rows, size_t expected, size_t count);
 /* A block of OMC_LOG_INIT messages. */
 void omc_init_message_open(const char *message);
 void omc_init_message_close(void);

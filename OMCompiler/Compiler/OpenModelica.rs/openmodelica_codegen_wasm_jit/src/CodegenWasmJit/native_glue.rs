@@ -345,6 +345,12 @@ pub(super) fn glue(
         files.push("_03lsy.c");
     }
 
+    // `simulationFile_jac`.
+    if let Some(jacobians) = jacobian_file(sim_code, prefix) {
+        work.extend(jacobians);
+        files.push("_12jac.c");
+    }
+
     // `optimizationComponents` of a model without an optimization goal.
     if sim_code.classAttributes.is_empty() {
         for (name, params) in [
@@ -1228,6 +1234,186 @@ fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, done: &HashSet<i32>) -
     // The C templates define the function only for a model with systems.
     if sim_code.modelInfo.varInfo.numLinearSystems > 0 {
         work.push(table.job(format!("{prefix}_initialLinearSystem"), None));
+    }
+    Some(work)
+}
+
+/// The functions of `simulationFile_jac` for a model whose Jacobians have no
+/// column equations: the column, DAG and initialization functions of each
+/// matrix. `None` for a matrix with equations, a resizable pattern, generic
+/// calls or more than one column.
+fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
+    use abi::JACOBIAN as J;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let mut work = Vec::new();
+    let file_prefix = &sim_code.fileNamePrefix;
+    for jm in lst(&sim_code.jacobianMatrices) {
+        let name = &jm.matrixName;
+        let columns: Vec<&metamodelica::Ref<SimCode::JacobianColumn>> = lst(&jm.columns).collect();
+        if matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })
+            || !jm.generic_loop_calls.is_empty()
+            || columns.len() > 1
+            || columns
+                .iter()
+                .any(|c| !c.columnEqns.is_empty() || !c.constantEqns.is_empty())
+        {
+            return None;
+        }
+        let rows = columns.first().map_or(0, |c| c.numberOfResultVars);
+        let trivial = jm.seedVars.is_empty() || (columns.len() == 1 && rows == 0);
+        if columns.is_empty() && !jm.seedVars.is_empty() {
+            return None;
+        }
+
+        // `generateMatrix`.
+        let mut b = Body::new(&[VTy::Ptr; 4]);
+        b.op(I::I32Const(0));
+        work.push(b.job(format!("{prefix}_functionJac{name}_column"), Some(VTy::I32)));
+        let mut b = Body::new(&[VTy::Ptr; 3]);
+        if !trivial {
+            let mut b2 = Body::new(&[VTy::Ptr; 4]);
+            b2.op(I::I32Const(0));
+            work.push(b2.job(format!("{prefix}_functionJac{name}_constantEqns"), Some(VTy::I32)));
+            // buildEvalDAG_Jac(jacobian, data->modelData, 0, eqMap)
+            b.op(I::LocalGet(2));
+            b.op(I::LocalGet(0));
+            b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+            b.op(Op::CSize(0));
+            b.op(Op::CConst(vec![0u8; 8].into()));
+            b.call("buildEvalDAG_Jac", &[VTy::Ptr; 4], None);
+        }
+        work.push(b.job(format!("{prefix}_Jac{name}_DAG"), None));
+
+        // `initialResizableAnalyticJacobians` without a resizable pattern.
+        let mut b = Body::new(&[VTy::Ptr; 3]);
+        b.op(I::I32Const(1));
+        work.push(b.job(
+            format!("{prefix}_initialResizableAnalyticJacobian{name}"),
+            Some(VTy::I32),
+        ));
+
+        // `initialAnalyticJacobians`: an adjoint matrix has the transposed
+        // pattern and the colors of the rows.
+        let (pattern, colors, max_color) = match jm.isAdjoint {
+            true => (&jm.sparsityT, &jm.coloredRows, lst(&jm.coloredRows).count() as i32),
+            false => (&jm.sparsity, &jm.coloredCols, jm.maxColorCols),
+        };
+        let mut b = Body::new(&[VTy::Ptr; 3]);
+        if pattern.is_empty() {
+            let null = b.local(VTy::Ptr);
+            for field in [
+                offset_of!(J, sparsePattern),
+                offset_of!(J, sparsePatternT),
+                offset_of!(J, dag),
+                offset_of!(J, evalSelectionCol),
+                offset_of!(J, evalColumn),
+                offset_of!(J, constColEqns),
+                offset_of!(J, dagT),
+                offset_of!(J, evalSelectionRow),
+                offset_of!(J, evalRow),
+                offset_of!(J, constRowEqns),
+                offset_of!(J, recoverMask),
+                offset_of!(J, csrToCscMap),
+            ] {
+                b.op(I::LocalGet(2));
+                b.op(I::LocalGet(null));
+                b.op(Op::PtrStore(field as u32));
+            }
+            b.op(I::I32Const(1));
+        } else {
+            let column = columns.first()?;
+            let lead = lst(pattern).count() as u32;
+            let nnz: u32 = lst(pattern).map(|(_, rows)| lst(rows).count() as u32).sum();
+            let tmp_vars: i32 = SimCodeCodegenUtil::numScalarElems(&column.columnVars)
+                .ok()?
+                .to_string()
+                .parse()
+                .ok()?;
+            let (file, null, sp) = (b.local(VTy::Ptr), b.local(VTy::Ptr), b.local(VTy::Ptr));
+            b.op(I::LocalGet(0));
+            b.op(I::LocalGet(1));
+            b.op(Op::CStr(format!("{file_prefix}_Jac{name}.bin").as_str().into()));
+            b.call("openSparsePatternFile", &[VTy::Ptr; 3], Some(VTy::Ptr));
+            b.op(I::LocalSet(file));
+            // initJacobian(jacobian, sizeCols, sizeRows, sizeTmpVars, NULL,
+            // evalColumn, constantEqns, NULL, isAdjoint): no equations here.
+            b.op(I::LocalGet(2));
+            b.op(I::I32Const(lst(&jm.seedVars).count() as i32));
+            b.op(I::I32Const(rows));
+            b.op(I::I32Const(tmp_vars));
+            for _ in 0..4 {
+                b.op(I::LocalGet(null));
+            }
+            b.op(I::I32Const(jm.isAdjoint as i32));
+            b.call(
+                "initJacobian",
+                &[
+                    VTy::Ptr,
+                    VTy::I32,
+                    VTy::I32,
+                    VTy::I32,
+                    VTy::Ptr,
+                    VTy::Ptr,
+                    VTy::Ptr,
+                    VTy::Ptr,
+                    VTy::I32,
+                ],
+                None,
+            );
+            b.op(I::I32Const(lead as i32));
+            b.op(I::I32Const(nnz as i32));
+            b.op(I::I32Const(max_color));
+            b.call("allocSparsePattern", &[VTy::I32; 3], Some(VTy::Ptr));
+            b.op(I::LocalSet(sp));
+            b.op(I::LocalGet(2));
+            b.op(I::LocalGet(sp));
+            b.op(Op::PtrStore(offset_of!(J, sparsePattern) as u32));
+            for (rows_list, field, count) in [
+                (0, offset_of!(abi::SPARSE_PATTERN, leadindex), lead + 1),
+                (1, offset_of!(abi::SPARSE_PATTERN, index), nnz),
+            ] {
+                // omc_sparse_pattern_check(threadData, rows, count,
+                //   omc_fread(target, sizeof(unsigned int), count, pFile, FALSE))
+                b.op(I::LocalGet(1));
+                b.op(I::I32Const(rows_list));
+                b.op(Op::CSize(count));
+                b.op(I::LocalGet(sp));
+                b.op(Op::PtrLoad(field as u32));
+                b.op(Op::CSize(4));
+                b.op(Op::CSize(count));
+                b.op(I::LocalGet(file));
+                b.op(I::I32Const(0));
+                b.call(
+                    "omc_fread",
+                    &[VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32],
+                    Some(VTy::Ptr),
+                );
+                b.call(
+                    "omc_sparse_pattern_check",
+                    &[VTy::Ptr, VTy::I32, VTy::Ptr, VTy::Ptr],
+                    None,
+                );
+            }
+            for (k, indices) in lst(colors).enumerate() {
+                b.op(I::LocalGet(1));
+                b.op(I::LocalGet(file));
+                b.op(I::LocalGet(sp));
+                b.op(Op::PtrLoad(offset_of!(abi::SPARSE_PATTERN, colorCols) as u32));
+                b.op(I::I32Const(k as i32 + 1));
+                b.op(I::I32Const(lst(indices).count() as i32));
+                b.op(I::I32Const(lead as i32));
+                b.call(
+                    "readSparsePatternColor",
+                    &[VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::I32],
+                    None,
+                );
+            }
+            b.op(I::LocalGet(file));
+            b.call("omc_fclose", &[VTy::Ptr], Some(VTy::I32));
+            b.op(I::Drop);
+            b.op(I::I32Const(0));
+        }
+        work.push(b.job(format!("{prefix}_initialAnalyticJacobian{name}"), Some(VTy::I32)));
     }
     Some(work)
 }

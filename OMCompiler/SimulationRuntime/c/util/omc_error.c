@@ -920,6 +920,17 @@ void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const
   raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, equationIndexes, "residualFunc%d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
 }
 
+void omc_sparse_pattern_check(threadData_t *threadData, int rows, size_t expected, size_t count)
+{
+  if (count != expected) {
+    if (rows) {
+      throwStreamPrint(threadData, "Error while reading row index list of sparsity pattern. Expected %d, got %zu", (int) expected, count);
+    } else {
+      throwStreamPrint(threadData, "Error while reading lead index list of sparsity pattern. Expected %d, got %zu", (int) expected, count);
+    }
+  }
+}
+
 void omc_init_message_open(const char *message)
 {
   infoStreamPrint(OMC_LOG_INIT, 1, "%s", message);
