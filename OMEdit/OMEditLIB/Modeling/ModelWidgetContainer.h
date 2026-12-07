@@ -194,6 +194,7 @@ public:
   void drawCoordinateSystem(bool openingModel);
   void drawShapes(ModelInstance::Model *pModelInstance, bool inhertied, bool openingModel);
   void drawElements(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
+  bool showOnlyPublicInterface() const;
   void drawConnections(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
   void drawTransitions(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
   void drawInitialStates(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);

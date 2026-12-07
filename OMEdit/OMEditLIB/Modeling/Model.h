@@ -865,6 +865,7 @@ private:
     static QPair<QString, bool> getModifierValueFromInheritedType(Model *pModel, QStringList modifierNames);
     const Dimensions &getDimensions() const {return mDims;}
     bool isPublic() const;
+    bool isPublicInterface() const;
     bool isFinal() const;
     bool isInner() const;
     bool isOuter() const;

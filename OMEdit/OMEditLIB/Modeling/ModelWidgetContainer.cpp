@@ -371,7 +371,7 @@ void GraphicsView::drawShapes(ModelInstance::Model *pModelInstance, bool inherti
  */
 void GraphicsView::drawElements(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo)
 {
-  // We use access.icon so we can draw public components so that we can see and set the parameters in the parameters window.
+  // We use access.icon so we can draw the public interface i.e., parameters, constants, inputs, outputs and connectors.
   if (mpModelWidget->getLibraryTreeItem()->getAccess() >= LibraryTreeItem::icon && isDiagramView()) {
     QVector<ModelInstance::Element*> elements = pModelInstance->getElements();
     int elementIndex = -1, connectorIndex = -1;
@@ -396,6 +396,9 @@ void GraphicsView::drawElements(ModelInstance::Model *pModelInstance, bool inher
               pDiagramGraphicsView->addElementItem(pDiagramElement);
               pDiagramGraphicsView->addElementToList(pDiagramElement);
               pDiagramGraphicsView->deleteElementFromOutOfSceneList(pDiagramElement);
+              if (showOnlyPublicInterface()) {
+                pDiagramElement->setVisible(pModelInstanceComponent->isPublicInterface());
+              }
               if (pModelInstanceComponent->isConnector() && connectorIndex < modelInfo.mIconElementsList.size()) {
                 Element *pIconElement = modelInfo.mIconElementsList.at(connectorIndex);
                 if (pIconElement) {
@@ -415,6 +418,16 @@ void GraphicsView::drawElements(ModelInstance::Model *pModelInstance, bool inher
       }
     }
   }
+}
+
+/*!
+ * \brief GraphicsView::showOnlyPublicInterface
+ * Returns true if the view is diagram view and the access is documentation or lower.
+ * \return
+ */
+bool GraphicsView::showOnlyPublicInterface() const
+{
+  return isDiagramView() && mpModelWidget->getLibraryTreeItem() && mpModelWidget->getLibraryTreeItem()->getAccess() <= LibraryTreeItem::documentation;
 }
 
 /*!
@@ -972,8 +985,6 @@ void GraphicsView::addElementToView(ModelInstance::Component *pComponent, bool i
   GraphicsView *pIconGraphicsView = mpModelWidget->getIconGraphicsView();
   GraphicsView *pDiagramGraphicsView = mpModelWidget->getDiagramGraphicsView();
 
-  // Hide the protected elements if the view is diagram view and the access is documentation or lower.
-  bool hideProtected = isDiagramView() && mpModelWidget->getLibraryTreeItem() && mpModelWidget->getLibraryTreeItem()->getAccess() <= LibraryTreeItem::documentation;
   // if element is of connector type.
   if (pComponent && pComponent->isConnector()) {
     // Connector type elements exists on icon view as well
@@ -1014,8 +1025,8 @@ void GraphicsView::addElementToView(ModelInstance::Component *pComponent, bool i
       }
     }
   }
-  if (hideProtected) {
-    pDiagramElement->setVisible(pComponent->isPublic());
+  if (showOnlyPublicInterface()) {
+    pDiagramElement->setVisible(pComponent->isPublicInterface());
   }
 }
 

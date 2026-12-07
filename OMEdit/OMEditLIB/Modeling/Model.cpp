@@ -2784,6 +2784,17 @@ namespace ModelInstance
     return mpPrefixes ? mpPrefixes.get()->isPublic() : true;
   }
 
+  /*!
+   * \brief Element::isPublicInterface
+   * Returns true if the element is a public parameter, constant, input, output or connector.
+   * Access.icon and Access.documentation give access only to these elements. See Protection of Classes in the Modelica specification.
+   * \return
+   */
+  bool Element::isPublicInterface() const
+  {
+    return isPublic() && (isConnector() || isParameter() || getVariability().compare(QStringLiteral("constant")) == 0 || !getDirection().isEmpty());
+  }
+
   bool Element::isFinal() const
   {
     return mpPrefixes ? mpPrefixes.get()->isFinal() : false;

@@ -594,9 +594,9 @@ void ElementTreeModel::updateElementsHelper(ModelInstance::Model *pModel, Elemen
   if (pLibraryTreeItem && pLibraryTreeItem->getAccess() >= LibraryTreeItem::icon) {
     QVector<ModelInstance::Element*> elements = pModel->getElements();
     QVector<ModelInstance::Element*> visibleElements;
+    const bool allElements = pLibraryTreeItem->getAccess() >= LibraryTreeItem::diagram;
     for (ModelInstance::Element* element : elements) {
-      // show only public or all elements if access is diagram
-      if (element->isPublic() || pLibraryTreeItem->getAccess() >= LibraryTreeItem::diagram) {
+      if (allElements || element->isPublicInterface()) {
         visibleElements.append(element);
       }
     }
