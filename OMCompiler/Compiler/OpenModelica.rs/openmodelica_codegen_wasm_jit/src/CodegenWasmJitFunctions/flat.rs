@@ -44,7 +44,7 @@ fn flat_sig(sig: &FnSig) -> Option<FnSig> {
 }
 
 pub(super) fn field_temps(ctx: &mut FnCtx, fields: &FlatFields) -> Vec<u32> {
-    fields.iter().map(|(_, t)| ctx.alloc_temp(t.wty())).collect()
+    fields.iter().map(|(_, t)| ctx.alloc_temp(t.vty())).collect()
 }
 
 /// Box the field values in `vals` into a new record, leaving the owned handle.
@@ -54,7 +54,7 @@ pub(super) fn box_flat(ctx: &mut FnCtx, fields: &FlatFields, vals: &[u32]) -> Re
     for (i, (_, t)) in fields.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(obj));
         ctx.emit(we::Instruction::LocalGet(vals[i]));
-        field_store(ctx, t.wty(), layout.data_off + layout.field_off[i]);
+        field_store(ctx, t.vty(), layout.data_off + layout.field_off[i]);
     }
     ctx.emit(we::Instruction::LocalGet(obj));
     Ok(())
@@ -64,7 +64,7 @@ pub(super) fn load_fields(ctx: &mut FnCtx, fields: &FlatFields, rec: u32, out: &
     let layout = record_layout(fields);
     for (i, (_, t)) in fields.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(rec));
-        field_load(ctx, t.wty(), layout.data_off + layout.field_off[i]);
+        field_load(ctx, t.vty(), layout.data_off + layout.field_off[i]);
         ctx.emit(we::Instruction::LocalSet(out[i]));
     }
 }
@@ -83,7 +83,7 @@ fn unpack_owned(ctx: &mut FnCtx, fields: &FlatFields) -> Result<Vec<u32>> {
 fn store_value(ctx: &mut FnCtx, e: &DAE::Exp, t: &SigTy) -> Result<u32> {
     let w = compile_exp(ctx, e)?;
     coerce(ctx, w, t.wty());
-    let v = ctx.alloc_temp(t.wty());
+    let v = ctx.alloc_temp(t.vty());
     ctx.emit(we::Instruction::LocalSet(v));
     Ok(v)
 }
@@ -268,7 +268,7 @@ pub(super) fn compile_flat_call(
         .iter()
         .map(|r| match flat_fields(r) {
             Some(fields) => field_temps(ctx, &fields.clone()),
-            None => vec![ctx.alloc_temp(r.wty())],
+            None => vec![ctx.alloc_temp(r.vty())],
         })
         .collect();
     for v in outs.iter().flatten().rev() {
@@ -343,7 +343,7 @@ pub(crate) fn variant_wrapper(
                 let layout = record_layout(&fields);
                 for (i, (_, t)) in fields.iter().enumerate() {
                     ctx.emit(we::Instruction::LocalGet(idx));
-                    field_load(&mut ctx, t.wty(), layout.data_off + layout.field_off[i]);
+                    field_load(&mut ctx, t.vty(), layout.data_off + layout.field_off[i]);
                 }
                 idx += 1;
             }
@@ -368,7 +368,7 @@ pub(crate) fn variant_wrapper(
     } else {
         boxed.results.clone()
     };
-    let temps: Vec<u32> = results.iter().map(|r| ctx.alloc_temp(r.wty())).collect();
+    let temps: Vec<u32> = results.iter().map(|r| ctx.alloc_temp(r.vty())).collect();
     for t in temps.iter().rev() {
         ctx.emit(we::Instruction::LocalSet(*t));
     }
@@ -399,14 +399,7 @@ pub(crate) fn variant_wrapper(
         }
     }
     ctx.emit(we::Instruction::End);
-    let FnCtx {
-        extra_locals, instrs, ..
-    } = ctx;
-    let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(ctx.into_function())
 }
 
 /// The functions of `funcs` (by position) that get a `$flat` variant, with its

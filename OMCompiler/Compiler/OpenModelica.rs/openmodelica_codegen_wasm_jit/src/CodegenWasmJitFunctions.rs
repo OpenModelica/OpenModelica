@@ -84,6 +84,11 @@ pub(crate) use diag::*;
 mod imports;
 pub(crate) use imports::*;
 
+// `Op` and `VTy`: the instruction and value types of generated code.
+#[path = "CodegenWasmJitFunctions/op.rs"]
+mod op;
+pub(crate) use op::*;
+
 // Wasm function indices and signatures of the generated functions.
 #[path = "CodegenWasmJitFunctions/module.rs"]
 mod module;

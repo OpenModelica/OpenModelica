@@ -53,7 +53,7 @@ pub(crate) struct FnCtx<'a> {
     pub(super) locals: HashMap<String, (u32, SigTy)>,
     /// Wasm types of every non-parameter local (for `Function::new`), in index
     /// order starting at `n_params`.
-    pub(super) extra_locals: Vec<we::ValType>,
+    pub(super) extra_locals: Vec<VTy>,
     pub(super) n_params: u32,
     /// Output local indices, pushed (in order) before every `return`.
     pub(super) outputs: Vec<(u32, SigTy)>,
@@ -61,7 +61,7 @@ pub(crate) struct FnCtx<'a> {
     pub(super) by_name: &'a HashMap<String, FnInfo>,
     /// Module-wide constant pool; `intern` gives the offset into data segment 0.
     pub(super) literals: &'a mut Literals,
-    pub(super) instrs: Vec<we::Instruction<'static>>,
+    pub(super) instrs: Vec<Op>,
     /// Number of currently-open structured-control frames (`block`/`loop`/`if`),
     /// maintained automatically by [`FnCtx::emit`]. A relative branch index to a
     /// frame opened at level `L` is `ctrl_depth - L` (see [`FnCtx::branch_to`]).
@@ -793,21 +793,24 @@ impl<'a> FnCtx<'a> {
         self.instrs.len()
     }
 
-    pub(crate) fn emit(&mut self, i: we::Instruction<'static>) {
+    pub(crate) fn emit(&mut self, i: impl Into<Op>) {
+        let i = i.into();
         // Track structured-control nesting so `break`/`continue` can compute their
         // relative branch depth. `Else` keeps the same frame; `End` closes one.
-        match i {
-            we::Instruction::Block(_)
-            | we::Instruction::Loop(_)
-            | we::Instruction::If(_)
-            | we::Instruction::TryTable(..)
-            | we::Instruction::Try(_) => {
+        match &i {
+            Op::Wasm(
+                we::Instruction::Block(_)
+                | we::Instruction::Loop(_)
+                | we::Instruction::If(_)
+                | we::Instruction::TryTable(..)
+                | we::Instruction::Try(_),
+            ) => {
                 self.ctrl_depth += 1;
             }
-            we::Instruction::End => {
+            Op::Wasm(we::Instruction::End) => {
                 self.ctrl_depth = self.ctrl_depth.saturating_sub(1);
             }
-            we::Instruction::Call(f) if Some(f) == set_dim_index() && self.set_dim_inline() => return,
+            Op::Wasm(we::Instruction::Call(f)) if Some(*f) == set_dim_index() && self.set_dim_inline() => return,
             _ => {}
         }
         self.instrs.push(i);
@@ -817,7 +820,7 @@ impl<'a> FnCtx<'a> {
     /// dim word, the array handle being below both on the stack.
     fn set_dim_inline(&mut self) -> bool {
         let n = self.instrs.len();
-        let (Some(we::Instruction::I32Const(axis)), Some(size)) =
+        let (Some(Op::Wasm(we::Instruction::I32Const(axis))), Some(Op::Wasm(size))) =
             (self.instrs.get(n.wrapping_sub(2)), self.instrs.get(n.wrapping_sub(1)))
         else {
             return false;
@@ -833,7 +836,7 @@ impl<'a> FnCtx<'a> {
         let size = self.instrs.pop().unwrap();
         self.instrs.pop();
         self.instrs.push(size);
-        self.instrs.push(we::Instruction::I32Store(mem_arg(off, 2)));
+        self.instrs.push(we::Instruction::I32Store(mem_arg(off, 2)).into());
         true
     }
     pub(super) fn ctrl_depth(&self) -> u32 {
@@ -852,9 +855,9 @@ impl<'a> FnCtx<'a> {
     }
     /// Allocate a fresh scratch local of the given type and return its index.
     /// Never reused, so transient uses inside one expression never clobber.
-    pub(super) fn alloc_temp(&mut self, wty: WTy) -> u32 {
+    pub(super) fn alloc_temp(&mut self, ty: impl Into<VTy>) -> u32 {
         let idx = self.n_params + self.extra_locals.len() as u32;
-        self.extra_locals.push(wty.val());
+        self.extra_locals.push(ty.into());
         idx
     }
     pub(super) fn elem_ptr_temps(&mut self) -> (u32, u32) {
@@ -1693,9 +1696,21 @@ impl<'a> FnCtx<'a> {
         self.emit(we::Instruction::End);
         let prologue = self.size_prologue();
         if !prologue.is_empty() {
-            self.instrs.splice(0..0, prologue);
+            self.instrs.splice(0..0, prologue.into_iter().map(Op::from));
         }
-        (self.extra_locals, self.instrs)
+        (
+            self.extra_locals.into_iter().map(VTy::val).collect(),
+            self.instrs.into_iter().map(Op::wasm).collect(),
+        )
+    }
+
+    /// The body as emitted, without [`Self::finish_sim`]'s `end` and size prologue.
+    pub(super) fn into_function(self) -> we::Function {
+        let mut func = we::Function::new(self.extra_locals.into_iter().map(|t| (1u32, t.val())));
+        for op in self.instrs {
+            func.instruction(&op.wasm());
+        }
+        func
     }
 }
 

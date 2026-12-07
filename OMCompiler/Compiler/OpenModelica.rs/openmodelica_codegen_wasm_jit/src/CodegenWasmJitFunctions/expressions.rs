@@ -274,7 +274,7 @@ fn compile_let(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str, binding: &DAE::Exp, 
     }
     let w = compile_exp(ctx, binding)?;
     coerce(ctx, w, sty.wty());
-    let local = ctx.alloc_temp(sty.wty());
+    let local = ctx.alloc_temp(sty.vty());
     ctx.emit(we::Instruction::LocalSet(local));
     let prev = ctx.locals.insert(name.to_string(), (local, sty));
     let res = compile_exp(ctx, body);

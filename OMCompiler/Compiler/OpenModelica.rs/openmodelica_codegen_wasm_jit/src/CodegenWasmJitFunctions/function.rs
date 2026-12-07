@@ -171,7 +171,7 @@ fn compile_function_body(
         }
     }
     let n_params = idx;
-    let mut extra_locals: Vec<we::ValType> = Vec::new();
+    let mut extra_locals: Vec<VTy> = Vec::new();
     let mut outputs: Vec<(u32, SigTy)> = Vec::new();
     let mut flat_outs: Vec<Option<String>> = Vec::new();
     // Array locals/outputs to allocate at function entry (see `emit_array_alloc`):
@@ -181,7 +181,7 @@ fn compile_function_body(
     // A flat output or local, unless the name is already taken.
     let mut intern_flat = |v: &SimCodeFunction::Variable::Variable,
                            idx: &mut u32,
-                           extra_locals: &mut Vec<we::ValType>,
+                           extra_locals: &mut Vec<VTy>,
                            locals: &HashMap<String, (u32, SigTy)>|
      -> Result<Option<String>> {
         let (name, sty) = var_name_ty(v)?;
@@ -195,7 +195,7 @@ fn compile_function_body(
             let vars = fields
                 .iter()
                 .map(|(_, t)| {
-                    extra_locals.push(t.wty().val());
+                    extra_locals.push(t.vty());
                     *idx += 1;
                     *idx - 1
                 })
@@ -285,14 +285,7 @@ fn compile_function_body(
     push_outputs(&mut ctx)?;
     ctx.emit(we::Instruction::End);
 
-    let FnCtx {
-        extra_locals, instrs, ..
-    } = ctx;
-    let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(ctx.into_function())
 }
 
 /// MLS 3.7, 12.9.8: an external object constructor returns a null pointer to
@@ -366,7 +359,7 @@ fn compile_external_function(
         idx += 1;
     }
     let n_params = idx;
-    let mut extra_locals: Vec<we::ValType> = Vec::new();
+    let mut extra_locals: Vec<VTy> = Vec::new();
     let mut outputs: Vec<(u32, SigTy)> = Vec::new();
     // Output arrays are pre-allocated at entry and passed to the C call as a pointer
     // (filled in place natively / copied back on web); collect them for allocation.
@@ -497,14 +490,7 @@ fn compile_external_function(
             release_heap_locals(&mut ctx)?;
             push_outputs(&mut ctx)?;
             ctx.emit(we::Instruction::End);
-            let FnCtx {
-                extra_locals, instrs, ..
-            } = ctx;
-            let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-            for i in &instrs {
-                func.instruction(i);
-            }
-            return Ok(func);
+            return Ok(ctx.into_function());
         }
         let results = emit_general_external_call(&mut ctx, &sig.name, &input_args)?;
         // The declared output each wasm result feeds, in result order: the C
@@ -548,7 +534,7 @@ fn compile_external_function(
                     ));
                     return Err("CodegenWasmJit: external output field on a non-record");
                 };
-                let vt = ctx.alloc_temp(results[k].wty());
+                let vt = ctx.alloc_temp(results[k].vty());
                 ctx.emit(we::Instruction::LocalSet(vt));
                 store_fresh_into_field(&mut ctx, out_idx, fields, &field, vt)?;
                 continue;
@@ -573,14 +559,7 @@ fn compile_external_function(
     push_outputs(&mut ctx)?;
     ctx.emit(we::Instruction::End);
 
-    let FnCtx {
-        extra_locals, instrs, ..
-    } = ctx;
-    let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(ctx.into_function())
 }
 
 /// Record parameters are borrowed from the caller. One the body assigns to is

@@ -338,7 +338,7 @@ pub(super) fn compile_for_array(
     let k = ctx.alloc_temp(WTy::I32);
     ctx.emit(we::Instruction::I32Const(1));
     ctx.emit(we::Instruction::LocalSet(k));
-    let it = ctx.alloc_temp(elem.wty());
+    let it = ctx.alloc_temp(elem.vty());
     let prev = ctx.locals.insert(iter.to_string(), (it, elem.clone()));
     if elem.is_heap() {
         ctx.borrowed_locals.push(it);

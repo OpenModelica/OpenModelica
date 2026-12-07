@@ -129,12 +129,12 @@ pub(super) fn store_fresh_into_field(
     let (off, fty) = record_field(fields, name)?;
     if let Some(release_fn) = fty.release_fn() {
         ctx.emit(we::Instruction::LocalGet(rec_idx));
-        field_load(ctx, fty.wty(), off);
+        field_load(ctx, fty.vty(), off);
         ctx.emit(we::Instruction::Call(rt_index(release_fn)?));
     }
     ctx.emit(we::Instruction::LocalGet(rec_idx));
     ctx.emit(we::Instruction::LocalGet(vt));
-    field_store(ctx, fty.wty(), off);
+    field_store(ctx, fty.vty(), off);
     Ok(())
 }
 
@@ -190,9 +190,9 @@ fn store_fresh_into_cref(ctx: &mut FnCtx, cref: &DAE::ComponentRef, wty: WTy, vt
             let SigTy::Array { elem, rank } = fty else {
                 return Err("CodegenWasmJit: subscripted field is not an array");
             };
-            let arr_t = ctx.alloc_temp(WTy::I32);
+            let arr_t = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(we::Instruction::LocalGet(rec));
-            field_load(ctx, WTy::I32, off);
+            field_load(ctx, VTy::Ptr, off);
             ctx.emit(we::Instruction::LocalSet(arr_t));
             if !is_scalar_index(lsubs, rank) {
                 return compile_slice_assign(ctx, arr_t, lsubs, RhsSource::Temp { local: vt, wty });
@@ -251,7 +251,7 @@ pub(super) fn compile_tuple_assign(
     // Pop the results into temps (the last result is on top of the stack).
     let mut temps = vec![0u32; results.len()];
     for i in (0..results.len()).rev() {
-        let vt = ctx.alloc_temp(results[i].wty());
+        let vt = ctx.alloc_temp(results[i].vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         temps[i] = vt;
     }
@@ -275,7 +275,7 @@ pub(super) fn keep_call_result(ctx: &mut FnCtx, results: &[SigTy], want: usize) 
     }
     let mut temps = vec![0u32; results.len()];
     for i in (0..results.len()).rev() {
-        let vt = ctx.alloc_temp(results[i].wty());
+        let vt = ctx.alloc_temp(results[i].vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         temps[i] = vt;
     }
@@ -345,9 +345,9 @@ fn scatter_record_target(
     }
     let layout = record_layout(fields);
     for (i, (_, fty)) in fields.iter().enumerate() {
-        let ft = ctx.alloc_temp(fty.wty());
+        let ft = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalGet(vt));
-        field_load(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_load(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
         ctx.emit(we::Instruction::LocalSet(ft));
         if fty.is_heap() {
             // The record still holds its reference; the store consumes one.

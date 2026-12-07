@@ -1400,11 +1400,11 @@ fn try_emit_sim_record_gather(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Resu
         let wty = compile_sim_cref_read(ctx, &field_cref)?
             .ok_or("CodegenWasmJit: record field is not a simulation variable")?;
         coerce(ctx, wty, fty.wty());
-        let vt = ctx.alloc_temp(fty.wty());
+        let vt = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         ctx.emit(we::Instruction::LocalGet(obj));
         ctx.emit(we::Instruction::LocalGet(vt));
-        field_store(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_store(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
     }
     ctx.emit(we::Instruction::LocalGet(obj));
     Ok(true)
@@ -1428,9 +1428,9 @@ fn try_emit_sim_record_scatter(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: R
     ctx.emit(we::Instruction::LocalSet(obj));
     for (i, f) in fields.iter().enumerate() {
         let fty = f.sig.clone();
-        let vt = ctx.alloc_temp(fty.wty());
+        let vt = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalGet(obj));
-        field_load(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_load(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
         ctx.emit(we::Instruction::LocalSet(vt));
         if fty.is_heap() {
             // The record keeps its reference; the assignment consumes one.

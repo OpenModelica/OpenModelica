@@ -273,7 +273,7 @@ fn bind_thread_iter(ctx: &mut FnCtx, iter: &metamodelica::Ref<DAE::ReductionIter
     ctx.emit(I::LocalGet(arr));
     ctx.emit(I::Call(rt_index("rt_array_total")?));
     ctx.emit(I::LocalSet(count));
-    let it = ctx.alloc_temp(elem.wty());
+    let it = ctx.alloc_temp(elem.vty());
     ctx.locals.insert(iter.id.to_string(), (it, elem.clone()));
     if elem.is_heap() {
         ctx.borrowed_locals.push(it);
@@ -358,7 +358,7 @@ fn emit_red_nest_array(
     let k = ctx.alloc_temp(WTy::I32);
     ctx.emit(we::Instruction::I32Const(1));
     ctx.emit(we::Instruction::LocalSet(k));
-    let it = ctx.alloc_temp(elem.wty());
+    let it = ctx.alloc_temp(elem.vty());
     let prev = ctx.locals.insert(iter.id.to_string(), (it, elem.clone()));
     if elem.is_heap() {
         ctx.borrowed_locals.push(it);
