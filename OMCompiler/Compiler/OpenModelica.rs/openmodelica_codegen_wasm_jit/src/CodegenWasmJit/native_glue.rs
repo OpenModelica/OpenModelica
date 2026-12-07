@@ -339,6 +339,12 @@ pub(super) fn glue(
         files.push("_02nls.c");
     }
 
+    // `simulationFile_lsy`.
+    if let Some(systems) = linear_file(sim_code, prefix, done) {
+        work.extend(systems);
+        files.push("_03lsy.c");
+    }
+
     // `optimizationComponents` of a model without an optimization goal.
     if sim_code.classAttributes.is_empty() {
         for (name, params) in [
@@ -1032,6 +1038,196 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
     // The C templates define the function only for a model with systems.
     if sim_code.modelInfo.varInfo.numNonLinearSystems > 0 {
         work.push(table.job(format!("{prefix}_initialNonLinearSystem"), None));
+    }
+    Some(work)
+}
+
+/// The functions of `simulationFile_lsy` that are not the residual or the
+/// matrix functions: the static data of each system and `initialLinearSystem`.
+/// `None` when a system or one of its inner equations is not native.
+fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, done: &HashSet<i32>) -> Option<Vec<Work>> {
+    use SimCode::SimEqSystem as E;
+    use abi::LINEAR_SYSTEM_DATA as S;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let mut work = Vec::new();
+    let size = core::mem::size_of::<S>() as u32;
+    // `initialLinearSystem(int nLinearSystems, LINEAR_SYSTEM_DATA*)`.
+    let mut table = Body::new(&[VTy::I32, VTy::Ptr]);
+    for eq in lst(&sim_code.modelInfo.linearSystems) {
+        let system = match &**eq {
+            E::SES_MIXED { cont, .. } => &**cont,
+            other => other,
+        };
+        let E::SES_LINEAR {
+            lSystem: ls,
+            alternativeTearing,
+            ..
+        } = system
+        else {
+            continue;
+        };
+        let index = ls.index;
+        if alternativeTearing.is_some() || !done.contains(&index) || !lst(&ls.residual).all(|eq| is_native(eq, done)) {
+            return None;
+        }
+
+        // initializeStaticLSData<index>(data, threadData, linearSystemData,
+        // initSparsePattern): the runs of `simVarIndexRuns`, one variable at a time.
+        let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32]);
+        let (info, model) = (b.simulation_info(), b.local(VTy::Ptr));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+        b.op(I::LocalSet(model));
+        for (position, first, length, kind, _) in lst(&SimCodeCodegenUtil::simVarIndexRuns(&ls.vars).ok()?) {
+            for k in 0..*length {
+                let at = 8 * u32::try_from(position + k).ok()?;
+                let fields = [
+                    (
+                        offset_of!(S, positiveNominal),
+                        "getPositiveNominalFromScalarIdx",
+                        false,
+                        1.0,
+                    ),
+                    (offset_of!(S, min), "getMinFromScalarIdx", true, -f64::MAX),
+                    (offset_of!(S, max), "getMaxFromScalarIdx", true, f64::MAX),
+                ];
+                for (field, getter, typed, default) in fields {
+                    b.op(I::LocalGet(2));
+                    b.op(Op::PtrLoad(field as u32));
+                    if *kind == 0 {
+                        b.op(I::F64Const(default.into()));
+                    } else {
+                        b.op(I::LocalGet(info));
+                        b.op(I::LocalGet(model));
+                        if typed {
+                            b.op(I::I32Const(VAR_TYPE_REAL));
+                        }
+                        b.op(I::I32Const(if *kind == 2 {
+                            VAR_KIND_PARAMETER
+                        } else {
+                            VAR_KIND_VARIABLE
+                        }));
+                        b.op(Op::CSize(u32::try_from(first + k).ok()?));
+                        match typed {
+                            true => b.call(
+                                getter,
+                                &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr],
+                                Some(VTy::F64),
+                            ),
+                            false => b.call(getter, &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::Ptr], Some(VTy::F64)),
+                        }
+                    }
+                    b.op(I::F64Store(mem_arg(at, 3)));
+                }
+            }
+        }
+        work.push(b.job(format!("initializeStaticLSData{index}"), None));
+
+        // The entry of `initialLinearSystem`.
+        let entry = table.local(VTy::Ptr);
+        table.op(I::LocalGet(1));
+        table.op(Op::CSize(u32::try_from(ls.indexLinearSystem).ok()?));
+        table.op(Op::PtrIndex(size));
+        table.op(I::LocalSet(entry));
+        let format = match SimCodeCodegenUtil::linearSystemMatrixFormat(ls).ok()?.as_str() {
+            "OMC_MATRIX_DENSE" => 0,
+            "OMC_MATRIX_SPARSE" => 1,
+            _ => return None,
+        };
+        let jacobian = ls.jacobianMatrix.as_ref();
+        let mut ints = vec![
+            (offset_of!(S, equationIndex), index),
+            (offset_of!(S, size), lst(&ls.vars).count() as i32),
+            (offset_of!(S, nnz), lst(&ls.simJac).count() as i32),
+            (offset_of!(S, matrixFormat), format),
+            (offset_of!(S, method), jacobian.is_some() as i32),
+        ];
+        if let Some(jm) = jacobian {
+            ints.push((offset_of!(S, jacobianIndex), jm.jacobianIndex));
+        }
+        for (field, value) in ints {
+            table.op(I::LocalGet(entry));
+            table.op(I::I32Const(value));
+            table.op(I::I32Store(mem_arg(field as u32, 2)));
+        }
+        let function = |table: &mut Body, field: usize, name: Option<String>, params: Vec<VTy>, result: Option<VTy>| {
+            table.op(I::LocalGet(entry));
+            match name {
+                Some(name) => table.op(Op::CFnAddr(Arc::new(CFn {
+                    name: name.into(),
+                    params: params.into(),
+                    result,
+                }))),
+                None => {
+                    let null = table.local(VTy::Ptr);
+                    table.op(I::LocalGet(null));
+                }
+            }
+            table.op(Op::PtrStore(field as u32));
+        };
+        let ptrs = |n: usize| vec![VTy::Ptr; n];
+        function(
+            &mut table,
+            offset_of!(S, strictTearingFunctionCall),
+            None,
+            ptrs(2),
+            None,
+        );
+        match jacobian {
+            None => {
+                function(
+                    &mut table,
+                    offset_of!(S, setA),
+                    Some(format!("setLinearMatrixA{index}")),
+                    ptrs(3),
+                    None,
+                );
+                function(
+                    &mut table,
+                    offset_of!(S, setb),
+                    Some(format!("setLinearVectorb{index}")),
+                    ptrs(3),
+                    None,
+                );
+            }
+            Some(jm) => {
+                let name = &jm.matrixName;
+                function(
+                    &mut table,
+                    offset_of!(S, residualFunc),
+                    Some(format!("residualFunc{index}")),
+                    ptrs(4),
+                    None,
+                );
+                function(
+                    &mut table,
+                    offset_of!(S, analyticalJacobianColumn),
+                    Some(format!("{prefix}_functionJac{name}_column")),
+                    ptrs(4),
+                    Some(VTy::I32),
+                );
+                function(
+                    &mut table,
+                    offset_of!(S, initialAnalyticalJacobian),
+                    Some(format!("{prefix}_initialAnalyticJacobian{name}")),
+                    ptrs(3),
+                    Some(VTy::I32),
+                );
+                function(&mut table, offset_of!(S, setA), None, ptrs(3), None);
+                function(&mut table, offset_of!(S, setb), None, ptrs(3), None);
+            }
+        }
+        function(
+            &mut table,
+            offset_of!(S, initializeStaticLSData),
+            Some(format!("initializeStaticLSData{index}")),
+            vec![VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32],
+            None,
+        );
+    }
+    // The C templates define the function only for a model with systems.
+    if sim_code.modelInfo.varInfo.numLinearSystems > 0 {
+        work.push(table.job(format!("{prefix}_initialLinearSystem"), None));
     }
     Some(work)
 }

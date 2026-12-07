@@ -457,6 +457,16 @@ fn with_nested<'a>(
                 with_nested(inner, out);
             }
         }
+        // The equations before the residuals of a torn system.
+        E::SES_LINEAR {
+            lSystem,
+            alternativeTearing,
+            ..
+        } => {
+            for inner in lst(&lSystem.residual).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.residual))) {
+                with_nested(inner, out);
+            }
+        }
         E::SES_MIXED { cont, discEqs, .. } => {
             with_nested(cont, out);
             for inner in lst(discEqs) {
