@@ -122,11 +122,11 @@ impl NativeModule {
     }
 
     /// Define the exported constant `name`: the addresses of `functions`, each
-    /// `void f(DATA*, threadData_t*)`.
-    pub(crate) fn define_table(&mut self, name: &str, functions: &[String]) -> Result<()> {
+    /// a `void` function of `params` pointers.
+    pub(crate) fn define_table(&mut self, name: &str, functions: &[String], params: usize) -> Result<()> {
         const FAILED: &str = "CodegenNative: cannot define a function table";
         let mut sig = self.module.make_signature();
-        sig.params = vec![AbiParam::new(types::I64); 2];
+        sig.params = vec![AbiParam::new(types::I64); params];
         let mut data = DataDescription::new();
         data.define(vec![0u8; 8 * functions.len()].into_boxed_slice());
         data.set_align(8);

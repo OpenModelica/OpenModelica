@@ -6,7 +6,7 @@ use core::mem::offset_of;
 
 use super::native::{Job, State, Work, list_specs, spec_work};
 use super::*;
-use crate::CodegenWasmJitFunctions::c_data::{DISCRETE_CALL, ERROR_STATE, NEED_TO_ITERATE, abi};
+use crate::CodegenWasmJitFunctions::c_data::{CContext, DISCRETE_CALL, ERROR_STATE, NEED_TO_ITERATE, abi};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 use we::Instruction as I;
 
@@ -370,7 +370,7 @@ pub(super) fn glue(
     }
 
     // `simulationFile_jac`.
-    if let Some(jacobians) = jacobian_file(sim_code, prefix) {
+    if let Some(jacobians) = jacobian_file(sim_code, prefix, state, by_name, literals) {
         work.extend(jacobians);
         files.push("_12jac.c");
     }
@@ -517,18 +517,21 @@ fn calls(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>) -> Vec<i32> {
         .collect()
 }
 
-/// `equations_call` with a selection: the equations of
-/// `simulationInfo->evalSelection` through `<list>_table`, or all of them with
-/// the function `list`.
-fn emit_system(b: &mut Body, info: u32, list: String) {
+/// `equations_call` with a selection: the equations of the `EVAL_SELECTION` at
+/// `base->field` through `<list>_table`, or all of them with the function
+/// `list`. The functions take the first `params` parameters of this one.
+fn emit_selection(b: &mut Body, base: u32, field: usize, list: String, params: usize) {
     let word = core::mem::size_of::<usize>() as u32;
     let (selection, left, next) = (b.local(VTy::Ptr), b.local(VTy::Ptr), b.local(VTy::Ptr));
-    b.op(I::LocalGet(info));
-    b.op(Op::PtrLoad(offset_of!(abi::SIMULATION_INFO, evalSelection) as u32));
+    b.op(I::LocalGet(base));
+    b.op(Op::PtrLoad(field as u32));
     b.op(I::LocalTee(selection));
     b.op(I::I32Eqz);
     b.op(I::If(we::BlockType::Empty));
-    b.call_model(list.clone());
+    for local in 0..params {
+        b.op(I::LocalGet(local as u32));
+    }
+    b.call(list.clone(), &vec![VTy::Ptr; params], None);
     b.op(I::Else);
     // `EVAL_SELECTION` (simulation/eval_dep.h): `size_t n; size_t *idx;`.
     b.op(I::LocalGet(selection));
@@ -542,18 +545,19 @@ fn emit_system(b: &mut Body, info: u32, list: String) {
     b.op(I::LocalGet(left));
     b.op(I::I32Eqz);
     b.op(I::BrIf(1));
-    b.op(I::LocalGet(0));
-    b.op(I::LocalGet(1));
+    for local in 0..params {
+        b.op(I::LocalGet(local as u32));
+    }
     b.op(Op::CNamed(format!("{list}_table").as_str().into()));
     b.op(I::LocalGet(next));
     b.op(Op::PtrLoad(0));
     b.op(Op::PtrIndex(word));
     b.op(Op::PtrLoad(0));
-    b.op(Op::CCallPtr(Arc::new(CFn::runtime(
-        "eqFunction",
-        &[VTy::Ptr, VTy::Ptr],
-        None,
-    ))));
+    b.op(Op::CCallPtr(Arc::new(CFn {
+        name: "eqFunction".into(),
+        params: vec![VTy::Ptr; params].into(),
+        result: None,
+    })));
     b.error_raised();
     b.op(I::BrIf(1));
     b.op(I::LocalGet(next));
@@ -568,6 +572,11 @@ fn emit_system(b: &mut Body, info: u32, list: String) {
     b.op(I::End);
     b.op(I::End);
     b.op(I::End);
+}
+
+/// [`emit_selection`] with `simulationInfo->evalSelection`.
+fn emit_system(b: &mut Body, info: u32, list: String) {
+    emit_selection(b, info, offset_of!(abi::SIMULATION_INFO, evalSelection), list, 2);
 }
 
 /// `functionUpdateBoundParameters`: the assignments of literals with
@@ -894,6 +903,72 @@ fn emit_sparse_pattern(
     Some(())
 }
 
+/// `initializeNonlinearPattern<name>`: `sysData->nonlinearPattern`, with
+/// `sysData` in local `system` and the pattern at `field`. The index vectors
+/// are added up here, where the C code copies the counts first.
+fn emit_nonlinear_pattern(b: &mut Body, system: u32, field: usize, jm: &SimCode::JacobianMatrix) {
+    use abi::NONLINEAR_PATTERN as P;
+    let lists = |pattern: &List<(i32, List<i32>)>| -> Vec<Vec<i32>> {
+        lst(pattern).map(|(_, values)| lst(values).copied().collect()).collect()
+    };
+    let (by_eqn, by_var) = (lists(&jm.nonlinear), lists(&jm.nonlinearT));
+    let (vars, eqns) = (by_var.len(), by_eqn.len());
+    let nonlinear: usize = by_eqn.iter().map(Vec::len).sum();
+    // Both index vectors start from the counts of the transposed pattern.
+    let index = |len: usize| -> Vec<i32> {
+        let mut out: Vec<i32> = core::iter::once(0)
+            .chain(by_var.iter().map(|v| v.len() as i32))
+            .chain(core::iter::repeat(0))
+            .take(len + 1)
+            .collect();
+        for i in 2..out.len() {
+            out[i] += out[i - 1];
+        }
+        out
+    };
+    let fit = |mut values: Vec<i32>| {
+        values.resize(nonlinear, 0);
+        values
+    };
+    let pattern = b.local(VTy::Ptr);
+    b.op(Op::CSize(core::mem::size_of::<P>() as u32));
+    b.call("malloc", &[VTy::Ptr], Some(VTy::Ptr));
+    b.op(I::LocalSet(pattern));
+    b.op(I::LocalGet(system));
+    b.op(I::LocalGet(pattern));
+    b.op(Op::PtrStore(field as u32));
+    for (at, value) in [
+        (offset_of!(P, numberOfVars), vars),
+        (offset_of!(P, numberOfEqns), eqns),
+        (offset_of!(P, numberOfNonlinear), nonlinear),
+    ] {
+        b.op(I::LocalGet(pattern));
+        b.op(I::I32Const(value as i32));
+        b.op(I::I32Store(mem_arg(at as u32, 2)));
+    }
+    for (at, values) in [
+        (offset_of!(P, indexVar), index(vars)),
+        (offset_of!(P, indexEqn), index(eqns)),
+        (offset_of!(P, columns), fit(by_var.concat())),
+        (offset_of!(P, rows), fit(by_eqn.concat())),
+    ] {
+        let target = b.local(VTy::Ptr);
+        b.op(Op::CSize(4 * values.len() as u32));
+        b.call("malloc", &[VTy::Ptr], Some(VTy::Ptr));
+        b.op(I::LocalSet(target));
+        b.op(I::LocalGet(pattern));
+        b.op(I::LocalGet(target));
+        b.op(Op::PtrStore(at as u32));
+        if !values.is_empty() {
+            b.op(I::LocalGet(target));
+            b.op(Op::CInts(values.clone().into()));
+            b.op(Op::CSize(4 * values.len() as u32));
+            b.call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr));
+            b.op(I::Drop);
+        }
+    }
+}
+
 /// The functions of `simulationFile_nls` that are not the residual functions:
 /// the static data of each system and `initialNonLinearSystem`. `None` when a
 /// system or one of its inner equations is not native, or its data is not
@@ -920,9 +995,7 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             return None;
         }
         let jacobian = nls.jacobianMatrix.as_ref();
-        if jacobian.is_some_and(|jm| {
-            !jm.nonlinear.is_empty() || matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })
-        }) {
+        if jacobian.is_some_and(|jm| matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })) {
             return None;
         }
         let crefs: Vec<&metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).collect();
@@ -971,6 +1044,12 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         b.op(I::If(we::BlockType::Empty));
         emit_sparse_pattern(&mut b, 2, offset_of!(S, sparsePattern), jacobian.map(|jm| &**jm))?;
         b.op(I::End);
+        if let Some(jm) = jacobian.filter(|jm| !jm.nonlinear.is_empty()) {
+            b.op(I::LocalGet(4));
+            b.op(I::If(we::BlockType::Empty));
+            emit_nonlinear_pattern(&mut b, 2, offset_of!(S, nonlinearPattern), jm);
+            b.op(I::End);
+        }
         work.push(b.job(format!("initializeStaticDataNLS{index}"), None));
 
         // freeStaticDataNLS<index>(data, threadData, sysData)
@@ -1284,11 +1363,107 @@ fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, done: &HashSet<i32>) -
     Some(work)
 }
 
-/// The functions of `simulationFile_jac` for a model whose Jacobians have no
-/// column equations: the column, DAG and initialization functions of each
-/// matrix. `None` for a matrix with equations, a resizable pattern, generic
-/// calls or more than one column.
-fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
+/// The slots of the variables of a Jacobian in `jacobian->seedVars`, `tmpVars`
+/// and `resultVars`, as `jacCrefs` of the C templates finds them.
+fn jacobian_slots(
+    jm: &SimCode::JacobianMatrix,
+) -> Option<Arc<HashMap<String, crate::CodegenWasmJitFunctions::SimSlot>>> {
+    use crate::CodegenWasmJitFunctions::c_data::{JAC_REGION, JAC_RESULT_OFF, JAC_SEED_OFF, JAC_TMP_OFF};
+    use crate::CodegenWasmJitFunctions::{Neg, SimSlot, WTy};
+    use openmodelica_backend_types::BackendDAE::VarKind;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let table = jm.crefsHT.as_ref()?;
+    // The matrix `ADJ` has its variables in other arrays.
+    if jm.isAdjoint || jm.matrixName.as_str() == "ADJ" {
+        return None;
+    }
+    let mut slots = HashMap::default();
+    let vars = lst(&jm.seedVars).chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)));
+    for var in vars {
+        let found = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table).ok()?;
+        let region = match &found.varKind {
+            VarKind::JAC_VAR => JAC_RESULT_OFF,
+            VarKind::JAC_TMP_VAR => JAC_TMP_OFF,
+            VarKind::SEED_VAR => JAC_SEED_OFF,
+            _ => continue,
+        };
+        let index = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()).ok()?;
+        let DAE::Exp::ICONST { integer } = &*index else {
+            return None;
+        };
+        let at = 8 * u32::try_from(*integer).ok()?;
+        if at >= JAC_REGION {
+            return None;
+        }
+        slots.insert(
+            sim_cref_key(&var.name).ok()?,
+            SimSlot {
+                off: SimOff::from(region + at),
+                wty: WTy::F64,
+                negate: Neg::None,
+                heap: false,
+                pre: 0,
+            },
+        );
+    }
+    Some(Arc::new(slots))
+}
+
+/// The equations of a column of a Jacobian in native code: a function for each
+/// equation, and `list`, a function with the code of all of them. `None` for
+/// an equation that is not an assignment or is not lowered.
+fn jacobian_equations(
+    prefix: &str,
+    sim: &SimCtx,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    eqs: &[&metamodelica::Ref<SimCode::SimEqSystem>],
+    list: &str,
+) -> Option<Vec<Work>> {
+    use super::native::{emit_error_return, lower_one};
+    let mut work = Vec::new();
+    let job = |ctx: FnCtx, name: String| {
+        let (locals, ops) = ctx.finish_native();
+        Work::Function(Job {
+            name,
+            params: vec![VTy::Ptr; 4],
+            result: None,
+            locals,
+            ops,
+        })
+    };
+    let mut fused = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+    for eq in eqs {
+        let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } = &***eq else {
+            return None;
+        };
+        let from = fused.instr_len();
+        lower_one(&mut fused, eq, *index).ok()?;
+        if fused.calls_c_since(from) {
+            emit_error_return(&mut fused);
+        }
+    }
+    work.push(job(fused, list.to_string()));
+    for eq in eqs {
+        let index = eq_index_of(eq);
+        let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+        lower_one(&mut ctx, eq, index).ok()?;
+        work.push(job(ctx, format!("{prefix}_eqFunction_{index}")));
+    }
+    Some(work)
+}
+
+/// The functions of `simulationFile_jac`: the equations, the column, DAG and
+/// initialization functions of each matrix. `None` for a matrix with a
+/// resizable pattern, generic calls, more than one column, or an equation that
+/// is not lowered.
+fn jacobian_file(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
     use abi::JACOBIAN as J;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let mut work = Vec::new();
@@ -1299,33 +1474,81 @@ fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>>
         if matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })
             || !jm.generic_loop_calls.is_empty()
             || columns.len() > 1
-            || columns
-                .iter()
-                .any(|c| !c.columnEqns.is_empty() || !c.constantEqns.is_empty())
         {
             return None;
         }
+        let constant_eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> =
+            columns.iter().flat_map(|c| lst(&c.constantEqns)).collect();
+        let column_eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> =
+            columns.iter().flat_map(|c| lst(&c.columnEqns)).collect();
+        let has_equations = !constant_eqs.is_empty() || !column_eqs.is_empty();
         let rows = columns.first().map_or(0, |c| c.numberOfResultVars);
         let trivial = jm.seedVars.is_empty() || (columns.len() == 1 && rows == 0);
         if columns.is_empty() && !jm.seedVars.is_empty() {
             return None;
         }
 
-        // `generateMatrix`.
+        // `generateMatrix`: without rows or seeds the templates emit no equations.
+        if trivial && has_equations {
+            return None;
+        }
+        let column_list = format!("{prefix}_nativeJac{name}_column");
+        let constant_list = format!("{prefix}_nativeJac{name}_constant");
+        if has_equations {
+            let sim = SimCtx {
+                c_context: CContext::Jacobian,
+                vars: state.sim.vars.with_overlay(jacobian_slots(jm)?),
+                ..state.sim.clone()
+            };
+            work.extend(jacobian_equations(
+                prefix,
+                &sim,
+                by_name,
+                literals,
+                &column_eqs,
+                &column_list,
+            )?);
+            work.extend(jacobian_equations(
+                prefix,
+                &sim,
+                by_name,
+                literals,
+                &constant_eqs,
+                &constant_list,
+            )?);
+            let functions = column_eqs
+                .iter()
+                .map(|eq| format!("{prefix}_eqFunction_{}", eq_index_of(eq)))
+                .collect();
+            work.push(Work::Table(format!("{column_list}_table"), functions, 4));
+        }
         let mut b = Body::new(&[VTy::Ptr; 4]);
+        if has_equations {
+            emit_selection(&mut b, 2, offset_of!(J, evalSelectionCol), column_list, 4);
+        }
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_functionJac{name}_column"), Some(VTy::I32)));
         let mut b = Body::new(&[VTy::Ptr; 3]);
         if !trivial {
             let mut b2 = Body::new(&[VTy::Ptr; 4]);
+            if has_equations {
+                for local in 0..4 {
+                    b2.op(I::LocalGet(local));
+                }
+                b2.call(constant_list, &[VTy::Ptr; 4], None);
+            }
             b2.op(I::I32Const(0));
             work.push(b2.job(format!("{prefix}_functionJac{name}_constantEqns"), Some(VTy::I32)));
-            // buildEvalDAG_Jac(jacobian, data->modelData, 0, eqMap)
+            // buildEvalDAG_Jac(jacobian, data->modelData, n, eqMap)
+            let map: Vec<u8> = column_eqs
+                .iter()
+                .flat_map(|eq| (eq_index_of(eq) as usize).to_ne_bytes())
+                .collect();
             b.op(I::LocalGet(2));
             b.op(I::LocalGet(0));
             b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
-            b.op(Op::CSize(0));
-            b.op(Op::CConst(vec![0u8; 8].into()));
+            b.op(Op::CSize(column_eqs.len() as u32));
+            b.op(Op::CConst(if map.is_empty() { vec![0u8; 8] } else { map }.into()));
             b.call("buildEvalDAG_Jac", &[VTy::Ptr; 4], None);
         }
         work.push(b.job(format!("{prefix}_Jac{name}_DAG"), None));
@@ -1382,14 +1605,23 @@ fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>>
             b.call("openSparsePatternFile", &[VTy::Ptr; 3], Some(VTy::Ptr));
             b.op(I::LocalSet(file));
             // initJacobian(jacobian, sizeCols, sizeRows, sizeTmpVars, NULL,
-            // evalColumn, constantEqns, NULL, isAdjoint): no equations here.
+            // evalColumn, constantEqns, NULL, isAdjoint)
             b.op(I::LocalGet(2));
             b.op(I::I32Const(lst(&jm.seedVars).count() as i32));
             b.op(I::I32Const(rows));
             b.op(I::I32Const(tmp_vars));
-            for _ in 0..4 {
-                b.op(I::LocalGet(null));
+            b.op(I::LocalGet(null));
+            for (present, function) in [(has_equations, "column"), (!constant_eqs.is_empty(), "constantEqns")] {
+                match present {
+                    true => b.op(function_address(
+                        format!("{prefix}_functionJac{name}_{function}"),
+                        vec![VTy::Ptr; 4],
+                        Some(VTy::I32),
+                    )),
+                    false => b.op(I::LocalGet(null)),
+                }
             }
+            b.op(I::LocalGet(null));
             b.op(I::I32Const(jm.isAdjoint as i32));
             b.call(
                 "initJacobian",

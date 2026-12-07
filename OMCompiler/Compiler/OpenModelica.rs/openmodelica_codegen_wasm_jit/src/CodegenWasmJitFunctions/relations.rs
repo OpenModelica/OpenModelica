@@ -61,7 +61,9 @@ pub(super) fn compile_relation(
         }
         let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
         return match ctx.sim()?.c_context {
-            c_data::CContext::Simulation => c_runtime::emit_relation(ctx, e1, op, e2, index, time_event),
+            c_data::CContext::Simulation | c_data::CContext::Jacobian => {
+                c_runtime::emit_relation(ctx, e1, op, e2, index, time_event)
+            }
             c_data::CContext::Other => compile_relation_fresh(ctx, e1, op, e2),
             c_data::CContext::ZeroCrossings => c_runtime::emit_relation_zc(ctx, e1, op, e2, index, time_event),
         };

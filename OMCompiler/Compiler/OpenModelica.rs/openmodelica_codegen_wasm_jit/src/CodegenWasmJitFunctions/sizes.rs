@@ -261,7 +261,7 @@ impl FnCtx<'_> {
     pub(crate) fn c_prologue(&self) -> Vec<Op> {
         let mut out = Vec::new();
         for (region, local) in self.sim.iter().flat_map(|s| &s.c_bases) {
-            out.push(we::Instruction::LocalGet(0).into());
+            out.push(we::Instruction::LocalGet(region.root()).into());
             out.extend(region.chain().into_iter().map(Op::PtrLoad));
             out.push(we::Instruction::LocalSet(*local).into());
         }

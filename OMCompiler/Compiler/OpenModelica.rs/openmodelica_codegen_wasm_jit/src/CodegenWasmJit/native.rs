@@ -264,7 +264,7 @@ thread_local! {
 
 /// One equation in an equation function: its body, then C's
 /// `threadData->lastEquationSolved = index`.
-fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, index: i32) -> Result<()> {
+pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, index: i32) -> Result<()> {
     let nested: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
     ctx.eq = index;
     lower_equation_inner(ctx, eq, &nested)?;
@@ -278,7 +278,7 @@ fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, inde
 }
 
 /// C's `if (OMC_ERROR_RAISED()) break;` after an equation of a run.
-fn emit_error_return(ctx: &mut FnCtx) {
+pub(super) fn emit_error_return(ctx: &mut FnCtx) {
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(we::Instruction::I32Load(mem_arg(ERROR_STATE, 2)));
     ctx.emit(we::Instruction::Nop);
@@ -400,7 +400,7 @@ pub(super) fn spec_work(
 ) -> Work {
     let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
     let (name, body) = match spec {
-        Spec::Table(name, functions) => return Work::Table(name, functions),
+        Spec::Table(name, functions) => return Work::Table(name, functions, 2),
         Spec::Calls(name, callees) => {
             let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
             for callee in callees {
@@ -697,8 +697,9 @@ pub(super) enum Work {
     Function(Job),
     /// The functions of the equation with this index: all or none.
     Group(i32, Vec<Job>),
-    /// The constant with this name: the addresses of these functions.
-    Table(String, Vec<String>),
+    /// The constant with this name: the addresses of these functions, which
+    /// have this many pointer parameters.
+    Table(String, Vec<String>, usize),
     /// The constant with this name: the addresses of these constants.
     Pointers(String, Vec<Pointee>),
     /// Data with this name and size that starts as zero.
@@ -817,7 +818,7 @@ impl Worker {
                 self.module.define(&jobs.iter().map(parts).collect::<Vec<_>>()),
                 Some(*index),
             ),
-            Work::Table(name, functions) => (self.module.define_table(name, functions), None),
+            Work::Table(name, functions, params) => (self.module.define_table(name, functions, *params), None),
             Work::Zeroed(name, size) => (self.module.define_zeroed(name, *size), None),
             Work::Pointers(name, pointees) => {
                 let targets: Vec<(Vec<u8>, u64)> = pointees.iter().map(Pointee::bytes).collect();

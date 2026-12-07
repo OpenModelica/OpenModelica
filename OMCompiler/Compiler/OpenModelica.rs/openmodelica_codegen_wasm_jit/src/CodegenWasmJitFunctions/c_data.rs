@@ -34,6 +34,11 @@ pub(crate) enum CRegion {
     RelationsOutside,
     Samples,
     MathEventsPre,
+    /// `jacobian->seedVars`, `tmpVars` and `resultVars` of an equation of a
+    /// Jacobian, whose third parameter is `jacobian`.
+    JacSeed,
+    JacTmp,
+    JacResult,
 }
 
 /// The context of the C templates that the code stands in for.
@@ -46,10 +51,20 @@ pub(crate) enum CContext {
     Other,
     /// `contextZeroCross`.
     ZeroCrossings,
+    /// The context of a Jacobian.
+    Jacobian,
 }
 
 impl CRegion {
-    /// Byte offsets of the pointers to load, starting at `DATA*`, to reach the
+    /// The local that [`Self::chain`] starts at: `data`, or `jacobian`.
+    pub(crate) fn root(self) -> u32 {
+        match self {
+            CRegion::JacSeed | CRegion::JacTmp | CRegion::JacResult => 2,
+            _ => 0,
+        }
+    }
+
+    /// Byte offsets of the pointers to load, starting at the root, to reach the
     /// region's base.
     pub(crate) fn chain(self) -> Vec<u32> {
         let local = |field: usize| vec![offset_of!(DATA, localData), 0, field];
@@ -78,6 +93,9 @@ impl CRegion {
             CRegion::RelationsOutside => info(offset_of!(SIMULATION_INFO, relationsOutside)),
             CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
             CRegion::MathEventsPre => info(offset_of!(SIMULATION_INFO, mathEventsValuePre)),
+            CRegion::JacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
+            CRegion::JacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
+            CRegion::JacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
         };
         chain.into_iter().map(|o| o as u32).collect()
     }
@@ -100,6 +118,11 @@ pub(crate) const TERMINAL_OFF: u32 = 1 << 30;
 pub(crate) const LAMBDA_OFF: u32 = TERMINAL_OFF + 8;
 pub(crate) const SKIP_START_OFF: u32 = TERMINAL_OFF + 16;
 pub(crate) const SAMPLES_OFF: u32 = TERMINAL_OFF + (1 << 20);
+pub(crate) const JAC_SEED_OFF: u32 = TERMINAL_OFF + (2 << 20);
+pub(crate) const JAC_TMP_OFF: u32 = TERMINAL_OFF + (3 << 20);
+pub(crate) const JAC_RESULT_OFF: u32 = TERMINAL_OFF + (4 << 20);
+/// Bytes of each of the three regions of a Jacobian.
+pub(crate) const JAC_REGION: u32 = 1 << 20;
 const ABSENT_OFF: u32 = 3 << 29;
 
 /// What the lowering does not reach in a C model.
@@ -157,6 +180,9 @@ impl CData {
             info(LAMBDA_OFF, 8, offset_of!(SIMULATION_INFO, lambda)),
             info(SKIP_START_OFF, 4, offset_of!(SIMULATION_INFO, skipStartEquations)),
             (SAMPLES_OFF, SAMPLES_OFF + 4 * n_samples, CRegion::Samples, 0),
+            (JAC_SEED_OFF, JAC_SEED_OFF + JAC_REGION, CRegion::JacSeed, 0),
+            (JAC_TMP_OFF, JAC_TMP_OFF + JAC_REGION, CRegion::JacTmp, 0),
+            (JAC_RESULT_OFF, JAC_RESULT_OFF + JAC_REGION, CRegion::JacResult, 0),
             (
                 l.initial_off,
                 l.initial_off + 4,
