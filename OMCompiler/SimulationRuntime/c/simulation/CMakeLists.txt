@@ -8,6 +8,7 @@ set(OMC_SIMRT_SIMULATION_SOURCES
   "jacobian_colpack.cpp"
   "jacobian_util.c"
   "modelinfo.c"
+  "omc_model_main.c"
   "omc_simulation_util.c"
   "options.c"
   "results/simulation_result_ia.cpp"
