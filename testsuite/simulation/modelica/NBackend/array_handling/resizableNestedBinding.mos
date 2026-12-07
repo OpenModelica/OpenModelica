@@ -1,0 +1,55 @@
+// name: resizableNestedBinding
+// keywords: NewBackend resizable
+// status: correct
+// cflags: --newBackend --resizableArrays -d=dumpResizable
+// suite: cSources
+// teardown_command: rm -f resizableNestedBinding_*
+//
+// A parameter that a resizable size is bound to is resizable too, and the
+// bindings of the elements of a resizable component array use the same size.
+
+loadString("
+model resizableNestedBinding
+  model Vol
+    Real x(start = 1, fixed = true);
+    Real y = 2*x;
+  equation
+    der(x) = -y;
+  end Vol;
+  model Pipe
+    parameter Integer N = 2;
+    Vol v[N];
+    Real q[N + 1](each start = 1, each fixed = true);
+  equation
+    for i in 1:N + 1 loop
+      der(q[i]) = -i*q[i];
+    end for;
+  end Pipe;
+  parameter Integer N_vol = 4;
+  Pipe p[2](each N = N_vol);
+end resizableNestedBinding;
+"); getErrorString();
+
+simulate(resizableNestedBinding, stopTime = 1, simflags = "-override=N_vol=6"); getErrorString();
+val(p.q[2, 7], 1);
+val(p.v.y[2, 6], 1);
+// Result:
+// true
+// ""
+// =================================================================
+//   [dumpResizable] Evaluated Optimal Resizable Parameter Values:
+// =================================================================
+//
+//   N_vol ..... OPTIMAL: 3 (ORIGINAL: 4)
+//
+// record SimulationResult
+//     resultFile = "resizableNestedBinding_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableNestedBinding', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=N_vol=6'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 9.133195771894251e-4
+// 0.2706706022214435
+// endResult
