@@ -171,6 +171,19 @@ impl NativeModule {
         self.module.define_data(id, &data).map_err(|_| FAILED)
     }
 
+    /// Define the exported data `name`: `size` bytes that start as zero.
+    pub(crate) fn define_zeroed(&mut self, name: &str, size: usize) -> Result<()> {
+        const FAILED: &str = "CodegenNative: cannot define static data";
+        let mut data = DataDescription::new();
+        data.define_zeroinit(size);
+        data.set_align(8);
+        let id = self
+            .module
+            .declare_data(name, Linkage::Export, true, false)
+            .map_err(|_| FAILED)?;
+        self.module.define_data(id, &data).map_err(|_| FAILED)
+    }
+
     pub(crate) fn finish(self) -> Result<Vec<u8>> {
         self.module
             .finish()

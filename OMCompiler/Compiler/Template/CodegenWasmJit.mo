@@ -214,6 +214,7 @@ function nativeEquations
     <simCode.fileNamePrefix>_native.o and register them, so that
     System.nativeEquation answers for them. Implemented in Rust. "
   input SimCode.SimCode simCode;
+  input String guid;
 algorithm
 end nativeEquations;
 

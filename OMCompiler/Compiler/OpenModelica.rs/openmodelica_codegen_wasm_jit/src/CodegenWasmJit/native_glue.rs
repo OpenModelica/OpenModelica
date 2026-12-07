@@ -6,7 +6,7 @@ use core::mem::offset_of;
 
 use super::native::{Job, State, Work, list_specs, spec_work};
 use super::*;
-use crate::CodegenWasmJitFunctions::c_data::{DISCRETE_CALL, ERROR_STATE, abi};
+use crate::CodegenWasmJitFunctions::c_data::{DISCRETE_CALL, ERROR_STATE, NEED_TO_ITERATE, abi};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 use we::Instruction as I;
 
@@ -142,6 +142,7 @@ fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
 pub(super) fn glue(
     sim_code: &SimCode::SimCode,
     prefix: &str,
+    guid: &str,
     state: &State,
     done: &HashSet<i32>,
     by_name: &HashMap<String, FnInfo>,
@@ -349,6 +350,12 @@ pub(super) fn glue(
     if let Some(jacobians) = jacobian_file(sim_code, prefix) {
         work.extend(jacobians);
         files.push("_12jac.c");
+    }
+
+    // `simulationFile`, the main file.
+    if let Some(main) = main_file(sim_code, prefix, guid, state, done, by_name, literals) {
+        work.extend(main);
+        files.push(".c");
     }
 
     // `optimizationComponents` of a model without an optimization goal.
@@ -1415,5 +1422,619 @@ fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>>
         }
         work.push(b.job(format!("{prefix}_initialAnalyticJacobian{name}"), Some(VTy::I32)));
     }
+    Some(work)
+}
+
+/// util/rtclock.h.
+const SIM_TIMER_FUNCTION_ODE: i32 = 8;
+const SIM_TIMER_DAE: i32 = 15;
+/// util/omc_box.h.
+const OMC_ARRAY_TAG: usize = 255;
+
+/// The address of the C function `name`.
+fn function_address(name: String, params: Vec<VTy>, result: Option<VTy>) -> Op {
+    Op::CFnAddr(Arc::new(CFn {
+        name: name.into(),
+        params: params.into(),
+        result,
+    }))
+}
+
+/// `base->field = value` for a field of `size` bytes that holds an integer.
+fn store_integer(b: &mut Body, base: u32, field: usize, size: usize, value: i32) {
+    b.op(I::LocalGet(base));
+    match size {
+        8 => {
+            b.op(Op::CLong(value));
+            b.op(Op::PtrStore(field as u32));
+        }
+        _ => {
+            b.op(I::I32Const(value));
+            b.op(I::I32Store(mem_arg(field as u32, 2)));
+        }
+    }
+}
+
+/// The size of a field of a struct, from an accessor.
+fn field_size<S, T>(_: fn(&S) -> &T) -> usize {
+    core::mem::size_of::<T>()
+}
+
+/// The functions of the main file of a model of the C runtime: the functions
+/// of the differential-algebraic system, the callbacks, `setupDataStruc` and
+/// `main`. `None` for a model with inputs, outputs, data reconciliation, local
+/// known variables or an equation that is not native.
+fn main_file(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    guid: &str,
+    state: &State,
+    done: &HashSet<i32>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
+    use abi::{MODEL_DATA as M, OpenModelicaGeneratedFunctionCallbacks as C};
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    use openmodelica_util::{Config, Flags};
+    let mi = &sim_code.modelInfo;
+    let info = &mi.varInfo;
+    let flag = |f: &openmodelica_util::Flags::DebugFlag| Flags::isSet(f.clone()).unwrap_or(true);
+    if Config::simCodeRustRuntime().ok()?
+        || flag(&Flags::HPCOM)
+        || Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?
+        || info.numInVars != 0
+        || info.numOutVars != 0
+        || info.numSetcVars != 0
+        || info.numSetbVars != 0
+        || info.numDataReconVars != 0
+        || info.numRelatedBoundaryConditions != 0
+        || !mi.vars.inputVars.is_empty()
+        || !mi.vars.outputVars.is_empty()
+        || !sim_code.localKnownVars.is_empty()
+        || sim_code.modelStructure.is_some()
+        || !lst(&sim_code.allEquations).all(|eq| is_native(eq, done))
+    {
+        return None;
+    }
+    let mut work = Vec::new();
+    let model = |name: &str| format!("{prefix}_{name}");
+    for name in [
+        "input_function",
+        "input_function_init",
+        "input_function_updateStartValues",
+        "inputNames",
+        "data_function",
+        "dataReconciliationInputNames",
+        "dataReconciliationUnmeasuredVariables",
+        "output_function",
+        "setc_function",
+        "setb_function",
+        "functionLocalKnownVars",
+    ] {
+        let mut b = Body::model();
+        b.op(I::I32Const(0));
+        work.push(b.job(model(name), Some(VTy::I32)));
+    }
+
+    // `functionDAE`.
+    let list = model("native_functionDAE");
+    for spec in list_specs(prefix, list.clone(), &calls(&sim_code.allEquations), false, false) {
+        work.push(spec_work(state, by_name, literals, prefix, spec));
+    }
+    let mut b = Body::model();
+    b.timer("rt_tick", SIM_TIMER_DAE, None);
+    let sim_info = b.simulation_info();
+    for (field, value) in [(NEED_TO_ITERATE, 0), (DISCRETE_CALL, 1)] {
+        b.op(I::LocalGet(sim_info));
+        b.op(I::I32Const(value));
+        b.op(I::I32Store(mem_arg(field, 2)));
+    }
+    b.op(I::LocalGet(0));
+    b.op(I::LocalGet(1));
+    b.call(model("functionLocalKnownVars"), &[VTy::Ptr; 2], Some(VTy::I32));
+    b.op(I::Drop);
+    b.call_model(list);
+    b.op(I::LocalGet(sim_info));
+    b.op(I::I32Const(0));
+    b.op(I::I32Store(mem_arg(DISCRETE_CALL, 2)));
+    b.timer("rt_accumulate", SIM_TIMER_DAE, Some(VTy::F64));
+    b.op(I::I32Const(0));
+    work.push(b.job(model("functionDAE"), Some(VTy::I32)));
+
+    // `functionODE` and `ODE_DAG`.
+    let systems: Vec<Vec<i32>> = lst(&sim_code.odeEquations)
+        .map(|eqs| lst(eqs).map(|eq| general_index(eq)).collect::<Option<Vec<i32>>>())
+        .collect::<Option<_>>()?;
+    let mut b = Body::model();
+    b.timer("rt_tick", SIM_TIMER_FUNCTION_ODE, None);
+    let sim_info = b.simulation_info();
+    b.count(sim_info, offset_of!(abi::SIMULATION_INFO, callStatistics.functionODE));
+    b.op(I::LocalGet(0));
+    b.op(I::LocalGet(1));
+    b.call(model("functionLocalKnownVars"), &[VTy::Ptr; 2], Some(VTy::I32));
+    b.op(I::Drop);
+    for (n, eqs) in systems.iter().enumerate() {
+        let name = format!("{prefix}_nativeODE_{n}");
+        let fuse = eqs.iter().all(|index| done.contains(index));
+        for spec in list_specs(prefix, name.clone(), eqs, fuse, true) {
+            work.push(spec_work(state, by_name, literals, prefix, spec));
+        }
+        emit_system(&mut b, sim_info, name);
+    }
+    b.timer("rt_accumulate", SIM_TIMER_FUNCTION_ODE, Some(VTy::F64));
+    b.op(I::I32Const(0));
+    work.push(b.job(model("functionODE"), Some(VTy::I32)));
+
+    let map: Vec<u8> = systems
+        .iter()
+        .flatten()
+        .flat_map(|index| (*index as usize).to_ne_bytes())
+        .collect();
+    let mut b = Body::model();
+    b.op(I::LocalGet(0));
+    b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    b.op(Op::CSize((map.len() / 8) as u32));
+    b.op(Op::CConst(if map.is_empty() { vec![0u8; 8] } else { map }.into()));
+    b.call("buildEvalDAG_ODE", &[VTy::Ptr; 3], None);
+    work.push(b.job(model("ODE_DAG"), None));
+
+    // `setupDataStruc`: the callbacks first. Their table starts as zero, so
+    // only the entries that are not NULL or 0 are stored.
+    let callbacks = model("native_callback");
+    work.push(Work::Zeroed(callbacks.clone(), core::mem::size_of::<C>()));
+    let mut b = Body::model();
+    let table = b.local(VTy::Ptr);
+    b.op(Op::CNamed(callbacks.as_str().into()));
+    b.op(I::LocalSet(table));
+    let ptrs = |n: usize| vec![VTy::Ptr; n];
+    let int = Some(VTy::I32);
+    let mut entries: Vec<(usize, String, Vec<VTy>, Option<VTy>)> = vec![
+        (
+            offset_of!(C, performSimulation),
+            "omc_performSimulation".into(),
+            ptrs(3),
+            int,
+        ),
+        (
+            offset_of!(C, updateContinuousSystem),
+            "omc_updateContinuousSystem".into(),
+            ptrs(2),
+            None,
+        ),
+        (
+            offset_of!(C, callExternalObjectDestructors),
+            model("callExternalObjectDestructors"),
+            ptrs(2),
+            None,
+        ),
+        (
+            offset_of!(C, initializeStateSets),
+            model("initializeStateSets"),
+            vec![VTy::I32, VTy::Ptr, VTy::Ptr],
+            None,
+        ),
+        (
+            offset_of!(C, initializeDAEmodeData),
+            model("initializeDAEmodeData"),
+            ptrs(2),
+            int,
+        ),
+        (offset_of!(C, getDAG_ODE), model("ODE_DAG"), ptrs(2), None),
+        (
+            offset_of!(C, updateTunableParameters),
+            model("updateTunableParameters"),
+            ptrs(3),
+            int,
+        ),
+        (
+            offset_of!(C, function_ZeroCrossings),
+            model("function_ZeroCrossings"),
+            ptrs(3),
+            int,
+        ),
+        (
+            offset_of!(C, function_updateRelations),
+            model("function_updateRelations"),
+            vec![VTy::Ptr, VTy::Ptr, VTy::I32],
+            int,
+        ),
+        (
+            offset_of!(C, zeroCrossingDescription),
+            model("zeroCrossingDescription"),
+            vec![VTy::I32, VTy::Ptr],
+            Some(VTy::Ptr),
+        ),
+        (
+            offset_of!(C, relationDescription),
+            model("relationDescription"),
+            vec![VTy::I32],
+            Some(VTy::Ptr),
+        ),
+        (
+            offset_of!(C, function_initSample),
+            model("function_initSample"),
+            ptrs(2),
+            None,
+        ),
+        (offset_of!(C, getDAG_JacA), model("JacA_DAG"), ptrs(3), None),
+        (
+            offset_of!(C, linear_model_frame),
+            model("linear_model_frame"),
+            ptrs(0),
+            Some(VTy::Ptr),
+        ),
+        (
+            offset_of!(C, linear_model_datarecovery_frame),
+            model("linear_model_datarecovery_frame"),
+            ptrs(0),
+            Some(VTy::Ptr),
+        ),
+        (offset_of!(C, mayer), model("mayer"), ptrs(3), int),
+        (offset_of!(C, lagrange), model("lagrange"), ptrs(4), int),
+        (
+            offset_of!(C, getInputVarIndicesInOptimization),
+            model("getInputVarIndicesInOptimization"),
+            ptrs(3),
+            int,
+        ),
+        (
+            offset_of!(C, pickUpBoundsForInputsInOptimization),
+            model("pickUpBoundsForInputsInOptimization"),
+            ptrs(8),
+            int,
+        ),
+        (offset_of!(C, setInputData), model("setInputData"), ptrs(1), int),
+        (offset_of!(C, getTimeGrid), model("getTimeGrid"), ptrs(3), int),
+        (
+            offset_of!(C, function_initSynchronous),
+            model("function_initSynchronous"),
+            ptrs(2),
+            None,
+        ),
+        (
+            offset_of!(C, function_updateSynchronous),
+            model("function_updateSynchronous"),
+            ptrs(3),
+            None,
+        ),
+        (
+            offset_of!(C, function_equationsSynchronous),
+            model("function_equationsSynchronous"),
+            ptrs(4),
+            int,
+        ),
+        (offset_of!(C, inputNames), model("inputNames"), ptrs(2), int),
+        (
+            offset_of!(C, dataReconciliationInputNames),
+            model("dataReconciliationInputNames"),
+            ptrs(2),
+            int,
+        ),
+        (
+            offset_of!(C, dataReconciliationUnmeasuredVariables),
+            model("dataReconciliationUnmeasuredVariables"),
+            ptrs(2),
+            int,
+        ),
+        (
+            offset_of!(C, function_nextTimeEvent),
+            model("function_nextTimeEvent"),
+            ptrs(2),
+            Some(VTy::F64),
+        ),
+    ];
+    for (field, name) in [
+        (offset_of!(C, functionODE), "functionODE"),
+        (offset_of!(C, functionAlgebraics), "functionAlgebraics"),
+        (offset_of!(C, functionDAE), "functionDAE"),
+        (offset_of!(C, functionLocalKnownVars), "functionLocalKnownVars"),
+        (offset_of!(C, input_function), "input_function"),
+        (offset_of!(C, input_function_init), "input_function_init"),
+        (
+            offset_of!(C, input_function_updateStartValues),
+            "input_function_updateStartValues",
+        ),
+        (offset_of!(C, data_function), "data_function"),
+        (offset_of!(C, output_function), "output_function"),
+        (offset_of!(C, setc_function), "setc_function"),
+        (offset_of!(C, setb_function), "setb_function"),
+        (offset_of!(C, function_storeDelayed), "function_storeDelayed"),
+        (
+            offset_of!(C, function_storeSpatialDistribution),
+            "function_storeSpatialDistribution",
+        ),
+        (
+            offset_of!(C, function_initSpatialDistribution),
+            "function_initSpatialDistribution",
+        ),
+        (
+            offset_of!(C, updateBoundVariableAttributes),
+            "updateBoundVariableAttributes",
+        ),
+        (offset_of!(C, functionInitialEquations), "functionInitialEquations"),
+        (
+            offset_of!(C, functionRemovedInitialEquations),
+            "functionRemovedInitialEquations",
+        ),
+        (offset_of!(C, updateBoundParameters), "updateBoundParameters"),
+        (offset_of!(C, checkForAsserts), "checkForAsserts"),
+        (
+            offset_of!(C, function_ZeroCrossingsEquations),
+            "function_ZeroCrossingsEquations",
+        ),
+    ] {
+        entries.push((field, model(name), ptrs(2), int));
+    }
+    if info.numNonLinearSystems != 0 {
+        let field = offset_of!(C, initialNonLinearSystem);
+        entries.push((field, model("initialNonLinearSystem"), vec![VTy::I32, VTy::Ptr], None));
+    }
+    if info.numLinearSystems != 0 {
+        let field = offset_of!(C, initialLinearSystem);
+        entries.push((field, model("initialLinearSystem"), vec![VTy::I32, VTy::Ptr], None));
+    }
+    if info.numMixedSystems != 0 {
+        return None;
+    }
+    if !sim_code.initialEquations_lambda0.is_empty() {
+        let field = offset_of!(C, functionInitialEquations_lambda0);
+        entries.push((field, model("functionInitialEquations_lambda0"), ptrs(2), int));
+    }
+    for (name, initial, column) in [
+        (
+            "A",
+            offset_of!(C, initialAnalyticJacobianA),
+            offset_of!(C, functionJacA_column),
+        ),
+        (
+            "ADJ",
+            offset_of!(C, initialAnalyticJacobianADJ),
+            offset_of!(C, functionJacADJ_column),
+        ),
+        (
+            "B",
+            offset_of!(C, initialAnalyticJacobianB),
+            offset_of!(C, functionJacB_column),
+        ),
+        (
+            "C",
+            offset_of!(C, initialAnalyticJacobianC),
+            offset_of!(C, functionJacC_column),
+        ),
+        (
+            "D",
+            offset_of!(C, initialAnalyticJacobianD),
+            offset_of!(C, functionJacD_column),
+        ),
+        (
+            "F",
+            offset_of!(C, initialAnalyticJacobianF),
+            offset_of!(C, functionJacF_column),
+        ),
+        (
+            "H",
+            offset_of!(C, initialAnalyticJacobianH),
+            offset_of!(C, functionJacH_column),
+        ),
+    ] {
+        entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
+        entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
+    }
+    for (field, name, params, result) in entries {
+        b.op(I::LocalGet(table));
+        b.op(function_address(name, params, result));
+        b.op(Op::PtrStore(field as u32));
+    }
+    // The index of each Jacobian is its position in the list of the model.
+    let jacobian = |name: &str| lst(&sim_code.jacobianMatrices).position(|jm| jm.matrixName.as_str() == name);
+    let homotopy = match (
+        Config::replacedHomotopy().ok()?,
+        Config::adaptiveHomotopy().ok()?,
+        Config::globalHomotopy().ok()?,
+    ) {
+        (true, ..) => 4,
+        (false, true, true) => 2,
+        (false, true, false) => 3,
+        (false, false, true) => 1,
+        (false, false, false) => 0,
+    };
+    for (field, value) in [
+        (offset_of!(C, homotopyMethod), homotopy),
+        (offset_of!(C, INDEX_JAC_A), jacobian("A")? as i32),
+        (offset_of!(C, INDEX_JAC_ADJ), jacobian("ADJ")? as i32),
+        (offset_of!(C, INDEX_JAC_B), jacobian("B")? as i32),
+        (offset_of!(C, INDEX_JAC_C), jacobian("C")? as i32),
+        (offset_of!(C, INDEX_JAC_D), jacobian("D")? as i32),
+        (offset_of!(C, INDEX_JAC_F), jacobian("F")? as i32),
+        (offset_of!(C, INDEX_JAC_H), jacobian("H")? as i32),
+        (offset_of!(C, INDEX_JAC_FMIDER), -1),
+        (offset_of!(C, INDEX_JAC_FMIDERINIT), -1),
+    ] {
+        b.op(I::LocalGet(table));
+        b.op(I::I32Const(value));
+        b.op(I::I32Store(mem_arg(field as u32, 2)));
+    }
+    // threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
+    // data->callback = &callbacks;
+    let word = core::mem::size_of::<usize>();
+    b.op(I::LocalGet(1));
+    b.op(I::LocalGet(0));
+    b.op(Op::PtrStore(
+        (offset_of!(abi::threadData_t, localRoots) + word * abi::LOCAL_ROOT_SIMULATION_DATA) as u32,
+    ));
+    b.op(I::LocalGet(0));
+    b.op(I::LocalGet(table));
+    b.op(Op::PtrStore(offset_of!(abi::DATA, callback) as u32));
+
+    // OpenModelica_updateUriMapping with a boxed array of the names and the
+    // directories of the classes: `rc`, `ctor`, then the Strings.
+    let string_literal = |text: &str| {
+        let mut bytes = Vec::with_capacity(2 * word + text.len() + 1);
+        bytes.extend_from_slice(&usize::MAX.to_ne_bytes());
+        bytes.extend_from_slice(&text.len().to_ne_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.push(0);
+        Op::CConst(bytes.into())
+    };
+    let classes: Vec<(String, String)> = lst(&mi.sortedClasses)
+        .map(|class| {
+            (
+                class.name.to_string(),
+                openmodelica_util::System::dirname(class.info.fileName.clone()).to_string(),
+            )
+        })
+        .collect();
+    let resources = model("native_resources");
+    work.push(Work::Zeroed(resources.clone(), word * (2 + 2 * classes.len())));
+    let boxed = b.local(VTy::Ptr);
+    b.op(Op::CNamed(resources.as_str().into()));
+    b.op(I::LocalSet(boxed));
+    // Two words that are -1 (immortal) and the constructor of the array.
+    let header: Vec<u8> = [usize::MAX, (2 * classes.len()) << 8 | OMC_ARRAY_TAG]
+        .iter()
+        .flat_map(|w| w.to_ne_bytes())
+        .collect();
+    b.op(I::LocalGet(boxed));
+    b.op(Op::CConst(header.into()));
+    b.op(Op::CSize(2 * word as u32));
+    b.call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr));
+    b.op(I::Drop);
+    for (k, text) in classes.iter().flat_map(|(name, dir)| [name, dir]).enumerate() {
+        b.op(I::LocalGet(boxed));
+        b.op(string_literal(text));
+        b.op(I::I32Const(word as i32));
+        b.op(I::I32Add);
+        b.op(Op::PtrStore(((2 + k) * word) as u32));
+    }
+    b.op(I::LocalGet(1));
+    b.op(I::LocalGet(boxed));
+    b.op(I::I32Const(word as i32));
+    b.op(I::I32Add);
+    b.call("OpenModelica_updateUriMapping", &[VTy::Ptr; 2], None);
+
+    // `populateModelInfo`.
+    let model_data = b.local(VTy::Ptr);
+    b.op(I::LocalGet(0));
+    b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    b.op(I::LocalSet(model_data));
+    let file_prefix = sim_code.fileNamePrefix.as_str();
+    let name = openmodelica_frontend_dump::AbsynUtil::pathString(mi.name.clone(), ".".into(), false, false).ok()?;
+    for (field, text) in [
+        (offset_of!(M, modelName), Some(name.to_string())),
+        (offset_of!(M, modelFilePrefix), Some(file_prefix.to_string())),
+        (offset_of!(M, modelFileName), Some(mi.fileName.to_string())),
+        (offset_of!(M, resultFileName), None),
+        (offset_of!(M, modelDir), Some(mi.directory.to_string())),
+        (offset_of!(M, modelGUID), Some(format!("{{{guid}}}"))),
+        (offset_of!(M, initXMLData), None),
+        (offset_of!(M, modelDataXml.infoXMLData), None),
+        (offset_of!(M, resourcesDir), None),
+    ] {
+        b.op(I::LocalGet(model_data));
+        match text {
+            Some(text) => b.op(Op::CStr(text.as_str().into())),
+            None => {
+                let null = b.local(VTy::Ptr);
+                b.op(I::LocalGet(null));
+            }
+        }
+        b.op(Op::PtrStore(field as u32));
+    }
+    b.op(I::LocalGet(model_data));
+    // `GC_strdup`: the fifth function of `omc_alloc_interface_rc` (gc/omc_gc.h).
+    b.op(Op::CStr(format!("{file_prefix}_info.json").as_str().into()));
+    b.op(Op::CSymbol("omc_alloc_interface_rc"));
+    b.op(Op::PtrLoad(4 * word as u32));
+    b.op(Op::CCallPtr(Arc::new(CFn::runtime(
+        "malloc_strdup",
+        &[VTy::Ptr],
+        Some(VTy::Ptr),
+    ))));
+    b.op(Op::PtrStore(offset_of!(M, modelDataXml.fileName) as u32));
+    let ranges: Vec<u8> = lst(&SimCodeCodegenUtil::discreteChangeRanges(&mi.vars).ok()?)
+        .flat_map(|v| (*v as core::ffi::c_long).to_ne_bytes())
+        .collect();
+    b.op(I::LocalGet(model_data));
+    b.op(Op::CConst(if ranges.is_empty() { vec![0u8; 8] } else { ranges }.into()));
+    b.op(Op::PtrStore(offset_of!(M, discreteChangeRanges) as u32));
+    let language = Flags::getConfigString(Flags::LINEARIZATION_DUMP_LANGUAGE.clone()).ok()?;
+    let language = match language.as_str() {
+        "none" | "modelica" => 0,
+        "matlab" => 1,
+        "julia" => 2,
+        "python" => 3,
+        _ => return None,
+    };
+    macro_rules! field {
+        ($($path:tt)+) => {
+            (offset_of!(M, $($path)+), field_size(|m: &M| &m.$($path)+))
+        };
+    }
+    let testsuite = openmodelica_util::Testsuite::isRunning().ok()? as i32;
+    let functions = lst(&mi.functions).count() as i32;
+    for ((field, size), value) in [
+        (field!(runTestsuite), testsuite),
+        (field!(nStatesArray), info.numStateVars),
+        (field!(nDiscreteRealArray), info.numDiscreteReal),
+        (
+            field!(nVariablesRealArray),
+            SimCodeCodegenUtil::nVariablesReal(info.clone()),
+        ),
+        (field!(nVariablesIntegerArray), info.numIntAlgVars),
+        (field!(nVariablesBooleanArray), info.numBoolAlgVars),
+        (field!(nVariablesStringArray), info.numStringAlgVars),
+        (field!(nParametersRealArray), info.numParams),
+        (field!(nParametersIntegerArray), info.numIntParams),
+        (field!(nParametersBooleanArray), info.numBoolParams),
+        (field!(nParametersStringArray), info.numStringParamVars),
+        (field!(nParametersReal), info.numParams),
+        (field!(nParametersInteger), info.numIntParams),
+        (field!(nParametersBoolean), info.numBoolParams),
+        (field!(nParametersString), info.numStringParamVars),
+        (field!(nAliasRealArray), info.numAlgAliasVars),
+        (field!(nAliasIntegerArray), info.numIntAliasVars),
+        (field!(nAliasBooleanArray), info.numBoolAliasVars),
+        (field!(nAliasStringArray), info.numStringAliasVars),
+        (field!(nInputVars), info.numInVars),
+        (field!(nOutputVars), info.numOutVars),
+        (field!(nZeroCrossings), info.numZeroCrossings),
+        (field!(nSamples), info.numTimeEvents),
+        (field!(nRelations), info.numRelations),
+        (field!(nMathEvents), info.numMathEventFunctions),
+        (field!(nExtObjs), info.numExternalObjects),
+        (field!(modelDataXml.modelInfoXmlLength), 0),
+        (field!(modelDataXml.nFunctions), functions),
+        (field!(modelDataXml.nProfileBlocks), 0),
+        (field!(modelDataXml.nEquations), info.numEquations),
+        (field!(nMixedSystems), info.numMixedSystems),
+        (field!(nLinearSystems), info.numLinearSystems),
+        (field!(nNonLinearSystems), info.numNonLinearSystems),
+        (field!(nStateSets), info.numStateSets),
+        (field!(nJacobians), info.numJacobians),
+        (field!(nOptimizeConstraints), info.numOptimizeConstraints),
+        (field!(nOptimizeFinalConstraints), info.numOptimizeFinalConstraints),
+        (field!(nDelayExpressions), sim_code.delayedExps.maxDelayedIndex),
+        (field!(nBaseClocks), mi.nClocks),
+        (field!(nSpatialDistributions), mi.nSpatialDistributions),
+        (field!(nSensitivityVars), lst(&mi.vars.sensitivityVars).count() as i32),
+        (field!(nSensitivityParamVars), info.numSensitivityParameters),
+        (field!(nSetcVars), info.numSetcVars),
+        (field!(ndataReconVars), info.numDataReconVars),
+        (field!(nSetbVars), info.numSetbVars),
+        (field!(nRelatedBoundaryConditions), info.numRelatedBoundaryConditions),
+        (field!(linearizationDumpLanguage), language),
+    ] {
+        store_integer(&mut b, model_data, field, size, value);
+    }
+    work.push(b.job(model("setupDataStruc"), None));
+
+    // int main(int argc, char **argv)
+    let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
+    b.op(I::LocalGet(0));
+    b.op(I::LocalGet(1));
+    b.op(function_address(model("setupDataStruc"), ptrs(2), None));
+    b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
+    b.call("omc_model_main", &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32], int);
+    work.push(b.job("main".to_string(), int));
     Some(work)
 }

@@ -14,7 +14,7 @@ use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
-pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Native> {
+pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> Result<Native> {
     STATE.with(|s| s.borrow_mut().take());
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     let mi = &sim_code.modelInfo;
@@ -216,7 +216,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
         objects: made.objects,
         files: Vec::new(),
     };
-    let (work, files) = super::native_glue::glue(sim_code, prefix, &state, &done, &by_name, &mut literals);
+    let (work, files) = super::native_glue::glue(sim_code, prefix, guid, &state, &done, &by_name, &mut literals);
     if !work.is_empty() {
         let glue = run_workers(
             prefix,
@@ -225,6 +225,11 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Nativ
             work.into_iter(),
         )?;
         if glue.declined.values().sum::<usize>() != 0 {
+            if std::env::var_os("OMC_NATIVE_STATS").is_some() {
+                for why in glue.declined.keys() {
+                    eprintln!("CodegenNative:   failed: {why}");
+                }
+            }
             return Err("CodegenNative: a function of a native file did not compile (internal error)");
         }
         native.objects.extend(glue.objects);
@@ -696,6 +701,8 @@ pub(super) enum Work {
     Table(String, Vec<String>),
     /// The constant with this name: the addresses of these constants.
     Pointers(String, Vec<Pointee>),
+    /// Data with this name and size that starts as zero.
+    Zeroed(String, usize),
 }
 
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
@@ -811,6 +818,7 @@ impl Worker {
                 Some(*index),
             ),
             Work::Table(name, functions) => (self.module.define_table(name, functions), None),
+            Work::Zeroed(name, size) => (self.module.define_zeroed(name, *size), None),
             Work::Pointers(name, pointees) => {
                 let targets: Vec<(Vec<u8>, u64)> = pointees.iter().map(Pointee::bytes).collect();
                 (self.module.define_pointers(name, &targets), None)
@@ -821,7 +829,13 @@ impl Worker {
                 self.defined += 1;
                 self.made.done.extend(index);
             }
-            Err(why) => *self.made.declined.entry(decline_key(why)).or_default() += 1,
+            Err(why) => {
+                let key = match &work {
+                    Work::Function(job) => format!("{}: {}", decline_key(why), job.name),
+                    _ => decline_key(why),
+                };
+                *self.made.declined.entry(key).or_default() += 1
+            }
         }
         self.made.busy += t.elapsed();
     }

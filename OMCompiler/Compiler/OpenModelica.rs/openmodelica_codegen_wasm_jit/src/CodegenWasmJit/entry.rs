@@ -259,14 +259,14 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
 /// be lowered to object files and register both for the C templates
 /// (`System.nativeEquation`, `System.nativeObjects`). An equation that cannot be
 /// lowered stays C code.
-pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<()> {
+pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcStr) -> Result<()> {
     let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
     openmodelica_util::System::set_native_equations(&prefix, Default::default(), Vec::new(), Vec::new());
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     {
         let id: ArcStr = "CodegenNative".into();
         openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-        let done = native::compile(&simCode, &prefix);
+        let done = native::compile(&simCode, &prefix, guid.as_str());
         openmodelica_error::ErrorExt::rollBack(id);
         match done {
             Ok(native) => openmodelica_util::System::set_native_equations(
