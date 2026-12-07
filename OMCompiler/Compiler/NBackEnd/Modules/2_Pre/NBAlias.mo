@@ -383,24 +383,34 @@ protected
     extends Module.aliasPostInterface;
   protected
     array<StrongComponent> comps;
-    array<Boolean> comps_to_remove;
+    array<Boolean> comps_to_remove = arrayCreate(arrayLength(comps), false);
     UnorderedMap<ComponentRef, Expression> replacements;
-    UnorderedMap<ComponentRef, Integer> solved_map;
+    UnorderedMap<ComponentRef, Integer> solved_map = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
     Pointer<list<Pointer<Equation>>> auxEquations = Pointer.create({});
   algorithm
-    (varData, eqData) := match partition.strongComponents
+    (varData, eqData) := match (partition.strongComponents, eqData)
       local
         list<Pointer<Variable>> alias_vars;
+        list<Pointer<Equation>> alias_eqs = {};
+        list<StrongComponent> new_comps = {};
+        StrongComponent comp;
+        ComponentRef cref;
+        Pointer<Variable> var;
+        Expression exp;
+        UnorderedMap<ComponentRef, SetPtr> map = UnorderedMap.new<SetPtr>(ComponentRef.hash, ComponentRef.isEqual, arrayLength(comps));
+        UnorderedSet<ComponentRef> alias_records;
+        list<AliasSet> sets;
+        Pointer<Pointer<Variable>> var_to_keep;
 
-      case SOME(comps) algorithm
+      case (SOME(comps), EqData.EQ_DATA_SIM()) algorithm
         // -----------------------------------
         //            1. 2. 3.
         // -----------------------------------
-        (replacements, comps_to_remove, solved_map) := aliasCausalizePost(comps, Partition.Partition.getKind(partition), EqData.getUniqueIndex(eqData), aliasRecords(partition.equations));
+        /*(replacements, comps_to_remove, solved_map) := aliasCausalizePost(comps, Partition.Partition.getKind(partition), EqData.getUniqueIndex(eqData), aliasRecords(partition.equations));
         replacements := checkReplacements(replacements, exceptions(eqData), EqData.getUniqueIndex(eqData), function updateAuxEquationPost(comps = comps, comps_to_remove = comps_to_remove, solved_map = solved_map, auxEquations = auxEquations));
 
         // apply replacements on comps
-        comps := Replacements.applySimpleStrongComponents(comps, varData, replacements);
+        //comps := Replacements.applySimpleStrongComponents(comps, varData, replacements);
 
         // resolve comps to remove
         comps := removeStrongComponents(comps, comps_to_remove);
@@ -414,7 +424,76 @@ protected
         // -----------------------------------
         //            4. 5.
         // -----------------------------------
-        (eqData, varData) := aliasDefaultUpdateData(eqData, varData, replacements, Pointer.access(auxEquations), Partition.Partition.getKind(partition), NONE());
+        (eqData, varData) := aliasDefaultUpdateData(eqData, varData, replacements, Pointer.access(auxEquations), Partition.Partition.getKind(partition), NONE());*/
+
+
+        // empty replacements UnorderedMap new
+        replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+        for i in 1:arrayLength(comps) loop
+          comp := comps[i];
+          _ := match comp
+
+            case comp as StrongComponent.SINGLE_COMPONENT()
+              algorithm
+                // 1. apply replacements on comp
+                (comp, replacements) := Replacements.applySimpleStrongComponent(comp, replacements);
+                //2. if new equation is alias equation
+                // check isAlias / isSimple
+                alias_records := aliasRecords(eqData.simulation); // or aliasRecords(partition.equations)
+                if findSimpleComponent(comp, Pointer.access(eqData.uniqueIndex), map, solved_map, alias_records) then // delete =true
+                  print("isAlias\n");
+                  //2.1 add to replacements
+                  UnorderedMap.add(BVariable.getVarName(comp.var), Util.getOption(Equation.getRHS(Pointer.access(comp.eqn))), replacements);
+                  print("repl after add: "+UnorderedMap.toString(replacements, ComponentRef.toString, Expression.toString,"\n"));
+                  //2.2 check if valid, else mark comp for removal
+                  // check if valid replacement
+                  for keyValueTpl in UnorderedMap.toList(replacements) loop
+                    (cref, exp) := keyValueTpl;
+                    var := BVariable.getVarPointer(cref, sourceInfo());
+                    if isValidReplacement(cref, exp, exceptions(eqData)) then
+                      // replacement is valid -> mark comp for removal
+                      comps_to_remove[i] := true;
+                    end if;
+                  end for;
+                end if;
+                comps[i] := comp;
+            then comp;
+            else comp;
+          end match;
+        end for;
+
+        // call resolveSetPost -> var_to_keep as output?
+        sets := getSimpleSets(map);
+        for set in sets loop
+          (replacements, var_to_keep) := resolveSetPost(set, EqData.getUniqueIndex(eqData), replacements, Partition.Partition.getKind(partition));
+        end for;
+
+        // for each comp: 3. replace again with final alias choices 4. resolve occurrences that defy sorting (der(), pre(), delay(), ...)
+        for i in 1:arrayLength(comps) loop
+          comp := comps[i];
+          _ := match comp
+
+            case comp as StrongComponent.SINGLE_COMPONENT()
+              algorithm
+                // 1. check comps_to_remove: if true, then add to alias_eqs; if false, add to new_comps
+                if comps_to_remove[i] then
+                  alias_eqs := comp.eqn :: alias_eqs;
+                else
+                  new_comps := comp :: new_comps;
+                  // 2. replace pre and implicit dependencies (ToDo: needs to be well defined)
+                end if;
+                // 3. resolve replacements with new var_to_keep
+                comps[i] := comp;
+            then comp;
+            else comp;
+          end match;
+        end for;
+
+        //5. resolve attributes for all alias sets
+        // ToDo: split trivial / non-trivial
+        partition.strongComponents := SOME(listArray(listReverse(new_comps)));
+        eqData.removed := EquationPointers.addList(alias_eqs, eqData.removed);
+        //(eqData, varData) := aliasDefaultUpdateData(eqData, varData, replacements, Pointer.access(auxEquations), Partition.Partition.getKind(partition), NONE());
       then (varData, eqData);
       else (varData, eqData);
     end match;
@@ -2094,13 +2173,64 @@ protected
           print(StringUtil.headline_4("Attribute collector (before replacements): ") + collector.toString(collector) + "\n");
         end if;
 
-        _ := resolveAttributeIrgendwas(set, var_lst, replacements, var_to_keep, collector, index);
+        _ := resolveAliasAttributes(set, var_lst, replacements, var_to_keep, collector, index);
 
       then replacements;
     end match;
   end createReplacementRules;
 
-  function resolveAttributeIrgendwas
+  // function resolveSetPost (similar to above function)
+  // [second case can not be called] no causalize and no create replacements
+  // alias_vars instead of var_lst
+  // getVariable because we use now new var_to_keep (?)
+
+  function resolveSetPost
+    "Similar to createReplacementRules but for post alias; no causalization and not creating replacements"
+    input AliasSet set;
+    input Pointer<Integer> index;
+    input output UnorderedMap<ComponentRef, Expression> replacements;
+    input Partition.Kind kind;
+    output Pointer<Pointer<Variable>> var_to_keep = Pointer.create(Pointer.create(NBVariable.DUMMY_VARIABLE));
+  protected
+    Option<Pointer<Equation>> const_opt;
+    list<ComponentRef> simple_variables;
+    list<Pointer<Equation>> simple_equations;
+  algorithm
+    const_opt := AliasSet.getConstOpt(set);
+    simple_variables := AliasSet.getSimpleVariables(set);
+    simple_equations := AliasSet.getSimpleEquations(set);
+    replacements := match const_opt
+      local
+        Pointer<Equation> const_eq;
+        list<Pointer<Variable>> alias_vars;
+        VariablePointers vars;
+        EquationPointers eqs;
+        list<StrongComponent> comps;
+        AttributeCollector collector;
+
+      case SOME(const_eq) algorithm
+        // there is a constant binding -> no variable will be kept and all will be replaced by a constant
+        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), true);
+        eqs := EquationPointers.fromList(const_eq :: simple_equations);
+        // causalize the system
+        (_, comps) := Causalize.simple(vars, eqs, kind);
+        // create replacements from strong components
+        Replacements.simple(comps, replacements);
+      then replacements;
+
+      else algorithm
+        print("resolveSetPost else part\n");
+        // there is no constant binding -> all others will be replaced by one variable
+        (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), var_to_keep);
+
+        _ := resolveAliasAttributes(set, alias_vars, replacements, var_to_keep, collector, index);
+
+      then replacements;
+    end match;
+  end resolveSetPost;
+
+  function resolveAliasAttributes
+  "Resolves the attributes of aliased variables based on their replacements with respect to the variable to keep."
     input AliasSet set;
     input list<Pointer<Variable>> var_lst;
     input UnorderedMap<ComponentRef, Expression> replacements;
@@ -2135,7 +2265,7 @@ protected
     if Flags.isSet(Flags.DEBUG_ALIAS) then
       print(StringUtil.headline_3("Variable to keep (values of attributes after replacements):") + BVariable.pointerToString(Pointer.access(var_to_keep))+"\n");
     end if;
-  end resolveAttributeIrgendwas;
+  end resolveAliasAttributes;
 
   function setNewAttributes
     "Sets new values for each attribute of kept variable, if possible. "
