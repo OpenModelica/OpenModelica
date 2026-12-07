@@ -647,11 +647,13 @@ algorithm
           (CodegenC.simulationHeaderFile, "_model.h")
         } loop
           (func,str) := f;
-          codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
-          (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
-          if n==2 then
-            _::str::_ := matches;
-            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
+          if not System.nativeFile(System.makeC89Identifier(simCode.fileNamePrefix), str) then
+            codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
+            (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
+            if n==2 then
+              _::str::_ := matches;
+              generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
+            end if;
           end if;
         end for;
         for str in {"_11mix.o\n","_functions.o\n","_info.json\n","_init.bin\n"} loop
@@ -698,6 +700,9 @@ algorithm
         end if;
         // write the makefile last!
         Tpl.closeFile(Tpl.tplCallWithFailError3(CodegenC.simulationMakefile,Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
+        if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+          System.nativeReset(System.makeC89Identifier(simCode.fileNamePrefix));
+        end if;
       then ();
 
     case "ExperimentalEmbeddedC"

@@ -82,6 +82,10 @@ pub(crate) enum Op {
     CConst(Arc<[u8]>),
     /// Native code only: push the address of a variable of the C runtime.
     CSymbol(&'static str),
+    /// Native code only: push the address of the constant with this name.
+    CNamed(Arc<str>),
+    /// Native code only: `[address, index]` to `address + index * scale`.
+    PtrIndex(u32),
     /// Native code only: push the address of this many bytes of the stack frame.
     CScratch(u32),
     /// Native code only: push the address of the `int` with this number, which
@@ -107,6 +111,8 @@ impl Op {
             | Op::CInts(_)
             | Op::CConst(_)
             | Op::CSymbol(_)
+            | Op::CNamed(_)
+            | Op::PtrIndex(_)
             | Op::CScratch(_)
             | Op::CStatic(_) => {
                 unreachable!("native operation in a wasm module")

@@ -29,6 +29,15 @@ fn ty(v: VTy) -> Type {
     }
 }
 
+/// A function `result name(params)` with its other locals and its body.
+pub(crate) struct Def<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) params: &'a [VTy],
+    pub(crate) result: Option<VTy>,
+    pub(crate) locals: &'a [VTy],
+    pub(crate) ops: &'a [Op],
+}
+
 pub(crate) struct NativeModule {
     module: ObjectModule,
     ctx: cranelift_codegen::Context,
@@ -38,7 +47,7 @@ pub(crate) struct NativeModule {
     data: HashMap<Vec<u8>, DataId>,
     /// `Op::CStatic` data by number.
     statics: HashMap<u32, DataId>,
-    symbols: HashMap<&'static str, DataId>,
+    symbols: HashMap<String, DataId>,
 }
 
 struct Frame {
@@ -80,14 +89,15 @@ impl NativeModule {
         })
     }
 
-    /// Define the exported functions `void name(params)` from their `ops`, all or
-    /// none: nothing is added to the object when a body cannot be translated.
-    pub(crate) fn define(&mut self, functions: &[(&str, &[VTy], &[VTy], &[Op])]) -> Result<()> {
+    /// Define the exported functions, all or none: nothing is added to the object
+    /// when a body cannot be translated.
+    pub(crate) fn define(&mut self, functions: &[Def]) -> Result<()> {
         let mut built = Vec::with_capacity(functions.len());
-        for (_, params, locals, ops) in functions {
+        for f in functions {
             self.module.clear_context(&mut self.ctx);
-            self.ctx.func.signature.params = params.iter().map(|p| AbiParam::new(ty(*p))).collect();
-            let translated = self.translate(params, locals, ops).and_then(|()| {
+            self.ctx.func.signature.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+            self.ctx.func.signature.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            let translated = self.translate(f).and_then(|()| {
                 cranelift_codegen::verify_function(&self.ctx.func, self.module.isa())
                     .map_err(|_| "CodegenNative: generated IR does not verify (internal error)")
             });
@@ -97,12 +107,12 @@ impl NativeModule {
             }
             built.push(core::mem::replace(&mut self.ctx.func, ir::Function::new()));
         }
-        for ((name, ..), func) in functions.iter().zip(built) {
+        for (f, func) in functions.iter().zip(built) {
             self.module.clear_context(&mut self.ctx);
             self.ctx.func = func;
             let id = self
                 .module
-                .declare_function(name, Linkage::Export, &self.ctx.func.signature)
+                .declare_function(f.name, Linkage::Export, &self.ctx.func.signature)
                 .map_err(|_| "CodegenNative: duplicate function")?;
             self.module
                 .define_function(id, &mut self.ctx)
@@ -149,7 +159,15 @@ impl NativeModule {
             .map_err(|_| "CodegenNative: failed to write the object file")
     }
 
-    fn translate(&mut self, params: &[VTy], locals: &[VTy], ops: &[Op]) -> Result<()> {
+    fn translate(&mut self, f: &Def) -> Result<()> {
+        let Def {
+            params,
+            result,
+            locals,
+            ops,
+            ..
+        } = f;
+        let result = result.map(ty);
         let NativeModule {
             module,
             ctx,
@@ -170,7 +188,7 @@ impl NativeModule {
             b.def_var(var, v);
             vars.push((var, ty(*p)));
         }
-        for l in locals {
+        for l in locals.iter() {
             let t = ty(*l);
             let var = b.declare_var(t);
             let zero = match t {
@@ -181,6 +199,9 @@ impl NativeModule {
             vars.push((var, t));
         }
         let exit = b.create_block();
+        if let Some(r) = result {
+            b.append_block_param(exit, r);
+        }
         let mut t = Translator {
             b,
             module,
@@ -195,20 +216,29 @@ impl NativeModule {
                 header: None,
                 else_block: None,
                 height: 0,
-                result: None,
+                result,
             }],
+            fn_result: result,
             reachable: true,
             dead_depth: 0,
             after_nop: false,
             frefs: HashMap::default(),
         };
-        for op in ops {
+        for op in ops.iter() {
             t.op(op)?;
         }
         if !t.frames.is_empty() {
             return Err(INTERNAL);
         }
-        t.b.ins().return_(&[]);
+        match result {
+            Some(r) => {
+                let v = t.pop_ty(r)?;
+                t.b.ins().return_(&[v]);
+            }
+            None => {
+                t.b.ins().return_(&[]);
+            }
+        }
         t.b.seal_all_blocks();
         let config = t.module.target_config();
         t.b.finalize(config);
@@ -222,10 +252,11 @@ struct Translator<'a> {
     imports: &'a mut HashMap<String, FuncId>,
     data: &'a mut HashMap<Vec<u8>, DataId>,
     statics: &'a mut HashMap<u32, DataId>,
-    symbols: &'a mut HashMap<&'static str, DataId>,
+    symbols: &'a mut HashMap<String, DataId>,
     vars: Vec<(Variable, Type)>,
     stack: Vec<Value>,
     frames: Vec<Frame>,
+    fn_result: Option<Type>,
     reachable: bool,
     /// Blocks opened in unreachable code.
     dead_depth: usize,
@@ -465,20 +496,18 @@ impl Translator<'_> {
             }
             Op::CInts(v) => return self.constant(v.iter().flat_map(|i| i.to_ne_bytes()).collect(), 4),
             Op::CConst(bytes) => return self.constant(bytes.to_vec(), 8),
-            Op::CSymbol(name) => {
-                let id = match self.symbols.get(name) {
-                    Some(id) => *id,
-                    None => {
-                        let id = self
-                            .module
-                            .declare_data(name, Linkage::Import, true, false)
-                            .map_err(|_| "CodegenNative: cannot declare a runtime variable")?;
-                        self.symbols.insert(name, id);
-                        id
-                    }
+            Op::CSymbol(name) => return self.symbol(name, true),
+            Op::CNamed(name) => return self.symbol(name, false),
+            Op::PtrIndex(scale) => {
+                let index = self.pop()?;
+                let index = match self.b.func.dfg.value_type(index) {
+                    types::I32 => self.b.ins().sextend(types::I64, index),
+                    types::I64 => index,
+                    _ => return Err(BAD_TYPE),
                 };
-                let gv = self.module.declare_data_in_func(id, self.b.func);
-                let v = self.b.ins().symbol_value(types::I64, gv);
+                let base = self.pop_ty(types::I64)?;
+                let offset = self.b.ins().imul_imm(index, i64::from(*scale));
+                let v = self.b.ins().iadd(base, offset);
                 self.stack.push(v);
                 return Ok(());
             }
@@ -668,7 +697,15 @@ impl Translator<'_> {
                 self.b.switch_to_block(fall);
             }
             I::Return => {
-                self.b.ins().return_(&[]);
+                match self.fn_result {
+                    Some(r) => {
+                        let v = self.pop_ty(r)?;
+                        self.b.ins().return_(&[v]);
+                    }
+                    None => {
+                        self.b.ins().return_(&[]);
+                    }
+                }
                 self.reachable = false;
             }
             I::Unreachable => {
@@ -701,6 +738,25 @@ impl Translator<'_> {
         })?;
         let params = vec![types::F64; params.len()];
         self.call_import(name, &params, Some(types::F64))
+    }
+
+    /// Push the address of the data `name` of another object.
+    fn symbol(&mut self, name: &str, writable: bool) -> Result<()> {
+        let id = match self.symbols.get(name) {
+            Some(id) => *id,
+            None => {
+                let id = self
+                    .module
+                    .declare_data(name, Linkage::Import, writable, false)
+                    .map_err(|_| "CodegenNative: cannot declare a data symbol")?;
+                self.symbols.insert(name.to_string(), id);
+                id
+            }
+        };
+        let gv = self.module.declare_data_in_func(id, self.b.func);
+        let v = self.b.ins().symbol_value(types::I64, gv);
+        self.stack.push(v);
+        Ok(())
     }
 
     fn c_call(&mut self, f: &CFn) -> Result<()> {

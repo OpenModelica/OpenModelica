@@ -711,6 +711,20 @@ public function nativeEquation
   external "C" native = System_nativeEquation(modelNamePrefix, index);
 end nativeEquation;
 
+public function nativeFile
+  "Whether CodegenWasmJit.nativeEquations compiled every function of the file with this suffix."
+  input String modelNamePrefix;
+  input String suffix;
+  output Boolean native;
+  external "C" native = System_nativeFile(modelNamePrefix, suffix);
+end nativeFile;
+
+public function nativeReset
+  "Forgets the native code of the model with this symbol prefix."
+  input String modelNamePrefix;
+  external "C" System_nativeReset(modelNamePrefix);
+end nativeReset;
+
 public function nativeRuns
   "For each equation of a call sequence: the function that runs it and the native
    equations after it as one, - for an equation such a function runs, or nothing."

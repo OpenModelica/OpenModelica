@@ -2280,6 +2280,12 @@ package System
     output String objects;
   end nativeObjects;
 
+  function nativeFile
+    input String modelNamePrefix;
+    input String suffix;
+    output Boolean native;
+  end nativeFile;
+
   function tmpTickIndex
     input Integer index;
     output Integer tickNo;

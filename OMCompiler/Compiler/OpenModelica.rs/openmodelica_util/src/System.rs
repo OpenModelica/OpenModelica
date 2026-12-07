@@ -1191,6 +1191,8 @@ struct NativeModel {
     /// is fused, and whether C indexes `<prefix>_eqList_<position>_table`.
     lists: Vec<(Vec<i32>, bool, bool)>,
     list_ids: HashMap<(Vec<i32>, bool, bool), usize>,
+    /// The suffixes of the files of the C templates that are native as a whole.
+    files: Vec<&'static str>,
 }
 
 /// By model symbol prefix.
@@ -1204,14 +1206,29 @@ fn native_model<R>(prefix: &str, f: impl FnOnce(&mut NativeModel) -> R) -> R {
     f(all.get_or_insert_default().entry(prefix.to_string()).or_default())
 }
 
-pub fn set_native_equations(prefix: &str, eqs: std::collections::HashSet<i32>, objects: Vec<String>) {
+pub fn set_native_equations(
+    prefix: &str,
+    eqs: std::collections::HashSet<i32>,
+    objects: Vec<String>,
+    files: Vec<&'static str>,
+) {
     native_model(prefix, |m| {
         *m = NativeModel {
             eqs,
             objects,
+            files,
             ..Default::default()
         }
     });
+}
+
+pub fn nativeFile(modelNamePrefix: ArcStr, suffix: ArcStr) -> bool {
+    native_model(modelNamePrefix.as_str(), |m| m.files.contains(&suffix.as_str()))
+}
+
+/// The model with this prefix has no native code any more.
+pub fn nativeReset(modelNamePrefix: ArcStr) {
+    native_model(modelNamePrefix.as_str(), |m| *m = NativeModel::default());
 }
 
 pub fn add_native_objects(prefix: &str, objects: Vec<String>) {

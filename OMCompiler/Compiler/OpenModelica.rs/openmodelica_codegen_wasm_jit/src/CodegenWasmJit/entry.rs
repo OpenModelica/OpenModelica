@@ -261,7 +261,7 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
 /// lowered stays C code.
 pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<()> {
     let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
-    openmodelica_util::System::set_native_equations(&prefix, Default::default(), Vec::new());
+    openmodelica_util::System::set_native_equations(&prefix, Default::default(), Vec::new(), Vec::new());
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     {
         let id: ArcStr = "CodegenNative".into();
@@ -269,9 +269,12 @@ pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<(
         let done = native::compile(&simCode, &prefix);
         openmodelica_error::ErrorExt::rollBack(id);
         match done {
-            Ok((eqs, objects)) => {
-                openmodelica_util::System::set_native_equations(&prefix, eqs.into_iter().collect(), objects)
-            }
+            Ok(native) => openmodelica_util::System::set_native_equations(
+                &prefix,
+                native.eqs.into_iter().collect(),
+                native.objects,
+                native.files,
+            ),
             Err(e) if std::env::var_os("OMC_NATIVE_STATS").is_some() => eprintln!("CodegenNative: {prefix}: {e}"),
             Err(_) => {}
         }

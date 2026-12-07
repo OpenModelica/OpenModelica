@@ -14,7 +14,7 @@ use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
-pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<i32>, Vec<String>)> {
+pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Native> {
     STATE.with(|s| s.borrow_mut().take());
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     let mi = &sim_code.modelInfo;
@@ -193,15 +193,42 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
     let done: HashSet<i32> = made.done.iter().copied().collect();
     lowered.retain(|index, _| done.contains(index));
     state.eqs = lowered;
+    let mut native = Native {
+        eqs: made.done,
+        objects: made.objects,
+        files: Vec::new(),
+    };
+    let (work, files) = super::native_glue::glue(sim_code, prefix, &state, &done, &by_name, &mut literals);
+    if !work.is_empty() {
+        let glue = run_workers(
+            prefix,
+            &format!("{}_native_glue", state.file_prefix),
+            state.threads,
+            work.into_iter(),
+        )?;
+        if glue.declined.values().sum::<usize>() != 0 {
+            return Err("CodegenNative: a function of a native file did not compile (internal error)");
+        }
+        native.objects.extend(glue.objects);
+        native.files = files;
+    }
     STATE.with(|s| *s.borrow_mut() = Some(state));
-    Ok((made.done, made.objects))
+    Ok(native)
+}
+
+/// What [`compile`] made: the native equations, the object files, and the
+/// suffixes of the files of the C templates that are native as a whole.
+pub(super) struct Native {
+    pub(super) eqs: Vec<i32>,
+    pub(super) objects: Vec<String>,
+    pub(super) files: Vec<&'static str>,
 }
 
 /// What [`finish`] needs of [`compile`]'s model.
-struct State {
+pub(super) struct State {
     prefix: String,
     file_prefix: String,
-    sim: SimCtx,
+    pub(super) sim: SimCtx,
     array_runs: ArrayRuns,
     /// The equations that are native code.
     eqs: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>>,
@@ -256,7 +283,7 @@ const FUSED_MAX: usize = 64;
 const CALLS_MAX: usize = 256;
 
 /// A function [`finish`] has to make.
-enum Spec {
+pub(super) enum Spec {
     /// The code of these equations, one after the other.
     Fused(String, Vec<i32>),
     /// Calls of these functions, one after the other.
@@ -280,24 +307,7 @@ pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<St
         .into_iter()
         .enumerate()
     {
-        let name = format!("{prefix}_eqList_{n}");
-        let pieces: Vec<&[i32]> = eqs.chunks(if fuse { FUSED_MAX } else { CALLS_MAX }).collect();
-        let piece_fn = |k: usize| match pieces.len() {
-            1 => name.clone(),
-            _ => format!("{name}_{k}"),
-        };
-        for (k, piece) in pieces.iter().enumerate() {
-            specs.push(match fuse {
-                true => Spec::Fused(piece_fn(k), piece.to_vec()),
-                false => Spec::Calls(piece_fn(k), piece.iter().map(eq_fn).collect()),
-            });
-        }
-        if pieces.len() > 1 {
-            specs.push(Spec::Calls(name.clone(), (0..pieces.len()).map(piece_fn).collect()));
-        }
-        if table {
-            specs.push(Spec::Table(format!("{name}_table"), eqs.iter().map(eq_fn).collect()));
-        }
+        specs.extend(list_specs(prefix, format!("{prefix}_eqList_{n}"), &eqs, fuse, table));
     }
     if specs.is_empty() {
         return Ok(Vec::new());
@@ -308,52 +318,9 @@ pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<St
     let mut literals = Literals::default();
     let start = std::time::Instant::now();
     let n_specs = specs.len();
-    let mut make = |spec: Spec| -> Work {
-        let (name, body) = match spec {
-            Spec::Table(name, functions) => return Work::Table(name, functions),
-            Spec::Calls(name, callees) => {
-                let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
-                for callee in callees {
-                    emit_call(&mut ctx, callee);
-                }
-                (name, ctx.finish_native())
-            }
-            Spec::Fused(name, eqs) => {
-                let fused = (|| {
-                    let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
-                    for index in &eqs {
-                        let eq = state
-                            .eqs
-                            .get(index)
-                            .ok_or("CodegenNative: a run names an equation that is not native")?;
-                        // An assertion keeps "reported once" in its equation function.
-                        if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
-                            emit_call(&mut ctx, eq_fn(index));
-                            continue;
-                        }
-                        let from = ctx.instr_len();
-                        lower_one(&mut ctx, eq, *index)?;
-                        // Only a call into the runtime raises an error.
-                        if ctx.calls_c_since(from) {
-                            emit_error_return(&mut ctx);
-                        }
-                    }
-                    Ok::<_, &'static str>(ctx.finish_native())
-                })();
-                // The templates call the function already: it must exist.
-                let body = fused.unwrap_or_else(|_| {
-                    let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
-                    for index in &eqs {
-                        emit_call(&mut ctx, eq_fn(index));
-                    }
-                    ctx.finish_native()
-                });
-                (name, body)
-            }
-        };
-        Work::Function(Job::equation(name, body.0, body.1))
-    };
-    let work = specs.into_iter().map(|s| make(s));
+    let work = specs
+        .into_iter()
+        .map(|spec| spec_work(&state, &by_name, &mut literals, prefix, spec));
     let made = run_workers(
         prefix,
         &format!("{}_native_run", state.file_prefix),
@@ -372,6 +339,86 @@ pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<St
         );
     }
     Ok(made.objects)
+}
+
+/// The functions of the call sequence `name` of the equations `eqs`: their code
+/// when `fuse`, else calls of their functions; and `<name>_table`, the addresses
+/// of the equation functions, when `table`.
+pub(super) fn list_specs(prefix: &str, name: String, eqs: &[i32], fuse: bool, table: bool) -> Vec<Spec> {
+    let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
+    let mut specs = Vec::new();
+    let pieces: Vec<&[i32]> = eqs.chunks(if fuse { FUSED_MAX } else { CALLS_MAX }).collect();
+    let piece_fn = |k: usize| match pieces.len() {
+        1 => name.clone(),
+        _ => format!("{name}_{k}"),
+    };
+    for (k, piece) in pieces.iter().enumerate() {
+        specs.push(match fuse {
+            true => Spec::Fused(piece_fn(k), piece.to_vec()),
+            false => Spec::Calls(piece_fn(k), piece.iter().map(eq_fn).collect()),
+        });
+    }
+    if pieces.len() != 1 {
+        specs.push(Spec::Calls(name.clone(), (0..pieces.len()).map(piece_fn).collect()));
+    }
+    if table {
+        specs.push(Spec::Table(format!("{name}_table"), eqs.iter().map(eq_fn).collect()));
+    }
+    specs
+}
+
+/// The function or table of `spec`.
+pub(super) fn spec_work(
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    prefix: &str,
+    spec: Spec,
+) -> Work {
+    let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
+    let (name, body) = match spec {
+        Spec::Table(name, functions) => return Work::Table(name, functions),
+        Spec::Calls(name, callees) => {
+            let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+            for callee in callees {
+                emit_call(&mut ctx, callee);
+            }
+            (name, ctx.finish_native())
+        }
+        Spec::Fused(name, eqs) => {
+            let fused = (|| {
+                let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+                for index in &eqs {
+                    let eq = state
+                        .eqs
+                        .get(index)
+                        .ok_or("CodegenNative: a run names an equation that is not native")?;
+                    // An assertion keeps "reported once" in its equation function.
+                    if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+                        emit_call(&mut ctx, eq_fn(index));
+                        continue;
+                    }
+                    let from = ctx.instr_len();
+                    lower_one(&mut ctx, eq, *index)?;
+                    // Only a call into the runtime raises an error.
+                    if ctx.calls_c_since(from) {
+                        emit_error_return(&mut ctx);
+                    }
+                }
+                Ok::<_, &'static str>(ctx.finish_native())
+            })();
+            // The caller exists already: so must the function.
+            let body = fused.unwrap_or_else(|_| {
+                let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+                for index in &eqs {
+                    emit_call(&mut ctx, eq_fn(index));
+                }
+                ctx.finish_native()
+            });
+            (name, body)
+        }
+    };
+    Work::Function(Job::equation(name, body.0, body.1))
 }
 
 /// `eq` and the equations inside it that the C templates emit as equation
@@ -422,12 +469,13 @@ fn decline_key(why: &str) -> String {
 /// Functions sent to a worker at a time.
 const BATCH: usize = 64;
 
-/// A lowered function `void name(params)`.
-struct Job {
-    name: String,
-    params: Vec<VTy>,
-    locals: Vec<VTy>,
-    ops: Vec<Op>,
+/// A lowered function `result name(params)`.
+pub(super) struct Job {
+    pub(super) name: String,
+    pub(super) params: Vec<VTy>,
+    pub(super) result: Option<VTy>,
+    pub(super) locals: Vec<VTy>,
+    pub(super) ops: Vec<Op>,
 }
 
 impl Job {
@@ -436,6 +484,7 @@ impl Job {
         Job {
             name,
             params: vec![VTy::Ptr; 2],
+            result: None,
             locals,
             ops,
         }
@@ -512,12 +561,14 @@ fn lower_linear(
         jobs.push(Job {
             name: body.clone(),
             params: vec![VTy::Ptr; 4],
+            result: None,
             locals,
             ops,
         });
         jobs.push(Job {
             name: format!("residualFunc{index}"),
             params: vec![VTy::Ptr; 4],
+            result: None,
             locals: Vec::new(),
             ops: c_systems::residual_entry(body),
         });
@@ -541,6 +592,7 @@ fn lower_linear(
         jobs.push(Job {
             name: format!("{name}{index}"),
             params: vec![VTy::Ptr; 3],
+            result: None,
             locals,
             ops,
         });
@@ -579,12 +631,14 @@ fn lower_nonlinear(
     let residual_body = Job {
         name: body.clone(),
         params: vec![VTy::Ptr; 4],
+        result: None,
         locals,
         ops,
     };
     let residual = Job {
         name: format!("residualFunc{index}"),
         params: vec![VTy::Ptr; 4],
+        result: None,
         locals: Vec::new(),
         ops: c_systems::residual_entry(body),
     };
@@ -606,7 +660,7 @@ struct Compiled {
     objects: Vec<String>,
 }
 
-enum Work {
+pub(super) enum Work {
     Function(Job),
     /// The functions of the equation with this index: all or none.
     Group(i32, Vec<Job>),
@@ -691,8 +745,14 @@ impl Worker {
 
     fn compile(&mut self, work: Work) {
         let t = std::time::Instant::now();
-        fn parts(job: &Job) -> (&str, &[VTy], &[VTy], &[Op]) {
-            (&job.name, &job.params, &job.locals, &job.ops)
+        fn parts(job: &Job) -> clif::Def<'_> {
+            clif::Def {
+                name: &job.name,
+                params: &job.params,
+                result: job.result,
+                locals: &job.locals,
+                ops: &job.ops,
+            }
         }
         let (defined, index) = match &work {
             Work::Function(job) => (self.module.define(&[parts(job)]), None),

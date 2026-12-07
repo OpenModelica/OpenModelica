@@ -169,6 +169,9 @@ mod clif;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/native.rs"]
 mod native;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/native_glue.rs"]
+mod native_glue;
 
 // MetaModelica-facing entry points: `translateModel`, `runSimulation`,
 // `finishCompile`, `emitStandalone`, `runSimulationWasmtime`.

@@ -7378,6 +7378,12 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
   )
 end equation_impl2;
 
+template cFile(String fileNamePrefix, String suffix)
+  "The name of a generated C file for the makefile; nothing for a file that is native code."
+::=
+  if System.nativeFile(makeC89Identifier(fileNamePrefix), suffix) then "" else '<%fileNamePrefix%><%suffix%>'
+end cFile;
+
 template equation_call(SimEqSystem eq, String modelNamePrefix, Context context)
   "Generates either a normal or jacobian equation depending on context.
    ToDo: add other cases?"
@@ -8584,8 +8590,8 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   FILEPREFIX=<%fileNamePrefix%>
   MAINFILE=$(FILEPREFIX).c
   CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
-  <%fileNamePrefix%>_01exo.c <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%fileNamePrefix%>_04set.c <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%fileNamePrefix%>_07dly.c \
-  <%fileNamePrefix%>_08bnd.c <%fileNamePrefix%>_09alg.c <%fileNamePrefix%>_10asr.c <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
+  <%cFile(fileNamePrefix, "_01exo.c")%> <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%cFile(fileNamePrefix, "_04set.c")%> <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%cFile(fileNamePrefix, "_07dly.c")%> \
+  <%fileNamePrefix%>_08bnd.c <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
   <%fileNamePrefix%>_15syn.c <%fileNamePrefix%>_16dae.c <%fileNamePrefix%>_18spd.c <%extraFiles |> extraFile => extraFile ;separator=" "%>
   GENERATEDFILES=$(MAINFILE) $(FILEPREFIX).makefile $(FILEPREFIX)_literals.h $(FILEPREFIX)_functions.h $(CFILES)
 
@@ -8640,8 +8646,8 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   MAINFILE=<%fileNamePrefix%>.c
   MAINOBJ=<%fileNamePrefix%>.o
   CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
-  <%fileNamePrefix%>_01exo.c <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%fileNamePrefix%>_04set.c <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%fileNamePrefix%>_07dly.c \
-  <%fileNamePrefix%>_08bnd.c <%fileNamePrefix%>_09alg.c <%fileNamePrefix%>_10asr.c <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
+  <%cFile(fileNamePrefix, "_01exo.c")%> <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%cFile(fileNamePrefix, "_04set.c")%> <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%cFile(fileNamePrefix, "_07dly.c")%> \
+  <%fileNamePrefix%>_08bnd.c <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
   <%fileNamePrefix%>_15syn.c <%fileNamePrefix%>_16dae.c <%fileNamePrefix%>_18spd.c <%extraFiles |> extraFile => ' \<%\n%>  <%extraFile%>'%>
 
   OFILES=$(CFILES:.c=.o) <%System.nativeObjects(makeC89Identifier(fileNamePrefix))%>
