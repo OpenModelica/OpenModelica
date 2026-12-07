@@ -352,6 +352,22 @@ pub(super) fn glue(
         files.push("_12jac.c");
     }
 
+    // The files that have no code: the mixed systems of a model without them,
+    // the functions and records of a model without functions. The templates
+    // still write them; the makefile does not compile them.
+    if sim_code.modelInfo.varInfo.numMixedSystems == 0 {
+        files.push("_11mix.c");
+    }
+    if sim_code.modelInfo.functions.is_empty()
+        && sim_code.recordDecls.is_empty()
+        && sim_code.literals.is_empty()
+        && sim_code.generic_loop_calls.is_empty()
+        && sim_code.externalFunctionIncludes.is_empty()
+    {
+        files.push("_functions.c");
+        files.push("_records.c");
+    }
+
     // `simulationFile`, the main file.
     if let Some(main) = main_file(sim_code, prefix, guid, state, done, by_name, literals) {
         work.extend(main);
