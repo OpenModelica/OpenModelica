@@ -1322,6 +1322,12 @@ end SimCodeFunction;
 
 package SimCodeCodegenUtil
 
+  function nativeEquationCalls
+    input String modelNamePrefix;
+    input list<SimCode.SimEqSystem> eqs;
+    output list<tuple<SimCode.SimEqSystem, String>> calls;
+  end nativeEquationCalls;
+
   function discreteChangeRanges
     input SimCodeVar.SimVars vars;
     output list<Integer> ranges;

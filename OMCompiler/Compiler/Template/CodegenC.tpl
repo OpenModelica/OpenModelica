@@ -7165,9 +7165,11 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
   Residual equations are handled differently."
 ::=
   let OMC_NO_OPT = if noOpt then 'OMC_DISABLE_OPT<%\n%>' else (match eq case SES_LINEAR(__) then 'OMC_DISABLE_OPT<%\n%>')
-  let native = match eq
-    case SES_SIMPLE_ASSIGN(__)
-    case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
+  let native = match context
+    case JACOBIAN_CONTEXT(__) then ""
+    else (match eq
+      case SES_SIMPLE_ASSIGN(__)
+      case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native"))
   match eq
 
     case SES_ALIAS(__) then 'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%aliasOf%>(DATA *data, threadData_t *threadData);<%\n%>'
@@ -7376,14 +7378,28 @@ template equations_call(list<SimEqSystem> eqs, String modelNamePrefix, Context c
     // Stop at an equation that raised: the ones after it must not run and
     // report asserts of their own. Direct calls, since one indirect call site
     // with thousands of targets mispredicts; the cap bounds inlining.
+    // A native function stands in for the inlining of a run of native equations.
+    let runsOf = match context
+      case JACOBIAN_CONTEXT() then ""
+      else if optimize then modelNamePrefix else ""
     let calls = (List.partition(eqs, 500) |> part =>
         let chunk = '<%symbolName(modelNamePrefix, "eqChunk")%>_<%System.tmpTickIndex(2)%>'
+        let &runDecls = buffer ""
+        let partCalls = (SimCodeCodegenUtil.nativeEquationCalls(runsOf, part) |> (eq, run) =>
+            match run
+            case "" then '<%name%>_<%equationIndexGeneral(eq)%>(<%args%>); if (OMC_ERROR_RAISED()) break;'
+            case "-" then ''
+            else
+              let &runDecls += 'extern void <%run%>(<%params%>);<%\n%>'
+              '<%run%>(<%args%>); if (OMC_ERROR_RAISED()) break;'
+          ; separator="\n")
         let &chunks +=
           <<
+          <%runDecls%>
           <%if optimize then "" else "OMC_DISABLE_OPT\n"%>static void <%chunk%>(<%params%>)
           {
             do {
-              <%part |> eq => '<%name%>_<%equationIndexGeneral(eq)%>(<%args%>); if (OMC_ERROR_RAISED()) break;'; separator="\n"%>
+              <%partCalls%>
             } while (0);
           }
 

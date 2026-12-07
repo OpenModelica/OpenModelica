@@ -693,6 +693,9 @@ algorithm
             generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
           end if;
         end for;
+        if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+          CodegenWasmJit.nativeEquationsFinish(simCode);
+        end if;
         // write the makefile last!
         Tpl.closeFile(Tpl.tplCallWithFailError3(CodegenC.simulationMakefile,Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
       then ();

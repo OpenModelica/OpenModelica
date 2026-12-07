@@ -711,6 +711,15 @@ public function nativeEquation
   external "C" native = System_nativeEquation(modelNamePrefix, index);
 end nativeEquation;
 
+public function nativeRuns
+  "For each equation of a call sequence: the function that runs it and the native
+   equations after it as one, - for an equation such a function runs, or nothing."
+  input String modelNamePrefix;
+  input list<Integer> indices;
+  output list<String> runs;
+  external "C" runs = System_nativeRuns(modelNamePrefix, indices);
+end nativeRuns;
+
 public function nativeObjects
   "The object files CodegenWasmJit.nativeEquations wrote for the model with this symbol prefix, separated by spaces."
   input String modelNamePrefix;

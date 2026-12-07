@@ -1,11 +1,14 @@
 //! Native code for the equations of a C or C+Rust model: each equation this can
 //! lower becomes `<prefix>_eqFunction_<index>` in an object file
 //! `<prefix>_native<k>.o`, and the C templates declare those functions instead
-//! of defining them.
+//! of defining them. Where the templates call such equations one after the other,
+//! they call one function `<prefix>_eqRun_<n>` instead, which [`finish`] writes
+//! to `<prefix>_native_run<k>.o`: the C compiler inlines its equation functions
+//! into their callers, and this stands in for that.
 
 use super::*;
-use crate::CodegenWasmJitFunctions::c_data::{CData, abi};
-use crate::CodegenWasmJitFunctions::{VTy, mem_arg};
+use crate::CodegenWasmJitFunctions::c_data::{CData, ERROR_STATE, abi};
+use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 
 /// An offset no region holds, for what a C model keeps elsewhere.
 const NOT_C_DATA: SimOff = (1 << 31) - 8;
@@ -13,6 +16,7 @@ const NOT_C_DATA: SimOff = (1 << 31) - 8;
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
 pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<i32>, Vec<String>)> {
+    STATE.with(|s| s.borrow_mut().take());
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     let mi = &sim_code.modelInfo;
     if has_symbolic_dims(&mi.vars) {
@@ -76,10 +80,16 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
         ..sim_ctx(&var_map)
     };
 
-    let by_name: HashMap<String, FnInfo> = HashMap::default();
-    let eq_index: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
-    let mut literals = Literals::default();
-    let last_eq = core::mem::offset_of!(abi::threadData_t, lastEquationSolved) as u32;
+    let mut state = State {
+        prefix: prefix.to_string(),
+        file_prefix: sim_code.fileNamePrefix.to_string(),
+        sim,
+        array_runs,
+        eqs: HashMap::default(),
+        threads: openmodelica_util::Config::noProc()?.max(1) as usize,
+    };
+    // The lists the C templates emit with `contextSimulationDiscrete`. The start
+    // value equations are `contextOther`, which has other relations and divisions.
     let lists = [
         &sim_code.allEquations,
         &sim_code.initialEquations,
@@ -87,38 +97,45 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
         &sim_code.removedInitialEquations,
         &sim_code.parameterEquations,
         &sim_code.removedEquations,
-        &sim_code.startValueEquations,
         &sim_code.algorithmAndEquationAsserts,
     ];
+    let mut candidates = Vec::new();
+    for eq in lists.into_iter().flat_map(lst) {
+        with_nested(eq, &mut candidates);
+    }
+    let by_name: HashMap<String, FnInfo> = HashMap::default();
+    let mut literals = Literals::default();
     let mut seen: HashSet<i32> = HashSet::default();
     let mut declined: Declined = Default::default();
+    let mut lowered: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
+    let start = std::time::Instant::now();
+    let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
     let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>| -> Option<Job> {
         let index = match &**eq {
-            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } => index,
+            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } => *index,
             // Other statements wait for the event and start-value rules of an
             // algorithm section.
             SimCode::SimEqSystem::SES_ALGORITHM { index, statements, .. }
                 if lst(statements).all(|s| matches!(&**s, DAE::Statement::STMT_ASSERT { .. })) =>
             {
-                index
+                *index
             }
             _ => return None,
         };
-        if !seen.insert(*index) {
+        if !seen.insert(index) {
             return None;
         }
-        let mut ctx = FnCtx::new_native(sim.clone(), &by_name, &mut literals);
-        ctx.eq = *index;
-        match lower_equation_inner(&mut ctx, eq, &eq_index) {
+        let t = std::time::Instant::now();
+        let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+        let job = match lower_one(&mut ctx, eq, index) {
             Ok(()) => {
-                ctx.emit(we::Instruction::LocalGet(1));
-                ctx.emit(we::Instruction::I32Const(*index));
-                ctx.emit(we::Instruction::I32Store(mem_arg(last_eq, 2)));
                 let (locals, ops) = ctx.finish_native();
+                lowered.insert(index, eq.clone());
                 Some(Job {
-                    index: *index,
+                    name: format!("{prefix}_eqFunction_{index}"),
+                    index: Some(index),
                     locals,
                     ops,
                 })
@@ -127,13 +144,224 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
                 *declined.entry(why).or_default() += 1;
                 None
             }
+        };
+        lowering += t.elapsed();
+        job
+    };
+    let jobs = candidates.into_iter().filter_map(|eq| lower(eq));
+    let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
+    for (why, n) in made.declined {
+        *declined.entry(why).or_default() += n;
+    }
+    if std::env::var_os("OMC_NATIVE_STATS").is_some() {
+        eprintln!(
+            "CodegenNative: {prefix}: {} equations compiled, {} objects; {:.2} s wall on {} threads ({:.2} s lowering, {:.2} s compiling)",
+            made.done.len(),
+            made.objects.len(),
+            start.elapsed().as_secs_f64(),
+            state.threads,
+            lowering.as_secs_f64(),
+            made.busy.as_secs_f64(),
+        );
+        for (why, n) in &declined {
+            eprintln!("CodegenNative:   {n} declined: {why}");
+        }
+    }
+    let done: HashSet<i32> = made.done.iter().copied().collect();
+    lowered.retain(|index, _| done.contains(index));
+    state.eqs = lowered;
+    STATE.with(|s| *s.borrow_mut() = Some(state));
+    Ok((made.done, made.objects))
+}
+
+/// What [`finish`] needs of [`compile`]'s model.
+struct State {
+    prefix: String,
+    file_prefix: String,
+    sim: SimCtx,
+    array_runs: ArrayRuns,
+    /// The equations that are native code.
+    eqs: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>>,
+    threads: usize,
+}
+
+thread_local! {
+    static STATE: std::cell::RefCell<Option<State>> = const { std::cell::RefCell::new(None) };
+}
+
+/// One equation in an equation function: its body, then C's
+/// `threadData->lastEquationSolved = index`.
+fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, index: i32) -> Result<()> {
+    let nested: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
+    ctx.eq = index;
+    lower_equation_inner(ctx, eq, &nested)?;
+    ctx.emit(we::Instruction::LocalGet(1));
+    ctx.emit(we::Instruction::I32Const(index));
+    ctx.emit(we::Instruction::I32Store(mem_arg(
+        core::mem::offset_of!(abi::threadData_t, lastEquationSolved) as u32,
+        2,
+    )));
+    Ok(())
+}
+
+/// C's `if (OMC_ERROR_RAISED()) break;` after an equation of a run.
+fn emit_error_return(ctx: &mut FnCtx) {
+    ctx.emit(we::Instruction::LocalGet(1));
+    ctx.emit(we::Instruction::I32Load(mem_arg(ERROR_STATE, 2)));
+    ctx.emit(we::Instruction::If(we::BlockType::Empty));
+    ctx.emit(we::Instruction::Return);
+    ctx.emit(we::Instruction::End);
+}
+
+/// A call of the equation function of a native equation, as the C templates
+/// call it.
+fn emit_equation_call(ctx: &mut FnCtx, prefix: &str, index: i32) {
+    ctx.emit(we::Instruction::LocalGet(0));
+    ctx.emit(we::Instruction::LocalGet(1));
+    ctx.emit(Op::CCall(Arc::new(CFn {
+        name: format!("{prefix}_eqFunction_{index}").into(),
+        params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+        result: None,
+    })));
+    emit_error_return(ctx);
+}
+
+/// The object files of the run functions the C templates asked for.
+pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<String>> {
+    let Some(state) = STATE.with(|s| s.borrow_mut().take()).filter(|s| s.prefix == prefix) else {
+        return Ok(Vec::new());
+    };
+    let runs = openmodelica_util::System::take_native_runs(prefix);
+    if runs.is_empty() {
+        return Ok(Vec::new());
+    }
+    crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
+    let _array_dims = ArrayDimsScope::new(&state.array_runs);
+    let by_name: HashMap<String, FnInfo> = HashMap::default();
+    let mut literals = Literals::default();
+    let start = std::time::Instant::now();
+    let mut lower = |(n, run): (usize, Vec<i32>)| -> Job {
+        let fused = (|| {
+            let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+            for index in &run {
+                let eq = state
+                    .eqs
+                    .get(index)
+                    .ok_or("CodegenNative: a run names an equation that is not native")?;
+                // An assertion keeps "reported once" in its equation function.
+                if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+                    emit_equation_call(&mut ctx, prefix, *index);
+                    continue;
+                }
+                let from = ctx.instr_len();
+                lower_one(&mut ctx, eq, *index)?;
+                // Only a call into the runtime raises an error.
+                if ctx.calls_c_since(from) {
+                    emit_error_return(&mut ctx);
+                }
+            }
+            Ok::<_, &'static str>(ctx.finish_native())
+        })();
+        // The templates call the run already: it must exist.
+        let (locals, ops) = fused.unwrap_or_else(|_| {
+            let mut ctx = FnCtx::new_native(state.sim.clone(), &by_name, &mut literals);
+            for index in &run {
+                emit_equation_call(&mut ctx, prefix, *index);
+            }
+            ctx.finish_native()
+        });
+        Job {
+            name: format!("{prefix}_eqRun_{n}"),
+            index: None,
+            locals,
+            ops,
         }
     };
-    let jobs = lists.into_iter().flat_map(lst).filter_map(|eq| lower(eq));
-    let threads = openmodelica_util::Config::noProc()?.max(1) as usize;
-    let file_prefix = sim_code.fileNamePrefix.as_str();
+    let n_runs = runs.len();
+    let jobs = runs.into_iter().enumerate().map(|r| lower(r));
+    let made = run_workers(
+        prefix,
+        &format!("{}_native_run", state.file_prefix),
+        state.threads,
+        jobs,
+    )?;
+    if made.declined.values().sum::<usize>() != 0 {
+        return Err("CodegenNative: a run function did not compile (internal error)");
+    }
+    if std::env::var_os("OMC_NATIVE_STATS").is_some() {
+        eprintln!(
+            "CodegenNative: {prefix}: {n_runs} runs compiled, {} objects; {:.2} s wall ({:.2} s compiling)",
+            made.objects.len(),
+            start.elapsed().as_secs_f64(),
+            made.busy.as_secs_f64(),
+        );
+    }
+    Ok(made.objects)
+}
+
+/// `eq` and the equations inside it that the C templates emit as equation
+/// functions of their own, in the same context.
+fn with_nested<'a>(
+    eq: &'a metamodelica::Ref<SimCode::SimEqSystem>,
+    out: &mut Vec<&'a metamodelica::Ref<SimCode::SimEqSystem>>,
+) {
+    use SimCode::SimEqSystem as E;
+    out.push(eq);
+    match &**eq {
+        E::SES_NONLINEAR {
+            nlSystem,
+            alternativeTearing,
+            ..
+        } => {
+            for inner in lst(&nlSystem.eqs).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.eqs))) {
+                with_nested(inner, out);
+            }
+        }
+        E::SES_MIXED { cont, discEqs, .. } => {
+            with_nested(cont, out);
+            for inner in lst(discEqs) {
+                with_nested(inner, out);
+            }
+        }
+        E::SES_IFEQUATION {
+            ifbranches, elsebranch, ..
+        } => {
+            for inner in lst(ifbranches).flat_map(|(_, eqs)| lst(eqs)).chain(lst(elsebranch)) {
+                with_nested(inner, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+type Declined = std::collections::BTreeMap<&'static str, usize>;
+
+/// Functions sent to a worker at a time.
+const BATCH: usize = 64;
+
+/// A lowered function `void name(DATA*, threadData_t*)`.
+struct Job {
+    name: String,
+    /// The equation, for an equation function.
+    index: Option<i32>,
+    locals: Vec<VTy>,
+    ops: Vec<Op>,
+}
+
+#[derive(Default)]
+struct Compiled {
+    /// The equations whose functions compiled.
+    done: Vec<i32>,
+    declined: Declined,
+    /// Time spent in Cranelift and writing the objects.
+    busy: std::time::Duration,
+    objects: Vec<String>,
+}
+
+/// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
+fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Item = Job>) -> Result<Compiled> {
     let results: Vec<Result<Compiled>> = if threads == 1 {
-        let mut w = Worker::new(prefix, file_prefix, 0)?;
+        let mut w = Worker::new(prefix, format!("{file}0.o"))?;
         jobs.for_each(|j| w.compile(j));
         vec![w.finish()]
     } else {
@@ -144,7 +372,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Job>>(2);
                 senders.push(tx);
                 handles.push(s.spawn(move || {
-                    let mut w = Worker::new(prefix, file_prefix, k)?;
+                    let mut w = Worker::new(prefix, format!("{file}{k}.o"))?;
                     for batch in rx {
                         batch.into_iter().for_each(|j| w.compile(j));
                     }
@@ -174,90 +402,61 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str) -> Result<(Vec<
                 .collect()
         })
     };
-    let mut done = Vec::new();
-    let mut objects = Vec::new();
+    let mut all = Compiled::default();
     for r in results {
         let c = r?;
-        done.extend(c.done);
-        objects.extend(c.object);
+        all.done.extend(c.done);
+        all.objects.extend(c.objects);
+        all.busy += c.busy;
         for (why, n) in c.declined {
-            *declined.entry(why).or_default() += n;
+            *all.declined.entry(why).or_default() += n;
         }
     }
-    if std::env::var_os("OMC_NATIVE_STATS").is_some() {
-        eprintln!(
-            "CodegenNative: {prefix}: {} equations compiled, {} objects",
-            done.len(),
-            objects.len()
-        );
-        for (why, n) in &declined {
-            eprintln!("CodegenNative:   {n} declined: {why}");
-        }
-    }
-    Ok((done, objects))
+    Ok(all)
 }
 
-type Declined = std::collections::BTreeMap<&'static str, usize>;
-
-/// Equations sent to a worker at a time.
-const BATCH: usize = 64;
-
-/// A lowered equation function.
-struct Job {
-    index: i32,
-    locals: Vec<VTy>,
-    ops: Vec<crate::CodegenWasmJitFunctions::Op>,
-}
-
-struct Compiled {
-    done: Vec<i32>,
-    declined: Declined,
-    /// The object file written, if it has a function.
-    object: Option<String>,
-}
-
-/// Translates equation functions into one object file.
-struct Worker<'a> {
+/// Translates functions into one object file.
+struct Worker {
     module: clif::NativeModule,
-    prefix: &'a str,
     file: String,
-    done: Vec<i32>,
-    declined: Declined,
+    made: Compiled,
+    defined: usize,
 }
 
-impl<'a> Worker<'a> {
-    fn new(prefix: &'a str, file_prefix: &str, k: usize) -> Result<Self> {
+impl Worker {
+    fn new(prefix: &str, file: String) -> Result<Self> {
         Ok(Worker {
             module: clif::NativeModule::new(prefix)?,
-            prefix,
-            file: format!("{file_prefix}_native{k}.o"),
-            done: Vec::new(),
-            declined: Declined::default(),
+            file,
+            made: Compiled::default(),
+            defined: 0,
         })
     }
 
     fn compile(&mut self, job: Job) {
-        let name = format!("{}_eqFunction_{}", self.prefix, job.index);
-        match self.module.define(&name, &[VTy::Ptr, VTy::Ptr], &job.locals, &job.ops) {
-            Ok(()) => self.done.push(job.index),
-            Err(why) => *self.declined.entry(why).or_default() += 1,
+        let t = std::time::Instant::now();
+        match self
+            .module
+            .define(&job.name, &[VTy::Ptr, VTy::Ptr], &job.locals, &job.ops)
+        {
+            Ok(()) => {
+                self.defined += 1;
+                self.made.done.extend(job.index);
+            }
+            Err(why) => *self.made.declined.entry(why).or_default() += 1,
         }
+        self.made.busy += t.elapsed();
     }
 
-    fn finish(self) -> Result<Compiled> {
-        let object = match self.done.is_empty() {
-            true => None,
-            false => {
-                std::fs::write(&self.file, self.module.finish()?)
-                    .map_err(|_| "CodegenNative: cannot write the object file")?;
-                Some(self.file)
-            }
-        };
-        Ok(Compiled {
-            done: self.done,
-            declined: self.declined,
-            object,
-        })
+    fn finish(mut self) -> Result<Compiled> {
+        let t = std::time::Instant::now();
+        if self.defined != 0 {
+            std::fs::write(&self.file, self.module.finish()?)
+                .map_err(|_| "CodegenNative: cannot write the object file")?;
+            self.made.objects.push(self.file);
+        }
+        self.made.busy += t.elapsed();
+        Ok(self.made)
     }
 }
 

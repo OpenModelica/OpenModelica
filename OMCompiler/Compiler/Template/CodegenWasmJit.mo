@@ -217,6 +217,13 @@ function nativeEquations
 algorithm
 end nativeEquations;
 
+function nativeEquationsFinish
+  " Write the object files of the functions System.nativeRuns handed out to the
+    C templates for the model in `simCode`. Implemented in Rust. "
+  input SimCode.SimCode simCode;
+algorithm
+end nativeEquationsFinish;
+
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty
     value for a flag that takes none). One it cannot is dropped rather than baked

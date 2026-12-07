@@ -1176,30 +1176,86 @@ pub fn tmpTickReset(start: i32) {
     });
 }
 
-/// Per model symbol prefix: the equations that are native code rather than C,
-/// and the object files that hold them (`CodegenWasmJit.nativeEquations`).
-static NATIVE_EQUATIONS: std::sync::Mutex<Option<HashMap<String, (std::collections::HashSet<i32>, Vec<String>)>>> =
-    std::sync::Mutex::new(None);
+/// What `CodegenWasmJit.nativeEquations` compiled for one model.
+#[derive(Default)]
+struct NativeModel {
+    /// The equations that are native code rather than C.
+    eqs: std::collections::HashSet<i32>,
+    objects: Vec<String>,
+    /// The sequences of equations the C templates call as one function,
+    /// `<prefix>_eqRun_<position>`.
+    runs: Vec<Vec<i32>>,
+    run_ids: HashMap<Vec<i32>, usize>,
+}
+
+/// By model symbol prefix.
+static NATIVE_MODELS: std::sync::Mutex<Option<HashMap<String, NativeModel>>> = std::sync::Mutex::new(None);
+
+/// Equations in one run function at most.
+const NATIVE_RUN_MAX: usize = 64;
+
+fn native_model<R>(prefix: &str, f: impl FnOnce(&mut NativeModel) -> R) -> R {
+    let mut all = NATIVE_MODELS.lock().unwrap_or_else(|e| e.into_inner());
+    f(all.get_or_insert_default().entry(prefix.to_string()).or_default())
+}
 
 pub fn set_native_equations(prefix: &str, eqs: std::collections::HashSet<i32>, objects: Vec<String>) {
-    let mut all = NATIVE_EQUATIONS.lock().unwrap_or_else(|e| e.into_inner());
-    all.get_or_insert_default().insert(prefix.to_string(), (eqs, objects));
+    native_model(prefix, |m| {
+        *m = NativeModel {
+            eqs,
+            objects,
+            ..Default::default()
+        }
+    });
+}
+
+pub fn add_native_objects(prefix: &str, objects: Vec<String>) {
+    native_model(prefix, |m| m.objects.extend(objects));
+}
+
+/// The runs `nativeRuns` handed out, in the order of their numbers.
+pub fn take_native_runs(prefix: &str) -> Vec<Vec<i32>> {
+    native_model(prefix, |m| {
+        m.run_ids.clear();
+        core::mem::take(&mut m.runs)
+    })
 }
 
 pub fn nativeEquation(modelNamePrefix: ArcStr, index: i32) -> bool {
-    let all = NATIVE_EQUATIONS.lock().unwrap_or_else(|e| e.into_inner());
-    all.as_ref()
-        .and_then(|m| m.get(modelNamePrefix.as_str()))
-        .is_some_and(|(eqs, _)| eqs.contains(&index))
+    native_model(modelNamePrefix.as_str(), |m| m.eqs.contains(&index))
 }
 
 pub fn nativeObjects(modelNamePrefix: ArcStr) -> ArcStr {
-    let all = NATIVE_EQUATIONS.lock().unwrap_or_else(|e| e.into_inner());
-    all.as_ref()
-        .and_then(|m| m.get(modelNamePrefix.as_str()))
-        .map(|(_, objects)| objects.join(" "))
-        .unwrap_or_default()
-        .into()
+    native_model(modelNamePrefix.as_str(), |m| m.objects.join(" ")).into()
+}
+
+/// For each equation of a call sequence: the function that runs it and the
+/// native equations after it as one, `-` for an equation such a function runs,
+/// or nothing for an equation to call by itself.
+pub fn nativeRuns(modelNamePrefix: ArcStr, indices: List<i32>) -> List<ArcStr> {
+    let indices: Vec<i32> = (&*indices).into_iter().copied().collect();
+    let mut out: Vec<ArcStr> = vec![literal!(""); indices.len()];
+    native_model(modelNamePrefix.as_str(), |m| {
+        let mut i = 0;
+        while i < indices.len() {
+            let mut n = 0;
+            while n < NATIVE_RUN_MAX && i + n < indices.len() && m.eqs.contains(&indices[i + n]) {
+                n += 1;
+            }
+            if n >= 2 {
+                let run = indices[i..i + n].to_vec();
+                let next = m.runs.len();
+                let id = *m.run_ids.entry(run.clone()).or_insert(next);
+                if id == next {
+                    m.runs.push(run);
+                }
+                out[i] = format!("{modelNamePrefix}_eqRun_{id}").into();
+                out[i + 1..i + n].fill(literal!("-"));
+            }
+            i += n.max(1);
+        }
+    });
+    out.into_iter().collect()
 }
 
 pub fn tmpTickIndex(index: i32) -> i32 {

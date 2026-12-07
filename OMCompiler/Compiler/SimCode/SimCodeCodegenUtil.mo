@@ -565,6 +565,15 @@ algorithm
   end match;
 end eqInfo;
 
+public function nativeEquationCalls
+  "Pairs each equation of a call sequence with what System.nativeRuns says of it."
+  input String modelNamePrefix;
+  input list<SimCode.SimEqSystem> eqs;
+  output list<tuple<SimCode.SimEqSystem, String>> calls;
+algorithm
+  calls := List.zip(eqs, System.nativeRuns(modelNamePrefix, list(simEqSystemIndex(e) for e in eqs)));
+end nativeEquationCalls;
+
 public function simEqSystemIndex
   input SimCode.SimEqSystem eq;
   output Integer index;

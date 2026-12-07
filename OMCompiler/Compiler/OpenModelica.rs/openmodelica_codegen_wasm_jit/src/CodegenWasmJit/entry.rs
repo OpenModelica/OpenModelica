@@ -279,6 +279,22 @@ pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<(
     Ok(())
 }
 
+/// `CodegenWasmJit.nativeEquationsFinish`: write the run functions the C
+/// templates called (`System.nativeRuns`) since [`nativeEquations`].
+pub fn nativeEquationsFinish(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<()> {
+    let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let id: ArcStr = "CodegenNative".into();
+        openmodelica_error::ErrorExt::setCheckpoint(id.clone());
+        let objects = native::finish(&simCode, &prefix);
+        openmodelica_error::ErrorExt::rollBack(id);
+        // The generated C calls these functions: without them it does not link.
+        openmodelica_util::System::add_native_objects(&prefix, objects?);
+    }
+    Ok(())
+}
+
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish
 /// compiling. Called from `buildModel`'s compile phase (the wasm-jit counterpart
 /// of `compileModel` building the C executable) so the JIT-compile cost is

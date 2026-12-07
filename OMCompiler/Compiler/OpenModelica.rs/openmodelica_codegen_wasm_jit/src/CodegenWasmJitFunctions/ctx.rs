@@ -797,6 +797,11 @@ impl<'a> FnCtx<'a> {
         self.instrs.len()
     }
 
+    /// Whether the instructions from `from` on call a C function.
+    pub(crate) fn calls_c_since(&self, from: usize) -> bool {
+        self.instrs[from..].iter().any(|op| matches!(op, Op::CCall(_)))
+    }
+
     pub(crate) fn emit(&mut self, i: impl Into<Op>) {
         let i = i.into();
         // Track structured-control nesting so `break`/`continue` can compute their
