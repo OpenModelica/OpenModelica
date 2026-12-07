@@ -1142,3 +1142,17 @@ pub(crate) fn emit_time_unvarying(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> 
     ctx.emit(we::Instruction::I32Store(mem_arg(data.time_unvarying, 2)));
     Ok(())
 }
+
+/// For a scalar Real variable or parameter `cref`: whether it is a parameter,
+/// and its index in `realVars` or `realParameter`.
+pub(crate) fn real_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option<(bool, u32)> {
+    let slot = sim.vars.get(&sim_var_key(sim, cref).ok()?)?;
+    if slot.heap || slot.negate != Neg::None || slot.wty != WTy::F64 {
+        return None;
+    }
+    match sim.c_data.as_ref()?.resolve(plain_off(slot.off).ok()?).ok()? {
+        (CRegion::RealVars, rel) => Some((false, rel / 8)),
+        (CRegion::RealParameter, rel) => Some((true, rel / 8)),
+        _ => None,
+    }
+}

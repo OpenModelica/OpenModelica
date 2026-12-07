@@ -88,6 +88,10 @@ pub(crate) enum Op {
     PtrIndex(u32),
     /// Native code only: push a C `long`.
     CLong(i32),
+    /// Native code only: push a C `size_t`.
+    CSize(u32),
+    /// Native code only: push the address of a C function.
+    CFnAddr(Arc<CFn>),
     /// Native code only: push the address of this many bytes of the stack frame.
     CScratch(u32),
     /// Native code only: push the address of the `int` with this number, which
@@ -116,6 +120,8 @@ impl Op {
             | Op::CNamed(_)
             | Op::PtrIndex(_)
             | Op::CLong(_)
+            | Op::CSize(_)
+            | Op::CFnAddr(_)
             | Op::CScratch(_)
             | Op::CStatic(_) => {
                 unreachable!("native operation in a wasm module")

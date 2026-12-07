@@ -517,6 +517,18 @@ impl Translator<'_> {
             Op::CConst(bytes) => return self.constant(bytes.to_vec(), 8),
             Op::CSymbol(name) => return self.symbol(name, true),
             Op::CNamed(name) => return self.symbol(name, false),
+            Op::CSize(value) => {
+                let v = self.b.ins().iconst(types::I64, i64::from(*value));
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CFnAddr(f) => {
+                let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
+                let fref = self.import(&f.name, &params, f.result.map(ty))?;
+                let v = self.b.ins().func_addr(types::I64, fref);
+                self.stack.push(v);
+                return Ok(());
+            }
             Op::CLong(value) => {
                 let t = match core::mem::size_of::<core::ffi::c_long>() {
                     8 => types::I64,
@@ -792,7 +804,8 @@ impl Translator<'_> {
         self.call_import(&f.name, &params, f.result.map(ty))
     }
 
-    fn call_import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<()> {
+    /// The function `name` of another object, for a call or its address.
+    fn import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<ir::FuncRef> {
         let id = match self.imports.get(name) {
             Some(id) => *id,
             None => {
@@ -807,14 +820,18 @@ impl Translator<'_> {
                 id
             }
         };
-        let fref = match self.frefs.get(&id) {
+        Ok(match self.frefs.get(&id) {
             Some(f) => *f,
             None => {
                 let f = self.module.declare_func_in_func(id, self.b.func);
                 self.frefs.insert(id, f);
                 f
             }
-        };
+        })
+    }
+
+    fn call_import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<()> {
+        let fref = self.import(name, params, result)?;
         let mut args = Vec::with_capacity(params.len());
         for p in params.iter().rev() {
             args.push(self.pop_ty(*p)?);

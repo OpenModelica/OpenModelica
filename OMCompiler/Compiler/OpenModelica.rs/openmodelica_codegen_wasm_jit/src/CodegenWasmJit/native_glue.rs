@@ -333,6 +333,12 @@ pub(super) fn glue(
         files.push("_05evt.c");
     }
 
+    // `simulationFile_nls`.
+    if let Some(systems) = nonlinear_file(sim_code, prefix, state, done) {
+        work.extend(systems);
+        files.push("_02nls.c");
+    }
+
     // `optimizationComponents` of a model without an optimization goal.
     if sim_code.classAttributes.is_empty() {
         for (name, params) in [
@@ -728,5 +734,304 @@ fn events(
         vec![VTy::Ptr; 2],
         Some(VTy::F64),
     ));
+    Some(work)
+}
+
+/// util/varinfo.h.
+const VAR_TYPE_REAL: i32 = 1;
+const VAR_KIND_VARIABLE: i32 = 2;
+const VAR_KIND_PARAMETER: i32 = 3;
+
+/// The nonlinear systems the C templates emit for `eqs`, the systems inside a
+/// system first; `None` for a dynamically torn system.
+fn nonlinear_systems<'a>(
+    eqs: &'a List<metamodelica::Ref<SimCode::SimEqSystem>>,
+    out: &mut Vec<&'a metamodelica::Ref<SimCode::NonlinearSystem>>,
+) -> Option<()> {
+    use SimCode::SimEqSystem as E;
+    for eq in lst(eqs) {
+        let system = match &**eq {
+            E::SES_MIXED { cont, .. } => &**cont,
+            other => other,
+        };
+        if let E::SES_NONLINEAR {
+            nlSystem,
+            alternativeTearing,
+            ..
+        } = system
+        {
+            if alternativeTearing.is_some() {
+                return None;
+            }
+            nonlinear_systems(&nlSystem.eqs, out)?;
+            out.push(nlSystem);
+        }
+    }
+    Some(())
+}
+
+/// `sysData->sparsePattern` of `initializeSparsePattern<name>`: `sysData` is
+/// local `system`, of a struct with the pattern at `field`. The index vectors
+/// and the colors are computed here and copied.
+fn emit_sparse_pattern(
+    b: &mut Body,
+    system: u32,
+    field: usize,
+    jacobian: Option<&SimCode::JacobianMatrix>,
+) -> Option<()> {
+    let field = field as u32;
+    let pattern = jacobian.filter(|jm| !jm.sparsity.is_empty());
+    let Some(jm) = pattern else {
+        let null = b.local(VTy::Ptr);
+        b.op(I::LocalGet(system));
+        b.op(I::LocalGet(null));
+        b.op(Op::PtrStore(field));
+        return Some(());
+    };
+    let columns: Vec<Vec<i32>> = lst(&jm.sparsity)
+        .map(|(_, rows)| lst(rows).copied().collect())
+        .collect();
+    let n = columns.len();
+    let mut lead = vec![0i32];
+    for column in &columns {
+        lead.push(lead[lead.len() - 1] + column.len() as i32);
+    }
+    let index: Vec<i32> = columns.concat();
+    let mut colors = vec![0i32; n];
+    for (k, columns_of_color) in lst(&jm.coloredCols).enumerate() {
+        for column in lst(columns_of_color) {
+            *colors.get_mut(usize::try_from(*column).ok()?)? = k as i32 + 1;
+        }
+    }
+    let sp = b.local(VTy::Ptr);
+    b.op(I::I32Const(n as i32));
+    b.op(I::I32Const(index.len() as i32));
+    b.op(I::I32Const(jm.maxColorCols));
+    b.call("allocSparsePattern", &[VTy::I32; 3], Some(VTy::Ptr));
+    b.op(I::LocalSet(sp));
+    b.op(I::LocalGet(system));
+    b.op(I::LocalGet(sp));
+    b.op(Op::PtrStore(field));
+    for (target, values) in [
+        (offset_of!(abi::SPARSE_PATTERN, leadindex), lead),
+        (offset_of!(abi::SPARSE_PATTERN, index), index),
+        (offset_of!(abi::SPARSE_PATTERN, colorCols), colors),
+    ] {
+        if values.is_empty() {
+            continue;
+        }
+        b.op(I::LocalGet(sp));
+        b.op(Op::PtrLoad(target as u32));
+        b.op(Op::CSize(4 * values.len() as u32));
+        b.op(Op::CInts(values.into()));
+        // memcpy(target, values, size)
+        let (size, source) = (b.local(VTy::Ptr), b.local(VTy::Ptr));
+        b.op(I::LocalSet(source));
+        b.op(I::LocalSet(size));
+        b.op(I::LocalGet(source));
+        b.op(I::LocalGet(size));
+        b.call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr));
+        b.op(I::Drop);
+    }
+    Some(())
+}
+
+/// The functions of `simulationFile_nls` that are not the residual functions:
+/// the static data of each system and `initialNonLinearSystem`. `None` when a
+/// system or one of its inner equations is not native, or its data is not
+/// lowered.
+fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
+    use crate::CodegenWasmJitFunctions::c_runtime::real_position;
+    use abi::NONLINEAR_SYSTEM_DATA as S;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let mut systems = Vec::new();
+    nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems)?;
+    let mut work = Vec::new();
+    let size = core::mem::size_of::<S>() as u32;
+    let null_fn = |b: &mut Body, base: u32, field: usize| {
+        let null = b.local(VTy::Ptr);
+        b.op(I::LocalGet(base));
+        b.op(I::LocalGet(null));
+        b.op(Op::PtrStore(field as u32));
+    };
+    // `initialNonLinearSystem(int nNonLinearSystems, NONLINEAR_SYSTEM_DATA*)`.
+    let mut table = Body::new(&[VTy::I32, VTy::Ptr]);
+    for nls in &systems {
+        let index = nls.index;
+        if !done.contains(&index) || !lst(&nls.eqs).all(|eq| is_native(eq, done)) {
+            return None;
+        }
+        let jacobian = nls.jacobianMatrix.as_ref();
+        if jacobian.is_some_and(|jm| {
+            !jm.nonlinear.is_empty() || matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })
+        }) {
+            return None;
+        }
+        let crefs: Vec<&metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).collect();
+
+        // initializeStaticDataNLS<index>(data, threadData, sysData,
+        // initSparsePattern, initNonlinearPattern)
+        let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32]);
+        let (info, model) = (b.simulation_info(), b.local(VTy::Ptr));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+        b.op(I::LocalSet(model));
+        for (k, cref) in crefs.iter().enumerate() {
+            let (parameter, position) = real_position(&state.sim, cref)?;
+            let kind = if parameter {
+                VAR_KIND_PARAMETER
+            } else {
+                VAR_KIND_VARIABLE
+            };
+            for (field, getter, typed) in [
+                (offset_of!(S, positiveNominal), "getPositiveNominalFromScalarIdx", false),
+                (offset_of!(S, nominalSign), "getNominalSignFromScalarIdx", false),
+                (offset_of!(S, min), "getMinFromScalarIdx", true),
+                (offset_of!(S, max), "getMaxFromScalarIdx", true),
+            ] {
+                b.op(I::LocalGet(2));
+                b.op(Op::PtrLoad(field as u32));
+                b.op(I::LocalGet(info));
+                b.op(I::LocalGet(model));
+                if typed {
+                    b.op(I::I32Const(VAR_TYPE_REAL));
+                }
+                b.op(I::I32Const(kind));
+                b.op(Op::CSize(position));
+                match typed {
+                    true => b.call(
+                        getter,
+                        &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr],
+                        Some(VTy::F64),
+                    ),
+                    false => b.call(getter, &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::Ptr], Some(VTy::F64)),
+                }
+                b.op(I::F64Store(mem_arg(8 * k as u32, 3)));
+            }
+        }
+        b.op(I::LocalGet(3));
+        b.op(I::If(we::BlockType::Empty));
+        emit_sparse_pattern(&mut b, 2, offset_of!(S, sparsePattern), jacobian.map(|jm| &**jm))?;
+        b.op(I::End);
+        work.push(b.job(format!("initializeStaticDataNLS{index}"), None));
+
+        // freeStaticDataNLS<index>(data, threadData, sysData)
+        let mut b = Body::new(&[VTy::Ptr; 3]);
+        b.op(I::LocalGet(2));
+        b.op(Op::PtrLoad(offset_of!(S, sparsePattern) as u32));
+        b.call("freeSparsePattern", &[VTy::Ptr], None);
+        null_fn(&mut b, 2, offset_of!(S, sparsePattern));
+        work.push(b.job(format!("freeStaticDataNLS{index}"), None));
+
+        // The entry of `initialNonLinearSystem`.
+        let system = table.local(VTy::Ptr);
+        table.op(I::LocalGet(1));
+        table.op(Op::CSize(u32::try_from(nls.indexNonLinearSystem).ok()?));
+        table.op(Op::PtrIndex(size));
+        table.op(I::LocalSet(system));
+        let format = SimCodeCodegenUtil::nonlinearSystemMatrixFormat(nls).ok()?;
+        let format = match format.as_str() {
+            "OMC_MATRIX_DENSE" => 0,
+            "OMC_MATRIX_SPARSE" => 1,
+            _ => return None,
+        };
+        let inner = lst(&nls.eqs).count() as i32;
+        let columns = jacobian.filter(|jm| !jm.columns.is_empty());
+        for (field, value) in [
+            (offset_of!(S, equationIndex), index),
+            (offset_of!(S, size), crefs.len() as i32),
+            (offset_of!(S, matrixFormat), format),
+            (offset_of!(S, homotopySupport), nls.homotopySupport as i32),
+            (offset_of!(S, mixedSystem), nls.mixedSystem as i32),
+            (offset_of!(S, jacobianIndex), columns.map_or(-1, |jm| jm.jacobianIndex)),
+            (offset_of!(S, torn_plus_residual_size), inner),
+        ] {
+            table.op(I::LocalGet(system));
+            table.op(I::I32Const(value));
+            table.op(I::I32Store(mem_arg(field as u32, 2)));
+        }
+        let mut function = |table: &mut Body, field: usize, name: String, params: usize, result: Option<VTy>| {
+            table.op(I::LocalGet(system));
+            table.op(Op::CFnAddr(Arc::new(CFn {
+                name: name.into(),
+                params: vec![VTy::Ptr; params].into(),
+                result,
+            })));
+            table.op(Op::PtrStore(field as u32));
+        };
+        function(
+            &mut table,
+            offset_of!(S, residualFunc),
+            format!("residualFunc{index}"),
+            4,
+            None,
+        );
+        function(
+            &mut table,
+            offset_of!(S, getIterationVars),
+            format!("getIterationVarsNLS{index}"),
+            2,
+            None,
+        );
+        table.op(I::LocalGet(system));
+        table.op(Op::CFnAddr(Arc::new(CFn {
+            name: format!("initializeStaticDataNLS{index}").into(),
+            params: vec![VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32].into(),
+            result: None,
+        })));
+        table.op(Op::PtrStore(offset_of!(S, initializeStaticNLSData) as u32));
+        function(
+            &mut table,
+            offset_of!(S, freeStaticNLSData),
+            format!("freeStaticDataNLS{index}"),
+            3,
+            None,
+        );
+        match columns {
+            Some(jm) => {
+                let name = &jm.matrixName;
+                function(
+                    &mut table,
+                    offset_of!(S, analyticalJacobianColumn),
+                    format!("{prefix}_functionJac{name}_column"),
+                    4,
+                    Some(VTy::I32),
+                );
+                function(
+                    &mut table,
+                    offset_of!(S, initialAnalyticalJacobian),
+                    format!("{prefix}_initialAnalyticJacobian{name}"),
+                    3,
+                    Some(VTy::I32),
+                );
+            }
+            None => {
+                null_fn(&mut table, system, offset_of!(S, analyticalJacobianColumn));
+                null_fn(&mut table, system, offset_of!(S, initialAnalyticalJacobian));
+            }
+        }
+        null_fn(&mut table, system, offset_of!(S, strictTearingFunctionCall));
+        null_fn(&mut table, system, offset_of!(S, checkConstraints));
+        // eqn_simcode_indices = malloc(n * sizeof(int)), a copy of the indices.
+        let indices: Vec<i32> = lst(&nls.eqs).map(|eq| eq_index_of(eq)).collect();
+        let copy = table.local(VTy::Ptr);
+        table.op(Op::CSize(4 * indices.len() as u32));
+        table.call("malloc", &[VTy::Ptr], Some(VTy::Ptr));
+        table.op(I::LocalSet(copy));
+        table.op(I::LocalGet(system));
+        table.op(I::LocalGet(copy));
+        table.op(Op::PtrStore(offset_of!(S, eqn_simcode_indices) as u32));
+        if !indices.is_empty() {
+            table.op(I::LocalGet(copy));
+            table.op(Op::CInts(indices.clone().into()));
+            table.op(Op::CSize(4 * indices.len() as u32));
+            table.call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr));
+            table.op(I::Drop);
+        }
+    }
+    // The C templates define the function only for a model with systems.
+    if sim_code.modelInfo.varInfo.numNonLinearSystems > 0 {
+        work.push(table.job(format!("{prefix}_initialNonLinearSystem"), None));
+    }
     Some(work)
 }
