@@ -910,6 +910,10 @@ void PlotWindowContainer::saveFigureInModel()
       pCurve->setZOrder(i);
       pPlot->addCurve(std::move(pCurve));
     }
+    // Modelica has no empty array constructor, so a plot without curves cannot be written.
+    if (pPlot->getCurves().empty()) {
+      continue;
+    }
     const bool showsFullTimeRange = timeXAxis && hasTimeValues
         && xMinimum <= timeStart && xMaximum >= timeStop;
     const double timeUnitFactor = timeXAxis && !showsFullTimeRange ? pPlotWindow->getTimeUnitFactor() : 1.0;
@@ -950,6 +954,12 @@ void PlotWindowContainer::saveFigureInModel()
 
     ModelInstance::Model *pModelInstance = pModelWidget->getModelInstance();
     const ModelInstance::DocumentationAnnotation *pDocumentationAnnotation = pModelInstance->getAnnotation()->getDocumentationAnnotation();
+    if (pDocumentationAnnotation && pDocumentationAnnotation->hasInvalidFigures()) {
+      MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica,
+                                                            tr("Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.").arg(figureTitle, className),
+                                                            Helper::scriptingKind, Helper::errorLevel));
+      continue;
+    }
     const ModelInstance::DocumentationAnnotation emptyDocumentation;
     const ModelInstance::DocumentationAnnotation &documentation = pDocumentationAnnotation ? *pDocumentationAnnotation : emptyDocumentation;
     const QString newAnnotation = QString("annotate=%1").arg(documentation.toString(*pFigure, oldFigureTitle));

@@ -1487,6 +1487,10 @@ Für die ausgewählten Modelle werden die lokalen Übersetzungsflags verworfen u
         <translation>Die Modellinstanz für %1 ist nicht verfügbar; die Änderungen an der Dokumentation wurden nicht gespeichert.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation>URL:</translation>
     </message>
@@ -8526,6 +8530,10 @@ Das Python-Programm, in dem omuq installiert ist, unter Werkzeuge &gt; Optionen 
     <message>
         <source>The model instance for %1 is not available; the figure was not saved.</source>
         <translation>Die Modellinstanz für %1 ist nicht verfügbar; die Abbildung wurde nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Save Figure in model %1</source>
