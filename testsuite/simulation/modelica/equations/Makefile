@@ -24,6 +24,7 @@ IfEquationAlgebraicLoop.mos \
 IfEquationUnbalanced.mos \
 IfEquationZeroCrossing.mos \
 ModelBalance1.mos ModelBalance2.mos ModelBalance3.mos ModelBalance4.mos \
+NativeEquations.mos \
 ticket-2337.mos \
 ticket-5206.mos \
 WatchDog1AlgorithmWhen.mos WatchDog2EquationWhen.mos \
