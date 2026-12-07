@@ -302,3 +302,20 @@ pub(crate) fn emit_ls_vector(ctx: &mut FnCtx, index: i32, exps: &[metamodelica::
     }
     Ok(())
 }
+
+/// `functionOutput`: `data->simulationInfo->outputVars[i] = cref` for the Real
+/// outputs.
+pub(crate) fn emit_outputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<()> {
+    use we::Instruction as I;
+    let outputs = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, outputVars) as u32));
+    ctx.emit(I::LocalSet(outputs));
+    for (i, cref) in crefs.iter().enumerate() {
+        ctx.emit(I::LocalGet(outputs));
+        emit_read(ctx, cref)?;
+        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    }
+    Ok(())
+}

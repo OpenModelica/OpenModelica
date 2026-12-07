@@ -152,20 +152,43 @@ pub(super) fn glue(
     let mut files = Vec::new();
     let eq_fn = |index: i32| format!("{prefix}_eqFunction_{index}");
 
-    // `functionAssertsforCheck`. The table of bounds in C only saves the call
-    // of an equation function that would find its condition true.
-    let asserts: Vec<i32> = lst(&sim_code.algorithmAndEquationAsserts)
-        .map(|eq| eq_index_of(eq))
+    // `functionAssertsforCheck`: as the table of bounds in C, an assert that
+    // only bounds a Real variable is not called while the variable is inside.
+    let asserts: Vec<(i32, Option<(u32, f64, f64)>)> = lst(&sim_code.algorithmAndEquationAsserts)
+        .map(|eq| (eq_index_of(eq), assert_bounds(eq, &state.sim)))
         .collect();
-    if asserts.iter().all(|index| done.contains(index)) {
+    if asserts.iter().all(|(index, _)| done.contains(index)) {
         let mut b = Body::model();
-        for index in &asserts {
+        let (reals, value) = (b.local(VTy::Ptr), b.local(VTy::F64));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrLoad(offset_of!(abi::DATA, localData) as u32));
+        b.op(Op::PtrLoad(0));
+        b.op(Op::PtrLoad(offset_of!(abi::SIMULATION_DATA, realVars) as u32));
+        b.op(I::LocalSet(reals));
+        for (index, bounds) in &asserts {
+            if let Some((position, low, high)) = bounds {
+                b.op(I::LocalGet(reals));
+                b.op(I::F64Load(mem_arg(8 * position, 3)));
+                b.op(I::LocalTee(value));
+                b.op(I::F64Const((*low).into()));
+                b.op(I::F64Ge);
+                b.op(I::LocalGet(value));
+                b.op(I::F64Const((*high).into()));
+                b.op(I::F64Le);
+                b.op(I::I32And);
+                b.op(I::I32Eqz);
+                b.op(I::Nop);
+                b.op(I::If(we::BlockType::Empty));
+            }
             b.call_model(eq_fn(*index));
             b.error_raised();
             b.op(I::If(we::BlockType::Empty));
             b.op(I::I32Const(0));
             b.op(I::Return);
             b.op(I::End);
+            if bounds.is_some() {
+                b.op(I::End);
+            }
         }
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_checkForAsserts"), Some(VTy::I32)));
@@ -1499,13 +1522,11 @@ fn main_file(
         || flag(&Flags::HPCOM)
         || Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?
         || info.numInVars != 0
-        || info.numOutVars != 0
         || info.numSetcVars != 0
         || info.numSetbVars != 0
         || info.numDataReconVars != 0
         || info.numRelatedBoundaryConditions != 0
         || !mi.vars.inputVars.is_empty()
-        || !mi.vars.outputVars.is_empty()
         || !sim_code.localKnownVars.is_empty()
         || sim_code.modelStructure.is_some()
         || !lst(&sim_code.allEquations).all(|eq| is_native(eq, done))
@@ -1522,7 +1543,6 @@ fn main_file(
         "data_function",
         "dataReconciliationInputNames",
         "dataReconciliationUnmeasuredVariables",
-        "output_function",
         "setc_function",
         "setb_function",
         "functionLocalKnownVars",
@@ -1531,6 +1551,23 @@ fn main_file(
         b.op(I::I32Const(0));
         work.push(b.job(model(name), Some(VTy::I32)));
     }
+
+    // `functionOutput`.
+    let outputs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&mi.vars.outputVars)
+        .filter(|v| matches!(&*v.type_, DAE::Type::T_REAL { .. }))
+        .map(|v| v.name.clone())
+        .collect();
+    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    crate::CodegenWasmJitFunctions::c_systems::emit_outputs(&mut ctx, &outputs).ok()?;
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: model("output_function"),
+        params: vec![VTy::Ptr; 2],
+        result: Some(VTy::I32),
+        locals,
+        ops,
+    }));
 
     // `functionDAE`.
     let list = model("native_functionDAE");
@@ -2053,4 +2090,73 @@ fn main_file(
     b.call("omc_model_main", &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32], int);
     work.push(b.job("main".to_string(), int));
     Some(work)
+}
+
+/// `assertTableEntry`: for an assert `x >= low`, `x <= high` or both of a Real
+/// variable `x`, its position in `realVars` and the bounds.
+fn assert_bounds(eq: &SimCode::SimEqSystem, sim: &SimCtx) -> Option<(u32, f64, f64)> {
+    use crate::CodegenWasmJitFunctions::c_runtime::real_position;
+    let SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } = eq else {
+        return None;
+    };
+    let mut statements = lst(statements);
+    let (Some(statement), None) = (statements.next(), statements.next()) else {
+        return None;
+    };
+    let DAE::Statement::STMT_ASSERT { cond, .. } = &**statement else {
+        return None;
+    };
+    let literal = |e: &DAE::Exp| match e {
+        DAE::Exp::RCONST { real } => Some(real.0),
+        DAE::Exp::UNARY {
+            operator: DAE::Operator::UMINUS { .. },
+            exp,
+        } => match &**exp {
+            DAE::Exp::RCONST { real } => Some(-real.0),
+            _ => None,
+        },
+        _ => None,
+    };
+    // (position, bound, whether the bound is the low one)
+    let side = |e: &DAE::Exp| -> Option<(u32, f64, bool)> {
+        let DAE::Exp::RELATION {
+            exp1,
+            operator,
+            exp2,
+            index: -1,
+            ..
+        } = e
+        else {
+            return None;
+        };
+        let low = match operator {
+            DAE::Operator::GREATEREQ { .. } => true,
+            DAE::Operator::LESSEQ { .. } => false,
+            _ => return None,
+        };
+        let DAE::Exp::CREF { componentRef, ty } = &**exp1 else {
+            return None;
+        };
+        if !matches!(&**ty, DAE::Type::T_REAL { .. }) {
+            return None;
+        }
+        match real_position(sim, componentRef)? {
+            (false, position) => Some((position, literal(exp2)?, low)),
+            _ => None,
+        }
+    };
+    match &**cond {
+        DAE::Exp::LBINARY {
+            exp1,
+            operator: DAE::Operator::AND { .. },
+            exp2,
+        } => match (side(exp1)?, side(exp2)?) {
+            ((p1, low, true), (p2, high, false)) if p1 == p2 => Some((p1, low, high)),
+            _ => None,
+        },
+        relation => match side(relation)? {
+            (position, low, true) => Some((position, low, f64::INFINITY)),
+            (position, high, false) => Some((position, f64::NEG_INFINITY, high)),
+        },
+    }
 }
