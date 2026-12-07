@@ -1,0 +1,77 @@
+// name: resizableFixedSize
+// keywords: NewBackend resizable
+// status: correct
+//
+// A resizable parameter keeps its value if the structure of the model is not
+// the same for all sizes: a subscript that is not affine in the iterator, or
+// head and tail elements that would overlap for a smaller size. An override of
+// such a parameter is rejected.
+
+loadString("
+model resizableNonAffine
+  parameter Integer N = 6;
+  Real x[N], y[N];
+equation
+  for i in 1:N loop
+    x[i] = time*i;
+  end for;
+  for i in 1:N loop
+    y[i] = x[mod(i, 3) + 1] + x[i];
+  end for;
+end resizableNonAffine;
+
+model resizableOverlap
+  parameter Integer N = 10;
+  Real x[N], y[N];
+equation
+  x[3] = time;
+  x[N - 2] = 2*time;
+  for i in 1:N loop
+    y[i] = x[i] + 1;
+  end for;
+  for i in 1:N - 2 loop
+    y[i] + y[i + 2] = 5*time;
+  end for;
+end resizableOverlap;
+"); getErrorString();
+setCommandLineOptions("--newBackend --resizableArrays"); getErrorString();
+
+simulate(resizableNonAffine, stopTime = 1, simflags = "-override=N=8"); getErrorString();
+val(y[6], 1);
+
+simulate(resizableOverlap, stopTime = 1); getErrorString();
+val(x[1], 1);
+val(x[10], 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "resizableNonAffine_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableNonAffine', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=N=8'",
+//     messages = "LOG_STDOUT        | warning | It is not possible to override the following quantity: N
+// |                 | |       | It seems to be structural, final, protected or evaluated or has a non-constant binding.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The resizable parameter N keeps its value 6, because the structure of the model depends on it in the equation:
+// [FOR-] (6) ($RES_SIM_0)
+// [----] for $i1 in 1:N loop
+// [----]   [SCAL] (1) y[$i1] = x[1 + mod($i1, 3)] + x[$i1]; ($RES_SIM_1)
+// [----] end for;
+// "
+// 7.0
+// record SimulationResult
+//     resultFile = "resizableOverlap_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableOverlap', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The resizable parameter N keeps its value 10, because the structure of the model can depend on the remainder of the division by 2.
+// "
+// 2.0
+// 1.0
+// endResult

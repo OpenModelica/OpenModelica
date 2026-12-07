@@ -1275,7 +1275,8 @@ algorithm
   bind_var := Binding.variability(binding);
   bind_eff_var := Prefixes.effectiveVariability(bind_var);
 
-  if bind_eff_var > comp_eff_var and not InstContext.inFunction(context) then
+  if bind_eff_var > comp_eff_var and not InstContext.inFunction(context) and
+     not (comp_eff_var == Variability.CONSTANT and dependsOnConstantSizesOnly(binding)) then
     Error.addSourceMessage(Error.HIGHER_VARIABILITY_BINDING, {
         InstNode.name(node),
         Prefixes.variabilityString(comp_eff_var),
@@ -1300,6 +1301,32 @@ algorithm
     end if;
   end if;
 end checkComponentBindingVariability;
+
+function dependsOnConstantSizesOnly
+  "true if the binding is above constant only because of resizable sizes that
+  are declared constant (--resizableArrays)"
+  input Binding binding;
+  output Boolean b;
+algorithm
+  b := match binding
+    case Binding.TYPED_BINDING()
+      then Expression.contains(binding.bindingExp, Expression.isResizableCref) and
+           not Expression.contains(binding.bindingExp, isNonConstantCref);
+    else false;
+  end match;
+end dependsOnConstantSizesOnly;
+
+function isNonConstantCref
+  input Expression exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case Expression.CREF(cref = ComponentRef.CREF())
+      then not (ComponentRef.isResizable(exp.cref) and InstNode.isDeclaredConstant(ComponentRef.node(exp.cref)))
+           and ComponentRef.nodeVariability(exp.cref) > Variability.CONSTANT;
+    else false;
+  end match;
+end isNonConstantCref;
 
 function typeBinding
   input output Binding binding;

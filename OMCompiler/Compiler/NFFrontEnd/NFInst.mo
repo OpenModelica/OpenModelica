@@ -2872,7 +2872,7 @@ algorithm
               end try;
 
               if settings.resizableArrays then
-                exp := Expression.map(exp, instResizable);
+                exp := Expression.map(exp, function instResizable(context = context));
               end if;
             then
               Dimension.UNTYPED(exp, false);
@@ -2883,8 +2883,10 @@ algorithm
 end instDimension;
 
 function instResizable
-  "only updates component pointers"
+  "only updates component pointers. Constants and evaluated parameters of the
+  model are resizable with a fixed size, see BackendExtension.Annotations.create."
   input output Expression exp;
+  input InstContext.Type context;
 algorithm
   () := match exp
     local
@@ -2894,8 +2896,7 @@ algorithm
 
     case Expression.CREF(cref = ComponentRef.CREF())
       guard InstNode.isComponent(ComponentRef.node(exp.cref)) and
-            Component.variability(InstNode.component(ComponentRef.node(exp.cref))) == Variability.PARAMETER and
-            not Util.getOptionOrDefault(Component.getEvaluateAnnotation(InstNode.component(ComponentRef.node(exp.cref))), false)
+            isResizableSize(exp.cref, InstNode.component(ComponentRef.node(exp.cref)), context)
       algorithm
         node := ComponentRef.node(exp.cref);
         comp := InstNode.component(node);
@@ -2912,6 +2913,25 @@ algorithm
     else ();
   end match;
 end instResizable;
+
+function isResizableSize
+  input ComponentRef cref;
+  input Component comp;
+  input InstContext.Type context;
+  output Boolean b;
+protected
+  Variability var = Component.variability(comp);
+algorithm
+  if var == Variability.PARAMETER then
+    b := not (Util.getOptionOrDefault(Component.getEvaluateAnnotation(comp), false) and InstContext.inFunction(context));
+  else
+    // constants of other classes can also be looked up through the class
+    // (e.g. Medium.nX), which requires them to stay constant
+    b := var == Variability.CONSTANT and not InstContext.inFunction(context)
+         and InstNode.isRootElement(ComponentRef.node(cref))
+         and not ComponentRef.isPackageConstant(cref);
+  end if;
+end isResizableSize;
 
 function instExpressions
   input InstNode node;

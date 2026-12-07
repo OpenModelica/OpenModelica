@@ -41,7 +41,7 @@ encapsulated uniontype NBResizable
 
 protected
   // frontend imports
-  import NFBackendExtension.{BackendInfo, VariableAttributes};
+  import NFBackendExtension.{BackendInfo, VariableAttributes, VariableKind};
   import Binding = NFBinding;
   import Call = NFCall;
   import ComponentRef = NFComponentRef;
@@ -62,6 +62,8 @@ protected
   import NBDifferentiate.DifferentiationArguments;
   import Replacements = NBReplacements;
   import Solve = NBSolve;
+  import Array;
+  import ErrorExt;
 public
   constant Boolean debug = false; // SET TO TRUE FOR DEBUGGING
   type EvalOrder = enumeration(INDEPENDENT, FORWARD, BACKWARD, FAILED);
@@ -79,10 +81,12 @@ public
     // e: equality constraints
     UnorderedMap<Expression, ParameterList> c2pi, c2pe;
     UnorderedMap<ComponentRef, ConstraintList> p2ci, p2ce;
-    partial function applyFunc
-      input output Type ty;
-    end applyFunc;
-    applyFunc func;
+    UnorderedMap<ComponentRef, String> fixed;
+    UnorderedMap<ComponentRef, Expression> real_values;
+    UnorderedMap<ComponentRef, Integer> bounds;
+    ComponentRef cref;
+    Integer bound;
+    VariablePointers variables;
   algorithm
     varData := match varData
       // only do something if there are resizable variables
@@ -94,8 +98,23 @@ public
         c2pi              := UnorderedMap.new<ParameterList>(Expression.hash, Expression.isEqual);
         c2pe              := UnorderedMap.new<ParameterList>(Expression.hash, Expression.isEqual);
 
+        // parameters that change the structure of the model keep their value
+        real_values := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+        (fixed, bounds) := checkStructure(equations, varData.variables, real_values);
+        if not UnorderedMap.isEmpty(fixed) then
+          (equations, variables) := fixParameters(fixed, real_values, equations, varData.variables);
+          varData.variables := variables;
+        end if;
+
         // find the optimal values for iterators
         EquationPointers.map(equations, function findOptimalResizableValues(parameters = parameters, min_parameters = min_parameters, optimal_values = optimal_values, c2pi = c2pi, c2pe = c2pe));
+
+        // 0 >= H + T - p, see checkStructure
+        for tpl in UnorderedMap.toList(bounds) loop
+          (cref, bound) := tpl;
+          UnorderedSet.add(cref, parameters);
+          UnorderedMap.add(Expression.MULTARY({Expression.INTEGER(bound)}, {Expression.fromCref(cref)}, Operator.makeAdd(Type.INTEGER())), {cref}, c2pi);
+        end for;
 
         // initialize the optimal values for parameters with their min or max attribute (or 0 if none available)
         parameters := UnorderedSet.selfMap(parameters, function setInitialValues(min_parameters = min_parameters, optimal_values = optimal_values));
@@ -122,20 +141,25 @@ public
         computeOptimalValues(optimal_values, c2pi, p2ci, c2pe, p2ce);
 
         // traverse the model and update all values depending on these resizable parameters
-        func := function Type.applyToDims(func = function updateDimension(optimal_values = optimal_values));
-        // update variables
-        varData.variables := VariablePointers.map(varData.variables, function Variable.applyToType(func = func));
-        varData.variables := VariablePointers.mapPtr(varData.variables, function BVariable.updateResizableParameter(optimal_values = optimal_values));
-        varData.variables := VariablePointers.mapPtr(varData.variables, function BVariable.mapExp(funcExp = function Expression.applyToType(func = func), mapFunc = Expression.map));
-        // update equations
-        EquationPointers.mapPtr(equations, function Equation.applyToType(func = func));
-        equations := EquationPointers.mapExp(equations, function Expression.applyToType(func = func));
-        EquationPointers.mapRes(equations, function BVariable.applyToType(func = func));
+        (equations, variables) := applyToTypes(function Type.applyToDims(func = function updateDimension(optimal_values = optimal_values)), equations, varData.variables);
+        varData.variables := VariablePointers.mapPtr(variables, function BVariable.updateResizableParameter(optimal_values = optimal_values));
 
         if Flags.isSet(Flags.DUMP_RESIZABLE) or debug then
           print(optimalValuesToString(optimal_values));
         end if;
-        varData.resizable := true;
+        // the model has to be balanced for the analysis size as for the actual size
+        if not balanceKept(equations, varData.unknowns) then
+          fixed := UnorderedMap.new<String>(ComponentRef.hash, ComponentRef.isEqual);
+          for p in UnorderedSet.toList(parameters) loop
+            if BVariable.checkCref(p, BVariable.isResizableParameter, sourceInfo()) then
+              UnorderedMap.add(p, "the model is not balanced for the size " + Expression.toString(UnorderedMap.getOrFail(p, optimal_values)) + ".", fixed);
+            end if;
+          end for;
+          (equations, variables) := fixParameters(fixed, real_values, equations, varData.variables);
+          varData.variables := variables;
+        end if;
+
+        varData.resizable := List.any(VariablePointers.toList(varData.resizables), BVariable.isResizableParameter);
       then varData;
 
       else algorithm
@@ -366,7 +390,632 @@ protected
   type ParameterList = list<ComponentRef>;
   type ConstraintList = list<Expression>;
   type Occurences = UnorderedSet<Expression>;
+
+  uniontype Separation
+    "the elements of a resizable dimension that are addressed from the start
+    (head H) or from the end (tail T), and the period P of the iterator shifts"
+    record SEPARATION
+      Integer head;
+      Integer tail;
+      Option<Integer> firstShift;
+      Integer period "gcd of the differences of the iterator shifts, 0 if there are none";
+    end SEPARATION;
+
+    function addHead
+      input output Separation sep;
+      input Integer n;
+    algorithm
+      sep.head := intMax(sep.head, n);
+    end addHead;
+
+    function addTail
+      input output Separation sep;
+      input Integer n;
+    algorithm
+      sep.tail := intMax(sep.tail, n);
+    end addTail;
+
+    function addShift
+      input output Separation sep;
+      input Integer shift;
+    algorithm
+      sep := match sep.firstShift
+        local
+          Integer first;
+        case SOME(first) algorithm
+          sep.period := Util.gcd(sep.period, intAbs(shift - first));
+        then sep;
+        else algorithm
+          sep.firstShift := SOME(shift);
+        then sep;
+      end match;
+    end addShift;
+
+    function merge
+      "combines the separations of two equations"
+      input Separation sep1;
+      input Separation sep2;
+      output Separation sep = SEPARATION(intMax(sep1.head, sep2.head), intMax(sep1.tail, sep2.tail),
+        NONE(), Util.gcd(sep1.period, sep2.period));
+    end merge;
+  end Separation;
+
+  constant Separation EMPTY_SEPARATION = Separation.SEPARATION(0, 0, NONE(), 0);
   constant tuple<ComponentRef, Expression> END_TPL = (ComponentRef.EMPTY(), Expression.END());
+
+  function checkStructure
+    "finds the resizable parameters that change the structure of the model and
+    returns the lower bound p >= H + T for the others, see collectSeparation"
+    input EquationPointers equations;
+    input VariablePointers variables;
+    input UnorderedMap<ComponentRef, Expression> real_values;
+    output UnorderedMap<ComponentRef, String> fixed = UnorderedMap.new<String>(ComponentRef.hash, ComponentRef.isEqual);
+    output UnorderedMap<ComponentRef, Integer> bounds = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+  protected
+    UnorderedMap<ComponentRef, Separation> seps = UnorderedMap.new<Separation>(ComponentRef.hash, ComponentRef.isEqual);
+    ComponentRef p;
+    Separation sep;
+    Integer bound;
+  algorithm
+    VariablePointers.map(variables, function checkAdmissibleDimensions(fixed = fixed));
+    EquationPointers.map(equations, function checkAdmissibleEquation(fixed = fixed));
+    EquationPointers.map(equations, function collectSeparation(seps = seps));
+    for tpl in UnorderedMap.toList(seps) loop
+      (p, sep) := tpl;
+      bound := sep.head + sep.tail;
+      if UnorderedMap.contains(p, fixed) then
+        // already fixed for another reason
+      elseif sep.period > 1 then
+        addFixed({p}, "the structure of the model can depend on the remainder of the division by " + intString(sep.period) + ".", fixed);
+      elseif parameterValue(p, real_values) < bound then
+        addFixed({p}, "the structure of the model is the same for all sizes from " + intString(bound) + " on.", fixed);
+      else
+        UnorderedMap.add(p, bound, bounds);
+      end if;
+    end for;
+  end checkStructure;
+
+  function checkAdmissibleDimensions
+    "fixes the parameters of resizable dimensions that are not of the form p + c"
+    input output Variable var;
+    input UnorderedMap<ComponentRef, String> fixed;
+  algorithm
+    for dim in Type.arrayDims(var.ty) loop
+      () := match dim
+        case Dimension.RESIZABLE() guard(not isAdmissibleForm(dim.exp)) algorithm
+          addFixed(resizableParameters(dim.exp), "the dimension " + Expression.toString(dim.exp) + " of " + ComponentRef.toString(var.name) + " is not of the form p + c.", fixed);
+        then ();
+        else ();
+      end match;
+    end for;
+  end checkAdmissibleDimensions;
+
+  function checkAdmissibleEquation
+    "fixes the resizable parameters of an equation whose structure is not the
+    same for all sizes. Subscripts, range bounds and relations with iterators
+    have to be affine (see affineForm) with an iterator coefficient of -1, 0 or
+    1, e.g. c, i + c, c - i, p + c or p - i + c, or cyclic (see isCyclicForm),
+    with literals c, iterators i and resizable parameters p."
+    input output Equation eqn;
+    input UnorderedMap<ComponentRef, String> fixed;
+  protected
+    UnorderedSet<ComponentRef> params = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    Pointer<Boolean> ok;
+  algorithm
+    Equation.map(eqn, function collectResizables(collector = params));
+    if not UnorderedSet.isEmpty(params) then
+      ok := Pointer.create(true);
+      Equation.map(eqn, function checkAdmissibleExp(ok = ok));
+      if not Pointer.access(ok) then
+        addFixed(UnorderedSet.toList(params), "the structure of the model depends on it in the equation:\n" + Equation.toString(eqn), fixed);
+      end if;
+    end if;
+  end checkAdmissibleEquation;
+
+  function checkAdmissibleExp
+    "needs to be mapped with Expression.map()"
+    input output Expression exp;
+    input Pointer<Boolean> ok;
+  algorithm
+    if Pointer.access(ok) then
+      () := match exp
+        case Expression.CREF() guard(not isSymbol(exp.cref)) algorithm
+          for sub in ComponentRef.subscriptsAllFlat(exp.cref) loop
+            if not isAdmissibleSubscript(sub) then
+              Pointer.update(ok, false);
+            end if;
+          end for;
+        then ();
+        case Expression.RANGE() guard(not isAdmissibleRange(exp)) algorithm
+          Pointer.update(ok, false);
+        then ();
+        case Expression.RELATION() guard((containsSymbol(exp.exp1) or containsSymbol(exp.exp2))
+            and not (isAdmissibleForm(exp.exp1) and isAdmissibleForm(exp.exp2))) algorithm
+          Pointer.update(ok, false);
+        then ();
+        else ();
+      end match;
+    end if;
+  end checkAdmissibleExp;
+
+  function isAdmissibleSubscript
+    input Subscript sub;
+    output Boolean b;
+  algorithm
+    b := match sub
+      case Subscript.INDEX() then not Expression.contains(sub.index, isSymbolExp) or isAdmissibleForm(sub.index) or isCyclicForm(sub.index);
+      case Subscript.SLICE(slice = Expression.RANGE()) then isAdmissibleRange(sub.slice);
+      case Subscript.SLICE() then not Expression.contains(sub.slice, isSymbolExp);
+      case Subscript.WHOLE() then true;
+      else not Expression.contains(Subscript.toExp(sub), isSymbolExp);
+    end match;
+  end isAdmissibleSubscript;
+
+  function isAdmissibleRange
+    input Expression range;
+    output Boolean b;
+  algorithm
+    b := match range
+      case Expression.RANGE() guard(Expression.contains(range, isSymbolExp)) then
+        Expression.isLiteral(Util.getOptionOrDefault(range.step, Expression.INTEGER(1)))
+        and isAdmissibleForm(range.start) and isAdmissibleForm(range.stop);
+      else true;
+    end match;
+  end isAdmissibleRange;
+
+  function isCyclicForm
+    "true if exp is c + mod(i + d, p) with literals c, d, an iterator i and a
+    resizable parameter p. Such subscripts close a ring of p elements."
+    input Expression exp;
+    output Boolean b;
+  protected
+    list<Expression> mods;
+    Expression mod_call, arg, modulus, rest;
+    Boolean ok;
+    Integer coef;
+    list<ComponentRef> params;
+  algorithm
+    mods := Expression.fold(exp, collectModCalls, {});
+    b := match mods
+      case {mod_call as Expression.CALL()} algorithm
+        {arg, modulus} := Call.arguments(mod_call.call);
+        (ok, _, coef, _, params) := affineForm(arg);
+        ok := ok and (coef == 1 or coef == -1) and listEmpty(params);
+        (b, _, coef, _, params) := affineForm(modulus);
+        ok := ok and b and coef == 0 and List.hasOneElement(params);
+        rest := SimplifyExp.simplify(Replacements.single(exp, mod_call, Expression.INTEGER(0)));
+      then ok and Expression.isInteger(rest);
+      else false;
+    end match;
+  end isCyclicForm;
+
+  function collectModCalls
+    input Expression exp;
+    input output list<Expression> mods;
+  algorithm
+    mods := match exp
+      case Expression.CALL() guard(Call.isNamed(exp.call, "mod")) then exp :: mods;
+      else mods;
+    end match;
+  end collectModCalls;
+
+  function isAdmissibleForm
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    (b, _, _, _, _) := affineForm(exp);
+  end isAdmissibleForm;
+
+  function affineForm
+    "checks if exp is c + a*i + p_1 + ... + p_n with a literal c, a in {-1, 0, 1},
+    an iterator i and resizable parameters p_k. The coefficients are computed by
+    evaluation and checked at two more points to reject e.g. mod(i, 3) + 1."
+    input Expression exp;
+    output Boolean b;
+    output Integer shift = 0;
+    output Integer iter_coef = 0;
+    output Option<ComponentRef> iter = NONE();
+    output list<ComponentRef> params = {};
+  protected
+    UnorderedSet<ComponentRef> sym_set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    list<ComponentRef> syms;
+    list<Integer> coefs = {}, point;
+    Integer coef, k;
+  algorithm
+    if not Expression.fold(exp, function collectSymbolsFold(syms = sym_set), true) then
+      b := false; return;
+    end if;
+    syms := UnorderedSet.toList(sym_set);
+    try
+      SOME(shift) := evaluateAt(exp, syms, list(0 for s in syms));
+      for s in syms loop
+        SOME(coef) := evaluateAt(exp, {s}, {1});
+        coef := coef - shift;
+        if ComponentRef.isIterator(s) then
+          if coef < -1 or coef > 1 or (coef <> 0 and isSome(iter)) then fail(); end if;
+          if coef <> 0 then
+            iter := SOME(s);
+            iter_coef := coef;
+          end if;
+        elseif coef == 1 then
+          params := s :: params;
+        else
+          fail();
+        end if;
+        coefs := coef :: coefs;
+      end for;
+      coefs := listReverse(coefs);
+      for base in {1009, 2003} loop
+        point := list(base + 37*i for i in 1:listLength(syms));
+        SOME(k) := evaluateAt(exp, syms, point);
+        if k <> shift + sum(c*v threaded for c in coefs, v in point) then fail(); end if;
+      end for;
+      b := true;
+    else
+      b := false;
+    end try;
+  end affineForm;
+
+  function collectSeparation
+    "collects the separation of every resizable parameter p, see Separation.
+    For P <= 1 and p >= H + T head and tail do not overlap, so the structure
+    repeats for larger sizes."
+    input output Equation eqn;
+    input UnorderedMap<ComponentRef, Separation> seps;
+  protected
+    UnorderedMap<ComponentRef, Expression> frames = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Separation> local_seps = UnorderedMap.new<Separation>(ComponentRef.hash, ComponentRef.isEqual);
+    list<ComponentRef> names;
+    list<Expression> ranges;
+    ComponentRef p;
+    Separation sep;
+  algorithm
+    () := match eqn
+      case Equation.FOR_EQUATION() algorithm
+        (names, ranges) := Iterator.getFrames(eqn.iter);
+        for tpl in List.zip(names, ranges) loop
+          UnorderedMap.add(Util.tuple21(tpl), Util.tuple22(tpl), frames);
+        end for;
+      then ();
+      else ();
+    end match;
+    // the iterator shifts are compared within one equation
+    Equation.map(eqn, function collectSeparationExp(frames = frames, seps = local_seps));
+    for tpl in UnorderedMap.toList(local_seps) loop
+      (p, sep) := tpl;
+      UnorderedMap.add(p, Separation.merge(sep, UnorderedMap.getOrDefault(p, seps, EMPTY_SEPARATION)), seps);
+    end for;
+  end collectSeparation;
+
+  function collectSeparationExp
+    "needs to be mapped with Expression.map()"
+    input output Expression exp;
+    input UnorderedMap<ComponentRef, Expression> frames;
+    input UnorderedMap<ComponentRef, Separation> seps;
+  protected
+    Variable var;
+    Dimension dim;
+    Subscript sub;
+  algorithm
+    () := match exp
+      case Expression.CREF() guard(not isSymbol(exp.cref) and InstNode.isVar(ComponentRef.node(exp.cref))) algorithm
+        var := Pointer.access(BVariable.getVarPointer(exp.cref, sourceInfo()));
+        for tpl in List.zip(Type.arrayDims(var.ty), ComponentRef.subscriptsAllWithWholeFlat(exp.cref)) loop
+          (dim, sub) := tpl;
+          () := match (dim, sub)
+            case (Dimension.RESIZABLE(), Subscript.INDEX()) algorithm
+              addSubscriptSeparation(dim.exp, sub.index, frames, seps);
+            then ();
+            else ();
+          end match;
+        end for;
+      then ();
+      else ();
+    end match;
+  end collectSeparationExp;
+
+  function addSubscriptSeparation
+    "updates the separation of the parameter p of a dimension p + c with an index"
+    input Expression dimExp;
+    input Expression index;
+    input UnorderedMap<ComponentRef, Expression> frames;
+    input UnorderedMap<ComponentRef, Separation> seps;
+  protected
+    Boolean ok;
+    Integer shift, coef;
+    Option<ComponentRef> iter;
+    list<ComponentRef> params;
+    ComponentRef p;
+    Separation sep;
+  algorithm
+    (ok, _, _, _, params) := affineForm(dimExp);
+    if not (ok and List.hasOneElement(params)) then
+      return;
+    end if;
+    p := listHead(params);
+    sep := UnorderedMap.getOrDefault(p, seps, EMPTY_SEPARATION);
+    (ok, shift, coef, iter, params) := affineForm(index);
+    if ok then
+      sep := match (iter, params)
+        // x[c] and x[p + c]
+        case (NONE(), {}) then Separation.addHead(sep, shift);
+        case (NONE(), {_}) then Separation.addTail(sep, 1 - shift);
+        // x[i + c], x[c - i] or x[p - i + c]
+        case (SOME(_), _) guard(UnorderedMap.contains(Util.getOption(iter), frames))
+          then iteratorSeparation(sep, shift, coef, listLength(params), UnorderedMap.getOrFail(Util.getOption(iter), frames));
+        else sep;
+      end match;
+    end if;
+    UnorderedMap.add(p, sep, seps);
+  end addSubscriptSeparation;
+
+  function iteratorSeparation
+    "updates the separation with an index n*p + shift + coef*i for the range of
+    i. The elements at the bounds of the range are head or tail elements if the
+    bound is fixed relative to the start (n = 0) or to the end (n = 1)."
+    input output Separation sep;
+    input Integer shift;
+    input Integer coef;
+    input Integer numParams "n of the index";
+    input Expression range;
+  protected
+    Boolean ok;
+    Integer c, n, index;
+    list<ComponentRef> params;
+  algorithm
+    sep := match range
+      case Expression.RANGE() guard(isNone(range.step)) algorithm
+        for lower in {true, false} loop
+          // the bound of i that gives the lowest or highest index
+          (ok, c, _, _, params) := affineForm(if lower == (coef == 1) then range.start else range.stop);
+          n := numParams + coef*listLength(params);
+          index := shift + coef*c;
+          if ok and n == 0 then
+            sep := Separation.addHead(sep, if lower then index - 1 else index);
+          elseif ok and n == 1 then
+            sep := Separation.addTail(sep, if lower then 1 - index else -index);
+          end if;
+        end for;
+        if coef == 1 and numParams == 0 then
+          sep := Separation.addShift(sep, shift);
+        end if;
+      then sep;
+      else sep;
+    end match;
+  end iteratorSeparation;
+
+  function evaluateAt
+    input Expression exp;
+    input list<ComponentRef> syms;
+    input list<Integer> values "other symbols are 0";
+    output Option<Integer> res;
+  protected
+    UnorderedSet<ComponentRef> all = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Expression> repl = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    Expression e;
+  algorithm
+    Expression.fold(exp, function collectSymbolsFold(syms = all), true);
+    for s in UnorderedSet.toList(all) loop
+      UnorderedMap.add(s, Expression.INTEGER(0), repl);
+    end for;
+    for tpl in List.zip(syms, values) loop
+      UnorderedMap.add(Util.tuple21(tpl), Expression.INTEGER(Util.tuple22(tpl)), repl);
+    end for;
+    e := Expression.map(exp, function Replacements.applySimpleExp(replacements = repl));
+    e := SimplifyExp.simplify(e);
+    res := match e
+      case Expression.INTEGER() then SOME(e.value);
+      else NONE();
+    end match;
+  end evaluateAt;
+
+  function isSymbol
+    "iterators and resizable parameters"
+    input ComponentRef cref;
+    output Boolean b = ComponentRef.isIterator(cref) or BVariable.checkCref(cref, BVariable.isResizableParameter, sourceInfo());
+  end isSymbol;
+
+  function isSymbolExp
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF() then isSymbol(exp.cref);
+      else false;
+    end match;
+  end isSymbolExp;
+
+  function containsSymbol
+    "true if exp contains a symbol outside of the subscripts of variables"
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF() then isSymbol(exp.cref);
+      else Expression.containsShallow(exp, containsSymbol);
+    end match;
+  end containsSymbol;
+
+  function collectSymbolsFold
+    "needs to be mapped with Expression.fold(). False if a variable occurs."
+    input Expression exp;
+    input UnorderedSet<ComponentRef> syms;
+    input output Boolean b;
+  algorithm
+    () := match exp
+      case Expression.CREF() guard(isSymbol(exp.cref)) algorithm
+        UnorderedSet.add(exp.cref, syms);
+      then ();
+      case Expression.CREF() algorithm
+        b := false;
+      then ();
+      else ();
+    end match;
+  end collectSymbolsFold;
+
+  function addFixed
+    "the first reason for a parameter is kept"
+    input list<ComponentRef> params;
+    input String reason;
+    input UnorderedMap<ComponentRef, String> fixed;
+  algorithm
+    for p in params loop
+      UnorderedMap.tryAdd(p, reason, fixed);
+    end for;
+  end addFixed;
+
+  function resizableParameters
+    input Expression exp;
+    output list<ComponentRef> params;
+  protected
+    UnorderedSet<ComponentRef> set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+  algorithm
+    Expression.map(exp, function collectResizables(collector = set));
+    params := UnorderedSet.toList(set);
+  end resizableParameters;
+
+  function fixParameters
+    "replaces the fixed parameters by their values and makes the dimensions that
+    only depend on them literal"
+    input UnorderedMap<ComponentRef, String> fixed;
+    input UnorderedMap<ComponentRef, Expression> real_values;
+    input output EquationPointers equations;
+    input output VariablePointers variables;
+  protected
+    UnorderedMap<ComponentRef, Expression> values = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    Pointer<Variable> var_ptr;
+    Variable var;
+  algorithm
+    for cref in UnorderedMap.keyList(fixed) loop
+      UnorderedMap.add(cref, Expression.INTEGER(parameterValue(cref, real_values)), values);
+    end for;
+
+    for tpl in UnorderedMap.toList(values) loop
+      var_ptr := BVariable.getVarPointer(Util.tuple21(tpl), sourceInfo());
+      var := Pointer.access(var_ptr);
+      var.backendinfo := BackendInfo.setFixedSize(var.backendinfo);
+      var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.PARAMETER(NONE()));
+      Pointer.update(var_ptr, var);
+      Error.addCompilerWarning("The resizable parameter " + ComponentRef.toString(var.name) + " keeps its value "
+        + Expression.toString(Util.tuple22(tpl)) + ", because " + UnorderedMap.getSafe(var.name, fixed, sourceInfo()));
+    end for;
+
+    (equations, variables) := applyToTypes(function Type.applyToDims(func = function fixDimension(values = values)), equations, variables);
+    variables := VariablePointers.mapPtr(variables, function BVariable.mapExp(funcExp = function Replacements.applySimpleExp(replacements = values), mapFunc = Expression.map));
+    equations := EquationPointers.mapExp(equations, function Replacements.applySimpleExp(replacements = values));
+  end fixParameters;
+
+  function applyToTypes
+    "applies the function to the types of all variables and equations"
+    input TypeFunc func;
+    input output EquationPointers equations;
+    input output VariablePointers variables;
+    partial function TypeFunc
+      input output Type ty;
+    end TypeFunc;
+  algorithm
+    variables := VariablePointers.map(variables, function Variable.applyToType(func = func));
+    variables := VariablePointers.mapPtr(variables, function BVariable.mapExp(funcExp = function Expression.applyToType(func = func), mapFunc = Expression.map));
+    EquationPointers.mapPtr(equations, function Equation.applyToType(func = func));
+    equations := EquationPointers.mapExp(equations, function Expression.applyToType(func = func));
+    EquationPointers.mapRes(equations, function BVariable.applyToType(func = func));
+  end applyToTypes;
+
+  function balanceKept
+    "true if the difference of the numbers of equations and unknowns is the same
+    for the analysis size and the actual size"
+    input EquationPointers equations;
+    input VariablePointers unknowns;
+    output Boolean b;
+  protected
+    Integer diff_opt = 0, diff = 0;
+    Variable var;
+  algorithm
+    ErrorExt.setCheckpoint(getInstanceName());
+    try
+      for eqn_ptr in EquationPointers.toList(equations) loop
+        if not Equation.isInitial(eqn_ptr) then
+          diff_opt := diff_opt + Equation.size(eqn_ptr, true);
+          diff := diff + Equation.size(eqn_ptr, false);
+        end if;
+      end for;
+      // variables with a binding get their binding equation later
+      for var_ptr in VariablePointers.toList(unknowns) loop
+        var := Pointer.access(var_ptr);
+        if not Binding.isBound(var.binding) then
+          diff_opt := diff_opt - BVariable.size(var_ptr, true);
+          diff := diff - BVariable.size(var_ptr, false);
+        end if;
+      end for;
+      // only meaningful if the count is exact for the actual size
+      b := diff <> 0 or diff_opt == 0;
+    else
+      b := true;
+    end try;
+    ErrorExt.rollBack(getInstanceName());
+  end balanceKept;
+
+  function parameterValue
+    "the value of a resizable parameter before resizing"
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, Expression> real_values "cache";
+    output Integer value;
+  protected
+    Variable var;
+    Expression exp, value_exp;
+  algorithm
+    if UnorderedMap.contains(cref, real_values) then
+      Expression.INTEGER(value) := UnorderedMap.getOrFail(cref, real_values);
+      return;
+    end if;
+    var := Pointer.access(BVariable.getVarPointer(cref, sourceInfo()));
+    exp := Expression.map(Binding.getExp(var.binding), function resolveParameterValue(real_values = real_values));
+    exp := SimplifyExp.simplify(exp);
+    // the elements of a component array have the same size (e.g. {3 for $f1 in 1:2})
+    exp := match exp
+      case Expression.CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = value_exp as Expression.INTEGER())) then value_exp;
+      case Expression.ARRAY() guard(arrayLength(exp.elements) > 0 and Array.all(exp.elements, function Expression.isEqual(exp2 = exp.elements[1])))
+        then exp.elements[1];
+      else exp;
+    end match;
+    value := match exp
+      case Expression.INTEGER() then exp.value;
+      else algorithm
+        Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because the value of " + ComponentRef.toString(cref) + " could not be evaluated: " + Expression.toString(exp)});
+      then fail();
+    end match;
+    UnorderedMap.add(cref, Expression.INTEGER(value), real_values);
+  end parameterValue;
+
+  function resolveParameterValue
+    "needs to be mapped with Expression.map()"
+    input output Expression exp;
+    input UnorderedMap<ComponentRef, Expression> real_values;
+  algorithm
+    exp := match exp
+      case Expression.CREF(ty = Type.INTEGER()) guard(BVariable.checkCref(exp.cref, BVariable.isParamOrConst, sourceInfo()))
+        then Expression.INTEGER(parameterValue(exp.cref, real_values));
+      else exp;
+    end match;
+  end resolveParameterValue;
+
+  function fixDimension
+    input output Dimension dim;
+    input UnorderedMap<ComponentRef, Expression> values;
+  protected
+    Expression exp;
+  algorithm
+    dim := match dim
+      case Dimension.RESIZABLE() algorithm
+        exp := Expression.map(dim.exp, function Replacements.applySimpleExp(replacements = values));
+        exp := SimplifyExp.simplify(exp);
+      then match exp
+        case Expression.INTEGER() then Dimension.fromInteger(exp.value, dim.var);
+        else Dimension.RESIZABLE(dim.size, dim.opt_size, exp, dim.var);
+      end match;
+      else dim;
+    end match;
+  end fixDimension;
 
   function findOptimalResizableValues
     input output Equation eqn;
