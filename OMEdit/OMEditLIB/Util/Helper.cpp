@@ -159,6 +159,8 @@ QString Helper::folder;
 QString Helper::browse;
 QString Helper::ok;
 QString Helper::cancel;
+QString Helper::yes;
+QString Helper::no;
 QString Helper::reset;
 QString Helper::close;
 QString Helper::error;
@@ -463,6 +465,8 @@ void Helper::initHelperVariables()
   Helper::browse = tr("Browse...");
   Helper::ok = tr("OK");
   Helper::cancel = tr("Cancel");
+  Helper::yes = tr("Yes");
+  Helper::no = tr("No");
   Helper::reset = tr("Reset");
   Helper::close = tr("Close");
   Helper::error = tr("Error");

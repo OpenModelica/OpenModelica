@@ -4713,6 +4713,14 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
         <translation>Cartella</translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">Sì</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">No</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>Ripristina</translation>
     </message>

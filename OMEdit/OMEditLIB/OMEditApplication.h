@@ -58,6 +58,7 @@ private:
   QTranslator mPlotTranslator;
 protected:
   virtual bool event(QEvent *pEvent) override;
+  virtual bool eventFilter(QObject *pObject, QEvent *pEvent) override;
 };
 
 #endif // OMEDITAPPLICATION_H

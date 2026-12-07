@@ -4725,6 +4725,14 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>Папка</translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">Да</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">Нет</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>Сброс</translation>
     </message>
