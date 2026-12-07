@@ -878,6 +878,25 @@ if(TARGET rust_ipopt_native_collect)
   list(APPEND CARGO_ENV "OMC_IPOPT_NATIVE_DIR=${RUST_IPOPT_NATIVE_DIR}")
 endif()
 
+# OMEncryption's interface for loading encrypted packages, with the SEMLA tool
+# library and its OpenSSL (the `encryption` feature). OMEncryption is configured
+# before OMCompiler.
+if(OM_ENABLE_ENCRYPTION AND NOT OM_OMC_WASM)
+  set(RUST_ENCRYPTION_NATIVE_DIR ${CMAKE_BINARY_DIR}/rust-encryption-native)
+  add_custom_target(rust_encryption_native_collect
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${RUST_ENCRYPTION_NATIVE_DIR}/lib
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:parse_encryption> $<TARGET_FILE:tool>
+      $<TARGET_PROPERTY:ssl,IMPORTED_LOCATION> $<TARGET_PROPERTY:crypto,IMPORTED_LOCATION>
+      ${RUST_ENCRYPTION_NATIVE_DIR}/lib/
+    COMMENT "Rust: collecting the OMEncryption archives -> ${RUST_ENCRYPTION_NATIVE_DIR}/lib/"
+    VERBATIM)
+  add_dependencies(rust_encryption_native_collect parse_encryption tool)
+  if(TARGET openssl)
+    add_dependencies(rust_encryption_native_collect openssl)
+  endif()
+  list(APPEND CARGO_ENV "OMC_ENCRYPTION_NATIVE_DIR=${RUST_ENCRYPTION_NATIVE_DIR}")
+endif()
+
 # The two ends of the wasm blob hand-off (see RUST_OMC_PREBUILT_WASM_DIR): the
 # build scripts take each blob from _IN when it is there, and copy every blob
 # they produce to _OUT.
@@ -1375,6 +1394,9 @@ function(omc_rust_setup_codegen)
   if(RUST_OMC_SCRIPTING_API)
     list(APPEND _rust_omc_features scripting_api)
   endif()
+  if(TARGET rust_encryption_native_collect)
+    list(APPEND _rust_omc_features encryption)
+  endif()
   # Run the wasm-jit simulations on wasmer rather than wasmtime: the web target's
   # own host code (`sim_runtime_wasmer.rs`, the ModelicaExternalC side module),
   # which is otherwise reachable only from a browser.
@@ -1442,6 +1464,9 @@ function(omc_rust_setup_codegen)
   endif()
   if(TARGET rust_ipopt_native_collect)
     add_dependencies(rust_libopenmodelica rust_ipopt_native_collect)
+  endif()
+  if(TARGET rust_encryption_native_collect)
+    add_dependencies(rust_libopenmodelica rust_encryption_native_collect)
   endif()
 
   if(RUST_OMC_TARGET_LINUX)
