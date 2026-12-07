@@ -25,6 +25,25 @@ pub(crate) fn base_array() -> Arc<CAgg> {
     })
 }
 
+/// A struct on the stack: the local that points at it, its size, and the
+/// function that releases what it holds.
+#[derive(Clone)]
+pub(crate) struct CSlot {
+    pub(crate) local: u32,
+    pub(crate) size: u32,
+    pub(crate) release: Option<Arc<str>>,
+}
+
+impl CSlot {
+    pub(crate) fn array(local: u32) -> Self {
+        CSlot {
+            local,
+            size: BASE_ARRAY_SIZE,
+            release: Some("omc_array_release".into()),
+        }
+    }
+}
+
 /// A C parameter or result: a scalar, or a `base_array_t` by value.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum A {
@@ -103,7 +122,7 @@ pub(super) fn array_slot(ctx: &mut FnCtx) -> Result<u32> {
         return Err("CodegenNative: array outside a function or an equation not lowered");
     }
     let local = ctx.alloc_temp(VTy::Ptr);
-    ctx.c_slots.push(local);
+    ctx.c_slots.push(CSlot::array(local));
     Ok(local)
 }
 
@@ -114,14 +133,15 @@ fn release(ctx: &mut FnCtx, slot: u32) {
 }
 
 /// The ops that make the array slots, at the start of the function.
-pub(crate) fn slot_prologue(slots: &[u32]) -> Vec<Op> {
+pub(crate) fn slot_prologue(slots: &[CSlot]) -> Vec<Op> {
     use we::Instruction as I;
     let mut ops = Vec::new();
     for slot in slots {
-        ops.push(Op::CScratch(BASE_ARRAY_SIZE));
-        ops.push(I::LocalSet(*slot).into());
-        for off in (0..BASE_ARRAY_SIZE).step_by(8) {
-            ops.push(I::LocalGet(*slot).into());
+        let size = slot.size.next_multiple_of(8);
+        ops.push(Op::CScratch(size));
+        ops.push(I::LocalSet(slot.local).into());
+        for off in (0..size).step_by(8) {
+            ops.push(I::LocalGet(slot.local).into());
             ops.push(Op::CSize(0));
             ops.push(Op::PtrStore(off));
         }
@@ -130,9 +150,12 @@ pub(crate) fn slot_prologue(slots: &[u32]) -> Vec<Op> {
 }
 
 /// The releases of `_return:`.
-pub(crate) fn release_slots(ctx: &mut FnCtx, slots: &[u32]) {
+pub(crate) fn release_slots(ctx: &mut FnCtx, slots: &[CSlot]) {
     for slot in slots {
-        release(ctx, *slot);
+        if let Some(f) = &slot.release {
+            ctx.emit(we::Instruction::LocalGet(slot.local));
+            ctx.emit(call(f.to_string(), &[A::P], None));
+        }
     }
 }
 
@@ -259,6 +282,12 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             Some(dst) => Ok(dst),
             None => compile_array(ctx, exp),
         },
+        E::CREF { componentRef, .. } if c_records::is_member(ctx, componentRef) => {
+            match c_records::member_value(ctx, componentRef)? {
+                (ptr, t) if scalar_array(&t).is_some() => Ok(ptr),
+                _ => Err(NOT_LOWERED),
+            }
+        }
         E::CREF { componentRef, .. } => {
             let DAE::ComponentRef::CREF_IDENT {
                 ident, subscriptLst, ..
@@ -436,7 +465,10 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(call(format!("create_{name}_array_from_range"), &[A::P, s, s, s], None));
             Ok(dst)
         }
-        _ => Err(NOT_LOWERED),
+        _ => {
+            note_decline(|| format!("array expression {}", exp_variant_name(e)));
+            Err(NOT_LOWERED)
+        }
     }
 }
 
@@ -837,7 +869,7 @@ fn wrap_sim(ctx: &mut FnCtx, dst: u32, region: c_data::CRegion, rel: u32, dims: 
 
 /// A model array as `daeExpCrefRhsSimContext` passes it: an array over its
 /// data when the elements are one after the other, else a copy of them.
-fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
+pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
     let (elems, dims, elem) = sim_elements(cref).ok_or(NOT_LOWERED)?;
     let dst = array_slot(ctx)?;
     release(ctx, dst);
@@ -945,4 +977,65 @@ fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
     ctx.emit(Op::CInts(dims.iter().map(|d| *d as i32).collect::<Vec<_>>().into()));
     ctx.emit(call("omc_array_wrap", &[A::P, A::P, A::I, A::P], None));
     Ok(Some(dst))
+}
+
+/// An element of the array at `arr`, for subscripts that select one.
+pub(super) fn compile_element(
+    ctx: &mut FnCtx,
+    arr: u32,
+    t: &SigTy,
+    subs: &List<metamodelica::Ref<DAE::Subscript>>,
+) -> Result<WTy> {
+    let (elem, rank) = scalar_array(t).ok_or(NOT_LOWERED)?;
+    let elem = elem.clone();
+    if !is_scalar_index(subs, rank) {
+        return Err(NOT_LOWERED);
+    }
+    let idx = index_subscripts(subs, rank)?;
+    emit_element_addr(ctx, arr, &elem, &idx)?;
+    ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
+    Ok(elem.wty())
+}
+
+/// Store `rhs` in an element of the array at `arr`.
+pub(super) fn assign_element(
+    ctx: &mut FnCtx,
+    arr: u32,
+    t: &SigTy,
+    subs: &List<metamodelica::Ref<DAE::Subscript>>,
+    rhs: &DAE::Exp,
+) -> Result<()> {
+    let (elem, rank) = scalar_array(t).ok_or(NOT_LOWERED)?;
+    let elem = elem.clone();
+    if !is_scalar_index(subs, rank) {
+        return Err(NOT_LOWERED);
+    }
+    let idx = index_subscripts(subs, rank)?;
+    let w = compile_exp(ctx, rhs)?;
+    coerce(ctx, w, elem.wty());
+    let value = ctx.alloc_temp(elem.vty());
+    ctx.emit(we::Instruction::LocalSet(value));
+    emit_element_addr(ctx, arr, &elem, &idx)?;
+    ctx.emit(we::Instruction::LocalGet(value));
+    ctx.emit(c_runtime::scalar_store(elem.vty(), 0));
+    Ok(())
+}
+
+/// `<t>_array_copy_data(src, dst)` for arrays of type `t`.
+pub(super) fn copy_into(ctx: &mut FnCtx, src: u32, dst: u32, t: &SigTy) -> Result<()> {
+    let elem = elem_of(t)?;
+    copy_data(ctx, src, dst, &elem);
+    Ok(())
+}
+
+/// Copy the array at `src` into the elements of the model array `cref`, which
+/// must be one after the other.
+pub(super) fn sim_copy_into(ctx: &mut FnCtx, cref: &DAE::ComponentRef, src: u32) -> Result<()> {
+    let (elems, dims, elem) = sim_elements(cref).ok_or(NOT_LOWERED)?;
+    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or(NOT_LOWERED)?;
+    let dst = array_slot(ctx)?;
+    release(ctx, dst);
+    wrap_sim(ctx, dst, region, rel, &dims)?;
+    copy_data(ctx, src, dst, &elem);
+    Ok(())
 }

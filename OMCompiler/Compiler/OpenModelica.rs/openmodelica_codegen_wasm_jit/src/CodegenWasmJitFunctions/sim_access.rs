@@ -66,7 +66,7 @@ fn emit_sim_slice_scatter(
 /// The value type of a component reference's leaf, after applying its final
 /// subscripts (so `states[2]` of `states : ThermodynamicState[2]` yields the
 /// record element type). Array dims are peeled one per index subscript.
-fn cref_leaf_value_type(cr: &DAE::ComponentRef) -> Result<metamodelica::Ref<DAE::Type>> {
+pub(super) fn cref_leaf_value_type(cr: &DAE::ComponentRef) -> Result<metamodelica::Ref<DAE::Type>> {
     use DAE::ComponentRef as C;
     let (identType, nsubs) = match cr {
         C::CREF_QUAL { componentRef, .. } => return cref_leaf_value_type(componentRef),
@@ -95,7 +95,7 @@ fn cref_leaf_value_type(cr: &DAE::ComponentRef) -> Result<metamodelica::Ref<DAE:
 
 /// Append `field` (of DAE type `field_ty`) to the leaf of `cr`, turning e.g.
 /// `pipe.flowModel.states[2]` into `pipe.flowModel.states[2].field`.
-fn cref_append_field(
+pub(super) fn cref_append_field(
     cr: &DAE::ComponentRef,
     field: &DAE::Ident,
     field_ty: metamodelica::Ref<DAE::Type>,

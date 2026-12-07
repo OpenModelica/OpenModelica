@@ -113,9 +113,9 @@ pub(crate) struct FnCtx<'a> {
     pub(crate) thread_data: u32,
     /// Set for a Modelica function with the ABI of `_functions.c`.
     pub(crate) native_fn: Option<c_functions::NativeFn>,
-    /// The locals that point at the `base_array_t`s of native code, zeroed at
-    /// the start of the function.
-    pub(crate) c_slots: Vec<u32>,
+    /// The structs on the stack of native code: zeroed at the start of the
+    /// function and released at `_return:`.
+    pub(crate) c_slots: Vec<c_arrays::CSlot>,
     /// The level of the block whose end is `_return:` of a native equation.
     pub(crate) c_return: Option<u32>,
 }

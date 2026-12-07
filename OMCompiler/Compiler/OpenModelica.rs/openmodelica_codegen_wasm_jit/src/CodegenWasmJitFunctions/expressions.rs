@@ -51,6 +51,9 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             if let Some(wty) = compile_sim_cref_read(ctx, componentRef)? {
                 return Ok(wty);
             }
+            if ctx.native_fn.is_some() && c_records::is_member(ctx, componentRef) {
+                return c_records::compile_member(ctx, componentRef);
+            }
             if ctx.native_fn.is_some()
                 && let Some(wty) = c_arrays::compile_cref(ctx, componentRef)?
             {
@@ -249,6 +252,11 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             Ok(WTy::I32)
         }
         // Record field access on an expression result: `f().field`.
+        E::RSUB { exp, fieldName, .. }
+            if ctx.c_mode() && exp_sigty(exp).is_ok_and(|t| c_records::struct_record(&t).is_some()) =>
+        {
+            c_records::compile_rsub(ctx, exp, fieldName)
+        }
         E::RSUB { exp, fieldName, .. } => compile_rsub(ctx, exp, fieldName),
         E::LET { name, binding, body } => compile_let(ctx, exp, name, binding, body),
         E::REDUCTION {
@@ -320,7 +328,7 @@ fn unsupported_exp(exp: &DAE::Exp) -> &'static str {
 }
 
 /// The `DAE.Exp` constructor name, for diagnostics.
-fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
+pub(super) fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
     use DAE::Exp as E;
     match exp {
         E::ICONST { .. } => "ICONST",
@@ -633,7 +641,7 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
         O::DIV_SCALAR_ARRAY { ty } => return compile_array_scalar(ctx, e1, e2, OP_DIV, true, ty),
         // `v1 * v2` dot product (scalar result) and `a * b` matrix product
         // (matrix·matrix / matrix·vector / vector·matrix → a fresh array).
-        O::MUL_SCALAR_PRODUCT { ty } if ctx.native_fn.is_some() => {
+        O::MUL_SCALAR_PRODUCT { ty } if ctx.c_mode() => {
             return c_arrays::compile_scalar_product(ctx, e1, e2, ty);
         }
         O::MUL_SCALAR_PRODUCT { .. } => return compile_dot(ctx, e1, e2),

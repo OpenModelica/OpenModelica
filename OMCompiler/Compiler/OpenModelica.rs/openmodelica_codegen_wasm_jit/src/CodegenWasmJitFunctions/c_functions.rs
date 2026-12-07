@@ -30,7 +30,7 @@ pub(super) fn variable(
     extra_locals: &mut Vec<VTy>,
     locals: &mut HashMap<String, (u32, SigTy)>,
     flat: &mut HashMap<String, FlatVar>,
-    arrays: &mut Vec<u32>,
+    arrays: &mut Vec<c_arrays::CSlot>,
 ) -> Result<Vec<u32>> {
     if let Some((slot, _)) = locals.get(name) {
         return Ok(vec![*slot]);
@@ -57,20 +57,28 @@ pub(super) fn variable(
         None if c_runtime::c_value(t) => {
             let slot = alloc(t.vty());
             if c_arrays::scalar_array(t).is_some() {
-                arrays.push(slot);
+                arrays.push(c_arrays::CSlot::array(slot));
+            }
+            if c_records::struct_record(t).is_some() {
+                arrays.push(c_records::slot(t, slot)?);
             }
             locals.insert(name.to_string(), (slot, t.clone()));
             Ok(vec![slot])
         }
-        None => Err(NOT_LOWERED),
+        None => {
+            note_type(t);
+            Err(NOT_LOWERED)
+        }
     }
 }
 
-/// `functionBodyRecordConstructor`: the inputs into the fields of the record;
-/// the other fields are not set.
+/// `functionBodyRecordConstructor`: a zeroed record that takes a reference to
+/// each input (`rcAssignRetain`); the other members are not set.
 fn compile_native_constructor(
     name: &Absyn::Path,
     fun_args: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
 ) -> Result<NativeFunction> {
     use we::Instruction as I;
     let path = AbsynUtil::pathString(metamodelica::Ref::new(name.clone()), arcstr::literal!("."), true, false)?;
@@ -83,44 +91,78 @@ fn compile_native_constructor(
         path: path.as_str().into(),
         fields: Arc::new(fields.clone()),
     };
-    let Some(flat) = flat_fields(&record).cloned() else {
-        return Err(NOT_LOWERED);
-    };
-    let layout = c_runtime::c_struct(&flat);
+    let layout = c_records::layout(&record).ok_or(NOT_LOWERED)?;
     let ins = (&**fun_args)
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    if !ins
-        .iter()
-        .all(|(_, t)| matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool))
-    {
+    if !ins.iter().all(|(_, t)| c_runtime::c_value(t) && *t != SigTy::Ptr) {
         return Err(NOT_LOWERED);
     }
     let mut c_name = String::from("omc_");
     c_runtime::underscore_path(name, &mut c_name);
     let in_tys: Vec<SigTy> = ins.iter().map(|(_, t)| t.clone()).collect();
     let sig = c_runtime::c_signature(c_name.clone(), &in_tys, &[record]);
-    let mut ops: Vec<Op> = Vec::new();
+    let n_params = sig.params.len() as u32;
+    let mut ctx = native_ctx(
+        HashMap::default(),
+        Vec::new(),
+        n_params,
+        by_name,
+        literals,
+        HashMap::default(),
+        1,
+    );
+    for off in (0..layout.size).step_by(4) {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::I32Store(mem_arg(off, 2)));
+    }
     for (k, (n, t)) in ins.iter().enumerate() {
-        let i = flat
+        let (_, ft, off) = layout
+            .members
             .iter()
-            .position(|(f, _)| f.as_str() == n)
+            .find(|(f, ..)| f.as_str() == n)
             .ok_or("CodegenNative: constructor input is not a field")?;
-        let (off, vt) = layout.fields[i];
-        if vt != t.vty() {
+        if ft != t {
             return Err("CodegenNative: constructor input of another type than its field");
         }
-        ops.push(I::LocalGet(0).into());
-        ops.push(I::LocalGet(2 + k as u32).into());
-        ops.push(c_runtime::scalar_store(vt, off));
+        let input = 2 + k as u32;
+        let dst = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(I::I32Const(*off as i32));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(dst));
+        match t {
+            SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str => {
+                ctx.emit(I::LocalGet(dst));
+                ctx.emit(I::LocalGet(input));
+                ctx.emit(c_runtime::scalar_store(t.vty(), 0));
+                if *t == SigTy::Str {
+                    ctx.emit(I::LocalGet(input));
+                    ctx.emit(c_arrays::call("omc_rc_retain", &[c_arrays::A::P], Some(c_arrays::A::P)));
+                    ctx.emit(I::Drop);
+                }
+            }
+            _ => {
+                let size = c_records::layout(t).map_or(c_arrays::BASE_ARRAY_SIZE, |l| l.size);
+                c_records::copy_bytes(&mut ctx, input, dst, size);
+                match c_arrays::scalar_array(t) {
+                    Some(_) => {
+                        ctx.emit(I::LocalGet(dst));
+                        ctx.emit(c_arrays::call("omc_array_retain", &[c_arrays::A::P], None));
+                    }
+                    None => c_records::emit_rc(&mut ctx, t, "retain", dst)?,
+                }
+            }
+        }
     }
-    ops.push(I::End.into());
+    let (locals, ops) = ctx.finish_native();
     Ok(NativeFunction {
         name: c_name,
         params: sig.params.to_vec(),
         result: sig.result,
-        locals: Vec::new(),
+        locals,
         ops,
         agg: sig.agg.clone(),
     })
@@ -143,7 +185,7 @@ pub(crate) fn compile_native_function(
             ..
         } => (name, outVars, functionArguments, variableDeclarations, body),
         SimCodeFunction::Function::Function::RECORD_CONSTRUCTOR { name, funArgs, .. } => {
-            return compile_native_constructor(name, funArgs);
+            return compile_native_constructor(name, funArgs, by_name, literals);
         }
         _ => return Err("CodegenNative: only a function with an algorithm is lowered"),
     };
@@ -155,7 +197,8 @@ pub(crate) fn compile_native_function(
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    if !ins.iter().chain(&outs).all(|(_, t)| c_runtime::c_value(t)) {
+    if let Some((_, t)) = ins.iter().chain(&outs).find(|(_, t)| !c_runtime::c_value(t)) {
+        note_type(t);
         return Err(NOT_LOWERED);
     }
     let mut c_name = String::from("omc_");
@@ -237,6 +280,10 @@ pub(crate) fn compile_native_function(
                 let slot = *slot;
                 c_arrays::init_var(&mut ctx, v, slot)?;
             }
+            Some((slot, _)) if c_records::struct_record(&t).is_some() => {
+                let slot = *slot;
+                c_records::init_var(&mut ctx, v, slot)?;
+            }
             _ => init_var(&mut ctx, v, &mut array_allocs, &mut done, body)?,
         }
     }
@@ -252,6 +299,10 @@ pub(crate) fn compile_native_function(
             store_string_output(&mut ctx, out_vals[k + 1][0], *ptr);
             continue;
         }
+        if c_records::struct_record(&out_tys[k + 1]).is_some() {
+            c_records::store_output(&mut ctx, &out_tys[k + 1], out_vals[k + 1][0], *ptr)?;
+            continue;
+        }
         ctx.emit(I::LocalGet(*ptr));
         ctx.emit(I::I32Eqz);
         ctx.emit(I::I32Eqz);
@@ -261,6 +312,7 @@ pub(crate) fn compile_native_function(
     }
     match (out_tys.first(), dest) {
         (Some(t), true) if c_arrays::scalar_array(t).is_some() => c_arrays::move_to(&mut ctx, out_vals[0][0], 0),
+        (Some(t), true) if c_records::struct_record(t).is_some() => c_records::move_to(&mut ctx, t, out_vals[0][0], 0)?,
         (Some(t), true) => c_runtime::store_value(&mut ctx, 0, t, &out_vals[0]),
         (Some(t), false) => {
             ctx.emit(I::LocalGet(out_vals[0][0]));
@@ -352,4 +404,21 @@ pub(super) fn store_string_output(ctx: &mut FnCtx, value: u32, out: u32) {
     ctx.emit(Op::CSize(0));
     ctx.emit(I::LocalSet(value));
     ctx.emit(I::End);
+}
+
+/// For the statistics: the type of a variable that is not lowered.
+fn note_type(t: &SigTy) {
+    note_decline(|| match t {
+        SigTy::Array { elem, rank } => format!("array of rank {rank} of {}", short_type(elem)),
+        other => short_type(other),
+    });
+}
+
+fn short_type(t: &SigTy) -> String {
+    match t {
+        SigTy::Record { path, .. } => format!("record {path}"),
+        SigTy::Array { .. } => "array".to_string(),
+        SigTy::Func { .. } => "function".to_string(),
+        other => format!("{other:?}"),
+    }
 }

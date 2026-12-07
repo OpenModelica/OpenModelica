@@ -37,7 +37,17 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
     {
         return Ok(());
     }
+    if ctx.native_fn.is_none()
+        && ctx.c_mode()
+        && matches!(lhs, DAE::Exp::CREF { ty, .. } if matches!(&**ty, DAE::Type::T_COMPLEX { .. }))
+        && c_records::sim_assign(ctx, componentRef, rhs)?
+    {
+        return Ok(());
+    }
     if compile_sim_cref_assign(ctx, componentRef, RhsSource::Exp(rhs))? {
+        return Ok(());
+    }
+    if ctx.native_fn.is_some() && c_records::assign(ctx, componentRef, rhs)? {
         return Ok(());
     }
     if ctx.native_fn.is_some() && c_arrays::assign(ctx, componentRef, rhs)? {

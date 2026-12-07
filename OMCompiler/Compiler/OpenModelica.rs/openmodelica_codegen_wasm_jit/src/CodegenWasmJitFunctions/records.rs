@@ -12,7 +12,7 @@ pub(crate) struct RecDeclField {
     value: Option<metamodelica::Ref<DAE::Exp>>,
     /// The binding came from a derived record (`record A = B(k=exp)`) and is
     /// evaluated in the using scope instead.
-    bind_outside: bool,
+    pub(super) bind_outside: bool,
 }
 
 std::thread_local! {

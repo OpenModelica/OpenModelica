@@ -161,6 +161,21 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                 return Ok(out);
             }
         }
+        // A model record of a C model: its member variables.
+        E::CREF { componentRef, .. } if ctx.c_mode() && ctx.native_fn.is_none() => {
+            let leaf_ty = cref_leaf_value_type(componentRef)?;
+            let decl = record_fields(&leaf_ty)?.ok_or("CodegenNative: record not lowered")?;
+            let mut out = Vec::with_capacity(fields.len());
+            for ((_, t), f) in fields.iter().zip(&decl) {
+                let field_cref = cref_append_field(componentRef, &f.name, f.ty.clone());
+                let w = compile_sim_cref_read(ctx, &field_cref)?.ok_or("CodegenNative: record not lowered")?;
+                coerce(ctx, w, t.wty());
+                let v = ctx.alloc_temp(t.vty());
+                ctx.emit(we::Instruction::LocalSet(v));
+                out.push(v);
+            }
+            return Ok(out);
+        }
         E::CREF { .. } => {
             if let Some(v) = flat_var_ref(ctx, e).cloned() {
                 let out = field_temps(ctx, fields);
