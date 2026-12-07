@@ -1225,6 +1225,12 @@ function isJacobianResultVar
     b := StringUtil.startsWith(ComponentRef.firstName(getVarName(var_ptr)), "$");
   end isArtificial;
 
+  function isAuxiliaryAlias
+    extends checkVar;
+  algorithm
+    b := StringUtil.startsWith(ComponentRef.firstName(getVarName(var_ptr)), AUXILIARY_STR);
+  end isAuxiliaryAlias;
+
   function isFunctionAlias
     extends checkVar;
   algorithm

@@ -2119,7 +2119,7 @@ protected
       eq := Equation.makeAssignment(BVariable.toExpression(var), rhs, index, NBEquation.TMP_STR, Iterator.EMPTY(), EquationAttributes.default(EquationKind.UNKNOWN, false));
       (solved_eq, status, _) := Solve.solveBody(Pointer.access(eq), BVariable.getVarName(Pointer.access(var_to_keep)), UnorderedMap.new<Function>(AbsynUtil.pathHash, AbsynUtil.pathEqual));
       if status <> NBSolve.Status.EXPLICIT then
-        // TODO proper error message: must be solvable
+        Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because equation must be solved explicitly: " + Equation.toString(Pointer.access(eq))});
         fail();
       end if;
       collector := AttributeCollector.fixValues(collector, BVariable.getVarName(var), solved_eq);
@@ -2716,7 +2716,7 @@ protected
     StateSelect stateSelect_val;
     TearingSelect tearingSelect_val;
   algorithm
-    if BVariable.isFunctionAlias(var_ptr) or BVariable.isClockAlias(var_ptr) then
+    if BVariable.isFunctionAlias(var_ptr) or BVariable.isClockAlias(var_ptr) or BVariable.isAuxiliaryAlias(var_ptr) then
       rating := -10000;
     else
       name := BVariable.getVarName(var_ptr);
