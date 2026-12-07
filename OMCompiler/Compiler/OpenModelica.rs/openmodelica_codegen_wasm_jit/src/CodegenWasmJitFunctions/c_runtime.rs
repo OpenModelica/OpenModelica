@@ -679,7 +679,20 @@ pub(super) fn emit_math_event(
                     _ => SigTy::Real,
                 })
             }
-            _ => Err("CodegenWasmJit: div and mod in a zero crossing are not lowered for a C model"),
+            // `<type>_mod(a, b)`, `modelica_div_integer(a, b).quot`, `trunc(a / b)`.
+            "div" | "mod" => {
+                let int = result_wty == WTy::I32;
+                let wt = if int { WTy::I32 } else { WTy::F64 };
+                let (ta, tb) = (ctx.alloc_temp(wt), ctx.alloc_temp(wt));
+                for (op, t) in [(ops[0], ta), (ops[1], tb)] {
+                    let w = compile_exp(ctx, op)?;
+                    coerce(ctx, w, wt);
+                    ctx.emit(I::LocalSet(t));
+                }
+                emit_div_mod_value(ctx, name, int, ta, tb);
+                Ok(if int { SigTy::Int } else { SigTy::Real })
+            }
+            _ => Err("CodegenWasmJit: not a math-event builtin"),
         };
     }
     match name {
@@ -828,48 +841,7 @@ pub(super) fn emit_div_mod(
     coerce(ctx, b, wt);
     ctx.emit(I::LocalSet(tb));
     emit_checked_divisor(ctx, tb, wt, desc);
-    ctx.emit(I::LocalGet(ta));
-    match (name, int) {
-        ("div", true) => {
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::I32DivS);
-        }
-        ("div", false) => {
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::F64Div);
-            ctx.emit(I::F64Trunc);
-        }
-        // `modelica_integer_mod`: the result has the sign of the divisor.
-        (_, true) => {
-            let res = ctx.alloc_temp(WTy::I32);
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::I32RemS);
-            ctx.emit(I::LocalTee(res));
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::I32Add);
-            ctx.emit(I::LocalGet(res));
-            // The signs differ and the remainder is not zero.
-            ctx.emit(I::LocalGet(res));
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::I32Xor);
-            ctx.emit(I::I32Const(0));
-            ctx.emit(I::I32LtS);
-            ctx.emit(I::LocalGet(res));
-            ctx.emit(I::I32Const(0));
-            ctx.emit(I::I32Ne);
-            ctx.emit(I::I32And);
-            ctx.emit(I::Select);
-        }
-        (_, false) => {
-            ctx.emit(I::LocalGet(ta));
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::F64Div);
-            ctx.emit(I::F64Floor);
-            ctx.emit(I::LocalGet(tb));
-            ctx.emit(I::F64Mul);
-            ctx.emit(I::F64Sub);
-        }
-    }
+    emit_div_mod_value(ctx, name, int, ta, tb);
     Ok(if int { SigTy::Int } else { SigTy::Real })
 }
 
@@ -1154,5 +1126,53 @@ pub(crate) fn real_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option<(b
         (CRegion::RealVars, rel) => Some((false, rel / 8)),
         (CRegion::RealParameter, rel) => Some((true, rel / 8)),
         _ => None,
+    }
+}
+
+/// `div` or `mod` of the values in the locals `ta` and `tb`: the truncated
+/// quotient, or the remainder with the sign of the divisor.
+fn emit_div_mod_value(ctx: &mut FnCtx, name: &str, int: bool, ta: u32, tb: u32) {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(ta));
+    match (name, int) {
+        ("div", true) => {
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32DivS);
+        }
+        ("div", false) => {
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::F64Div);
+            ctx.emit(I::F64Trunc);
+        }
+        // `modelica_integer_mod`: the result has the sign of the divisor.
+        (_, true) => {
+            let res = ctx.alloc_temp(WTy::I32);
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32RemS);
+            ctx.emit(I::LocalTee(res));
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalGet(res));
+            // The signs differ and the remainder is not zero.
+            ctx.emit(I::LocalGet(res));
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::I32Xor);
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::I32LtS);
+            ctx.emit(I::LocalGet(res));
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::I32Ne);
+            ctx.emit(I::I32And);
+            ctx.emit(I::Select);
+        }
+        (_, false) => {
+            ctx.emit(I::LocalGet(ta));
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::F64Div);
+            ctx.emit(I::F64Floor);
+            ctx.emit(I::LocalGet(tb));
+            ctx.emit(I::F64Mul);
+            ctx.emit(I::F64Sub);
+        }
     }
 }

@@ -123,6 +123,44 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
                         ctx.emit(round);
                         ctx.emit(I::F64Ne);
                     }
+                    // floor (mod) or trunc (div) of the quotient now, against
+                    // that of the two values kept at the last event.
+                    ("mod" | "div", [a, b, index]) => {
+                        let DAE::Exp::ICONST { integer: index } = &***index else {
+                            return Err(NOT_LOWERED);
+                        };
+                        let round = if name.as_str() == "mod" {
+                            I::F64Floor
+                        } else {
+                            I::F64Trunc
+                        };
+                        let integers = matches!((exp_sigty(a)?, exp_sigty(b)?), (SigTy::Int, SigTy::Int));
+                        let wa = compile_exp(ctx, a)?;
+                        match integers {
+                            // C divides two Integer operands as integers.
+                            true => {
+                                coerce(ctx, wa, WTy::I32);
+                                let w = compile_exp(ctx, b)?;
+                                coerce(ctx, w, WTy::I32);
+                                ctx.emit(I::I32DivS);
+                                ctx.emit(I::F64ConvertI32S);
+                            }
+                            false => {
+                                coerce(ctx, wa, WTy::F64);
+                                let w = compile_exp(ctx, b)?;
+                                coerce(ctx, w, WTy::F64);
+                                ctx.emit(I::F64Div);
+                            }
+                        }
+                        ctx.emit(round.clone());
+                        ctx.emit_c_base(CRegion::MathEventsPre)?;
+                        ctx.emit(I::F64Load(mem_arg(*index as u32 * 8, 3)));
+                        ctx.emit_c_base(CRegion::MathEventsPre)?;
+                        ctx.emit(I::F64Load(mem_arg(*index as u32 * 8 + 8, 3)));
+                        ctx.emit(I::F64Div);
+                        ctx.emit(round);
+                        ctx.emit(I::F64Ne);
+                    }
                     _ => return Err(NOT_LOWERED),
                 }
             }
