@@ -1487,6 +1487,10 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation>L&apos;istanza del modello per %1 non è disponibile; le modifiche alla documentazione non sono state salvate.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8525,6 +8529,10 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
     <message>
         <source>The model instance for %1 is not available; the figure was not saved.</source>
         <translation>L&apos;istanza del modello per %1 non è disponibile; la figura non è stata salvata.</translation>
+    </message>
+    <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Save Figure in model %1</source>

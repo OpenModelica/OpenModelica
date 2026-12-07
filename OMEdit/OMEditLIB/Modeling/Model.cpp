@@ -47,6 +47,7 @@
 
 #include <QRectF>
 #include <QtMath>
+#include <algorithm>
 #include <QVariant>
 #include <QStringBuilder>
 #include <QDebug>
@@ -796,6 +797,7 @@ namespace ModelInstance
    */
   void Figure::deserialize(const QJsonValue &jsonValue)
   {
+    mValid = !jsonValue.toObject().contains("$error");
     const QJsonArray elements = getRecordElements(jsonValue);
     if (elements.size() > 0) {
       mTitle = elements.at(0).toString();
@@ -886,6 +888,15 @@ namespace ModelInstance
         mFigures.push_back(std::move(figure));
       }
     }
+  }
+
+  /*!
+   * \brief DocumentationAnnotation::hasInvalidFigures
+   * Returns true if a figure could not be read. Such a figure cannot be written back, so the annotation must not be saved.
+   */
+  bool DocumentationAnnotation::hasInvalidFigures() const
+  {
+    return std::any_of(mFigures.cbegin(), mFigures.cend(), [](const std::unique_ptr<Figure> &figure) {return !figure->isValid();});
   }
 
   /*!
