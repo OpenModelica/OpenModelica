@@ -403,7 +403,9 @@ pub(super) fn eq_info(eq: &SimCode::SimEqSystem) -> Option<&metamodelica::Source
 
 /// The equation's `BackendDAE.EquationAttributes`, absent for the few systems that
 /// carry none (`SES_ALIAS` and friends).
-fn eq_attr_of(eq: &SimCode::SimEqSystem) -> Option<&openmodelica_backend_types::BackendDAE::EquationAttributes> {
+pub(super) fn eq_attr_of(
+    eq: &SimCode::SimEqSystem,
+) -> Option<&openmodelica_backend_types::BackendDAE::EquationAttributes> {
     use SimCode::SimEqSystem as E;
     match eq {
         E::SES_RESIDUAL { eqAttr, .. }

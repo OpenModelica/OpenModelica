@@ -39,6 +39,9 @@ pub(crate) enum CRegion {
     JacSeed,
     JacTmp,
     JacResult,
+    /// `daeModeData->residualVars` and `auxiliaryVars` of DAE mode.
+    DaeResidual,
+    DaeAux,
     /// `simulationInfo->extObjs`.
     ExtObjs,
     StringVars,
@@ -100,6 +103,16 @@ impl CRegion {
             CRegion::JacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
             CRegion::JacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
             CRegion::JacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
+            CRegion::DaeResidual => vec![
+                offset_of!(DATA, simulationInfo),
+                offset_of!(SIMULATION_INFO, daeModeData),
+                offset_of!(abi::DAEMODE_DATA, residualVars),
+            ],
+            CRegion::DaeAux => vec![
+                offset_of!(DATA, simulationInfo),
+                offset_of!(SIMULATION_INFO, daeModeData),
+                offset_of!(abi::DAEMODE_DATA, auxiliaryVars),
+            ],
             CRegion::ExtObjs => info(offset_of!(SIMULATION_INFO, extObjs)),
             CRegion::StringVars => local(offset_of!(SIMULATION_DATA, stringVars)),
             CRegion::StringParameter => info(offset_of!(SIMULATION_INFO, stringParameter)),
@@ -128,6 +141,8 @@ pub(crate) const SAMPLES_OFF: u32 = TERMINAL_OFF + (1 << 20);
 pub(crate) const JAC_SEED_OFF: u32 = TERMINAL_OFF + (2 << 20);
 pub(crate) const JAC_TMP_OFF: u32 = TERMINAL_OFF + (3 << 20);
 pub(crate) const JAC_RESULT_OFF: u32 = TERMINAL_OFF + (4 << 20);
+pub(crate) const DAE_RESIDUAL_OFF: u32 = TERMINAL_OFF + (5 << 20);
+pub(crate) const DAE_AUX_OFF: u32 = TERMINAL_OFF + (6 << 20);
 /// Bytes of each of the three regions of a Jacobian.
 pub(crate) const JAC_REGION: u32 = 1 << 20;
 const ABSENT_OFF: u32 = 3 << 29;
@@ -193,6 +208,8 @@ impl CData {
             (JAC_SEED_OFF, JAC_SEED_OFF + JAC_REGION, CRegion::JacSeed, 0),
             (JAC_TMP_OFF, JAC_TMP_OFF + JAC_REGION, CRegion::JacTmp, 0),
             (JAC_RESULT_OFF, JAC_RESULT_OFF + JAC_REGION, CRegion::JacResult, 0),
+            (DAE_RESIDUAL_OFF, DAE_RESIDUAL_OFF + JAC_REGION, CRegion::DaeResidual, 0),
+            (DAE_AUX_OFF, DAE_AUX_OFF + JAC_REGION, CRegion::DaeAux, 0),
             (
                 l.initial_off,
                 l.initial_off + 4,

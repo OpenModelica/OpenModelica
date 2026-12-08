@@ -269,6 +269,15 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
                 emit_sim_time(ctx)?;
                 return Ok(Some(WTy::F64));
             }
+            if ident.as_str() == "$DAE_CJ" && ctx.c_mode() && ctx.sim()?.c_context == super::c_data::CContext::Jacobian
+            {
+                ctx.emit(we::Instruction::LocalGet(2));
+                ctx.emit(we::Instruction::F64Load(mem_arg(
+                    core::mem::offset_of!(super::c_data::abi::JACOBIAN, dae_cj) as u32,
+                    3,
+                )));
+                return Ok(Some(WTy::F64));
+            }
             if ident.as_str() == openmodelica_backend_types::BackendDAE::homotopyLambda {
                 let lambda_off = ctx.sim()?.lambda_off;
                 let rel = ctx.emit_sim_base(lambda_off)?;
@@ -436,6 +445,7 @@ fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
                 "CodegenWasmJit: simulation reference to unknown variable `{key}`{}",
                 fn_context()
             ));
+            note_decline(|| format!("variable {key}"));
             return Err("CodegenWasmJit: simulation reference to unknown variable");
         }
     };

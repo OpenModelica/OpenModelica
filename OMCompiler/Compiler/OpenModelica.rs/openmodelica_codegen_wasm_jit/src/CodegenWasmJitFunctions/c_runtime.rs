@@ -1572,8 +1572,10 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
     let (off, wty) = {
         let sim = ctx.sim()?;
-        let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_LOWERED)?;
+        let key = sim_var_key(sim, cref)?;
+        let slot = sim.vars.get(&key).ok_or(NOT_LOWERED)?;
         if slot.heap || slot.negate != Neg::None {
+            note_decline(|| format!("static data of {key}"));
             return Err(NOT_LOWERED);
         }
         (slot.off, slot.wty)
@@ -1602,6 +1604,13 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         offset_of!(STATIC_BOOLEAN_DATA, time_unvarying),
         4,
     );
+    // The value at the last event has the static data of its variable.
+    let region = match region {
+        CRegion::RealVarsPre => CRegion::RealVars,
+        CRegion::IntegerVarsPre => CRegion::IntegerVars,
+        CRegion::BooleanVarsPre => CRegion::BooleanVars,
+        other => other,
+    };
     let info = match region {
         CRegion::RealVars | CRegion::RealParameter => offset_of!(STATIC_REAL_DATA, info),
         CRegion::IntegerVars | CRegion::IntegerParameter => offset_of!(STATIC_INTEGER_DATA, info),
@@ -1614,7 +1623,10 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         CRegion::IntegerParameter => (offset_of!(MODEL_DATA, integerParameterData), "integer", integer),
         CRegion::BooleanVars => (offset_of!(MODEL_DATA, booleanVarsData), "boolean", boolean),
         CRegion::BooleanParameter => (offset_of!(MODEL_DATA, booleanParameterData), "boolean", boolean),
-        _ => return Err(NOT_LOWERED),
+        other => {
+            note_decline(|| format!("static data in region {other:?}"));
+            return Err(NOT_LOWERED);
+        }
     };
     ctx.emit(we::Instruction::LocalGet(0));
     ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));

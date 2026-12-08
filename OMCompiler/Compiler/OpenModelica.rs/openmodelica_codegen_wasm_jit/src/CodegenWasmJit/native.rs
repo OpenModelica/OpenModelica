@@ -87,6 +87,13 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         checked_divisors: checked_divisors(sim_code)?,
         ..sim_ctx(&var_map)
     };
+    let sim = match &sim_code.daeModeData {
+        Some(dae) => SimCtx {
+            vars: sim.vars.with_overlay(super::native_glue::dae_slots(dae)?),
+            ..sim
+        },
+        None => sim,
+    };
 
     let mut state = State {
         prefix: prefix.to_string(),

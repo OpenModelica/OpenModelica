@@ -523,6 +523,14 @@ impl SlotMap {
     }
 
     pub(crate) fn with_overlay(&self, overlay: Arc<HashMap<String, SimSlot>>) -> Self {
+        let overlay = match &self.overlay {
+            Some(under) => {
+                let mut both = (**under).clone();
+                both.extend(overlay.iter().map(|(k, v)| (k.clone(), v.clone())));
+                Arc::new(both)
+            }
+            None => overlay,
+        };
         SlotMap {
             model: self.model.clone(),
             overlay: Some(overlay),

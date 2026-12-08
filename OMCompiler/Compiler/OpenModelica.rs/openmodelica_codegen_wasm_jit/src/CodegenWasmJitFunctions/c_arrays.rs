@@ -2070,9 +2070,10 @@ fn constant_elements(e: &DAE::Exp, elem: &SigTy, out: &mut Vec<u8>, dims: &mut V
     items.iter().all(|i| constant_elements(i, elem, out, dims, depth + 1))
 }
 
-/// A constant array (C's `_OMC_LIT`): its elements in constant data, which an
-/// array borrows.
+/// A constant array as C's `_OMC_LIT`: a `base_array_t` over constant data,
+/// with sizes whose count is `OMC_RC_IMMORTAL`; nothing to release.
 fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
+    use we::Instruction as I;
     let Ok(t) = exp_sigty(e) else { return Ok(None) };
     let Some((elem, rank)) = scalar_array(&t) else {
         return Ok(None);
@@ -2082,13 +2083,29 @@ fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
     if !constant_elements(e, &elem, &mut bytes, &mut dims, 0) || dims.len() as u32 != rank || bytes.is_empty() {
         return Ok(None);
     }
-    let dst = array_slot(ctx)?;
-    release(ctx, dst);
-    ctx.emit(we::Instruction::LocalGet(dst));
+    let word = core::mem::size_of::<usize>();
+    let mut sizes = usize::MAX.to_ne_bytes().to_vec();
+    for d in &dims {
+        sizes.extend_from_slice(&(*d as i32).to_ne_bytes());
+    }
+    let dst = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(BASE_ARRAY_SIZE));
+    ctx.emit(I::LocalSet(dst));
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(I::I32Const(dims.len() as i32));
+    ctx.emit(I::I32Store(mem_arg(0, 2)));
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(Op::CConst(sizes.into()));
+    ctx.emit(I::I32Const(word as i32));
+    ctx.emit(I::I32Add);
+    ctx.emit(Op::PtrStore(DIM_SIZE));
+    ctx.emit(I::LocalGet(dst));
     ctx.emit(Op::CConst(bytes.into()));
-    ctx.emit(we::Instruction::I32Const(dims.len() as i32));
-    ctx.emit(Op::CInts(dims.iter().map(|d| *d as i32).collect::<Vec<_>>().into()));
-    ctx.emit(call("omc_array_wrap", &[A::P, A::P, A::I, A::P], None));
+    ctx.emit(Op::PtrStore(DATA));
+    // `flexible` and `owns_data`.
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(Op::CSize(0));
+    ctx.emit(Op::PtrStore(DATA + 8));
     Ok(Some(dst))
 }
 

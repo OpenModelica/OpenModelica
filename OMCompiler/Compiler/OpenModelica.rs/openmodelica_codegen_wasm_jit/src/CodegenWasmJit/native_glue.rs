@@ -496,12 +496,24 @@ pub(super) fn glue(
         files.push("_15syn.c");
     }
 
-    // `simulationFile_dae` of a model that is not in DAE mode.
-    if sim_code.daeModeData.is_none() {
-        let mut b = Body::model();
-        b.op(I::I32Const(-1));
-        work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
-        files.push("_16dae.c");
+    // `simulationFile_dae`.
+    match &sim_code.daeModeData {
+        None => {
+            let mut b = Body::model();
+            b.op(I::I32Const(-1));
+            work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
+            files.push("_16dae.c");
+        }
+        Some(dae) => match dae_file(dae, prefix, state, done, by_name, literals) {
+            Some(dae) => {
+                work.extend(dae);
+                files.push("_16dae.c");
+            }
+            None => {
+                let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
+                glue_declined(prefix, "_16dae.c", detail.as_deref().unwrap_or("DAE mode not lowered"));
+            }
+        },
     }
 
     // `simulationFile_spd` of a model without `spatialDistribution`.
@@ -754,6 +766,188 @@ fn state_sets(
     ])
 }
 
+/// `contextDAEmode`: the residual and auxiliary variables of DAE mode are in
+/// `daeModeData`.
+pub(super) fn dae_slots(
+    dae: &SimCode::DaeModeData,
+) -> Result<Arc<HashMap<String, crate::CodegenWasmJitFunctions::SimSlot>>> {
+    use crate::CodegenWasmJitFunctions::c_data::{DAE_AUX_OFF, DAE_RESIDUAL_OFF};
+    use crate::CodegenWasmJitFunctions::{Neg, SimSlot, WTy};
+    let mut slots = HashMap::default();
+    for (list, region) in [(&dae.residualVars, DAE_RESIDUAL_OFF), (&dae.auxiliaryVars, DAE_AUX_OFF)] {
+        for sv in lst(list) {
+            let index = u32::try_from(sv.index).map_err(|_| "CodegenNative: DAE mode variable without an index")?;
+            let slot = SimSlot {
+                off: SimOff::from(region + 8 * index),
+                wty: WTy::F64,
+                negate: Neg::None,
+                heap: false,
+                pre: 0,
+            };
+            slots.insert(sim_cref_key(&sv.name)?, slot);
+        }
+    }
+    Ok(Arc::new(slots))
+}
+
+/// The functions of `simulationFile_dae` in DAE mode: the equations of the
+/// residuals, `evaluateDAEResiduals` and `initializeDAEmodeData`.
+fn dae_file(
+    dae: &SimCode::DaeModeData,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
+    use super::equations::eq_attr_of;
+    use super::native::lower_one;
+    use crate::CodegenWasmJitFunctions::Neg;
+    use abi::DAEMODE_DATA as D;
+    use openmodelica_backend_types::BackendDAE::EquationKind;
+    let mut work = Vec::new();
+    let sim = SimCtx {
+        c_context: CContext::Simulation,
+        ..state.sim.clone()
+    };
+    // `equationNames_` of `contextDAEmode`: an equation without attributes
+    // keeps the stages of the one before.
+    let mut stages = 15;
+    let mut calls = Vec::new();
+    for eq in lst(&dae.daeEquations).flat_map(|part| lst(part)) {
+        if matches!(&**eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
+            continue;
+        }
+        let mut discrete = false;
+        if let Some(attr) = eq_attr_of(eq) {
+            let ev = &attr.evalStages;
+            stages = ev.dynamicEval as i32
+                | (ev.algebraicEval as i32) << 1
+                | (ev.zerocrossEval as i32) << 2
+                | (ev.discreteEval as i32) << 3;
+            discrete = matches!(attr.kind, EquationKind::DISCRETE_EQUATION);
+        }
+        let index = general_index(eq)?;
+        calls.push((index, stages, discrete));
+        if done.contains(&index) {
+            continue;
+        }
+        let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
+        noted(lower_one(&mut ctx, eq, index))?;
+        let (locals, ops) = ctx.finish_native();
+        work.push(Work::Function(Job::equation(
+            format!("{prefix}_eqFunction_{index}"),
+            locals,
+            ops,
+        )));
+    }
+
+    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`.
+    const SIM_TIMER_DAE: i32 = 15;
+    let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, VTy::I32]);
+    let info = b.simulation_info();
+    b.count(info, offset_of!(abi::SIMULATION_INFO, callStatistics.functionEvalDAE));
+    b.timer("rt_tick", SIM_TIMER_DAE, None);
+    let not_discrete = b.local(VTy::I32);
+    b.op(I::LocalGet(2));
+    b.op(Op::CSymbol("EVAL_DISCRETE"));
+    b.op(I::I32Load(mem_arg(0, 2)));
+    b.op(I::I32Ne);
+    b.op(I::LocalSet(not_discrete));
+    for (index, stages, discrete) in calls {
+        // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
+        b.op(I::I32Const(stages));
+        b.op(I::LocalGet(2));
+        b.op(I::I32And);
+        b.op(I::I32Const(0));
+        b.op(I::I32Ne);
+        if discrete {
+            b.op(I::LocalGet(not_discrete));
+            b.op(I::I32Eqz);
+            b.op(I::I32And);
+        }
+        b.op(I::If(we::BlockType::Empty));
+        b.call_model(format!("{prefix}_eqFunction_{index}"));
+        b.op(I::LocalGet(1));
+        b.op(I::I32Const(index));
+        b.op(I::I32Store(mem_arg(
+            offset_of!(abi::threadData_t, lastEquationSolved) as u32,
+            2,
+        )));
+        b.op(I::End);
+    }
+    b.timer("rt_accumulate", SIM_TIMER_DAE, Some(VTy::F64));
+    b.op(I::I32Const(0));
+    work.push(b.job(format!("{prefix}_evaluateDAEResiduals"), Some(VTy::I32)));
+
+    // `initializeDAEmodeData(data, daeModeData)`.
+    let Some(jm) = &dae.sparsityPattern else {
+        let mut b = Body::model();
+        b.op(I::I32Const(-1));
+        work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
+        return Some(work);
+    };
+    if matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. }) {
+        crate::CodegenWasmJitFunctions::note_decline(|| "DAE mode with a resizable sparsity pattern".to_string());
+        return None;
+    }
+    let mut b = Body::new(&[VTy::Ptr; 2]);
+    let n_res = lst(&dae.residualVars).count() as i32;
+    let n_aux = lst(&dae.auxiliaryVars).count() as i32;
+    // `crefToIndex`: the position of each algebraic unknown in realVars.
+    let c = state.sim.c_data.clone()?;
+    let mut alg = Vec::new();
+    for v in lst(&dae.algebraicVars) {
+        let slot = state.sim.vars.get(&sim_cref_key(&v.name).ok()?)?;
+        let (region, rel) = c.resolve(plain_off(slot.off).ok()?).ok()?;
+        if region != crate::CodegenWasmJitFunctions::c_data::CRegion::RealVars || slot.negate != Neg::None {
+            crate::CodegenWasmJitFunctions::note_decline(|| "DAE mode algebraic unknown outside realVars".to_string());
+            return None;
+        }
+        alg.push((rel / 8) as i32);
+    }
+    let long = |b: &mut Body, field: usize, value: i32| {
+        b.op(I::LocalGet(1));
+        b.op(Op::CLong(value));
+        b.op(match core::mem::size_of::<core::ffi::c_long>() {
+            8 => Op::PtrStore(field as u32),
+            _ => I::I32Store(mem_arg(field as u32, 2)).into(),
+        });
+    };
+    long(&mut b, offset_of!(D, nResidualVars), n_res);
+    long(&mut b, offset_of!(D, nAlgebraicDAEVars), alg.len() as i32);
+    long(&mut b, offset_of!(D, nAuxiliaryVars), n_aux);
+    let malloc = |b: &mut Body, field: usize, bytes: u32| {
+        b.op(I::LocalGet(1));
+        b.op(Op::CSize(bytes));
+        b.call("malloc", &[VTy::Ptr], Some(VTy::Ptr));
+        b.op(Op::PtrStore(field as u32));
+    };
+    malloc(&mut b, offset_of!(D, residualVars), 8 * n_res as u32);
+    malloc(&mut b, offset_of!(D, auxiliaryVars), 8 * n_aux as u32);
+    b.op(I::LocalGet(1));
+    b.op(Op::CFnAddr(Arc::new(CFn {
+        name: format!("{prefix}_evaluateDAEResiduals").into(),
+        params: (&[VTy::Ptr, VTy::Ptr, VTy::I32][..]).into(),
+        result: Some(VTy::I32),
+        agg: None,
+    })));
+    b.op(Op::PtrStore(offset_of!(D, evaluateDAEResiduals) as u32));
+    malloc(&mut b, offset_of!(D, algIndexes), 4 * alg.len() as u32);
+    if !alg.is_empty() {
+        b.op(I::LocalGet(1));
+        b.op(Op::PtrLoad(offset_of!(D, algIndexes) as u32));
+        b.op(Op::CInts(alg.clone().into()));
+        b.op(Op::CSize(4 * alg.len() as u32));
+        b.call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr));
+        b.op(I::Drop);
+    }
+    emit_sparse_pattern_alloc(&mut b, 1, offset_of!(D, sparsePattern), jm)?;
+    b.op(I::I32Const(0));
+    work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
+    Some(work)
+}
+
 /// `body` in the `_return:` block of a C function, then the release of the
 /// array temporaries that it made.
 fn in_return_block<T>(ctx: &mut FnCtx, body: impl FnOnce(&mut FnCtx) -> Option<T>) -> Option<T> {
@@ -827,7 +1021,14 @@ fn c_string_literals(mut s: &str) -> Option<(String, &str)> {
 
 /// The value of `r`; its error is noted as the reason of a decline.
 fn noted<T>(r: metamodelica::Result<T>) -> Option<T> {
-    r.map_err(|e| note_decline(|| e.to_string())).ok()
+    r.map_err(|e| {
+        let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
+        note_decline(|| match detail {
+            Some(detail) => format!("{e}: {detail}"),
+            None => e.to_string(),
+        })
+    })
+    .ok()
 }
 
 thread_local! {
@@ -1328,15 +1529,22 @@ fn emit_sparse_pattern(
     field: usize,
     jacobian: Option<&SimCode::JacobianMatrix>,
 ) -> Option<()> {
-    let field = field as u32;
     let pattern = jacobian.filter(|jm| !jm.sparsity.is_empty());
     let Some(jm) = pattern else {
+        let field = field as u32;
         let null = b.local(VTy::Ptr);
         b.op(I::LocalGet(system));
         b.op(I::LocalGet(null));
         b.op(Op::PtrStore(field));
         return Some(());
     };
+    emit_sparse_pattern_alloc(b, system, field, jm)
+}
+
+/// `allocSparsePattern` of the pattern of `jm` into the field at `field` of
+/// local `system`, with the lead index, the index and the colors copied in.
+fn emit_sparse_pattern_alloc(b: &mut Body, system: u32, field: usize, jm: &SimCode::JacobianMatrix) -> Option<()> {
+    let field = field as u32;
     let columns: Vec<Vec<i32>> = lst(&jm.sparsity)
         .map(|(_, rows)| lst(rows).copied().collect())
         .collect();
@@ -2012,7 +2220,9 @@ fn jacobian_equations(
         })
     };
     let lower = |ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>| match &**eq {
-        SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } => noted(lower_one(ctx, eq, *index)),
+        SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. }
+        | SimCode::SimEqSystem::SES_ALGORITHM { index, .. }
+        | SimCode::SimEqSystem::SES_ARRAY_CALL_ASSIGN { index, .. } => noted(lower_one(ctx, eq, *index)),
         SimCode::SimEqSystem::SES_LINEAR {
             lSystem,
             alternativeTearing: None,
