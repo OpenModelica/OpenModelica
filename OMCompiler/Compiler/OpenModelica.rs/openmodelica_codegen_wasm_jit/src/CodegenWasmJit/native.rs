@@ -78,16 +78,22 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     let mut c_data = CData::new(&l32, &counts, n_samples);
     c_data.entries = entries;
     // Made before the locations of the size parameters: it can add some.
-    let sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern> = size_params
+    let mut sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern> = size_params
         .as_mut()
         .and_then(|sp| super::sparsity::sym_jac_a(sim_code, sp, true))
         .map(|p| ("A".to_string(), p))
         .into_iter()
         .collect();
+    let (mut jac_dyn, mut jac_tmp) = (HashMap::default(), HashMap::default());
+    if let Some(sp) = size_params.as_mut() {
+        nls_sym_patterns(sim_code, sp, &mut sym_patterns);
+        (jac_dyn, jac_tmp) = jacobian_positions(sim_code, sp);
+    }
     if let Some(params) = &size_params {
         c_data.set_resizable();
         c_data.keys = static_keys(&vars, &dyn_vars)?;
-        for key in &params.keys {
+        for (key, param) in params.keys.iter().zip(&params.params) {
+            let derived = (!param.start.is_const()).then(|| param.start.clone());
             let off = var_map
                 .vars
                 .get(key)
@@ -95,7 +101,8 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
                 .ok_or("CodegenNative: a size parameter is not a variable")?;
             let off = crate::CodegenWasmJitFunctions::sizes::plain_off(off)
                 .map_err(|_| "CodegenNative: a size parameter after a resizable Integer parameter")?;
-            c_data.size_params.push(c_data.resolve(off)?);
+            let (region, off) = c_data.resolve(off)?;
+            c_data.size_params.push((region, off, derived));
         }
     }
     c_data.functions = Arc::new(
@@ -153,6 +160,8 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         threads: openmodelica_util::Config::noProc()?.max(1) as usize,
         _sizes: sizes,
         sym_patterns,
+        jac_dyn,
+        jac_tmp,
     };
     // The lists the C templates emit with `contextSimulationDiscrete`. The start
     // value equations are `contextOther`, which has other relations and divisions.
@@ -688,6 +697,11 @@ pub(super) struct State {
     _sizes: Option<crate::CodegenWasmJitFunctions::sizes::SizeScope>,
     /// The sparsity of the Jacobians of runtime size, by matrix name.
     pub(super) sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern>,
+    /// The variables of Jacobians whose position is only known at runtime: the
+    /// position in their seed, tmp or result vector and their dimensions.
+    pub(super) jac_dyn: HashMap<String, (Sz, Vec<Sz>)>,
+    /// The number of column variables of these Jacobians, by matrix name.
+    pub(super) jac_tmp: HashMap<String, Sz>,
 }
 
 thread_local! {
@@ -1045,22 +1059,24 @@ impl Job {
 
 /// The inner equations of a system as the residual function runs them: the
 /// equations before the residuals, then `(res_index, exp)` of the residuals.
-#[allow(clippy::type_complexity)]
 pub(super) fn system_parts(
     eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>,
+    resizable: bool,
 ) -> Result<(
     Vec<metamodelica::Ref<SimCode::SimEqSystem>>,
-    Vec<(u32, metamodelica::Ref<DAE::Exp>)>,
+    Vec<crate::CodegenWasmJitFunctions::c_systems::Residual>,
 )> {
+    use crate::CodegenWasmJitFunctions::c_systems::Residual;
     use SimCode::SimEqSystem as E;
     const NOT_LOWERED: &str = "CodegenNative: equation system of this form is not lowered";
     let mut inner = Vec::new();
     let mut residuals = Vec::new();
     for eq in lst(eqs) {
         match &**eq {
-            E::SES_RESIDUAL { res_index, exp, .. } => {
-                residuals.push((u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?, exp.clone()))
-            }
+            E::SES_RESIDUAL { res_index, exp, .. } => residuals.push(Residual::At(
+                u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?,
+                exp.clone(),
+            )),
             // `systemResiduals`: `res[res_index + k]` of iteration `k`.
             E::SES_FOR_RESIDUAL {
                 res_index,
@@ -1069,9 +1085,27 @@ pub(super) fn system_parts(
                 ..
             } => {
                 let at = u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?;
-                let exps = super::events::expand_iter_crossing_c(exp, &Some(iterators.clone()))?;
-                for (k, exp) in exps.into_iter().enumerate() {
-                    residuals.push((at + k as u32, exp));
+                // With resizable arrays a range of parameters is only known at runtime.
+                let expanded = match resizable {
+                    true => Err(NOT_LOWERED),
+                    false => super::events::expand_iter_crossing_c(exp, &Some(iterators.clone())),
+                };
+                match expanded {
+                    Ok(exps) => {
+                        for (k, exp) in exps.into_iter().enumerate() {
+                            residuals.push(Residual::At(at + k as u32, exp));
+                        }
+                    }
+                    // A range only known at runtime.
+                    Err(why) => {
+                        let mut iters = lst(iterators);
+                        match (iters.next(), iters.next()) {
+                            (Some(it @ BackendDAE::SimIterator::SIM_ITERATOR_RANGE { .. }), None) => {
+                                residuals.push(Residual::Loop(at, it.clone(), exp.clone()))
+                            }
+                            _ => return Err(why),
+                        }
+                    }
                 }
             }
             E::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
@@ -1143,7 +1177,7 @@ fn lower_linear(
     let (locals, ops) = ctx.finish_native();
     let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
     if ls.jacobianMatrix.is_some() {
-        let (eqs, residuals) = system_parts(&ls.residual)?;
+        let (eqs, residuals) = system_parts(&ls.residual, sim.c_data.as_ref().is_some_and(|c| c.is_resizable()))?;
         let body = format!("{prefix}_residualFunc{index}_body");
         let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
         let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
@@ -1212,7 +1246,7 @@ fn lower_nonlinear(
     let index = nls.index;
     let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
     let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
-    let (eqs, residuals) = system_parts(&nls.eqs)?;
+    let (eqs, residuals) = system_parts(&nls.eqs, sim.c_data.as_ref().is_some_and(|c| c.is_resizable()))?;
     let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
     c_systems::emit_nls_equation(&mut ctx, index, system, &crefs)?;
     let (locals, ops) = ctx.finish_native();
@@ -1437,6 +1471,97 @@ impl Worker {
 
 /// A C model indexes its arrays with `SimVar.index`: the layout must put every
 /// variable at that position.
+/// The sparsity of each nonlinear system with iteration variables of runtime
+/// size, as `NLS<index>`: its columns in the order of the iteration variables.
+fn nls_sym_patterns(
+    sim_code: &SimCode::SimCode,
+    sizes: &mut SizeParams,
+    out: &mut HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern>,
+) {
+    let mut systems = Vec::new();
+    if super::native_glue::nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems).is_none() {
+        return;
+    }
+    let mut types: HashMap<String, metamodelica::Ref<DAE::Type>> = HashMap::default();
+    for list in all_var_lists(&sim_code.modelInfo.vars) {
+        for sv in lst(list) {
+            if let Ok(key) = sim_cref_key(&sv.name) {
+                types.insert(key, sv.type_.clone());
+            }
+        }
+    }
+    for nls in systems {
+        let Some(jm) = nls.jacobianMatrix.as_ref() else {
+            continue;
+        };
+        let unknowns: Option<Vec<(String, Vec<Sz>)>> = lst(&nls.crefs)
+            .map(|cr| {
+                let key = sim_cref_key(cr).ok()?;
+                let dims = sizes.dims(types.get(&key)?).ok()?;
+                Some((key, dims))
+            })
+            .collect();
+        let Some(unknowns) = unknowns.filter(|u| u.iter().any(|(_, d)| d.iter().any(|x| !x.is_const()))) else {
+            continue;
+        };
+        if let Some(p) = super::sparsity::sym_nls_jac(jm, unknowns, sizes) {
+            out.insert(jm.matrixName.to_string(), p.pattern.clone());
+            out.insert(format!("NLS{}", nls.index), p.pattern);
+        }
+    }
+}
+
+/// [`State::jac_dyn`]: `jacobianIndexExp` and the dimensions of each Jacobian
+/// variable whose position depends on a size parameter.
+#[allow(clippy::type_complexity)]
+fn jacobian_positions(
+    sim_code: &SimCode::SimCode,
+    sizes: &mut SizeParams,
+) -> (HashMap<String, (Sz, Vec<Sz>)>, HashMap<String, Sz>) {
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let mut out = HashMap::default();
+    let mut tmp = HashMap::default();
+    let mut matrices: Vec<&metamodelica::Ref<SimCode::JacobianMatrix>> = lst(&sim_code.jacobianMatrices).collect();
+    let mut systems = Vec::new();
+    if super::native_glue::nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems).is_some() {
+        matrices.extend(systems.iter().filter_map(|nls| nls.jacobianMatrix.as_ref()));
+    }
+    for jm in matrices {
+        let Some(table) = jm.crefsHT.as_ref() else { continue };
+        let mut total = Some(Sz::lit(0));
+        for sv in lst(&jm.columns).flat_map(|c| lst(&c.columnVars)) {
+            total = match (total, sizes.dims(&sv.type_)) {
+                (Some(t), Ok(dims)) => Some(t + dims.into_iter().fold(Sz::lit(1), |a, d| a * d)),
+                _ => None,
+            };
+        }
+        if let Some(total) = total.filter(|t| !t.is_const()) {
+            tmp.insert(jm.matrixName.to_string(), total);
+        }
+        let listed = super::nls_jac::jac_listed_vars(jm);
+        let vars = lst(&jm.seedVars)
+            .chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)))
+            .chain(listed.iter());
+        for var in vars {
+            let Ok(found) = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table) else {
+                continue;
+            };
+            let Ok(index) = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()) else {
+                continue;
+            };
+            let Ok(dims) = sizes.dims(&found.type_) else { continue };
+            if matches!(&*index, DAE::Exp::ICONST { .. }) && dims.iter().all(|d| d.is_const()) {
+                continue;
+            }
+            let (Ok(key), Ok(index)) = (sim_cref_key(&var.name), sizes.sz_of_exp(&index)) else {
+                continue;
+            };
+            out.insert(key, (index, dims));
+        }
+    }
+    (out, tmp)
+}
+
 /// The region, static data entry and element of each variable of a model with
 /// resizable arrays, by key.
 #[allow(clippy::type_complexity)]

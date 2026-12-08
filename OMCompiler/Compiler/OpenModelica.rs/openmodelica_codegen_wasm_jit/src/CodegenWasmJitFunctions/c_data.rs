@@ -150,7 +150,7 @@ const ABSENT_OFF: u32 = 3 << 29;
 /// The regions of the variables in the layout of a model with resizable
 /// arrays, each at [`resizable_start`]: the constant part of an offset then
 /// names its region, and the rest is a runtime position in it.
-const RESIZABLE_REGIONS: [CRegion; 12] = [
+const RESIZABLE_REGIONS: [CRegion; 15] = [
     CRegion::RealVars,
     CRegion::RealParameter,
     CRegion::IntegerVars,
@@ -163,8 +163,11 @@ const RESIZABLE_REGIONS: [CRegion; 12] = [
     CRegion::StringVars,
     CRegion::StringParameter,
     CRegion::ExtObjs,
+    CRegion::JacSeed,
+    CRegion::JacTmp,
+    CRegion::JacResult,
 ];
-const RESIZABLE_REGION: u32 = 1 << 26;
+const RESIZABLE_REGION: u32 = 1 << 25;
 
 pub(crate) fn resizable_start(region: CRegion) -> u32 {
     let k = RESIZABLE_REGIONS.iter().position(|r| *r == region).unwrap_or(0) as u32;
@@ -216,9 +219,10 @@ pub(crate) struct CData {
     /// Without scalarization: the entry of the static data of the variable at
     /// a position of a region, and the element of an array.
     pub(crate) entries: super::HashMap<(CRegion, u32), (u32, Option<u32>)>,
-    /// With resizable arrays: where each size parameter is, by its index in
-    /// `Atom::Param`.
-    pub(crate) size_params: Vec<(CRegion, u32)>,
+    /// With resizable arrays, by the index in `Atom::Param`: where each size
+    /// parameter is, and for a derived one its expression, as C computes the
+    /// derived sizes from the others (`-override` changes only those).
+    pub(crate) size_params: Vec<(CRegion, u32, Option<openmodelica_sim_meta::Sz>)>,
     /// With resizable arrays, whose positions are only known at runtime: the
     /// region, static data entry and element of each variable by its key.
     pub(crate) keys: super::HashMap<String, (CRegion, u32, Option<u32>)>,
@@ -318,6 +322,11 @@ impl CData {
                 false => self.regions.push((start, start + RESIZABLE_REGION, region, 0)),
             }
         }
+    }
+
+    /// Whether the variable regions are at [`resizable_start`].
+    pub(crate) fn is_resizable(&self) -> bool {
+        self.resizable
     }
 
     /// [`Self::is_pointer`] of an offset that can be tagged: its constant part

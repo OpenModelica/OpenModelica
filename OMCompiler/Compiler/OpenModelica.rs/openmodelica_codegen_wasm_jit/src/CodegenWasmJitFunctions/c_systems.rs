@@ -86,6 +86,107 @@ fn emit_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<()> {
 }
 
 /// `cref = from[i]`.
+/// A residual of a system: `res[at] = exp`, or of a for-loop whose range is
+/// only known at runtime `res[at + k] = exp` in its iteration `k`.
+pub(crate) enum Residual {
+    At(u32, metamodelica::Ref<DAE::Exp>),
+    Loop(
+        u32,
+        openmodelica_backend_types::BackendDAE::SimIterator,
+        metamodelica::Ref<DAE::Exp>,
+    ),
+}
+
+/// The group of an iteration variable that is a whole array of runtime size.
+pub(crate) fn dyn_iter_group(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<Option<ArrayGroup>> {
+    let Ok(key) = sim_cref_key(cref) else { return Ok(None) };
+    Ok(ctx
+        .sim()?
+        .array_groups
+        .get(&key)
+        .filter(|g| !g.heap && g.dims.iter().any(|d| !d.is_const()))
+        .cloned())
+}
+
+fn has_dyn_iter(ctx: &FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<bool> {
+    for cref in crefs {
+        if dyn_iter_group(ctx, cref)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Copy the iteration variables `crefs` to (`to_buf`) or from the doubles at
+/// local `buf`, one after the other; an array of runtime size is one block.
+fn emit_iter_copy(
+    ctx: &mut FnCtx,
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+    buf: u32,
+    to_buf: bool,
+) -> Result<()> {
+    use we::Instruction as I;
+    let at = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(buf));
+    ctx.emit(I::LocalSet(at));
+    for cref in crefs {
+        let Some(group) = dyn_iter_group(ctx, cref)? else {
+            match to_buf {
+                true => {
+                    ctx.emit(I::LocalGet(at));
+                    emit_read(ctx, cref)?;
+                    ctx.emit(I::F64Store(mem_arg(0, 3)));
+                }
+                false => emit_assign_from(ctx, cref, at, 0)?,
+            }
+            ctx.emit(I::LocalGet(at));
+            ctx.emit(I::I32Const(8));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalSet(at));
+            continue;
+        };
+        let n = ctx.alloc_temp(WTy::I32);
+        ctx.emit_size(&group.total)?;
+        ctx.emit(I::LocalSet(n));
+        match to_buf {
+            true => {
+                ctx.emit(I::LocalGet(at));
+                ctx.emit_sim_addr(group.base_off)?;
+            }
+            false => {
+                ctx.emit_sim_addr(group.base_off)?;
+                ctx.emit(I::LocalGet(at));
+            }
+        }
+        ctx.emit(Op::CSize(0));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(Op::PtrIndex(8));
+        ctx.emit(runtime_call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr)));
+        ctx.emit(I::Drop);
+        ctx.emit(I::LocalGet(at));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(Op::PtrIndex(8));
+        ctx.emit(I::LocalSet(at));
+    }
+    Ok(())
+}
+
+/// The number of doubles of the iteration variables `crefs`.
+pub(crate) fn emit_iter_count(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<u32> {
+    use we::Instruction as I;
+    let n = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    for cref in crefs {
+        match dyn_iter_group(ctx, cref)? {
+            Some(group) => ctx.emit_size(&group.total)?,
+            None => ctx.emit(I::I32Const(1)),
+        }
+        ctx.emit(I::I32Add);
+    }
+    ctx.emit(I::LocalSet(n));
+    Ok(n)
+}
+
 fn emit_assign_from(ctx: &mut FnCtx, cref: &DAE::ComponentRef, from: u32, i: usize) -> Result<()> {
     let value = ctx.alloc_temp(WTy::F64);
     ctx.emit(we::Instruction::LocalGet(from));
@@ -118,10 +219,14 @@ pub(crate) fn emit_nls_equation(
     profile_block(ctx, true, None, index)?;
     profile_block(ctx, true, Some(-1), index)?;
     let old = emit_nls_field(ctx, system, offset_of!(NONLINEAR_SYSTEM_DATA, nlsxOld));
-    for (i, cref) in crefs.iter().enumerate() {
-        ctx.emit(I::LocalGet(old));
-        emit_read(ctx, cref)?;
-        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    if has_dyn_iter(ctx, crefs)? {
+        emit_iter_copy(ctx, crefs, old, true)?;
+    } else {
+        for (i, cref) in crefs.iter().enumerate() {
+            ctx.emit(I::LocalGet(old));
+            emit_read(ctx, cref)?;
+            ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+        }
     }
     ctx.emit(I::LocalGet(0));
     ctx.emit(I::LocalGet(1));
@@ -138,8 +243,12 @@ pub(crate) fn emit_nls_equation(
     emit_error_check(ctx);
     ctx.emit(I::End);
     let x = emit_nls_field(ctx, system, offset_of!(NONLINEAR_SYSTEM_DATA, nlsx));
-    for (i, cref) in crefs.iter().enumerate() {
-        emit_assign_from(ctx, cref, x, i)?;
+    if has_dyn_iter(ctx, crefs)? {
+        emit_iter_copy(ctx, crefs, x, false)?;
+    } else {
+        for (i, cref) in crefs.iter().enumerate() {
+            emit_assign_from(ctx, cref, x, i)?;
+        }
     }
     profile_block(ctx, false, None, index)?;
     profile_all(ctx, false, index)?;
@@ -158,7 +267,7 @@ pub(crate) fn emit_residual(
     nonlinear: bool,
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
     equations: impl FnOnce(&mut FnCtx) -> Result<()>,
-    residuals: &[(u32, metamodelica::Ref<DAE::Exp>)],
+    residuals: &[Residual],
 ) -> Result<()> {
     use we::Instruction as I;
     let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
@@ -170,7 +279,11 @@ pub(crate) fn emit_residual(
     profile_all(ctx, true, index)?;
     profile_block(ctx, true, Some(1), index)?;
     let value = ctx.alloc_temp(WTy::F64);
-    for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear) {
+    let dyn_iter = has_dyn_iter(ctx, crefs)?;
+    if nonlinear && dyn_iter {
+        emit_finite_check(ctx, index, crefs, (xloc, res))?;
+    }
+    for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear && !dyn_iter) {
         let mut name = String::new();
         if !push_dumped_cref(cref, false, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
@@ -195,21 +308,41 @@ pub(crate) fn emit_residual(
         ctx.emit_error_check();
         ctx.emit(I::End);
     }
-    for (i, cref) in crefs.iter().enumerate() {
-        emit_assign_from(ctx, cref, xloc, i)?;
+    if dyn_iter {
+        emit_iter_copy(ctx, crefs, xloc, false)?;
+    } else {
+        for (i, cref) in crefs.iter().enumerate() {
+            emit_assign_from(ctx, cref, xloc, i)?;
+        }
     }
     let inner = ctx.c_slots.len();
     equations(ctx)?;
     let inner = inner..ctx.c_slots.len();
     ctx.eq = index;
-    for (res_index, exp) in residuals {
+    for residual in residuals {
+        let (at, exp, iter) = match residual {
+            Residual::At(at, exp) => (*at, exp, None),
+            Residual::Loop(at, iter, exp) => (*at, exp, Some(iter)),
+        };
         if !matches!(exp_sigty(exp)?, SigTy::Real | SigTy::Int | SigTy::Bool) {
             return Err("CodegenWasmJit: array residual is not lowered for a C model");
         }
-        ctx.emit(I::LocalGet(res));
-        let w = compile_exp(ctx, exp)?;
-        coerce(ctx, w, WTy::F64);
-        ctx.emit(I::F64Store(mem_arg(8 * *res_index, 3)));
+        let Some(iter) = iter else {
+            ctx.emit(I::LocalGet(res));
+            let w = compile_exp(ctx, exp)?;
+            coerce(ctx, w, WTy::F64);
+            ctx.emit(I::F64Store(mem_arg(8 * at, 3)));
+            continue;
+        };
+        super::generic_calls::emit_loops(ctx, &[iter], &mut |ctx, positions| {
+            ctx.emit(I::LocalGet(res));
+            positions[0].emit(ctx);
+            ctx.emit(Op::PtrIndex(8));
+            let w = compile_exp(ctx, exp)?;
+            coerce(ctx, w, WTy::F64);
+            ctx.emit(I::F64Store(mem_arg(8 * at, 3)));
+            Ok(())
+        })?;
     }
     profile_all(ctx, false, index)?;
     if nonlinear {
@@ -248,7 +381,80 @@ pub(crate) fn emit_equation_calls(ctx: &mut FnCtx, calls: &[String]) -> Result<(
 }
 
 /// `getIterationVars`: `array[i] = cref`, with `array` in local 1.
+/// C's check that the iteration variables are finite, for a system with
+/// arrays of runtime size: each element with the name of its variable.
+fn emit_finite_check(
+    ctx: &mut FnCtx,
+    index: i32,
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+    (xloc, res): (u32, u32),
+) -> Result<()> {
+    use we::Instruction as I;
+    let total = emit_iter_count(ctx, crefs)?;
+    let (at, k, n, value) = (
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::F64),
+    );
+    ctx.emit(I::LocalGet(xloc));
+    ctx.emit(I::LocalSet(at));
+    for cref in crefs {
+        let mut name = String::new();
+        if !push_dumped_cref(cref, false, &mut name) {
+            return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
+        }
+        match dyn_iter_group(ctx, cref)? {
+            Some(group) => ctx.emit_size(&group.total)?,
+            None => ctx.emit(I::I32Const(1)),
+        }
+        ctx.emit(I::LocalSet(n));
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::Block(we::BlockType::Empty));
+        ctx.emit(I::Loop(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(I::I32GeS);
+        ctx.emit(I::BrIf(1));
+        ctx.emit(I::LocalGet(at));
+        ctx.emit(I::F64Load(mem_arg(0, 3)));
+        ctx.emit(I::LocalTee(value));
+        ctx.emit(I::LocalGet(value));
+        ctx.emit(I::F64Sub);
+        ctx.emit(I::F64Const(0.0f64.into()));
+        ctx.emit(I::F64Ne);
+        emit_unlikely_if(ctx, we::BlockType::Empty);
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(I::I32Const(index));
+        ctx.emit(Op::CStr(name.as_str().into()));
+        ctx.emit(I::LocalGet(value));
+        ctx.emit(I::LocalGet(res));
+        ctx.emit(I::LocalGet(total));
+        emit_sim_time(ctx)?;
+        const PARAMS: &[VTy] = &[VTy::Ptr, VTy::I32, VTy::Ptr, VTy::F64, VTy::Ptr, VTy::I32, VTy::F64];
+        ctx.emit(runtime_call("omc_nls_iteration_var_not_finite", PARAMS, None));
+        ctx.emit_error_check();
+        ctx.emit(I::End);
+        ctx.emit(I::LocalGet(at));
+        ctx.emit(I::I32Const(8));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(at));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::Br(0));
+        ctx.emit(I::End);
+        ctx.emit(I::End);
+    }
+    Ok(())
+}
+
 pub(crate) fn emit_nls_iteration_vars(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<()> {
+    if has_dyn_iter(ctx, crefs)? {
+        return emit_iter_copy(ctx, crefs, 1, true);
+    }
     for (i, cref) in crefs.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(1));
         emit_read(ctx, cref)?;

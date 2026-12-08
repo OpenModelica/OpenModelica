@@ -362,12 +362,17 @@ impl FnCtx<'_> {
                             .c_data
                             .clone()
                             .ok_or("CodegenNative: no C data (internal error)")?;
-                        let &(region, off) = cd
+                        let (region, off, derived) = cd
                             .size_params
                             .get(*i as usize)
                             .ok_or("CodegenNative: unknown size parameter (internal error)")?;
-                        let base = self.c_base_local(region)?;
-                        out.extend([I::LocalGet(base).into(), I::I32Load(mem_arg(off, 2)).into()]);
+                        match derived {
+                            Some(e) => self.sz_ops(e, out)?,
+                            None => {
+                                let base = self.c_base_local(*region)?;
+                                out.extend([I::LocalGet(base).into(), I::I32Load(mem_arg(*off, 2)).into()]);
+                            }
+                        }
                     }
                     Atom::Align8(e) => {
                         self.sz_ops(e, out)?;

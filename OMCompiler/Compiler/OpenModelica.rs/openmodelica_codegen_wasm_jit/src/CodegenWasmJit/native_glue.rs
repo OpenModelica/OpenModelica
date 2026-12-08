@@ -1505,13 +1505,13 @@ fn events(
 }
 
 /// util/varinfo.h.
-const VAR_TYPE_REAL: i32 = 1;
-const VAR_KIND_VARIABLE: i32 = 2;
-const VAR_KIND_PARAMETER: i32 = 3;
+pub(super) const VAR_TYPE_REAL: i32 = 1;
+pub(super) const VAR_KIND_VARIABLE: i32 = 2;
+pub(super) const VAR_KIND_PARAMETER: i32 = 3;
 
 /// The nonlinear systems the C templates emit for `eqs`, the systems inside a
 /// system first; `None` for a dynamically torn system.
-fn nonlinear_systems<'a>(
+pub(super) fn nonlinear_systems<'a>(
     eqs: &'a List<metamodelica::Ref<SimCode::SimEqSystem>>,
     out: &mut Vec<&'a metamodelica::Ref<SimCode::NonlinearSystem>>,
 ) -> Option<()> {
@@ -1705,6 +1705,20 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         let resizable = jacobian.filter(|jm| matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. }));
         let crefs: Vec<&metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).collect();
 
+        let dynamic = crefs.iter().any(|cr| {
+            sim_cref_key(cr)
+                .ok()
+                .and_then(|k| state.sim.array_groups.get(&k))
+                .is_some_and(|g| g.dims.iter().any(|d| !d.is_const()))
+        });
+        if dynamic {
+            let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = crefs.iter().map(|c| (*c).clone()).collect();
+            let pattern = state.sym_patterns.get(&format!("NLS{index}"));
+            work.push(noted(super::native_sparsity::nls_static_job(
+                state, index, &crefs, pattern,
+            ))?);
+            work.push(noted(super::native_sparsity::nls_size_job(state, index, &crefs))?);
+        }
         // initializeStaticDataNLS<index>(data, threadData, sysData,
         // initSparsePattern, initNonlinearPattern)
         let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32]);
@@ -1712,7 +1726,7 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         b.op(I::LocalGet(0));
         b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
         b.op(I::LocalSet(model));
-        for (k, cref) in crefs.iter().enumerate() {
+        for (k, cref) in crefs.iter().enumerate().filter(|_| !dynamic) {
             let (parameter, position) = real_position(&state.sim, cref)?;
             let kind = if parameter {
                 VAR_KIND_PARAMETER
@@ -1747,22 +1761,25 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         }
         b.op(I::LocalGet(3));
         b.op(I::If(we::BlockType::Empty));
-        match resizable {
+        match (dynamic, resizable) {
+            (true, _) => {}
             // `initializeResizableSparsityPattern<NLS>`.
-            Some(jm) => {
+            (false, Some(jm)) => {
                 let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
                 emit_pattern_from_pairs(&mut b, 2, offset_of!(S, sparsePattern), jm, n_cols, crefs.len())?
             }
-            None => emit_sparse_pattern(&mut b, 2, offset_of!(S, sparsePattern), jacobian.map(|jm| &**jm))?,
+            (false, None) => emit_sparse_pattern(&mut b, 2, offset_of!(S, sparsePattern), jacobian.map(|jm| &**jm))?,
         }
         b.op(I::End);
-        if let Some(jm) = jacobian.filter(|jm| !jm.nonlinear.is_empty()) {
+        if let Some(jm) = jacobian.filter(|jm| !dynamic && !jm.nonlinear.is_empty()) {
             b.op(I::LocalGet(4));
             b.op(I::If(we::BlockType::Empty));
             emit_nonlinear_pattern(&mut b, 2, offset_of!(S, nonlinearPattern), jm);
             b.op(I::End);
         }
-        work.push(b.job(format!("initializeStaticDataNLS{index}"), None));
+        if !dynamic {
+            work.push(b.job(format!("initializeStaticDataNLS{index}"), None));
+        }
 
         // freeStaticDataNLS<index>(data, threadData, sysData)
         let mut b = Body::new(&[VTy::Ptr; 3]);
@@ -1823,6 +1840,15 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             2,
             None,
         );
+        if dynamic {
+            function(
+                &mut table,
+                offset_of!(S, updateSize),
+                format!("updateSizeNLS{index}"),
+                2,
+                Some(VTy::I32),
+            );
+        }
         table.op(I::LocalGet(system));
         table.op(Op::CFnAddr(Arc::new(CFn {
             name: format!("initializeStaticDataNLS{index}").into(),
@@ -2099,8 +2125,11 @@ fn linear_file(
 /// The context of the equations of a Jacobian: its variables in
 /// `jacobian->seedVars`, `tmpVars` and `resultVars`, as `jacCrefs` of the C
 /// templates finds them.
-fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix) -> Option<SimCtx> {
-    use crate::CodegenWasmJitFunctions::c_data::{JAC_REGION, JAC_RESULT_OFF, JAC_SEED_OFF, JAC_TMP_OFF};
+fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix, state: &State) -> Option<SimCtx> {
+    use crate::CodegenWasmJitFunctions::c_data::{
+        CRegion, JAC_REGION, JAC_RESULT_OFF, JAC_SEED_OFF, JAC_TMP_OFF, resizable_start,
+    };
+    let resizable = sim.c_data.as_ref().is_some_and(|c| c.is_resizable());
     use crate::CodegenWasmJitFunctions::{ArrayGroup, Neg, SimSlot, WTy};
     use openmodelica_backend_types::BackendDAE::VarKind;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
@@ -2122,12 +2151,45 @@ fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix) -> Option<SimCtx> 
         .chain(listed.iter());
     for var in vars {
         let found = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table).ok()?;
-        let region = match &found.varKind {
-            VarKind::JAC_VAR => JAC_RESULT_OFF,
-            VarKind::JAC_TMP_VAR => JAC_TMP_OFF,
-            VarKind::SEED_VAR => JAC_SEED_OFF,
+        let (region, c_region) = match &found.varKind {
+            VarKind::JAC_VAR => (JAC_RESULT_OFF, CRegion::JacResult),
+            VarKind::JAC_TMP_VAR => (JAC_TMP_OFF, CRegion::JacTmp),
+            VarKind::SEED_VAR => (JAC_SEED_OFF, CRegion::JacSeed),
             _ => continue,
         };
+        let region = if resizable { resizable_start(c_region) } else { region };
+        let key = sim_cref_key(&var.name).ok()?;
+        // A position or size only known at runtime.
+        if let Some((index, dims)) = state.jac_dyn.get(&key) {
+            let off = crate::CodegenWasmJitFunctions::sizes::sim_offset(&(Sz::lit(region as i64) + index.clone() * 8))
+                .ok()?;
+            let slot = SimSlot {
+                off,
+                wty: WTy::F64,
+                negate: Neg::None,
+                heap: false,
+                pre: 0,
+            };
+            if dims.is_empty() {
+                slots.insert(key, slot);
+                continue;
+            }
+            let mut key_pieces = vec![key.clone()];
+            key_pieces.resize(dims.len() + 1, String::new());
+            let total = dims.iter().fold(Sz::lit(1), |a, d| a * d.clone());
+            groups.insert(
+                key,
+                ArrayGroup {
+                    base_off: off,
+                    wty: WTy::F64,
+                    heap: false,
+                    dims: dims.clone(),
+                    total,
+                    key_pieces,
+                },
+            );
+            continue;
+        }
         let index = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()).ok()?;
         let DAE::Exp::ICONST { integer } = &*index else {
             return None;
@@ -2150,7 +2212,6 @@ fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix) -> Option<SimCtx> 
             heap: false,
             pre: 0,
         };
-        let key = sim_cref_key(&var.name).ok()?;
         if dims.is_empty() {
             slots.insert(key, slot(0));
             continue;
@@ -2207,7 +2268,7 @@ fn jacobian_linear_residual(
         note_decline(|| format!("linear system {index} is in no Jacobian"));
         return None;
     };
-    let sim = jacobian_slots(&state.sim, jm)?;
+    let sim = jacobian_slots(&state.sim, jm, state)?;
     let job = |ctx: FnCtx, name: String, params: usize| {
         let (locals, ops) = ctx.finish_native();
         Work::Function(Job {
@@ -2227,7 +2288,10 @@ fn jacobian_linear_residual(
             work.push(job(ctx, format!("{prefix}_eqFunction_{index}"), 4));
         }
     }
-    let (eqs, residuals) = noted(system_parts(&ls.residual))?;
+    let (eqs, residuals) = noted(system_parts(
+        &ls.residual,
+        state.sim.c_data.as_ref().is_some_and(|c| c.is_resizable()),
+    ))?;
     if eqs.len() != work.len() {
         note_decline(|| format!("linear system {index} of a Jacobian calls an equation that is not lowered"));
         return None;
@@ -2378,7 +2442,7 @@ fn jacobian_file(
         if has_equations {
             let sim = SimCtx {
                 generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
-                ..jacobian_slots(&state.sim, jm)?
+                ..jacobian_slots(&state.sim, jm, state)?
             };
             work.extend(jacobian_equations(
                 prefix,
@@ -2455,7 +2519,10 @@ fn jacobian_file(
                 literals,
                 resizable_init.clone(),
                 pat,
-                tmp_vars()?,
+                &match state.jac_tmp.get(name.as_str()) {
+                    Some(t) => t.clone(),
+                    None => Sz::lit(tmp_vars()? as i64),
+                },
                 (
                     function(has_equations, "column"),
                     function(!constant_eqs.is_empty(), "constantEqns"),
@@ -3147,6 +3214,19 @@ fn main_file(
         ),
     ] {
         entries.push((field, model(name), ptrs(2), int));
+    }
+    if let Some(job) = noted(super::native_sparsity::structural_job(
+        state,
+        sim_code,
+        model("updateStructuralParameters"),
+    ))? {
+        work.push(job);
+        entries.push((
+            offset_of!(C, updateStructuralParameters),
+            model("updateStructuralParameters"),
+            ptrs(2),
+            None,
+        ));
     }
     if info.numNonLinearSystems != 0 {
         let field = offset_of!(C, initialNonLinearSystem);
