@@ -446,12 +446,64 @@ fn alloc_dims(
     Ok(())
 }
 
+/// C's `varInitLocal`: a local of constant size with at most 256 Real,
+/// Integer or Boolean elements has its elements on the stack and sizes with an
+/// immortal count. Returns the sizes and the local with the elements.
+fn stack_array(
+    ctx: &mut FnCtx,
+    slot: u32,
+    elem: &SigTy,
+    dims: &[metamodelica::Ref<DAE::Dimension>],
+) -> Result<Option<(Vec<i32>, u32)>> {
+    use we::Instruction as I;
+    if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+        return Ok(None);
+    }
+    let (mut sizes, mut n) = (Vec::new(), 1u32);
+    for d in dims {
+        match &**d {
+            DAE::Dimension::DIM_INTEGER { integer } if *integer > 0 && *integer <= 256 => {
+                sizes.push(*integer as i32);
+                n = n.saturating_mul(*integer as u32);
+            }
+            _ => return Ok(None),
+        }
+    }
+    if n > 256 {
+        return Ok(None);
+    }
+    let data = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(n * elem_size(elem)));
+    ctx.emit(I::LocalSet(data));
+    let word = core::mem::size_of::<usize>();
+    let mut bytes = usize::MAX.to_ne_bytes().to_vec();
+    for d in &sizes {
+        bytes.extend_from_slice(&d.to_ne_bytes());
+    }
+    ctx.emit(I::LocalGet(slot));
+    ctx.emit(Op::CSize(sizes.len() as u32));
+    ctx.emit(Op::PtrStore(0));
+    ctx.emit(I::LocalGet(slot));
+    ctx.emit(Op::CConst(bytes.into()));
+    ctx.emit(I::I32Const(word as i32));
+    ctx.emit(I::I32Add);
+    ctx.emit(Op::PtrStore(DIM_SIZE));
+    ctx.emit(I::LocalGet(slot));
+    ctx.emit(I::LocalGet(data));
+    ctx.emit(Op::PtrStore(DATA));
+    ctx.emit(I::LocalGet(slot));
+    ctx.emit(Op::CSize(0));
+    ctx.emit(Op::PtrStore(DATA + 8));
+    Ok(Some((sizes, data)))
+}
+
 /// `arrayVarAllocInit` of a variable of a function.
 pub(super) fn init_var(
     ctx: &mut FnCtx,
     v: &SimCodeFunction::Variable::Variable,
     slot: u32,
     borrow_literal: bool,
+    stack: bool,
 ) -> Result<()> {
     let SimCodeFunction::Variable::Variable::VARIABLE {
         ty,
@@ -475,6 +527,28 @@ pub(super) fn init_var(
         && let Some(lit) = literal_array(ctx, rhs)?
     {
         super::c_records::copy_bytes(ctx, lit, slot, BASE_ARRAY_SIZE);
+        return Ok(());
+    }
+    if stack
+        && !unknown
+        && let Some(info) = stack_array(ctx, slot, &elem, &dims)?
+    {
+        match value {
+            Some(rhs) => {
+                let src = compile_array(ctx, rhs)?;
+                copy_data(ctx, src, slot, &elem);
+            }
+            None => {
+                let n: i32 = info.0.iter().product();
+                ctx.emit(we::Instruction::LocalGet(info.1));
+                ctx.emit(we::Instruction::I32Const(0));
+                ctx.emit(Op::CSize(n as u32 * elem_size(&elem)));
+                ctx.emit(call("memset", &[A::P, A::I, A::P], None));
+            }
+        }
+        if let Some(f) = ctx.native_fn.as_mut() {
+            f.stack_arrays.insert(slot, info);
+        }
         return Ok(());
     }
     match (value, unknown) {
@@ -1444,6 +1518,27 @@ pub(super) fn emit_element_addr(
     subs: &[metamodelica::Ref<DAE::Exp>],
 ) -> Result<()> {
     use we::Instruction as I;
+    let stack = ctx.native_fn.as_ref().and_then(|f| f.stack_arrays.get(&arr)).cloned();
+    // A stack array has constant sizes: constant subscripts need no check.
+    if let Some((dims, data)) = &stack
+        && subs.len() == dims.len()
+    {
+        let mut flat = Some(0i64);
+        for (s, d) in subs.iter().zip(dims) {
+            flat = match (&**s, flat) {
+                (DAE::Exp::ICONST { integer }, Some(f)) if *integer >= 1 && *integer <= *d => {
+                    Some(f * *d as i64 + *integer as i64 - 1)
+                }
+                _ => None,
+            };
+        }
+        if let Some(f) = flat {
+            ctx.emit(I::LocalGet(*data));
+            ctx.emit(I::I32Const(f as i32));
+            ctx.emit(Op::PtrIndex(elem_size(elem)));
+            return Ok(());
+        }
+    }
     let index = ctx.alloc_temp(WTy::I32);
     let sub = ctx.alloc_temp(WTy::I32);
     let dim = ctx.alloc_temp(WTy::I32);
@@ -1458,9 +1553,14 @@ pub(super) fn emit_element_addr(
     for (k, s) in subs.iter().enumerate() {
         emit_subscript_index(ctx, s)?;
         ctx.emit(I::LocalSet(sub));
-        ctx.emit(I::LocalGet(arr));
-        ctx.emit(Op::PtrLoad(DIM_SIZE));
-        ctx.emit(I::I32Load(mem_arg(4 * k as u32, 2)));
+        match &stack {
+            Some((dims, _)) if k < dims.len() => ctx.emit(I::I32Const(dims[k])),
+            _ => {
+                ctx.emit(I::LocalGet(arr));
+                ctx.emit(Op::PtrLoad(DIM_SIZE));
+                ctx.emit(I::I32Load(mem_arg(4 * k as u32, 2)));
+            }
+        }
         ctx.emit(I::LocalSet(dim));
         // index * dim + (sub - 1), or a bound error.
         ctx.emit(I::LocalGet(index));
@@ -1494,8 +1594,13 @@ pub(super) fn emit_element_addr(
     if general {
         ctx.emit(I::End);
     }
-    ctx.emit(I::LocalGet(arr));
-    ctx.emit(Op::PtrLoad(DATA));
+    match &stack {
+        Some((_, data)) => ctx.emit(I::LocalGet(*data)),
+        None => {
+            ctx.emit(I::LocalGet(arr));
+            ctx.emit(Op::PtrLoad(DATA));
+        }
+    }
     ctx.emit(I::LocalGet(index));
     ctx.emit(Op::PtrIndex(elem_size(elem)));
     Ok(())

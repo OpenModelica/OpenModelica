@@ -1324,7 +1324,7 @@ fn construct_member(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable, t:
         return Err(not_lowered("construct_member:variable"));
     };
     match t {
-        _ if c_arrays::value_array(t).is_some() => c_arrays::init_var(ctx, v, at, false),
+        _ if c_arrays::value_array(t).is_some() => c_arrays::init_var(ctx, v, at, false, false),
         _ if c_arrays::record_array(t).is_some() => c_arrays::init_record_array(ctx, v, at),
         SigTy::Record { .. } => {
             // A member record bound from outside has its own constructor.
@@ -1404,6 +1404,7 @@ fn record_fn(
     ctx.native_fn = Some(c_functions::NativeFn {
         return_level: ctx.ctrl_depth(),
         functions: functions.clone(),
+        stack_arrays: HashMap::default(),
     });
     f(&mut ctx)?;
     ctx.emit(we::Instruction::End);

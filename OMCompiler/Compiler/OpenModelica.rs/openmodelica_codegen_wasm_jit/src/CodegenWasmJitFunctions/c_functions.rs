@@ -9,6 +9,8 @@ pub(crate) struct NativeFn {
     pub(super) return_level: u32,
     /// The generated functions a call can reach.
     pub(super) functions: Arc<HashMap<String, c_runtime::CFunction>>,
+    /// The array locals on the stack: their sizes and the local with their data.
+    pub(super) stack_arrays: HashMap<u32, (Vec<i32>, u32)>,
 }
 
 pub(crate) struct NativeFunction {
@@ -275,6 +277,7 @@ pub(crate) fn compile_native_function(
     ctx.native_fn = Some(NativeFn {
         return_level: ctx.ctrl_depth,
         functions: functions.clone(),
+        stack_arrays: HashMap::default(),
     });
     ctx.c_slots = arrays;
     // C's `varInitLocal`, in the order of the declarations.
@@ -289,9 +292,9 @@ pub(crate) fn compile_native_function(
         match ctx.locals.get(&n) {
             Some((slot, _)) if c_arrays::value_array(&t).is_some() => {
                 let slot = *slot;
-                let borrow =
-                    written.as_ref().is_some_and(|w| !w.contains(n.as_str())) && !outs.iter().any(|(o, _)| *o == n);
-                c_arrays::init_var(&mut ctx, v, slot, borrow)?;
+                let output = outs.iter().any(|(o, _)| *o == n);
+                let borrow = written.as_ref().is_some_and(|w| !w.contains(n.as_str())) && !output;
+                c_arrays::init_var(&mut ctx, v, slot, borrow, !output)?;
             }
             Some((slot, _)) if c_arrays::record_array(&t).is_some() => {
                 let slot = *slot;
