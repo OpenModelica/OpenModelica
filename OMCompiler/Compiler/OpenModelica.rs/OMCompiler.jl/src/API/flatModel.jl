@@ -50,13 +50,15 @@ end
 """
     FlatModel
 
-A class instantiated by omc's frontend (`instantiate`): `name` (the class), `model` (the `NFFlatModel` node) and
-`functions` (the `NFFunction` nodes of the functions it calls). The REPL and `print` show omc's flat Modelica.
+A class instantiated by omc's frontend (`instantiate`): `name` (the class), `model` (the `NFFlatModel` node),
+`functions` (the `NFFunction` nodes of the functions it calls) and `scalarized` (whether omc scalarized its arrays,
+`instantiate`'s `scalarize`). The REPL and `print` show omc's flat Modelica.
 """
 struct FlatModel
   name::String
   model::Node
   functions::Vector{Node}
+  scalarized::Bool
 end
 
 "The text of an omc string literal (`\"...\"` with `\\\"` escapes) as evaluate returns it."
@@ -111,17 +113,47 @@ function onlyClass(file::String, string::String)::String
   return names[1]
 end
 
+"Whether omc's debug flag `flag` is set in `options` (`getCommandLineOptions()`: the flags that differ from their defaults)."
+function debugFlag(options::String, flag::String, default::Bool)::Bool
+  occursin(Regex("\\bno" * flag * "\\b"), options) && return false
+  return occursin(Regex("\\b" * flag * "\\b"), options) || default
+end
+
 """
-    instantiate(model = ""; file = "", string = "", libraries = String[]) -> FlatModel
+    withArraysKept(f)
+
+`f()` with omc's scalarization off (the debug flag `nfScalarize`). An instantiation without it also switches
+`nfExpandOperations` and `nfExpandFuncArgs` off and leaves them off (NFInst.mo, `resetGlobalFlags`): the three flags
+are set back to what they were.
+"""
+function withArraysKept(f::Function)
+  local options::String = evaluate("getCommandLineOptions()")
+  local restore::String = join((string(debugFlag(options, flag, default) ? "" : "-", flag)
+                                for (flag, default) in (("nfScalarize", true), ("nfExpandOperations", true),
+                                                        ("nfExpandFuncArgs", false))), ",")
+  evaluate("setCommandLineOptions(\"-d=-nfScalarize\")")
+  try
+    return f()
+  finally
+    evaluate("setCommandLineOptions(\"-d=" * restore * "\")")
+  end
+end
+
+"""
+    instantiate(model = ""; file = "", string = "", libraries = String[], scalarize = true) -> FlatModel
 
 Instantiate the Modelica class `model` with omc's frontend. The class is in `file` (a `.mo` file), in `string`
 (Modelica text), or with neither in a library already loaded. `model` can be left out when the file or string has one
 top-level class. `libraries`: each a `.mo` file, a package directory, or `"Modelica"` / `"Modelica 4.1.0"` (omc's
 `loadModel`). Calls `init()` first if omc is not loaded. A model omc cannot instantiate raises a `ModelicaError` with
 omc's messages.
+
+`scalarize = true` (as `OMFrontend.instantiate`'s): omc scalarizes the arrays, `Real x[3]` is three variables.
+`false`: omc keeps them (its debug flag `nfScalarize` off for this instantiation), `x` is one variable and
+`der(x) = -k .* x` one equation; `translate` then gives OMBackend's array code with `x` as an array.
 """
 function instantiate(model::String = ""; file::String = "", string::String = "",
-                     libraries::Vector{String} = String[])::FlatModel
+                     libraries::Vector{String} = String[], scalarize::Bool = true)::FlatModel
   isempty(file) || isempty(string) || throw(ArgumentError("pass `file` or `string`, not both"))
   isempty(file) || isfile(file) || throw(ArgumentError("no such file: $file"))
   isempty(FPTR) && init()
@@ -133,7 +165,8 @@ function instantiate(model::String = ""; file::String = "", string::String = "",
   isempty(string) || evaluateOrThrow("loadString(" * quoted(string) * ")", "the string")
   local name::String = isempty(model) ? onlyClass(file, string) : model
   local fns::Ref{Ptr{Cvoid}} = Ref{Ptr{Cvoid}}(C_NULL)
-  local p::Ptr{Cvoid} = ccall(fp(:omjl_instantiate), Ptr{Cvoid}, (Cstring, Ref{Ptr{Cvoid}}), name, fns)
+  local call::Function = () -> ccall(fp(:omjl_instantiate), Ptr{Cvoid}, (Cstring, Ref{Ptr{Cvoid}}), name, fns)
+  local p::Ptr{Cvoid} = scalarize ? call() : withArraysKept(call)
   if p == C_NULL
     local messages::Vector{String} = errorMessages()
     local last::String = lasterror()
@@ -143,15 +176,19 @@ function instantiate(model::String = ""; file::String = "", string::String = "",
   local flat::Node = convertvalue(p)
   local functions::Vector{Node} = Node[f for f in something(convertvalue(fns[]), Node[])]
   #= omc's name of the class, the name translate gives the model (LowerFlatModel), not the text passed. =#
-  return FlatModel(apply("Path.toString", flat.name), flat, functions)
+  return FlatModel(apply("Path.toString", flat.name), flat, functions, scalarize)
 end
 
 """
     flatModelica(fm::FlatModel) -> String
 
-omc's flat Modelica of `fm` (`instantiateModel`; omc instantiates the class again).
+omc's flat Modelica of `fm` (`instantiateModel`; omc instantiates the class again, its arrays scalarized or kept as
+`fm`'s).
 """
-flatModelica(fm::FlatModel)::String = unquote(evaluate("instantiateModel(" * fm.name * ")"))
+function flatModelica(fm::FlatModel)::String
+  local call::Function = () -> evaluate("instantiateModel(" * fm.name * ")")
+  return unquote(fm.scalarized ? call() : withArraysKept(call))
+end
 
 Base.print(io::IO, fm::FlatModel) = print(io, flatModelica(fm))
 
@@ -177,6 +214,10 @@ array form, which rolls repeated components into arrays; `OMBackend.exportModel`
 else the scalar code. `OMBackend.scalarizedFallbackReason(fm.name)` gives the reason for the scalar code.
 `scalarize = true`: the scalar code.
 
+A model instantiated with its arrays kept (`instantiate`'s `scalarize = false`) has them as arrays in the array
+code. For its scalar code OMBackend scalarizes them; an error with OMBackend's reasons where it cannot: instantiate
+such a model with `scalarize = true`.
+
 `tunableParameters`: Modelica names of parameters kept as parameters of the compiled model (as `OM.translate`), so a
 simulation sets them without a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. The
 array code has no tunable parameters: such a model gets the scalar code.
@@ -192,25 +233,53 @@ end
 
 "`translate` in the scope of its tunable parameters: the array code unless `scalarize`, else the scalar code."
 function _translate(fm::FlatModel, scalarize::Bool; kwargs...)
+  delete!(OMBackend.ARRAY_PATH_REASONS, OMBackend.canonicalName(fm.name))
   local result::Union{Nothing, Tuple{String, Expr}} =
     scalarize ? nothing : _translateArrayCode(fm; observedFilter = get(kwargs, :observedFilter, nothing))
   result === nothing || return result
+  fm.scalarized || return _translateScalarizedByBackend(fm; kwargs...)
   local ir::OMBackend.OMJLIR.Model = OMBackend.Passes.runPasses!(LowerFlatModel.lowerFlatModel(fm.model, fm.functions))
   return OMBackend.translate(ir; kwargs...)
+end
+
+"""
+The scalar code of `fm`, instantiated with its arrays kept: scalarized by OMBackend and through its passes
+(`OMBackend.backendScalarizedModel`, internal: the third route of its OMFrontend extension), then translated. An
+error with OMBackend's reasons where that does not take the model.
+"""
+function _translateScalarizedByBackend(fm::FlatModel; kwargs...)
+  local name::String = OMBackend.canonicalName(fm.name)
+  local model::Union{Nothing, OMBackend.OMJLIR.Model} = OMBackend.backendScalarizedModel(name) do
+    LowerFlatModel.lowerFlatModel(fm.model, fm.functions)
+  end
+  local failure::String = "no route takes it"
+  if model !== nothing
+    try
+      local result = OMBackend.translate(model; kwargs...)
+      #= translate builds the model, or leaves it to simulate; a build that failed is found here, as in OMBackend's
+         OMFrontend extension (`_translateKept`), not as an error of the simulation =#
+      (haskey(OMBackend.IMTKGen.BUILT, name) || name in OMBackend.IMTKGen.BUILT_AT_SIMULATE) && return result
+      failure = "the model scalarized by OMBackend does not build"
+    catch err
+      err isa InterruptException && rethrow()
+      failure = "the model scalarized by OMBackend does not translate: " * first(sprint(showerror, err), 200)
+    end
+    OMBackend.forgetModel(name)
+  end
+  error("OMBackend cannot translate $(fm.name) with its arrays kept ($(OMBackend.scalarizedFallbackReason(name)); " *
+        "$failure). Instantiate it with scalarize = true.")
 end
 
 """
 OMBackend's array code of `fm`: its index reduced in array form (`OMBackend.reducedArrayModel`), then the array code
 generated (`OMBackend.generateReducedArrayPreserveDETargetCode`). `nothing` where either declines the model; OMBackend
 logs and records the reason (`OMBackend.scalarizedFallbackReason`). The first two routes of OMBackend's OMFrontend
-extension (`_translateArraysKept`); its third, the backend's scalarization, is what the scalar code is here: omc has
-scalarized the model already. The functions are OMBackend's internals, the same in 2.0.2 and 2.1.0.
+extension (`_translateArraysKept`). The functions are OMBackend's internals, the same in 2.0.2 and 2.1.0.
 """
 function _translateArrayCode(fm::FlatModel;
                              observedFilter::Union{Nothing, Vector{String}, Vector{Regex}})::Union{Nothing, Tuple{String, Expr}}
   local name::String = OMBackend.canonicalName(fm.name)
   delete!(OMBackend.ARRAY_PRESERVE_DE_MODELS, name)
-  delete!(OMBackend.ARRAY_PATH_REASONS, name)
   #= lowered inside the step, so that what the lowering does not take declines the array code =#
   local reduced::Union{Nothing, OMBackend.OMJLIR.Model} = OMBackend.reducedArrayModel(name) do
     LowerFlatModel.lowerFlatModel(fm.model, fm.functions)

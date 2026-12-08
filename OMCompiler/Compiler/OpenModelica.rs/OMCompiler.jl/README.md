@@ -54,6 +54,16 @@ OMBackend.simulate(fm.name; tspan = (0.0, 1.0), parameters = Dict(:spring_c => 2
 `translate` and `simulate` take `scalarize`, as in OM.jl. `false` (the default): OMBackend's array
 code where it takes the model, else its scalar code; `OMBackend.scalarizedFallbackReason(fm.name)`
 gives the reason. `true`: the scalar code. A model with tunable parameters gets the scalar code.
+
+`instantiate` takes `scalarize` too, as `OMFrontend.instantiate`. `true` (the default): omc
+scalarizes the arrays, `Real x[1000]` is 1000 variables. `false`: omc keeps them, `x` is one
+variable, and in the array code one array:
+
+```julia
+fm = OMCompiler.instantiate("Chain"; file = "Chain.mo", scalarize = false)
+sol = OMCompiler.simulate(fm)
+```
+
 `OMBackend.exportModel` writes a translated model as a Julia file, or, from the array code, as the
 package of an executable:
 
@@ -91,8 +101,11 @@ form it handles (one small model each simulates correctly). Larger models with t
 (Buildings) are untested. Tested with OMBackend 2.0.2 and 2.1.0: the 7 models `test/runtests.jl` simulates and
 12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).
 
-omc scalarizes the model: the array code is made from scalar equations, in which OMBackend rolls
-repeated components into arrays. Arrays kept by omc (`-d=-nfScalarize`) are not lowered. The array
-code is reached through OMBackend's internal functions (`reducedArrayModel`,
-`generateReducedArrayPreserveDETargetCode`). An exported executable package has not been built with
-juliac here.
+By default omc scalarizes the model: the array code is then made from scalar equations, in which
+OMBackend rolls repeated components into arrays. With the arrays kept (`instantiate`'s
+`scalarize = false`, omc's `-d=-nfScalarize`) 11 of the 12 MSL examples validate, all on the array
+code; MultiBody.Examples.Elementary.Pendulum does not translate (an error that names the reasons),
+and does with the default. The array code and OMBackend's scalarization of kept arrays are reached
+through OMBackend's internal functions (`reducedArrayModel`,
+`generateReducedArrayPreserveDETargetCode`, `backendScalarizedModel`). An exported executable
+package has not been built with juliac here.

@@ -126,12 +126,13 @@ else
       @test_throws ArgumentError OMCompiler.instantiate("Decay"; libraries = ["Modelica); deleteFile(\"x\""])
     end
 
-    #= The omc route: omc's flat model -> OMJLIR (LowerFlatModel) -> OMBackend, its array code (scalarize = false, the
-       default) and its scalar code. =#
-    @testset "simulate $name, scalarize = $scalarize" for (name::String, case::RouteCase) in ROUTE_CASES,
-                                                          scalarize::Bool in (false, true)
+    #= The omc route: omc's flat model, its arrays scalarized by omc or kept (`arrays`) -> OMJLIR (LowerFlatModel) ->
+       OMBackend, its array code (scalarize = false, the default) and its scalar code. =#
+    @testset "simulate $name, arrays $arrays, scalarize = $scalarize" for (name::String, case::RouteCase) in ROUTE_CASES,
+                                                                          arrays::String in ("scalarized", "kept"),
+                                                                          scalarize::Bool in (false, true)
       local fm::OMCompiler.FlatModel = OMCompiler.instantiate(startswith(case.source, "package") ? name * ".M" : "";
-                                                              string = case.source)
+                                                              string = case.source, scalarize = arrays == "scalarized")
       local sol = OMCompiler.simulate(fm; tspan = case.tspan, scalarize, reltol = 1e-8, abstol = 1e-10)
       #= the code asked for: the array code takes each of these models =#
       @test hasArrayCode(fm.name) == !scalarize
@@ -140,6 +141,26 @@ else
         local values::Vector{Float64} = OMBackend.variableValues(sol, variable)
         @test isapprox(values[end], expected; rtol = 1e-5, atol = 1e-8)
       end
+    end
+
+    #= omc keeps the arrays (instantiate's scalarize = false): x one variable, der(x) = -k .* x one equation; omc's
+       flags as before afterwards (the instantiation leaves nfExpandOperations off). =#
+    @testset "arrays kept by omc" begin
+      local source::String = ROUTE_CASES[4][2].source
+      local options::String = OMCompiler.evaluate("getCommandLineOptions()")
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = source, scalarize = false)
+      @test !fm.scalarized
+      @test [OMCompiler.apply("ComponentRef.toString", v.name) for v in fm.model.variables] == ["k", "x"]
+      @test OMCompiler.apply("Equation.toString", only(fm.model.equations)) == "der(x) = -k.*x"
+      @test occursin("Real[3] x", sprint(show, MIME"text/plain"(), fm))
+      @test OMCompiler.evaluate("getCommandLineOptions()") == options
+      local scalarized::OMCompiler.FlatModel = OMCompiler.instantiate(string = source)
+      @test scalarized.scalarized && length(scalarized.model.variables) == 6
+      @test occursin("Real x[3]", sprint(show, MIME"text/plain"(), scalarized))
+      @test !OMCompiler.debugFlag("{\"-d=nonfExpandOperations\", \"--std=3.6\"}", "nfExpandOperations", true)
+      @test OMCompiler.debugFlag("{\"--std=3.6\"}", "nfExpandOperations", true)
+      @test OMCompiler.debugFlag("{\"-d=nfExpandFuncArgs\"}", "nfExpandFuncArgs", false)
+      @test !OMCompiler.debugFlag("{\"--std=3.6\"}", "nfExpandFuncArgs", false)
     end
 
     #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). =#
