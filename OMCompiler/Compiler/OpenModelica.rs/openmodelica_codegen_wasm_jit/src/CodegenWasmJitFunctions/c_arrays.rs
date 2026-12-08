@@ -2150,9 +2150,10 @@ fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
     let dst = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(Op::CScratch(BASE_ARRAY_SIZE));
     ctx.emit(I::LocalSet(dst));
+    // `ndims` and its padding as one word: a struct copy loads them as one.
     ctx.emit(I::LocalGet(dst));
-    ctx.emit(I::I32Const(dims.len() as i32));
-    ctx.emit(I::I32Store(mem_arg(0, 2)));
+    ctx.emit(Op::CSize(dims.len() as u32));
+    ctx.emit(Op::PtrStore(0));
     ctx.emit(I::LocalGet(dst));
     ctx.emit(Op::CConst(sizes.into()));
     ctx.emit(I::I32Const(word as i32));

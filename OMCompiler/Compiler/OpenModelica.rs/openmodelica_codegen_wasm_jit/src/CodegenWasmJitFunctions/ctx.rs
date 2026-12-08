@@ -824,6 +824,37 @@ impl<'a> FnCtx<'a> {
             .any(|op| matches!(op, Op::CCall(_) | Op::CCallPtr(_)))
     }
 
+    /// Whether an error check follows the last C call on every path to here:
+    /// after the check, no call and no branch.
+    pub(crate) fn checked_since_call(&self) -> bool {
+        use we::Instruction as I;
+        for (k, op) in self.instrs.iter().enumerate().rev() {
+            match op {
+                Op::Wasm(I::BrIf(_)) => {
+                    return k > 0
+                        && matches!(&self.instrs[k - 1], Op::Wasm(I::I32Load(m)) if m.offset == c_data::ERROR_STATE as u64);
+                }
+                Op::CCall(_) | Op::CCallPtr(_) => return false,
+                Op::Wasm(
+                    I::Block(_)
+                    | I::Loop(_)
+                    | I::If(_)
+                    | I::Else
+                    | I::End
+                    | I::Br(_)
+                    | I::BrTable(..)
+                    | I::Return
+                    | I::Call(_)
+                    | I::CallIndirect { .. }
+                    | I::TryTable(..)
+                    | I::Try(_),
+                ) => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
     pub(crate) fn emit(&mut self, i: impl Into<Op>) {
         let i = i.into();
         // Track structured-control nesting so `break`/`continue` can compute their

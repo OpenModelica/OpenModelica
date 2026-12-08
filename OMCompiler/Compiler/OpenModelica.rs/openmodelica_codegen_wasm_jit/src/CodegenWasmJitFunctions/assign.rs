@@ -5,9 +5,11 @@ use super::*;
 
 pub(super) fn compile_stmts(ctx: &mut FnCtx, stmts: &List<metamodelica::Ref<DAE::Statement>>) -> Result<()> {
     for s in &**stmts {
+        let from = ctx.instrs.len();
         compile_stmt(ctx, s)?;
-        // C's `algStatement` checks after every statement of a function.
-        if ctx.native_fn.is_some() {
+        // C's `algStatement` checks after every statement of a function; only
+        // a C call sets the error state.
+        if ctx.native_fn.is_some() && ctx.calls_c_since(from) && !ctx.checked_since_call() {
             ctx.emit_error_check();
         }
     }
