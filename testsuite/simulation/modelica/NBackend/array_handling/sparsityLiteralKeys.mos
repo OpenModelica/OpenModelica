@@ -1,0 +1,41 @@
+// name: sparsityLiteralKeys
+// keywords: NewBackend resizable jacobian sparsity
+// status: correct
+// cflags: --newBackend --resizableArrays
+// suite: cSources
+// teardown_command: rm -f sparsityLiteralKeys.log
+//
+// The rows p[1, j], p[2, j] and p[3, j] are solved by three for-equations. A
+// row q[i, j] only depends on the seed its own p[i, j] depends on, not on the
+// seeds of all three equations: 15 non-zeros instead of 45.
+
+loadString("
+model sparsityLiteralKeys
+  parameter Integer N = 5;
+  Real p[3, N];
+  Real a[1, N](each start = 1), b[1, N](each start = 2), c[1, N](each start = 3);
+  Real q[3, N];
+equation
+  for i in 1:1, j in 1:N loop p[i, j] = a[i, j]; end for;
+  for i in 2:2, j in 1:N loop p[i, j] = b[i - 1, j]; end for;
+  for i in 3:3, j in 1:N loop p[i, j] = c[i - 2, j]; end for;
+  for i in 1:3, j in 1:N loop q[i, j] = p[i, j]^2; end for;
+  for j in 1:N loop
+    der(a[1, j]) = -q[1, j];
+    der(b[1, j]) = -q[2, j];
+    der(c[1, j]) = -q[3, j];
+  end for;
+end sparsityLiteralKeys;
+"); getErrorString();
+
+buildModel(sparsityLiteralKeys, stopTime = 1); getErrorString();
+system("./sparsityLiteralKeys -lv=LOG_SIMULATION", "sparsityLiteralKeys.log");
+system("grep -q 'NNZ: 15 ' sparsityLiteralKeys.log");
+// Result:
+// true
+// ""
+// {"sparsityLiteralKeys", "sparsityLiteralKeys_init.bin"}
+// ""
+// 0
+// 0
+// endResult

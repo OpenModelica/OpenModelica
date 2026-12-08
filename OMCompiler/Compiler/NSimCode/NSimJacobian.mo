@@ -162,7 +162,9 @@ public
         row_map := UnorderedMap.new<SparsityRow>(stringHashDjb2, stringEq);
         order := {};
         for row in rows_in loop
-          key := stringDelimitList(list(ComponentRef.toString(c) for c in row.solved_crefs), ",");
+          // rows of other iterations (e.g. restricted to some of them) are no duplicates
+          key := stringDelimitList(listAppend(list(ComponentRef.toString(c) for c in row.solved_crefs),
+            list(SimGenericCall.SimIterator.toString(i) for i in row.equation_iterators)), ",");
           if UnorderedMap.contains(key, row_map) then
             existing := UnorderedMap.getSafe(key, row_map, sourceInfo());
             merged := existing;

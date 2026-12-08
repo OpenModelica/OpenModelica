@@ -6854,15 +6854,32 @@ template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, C
             let &offsetPreExp = buffer ""
             let offset = indexSubRecursive(listReverse(List.restOrEmpty(crefDims(seed))), listReverse(crefSubs(seed)), context, &offsetPreExp, &varDecls, &varFrees, &auxFunction)
             let col = tempDecl("modelica_integer", &varDecls, &varFrees)
+            // an index outside of its dimension (e.g. of a template for other iterations) is no element
+            let inBounds = if intEq(listLength(crefDims(seed)), listLength(crefSubs(seed))) then
+              indexSubsInBounds(crefDims(seed), crefSubs(seed), context, &offsetPreExp, &varDecls, &varFrees, &auxFunction) else '1'
             <<
             <%seedComment%>
             <%offsetPreExp%>
             <%col%> = (modelica_integer)(<%jacobianVarOffset(v, context)%>) + (<%offset%>);
-            if (<%col%> >= 0 && <%col%> < (modelica_integer)(<%nCols%>)) { addSparsePair(&_sp_pairs, <%col%>, <%rowExpr%>); }
+            if (<%inBounds%> && <%col%> >= 0 && <%col%> < (modelica_integer)(<%nCols%>)) { addSparsePair(&_sp_pairs, <%col%>, <%rowExpr%>); }
             >>
     else '/* resizableColFill: seed not found in jacHT */'
   else ''
 end resizableColFillBase;
+
+template indexSubsInBounds(list<Dimension> dims, list<DAE.Subscript> subs, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+"C condition: every index subscript is within its dimension"
+::=
+  match subs
+    case (sub as INDEX()) :: sub_rest then
+      let rest = indexSubsInBounds(List.restOrEmpty(dims), sub_rest, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let dim1 = dimension(listHead(dims), context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let sub1 = daeSubscript(sub, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      '(<%sub1%>) >= 1 && (<%sub1%>) <= (<%dim1%>) && <%rest%>'
+    case _ :: sub_rest then
+      indexSubsInBounds(List.restOrEmpty(dims), sub_rest, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    else '1'
+end indexSubsInBounds;
 
 template initialAnalyticJacobians(list<JacobianColumn> jacobianColumn, list<SimVar> seedVars, String matrixname, SparsityPattern sparsepattern, list<list<Integer>> colorList, Integer maxColor, String modelNamePrefix, String fileNamePrefix, Boolean isAdjoint, Boolean isBidirectional, Integer adjointJacobianIndex, String adjointMatrixName)
 "template initialAnalyticJacobians

@@ -16,6 +16,8 @@ sparsityMatrixResidual.mos \
 forNestedElseIf.mos \
 forSliceRowMajor.mos \
 sliceRangeSparsity.mos \
+sparsityForArrayBody.mos \
+sparsityLiteralKeys.mos \
 sparsityScalarTemplates.mos \
 sparsityNegatedAlias.mos \
 raggedComponentArrays.mos \
