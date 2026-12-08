@@ -7716,6 +7716,8 @@ template equationArrayCallAssign(SimEqSystem eq, Context context,
 <%match eq
 
 case eqn as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
+  let inPlace = arrayAssignInPlace(lhs, exp, context, &varDecls, &varFrees, &auxFunction)
+  if inPlace then inPlace else
   let &preExp = buffer ""
   let expPart = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
   if boolAnd(crefSubIsScalar(lhs.componentRef), isStartCref(lhs.componentRef)) then
@@ -7759,6 +7761,91 @@ case eqn as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
 <%endModelicaLine()%>
 >>
 end equationArrayCallAssign;
+
+template arrayAssignInPlace(Exp lhs, Exp rhs, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "An array equation with a Real array operation as right-hand side, which
+  writes the result into the variable instead of into a new array that is
+  then copied. Empty for other array equations."
+::=
+  match context
+  case SIMULATION_CONTEXT(__) then
+    match lhs
+    case CREF(componentRef = cr) then
+      match expTypeFromExpShort(rhs)
+      case "real" then
+        if boolAnd(crefSubIsScalar(cr), boolNot(isStartCref(cr))) then
+          if isInPlaceArrayOp(rhs) then
+            let &preExp = buffer ""
+            let dest = daeExpCrefLhs(lhs, context, &preExp, &varDecls, &varFrees, &auxFunction, false)
+            let stmt = arrayOpInto(rhs, lhs, dest, context, &preExp, &varDecls, &varFrees, &auxFunction)
+            <<
+            <%preExp%>
+            if (!OMC_ERROR_RAISED()) <%stmt%>
+            >>
+end arrayAssignInPlace;
+
+template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "The statement that writes the Real array operation exp into dest, the array
+  of destExp. The code of the operands goes to preExp. The first array operand
+  that is an operation too is written into dest first."
+::=
+  let expStr = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))
+  match exp
+  case b as BINARY(__) then
+    (match b.operator
+    case ADD_ARR(__)
+    case SUB_ARR(__)
+    case MUL_ARR(__)
+    case DIV_ARR(__) then
+      let fn = match b.operator case ADD_ARR(__) then "add" case SUB_ARR(__) then "sub" case MUL_ARR(__) then "mul" else "div"
+      let a1 = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let a2 = if isInPlaceArrayOp(b.exp1)
+        then arrayOperand(b.exp2, false, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        else arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      '<%fn%>_real_array(&<%a1%>, &<%a2%>, &<%dest%>);'
+    case MUL_ARRAY_SCALAR(__)
+    case ADD_ARRAY_SCALAR(__) then
+      let fn = match b.operator case MUL_ARRAY_SCALAR(__) then "mul" else "add"
+      if isArrayType(typeof(b.exp1)) then
+        let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        '<%fn%>_real_array_scalar(&<%a%>, <%daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)%>, &<%dest%>);'
+      else
+        let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        '<%fn%>_real_array_scalar(&<%a%>, <%sc%>, &<%dest%>);'
+    case SUB_SCALAR_ARRAY(__) then
+      let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      'sub_scalar_real_array(<%sc%>, &<%a%>, &<%dest%>);'
+    case DIV_ARRAY_SCALAR(__) then
+      let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let sc = daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(b.exp2,"\""))
+      'division_real_array_scalar_sim(threadData, &<%a%>, <%sc%>, &<%dest%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial());'
+    case DIV_SCALAR_ARRAY(__) then
+      let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      'div_scalar_real_array(<%sc%>, &<%a%>, &<%dest%>);')
+  case UNARY(exp = e) then
+    let a = arrayOperand(e, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let copy = if isInPlaceArrayOp(e) then "" else 'real_array_copy_data(<%a%>, <%dest%>);<%\n%>'
+    '<%copy%>usub_real_array(&<%dest%>);'
+end arrayOpInto;
+
+template arrayOperand(Exp exp, Boolean intoDest, Exp destExp, Text dest, Text expStr, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "An array operand of an operation that is written into dest: dest itself if
+  intoDest and exp is an operation that arrayOpInto writes into dest first,
+  else the array of exp, which must have the size of dest."
+::=
+  if boolAnd(intoDest, isInPlaceArrayOp(exp)) then
+    let stmt = arrayOpInto(exp, destExp, dest, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &preExp += 'if (!OMC_ERROR_RAISED()) <%stmt%><%\n%>'
+    dest
+  else
+    let a = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &preExp += if sameArraySize(destExp, exp) then "" else 'check_base_array_same_size(threadData, <%dest%>, <%a%>, "<%expStr%>");<%\n%>'
+    a
+end arrayOperand;
 
 template equationResidualAt(Exp exp, Text &varDecls, Text &varFrees, Text &auxFunction, Integer eq_index, Text res_index)
  "like equationResidual with the position in the residual vector as expression"

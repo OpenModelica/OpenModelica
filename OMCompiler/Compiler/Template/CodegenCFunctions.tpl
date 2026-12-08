@@ -4803,6 +4803,15 @@ template arraySizeCheck(Exp exp, Text e1, Text e2)
     else 'check_base_array_same_size(threadData, <%e1%>, <%e2%>, "<%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>");<%\n%>'
 end arraySizeCheck;
 
+template inPlaceArray(Text call, Text array, Text &preExp)
+ "array, after call wrote an element-wise operation into it. array is the
+  fresh result of another such operation, which nothing else reads, see
+  SimCodeCodegenUtil.isInPlaceArrayOp."
+::=
+  let &preExp += '<%call%>;<%\n%>'
+  array
+end inPlaceArray;
+
 template rcSpillArray(String ty, Text call, Text &preExp, Text &varDecls, Text &varFrees)
  "An array built as an rvalue would have no owner to release it."
 ::=
@@ -5550,47 +5559,60 @@ case BINARY(__) then
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     let &preExp += arraySizeCheck(exp, e1, e2)
-    rcSpillArray(type, 'add_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('add_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('add_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'add_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case SUB_ARR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     let &preExp += arraySizeCheck(exp, e1, e2)
-    rcSpillArray(type, 'sub_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('sub_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('sub_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'sub_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case MUL_ARR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     let &preExp += arraySizeCheck(exp, e1, e2)
-    rcSpillArray(type, 'mul_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('mul_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('mul_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'mul_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case DIV_ARR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     let &preExp += arraySizeCheck(exp, e1, e2)
-    rcSpillArray(type, 'div_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('div_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('div_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'div_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case MUL_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     if isArrayType(typeof(exp1)) then
-      rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp1) then inPlaceArray('mul_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
+      else rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
     else
-      rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp2) then inPlaceArray('mul_real_array_scalar(&<%e2%>, <%e1%>, &<%e2%>)', e2, &preExp)
+      else rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
   case ADD_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     if isArrayType(typeof(exp1)) then
-      rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp1) then inPlaceArray('add_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
+      else rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
     else
-      rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp2) then inPlaceArray('add_real_array_scalar(&<%e2%>, <%e1%>, &<%e2%>)', e2, &preExp)
+      else rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
   case SUB_SCALAR_ARRAY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     // There is no SUB_ARRAY_SCALAR e.g. (a - 1). Instead it will be ADD_ARRAY_SCALAR(arr, NEG(scalar)) (a + -1)
-    rcSpillArray(type, 'sub_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp2) then inPlaceArray('sub_scalar_real_array(<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'sub_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case MUL_SCALAR_PRODUCT(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_scalar"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_scalar"
@@ -5611,22 +5633,26 @@ case BINARY(__) then
     let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
     (match context
       case FUNCTION_CONTEXT(__) then
-        rcSpillArray(type, 'div_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+        if isInPlaceArrayOp(exp1) then inPlaceArray('div_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
+        else rcSpillArray(type, 'div_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
       // same checks as DIVISION_SIM, e.g. 0/0 is 0 during initialization
       case SIMULATION_CONTEXT() then
-        if stringEq(type, "real_array") then
+        if isInPlaceArrayOp(exp1) then inPlaceArray('division_real_array_scalar_sim(threadData, &<%e1%>, <%e2%>, &<%e1%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial())', e1, &preExp)
+        else if stringEq(type, "real_array") then
           rcSpillArray(type, 'division_alloc_real_array_scalar_sim(threadData,<%e1%>,<%e2%>,"<%e2str%>",equationIndexes,data->simulationInfo->noThrowDivZero,data->localData[0]->timeValue,initial())', &preExp, &varDecls, &varFrees)
         else
           rcSpillArray(type, 'division_alloc_<%type%>_scalar(threadData,<%e1%>,<%e2%>,"<%e2str%>")', &preExp, &varDecls, &varFrees)
       else
-        rcSpillArray(type, 'division_alloc_<%type%>_scalar(threadData,<%e1%>,<%e2%>,"<%e2str%>")', &preExp, &varDecls, &varFrees)
+        if isInPlaceArrayOp(exp1) then inPlaceArray('division_real_array_scalar(threadData, &<%e1%>, <%e2%>, &<%e1%>, "<%e2str%>")', e1, &preExp)
+        else rcSpillArray(type, 'division_alloc_<%type%>_scalar(threadData,<%e1%>,<%e2%>,"<%e2str%>")', &preExp, &varDecls, &varFrees)
     )
 
   case DIV_SCALAR_ARRAY(__) then
     let type = match ty case T_ARRAY(ty = T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty = T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    rcSpillArray(type, 'div_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp2) then inPlaceArray('div_scalar_real_array(<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'div_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case POW_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty = T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty = T_ENUMERATION(__)) then "integer_array"
@@ -5653,6 +5679,7 @@ case UNARY(__) then
       then '(-<%e%>)'
       else '(-(<%e%>))'
   case UMINUS_ARR(ty=T_ARRAY(ty=T_REAL(__))) then
+    if isInPlaceArrayOp(exp) then inPlaceArray('usub_real_array(&<%e%>)', e, &preExp) else
     let var = tempDecl("real_array", &varDecls, &varFrees)
     let &preExp += '<%rcReleaseBefore("real_array", var)%>usub_alloc_real_array(<%e%>,&<%var%>);<%\n%>'
     '<%var%>'
