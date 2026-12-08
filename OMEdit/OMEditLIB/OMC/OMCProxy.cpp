@@ -2864,22 +2864,18 @@ bool OMCProxy::setSourceFile(QString className, QString path)
  * Save class with all used classes to a file.
  * \param fileName - the file to save in.
  * \param className - the name of the class.
- * \param stripAnnotations
+ * \param keepAnnotations - a literal of OpenModelica.Scripting.AnnotationFilter: All, Simulation or None.
  * \param stripComments
  * \param obfuscate
  * \param simplified
  * \return true on success.
  */
-bool OMCProxy::saveTotalModel(QString fileName, QString className, bool stripAnnotations, bool stripComments, bool obfuscate, bool simplified)
+bool OMCProxy::saveTotalModel(QString fileName, QString className, QString keepAnnotations, bool stripComments, bool obfuscate, bool simplified)
 {
-  bool result;
-
-  if (simplified) {
-    result = mpOMCInterface->saveTotalModelDebug(fileName, className, stripAnnotations, stripComments, obfuscate);
-  } else {
-    result = mpOMCInterface->saveTotalModel(fileName, className, stripAnnotations, stripComments, obfuscate);
-  }
-
+  sendCommand(QString("%1(\"%2\", %3, OpenModelica.Scripting.AnnotationFilter.%4, %5, %6)")
+              .arg(QString(simplified ? "saveTotalModelDebug" : "saveTotalModel"), StringHandler::escapeString(fileName), className, keepAnnotations,
+                   QString(stripComments ? "true" : "false"), QString(obfuscate ? "true" : "false")));
+  bool result = StringHandler::unparseBool(getResult());
   printMessagesStringInternal();
   return result;
 }
@@ -2917,14 +2913,16 @@ QString OMCProxy::listFile(QString className, bool nestedClasses)
  * \brief OMCProxy::getTotalModel
  * Returns the class and all its dependencies as a single string.
  * \param className
- * \param stripAnnotations
+ * \param keepAnnotations - a literal of OpenModelica.Scripting.AnnotationFilter: All, Simulation or None.
  * \param stripComments
  * \param obfuscate
  * \return
  */
-QString OMCProxy::getTotalModel(QString className, bool stripAnnotations, bool stripComments, bool obfuscate)
+QString OMCProxy::getTotalModel(QString className, QString keepAnnotations, bool stripComments, bool obfuscate)
 {
-  QString result = mpOMCInterface->getTotalModel(className, stripAnnotations, stripComments, obfuscate);
+  sendCommand(QString("getTotalModel(%1, OpenModelica.Scripting.AnnotationFilter.%2, %3, %4)")
+              .arg(className, keepAnnotations, QString(stripComments ? "true" : "false"), QString(obfuscate ? "true" : "false")));
+  QString result = StringHandler::unparse(getResult());
   printMessagesStringInternal();
   return result;
 }

@@ -1297,6 +1297,8 @@ public constant ErrorTypes.Message EXTERNAL_RECORD_NO_INCLUDE = ErrorTypes.MESSA
   "The C struct of record %s is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.");
 public constant ErrorTypes.Message TARGET_RUNTIME_MISSING = ErrorTypes.MESSAGE(7046, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "--target=%s needs the %s runtime, which is not installed (%s not found).");
+public constant ErrorTypes.Message TOTAL_MODEL_EXTERNAL_ANNOTATIONS_REMOVED = ErrorTypes.MESSAGE(7047, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
+  "The annotations of external functions, e.g. %s, are removed. The saved model can fail to link. Use keepAnnotations = AnnotationFilter.Simulation to keep them.");
 
 constant SourceInfo dummyInfo = SOURCEINFO("",false,0,0,0,0,0.0);
 

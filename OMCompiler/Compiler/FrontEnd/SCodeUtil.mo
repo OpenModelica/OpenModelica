@@ -2534,42 +2534,118 @@ algorithm
   end match;
 end isEmptyClassDef;
 
+type AnnotationFilter = enumeration(
+  ALL "Keep all annotations",
+  SIMULATION "Keep only the annotations that isSimulationAnnotation accepts",
+  NONE "Keep no annotations"
+);
+
+function isSimulationAnnotation
+  "Returns true for an annotation that can change how a model is translated,
+   linked or simulated. The list is explicit so that unknown annotations, e.g.
+   those of other tools, are not kept."
+  input SCode.SubMod submod;
+  output Boolean res;
+algorithm
+  res := match submod.ident
+    case "Library" then true;
+    case "Include" then true;
+    case "IncludeDirectory" then true;
+    case "LibraryDirectory" then true;
+    case "SourceDirectory" then true;
+    case "DynamicLoad" then true;
+    case "CName" then true;
+    case "CStructTag" then true;
+    case "derivative" then true;
+    case "inverse" then true;
+    case "Inline" then true;
+    case "LateInline" then true;
+    case "InlineAfterIndexReduction" then true;
+    case "GenerateEvents" then true;
+    case "smoothOrder" then true;
+    case "Evaluate" then true;
+    case "HideResult" then true;
+    case "absoluteValue" then true;
+    case "experiment" then true;
+    case "tearingSelect" then true;
+    case "isMayer" then true;
+    case "isLagrange" then true;
+    case "isConstraint" then true;
+    case "isFinalConstraint" then true;
+    case "isTimeGrid" then true;
+    case "__ModelicaAssociation_Impure" then true;
+    case "__OpenModelica_commandLineOptions" then true;
+    case "__OpenModelica_simulationFlags" then true;
+    case "__OpenModelica_tearingSelect" then true;
+    case "__OpenModelica_ApproximatedEquation" then true;
+    case "__OpenModelica_BoundaryCondition" then true;
+    case "__OpenModelica_resizable" then true;
+    case "__OpenModelica_EarlyInline" then true;
+    case "__OpenModelica_Impure" then true;
+    case "__OpenModelica_functionVariability" then true;
+    case "__OpenModelica_optionalArgument" then true;
+    case "__OpenModelica_UnboxArguments" then true;
+    case "__OpenModelica_BuiltinPtr" then true;
+    case "__OpenModelica_builtin" then true;
+    case "__OpenModelica_builtinType" then true;
+    case "__OpenModelica_stackOverflowCheckpoint" then true;
+    else false;
+  end match;
+end isSimulationAnnotation;
+
+function filterAnnotation
+  input output Option<SCode.Annotation> ann;
+  input AnnotationFilter filter;
+protected
+  SCode.Mod mod;
+algorithm
+  ann := match (filter, ann)
+    case (AnnotationFilter.ALL, _) then ann;
+
+    case (AnnotationFilter.SIMULATION, SOME(SCode.ANNOTATION(modification = mod)))
+      algorithm
+        mod := filterSubMods(mod, isSimulationAnnotation);
+      then
+        if isEmptyMod(mod) then NONE() else SOME(SCode.ANNOTATION(mod));
+
+    else NONE();
+  end match;
+end filterAnnotation;
+
 function stripCommentsFromProgram
-  "Strips all annotations and/or comments from a program."
+  "Strips annotations and/or comments from a program."
   input output SCode.Program program;
-  input Boolean stripAnnotations;
+  input AnnotationFilter keepAnnotations;
   input Boolean stripComments;
 algorithm
-  program := list(stripCommentsFromElement(e, stripAnnotations, stripComments) for e in program);
+  program := list(stripCommentsFromElement(e, keepAnnotations, stripComments) for e in program);
 end stripCommentsFromProgram;
 
 function stripCommentsFromElement
   input output SCode.Element element;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
   () := match element
     case SCode.EXTENDS()
       algorithm
-        if stripAnn then
-          element.ann := NONE();
-        end if;
+        element.ann := filterAnnotation(element.ann, keepAnn);
 
-        element.modifications := stripCommentsFromMod(element.modifications, stripAnn, stripCmt);
+        element.modifications := stripCommentsFromMod(element.modifications, keepAnn, stripCmt);
       then
         ();
 
     case SCode.CLASS()
       algorithm
-        element.classDef := stripCommentsFromClassDef(element.classDef, stripAnn, stripCmt);
-        element.cmt := stripCommentsFromComment(element.cmt, stripAnn, stripCmt);
+        element.classDef := stripCommentsFromClassDef(element.classDef, keepAnn, stripCmt);
+        element.cmt := stripCommentsFromComment(element.cmt, keepAnn, stripCmt);
       then
         ();
 
     case SCode.COMPONENT()
       algorithm
-        element.modifications := stripCommentsFromMod(element.modifications, stripAnn, stripCmt);
-        element.comment := stripCommentsFromComment(element.comment, stripAnn, stripCmt);
+        element.modifications := stripCommentsFromMod(element.modifications, keepAnn, stripCmt);
+        element.comment := stripCommentsFromComment(element.comment, keepAnn, stripCmt);
       then
         ();
 
@@ -2579,19 +2655,19 @@ end stripCommentsFromElement;
 
 function stripCommentsFromMod
   input output SCode.Mod mod;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
   () := match mod
     case SCode.MOD()
       algorithm
-        mod.subModLst := list(stripCommentsFromSubMod(m, stripAnn, stripCmt) for m in mod.subModLst);
+        mod.subModLst := list(stripCommentsFromSubMod(m, keepAnn, stripCmt) for m in mod.subModLst);
       then
         ();
 
     case SCode.REDECL()
       algorithm
-        mod.element := stripCommentsFromElement(mod.element, stripAnn, stripCmt);
+        mod.element := stripCommentsFromElement(mod.element, keepAnn, stripCmt);
       then
         ();
 
@@ -2601,15 +2677,15 @@ end stripCommentsFromMod;
 
 function stripCommentsFromSubMod
   input output SCode.SubMod submod;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
-  submod.mod := stripCommentsFromMod(submod.mod, stripAnn, stripCmt);
+  submod.mod := stripCommentsFromMod(submod.mod, keepAnn, stripCmt);
 end stripCommentsFromSubMod;
 
 function stripCommentsFromClassDef
   input output SCode.ClassDef cdef;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
   cdef := match cdef
@@ -2621,31 +2697,31 @@ algorithm
 
     case SCode.PARTS()
       algorithm
-        el := list(stripCommentsFromElement(e, stripAnn, stripCmt) for e in cdef.elementLst);
-        eql := list(stripCommentsFromEquation(eq, stripAnn, stripCmt) for eq in cdef.normalEquationLst);
-        ieql := list(stripCommentsFromEquation(ieq, stripAnn, stripCmt) for ieq in cdef.initialEquationLst);
-        alg := list(stripCommentsFromAlgorithm(a, stripAnn, stripCmt) for a in cdef.normalAlgorithmLst);
-        ialg := list(stripCommentsFromAlgorithm(ia, stripAnn, stripCmt) for ia in cdef.initialAlgorithmLst);
-        ext := stripCommentsFromExternalDecl(cdef.externalDecl, stripAnn, stripCmt);
+        el := list(stripCommentsFromElement(e, keepAnn, stripCmt) for e in cdef.elementLst);
+        eql := list(stripCommentsFromEquation(eq, keepAnn, stripCmt) for eq in cdef.normalEquationLst);
+        ieql := list(stripCommentsFromEquation(ieq, keepAnn, stripCmt) for ieq in cdef.initialEquationLst);
+        alg := list(stripCommentsFromAlgorithm(a, keepAnn, stripCmt) for a in cdef.normalAlgorithmLst);
+        ialg := list(stripCommentsFromAlgorithm(ia, keepAnn, stripCmt) for ia in cdef.initialAlgorithmLst);
+        ext := stripCommentsFromExternalDecl(cdef.externalDecl, keepAnn, stripCmt);
       then
         SCode.PARTS(el, eql, ieql, alg, ialg, cdef.constraintLst, cdef.clsattrs, ext);
 
     case SCode.CLASS_EXTENDS()
       algorithm
-        cdef.modifications := stripCommentsFromMod(cdef.modifications, stripAnn, stripCmt);
-        cdef.composition := stripCommentsFromClassDef(cdef.composition, stripAnn, stripCmt);
+        cdef.modifications := stripCommentsFromMod(cdef.modifications, keepAnn, stripCmt);
+        cdef.composition := stripCommentsFromClassDef(cdef.composition, keepAnn, stripCmt);
       then
         cdef;
 
     case SCode.DERIVED()
       algorithm
-        cdef.modifications := stripCommentsFromMod(cdef.modifications, stripAnn, stripCmt);
+        cdef.modifications := stripCommentsFromMod(cdef.modifications, keepAnn, stripCmt);
       then
         cdef;
 
     case SCode.ENUMERATION()
       algorithm
-        cdef.enumLst := list(stripCommentsFromEnum(e, stripAnn, stripCmt) for e in cdef.enumLst);
+        cdef.enumLst := list(stripCommentsFromEnum(e, keepAnn, stripCmt) for e in cdef.enumLst);
       then
         cdef;
 
@@ -2655,20 +2731,18 @@ end stripCommentsFromClassDef;
 
 function stripCommentsFromEnum
   input output SCode.Enum enum;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
-  enum.comment := stripCommentsFromComment(enum.comment, stripAnn, stripCmt);
+  enum.comment := stripCommentsFromComment(enum.comment, keepAnn, stripCmt);
 end stripCommentsFromEnum;
 
 function stripCommentsFromComment
   input output SCode.Comment cmt;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
-  if stripAnn then
-    cmt.annotation_ := NONE();
-  end if;
+  cmt.annotation_ := filterAnnotation(cmt.annotation_, keepAnn);
 
   if stripCmt then
     cmt.comment := NONE();
@@ -2677,88 +2751,88 @@ end stripCommentsFromComment;
 
 function stripCommentsFromExternalDecl
   input output Option<SCode.ExternalDecl> extDecl;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 protected
   SCode.ExternalDecl ext_decl;
 algorithm
-  if isSome(extDecl) and stripAnn then
+  if isSome(extDecl) then
     SOME(ext_decl) := extDecl;
-    ext_decl.annotation_ := NONE();
+    ext_decl.annotation_ := filterAnnotation(ext_decl.annotation_, keepAnn);
     extDecl := SOME(ext_decl);
   end if;
 end stripCommentsFromExternalDecl;
 
 function stripCommentsFromEquation
   input output SCode.Equation eq;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
   () := match eq
     case SCode.EQ_IF()
       algorithm
         eq.thenBranch := list(
-            list(stripCommentsFromEquation(e, stripAnn, stripCmt) for e in branch)
+            list(stripCommentsFromEquation(e, keepAnn, stripCmt) for e in branch)
           for branch in eq.thenBranch);
-        eq.elseBranch := list(stripCommentsFromEquation(e, stripAnn, stripCmt) for e in eq.elseBranch);
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.elseBranch := list(stripCommentsFromEquation(e, keepAnn, stripCmt) for e in eq.elseBranch);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_EQUALS()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_PDE()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_CONNECT()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_FOR()
       algorithm
-        eq.eEquationLst := list(stripCommentsFromEquation(e, stripAnn, stripCmt) for e in eq.eEquationLst);
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.eEquationLst := list(stripCommentsFromEquation(e, keepAnn, stripCmt) for e in eq.eEquationLst);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_WHEN()
       algorithm
-        eq.eEquationLst := list(stripCommentsFromEquation(e, stripAnn, stripCmt) for e in eq.eEquationLst);
-        eq.elseBranches := list(stripCommentsFromWhenEqBranch(b, stripAnn, stripCmt) for b in eq.elseBranches);
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.eEquationLst := list(stripCommentsFromEquation(e, keepAnn, stripCmt) for e in eq.eEquationLst);
+        eq.elseBranches := list(stripCommentsFromWhenEqBranch(b, keepAnn, stripCmt) for b in eq.elseBranches);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_ASSERT()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_TERMINATE()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_REINIT()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.EQ_NORETCALL()
       algorithm
-        eq.comment := stripCommentsFromComment(eq.comment, stripAnn, stripCmt);
+        eq.comment := stripCommentsFromComment(eq.comment, keepAnn, stripCmt);
       then
         ();
 
@@ -2767,127 +2841,127 @@ end stripCommentsFromEquation;
 
 function stripCommentsFromWhenEqBranch
   input output tuple<Absyn.Exp, list<SCode.Equation>> branch;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 protected
   Absyn.Exp cond;
   list<SCode.Equation> body;
 algorithm
   (cond, body) := branch;
-  body := list(stripCommentsFromEquation(e, stripAnn, stripCmt) for e in body);
+  body := list(stripCommentsFromEquation(e, keepAnn, stripCmt) for e in body);
   branch := (cond, body);
 end stripCommentsFromWhenEqBranch;
 
 function stripCommentsFromAlgorithm
   input output SCode.AlgorithmSection alg;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
-  alg.statements := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in alg.statements);
+  alg.statements := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in alg.statements);
 end stripCommentsFromAlgorithm;
 
 function stripCommentsFromStatement
   input output SCode.Statement stmt;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 algorithm
   () := match stmt
     case SCode.ALG_ASSIGN()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_IF()
       algorithm
-        stmt.trueBranch := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.trueBranch);
-        stmt.elseIfBranch := list(stripCommentsFromStatementBranch(b, stripAnn, stripCmt) for b in stmt.elseIfBranch);
-        stmt.elseBranch := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.elseBranch);
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.trueBranch := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.trueBranch);
+        stmt.elseIfBranch := list(stripCommentsFromStatementBranch(b, keepAnn, stripCmt) for b in stmt.elseIfBranch);
+        stmt.elseBranch := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.elseBranch);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_FOR()
       algorithm
-        stmt.forBody := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.forBody);
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.forBody := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.forBody);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_PARFOR()
       algorithm
-        stmt.parforBody := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.parforBody);
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.parforBody := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.parforBody);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_WHILE()
       algorithm
-        stmt.whileBody := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.whileBody);
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.whileBody := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.whileBody);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_WHEN_A()
       algorithm
-        stmt.branches := list(stripCommentsFromStatementBranch(b, stripAnn, stripCmt) for b in stmt.branches);
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.branches := list(stripCommentsFromStatementBranch(b, keepAnn, stripCmt) for b in stmt.branches);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.Statement.ALG_ASSERT()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_TERMINATE()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_REINIT()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_NORETCALL()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_RETURN()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_BREAK()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_FAILURE()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_TRY()
       algorithm
-        stmt.body := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.body);
-        stmt.elseBody := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in stmt.elseBody);
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.body := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.body);
+        stmt.elseBody := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.elseBody);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
     case SCode.ALG_CONTINUE()
       algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, stripAnn, stripCmt);
+        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
       then
         ();
 
@@ -2896,14 +2970,14 @@ end stripCommentsFromStatement;
 
 function stripCommentsFromStatementBranch
   input output tuple<Absyn.Exp, list<SCode.Statement>> branch;
-  input Boolean stripAnn;
+  input AnnotationFilter keepAnn;
   input Boolean stripCmt;
 protected
   Absyn.Exp cond;
   list<SCode.Statement> body;
 algorithm
   (cond, body) := branch;
-  body := list(stripCommentsFromStatement(s, stripAnn, stripCmt) for s in body);
+  body := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in body);
   branch := (cond, body);
 end stripCommentsFromStatementBranch;
 
