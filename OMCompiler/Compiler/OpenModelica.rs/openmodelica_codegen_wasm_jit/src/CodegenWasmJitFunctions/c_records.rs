@@ -304,7 +304,7 @@ fn field(ctx: &mut FnCtx, t: &SigTy, base: u32, name: &str) -> Result<(u32, SigT
 
 /// The address and type of what `cref` names in a struct record variable of
 /// the function, and the subscripts of its last part.
-fn member_addr(
+pub(super) fn member_addr(
     ctx: &mut FnCtx,
     cref: &DAE::ComponentRef,
 ) -> Result<(u32, SigTy, List<metamodelica::Ref<DAE::Subscript>>)> {

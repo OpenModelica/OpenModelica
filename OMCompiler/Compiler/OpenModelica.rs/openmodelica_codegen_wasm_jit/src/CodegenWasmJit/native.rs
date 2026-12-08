@@ -135,8 +135,14 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
      -> Option<Work> {
         use SimCode::SimEqSystem as E;
         let index = match &**eq {
-            // In another context only the assignments are lowered.
-            other if context != CContext::Simulation && !matches!(other, E::SES_SIMPLE_ASSIGN { .. }) => {
+            // In another context only the assignments are lowered, in a
+            // clocked partition also algorithms and array calls.
+            other
+                if context != CContext::Simulation
+                    && !matches!(other, E::SES_SIMPLE_ASSIGN { .. })
+                    && !(clock.is_some()
+                        && matches!(other, E::SES_ALGORITHM { .. } | E::SES_ARRAY_CALL_ASSIGN { .. })) =>
+            {
                 *declined
                     .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
                     .or_default() += 1;

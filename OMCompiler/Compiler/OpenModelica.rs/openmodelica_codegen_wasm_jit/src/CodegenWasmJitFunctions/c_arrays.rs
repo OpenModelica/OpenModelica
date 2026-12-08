@@ -429,9 +429,13 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             None => compile_array(ctx, exp),
         },
         E::CREF { componentRef, .. } if c_records::is_member(ctx, componentRef) => {
-            match c_records::member_value(ctx, componentRef)? {
-                (ptr, t) if scalar_array(&t).is_some() => Ok(ptr),
-                _ => Err(not_lowered("compile_array:288")),
+            let (ptr, t, subs) = c_records::member_addr(ctx, componentRef)?;
+            let elem = scalar_array(&t)
+                .map(|(e, _)| e.clone())
+                .ok_or_else(|| not_lowered("compile_array:288"))?;
+            match subs.is_empty() {
+                true => Ok(ptr),
+                false => index_alloc(ctx, ptr, &elem, &(&*subs).into_iter().cloned().collect::<Vec<_>>()),
             }
         }
         E::CREF { componentRef, .. }
@@ -582,6 +586,68 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 Some([slot]) => Ok(*slot),
                 _ => Err(not_lowered("compile_array:tsub")),
             }
+        }
+        // `<f>_alloc_<t>_array(&a, [&b,] &tmp)`.
+        E::CALL { path, expLst, attr }
+            if attr.builtin
+                && matches!(&**path, Absyn::Path::IDENT { name }
+                    if matches!(name.as_str(), "transpose" | "symmetric" | "diagonal" | "cross")) =>
+        {
+            let name = AbsynUtil::pathLastIdent(path);
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            let elem = elem_of(&exp_sigty(args.first().ok_or(NOT_LOWERED)?)?)?;
+            let t = short(&elem)?;
+            let exported = match name.as_str() {
+                "transpose" => true,
+                "cross" => t == "real",
+                _ => matches!(t, "real" | "integer"),
+            };
+            if !exported || args.len() != if name.as_str() == "cross" { 2 } else { 1 } {
+                return Err(not_lowered("compile_array:builtin"));
+            }
+            let srcs = args
+                .iter()
+                .map(|a| compile_array(ctx, a))
+                .collect::<Result<Vec<u32>>>()?;
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            for src in &srcs {
+                ctx.emit(we::Instruction::LocalGet(*src));
+            }
+            ctx.emit(we::Instruction::LocalGet(dst));
+            let params = [A::P, A::P, A::P];
+            ctx.emit(call(format!("{name}_alloc_{t}_array"), &params[..srcs.len() + 1], None));
+            Ok(dst)
+        }
+        // `promote_alloc_<t>_array(&a, n, &tmp)`.
+        E::CALL { path, expLst, attr }
+            if attr.builtin && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "promote") =>
+        {
+            let elem = elem_of(&sig_ty(&attr.ty)?)?;
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            let [a, n] = args.as_slice() else {
+                return Err(not_lowered("compile_array:promote"));
+            };
+            let src = compile_array(ctx, a)?;
+            let w = compile_exp(ctx, n)?;
+            coerce(ctx, w, WTy::I32);
+            // The runtime takes the number of dimensions to add.
+            ctx.emit(we::Instruction::LocalGet(src));
+            ctx.emit(we::Instruction::I32Load(mem_arg(0, 2)));
+            ctx.emit(we::Instruction::I32Sub);
+            let k = ctx.alloc_temp(WTy::I32);
+            ctx.emit(we::Instruction::LocalSet(k));
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            ctx.emit(we::Instruction::LocalGet(src));
+            ctx.emit(we::Instruction::LocalGet(k));
+            ctx.emit(we::Instruction::LocalGet(dst));
+            ctx.emit(call(
+                format!("promote_alloc_{}_array", short(&elem)?),
+                &[A::P, A::I, A::P],
+                None,
+            ));
+            Ok(dst)
         }
         // `cat_alloc_<t>_array(k, &tmp, n, &a1, ...)`.
         E::CALL { path, expLst, attr }
@@ -762,6 +828,29 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(we::Instruction::LocalSet(out));
             ctx.emit(we::Instruction::End);
             Ok(out)
+        }
+        // An empty array literal, `fill(0.0, 0, 2)`: its sizes are in its type.
+        E::ARRAY { ty, array, .. } if array.is_empty() => {
+            let elem = elem_of(&sig_ty(ty)?)?;
+            let dims = const_dims(ty)?;
+            let name = match dims.len() {
+                1 => "1d",
+                2 => "2d",
+                _ => return Err(not_lowered("compile_array:empty")),
+            };
+            let dst = array_slot_of(ctx, &elem)?;
+            release_of(ctx, dst, &elem);
+            ctx.emit(we::Instruction::LocalGet(dst));
+            for d in &dims {
+                ctx.emit(we::Instruction::I32Const(*d as i32));
+            }
+            let params = [A::P, A::I, A::I];
+            ctx.emit(call(
+                format!("simple_alloc_{name}_{}_array", short(&elem)?),
+                &params[..1 + dims.len()],
+                None,
+            ));
+            Ok(dst)
         }
         // `alloc_<R>_array` and the record values of the elements.
         E::ARRAY { ty, array, .. } if record_array(&sig_ty(ty)?).is_some_and(|(_, rank)| rank == 1) => {
