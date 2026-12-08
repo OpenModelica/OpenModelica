@@ -1,5 +1,5 @@
 // name:     NativeEquations
-// keywords: nativeEquations cranelift relation division assert
+// keywords: cranelift relation division assert
 // status:   correct
 // teardown_command: rm -rf NativeEqModel NativeEqModel.exe NativeEqModel.c NativeEqModel_* NativeEqModel.makefile NativeEqModel.libs NativeEqModel.log NativeEqModel.o
 //
@@ -8,7 +8,6 @@
 // and Boolean equations, and a warning that is reported once.
 //
 
-setCommandLineOptions("-d=nativeEquations"); getErrorString();
 loadString("
 function NativeEqF
   input Real u;
@@ -49,8 +48,6 @@ val(n, 1.0);
 val(f, 1.0);
 
 // Result:
-// true
-// ""
 // true
 // ""
 // record SimulationResult

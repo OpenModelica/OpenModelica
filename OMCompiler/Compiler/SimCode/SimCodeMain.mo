@@ -611,7 +611,7 @@ algorithm
         guid := System.getUUIDStr();
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+        if Config.simCodeCranelift() then
           CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
         end if;
         codegenFuncs := {};
@@ -697,12 +697,12 @@ algorithm
             generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
           end if;
         end for;
-        if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+        if Config.simCodeCranelift() then
           CodegenWasmJit.nativeEquationsFinish(simCode);
         end if;
         // write the makefile last!
         Tpl.closeFile(Tpl.tplCallWithFailError3(CodegenC.simulationMakefile,Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
-        if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+        if Config.simCodeCranelift() then
           System.nativeReset(System.makeC89Identifier(simCode.fileNamePrefix));
         end if;
       then ();

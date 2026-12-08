@@ -571,7 +571,7 @@ public function nativeEquationCalls
   input list<SimCode.SimEqSystem> eqs;
   output list<tuple<SimCode.SimEqSystem, String>> calls;
 algorithm
-  calls := if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+  calls := if Config.simCodeCranelift() then
     List.zip(eqs, System.nativeRuns(modelNamePrefix, list(simEqSystemIndex(e) for e in eqs)))
   else
     list((e, "") for e in eqs);
@@ -585,7 +585,7 @@ public function nativeEquationList
   input Boolean table;
   output String name = "";
 algorithm
-  if Flags.isSet(Flags.NATIVE_EQUATIONS) then
+  if Config.simCodeCranelift() then
     name := System.nativeEquationList(modelNamePrefix, list(simEqSystemIndex(e) for e in eqs), fuse, table);
   end if;
 end nativeEquationList;
@@ -594,7 +594,7 @@ public function nativeEquationsAll
   "Whether all equations of a call sequence are native code."
   input String modelNamePrefix;
   input list<SimCode.SimEqSystem> eqs;
-  output Boolean native = Flags.isSet(Flags.NATIVE_EQUATIONS) and
+  output Boolean native = Config.simCodeCranelift() and
     System.nativeEquationsAll(modelNamePrefix, list(simEqSystemIndex(e) for e in eqs));
 end nativeEquationsAll;
 

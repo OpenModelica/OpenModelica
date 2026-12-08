@@ -296,7 +296,7 @@ pub fn nativeEquations(
             }],
         };
         const SHOWN: usize = 20;
-        let mut text = format!("-d=nativeEquations cannot compile {prefix} to native code:");
+        let mut text = format!("--simCodeTarget=cranelift cannot compile {prefix} to native code:");
         for line in missing.iter().take(SHOWN) {
             text.push_str("\n  ");
             text.push_str(line);
