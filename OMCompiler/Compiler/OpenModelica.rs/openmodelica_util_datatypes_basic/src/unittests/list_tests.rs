@@ -2505,8 +2505,10 @@ fn test_unzip_second() {
 fn test_zip() {
     let a = list![1i32, 2, 3];
     let b = list![10i32, 20, 30];
-    let result = L::zip(a.clone(), b.clone());
+    let result = L::zip(a.clone(), b.clone()).unwrap();
     assert_eq!(result, list![(1i32, 10i32), (2i32, 20), (3i32, 30)]);
+    assert!(L::zip(a.clone(), list![10i32, 20]).is_err());
+    assert!(L::zip(list![1i32], b.clone()).is_err());
 }
 
 // ── Zip3 ──
@@ -2515,8 +2517,9 @@ fn test_zip3() {
     let a = list![1i32, 2];
     let b = list![10i32, 20];
     let c = list![100i32, 200];
-    let result = L::zip3(a.clone(), b.clone(), c.clone());
+    let result = L::zip3(a.clone(), b.clone(), c.clone()).unwrap();
     assert_eq!(result, list![(1i32, 10i32, 100i32), (2i32, 20i32, 200)]);
+    assert!(L::zip3(a.clone(), b.clone(), list![100i32]).is_err());
 }
 
 // ── Select (alias for filterOnTrue) ──
