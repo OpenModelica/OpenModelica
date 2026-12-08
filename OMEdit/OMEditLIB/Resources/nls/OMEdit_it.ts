@@ -8913,8 +8913,24 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Offusca l&apos;output</translation>
     </message>
     <message>
-        <source>Strip annotations</source>
-        <translation>Rimuovi le annotazioni</translation>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Strip comments</source>
