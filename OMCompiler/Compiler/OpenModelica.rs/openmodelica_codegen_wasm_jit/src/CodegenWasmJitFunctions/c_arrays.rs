@@ -2048,6 +2048,9 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
         if let Some((dst, _)) = wrap_dyn_sim(ctx, cref)? {
             return Ok(dst);
         }
+        if let Some(dst) = dyn_gather(ctx, cref)? {
+            return Ok(dst);
+        }
         if let DAE::ComponentRef::CREF_QUAL {
             ident, componentRef, ..
         } = cref
@@ -2238,7 +2241,17 @@ pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::E
 pub(super) fn dyn_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
     use we::Instruction as I;
     let Some((dst, elem)) = wrap_dyn_sim(ctx, cref)? else {
-        return Ok(false);
+        let Some(sel) = dyn_selection(ctx, cref)? else {
+            return Ok(false);
+        };
+        let src = compile_array(ctx, rhs)?;
+        ctx.emit_thread_data();
+        ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::If(we::BlockType::Empty));
+        emit_dyn_copy(ctx, &sel, src, false)?;
+        ctx.emit(I::End);
+        return Ok(true);
     };
     let src = compile_array(ctx, rhs)?;
     ctx.emit_thread_data();
@@ -2248,6 +2261,317 @@ pub(super) fn dyn_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DA
     copy_data(ctx, src, dst, &elem);
     ctx.emit(I::End);
     Ok(true)
+}
+
+/// What a subscript of a model array of runtime size takes of a dimension.
+enum Pick {
+    /// The 0-based index in a local.
+    Index(u32),
+    All,
+    /// Locals of the 0-based first index, the step and the count.
+    Range {
+        first: u32,
+        step: u32,
+        count: u32,
+    },
+}
+
+/// A selection of a model array of runtime size that is not one block: the
+/// array, and per dimension a local of its size and what it takes.
+struct DynSel {
+    group: ArrayGroup,
+    dims: Vec<(u32, Pick)>,
+}
+
+fn array_rank(t: &DAE::Type) -> usize {
+    match t {
+        DAE::Type::T_ARRAY { ty, dims } => (&**dims).into_iter().count() + array_rank(ty),
+        DAE::Type::T_SUBTYPE_BASIC { complexType, .. } => array_rank(complexType),
+        _ => 0,
+    }
+}
+
+/// `cref` as indices, whole dimensions and ranges of a model array of runtime
+/// size, with the values it needs in locals; `None` for another cref.
+fn dyn_selection(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<DynSel>> {
+    use DAE::ComponentRef as C;
+    use we::Instruction as I;
+    enum Sub {
+        Index(metamodelica::Ref<DAE::Exp>),
+        All,
+        Range(
+            metamodelica::Ref<DAE::Exp>,
+            Option<metamodelica::Ref<DAE::Exp>>,
+            metamodelica::Ref<DAE::Exp>,
+        ),
+    }
+    if !ctx.c_mode() {
+        return Ok(None);
+    }
+    let (mut base, mut subs) = (String::new(), Vec::new());
+    let mut node = cref;
+    loop {
+        let (ident, ty, list, next) = match node {
+            C::CREF_IDENT {
+                ident,
+                identType,
+                subscriptLst,
+            } => (ident, identType, subscriptLst, None),
+            C::CREF_QUAL {
+                ident,
+                identType,
+                subscriptLst,
+                componentRef,
+            } => (ident, identType, subscriptLst, Some(componentRef)),
+            _ => return Ok(None),
+        };
+        base.push_str(ident);
+        let given: Vec<&metamodelica::Ref<DAE::Subscript>> = (&**list).into_iter().collect();
+        for k in 0..array_rank(ty).max(given.len()) {
+            subs.push(match given.get(k).map(|s| &***s) {
+                None | Some(DAE::Subscript::WHOLEDIM) => Sub::All,
+                Some(DAE::Subscript::INDEX { exp }) => Sub::Index(exp.clone()),
+                Some(DAE::Subscript::SLICE { exp }) => match &**exp {
+                    DAE::Exp::RANGE { start, step, stop, .. } => Sub::Range(start.clone(), step.clone(), stop.clone()),
+                    _ => return Ok(None),
+                },
+                _ => return Ok(None),
+            });
+        }
+        match next {
+            Some(n) => {
+                base.push('.');
+                node = n;
+            }
+            None => break,
+        }
+    }
+    if subs.iter().all(|s| matches!(s, Sub::Index(_))) {
+        return Ok(None);
+    }
+    let Some(group) = ctx.sim()?.array_groups.get(&base).cloned() else {
+        return Ok(None);
+    };
+    if group.heap || group.dims.len() != subs.len() || group.dims.iter().all(|d| d.is_const()) {
+        return Ok(None);
+    }
+    let int = |ctx: &mut FnCtx, e: &DAE::Exp| -> Result<()> {
+        let w = compile_exp(ctx, e)?;
+        coerce(ctx, w, WTy::I32);
+        Ok(())
+    };
+    let mut dims = Vec::with_capacity(subs.len());
+    for (sub, d) in subs.iter().zip(&group.dims) {
+        let size = ctx.alloc_temp(WTy::I32);
+        ctx.emit_size(d)?;
+        ctx.emit(I::LocalSet(size));
+        let pick = match sub {
+            Sub::All => Pick::All,
+            Sub::Index(e) => {
+                let l = ctx.alloc_temp(WTy::I32);
+                int(ctx, e)?;
+                ctx.emit(I::I32Const(1));
+                ctx.emit(I::I32Sub);
+                ctx.emit(I::LocalSet(l));
+                Pick::Index(l)
+            }
+            Sub::Range(start, step, stop) => {
+                let (first, st, count) = (
+                    ctx.alloc_temp(WTy::I32),
+                    ctx.alloc_temp(WTy::I32),
+                    ctx.alloc_temp(WTy::I32),
+                );
+                int(ctx, start)?;
+                ctx.emit(I::LocalSet(first));
+                match step {
+                    Some(e) => int(ctx, e)?,
+                    None => ctx.emit(I::I32Const(1)),
+                }
+                ctx.emit(I::LocalSet(st));
+                // max(0, (stop - start) / step + 1)
+                int(ctx, stop)?;
+                ctx.emit(I::LocalGet(first));
+                ctx.emit(I::I32Sub);
+                ctx.emit(I::LocalGet(st));
+                ctx.emit(I::I32DivS);
+                ctx.emit(I::I32Const(1));
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalTee(count));
+                ctx.emit(I::I32Const(0));
+                ctx.emit(I::LocalGet(count));
+                ctx.emit(I::I32Const(0));
+                ctx.emit(I::I32GtS);
+                ctx.emit(I::Select);
+                ctx.emit(I::LocalSet(count));
+                ctx.emit(I::LocalGet(first));
+                ctx.emit(I::I32Const(1));
+                ctx.emit(I::I32Sub);
+                ctx.emit(I::LocalSet(first));
+                Pick::Range { first, step: st, count }
+            }
+        };
+        dims.push((size, pick));
+    }
+    Ok(Some(DynSel { group, dims }))
+}
+
+/// A new array of the elements `cref` selects of a model array of runtime
+/// size; `None` for another cref.
+fn dyn_gather(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u32>> {
+    use we::Instruction as I;
+    let Some((leaf_ty, _)) = cref_leaf(cref) else {
+        return Ok(None);
+    };
+    let Ok(elem) = sig_ty_quiet(array_elem_type(leaf_ty)) else {
+        return Ok(None);
+    };
+    if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+        return Ok(None);
+    }
+    let Some(sel) = dyn_selection(ctx, cref)? else {
+        return Ok(None);
+    };
+    let out: Vec<u32> = sel
+        .dims
+        .iter()
+        .filter_map(|(size, pick)| match pick {
+            Pick::Index(_) => None,
+            Pick::All => Some(*size),
+            Pick::Range { count, .. } => Some(*count),
+        })
+        .collect();
+    let (dims, n) = (ctx.alloc_temp(VTy::Ptr), ctx.alloc_temp(WTy::I32));
+    ctx.emit(Op::CScratch(4 * out.len() as u32));
+    ctx.emit(I::LocalSet(dims));
+    ctx.emit(I::I32Const(1));
+    for (j, l) in out.iter().enumerate() {
+        ctx.emit(I::LocalGet(dims));
+        ctx.emit(I::LocalGet(*l));
+        ctx.emit(I::I32Store(mem_arg(4 * j as u32, 2)));
+        ctx.emit(I::LocalGet(*l));
+        ctx.emit(I::I32Mul);
+    }
+    ctx.emit(I::LocalSet(n));
+    let dst = array_slot_of(ctx, &elem)?;
+    release_of(ctx, dst, &elem);
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(Op::CSize(elem_size(&elem)));
+    ctx.emit(call("generic_alloc", &[A::I, A::P], Some(A::P)));
+    ctx.emit(I::I32Const(out.len() as i32));
+    ctx.emit(I::LocalGet(dims));
+    ctx.emit(call("omc_array_wrap", &[A::P, A::P, A::I, A::P], None));
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Store(mem_arg(OWNS_DATA, 2)));
+    emit_dyn_copy(ctx, &sel, dst, true)?;
+    Ok(Some(dst))
+}
+
+/// Copy between the elements `sel` selects, in row-major order, and the data
+/// of the array at local `arr`: into it when `gather`, else from it.
+fn emit_dyn_copy(ctx: &mut FnCtx, sel: &DynSel, arr: u32, gather: bool) -> Result<()> {
+    use we::Instruction as I;
+    let stride = super::sim_access::sim_array_elem_kind_stride(sel.group.wty).1;
+    let (base, k, flat) = (
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+    );
+    ctx.emit_sim_addr(sel.group.base_off)?;
+    ctx.emit(I::LocalSet(base));
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(k));
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(flat));
+    let vty = match sel.group.wty {
+        WTy::F64 => VTy::F64,
+        WTy::I32 => VTy::I32,
+    };
+    let mut body = |ctx: &mut FnCtx, flat: u32| {
+        let at = |ctx: &mut FnCtx, model: bool| {
+            match model {
+                true => {
+                    ctx.emit(I::LocalGet(base));
+                    ctx.emit(I::LocalGet(flat));
+                }
+                false => {
+                    ctx.emit(I::LocalGet(arr));
+                    ctx.emit(Op::PtrLoad(DATA));
+                    ctx.emit(I::LocalGet(k));
+                }
+            }
+            ctx.emit(Op::PtrIndex(stride));
+        };
+        at(ctx, !gather);
+        at(ctx, gather);
+        ctx.emit(c_runtime::scalar_load(vty, 0));
+        ctx.emit(c_runtime::scalar_store(vty, 0));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(k));
+    };
+    emit_pick_loops(ctx, &sel.dims, flat, &mut body);
+    Ok(())
+}
+
+/// `body(flat)` for each element the picks select, the last dimension fastest;
+/// `outer` holds the row-major position of the dimensions before.
+fn emit_pick_loops(ctx: &mut FnCtx, dims: &[(u32, Pick)], outer: u32, body: &mut dyn FnMut(&mut FnCtx, u32)) {
+    use we::Instruction as I;
+    let Some(((size, pick), rest)) = dims.split_first() else {
+        body(ctx, outer);
+        return;
+    };
+    let (pos, flat) = (ctx.alloc_temp(WTy::I32), ctx.alloc_temp(WTy::I32));
+    let mut inner = |ctx: &mut FnCtx| {
+        ctx.emit(I::LocalGet(outer));
+        ctx.emit(I::LocalGet(*size));
+        ctx.emit(I::I32Mul);
+        ctx.emit(I::LocalGet(pos));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(flat));
+        emit_pick_loops(ctx, rest, flat, body);
+    };
+    let (count, first_step) = match pick {
+        Pick::Index(l) => {
+            ctx.emit(I::LocalGet(*l));
+            ctx.emit(I::LocalSet(pos));
+            inner(ctx);
+            return;
+        }
+        Pick::All => (*size, None),
+        Pick::Range { first, step, count } => (*count, Some((*first, *step))),
+    };
+    let j = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(j));
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.emit(I::Loop(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(j));
+    ctx.emit(I::LocalGet(count));
+    ctx.emit(I::I32GeS);
+    ctx.emit(I::BrIf(1));
+    match first_step {
+        None => ctx.emit(I::LocalGet(j)),
+        Some((first, step)) => {
+            ctx.emit(I::LocalGet(first));
+            ctx.emit(I::LocalGet(j));
+            ctx.emit(I::LocalGet(step));
+            ctx.emit(I::I32Mul);
+            ctx.emit(I::I32Add);
+        }
+    }
+    ctx.emit(I::LocalSet(pos));
+    inner(ctx);
+    ctx.emit(I::LocalGet(j));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(j));
+    ctx.emit(I::Br(0));
+    ctx.emit(I::End);
+    ctx.emit(I::End);
 }
 
 /// The data of the array at `src` into the model variables `elems`: copied

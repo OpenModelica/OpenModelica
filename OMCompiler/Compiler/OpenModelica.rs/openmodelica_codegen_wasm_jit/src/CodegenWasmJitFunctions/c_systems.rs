@@ -319,6 +319,32 @@ pub(crate) fn emit_residual(
     equations(ctx)?;
     let inner = inner..ctx.c_slots.len();
     ctx.eq = index;
+    // With a loop of runtime size the positions after it are only known at
+    // runtime: the residuals then fill `res` in order.
+    let next = residuals
+        .iter()
+        .any(|r| matches!(r, Residual::Loop(..)))
+        .then(|| ctx.alloc_temp(VTy::Ptr));
+    if let Some(next) = next {
+        ctx.emit(I::LocalGet(res));
+        ctx.emit(I::LocalSet(next));
+    }
+    let store = |ctx: &mut FnCtx, at: u32, exp: &DAE::Exp| -> Result<()> {
+        ctx.emit(I::LocalGet(next.unwrap_or(res)));
+        let w = compile_exp(ctx, exp)?;
+        coerce(ctx, w, WTy::F64);
+        match next {
+            None => ctx.emit(I::F64Store(mem_arg(8 * at, 3))),
+            Some(next) => {
+                ctx.emit(I::F64Store(mem_arg(0, 3)));
+                ctx.emit(I::LocalGet(next));
+                ctx.emit(I::I32Const(8));
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalSet(next));
+            }
+        }
+        Ok(())
+    };
     for residual in residuals {
         let (at, exp, iter) = match residual {
             Residual::At(at, exp) => (*at, exp, None),
@@ -327,22 +353,10 @@ pub(crate) fn emit_residual(
         if !matches!(exp_sigty(exp)?, SigTy::Real | SigTy::Int | SigTy::Bool) {
             return Err("CodegenWasmJit: array residual is not lowered for a C model");
         }
-        let Some(iter) = iter else {
-            ctx.emit(I::LocalGet(res));
-            let w = compile_exp(ctx, exp)?;
-            coerce(ctx, w, WTy::F64);
-            ctx.emit(I::F64Store(mem_arg(8 * at, 3)));
-            continue;
-        };
-        super::generic_calls::emit_loops(ctx, &[iter], &mut |ctx, positions| {
-            ctx.emit(I::LocalGet(res));
-            positions[0].emit(ctx);
-            ctx.emit(Op::PtrIndex(8));
-            let w = compile_exp(ctx, exp)?;
-            coerce(ctx, w, WTy::F64);
-            ctx.emit(I::F64Store(mem_arg(8 * at, 3)));
-            Ok(())
-        })?;
+        match iter {
+            None => store(ctx, at, exp)?,
+            Some(iter) => super::generic_calls::emit_loops(ctx, &[iter], &mut |ctx, _| store(ctx, at, exp))?,
+        }
     }
     profile_all(ctx, false, index)?;
     if nonlinear {
