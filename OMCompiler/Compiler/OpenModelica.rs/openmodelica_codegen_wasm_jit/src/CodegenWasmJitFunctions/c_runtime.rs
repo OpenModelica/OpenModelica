@@ -1723,6 +1723,8 @@ struct StaticData {
     /// scalarization, and the bytes of a value.
     start_array: u32,
     elem: Option<u32>,
+    /// A local with the element, for an index only known at runtime.
+    elem_at: Option<u32>,
     stride: u32,
     time_unvarying: u32,
 }
@@ -1732,9 +1734,13 @@ struct StaticData {
 /// attribute holds one value for all elements (`crefToCStr`).
 fn emit_start_addr(ctx: &mut FnCtx, sd: &StaticData) {
     use we::Instruction as I;
-    let Some(k) = sd.elem else {
-        ctx.emit(Op::PtrLoad(sd.start));
-        return;
+    let k = match (sd.elem_at, sd.elem) {
+        (Some(l), _) => I::LocalGet(l),
+        (None, Some(k)) => I::I32Const(k as i32),
+        (None, None) => {
+            ctx.emit(Op::PtrLoad(sd.start));
+            return;
+        }
     };
     let array = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalSet(array));
@@ -1750,7 +1756,7 @@ fn emit_start_addr(ctx: &mut FnCtx, sd: &StaticData) {
     ));
     ctx.emit(I::I32Const(1));
     ctx.emit(I::I32Ne);
-    ctx.emit(I::I32Const(k as i32));
+    ctx.emit(k);
     ctx.emit(I::I32Mul);
     ctx.emit(Op::PtrIndex(sd.stride));
 }
@@ -1772,7 +1778,27 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     use core::mem::{offset_of, size_of};
     const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
-    let key = sim_var_key(ctx.sim()?, cref)?;
+    // An element of an array of runtime size: the element at runtime.
+    let mut elem_at = None;
+    let key = match sim_var_key(ctx.sim()?, cref) {
+        Ok(key) if c.keys.contains_key(&key) || c.keys.is_empty() => key,
+        found => {
+            let array = super::sim_keys::array_ref_of(cref)?.and_then(|(base, subs)| {
+                let group = ctx.sim().ok()?.array_groups.get(&base).cloned()?;
+                (group.dims.len() == subs.len() && c.keys.contains_key(&base)).then_some((base, subs, group))
+            });
+            match array {
+                None => found?,
+                Some((base, subs, group)) => {
+                    let l = ctx.alloc_temp(WTy::I32);
+                    super::sim_access::emit_sim_flat_index(ctx, &group.dims, &subs)?;
+                    ctx.emit(we::Instruction::LocalSet(l));
+                    elem_at = Some(l);
+                    base
+                }
+            }
+        }
+    };
     // The entry and element from the key, or else the byte offset in the region.
     let (wty, region, located, rel) = match c.keys.get(&key) {
         Some(&(region, entry, elem)) => {
@@ -1857,6 +1883,7 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         start: element + start as u32,
         start_array: element + start_array as u32,
         elem,
+        elem_at,
         stride,
         time_unvarying: element + time_unvarying as u32,
     })

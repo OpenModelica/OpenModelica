@@ -156,7 +156,11 @@ pub(super) fn emit_sim_array_elem_addr(
 
 /// Push the 0-based row-major index of element `[e1,…,en]` of an array shaped
 /// `dims`, built at run time (Horner: `acc = acc*dims[k] + (e_k - 1)`).
-fn emit_sim_flat_index(ctx: &mut FnCtx, dims: &[Sz], sub_exps: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+pub(super) fn emit_sim_flat_index(
+    ctx: &mut FnCtx,
+    dims: &[Sz],
+    sub_exps: &[metamodelica::Ref<DAE::Exp>],
+) -> Result<()> {
     ctx.emit(we::Instruction::I32Const(0));
     for (k, exp) in sub_exps.iter().enumerate() {
         ctx.emit_size(&dims[k])?;
