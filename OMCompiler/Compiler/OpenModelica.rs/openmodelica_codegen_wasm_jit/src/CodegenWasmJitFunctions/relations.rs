@@ -546,6 +546,9 @@ pub(super) fn compile_call(
         let Absyn::Path::IDENT { name } = path else {
             return Err("CodegenWasmJit: function-pointer calls are only supported through a local variable");
         };
+        if ctx.c_mode() {
+            return c_closures::emit_call(ctx, name, args);
+        }
         return closures::compile_fnptr_call(ctx, name, args);
     }
     let mangled = mangle(path)?;

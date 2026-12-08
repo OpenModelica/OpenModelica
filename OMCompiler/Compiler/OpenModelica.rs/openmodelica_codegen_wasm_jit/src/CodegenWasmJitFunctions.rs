@@ -129,6 +129,7 @@ pub(crate) mod c_data;
 // The calls and macros of the C simulation runtime.
 pub(crate) mod c_arrays;
 pub(crate) mod c_clocks;
+pub(crate) mod c_closures;
 pub(crate) mod c_events;
 pub(crate) mod c_external;
 pub(crate) mod c_functions;

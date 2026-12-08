@@ -335,6 +335,7 @@ pub(crate) fn c_value(t: &SigTy) -> bool {
         || flat_fields(t).is_some()
         || c_arrays::value_array(t).is_some()
         || c_records::struct_record(t).is_some()
+        || c_closures::lowered(t)
 }
 
 /// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
@@ -494,6 +495,11 @@ pub(super) fn emit_function_call_values(
             let s = emit_string(ctx, a)?;
             ctx.emit(we::Instruction::LocalGet(s));
             strings.push(s);
+            continue;
+        }
+        if matches!(p, SigTy::Func { .. }) {
+            let clo = c_closures::emit_value(ctx, a)?;
+            ctx.emit(we::Instruction::LocalGet(clo));
             continue;
         }
         if c_arrays::value_array(p).is_some() {

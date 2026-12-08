@@ -129,82 +129,83 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
-    let mut lower =
-        |eq: &metamodelica::Ref<SimCode::SimEqSystem>, context: CContext, clock: Option<(u32, u32)>| -> Option<Work> {
-            use SimCode::SimEqSystem as E;
-            let index = match &**eq {
-                // In another context only the assignments are lowered.
-                other if context != CContext::Simulation && !matches!(other, E::SES_SIMPLE_ASSIGN { .. }) => {
-                    *declined
-                        .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
-                        .or_default() += 1;
-                    return None;
-                }
-                E::SES_SIMPLE_ASSIGN { index, .. }
-                | E::SES_ARRAY_CALL_ASSIGN { index, .. }
-                | E::SES_WHEN { index, .. }
-                | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
-                // The C templates emit nothing for an empty algorithm.
-                E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
-                E::SES_NONLINEAR {
-                    nlSystem,
-                    alternativeTearing: None,
-                    ..
-                } => nlSystem.index,
-                E::SES_LINEAR {
-                    lSystem,
-                    alternativeTearing: None,
-                    ..
-                } => lSystem.index,
-                // Parts of a system, and other names of an equation.
-                E::SES_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
-                other => {
-                    *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
-                    return None;
-                }
-            };
-            if !seen.insert(index) {
+    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>,
+                     context: CContext,
+                     clock: Option<(u32, u32)>|
+     -> Option<Work> {
+        use SimCode::SimEqSystem as E;
+        let index = match &**eq {
+            // In another context only the assignments are lowered.
+            other if context != CContext::Simulation && !matches!(other, E::SES_SIMPLE_ASSIGN { .. }) => {
+                *declined
+                    .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
+                    .or_default() += 1;
                 return None;
             }
-            let t = std::time::Instant::now();
-            let made = match &**eq {
-                E::SES_NONLINEAR { nlSystem, .. } => {
-                    lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
-                        .map(|jobs| Work::Group(index, jobs))
-                }
-                E::SES_LINEAR { lSystem, .. } => lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem)
-                    .map(|jobs| Work::Group(index, jobs)),
-                _ => {
-                    let sim = SimCtx {
-                        c_context: context,
-                        c_clock: clock,
-                        ..state.sim.clone()
-                    };
-                    let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
-                    lower_one(&mut ctx, eq, index).map(|()| {
-                        let (locals, ops) = ctx.finish_native();
-                        Work::Group(
-                            index,
-                            vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)],
-                        )
-                    })
-                }
-            };
-            lowering += t.elapsed();
-            match made {
-                Ok(work) => {
-                    // A run is in the simulation context.
-                    if context == CContext::Simulation {
-                        lowered.insert(index, eq.clone());
-                    }
-                    Some(work)
-                }
-                Err(why) => {
-                    *declined.entry(decline_key(why)).or_default() += 1;
-                    None
-                }
+            E::SES_SIMPLE_ASSIGN { index, .. }
+            | E::SES_ARRAY_CALL_ASSIGN { index, .. }
+            | E::SES_WHEN { index, .. }
+            | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
+            // The C templates emit nothing for an empty algorithm.
+            E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
+            E::SES_NONLINEAR {
+                nlSystem,
+                alternativeTearing: None,
+                ..
+            } => nlSystem.index,
+            E::SES_LINEAR {
+                lSystem,
+                alternativeTearing: None,
+                ..
+            } => lSystem.index,
+            // Parts of a system, and other names of an equation.
+            E::SES_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
+            other => {
+                *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
+                return None;
             }
         };
+        if !seen.insert(index) {
+            return None;
+        }
+        let t = std::time::Instant::now();
+        let made = match &**eq {
+            E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
+                .map(|jobs| Work::Group(index, with_closures(jobs))),
+            E::SES_LINEAR { lSystem, .. } => lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem)
+                .map(|jobs| Work::Group(index, with_closures(jobs))),
+            _ => {
+                let sim = SimCtx {
+                    c_context: context,
+                    c_clock: clock,
+                    ..state.sim.clone()
+                };
+                let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
+                let lowered = lower_one(&mut ctx, eq, index);
+                let closures = with_closures(Vec::new());
+                lowered.map(|()| {
+                    let (locals, ops) = ctx.finish_native();
+                    let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
+                    jobs.extend(closures);
+                    Work::Group(index, jobs)
+                })
+            }
+        };
+        lowering += t.elapsed();
+        match made {
+            Ok(work) => {
+                // A run is in the simulation context.
+                if context == CContext::Simulation {
+                    lowered.insert(index, eq.clone());
+                }
+                Some(work)
+            }
+            Err(why) => {
+                *declined.entry(decline_key(why)).or_default() += 1;
+                None
+            }
+        }
+    };
     let jobs = candidates.filter_map(|(eq, context, clock)| lower(eq, context, clock));
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
@@ -250,7 +251,8 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
         native.objects.extend(objects);
         native.files.push("_records.c");
     }
-    let (work, files) = super::native_glue::glue(sim_code, prefix, guid, &state, &done, &by_name, &mut literals);
+    let (mut work, files) = super::native_glue::glue(sim_code, prefix, guid, &state, &done, &by_name, &mut literals);
+    work.extend(with_closures(Vec::new()).into_iter().map(Work::Function));
     if !work.is_empty() {
         let glue = run_workers(
             prefix,
@@ -392,6 +394,11 @@ fn native_functions(
             }
             _ => c_functions::compile_native_function(f, &callable, by_name, literals).map(|nf| vec![nf]),
         };
+        let closures = crate::CodegenWasmJitFunctions::c_closures::take();
+        let made = made.map(|mut nfs| {
+            nfs.extend(closures);
+            nfs
+        });
         match made {
             Ok(nfs) => {
                 let name = nfs[0].name.clone();
@@ -439,39 +446,26 @@ fn native_functions(
     }
     let functions: Vec<String> = made.done.iter().map(|k| names[*k as usize].clone()).collect();
     // `_functions.c` has nothing else that is used when every function is
-    // native and no function takes a function: only then are its `boxptr_`
-    // wrappers called.
-    let all = functions.len() == lst(&mi.functions).count()
-        && !lst(&mi.functions).any(|f| takes_function(f))
-        && sim_code.generic_loop_calls.is_empty();
+    // native: native code passes no `boxvar_` or `boxptr_` of it.
+    let all = functions.len() == lst(&mi.functions).count() && sim_code.generic_loop_calls.is_empty();
     Ok((functions, made.objects, all))
 }
 
-/// Whether a variable of the function is a function.
-fn takes_function(f: &SimCodeFunction::Function::Function) -> bool {
-    use SimCodeFunction::Function::Function as F;
-    let vars: Vec<&List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>> = match f {
-        F::FUNCTION {
-            functionArguments,
-            outVars,
-            variableDeclarations,
-            ..
-        } => vec![functionArguments, outVars, variableDeclarations],
-        F::EXTERNAL_FUNCTION {
-            funArgs,
-            outVars,
-            biVars,
-            variableDeclarations,
-            ..
-        } => vec![funArgs, outVars, biVars, variableDeclarations],
-        F::RECORD_CONSTRUCTOR { funArgs, locals, .. } => vec![funArgs, locals],
-        _ => return true,
-    };
-    vars.into_iter().flat_map(|l| lst(l)).any(|v| {
-        matches!(&**v, SimCodeFunction::Variable::Variable::FUNCTION_PTR { .. })
-            || crate::CodegenWasmJitFunctions::var_name_ty(v)
-                .is_ok_and(|(_, t)| matches!(t, crate::CodegenWasmJitFunctions::SigTy::Func { .. }))
-    })
+/// `jobs` and the `closure<N>_<f>` functions that their lowering made.
+fn with_closures(mut jobs: Vec<Job>) -> Vec<Job> {
+    jobs.extend(
+        crate::CodegenWasmJitFunctions::c_closures::take()
+            .into_iter()
+            .map(|nf| Job {
+                name: nf.name,
+                params: nf.params,
+                result: nf.result,
+                locals: nf.locals,
+                ops: nf.ops,
+                agg: nf.agg,
+            }),
+    );
+    jobs
 }
 
 /// What [`finish`] needs of [`compile`]'s model.

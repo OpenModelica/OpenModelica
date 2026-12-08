@@ -111,6 +111,9 @@ pub(crate) fn emit_residual(
 ) -> Result<()> {
     use we::Instruction as I;
     ctx.eq = index;
+    // `_return:`, where the arrays of the residuals are released.
+    ctx.emit(I::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
     let value = ctx.alloc_temp(WTy::F64);
     for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear) {
         let mut name = String::new();
@@ -134,7 +137,7 @@ pub(crate) fn emit_residual(
         emit_sim_time(ctx)?;
         const PARAMS: &[VTy] = &[VTy::Ptr, VTy::I32, VTy::Ptr, VTy::F64, VTy::Ptr, VTy::I32, VTy::F64];
         ctx.emit(runtime_call("omc_nls_iteration_var_not_finite", PARAMS, None));
-        emit_error_check(ctx);
+        ctx.emit_error_check();
         ctx.emit(I::End);
     }
     for (i, cref) in crefs.iter().enumerate() {
@@ -149,7 +152,7 @@ pub(crate) fn emit_residual(
             result: None,
             agg: None,
         })));
-        emit_error_check(ctx);
+        ctx.emit_error_check();
     }
     for (res_index, exp) in residuals {
         if !matches!(exp_sigty(exp)?, SigTy::Real | SigTy::Int | SigTy::Bool) {
@@ -168,6 +171,10 @@ pub(crate) fn emit_residual(
             2,
         )));
     }
+    ctx.emit(I::End);
+    ctx.c_return = outer;
+    let slots = ctx.c_slots.clone();
+    super::c_arrays::release_slots(ctx, &slots);
     Ok(())
 }
 

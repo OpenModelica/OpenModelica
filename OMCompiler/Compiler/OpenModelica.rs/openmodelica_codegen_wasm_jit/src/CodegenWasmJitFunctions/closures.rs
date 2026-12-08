@@ -147,7 +147,7 @@ fn function_type(ty: &DAE::Type) -> Result<&DAE::Type> {
 }
 
 /// The formal-argument names of a function type, in declaration order.
-fn func_arg_names(ty: &DAE::Type) -> Result<Vec<ArcStr>> {
+pub(crate) fn func_arg_names(ty: &DAE::Type) -> Result<Vec<ArcStr>> {
     let DAE::Type::T_FUNCTION { funcArg, .. } = function_type(ty)? else {
         return Err("CodegenWasmJit: function reference without a function type");
     };
