@@ -9,6 +9,8 @@ pub(crate) const BASE_ARRAY_SIZE: u32 = 32;
 const DIM_SIZE: u32 = 8;
 pub(super) const DATA: u32 = 16;
 const OWNS_DATA: u32 = 28;
+/// `sizeof(index_spec_t)`.
+const INDEX_SPEC_SIZE: u32 = 32;
 
 const NOT_LOWERED: &str = "CodegenNative: array expression not lowered";
 
@@ -36,11 +38,23 @@ pub(crate) struct CSlot {
 
 impl CSlot {
     pub(crate) fn array(local: u32) -> Self {
+        Self::array_of(local, &SigTy::Real)
+    }
+
+    pub(crate) fn array_of(local: u32, elem: &SigTy) -> Self {
         CSlot {
             local,
             size: BASE_ARRAY_SIZE,
-            release: Some("omc_array_release".into()),
+            release: Some(release_fn(elem).into()),
         }
+    }
+}
+
+/// The function that releases an array of `elem`.
+fn release_fn(elem: &SigTy) -> &'static str {
+    match elem {
+        SigTy::Str => "omc_string_array_release",
+        _ => "omc_array_release",
     }
 }
 
@@ -92,13 +106,14 @@ pub(super) fn short(elem: &SigTy) -> Result<&'static str> {
         SigTy::Real => Ok("real"),
         SigTy::Int => Ok("integer"),
         SigTy::Bool => Ok("boolean"),
+        SigTy::Str => Ok("string"),
         _ => Err("CodegenNative: array of this element type not lowered"),
     }
 }
 
 fn elem_size(elem: &SigTy) -> u32 {
     match elem {
-        SigTy::Real => 8,
+        SigTy::Real | SigTy::Str => 8,
         _ => 4,
     }
 }
@@ -111,8 +126,16 @@ pub(crate) fn scalar_array(t: &SigTy) -> Option<(&SigTy, u32)> {
     }
 }
 
+/// An array of scalars or of Strings.
+pub(crate) fn value_array(t: &SigTy) -> Option<(&SigTy, u32)> {
+    match t {
+        SigTy::Array { elem, rank } if **elem == SigTy::Str => Some((elem, *rank)),
+        _ => scalar_array(t),
+    }
+}
+
 fn elem_of(t: &SigTy) -> Result<SigTy> {
-    scalar_array(t)
+    value_array(t)
         .map(|(e, _)| e.clone())
         .ok_or_else(|| not_lowered("elem_of:115"))
 }
@@ -120,18 +143,35 @@ fn elem_of(t: &SigTy) -> Result<SigTy> {
 /// A zeroed `base_array_t` that `_return:` releases: C's `tempDecl` of an
 /// array type.
 pub(super) fn array_slot(ctx: &mut FnCtx) -> Result<u32> {
+    array_slot_of(ctx, &SigTy::Real)
+}
+
+/// [`array_slot`] for an array of `elem`.
+pub(super) fn array_slot_of(ctx: &mut FnCtx, elem: &SigTy) -> Result<u32> {
     if ctx.native_fn.is_none() && ctx.c_return.is_none() {
         return Err("CodegenNative: array outside a function or an equation not lowered");
     }
     let local = ctx.alloc_temp(VTy::Ptr);
-    ctx.c_slots.push(CSlot::array(local));
+    ctx.c_slots.push(CSlot::array_of(local, elem));
     Ok(local)
+}
+
+/// A temporary for an array of type `t`, released before it is built over.
+pub(super) fn temp_of(ctx: &mut FnCtx, t: &SigTy) -> Result<u32> {
+    let elem = elem_of(t)?;
+    let slot = array_slot_of(ctx, &elem)?;
+    release_of(ctx, slot, &elem);
+    Ok(slot)
 }
 
 /// `rcReleaseBefore`: what a temporary held goes before it is built over.
 fn release(ctx: &mut FnCtx, slot: u32) {
+    release_of(ctx, slot, &SigTy::Real);
+}
+
+fn release_of(ctx: &mut FnCtx, slot: u32, elem: &SigTy) {
     ctx.emit(we::Instruction::LocalGet(slot));
-    ctx.emit(call("omc_array_release", &[A::P], None));
+    ctx.emit(call(release_fn(elem), &[A::P], None));
 }
 
 /// The ops that make the array slots, at the start of the function.
@@ -204,10 +244,107 @@ pub(super) fn store_output(ctx: &mut FnCtx, value: u32, out: u32, t: &SigTy) -> 
     Ok(())
 }
 
+/// `daeExpCrefIndexSpec`: an `index_spec_t` of `subs` that `_return:`
+/// releases.
+fn index_spec(ctx: &mut FnCtx, subs: &[metamodelica::Ref<DAE::Subscript>]) -> Result<u32> {
+    use DAE::Subscript as S;
+    use we::Instruction as I;
+    if ctx.native_fn.is_none() && ctx.c_return.is_none() {
+        return Err(not_lowered("index_spec"));
+    }
+    let spec = ctx.alloc_temp(VTy::Ptr);
+    ctx.c_slots.push(CSlot {
+        local: spec,
+        size: INDEX_SPEC_SIZE,
+        release: Some("omc_index_spec_release".into()),
+    });
+    ctx.emit(I::LocalGet(spec));
+    ctx.emit(call("omc_index_spec_release", &[A::P], None));
+    ctx.emit(I::LocalGet(spec));
+    ctx.emit(I::I32Const(subs.len() as i32));
+    ctx.emit(call("omc_index_spec_alloc", &[A::P, A::I], None));
+    let set = || call("omc_index_spec_set", &[A::P, A::I, A::I, A::P, A::I], None);
+    for (i, sub) in subs.iter().enumerate() {
+        match &**sub {
+            S::INDEX { exp } => {
+                ctx.emit(I::LocalGet(spec));
+                ctx.emit(I::I32Const(i as i32));
+                let w = compile_exp(ctx, exp)?;
+                coerce(ctx, w, WTy::I32);
+                ctx.emit(call("omc_index_spec_set_scalar", &[A::P, A::I, A::I], None));
+            }
+            S::WHOLEDIM => {
+                ctx.emit(I::LocalGet(spec));
+                ctx.emit(I::I32Const(i as i32));
+                ctx.emit(I::I32Const(1));
+                ctx.emit(Op::CSize(0));
+                ctx.emit(I::I32Const(i32::from(b'W')));
+                ctx.emit(set());
+            }
+            S::SLICE { exp } => {
+                let indices = compile_array(ctx, exp)?;
+                ctx.emit(I::LocalGet(spec));
+                ctx.emit(I::I32Const(i as i32));
+                ctx.emit(I::LocalGet(indices));
+                ctx.emit(I::I32Const(1));
+                ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+                ctx.emit(I::LocalGet(indices));
+                ctx.emit(call("integer_array_make_index_array", &[A::Arr], Some(A::P)));
+                ctx.emit(I::I32Const(i32::from(b'A')));
+                ctx.emit(set());
+            }
+            _ => return Err(not_lowered("index_spec")),
+        }
+    }
+    Ok(spec)
+}
+
+/// `index_alloc_<t>_array(&arr, &spec, &tmp)`: the slice `subs` of `arr`.
+fn index_alloc(ctx: &mut FnCtx, arr: u32, elem: &SigTy, subs: &[metamodelica::Ref<DAE::Subscript>]) -> Result<u32> {
+    let spec = index_spec(ctx, subs)?;
+    let dst = array_slot_of(ctx, elem)?;
+    release_of(ctx, dst, elem);
+    ctx.emit(we::Instruction::LocalGet(arr));
+    ctx.emit(we::Instruction::LocalGet(spec));
+    ctx.emit(we::Instruction::LocalGet(dst));
+    ctx.emit(call(
+        format!("index_alloc_{}_array", short(elem)?),
+        &[A::P, A::P, A::P],
+        None,
+    ));
+    Ok(dst)
+}
+
+/// `indexed_assign_<t>_array(src, &arr, &spec)`: `src` into the slice `subs`
+/// of `arr`.
+fn indexed_assign(
+    ctx: &mut FnCtx,
+    src: u32,
+    arr: u32,
+    elem: &SigTy,
+    subs: &List<metamodelica::Ref<DAE::Subscript>>,
+) -> Result<()> {
+    let subs: Vec<_> = (&**subs).into_iter().cloned().collect();
+    let spec = index_spec(ctx, &subs)?;
+    ctx.emit(we::Instruction::LocalGet(src));
+    ctx.emit(we::Instruction::LocalGet(arr));
+    ctx.emit(we::Instruction::LocalGet(spec));
+    ctx.emit(call(
+        format!("indexed_assign_{}_array", short(elem)?),
+        &[A::Arr, A::P, A::P],
+        None,
+    ));
+    Ok(())
+}
+
 /// `<t>_array_copy_data(src, dst)`.
 fn copy_data(ctx: &mut FnCtx, src: u32, dst: u32, elem: &SigTy) {
     ctx.emit(we::Instruction::LocalGet(src));
     ctx.emit(we::Instruction::LocalGet(dst));
+    if *elem == SigTy::Str {
+        ctx.emit(call("omc_string_array_copy_data", &[A::Arr, A::P], None));
+        return;
+    }
     ctx.emit(Op::CSize(elem_size(elem)));
     ctx.emit(call("simple_array_copy_data", &[A::Arr, A::P, A::P], None));
 }
@@ -255,8 +392,12 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
             let src = compile_array(ctx, rhs)?;
             ctx.emit(we::Instruction::LocalGet(src));
             ctx.emit(we::Instruction::LocalGet(slot));
-            ctx.emit(Op::CSize(elem_size(&elem)));
-            ctx.emit(call("simple_array_alloc_copy", &[A::Arr, A::P, A::P], None));
+            if elem == SigTy::Str {
+                ctx.emit(call("omc_string_array_alloc_copy", &[A::Arr, A::P], None));
+            } else {
+                ctx.emit(Op::CSize(elem_size(&elem)));
+                ctx.emit(call("simple_array_alloc_copy", &[A::Arr, A::P, A::P], None));
+            }
         }
         (Some(rhs), false) => {
             alloc(ctx, slot, &elem, &dims)?;
@@ -304,8 +445,12 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             else {
                 return Err(not_lowered("compile_array:296"));
             };
-            match ctx.locals.get(ident.as_str()) {
-                Some((local, t)) if subscriptLst.is_empty() && scalar_array(t).is_some() => Ok(*local),
+            match ctx.locals.get(ident.as_str()).cloned() {
+                Some((local, t)) if subscriptLst.is_empty() && value_array(&t).is_some() => Ok(local),
+                Some((local, t)) if value_array(&t).is_some() => {
+                    let subs: Vec<_> = (&**subscriptLst).into_iter().cloned().collect();
+                    index_alloc(ctx, local, &elem_of(&t)?, &subs)
+                }
                 None if ctx.native_fn.is_none() && ctx.sim.is_some() => compile_sim_array(ctx, componentRef),
                 _ => Err(not_lowered("compile_array:301")),
             }
@@ -317,9 +462,113 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 .ok_or_else(|| not_lowered("compile_array:306"))?;
             let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
             match outs.first().map(|o| o.as_slice()) {
-                Some([slot]) if scalar_array(&functions[&mangled].results[0]).is_some() => Ok(*slot),
+                Some([slot]) if value_array(&functions[&mangled].results[0]).is_some() => Ok(*slot),
                 _ => Err(not_lowered("compile_array:310")),
             }
+        }
+        E::SIZE { exp, sz: None } => {
+            let arr = compile_array(ctx, exp)?;
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            ctx.emit(we::Instruction::LocalGet(arr));
+            ctx.emit(we::Instruction::LocalGet(dst));
+            ctx.emit(call("sizes_of_dimensions_base_array", &[A::P, A::P], None));
+            Ok(dst)
+        }
+        // `padAsubSubscripts`: the dimensions without a subscript are whole.
+        E::ASUB { exp, sub } => {
+            let t = exp_sigty(exp)?;
+            let (elem, rank) = value_array(&t).ok_or_else(|| not_lowered("compile_array:asub"))?;
+            let elem = elem.clone();
+            let mut subs: Vec<_> = (&**sub).into_iter().cloned().collect();
+            while (subs.len() as u32) < rank {
+                subs.push(metamodelica::Ref::new(DAE::Subscript::WHOLEDIM));
+            }
+            let arr = compile_array(ctx, exp)?;
+            index_alloc(ctx, arr, &elem, &subs)
+        }
+        E::TSUB { exp, ix, .. } => {
+            let E::CALL { path, expLst, attr } = &**exp else {
+                return Err(not_lowered("compile_array:tsub"));
+            };
+            if attr.isFunctionPointerCall || attr.builtin {
+                return Err(not_lowered("compile_array:tsub"));
+            }
+            let mangled = mangle(path)?;
+            let functions = ctx
+                .c_function(&mangled)
+                .ok_or_else(|| not_lowered("compile_array:tsub"))?;
+            let k = usize::try_from(*ix - 1).map_err(|_| NOT_LOWERED)?;
+            if functions[&mangled].results.get(k).and_then(value_array).is_none() {
+                return Err(not_lowered("compile_array:tsub"));
+            }
+            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
+            match outs.get(k).map(|o| o.as_slice()) {
+                Some([slot]) => Ok(*slot),
+                _ => Err(not_lowered("compile_array:tsub")),
+            }
+        }
+        E::CALL { path, expLst, attr }
+            if attr.builtin
+                && matches!(&**path, Absyn::Path::IDENT { name } if matches!(name.as_str(), "fill" | "identity")) =>
+        {
+            let elem = elem_of(&sig_ty(&attr.ty)?)?;
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            let t = short(&elem)?;
+            let dst = array_slot_of(ctx, &elem)?;
+            if AbsynUtil::pathLastIdent(path).as_str() == "identity" {
+                let ([n], "real" | "integer") = (args.as_slice(), t) else {
+                    return Err(not_lowered("compile_array:identity"));
+                };
+                release(ctx, dst);
+                let w = compile_exp(ctx, n)?;
+                coerce(ctx, w, WTy::I32);
+                ctx.emit(we::Instruction::LocalGet(dst));
+                ctx.emit(call(format!("identity_alloc_{t}_array"), &[A::I, A::P], None));
+                return Ok(dst);
+            }
+            let [value, dims @ ..] = args.as_slice() else {
+                return Err(not_lowered("compile_array:fill"));
+            };
+            let name = match dims.len() {
+                1 => "1d",
+                2 => "2d",
+                _ => return Err(not_lowered("compile_array:fill")),
+            };
+            let v = match elem {
+                SigTy::Str => c_runtime::emit_string(ctx, value)?,
+                _ => {
+                    let w = compile_exp(ctx, value)?;
+                    coerce(ctx, w, elem.wty());
+                    let v = ctx.alloc_temp(elem.vty());
+                    ctx.emit(we::Instruction::LocalSet(v));
+                    v
+                }
+            };
+            release_of(ctx, dst, &elem);
+            ctx.emit(we::Instruction::LocalGet(dst));
+            for d in dims {
+                let w = compile_exp(ctx, d)?;
+                coerce(ctx, w, WTy::I32);
+            }
+            let params = [A::P, A::I, A::I];
+            ctx.emit(call(
+                format!("simple_alloc_{name}_{t}_array"),
+                &params[..1 + dims.len()],
+                None,
+            ));
+            ctx.emit(we::Instruction::LocalGet(dst));
+            ctx.emit(we::Instruction::LocalGet(v));
+            let a = match elem {
+                SigTy::Real => A::F,
+                SigTy::Str => A::P,
+                _ => A::I,
+            };
+            ctx.emit(call(format!("fill_{t}_array"), &[A::P, a], None));
+            if elem == SigTy::Str {
+                c_runtime::release_string(ctx, v);
+            }
+            Ok(dst)
         }
         E::CAST { ty, exp } => {
             let target = sig_ty(ty)?;
@@ -403,13 +652,13 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             array,
         } => {
             let t = sig_ty(ty)?;
-            let (elem, 1) = scalar_array(&t).ok_or_else(|| not_lowered("compile_array:353"))? else {
+            let (elem, 1) = value_array(&t).ok_or_else(|| not_lowered("compile_array:353"))? else {
                 return Err(not_lowered("compile_array:354"));
             };
             let elem = elem.clone();
             let items: Vec<&metamodelica::Ref<DAE::Exp>> = (&**array).into_iter().collect();
-            let dst = array_slot(ctx)?;
-            release(ctx, dst);
+            let dst = array_slot_of(ctx, &elem)?;
+            release_of(ctx, dst, &elem);
             ctx.emit(we::Instruction::LocalGet(dst));
             ctx.emit(we::Instruction::I32Const(items.len() as i32));
             ctx.emit(call(
@@ -418,6 +667,15 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 None,
             ));
             for (k, item) in items.iter().enumerate() {
+                // The array takes the reference of a String.
+                if elem == SigTy::Str {
+                    let v = c_runtime::emit_string(ctx, item)?;
+                    ctx.emit(we::Instruction::LocalGet(dst));
+                    ctx.emit(Op::PtrLoad(DATA));
+                    ctx.emit(we::Instruction::LocalGet(v));
+                    ctx.emit(Op::PtrStore(k as u32 * 8));
+                    continue;
+                }
                 ctx.emit(we::Instruction::LocalGet(dst));
                 ctx.emit(Op::PtrLoad(DATA));
                 let w = compile_exp(ctx, item)?;
@@ -715,7 +973,7 @@ fn element_of(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Option<(u32, SigTy, Vec<
         return None;
     };
     let (local, t) = ctx.locals.get(ident.as_str())?;
-    let (elem, rank) = scalar_array(t)?;
+    let (elem, rank) = value_array(t)?;
     if subscriptLst.is_empty() || !is_scalar_index(subscriptLst, rank) {
         return None;
     }
@@ -735,9 +993,45 @@ pub(super) fn compile_cref(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
         return Ok(None);
     }
     let (arr, elem, subs) = element_of(ctx, cref).ok_or_else(|| not_lowered("compile_cref:680"))?;
+    if elem == SigTy::Str {
+        return Err(not_lowered("compile_cref:string"));
+    }
     emit_element_addr(ctx, arr, &elem, &subs)?;
     ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
     Ok(Some(elem.wty()))
+}
+
+/// Push the String that `cref`, an element of a String array of the
+/// function, holds: `None` if `cref` is no such element.
+pub(super) fn string_element(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<()>> {
+    match element_of(ctx, cref) {
+        Some((arr, SigTy::Str, subs)) => {
+            emit_element_addr(ctx, arr, &SigTy::Str, &subs)?;
+            ctx.emit(Op::PtrLoad(0));
+            Ok(Some(()))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Push the String `exp[sub]` of a String array expression.
+pub(super) fn string_asub(
+    ctx: &mut FnCtx,
+    exp: &DAE::Exp,
+    sub: &List<metamodelica::Ref<DAE::Subscript>>,
+) -> Result<()> {
+    let t = exp_sigty(exp)?;
+    let Some((SigTy::Str, rank)) = value_array(&t) else {
+        return Err(not_lowered("string_asub"));
+    };
+    if !is_scalar_index(sub, rank) {
+        return Err(not_lowered("string_asub"));
+    }
+    let subs = index_subscripts(sub, rank)?;
+    let arr = compile_array(ctx, exp)?;
+    emit_element_addr(ctx, arr, &SigTy::Str, &subs)?;
+    ctx.emit(Op::PtrLoad(0));
+    Ok(())
 }
 
 /// `a[i, ...]` of an array expression.
@@ -814,14 +1108,53 @@ pub(super) fn assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) 
     }
     if subscriptLst.is_empty() {
         let elem = elem_of(&t)?;
-        if matches!(rhs, DAE::Exp::RANGE { .. }) {
-            return Err(not_lowered("assign:761"));
+        // `fillArrayFromRange`.
+        if let DAE::Exp::RANGE { start, step, stop, .. } = rhs {
+            let (name, w) = match elem {
+                SigTy::Real => ("real", WTy::F64),
+                SigTy::Int => ("integer", WTy::I32),
+                _ => return Err(not_lowered("assign:761")),
+            };
+            ctx.emit(we::Instruction::LocalGet(local));
+            for e in [Some(start), step.as_ref(), Some(stop)] {
+                match e {
+                    Some(e) => {
+                        let v = compile_exp(ctx, e)?;
+                        coerce(ctx, v, w);
+                    }
+                    None if w == WTy::F64 => ctx.emit(we::Instruction::F64Const(1.0f64.into())),
+                    None => ctx.emit(we::Instruction::I32Const(1)),
+                }
+            }
+            let a = if w == WTy::F64 { A::F } else { A::I };
+            ctx.emit(call(format!("fill_{name}_array_from_range"), &[A::P, a, a, a], None));
+            return Ok(true);
         }
         let src = compile_array(ctx, rhs)?;
         copy_data(ctx, src, local, &elem);
         return Ok(true);
     }
-    let (arr, elem, subs) = element_of(ctx, cref).ok_or_else(|| not_lowered("assign:767"))?;
+    let Some((arr, elem, subs)) = element_of(ctx, cref) else {
+        let elem = elem_of(&t)?;
+        let src = compile_array(ctx, rhs)?;
+        indexed_assign(ctx, src, local, &elem, subscriptLst)?;
+        return Ok(true);
+    };
+    // The element takes the new String and drops the old.
+    if elem == SigTy::Str {
+        use we::Instruction as I;
+        let value = c_runtime::emit_string(ctx, rhs)?;
+        let (addr, old) = (ctx.alloc_temp(VTy::Ptr), ctx.alloc_temp(VTy::Ptr));
+        emit_element_addr(ctx, arr, &elem, &subs)?;
+        ctx.emit(I::LocalTee(addr));
+        ctx.emit(Op::PtrLoad(0));
+        ctx.emit(I::LocalSet(old));
+        ctx.emit(I::LocalGet(addr));
+        ctx.emit(I::LocalGet(value));
+        ctx.emit(Op::PtrStore(0));
+        c_runtime::release_string(ctx, old);
+        return Ok(true);
+    }
     let w = compile_exp(ctx, rhs)?;
     coerce(ctx, w, elem.wty());
     let value = ctx.alloc_temp(elem.vty());
@@ -847,11 +1180,12 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
         };
     };
     match ctx.locals.get(ident.as_str()).cloned() {
-        Some((local, t)) if subscriptLst.is_empty() && scalar_array(&t).is_some() => {
+        Some((local, t)) if subscriptLst.is_empty() && value_array(&t).is_some() => {
             let elem = elem_of(&t)?;
             copy_data(ctx, src, local, &elem);
             Ok(())
         }
+        Some((local, t)) if value_array(&t).is_some() => indexed_assign(ctx, src, local, &elem_of(&t)?, subscriptLst),
         _ => Err(not_lowered("assign_from:798")),
     }
 }

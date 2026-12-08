@@ -110,6 +110,29 @@ void create_index_spec(index_spec_t* dest, int nridx, ...)
 	assert(index_spec_ok(dest));
 }
 
+/* create_index_spec in steps, for callers that cannot pass variadic
+   arguments: omc_index_spec_set or omc_index_spec_set_scalar for each
+   subscript after omc_index_spec_alloc. */
+void omc_index_spec_alloc(index_spec_t* dest, int nridx)
+{
+    dest->ndims = nridx;
+    dest->dim_size = size_alloc(nridx);
+    dest->index = index_alloc(nridx);
+    dest->index_type = (char*)generic_alloc(nridx+1,sizeof(char));
+}
+
+void omc_index_spec_set(index_spec_t* dest, int i, _index_t size, _index_t* index, char type)
+{
+    dest->dim_size[i] = size;
+    dest->index[i] = index;
+    dest->index_type[i] = type;
+}
+
+void omc_index_spec_set_scalar(index_spec_t* dest, int i, _index_t index)
+{
+    omc_index_spec_set(dest, i, 0, make_index_array(1, index), 'S');
+}
+
 /* Frees what create_index_spec allocated. An 'S' index came from
    make_index_array; an 'A' index is the data of an integer array it borrows. */
 void omc_index_spec_release(index_spec_t* s)

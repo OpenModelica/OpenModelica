@@ -56,8 +56,8 @@ pub(super) fn variable(
         }
         None if c_runtime::c_value(t) => {
             let slot = alloc(t.vty());
-            if c_arrays::scalar_array(t).is_some() {
-                arrays.push(c_arrays::CSlot::array(slot));
+            if let Some((elem, _)) = c_arrays::value_array(t) {
+                arrays.push(c_arrays::CSlot::array_of(slot, elem));
             }
             if c_records::struct_record(t).is_some() {
                 arrays.push(c_records::slot(t, slot)?);
@@ -147,7 +147,7 @@ fn compile_native_constructor(
             _ => {
                 let size = c_records::layout(t).map_or(c_arrays::BASE_ARRAY_SIZE, |l| l.size);
                 c_records::copy_bytes(&mut ctx, input, dst, size);
-                match c_arrays::scalar_array(t) {
+                match c_arrays::value_array(t) {
                     Some(_) => {
                         ctx.emit(I::LocalGet(dst));
                         ctx.emit(c_arrays::call("omc_array_retain", &[c_arrays::A::P], None));
@@ -276,7 +276,7 @@ pub(crate) fn compile_native_function(
     for v in &**variableDeclarations {
         let (n, t) = var_name_ty(v)?;
         match ctx.locals.get(&n) {
-            Some((slot, _)) if c_arrays::scalar_array(&t).is_some() => {
+            Some((slot, _)) if c_arrays::value_array(&t).is_some() => {
                 let slot = *slot;
                 c_arrays::init_var(&mut ctx, v, slot)?;
             }
@@ -291,7 +291,7 @@ pub(crate) fn compile_native_function(
     ctx.emit(I::End);
     // `_return:`
     for (k, ptr) in out_ptrs.iter().enumerate() {
-        if c_arrays::scalar_array(&out_tys[k + 1]).is_some() {
+        if c_arrays::value_array(&out_tys[k + 1]).is_some() {
             c_arrays::store_output(&mut ctx, out_vals[k + 1][0], *ptr, &out_tys[k + 1])?;
             continue;
         }
@@ -311,7 +311,7 @@ pub(crate) fn compile_native_function(
         ctx.emit(I::End);
     }
     match (out_tys.first(), dest) {
-        (Some(t), true) if c_arrays::scalar_array(t).is_some() => c_arrays::move_to(&mut ctx, out_vals[0][0], 0),
+        (Some(t), true) if c_arrays::value_array(t).is_some() => c_arrays::move_to(&mut ctx, out_vals[0][0], 0),
         (Some(t), true) if c_records::struct_record(t).is_some() => c_records::move_to(&mut ctx, t, out_vals[0][0], 0)?,
         (Some(t), true) => c_runtime::store_value(&mut ctx, 0, t, &out_vals[0]),
         (Some(t), false) => {

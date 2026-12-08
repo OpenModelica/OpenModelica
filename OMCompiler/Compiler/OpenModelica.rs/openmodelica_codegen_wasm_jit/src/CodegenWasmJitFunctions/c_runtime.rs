@@ -259,7 +259,7 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
 }
 
 fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
-    if c_arrays::scalar_array(t).is_some() {
+    if c_arrays::value_array(t).is_some() {
         return Some(c_arrays::base_array());
     }
     if let Some(f) = flat_fields(t) {
@@ -333,7 +333,7 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
 pub(crate) fn c_value(t: &SigTy) -> bool {
     matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str)
         || flat_fields(t).is_some()
-        || c_arrays::scalar_array(t).is_some()
+        || c_arrays::value_array(t).is_some()
         || c_records::struct_record(t).is_some()
 }
 
@@ -467,10 +467,8 @@ pub(super) fn emit_function_call_values(
             let slot = c_records::record_slot(ctx, r)?;
             c_records::release_before(ctx, r, slot)?;
             slots.push((k, slot));
-        } else if c_arrays::scalar_array(r).is_some() {
-            let slot = c_arrays::array_slot(ctx)?;
-            ctx.emit(we::Instruction::LocalGet(slot));
-            ctx.emit(c_arrays::call("omc_array_release", &[c_arrays::A::P], None));
+        } else if c_arrays::value_array(r).is_some() {
+            let slot = c_arrays::temp_of(ctx, r)?;
             slots.push((k, slot));
         } else if k > 0 || flat_fields(r).is_some() {
             let slot = ctx.alloc_temp(VTy::Ptr);
@@ -492,7 +490,7 @@ pub(super) fn emit_function_call_values(
             strings.push(s);
             continue;
         }
-        if c_arrays::scalar_array(p).is_some() {
+        if c_arrays::value_array(p).is_some() {
             let arr = c_arrays::compile_array(ctx, a)?;
             ctx.emit(we::Instruction::LocalGet(arr));
             continue;
@@ -539,7 +537,7 @@ pub(super) fn emit_function_call_values(
                     .find(|(j, _)| *j == k)
                     .map(|(_, s)| *s)
                     .ok_or("CodegenNative: output slot missing (internal error)")?;
-                match c_arrays::scalar_array(r).is_some() || c_records::struct_record(r).is_some() {
+                match c_arrays::value_array(r).is_some() || c_records::struct_record(r).is_some() {
                     true => outs.push(vec![slot]),
                     false => outs.push(load_value(ctx, slot, r)),
                 }
@@ -616,6 +614,19 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 return Err(NOT_LOWERED);
             };
             ctx.emit(I::LocalGet(local));
+            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
+        // An element of a String array of a function.
+        DAE::Exp::CREF { componentRef, .. }
+            if ctx.native_fn.is_some() && c_arrays::string_element(ctx, componentRef)?.is_some() =>
+        {
+            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
+        DAE::Exp::ASUB { exp, sub }
+            if ctx.native_fn.is_some()
+                && exp_sigty(exp).is_ok_and(|t| c_arrays::value_array(&t).is_some_and(|(e, _)| *e == SigTy::Str)) =>
+        {
+            c_arrays::string_asub(ctx, exp, sub)?;
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         // A String member of a record variable of a function.

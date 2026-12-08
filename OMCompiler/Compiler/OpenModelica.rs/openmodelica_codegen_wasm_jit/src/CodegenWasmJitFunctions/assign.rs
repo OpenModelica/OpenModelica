@@ -293,7 +293,7 @@ pub(super) fn compile_tuple_assign(
                         ctx.emit(we::Instruction::LocalSet(*dst));
                     }
                 }
-                None if c_arrays::scalar_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
+                None if c_arrays::value_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
                 None if *r == SigTy::Str => c_runtime::store_string(ctx, lhs_exp, vals[0])?,
                 None if flat_fields(r).is_some() => {
                     if !matches!(&***lhs_exp, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
