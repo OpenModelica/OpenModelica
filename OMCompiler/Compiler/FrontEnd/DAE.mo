@@ -57,8 +57,6 @@ public type InstDims = list<Dimension>;
 
 public type StartValue = Option<Exp>;
 
-public constant String UNIQUEIO = "$unique$outer$";
-
 public constant String derivativeNamePrefix = "$DER";
 public constant String partialDerivativeNamePrefix = "$pDER";
 public constant String preNamePrefix = "$PRE";
@@ -252,14 +250,6 @@ public uniontype Element
     EquationOrigin origin;
   end INITIAL_ARRAY_EQUATION;
 
-  record CONNECT_EQUATION "a connect equation"
-    Element lhsElement;
-    Connect.Face lhsFace;
-    Element rhsElement;
-    Connect.Face rhsFace;
-    ElementSource source "the origin of the component/equation/algorithm";
-  end CONNECT_EQUATION;
-
   record COMPLEX_EQUATION "an equation of complex type, e.g. record = func(..)"
     Exp lhs;
     Exp rhs;
@@ -394,17 +384,6 @@ public uniontype Element
   record CLASS_ATTRIBUTES
     ClassAttributes classAttrs;
   end CLASS_ATTRIBUTES;
-
-  record FLAT_SM "Flat state machine section"
-    Ident ident;
-    list<Element> dAElist "The states/modes transitions and variable
-                      merging equations within the the flat state machine";
-  end FLAT_SM;
-
-  record SM_COMP "A state/mode component in a state machine"
-    ComponentRef componentRef;
-    list<Element> dAElist "a component with subelements";
-  end SM_COMP;
 
   record COMMENT
     SCode.Comment cmt "Functions store the inherited class annotations in the DAE";
@@ -904,22 +883,11 @@ constant Type T_STRING_DEFAULT      = T_STRING({});
 constant Type T_BOOL_DEFAULT        = T_BOOL({});
 constant Type T_CLOCK_DEFAULT       = T_CLOCK({});
 constant Type T_ENUMERATION_DEFAULT = T_ENUMERATION(NONE(), Absyn.IDENT(""), {}, {}, {});
-constant Type T_REAL_BOXED          = T_METABOXED(T_REAL_DEFAULT);
-constant Type T_INTEGER_BOXED       = T_METABOXED(T_INTEGER_DEFAULT);
-constant Type T_STRING_BOXED        = T_METABOXED(T_STRING_DEFAULT);
-constant Type T_BOOL_BOXED          = T_METABOXED(T_BOOL_DEFAULT);
-constant Type T_METABOXED_DEFAULT   = T_METABOXED(T_UNKNOWN_DEFAULT);
 constant Type T_ANYTYPE_DEFAULT     = T_ANYTYPE(NONE());
 constant Type T_UNKNOWN_DEFAULT     = T_UNKNOWN();
 constant Type T_NORETCALL_DEFAULT   = T_NORETCALL();
 constant Type T_COMPLEX_DEFAULT     = T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("")), {}, NONE()) "default complex with unknown CiState";
 constant Type T_COMPLEX_DEFAULT_RECORD = T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("")), {}, NONE()) "default complex with record CiState";
-
-// Arrays of unknown dimension, eg. Real[:]
-public constant Type T_ARRAY_REAL_NODIM    = T_ARRAY(T_REAL_DEFAULT,{DIM_UNKNOWN()});
-public constant Type T_ARRAY_INT_NODIM     = T_ARRAY(T_INTEGER_DEFAULT,{DIM_UNKNOWN()});
-public constant Type T_ARRAY_BOOL_NODIM    = T_ARRAY(T_BOOL_DEFAULT,{DIM_UNKNOWN()});
-public constant Type T_ARRAY_STRING_NODIM  = T_ARRAY(T_STRING_DEFAULT,{DIM_UNKNOWN()});
 
 
 public uniontype Type "models the different front-end and back-end types"
@@ -1118,19 +1086,6 @@ uniontype Dimension
   end DIM_UNKNOWN;
 end Dimension;
 
-// adrpo: this is used to bind unknown dimensions to an expression
-//        and when we do subtyping we add constrains to this expression.
-//        this should be used for typechecking with unknown dimensions
-//        when running checkModel. the binding acts like a type variable.
-public uniontype DimensionBinding
-   record DIM_UNBOUND "dimension is not bound"
-   end DIM_UNBOUND;
-   record DIM_BOUND "dimension is bound to an expression with constrains"
-      Exp binding "the dimension is bound to this expression";
-      Dimensions constrains "the bound has these constrains (collected when doing subtyping)";
-   end DIM_BOUND;
-end DimensionBinding;
-
 public
 uniontype FuncArg
   record FUNCARG
@@ -1193,59 +1148,6 @@ uniontype Properties "P.R 1.1 for multiple return arguments from functions,
   end PROP_TUPLE;
 
 end Properties;
-
-public
-uniontype EqMod "To generate the correct set of equations, the translator has to
-  differentiate between the primitive types `Real\', `Integer\',
-  `String\', `Boolean\' and types directly derived from then from
-  other, complex types.  For arrays and matrices the type
-  `T_ARRAY\' is used, with the first argument being the number of
-  dimensions, and the second being the type of the objects in the
-  array.  The `Type\' type is used to store
-  information about whether a class is derived from a primitive
-  type, and whether a variable is of one of these types.
-  - Modification datatype, was originally in Mod"
-  record TYPED
-    Exp modifierAsExp "modifier as expression" ;
-    Option<Values.Value> modifierAsValue "modifier as Value option" ;
-    Properties properties "properties" ;
-    Absyn.Exp modifierAsAbsynExp "keep the untyped modifier as an absyn expression for modification comparison";
-    SourceInfo info;
-  end TYPED;
-
-  record UNTYPED
-    Absyn.Exp exp;
-  end UNTYPED;
-
-end EqMod;
-
-public
-uniontype SubMod "-Sub Modification"
-  record NAMEMOD "named modification, i.e. (a = 5)"
-    Ident ident "component name";
-    Mod mod "modification";
-  end NAMEMOD;
-end SubMod;
-
-public
-uniontype Mod "Modification"
-  record MOD
-    SCode.Final   finalPrefix "final prefix";
-    SCode.Each    eachPrefix "each prefix";
-    list<SubMod>  subModLst;
-    Option<EqMod> binding;
-    SourceInfo    info;
-  end MOD;
-
-  record REDECL
-    SCode.Final finalPrefix "final prefix";
-    SCode.Each  eachPrefix "each prefix";
-    SCode.Element element;
-    Mod mod;
-  end REDECL;
-
-  record NOMOD end NOMOD;
-end Mod;
 
 public
 uniontype ClockKind
@@ -1504,7 +1406,6 @@ public constant CallAttributes callAttrBuiltinImpureBool = CALL_ATTR(T_BOOL_DEFA
 public constant CallAttributes callAttrBuiltinImpureInteger = CALL_ATTR(T_INTEGER_DEFAULT,false,true,true,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
 public constant CallAttributes callAttrBuiltinImpureReal = CALL_ATTR(T_REAL_DEFAULT,false,true,true,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
 public constant CallAttributes callAttrBuiltinImpureString = CALL_ATTR(T_STRING_DEFAULT,false,true,true,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
-public constant CallAttributes callAttrOther = CALL_ATTR(T_UNKNOWN_DEFAULT,false,false,false,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
 
 public
 uniontype CallAttributes
@@ -1745,20 +1646,6 @@ end Expand;
 
 public constant DAElist emptyDae = DAE({});
 
-uniontype Prefix "A Prefix has a component prefix and a class prefix.
-The component prefix consist of a name an a list of constant valued subscripts.
-The class prefix contains the variability of the class, i.e unspecified, parameter or constant."
-
-  record NOPRE "No prefix information" end NOPRE;
-
-  record PREFIX
-    ComponentPrefix compPre "component prefixes are stored in inverse order c.b.a";
-    ClassPrefix classPre "the class prefix, i.e. variability, var, discrete, param, const";
-  end PREFIX;
-end Prefix;
-
-type ComponentPrefixOpt = Option<ComponentPrefix> "a type alias for an optional component prefix";
-
 uniontype ComponentPrefix
 "Prefix for component name, e.g. a.b[2].c.
  NOTE: Component prefixes are stored in inverse order c.b[2].a!"
@@ -1773,136 +1660,6 @@ uniontype ComponentPrefix
 
   record NOCOMPPRE end NOCOMPPRE;
 end ComponentPrefix;
-
-uniontype ClassPrefix "Prefix for classes is its variability"
-  record CLASSPRE
-    SCode.Variability variability "VAR, DISCRETE, PARAM, or CONST";
-  end CLASSPRE;
-end ClassPrefix;
-
-package Connect "
-  Connections generate connection sets which are stored in the Sets type, which
-  is then used to generate equations and evaluate stream operators during
-  instantiation.
-
-  Whenever a connection is instantiated by InstSection.connectComponents it is
-  added to the connection sets with addConnection or addArrayConnection. The
-  connector elements are stored in a trie, a.k.a. a prefix tree, where each node
-  represents a part of the elements component reference. The connection sets
-  are not stored explicitly, but each element keeps track of which set it
-  belongs to. Adding a new element to a set simply means assigning the element a
-  set index. Sets are not merged while connections are added either, instead a
-  list of set connections are kept.
-
-  The sets are collected and merged only when it's time to generate equations
-  from them in Inst.instClass. The elements are then bucket sorted into an
-  array, with pointers between buckets representing the set connections, and
-  then equations are generated for each resulting set. The stream operators
-  inStream and actualStream are also evaluated in the DAE at the same time,
-  since they need the same data as the equation generation.
-"
-
-public constant Integer NEW_SET = -1 "The index used for new sets which have not
-  yet been assigned a set index.";
-
-public uniontype Face
-  "This type indicates whether a connector is an inside or an outside connector.
-   Note: this is not the same as inner and outer references.
-   A connector is inside if it connects from the outside into a component and it
-   is outside if it connects out from the component.  This is important when
-   generating equations for flow variables, where outside connectors are
-   multiplied with -1 (since flow is always into a component)."
-  record INSIDE "This is an inside connection" end INSIDE;
-  record OUTSIDE "This is an outside connection" end OUTSIDE;
-  record NO_FACE end NO_FACE;
-end Face;
-
-public uniontype ConnectorType
-  "The type of a connector element."
-  record EQU end EQU;
-  record FLOW end FLOW;
-  record STREAM
-    Option<ComponentRef> associatedFlow;
-  end STREAM;
-  record NO_TYPE end NO_TYPE;
-end ConnectorType;
-
-public uniontype ConnectorElement
-  record CONNECTOR_ELEMENT
-    ComponentRef name;
-    Face face;
-    ConnectorType ty;
-    ElementSource source;
-    Integer set "Which set this element belongs to.";
-  end CONNECTOR_ELEMENT;
-end ConnectorElement;
-
-public uniontype SetTrieNode
-  record SET_TRIE_NODE
-    "A trie node has a name and contains a list of child nodes."
-    String name;
-    ComponentRef cref;
-    list<SetTrieNode> nodes;
-    Integer connectCount;
-  end SET_TRIE_NODE;
-
-  record SET_TRIE_LEAF
-    "A trie leaf contains information about a connector element. Each connector
-     might be connected as both inside and outside, and stream connector
-     elements have an associated flow element."
-    String name;
-    Option<ConnectorElement> insideElement "The inside element.";
-    Option<ConnectorElement> outsideElement "The outside element.";
-    Option<ComponentRef> flowAssociation "The name of the associated flow
-      variable, if the leaf represents a stream variable.";
-    Integer connectCount "How many times this connector has been connected.";
-  end SET_TRIE_LEAF;
-end SetTrieNode;
-
-public type SetTrie = SetTrieNode "A trie, a.k.a. prefix tree, that maps crefs to sets.";
-
-public type SetConnection = tuple<Integer, Integer> "A connection between two sets.";
-
-public uniontype OuterConnect
-  record OUTERCONNECT
-    Prefix scope "the scope where this connect was created";
-    ComponentRef cr1 "the lhs component reference";
-    Absyn.InnerOuter io1 "inner/outer attribute for cr1 component";
-    Face f1 "the face of the lhs component";
-    ComponentRef cr2 "the rhs component reference";
-    Absyn.InnerOuter io2 "inner/outer attribute for cr2 component";
-    Face f2 "the face of the rhs component";
-    ElementSource source "the element origin";
-  end OUTERCONNECT;
-end OuterConnect;
-
-public uniontype Sets
-  record SETS
-    SetTrie sets;
-    Integer setCount "How many sets the trie contains.";
-    list<SetConnection> connections;
-    list<OuterConnect> outerConnects "Connect statements to propagate upwards.";
-  end SETS;
-end Sets;
-
-public uniontype Set
-  "A set of connection elements."
-
-  record SET
-    "A set with a type and a list of elements."
-    ConnectorType ty;
-    list<ConnectorElement> elements;
-  end SET;
-
-  record SET_POINTER
-    "A pointer to another set."
-    Integer index;
-  end SET_POINTER;
-end Set;
-
-public constant Sets emptySet = SETS(SET_TRIE_NODE("", WILD(), {}, 0), 0, {}, {});
-
-end Connect;
 
 annotation(__OpenModelica_Interface="frontend_types");
 end DAE;

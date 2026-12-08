@@ -35,8 +35,7 @@
 
 encapsulated package NFStateMachineFlatten
 "Transform state machines in the NF FlatModel to flat data-flow equations.
- This is the NF equivalent of StateMachineFlatten.mo, operating on NFFlatModel
- instead of DAE. Implements the transformation described in MLS §17."
+ Implements the transformation described in MLS §17."
 
 import FlatModel = NFFlatModel;
 import Equation = NFEquation;
@@ -458,7 +457,7 @@ algorithm
     function isVariableOfState(stateCref = stateCref));
 
   // Build map: stateVar cref → start value, but only for variables where
-  // previous(x) appears in an equation (matches old StateMachineFlatten behavior).
+  // previous(x) appears in an equation.
   // Variables without previous(x) in equations use plain previous(x) in the else branch.
   crToStart := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
   for v in stateVars loop
@@ -570,7 +569,7 @@ protected
 function transformWhenBranchesAndAccumulate
   "Transforms WHEN equation equations belonging to a state.
    For clocked when (Clock condition): extracts inner equations as plain equations
-   to match old StateMachineFlatten behavior (backend detects clocked partition via previous()).
+   (the backend detects the clocked partition via previous()).
    For event when (Boolean condition): keeps WHEN wrapper."
   input Equation whenEq;
   input ComponentRef stateCref;

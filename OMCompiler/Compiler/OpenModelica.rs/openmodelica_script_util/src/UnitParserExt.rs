@@ -4,9 +4,9 @@
 // (the unit parser/scanner), so the auto-generator can only emit `todo!()`
 // bodies.
 //
-// The parser maintains a database of SI base/derived units and is used by the
-// old front-end's unit checking (`FrontEnd/UnitAbsynBuilder.mo`) and by the
-// scripting API `convertUnits`/`getDerivedUnits`. A `UnitParser` plus a
+// The parser maintains a database of SI base/derived units and is used by
+// `UnitConversion`, the code generators and the scripting API
+// `convertUnits`/`getDerivedUnits`. A `UnitParser` plus a
 // checkpoint stack lives per thread (`thread_local!`), so unit checking of one
 // compilation stays isolated without taking a lock on the parse path. All
 // external calls for a single operation run on the same thread.

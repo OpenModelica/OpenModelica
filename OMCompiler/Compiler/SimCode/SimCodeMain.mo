@@ -112,7 +112,6 @@ import SerializeModelInfo;
 import SerializeSparsityPattern;
 import SimCodeUtil;
 import SimCodeFunctionUtil;
-import StateMachineFlatten;
 import SimCodeUtilShared;
 import SimCodeVar;
 import StackOverflow;
@@ -1956,7 +1955,6 @@ algorithm
     local
       String file_dir, description, fmuType;
       list<String> libs;
-      DAE.DAElist dae;
       BackendDAE.BackendDAE dlow, initDAE;
       Option<BackendDAE.BackendDAE> initDAE_lambda0;
       list<BackendDAE.Equation> removedInitialEquationLst;
@@ -1968,17 +1966,8 @@ algorithm
     // old backend
     case () algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(functions, inDae, StateMachineFlatten.stateMachineToDataFlow);
-      ExecStat.execStat("Transformations before backend");
-
-      if Flags.isSet(Flags.SERIALIZED_SIZE) then
-        serializeNotify(dae, "FrontEnd DAE after transformations");
-        serializeNotify((dae,inDae), "FrontEnd DAE before+after transformations");
-        ExecStat.execStat("Serialize DAE (2)");
-      end if;
-
-      description := DAEUtil.daeDescription(dae);
-      dlow := BackendDAECreate.lower(dae, functions, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
+      description := DAEUtil.daeDescription(inDae);
+      dlow := BackendDAECreate.lower(inDae, functions, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "BackendDAECreate.lower");
@@ -2085,7 +2074,6 @@ algorithm
     local
       String file_dir, resstr, description;
       list<String> libs;
-      DAE.DAElist dae;
       BackendDAE.BackendDAE dlow, initDAE;
       Option<BackendDAE.BackendDAE> initDAE_lambda0_option;
       list<BackendDAE.Equation> removedInitialEquationLst;
@@ -2094,16 +2082,8 @@ algorithm
 
     case () algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(functions, inDae, StateMachineFlatten.stateMachineToDataFlow);
-      ExecStat.execStat("Transformations before backend");
-
-      if Flags.isSet(Flags.SERIALIZED_SIZE) then
-        serializeNotify(dae, "dae2");
-        ExecStat.execStat("Serialize DAE (2)");
-      end if;
-
-      description := DAEUtil.daeDescription(dae);
-      dlow := BackendDAECreate.lower(dae, functions, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
+      description := DAEUtil.daeDescription(inDae);
+      dlow := BackendDAECreate.lower(inDae, functions, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "dlow");

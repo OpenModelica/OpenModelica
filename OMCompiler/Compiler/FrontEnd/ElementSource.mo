@@ -94,22 +94,7 @@ function createElementSource
 "@author: adrpo
  set the various sources of the element"
   input SourceInfo fileInfo;
-  input Option<Absyn.Path> partOf = NONE() "the model(s) this element came from";
-  input DAE.Prefix prefix = DAE.NOPRE() "the instance(s) this element is part of";
-  input tuple<DAE.ComponentRef, DAE.ComponentRef> connectEquation = (DAE.emptyCref, DAE.emptyCref) "this element came from this connect(s)";
-  output DAE.ElementSource source;
-protected
-  Absyn.Path path;
-algorithm
-  source := DAE.SOURCE(
-    fileInfo,
-    match partOf case NONE() then {}; case SOME(path) then {Absyn.WITHIN(path)}; end match,
-    match prefix case DAE.NOPRE() then DAE.NOCOMPPRE(); case DAE.PREFIX() then prefix.compPre; end match,
-    match connectEquation case (DAE.CREF_IDENT(ident=""),_) then {}; else {connectEquation}; end match,
-    {},
-    {},
-    {}
-  );
+  output DAE.ElementSource source = DAE.SOURCE(fileInfo, {}, DAE.NOCOMPPRE(), {}, {}, {}, {});
 end createElementSource;
 
 function addAdditionalComment

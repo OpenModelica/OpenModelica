@@ -140,7 +140,6 @@ openmodelica_frontend/src/HashSet.rs
 openmodelica_frontend/src/HashSetExp.rs
 openmodelica_frontend/src/HashTableCrIntToExp.rs
 openmodelica_frontend/src/HashTableCrToExp.rs
-openmodelica_frontend/src/HashTableCrToExpOption.rs
 openmodelica_frontend/src/HashTableCrToExpSourceTpl.rs
 openmodelica_frontend/src/HashTableExpToExp.rs
 openmodelica_frontend/src/HashTableExpToIndex.rs
@@ -160,9 +159,6 @@ openmodelica_frontend/src/InteractiveTypes.rs
 openmodelica_frontend/src/Lookup.rs
 openmodelica_frontend/src/Mod.rs
 openmodelica_frontend/src/NFEnvExtends.rs
-openmodelica_frontend/src/NFInstDump.rs
-openmodelica_frontend/src/NFInstDumpTpl.rs
-openmodelica_frontend/src/NFInstTypes.rs
 openmodelica_frontend/src/NFSCodeCheck.rs
 openmodelica_frontend/src/NFSCodeDependency.rs
 openmodelica_frontend/src/NFSCodeEnv.rs
@@ -173,10 +169,7 @@ openmodelica_frontend/src/NFSCodeLookup.rs
 openmodelica_frontend/src/OperatorOverloading.rs
 openmodelica_frontend/src/Parser.rs
 openmodelica_frontend/src/PrefixUtil.rs
-openmodelica_frontend/src/StateMachineFlatten.rs
 openmodelica_frontend/src/Static.rs
-openmodelica_frontend/src/UnitAbsyn.rs
-openmodelica_frontend/src/UnitAbsynBuilder.rs
 openmodelica_frontend/src/UnitChecker.rs
 openmodelica_frontend_base/src/Algorithm.rs
 openmodelica_frontend_base/src/ComponentReference.rs
@@ -220,7 +213,6 @@ openmodelica_frontend_dump/src/ValuesDump.rs
 openmodelica_frontend_dump/src/ValuesMake.rs
 openmodelica_frontend_inst/src/ExpressionSimplifyTypes.rs
 openmodelica_frontend_inst/src/InstTypes.rs
-openmodelica_frontend_inst/src/NFInstPrefix.rs
 openmodelica_frontend_inst/src/SCodeInstUtil.rs
 openmodelica_frontend_types/src/ClassInf.rs
 openmodelica_frontend_types/src/DAE.rs
