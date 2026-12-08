@@ -808,6 +808,8 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         }
         E::BINARY { exp1, operator, exp2 } => compile_array_binary(ctx, e, exp1, operator, exp2),
         // `smooth(p, a)` is `a`; `pre(a)` of a model array is its pre values.
+        // A boxed array of a record built from boxed values.
+        E::BOX { exp } => compile_array(ctx, exp),
         // `hold(e)` / `sample(e, clk)` after partitioning: `e`.
         E::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "$getPart") =>
         {

@@ -773,7 +773,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             return Ok(out);
         }
         DAE::Exp::SCONST { string } => emit_string_literal(ctx, string),
-        DAE::Exp::SHARED_LITERAL { exp, .. } => return emit_string(ctx, exp),
+        DAE::Exp::SHARED_LITERAL { exp, .. } | DAE::Exp::BOX { exp } => return emit_string(ctx, exp),
         DAE::Exp::BINARY {
             exp1,
             operator: DAE::Operator::ADD { .. },

@@ -228,7 +228,53 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 _ => Err(not_lowered("compile_struct:226")),
             }
         }
-        E::RECORD { ty, exps, comp, .. } => compile_record_exp(ctx, ty, exps, comp),
+        E::RECORD { ty, exps, comp, .. } => compile_record_exp(ctx, &sig_ty_quiet(ty)?, exps, comp),
+        // `{r1, r2, ...}[i]`: the record of the element, as the `switch` of
+        // `daeExpAsub`.
+        E::ASUB { exp, sub } => {
+            use we::Instruction as I;
+            let array = match &**exp {
+                E::SHARED_LITERAL { exp, .. } => exp,
+                _ => exp,
+            };
+            let E::ARRAY { array: items, .. } = &**array else {
+                return Err(not_lowered("compile_struct:asub"));
+            };
+            let subs: Vec<&metamodelica::Ref<DAE::Subscript>> = (&**sub).into_iter().collect();
+            let [sub] = subs.as_slice() else {
+                return Err(not_lowered("compile_struct:asub"));
+            };
+            let DAE::Subscript::INDEX { exp: index } = &***sub else {
+                return Err(not_lowered("compile_struct:asub"));
+            };
+            let items: Vec<&metamodelica::Ref<DAE::Exp>> = (&**items).into_iter().collect();
+            let k = ctx.alloc_temp(WTy::I32);
+            let w = compile_exp(ctx, index)?;
+            coerce(ctx, w, WTy::I32);
+            ctx.emit(I::LocalSet(k));
+            let out = ctx.alloc_temp(VTy::Ptr);
+            for (n, item) in items.iter().enumerate() {
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(I::I32Const(n as i32 + 1));
+                ctx.emit(I::I32Eq);
+                ctx.emit(I::If(we::BlockType::Empty));
+                let p = compile_struct(ctx, item)?;
+                ctx.emit(I::LocalGet(p));
+                ctx.emit(I::LocalSet(out));
+                ctx.emit(I::Else);
+            }
+            ctx.emit_thread_data();
+            ctx.emit(Op::CStr(dumped_exp(array)?.as_str().into()));
+            ctx.emit(I::LocalGet(k));
+            ctx.emit(I::I32Const(items.len() as i32));
+            ctx.emit(call("omc_index_out_of_bounds", &[A::P, A::P, A::I, A::I], None));
+            ctx.emit(Op::CSize(0));
+            ctx.emit(I::LocalSet(out));
+            for _ in &items {
+                ctx.emit(I::End);
+            }
+            Ok(out)
+        }
         // `cond ? a : b`: the record of the branch taken.
         E::IFEXP {
             expCond,
@@ -250,19 +296,23 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(I::End);
             Ok(out)
         }
-        _ => Err(not_lowered("compile_struct:230")),
+        other => {
+            let why = not_lowered("compile_struct:230");
+            note_decline(|| format!("record expression {}", exp_variant_name(other)));
+            Err(why)
+        }
     }
 }
 
 /// A record expression `R(f1 = e1, ...)` in a temporary, its members retained
 /// as `daeExpRecord` does it.
-fn compile_record_exp(
+pub(super) fn compile_record_exp(
     ctx: &mut FnCtx,
-    ty: &DAE::Type,
+    t: &SigTy,
     exps: &List<metamodelica::Ref<DAE::Exp>>,
     comp: &List<ArcStr>,
 ) -> Result<u32> {
-    let t = sig_ty_quiet(ty)?;
+    let t = t.clone();
     let l = struct_record(&t).ok_or_else(|| not_lowered("compile_record_exp:243"))?;
     let exps: Vec<&metamodelica::Ref<DAE::Exp>> = (&**exps).into_iter().collect();
     let comp: Vec<&ArcStr> = (&**comp).into_iter().collect();

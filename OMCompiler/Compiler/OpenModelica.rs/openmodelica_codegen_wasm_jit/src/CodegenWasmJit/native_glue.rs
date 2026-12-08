@@ -385,6 +385,19 @@ pub(super) fn glue(
     if let Some(events) = events(sim_code, prefix, state, done, by_name, literals) {
         work.extend(events);
         files.push("_05evt.c");
+    } else {
+        let in_loop = lst(&sim_code.zeroCrossings)
+            .chain(lst(&sim_code.relations))
+            .any(|zc| zc.iter.is_some());
+        glue_declined(
+            prefix,
+            "_05evt.c",
+            if in_loop {
+                "a zero crossing in a for-loop"
+            } else {
+                "an event function that is not lowered"
+            },
+        );
     }
 
     // `simulationFile_nls`.

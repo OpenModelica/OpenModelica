@@ -45,15 +45,35 @@ fn block_type(results: &[SigTy]) -> we::BlockType {
 
 /// A function value passed to a function: a local that points at its closure.
 pub(super) fn emit_value(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
-    match e {
-        DAE::Exp::CREF { componentRef, ty } => match &**ty {
-            DAE::Type::T_FUNCTION_REFERENCE_VAR { .. } => {
-                let name = cref_ident(componentRef)?;
-                match ctx.locals.get(&name).cloned() {
-                    Some((local, t)) if lowered(&t) => Ok(local),
-                    _ => Err("CodegenNative: function value not lowered"),
-                }
+    note_decline(|| {
+        format!(
+            "function value {} of type {}",
+            exp_variant_name(e),
+            match e {
+                DAE::Exp::CREF { ty, .. } | DAE::Exp::PARTEVALFUNCTION { ty, .. } => match &**ty {
+                    DAE::Type::T_FUNCTION_REFERENCE_VAR { .. } => "variable",
+                    DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. } => "function",
+                    _ => "other",
+                },
+                _ => "?",
             }
+        )
+    });
+    match e {
+        // A function variable of the function.
+        DAE::Exp::CREF { componentRef, .. }
+            if cref_ident(componentRef)
+                .ok()
+                .and_then(|n| ctx.locals.get(&n))
+                .is_some_and(|(_, t)| matches!(t, SigTy::Func { .. })) =>
+        {
+            let name = cref_ident(componentRef)?;
+            match ctx.locals.get(&name).cloned() {
+                Some((local, t)) if lowered(&t) => Ok(local),
+                _ => Err("CodegenNative: function value not lowered"),
+            }
+        }
+        DAE::Exp::CREF { componentRef, ty } => match &**ty {
             DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. } => {
                 let path = openmodelica_frontend_base::ComponentReference::crefToPath(&metamodelica::Ref::new(
                     (**componentRef).clone(),
@@ -81,8 +101,18 @@ fn env_member(t: &SigTy) -> Result<(u32, u32)> {
         SigTy::Real => Ok((8, 8)),
         SigTy::Int | SigTy::Bool => Ok((4, 4)),
         _ if c_arrays::scalar_array(t).is_some() => Ok((c_arrays::BASE_ARRAY_SIZE, 8)),
-        _ => Err("CodegenNative: captured value of this type not lowered"),
+        _ if flat_fields(t).is_some() => Ok((c_runtime::c_struct(flat_fields(t).ok_or("")?).size, 8)),
+        _ => match c_records::struct_record(t) {
+            Some(l) => Ok((l.size, 8)),
+            None => Err("CodegenNative: captured value of this type not lowered"),
+        },
     }
+}
+
+/// Whether the thunk passes a captured value of type `t` by the address of
+/// its copy in the environment.
+fn by_address(t: &SigTy) -> bool {
+    c_arrays::scalar_array(t).is_some() || flat_fields(t).is_some() || c_records::struct_record(t).is_some()
 }
 
 /// `omc_closure` of `path` with `exps` applied; a function reference without
@@ -153,6 +183,33 @@ fn emit_closure(
             DAE::Exp::BOX { exp } => exp,
             _ => *e,
         };
+        if let Some(fields) = flat_fields(t) {
+            let fields = fields.clone();
+            let vals = compile_flat(ctx, e, &fields)?;
+            let layout = c_runtime::c_struct(&fields);
+            for ((foff, vt), v) in layout.fields.iter().zip(&vals) {
+                ctx.emit(I::LocalGet(env));
+                ctx.emit(I::LocalGet(*v));
+                ctx.emit(c_runtime::scalar_store(*vt, *off + foff));
+            }
+            continue;
+        }
+        if let Some(l) = c_records::struct_record(t) {
+            // C builds a boxed record of a closure as a record value.
+            let src = match &**e {
+                DAE::Exp::METARECORDCALL { args, fieldNames, .. } => {
+                    c_records::compile_record_exp(ctx, t, args, fieldNames)?
+                }
+                _ => c_records::compile_struct(ctx, e)?,
+            };
+            let dst = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(I::LocalGet(env));
+            ctx.emit(I::I32Const(*off as i32));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalSet(dst));
+            c_records::copy_bytes(ctx, src, dst, l.size);
+            continue;
+        }
         if c_arrays::scalar_array(t).is_some() {
             let src = c_arrays::compile_array(ctx, e)?;
             let dst = ctx.alloc_temp(VTy::Ptr);
@@ -180,7 +237,7 @@ fn emit_closure(
     let mut ops: Vec<Op> = vec![I::LocalGet(0).into()];
     for (i, t) in f.params.iter().enumerate() {
         match applied.iter().position(|a| *a == i) {
-            Some(k) if c_arrays::scalar_array(t).is_some() => {
+            Some(k) if by_address(t) => {
                 ops.push(I::LocalGet(1).into());
                 ops.push(I::I32Const(offs[k] as i32).into());
                 ops.push(I::I32Add.into());
@@ -226,7 +283,7 @@ fn emit_closure(
 }
 
 fn scalar_or_array(t: &SigTy) -> bool {
-    scalar(t) || c_arrays::scalar_array(t).is_some()
+    scalar(t) || by_address(t)
 }
 
 /// A call through the function value in the variable `name`: a closure takes

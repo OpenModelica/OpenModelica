@@ -99,6 +99,8 @@ void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long ini
 void omc_unknown_base_partition(int kind, long idx);
 void omc_inferred_clock_warning(void);
 void omc_assert_state_sets(int nStateSets, int index);
+/* The ASUB of an array literal with an index out of bounds. */
+void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int index, int n);
 void omc_inconsistent_initial_equation(double res, const char *exp);
 void omc_ls_solving_message(int index, double time);
 void omc_ls_failed(threadData_t *threadData, int index, double time);
