@@ -210,13 +210,16 @@ algorithm
 end fmuCsSolvers;
 
 function nativeEquations
-  " Compile the equations of a C model that can be lowered to
-    <simCode.fileNamePrefix>_native.o and register them, so that
-    System.nativeEquation answers for them. Implemented in Rust. "
+  " Compile the equations, functions and glue of a C model to object files
+    and register them for the C templates (System.nativeFile,
+    System.nativeEquation). A part that cannot be compiled is an error.
+    Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
   input String linearization "The C code of simulationFile_lnz.";
 algorithm
+  Error.addInternalError("CodegenWasmJit.nativeEquations: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
 end nativeEquations;
 
 function nativeEquationsFinish
@@ -224,6 +227,8 @@ function nativeEquationsFinish
     C templates for the model in `simCode`. Implemented in Rust. "
   input SimCode.SimCode simCode;
 algorithm
+  Error.addInternalError("CodegenWasmJit.nativeEquationsFinish: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
 end nativeEquationsFinish;
 
 function fmuAcceptsFlag

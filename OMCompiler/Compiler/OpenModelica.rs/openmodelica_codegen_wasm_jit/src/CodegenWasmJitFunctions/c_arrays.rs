@@ -523,10 +523,15 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 return Err(not_lowered("compile_array:reduction"));
             }
             let elem = exp_sigty(expr)?;
+            let thread = super::loops::red_is_thread(reductionInfo);
+            if let Some((row_elem, 1)) = scalar_array(&elem)
+                && iters.len() == 1
+            {
+                return compile_array_rows(ctx, expr, &row_elem.clone(), iters[0]);
+            }
             if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
                 return Err(not_lowered("compile_array:reduction"));
             }
-            let thread = super::loops::red_is_thread(reductionInfo);
             let mut counts = Vec::new();
             for it in &iters {
                 let DAE::Exp::RANGE { start, step, stop, .. } = &*it.exp else {
@@ -1834,6 +1839,73 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
         coerce(ctx, w, elem.wty());
         ctx.emit(c_runtime::scalar_store(elem.vty(), k as u32 * elem_size(&elem)));
     }
+    Ok(dst)
+}
+
+/// `{row for i in range}` of vector rows, as `daeExpReduction` builds it: the
+/// matrix sized by the type of the rows, each row assigned with the index
+/// spec `[k, :]`.
+fn compile_array_rows(
+    ctx: &mut FnCtx,
+    row: &DAE::Exp,
+    elem: &SigTy,
+    it: &metamodelica::Ref<DAE::ReductionIterator>,
+) -> Result<u32> {
+    use we::Instruction as I;
+    const ROW: &str = "$reductionRow";
+    let row_ty = openmodelica_frontend_base::Expression::r#typeof(metamodelica::Ref::new(row.clone()))?;
+    let [width] = &super::function::type_array_dims(&row_ty)[..] else {
+        return Err(not_lowered("compile_array:reduction"));
+    };
+    let DAE::Exp::RANGE { start, step, stop, .. } = &*it.exp else {
+        return Err(not_lowered("compile_array:reduction"));
+    };
+    let count = super::loops::emit_range_count(ctx, start, step, stop)?;
+    let dst = array_slot_of(ctx, elem)?;
+    release_of(ctx, dst, elem);
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(I::LocalGet(count));
+    super::function::emit_dim_value(ctx, width)?;
+    ctx.emit(call(
+        format!("simple_alloc_2d_{}_array", short(elem)?),
+        &[A::P, A::I, A::I],
+        None,
+    ));
+    let k = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(k));
+    let prev = ctx.locals.insert(ROW.to_string(), (k, SigTy::Int));
+    let subs: List<metamodelica::Ref<DAE::Subscript>> = [
+        DAE::Subscript::INDEX {
+            exp: metamodelica::Ref::new(DAE::Exp::CREF {
+                componentRef: metamodelica::Ref::new(DAE::ComponentRef::CREF_IDENT {
+                    ident: ROW.into(),
+                    identType: metamodelica::Ref::new(DAE::Type::T_INTEGER {
+                        varLst: Default::default(),
+                    }),
+                    subscriptLst: Default::default(),
+                }),
+                ty: metamodelica::Ref::new(DAE::Type::T_INTEGER {
+                    varLst: Default::default(),
+                }),
+            }),
+        },
+        DAE::Subscript::WHOLEDIM,
+    ]
+    .into_iter()
+    .map(metamodelica::Ref::new)
+    .collect();
+    let its = [it];
+    let out = super::loops::emit_red_iteration(ctx, false, &its, &mut |ctx| {
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(k));
+        let src = compile_array(ctx, row)?;
+        indexed_assign(ctx, src, dst, elem, &subs)
+    });
+    restore_local(ctx, ROW, prev);
+    out?;
     Ok(dst)
 }
 

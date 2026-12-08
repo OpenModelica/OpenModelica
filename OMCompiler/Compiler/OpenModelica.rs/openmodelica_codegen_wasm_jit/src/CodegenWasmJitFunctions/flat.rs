@@ -182,6 +182,20 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
         {
             return Ok(vals);
         }
+        // An element of a record array of a C model: the members of its struct.
+        E::ASUB { .. } if ctx.c_mode() => {
+            let ptr = c_records::compile_struct(ctx, e)?;
+            let layout = c_runtime::c_struct(fields);
+            let mut out = Vec::with_capacity(fields.len());
+            for (off, vt) in &layout.fields {
+                ctx.emit(we::Instruction::LocalGet(ptr));
+                ctx.emit(c_runtime::scalar_load(*vt, *off));
+                let v = ctx.alloc_temp(*vt);
+                ctx.emit(we::Instruction::LocalSet(v));
+                out.push(v);
+            }
+            return Ok(out);
+        }
         E::CREF { .. } => {
             if let Some(v) = flat_var_ref(ctx, e).cloned() {
                 let out = field_temps(ctx, fields);
