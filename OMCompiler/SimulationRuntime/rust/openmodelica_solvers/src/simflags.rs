@@ -410,7 +410,7 @@ pub struct SimFlags {
     pub parmod_scheduler: Option<String>,
     /// `-parmodClustering`: `default`, `fixed_width_min_height`, `merge_across_levels` or `none`.
     pub parmod_clustering: Option<String>,
-    /// `-parmodClustersPerLevel`: the default clustering's per-level cluster cap.
+    /// `-parmodClustersPerLevel`: the default clustering's clusters per level (default: one for each thread).
     pub parmod_clusters_per_level: Option<i32>,
     /// `-parmodExportTaskGraph=<file>`, `-parmodImportClustering=<file>`,
     /// `-parmodDumpStages=<prefix>`.
