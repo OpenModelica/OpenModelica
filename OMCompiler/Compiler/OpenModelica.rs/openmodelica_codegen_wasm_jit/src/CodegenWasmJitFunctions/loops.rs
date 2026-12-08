@@ -92,7 +92,7 @@ pub(super) fn emit_step_check(ctx: &mut FnCtx, step: &Option<metamodelica::Ref<D
 
 /// Evaluate an Integer range into a fresh local holding its element count,
 /// `max(0, (stop - start)/step + 1)`. Used to size an array comprehension.
-fn emit_range_count(
+pub(super) fn emit_range_count(
     ctx: &mut FnCtx,
     start: &DAE::Exp,
     step: &Option<metamodelica::Ref<DAE::Exp>>,
@@ -146,7 +146,7 @@ fn emit_range_count(
 /// Run `body` once per iteration of a reduction's iterators: over their
 /// cartesian product (`COMBINE`, first iterator outermost) or with every
 /// iterator advancing together (`THREAD`).
-fn emit_red_iteration(
+pub(super) fn emit_red_iteration(
     ctx: &mut FnCtx,
     thread: bool,
     iters: &[&metamodelica::Ref<DAE::ReductionIterator>],
@@ -161,7 +161,7 @@ fn emit_red_iteration(
 
 /// `f(u, v)` vectorized over two unknown dimensions becomes
 /// `array(f(x, y) thread for x in u, y in v)`.
-fn red_is_thread(info: &DAE::ReductionInfo) -> bool {
+pub(super) fn red_is_thread(info: &DAE::ReductionInfo) -> bool {
     matches!(info.iterType, Absyn::ReductionIterType::THREAD)
 }
 

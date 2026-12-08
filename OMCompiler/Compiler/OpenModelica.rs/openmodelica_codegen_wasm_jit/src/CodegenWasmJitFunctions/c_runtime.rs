@@ -271,7 +271,7 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
 }
 
 fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
-    if c_arrays::value_array(t).is_some() {
+    if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() {
         return Some(c_arrays::base_array());
     }
     if let Some(f) = flat_fields(t) {
@@ -348,6 +348,7 @@ pub(crate) fn c_value(t: &SigTy) -> bool {
         || c_arrays::value_array(t).is_some()
         || c_records::struct_record(t).is_some()
         || c_closures::lowered(t)
+        || c_arrays::record_array(t).is_some()
 }
 
 /// `f`'s key for [`compile_call`], its C name, and the types of its inputs and
@@ -514,7 +515,7 @@ pub(super) fn emit_function_call_values(
             ctx.emit(we::Instruction::LocalGet(clo));
             continue;
         }
-        if c_arrays::value_array(p).is_some() {
+        if c_arrays::value_array(p).is_some() || c_arrays::record_array(p).is_some() {
             let arr = c_arrays::compile_array(ctx, a)?;
             ctx.emit(we::Instruction::LocalGet(arr));
             continue;

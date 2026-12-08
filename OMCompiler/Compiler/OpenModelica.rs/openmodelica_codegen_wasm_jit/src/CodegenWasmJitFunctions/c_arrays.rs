@@ -112,6 +112,9 @@ pub(super) fn short(elem: &SigTy) -> Result<&'static str> {
 }
 
 fn elem_size(elem: &SigTy) -> u32 {
+    if let Some(fields) = flat_fields(elem) {
+        return c_runtime::c_struct(fields).size;
+    }
     match elem {
         SigTy::Real | SigTy::Str => 8,
         _ => 4,
@@ -446,7 +449,11 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 return Err(not_lowered("compile_array:296"));
             };
             match ctx.locals.get(ident.as_str()).cloned() {
-                Some((local, t)) if subscriptLst.is_empty() && value_array(&t).is_some() => Ok(local),
+                Some((local, t))
+                    if subscriptLst.is_empty() && (value_array(&t).is_some() || record_array(&t).is_some()) =>
+                {
+                    Ok(local)
+                }
                 Some((local, t)) if value_array(&t).is_some() => {
                     let subs: Vec<_> = (&**subscriptLst).into_iter().cloned().collect();
                     index_alloc(ctx, local, &elem_of(&t)?, &subs)
@@ -473,6 +480,74 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(we::Instruction::LocalGet(arr));
             ctx.emit(we::Instruction::LocalGet(dst));
             ctx.emit(call("sizes_of_dimensions_base_array", &[A::P, A::P], None));
+            Ok(dst)
+        }
+        // `{expr for i in range, ...}`: the last iterator is the outermost
+        // dimension, the array filled row-major.
+        E::REDUCTION {
+            reductionInfo,
+            expr,
+            iterators,
+        } if reductionInfo.foldExp.is_none() => {
+            use we::Instruction as I;
+            let iters: Vec<&metamodelica::Ref<DAE::ReductionIterator>> = (&**iterators).into_iter().collect();
+            if iters.is_empty()
+                || iters
+                    .iter()
+                    .any(|it| it.guardExp.is_some() || !matches!(&*it.exp, DAE::Exp::RANGE { .. }))
+            {
+                return Err(not_lowered("compile_array:reduction"));
+            }
+            let elem = exp_sigty(expr)?;
+            if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+                return Err(not_lowered("compile_array:reduction"));
+            }
+            let thread = super::loops::red_is_thread(reductionInfo);
+            let mut counts = Vec::new();
+            for it in &iters {
+                let DAE::Exp::RANGE { start, step, stop, .. } = &*it.exp else {
+                    return Err(not_lowered("compile_array:reduction"));
+                };
+                counts.push(super::loops::emit_range_count(ctx, start, step, stop)?);
+            }
+            if thread {
+                counts.truncate(1);
+            }
+            let name = match counts.len() {
+                1 => "1d",
+                2 => "2d",
+                _ => return Err(not_lowered("compile_array:reduction")),
+            };
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            ctx.emit(I::LocalGet(dst));
+            for c in counts.iter().rev() {
+                ctx.emit(I::LocalGet(*c));
+            }
+            let params = [A::P, A::I, A::I];
+            ctx.emit(call(
+                format!("simple_alloc_{name}_{}_array", short(&elem)?),
+                &params[..1 + counts.len()],
+                None,
+            ));
+            let idx = ctx.alloc_temp(WTy::I32);
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::LocalSet(idx));
+            let rev: Vec<&metamodelica::Ref<DAE::ReductionIterator>> = iters.iter().rev().cloned().collect();
+            super::loops::emit_red_iteration(ctx, thread, &rev, &mut |ctx| {
+                ctx.emit(I::LocalGet(dst));
+                ctx.emit(Op::PtrLoad(DATA));
+                ctx.emit(I::LocalGet(idx));
+                ctx.emit(Op::PtrIndex(elem_size(&elem)));
+                let w = compile_exp(ctx, expr)?;
+                coerce(ctx, w, elem.wty());
+                ctx.emit(c_runtime::scalar_store(elem.vty(), 0));
+                ctx.emit(I::LocalGet(idx));
+                ctx.emit(I::I32Const(1));
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalSet(idx));
+                Ok(())
+            })?;
             Ok(dst)
         }
         // `padAsubSubscripts`: the dimensions without a subscript are whole.
@@ -687,6 +762,33 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(we::Instruction::LocalSet(out));
             ctx.emit(we::Instruction::End);
             Ok(out)
+        }
+        // `alloc_<R>_array` and the record values of the elements.
+        E::ARRAY { ty, array, .. } if record_array(&sig_ty(ty)?).is_some_and(|(_, rank)| rank == 1) => {
+            use we::Instruction as I;
+            let t = sig_ty(ty)?;
+            let (elem, _) = record_array(&t).ok_or(NOT_LOWERED)?;
+            let fields = flat_fields(elem).ok_or(NOT_LOWERED)?.clone();
+            let layout = c_runtime::c_struct(&fields);
+            let items: Vec<&metamodelica::Ref<DAE::Exp>> = (&**array).into_iter().collect();
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(I::I32Const(items.len() as i32));
+            ctx.emit(I::I32Const(items.len() as i32));
+            ctx.emit(Op::CSize(layout.size));
+            ctx.emit(call("generic_alloc", &[A::I, A::P], Some(A::P)));
+            ctx.emit(call("simple_alloc_1d_base_array", &[A::P, A::I, A::P], None));
+            for (k, item) in items.iter().enumerate() {
+                let vals = compile_flat(ctx, item, &fields)?;
+                for ((off, vt), v) in layout.fields.iter().zip(&vals) {
+                    ctx.emit(I::LocalGet(dst));
+                    ctx.emit(Op::PtrLoad(DATA));
+                    ctx.emit(I::LocalGet(*v));
+                    ctx.emit(c_runtime::scalar_store(*vt, k as u32 * layout.size + off));
+                }
+            }
+            Ok(dst)
         }
         E::ARRAY {
             ty,
@@ -1074,6 +1176,58 @@ pub(super) fn string_asub(
     emit_element_addr(ctx, arr, &SigTy::Str, &subs)?;
     ctx.emit(Op::PtrLoad(0));
     Ok(())
+}
+
+/// An array of records of scalars (`Complex[:]`): a `base_array_t` over the
+/// C structs.
+pub(crate) fn record_array(t: &SigTy) -> Option<(&SigTy, u32)> {
+    match t {
+        SigTy::Array { elem, rank } if flat_fields(elem).is_some() => Some((elem, *rank)),
+        _ => None,
+    }
+}
+
+/// `R_array_get1(a, 1, i).f` of a variable `a` of the function that is an
+/// array of records of scalars; `None` if `cref` is not such a member.
+pub(super) fn compile_record_element_member(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<WTy>> {
+    let DAE::ComponentRef::CREF_QUAL {
+        ident,
+        subscriptLst,
+        componentRef,
+        ..
+    } = cref
+    else {
+        return Ok(None);
+    };
+    let Some((arr, t)) = ctx.locals.get(ident.as_str()).cloned() else {
+        return Ok(None);
+    };
+    let Some((elem, rank)) = record_array(&t) else {
+        return Ok(None);
+    };
+    let elem = elem.clone();
+    let DAE::ComponentRef::CREF_IDENT {
+        ident: field,
+        subscriptLst: field_subs,
+        ..
+    } = &**componentRef
+    else {
+        return Err(not_lowered("compile_record_element_member"));
+    };
+    if !field_subs.is_empty() || !is_scalar_index(subscriptLst, rank) {
+        return Err(not_lowered("compile_record_element_member"));
+    }
+    let fields = flat_fields(&elem).ok_or(NOT_LOWERED)?.clone();
+    let k = fields
+        .iter()
+        .position(|(n, _)| n.as_str() == field.as_str())
+        .ok_or_else(|| not_lowered("compile_record_element_member"))?;
+    let off = c_runtime::c_struct(&fields).fields[k].0;
+    let subs = index_subscripts(subscriptLst, rank)?;
+    emit_element_addr(ctx, arr, &elem, &subs)?;
+    let ft = fields[k].1.clone();
+    ctx.emit(c_runtime::scalar_load(ft.vty(), off));
+    Ok(Some(ft.wty()))
 }
 
 /// `a[i, ...]` of an array expression.

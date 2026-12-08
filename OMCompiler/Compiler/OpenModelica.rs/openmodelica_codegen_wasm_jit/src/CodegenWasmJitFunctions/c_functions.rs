@@ -54,6 +54,9 @@ pub(super) fn variable(
             );
             Ok(vars)
         }
+        None if c_arrays::record_array(t).is_some() => {
+            Err("CodegenNative: array of records as an output or a local not lowered")
+        }
         None if c_runtime::c_value(t) => {
             let slot = alloc(t.vty());
             if let Some((elem, _)) = c_arrays::value_array(t) {
