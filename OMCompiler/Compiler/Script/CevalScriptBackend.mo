@@ -131,11 +131,13 @@ import SymbolTable;
 import System;
 import TaskGraphResults;
 import TotalModelDebug;
+import TotalModelResources;
 import Tpl;
 import Types;
 import Uncertainties;
 import UnitConversion;
 import UnitParserExt;
+import UnorderedMap;
 import UnorderedSet;
 import Unzip;
 import Util;
@@ -8052,7 +8054,7 @@ protected function saveTotalModel
 protected
   String result, obfuscate_map;
 algorithm
-  (result, obfuscate_map) := getTotalModel(classpath, keepAnnotations, stripComments, obfuscate);
+  (result, obfuscate_map) := getTotalModel(classpath, keepAnnotations, stripComments, obfuscate, filename);
   if obfuscate then
     System.writeFile(StringUtil.stripFileExtension(filename) + "_mapping.json", obfuscate_map);
   end if;
@@ -8064,6 +8066,7 @@ protected function getTotalModel
   input SCodeUtil.AnnotationFilter keepAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
+  input String fileName = "" "The file to save the model in, to copy its resources beside it.";
   output String result;
   output String obfuscate_map;
 protected
@@ -8079,7 +8082,7 @@ algorithm
   extendable := not (SCodeUtil.isPackage(cls) or SCodeUtil.isFunction(cls));
   scodeP := SCodeUtil.removeBuiltinsFromTopScope(scodeP);
   (result, obfuscate_map) := totalModelString(scodeP, classpath, cmt, extendable,
-    keepAnnotations, stripComments, obfuscate);
+    keepAnnotations, stripComments, obfuscate, fileName);
 end getTotalModel;
 
 protected function totalModelString
@@ -8092,6 +8095,7 @@ protected function totalModelString
   input SCodeUtil.AnnotationFilter keepAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
+  input String fileName "The file to save the model in, or empty to not copy its resources.";
   output String result;
   output String obfuscateMap = "";
 protected
@@ -8100,6 +8104,9 @@ protected
   Absyn.Path cls_path = classPath;
   String name, cmt_str, ann_str;
   SourceInfo info;
+  TotalModelResources.Uses uses;
+  list<String> packages;
+  Obfuscate.Mapping names = UnorderedMap.new<String>(stringHashDjb2, stringEq);
 algorithm
   if keepAnnotations == SCodeUtil.AnnotationFilter.NONE then
     (name, info) := firstExternalAnnotation(prog);
@@ -8113,8 +8120,18 @@ algorithm
     cmt := SCodeUtil.stripCommentsFromComment(cmt, keepAnnotations, stripComments);
   end if;
 
+  if not stringEmpty(fileName) then
+    (prog, uses) := TotalModelResources.addDirectoryAnnotations(prog, SymbolTable.getAbsyn());
+    packages := list(SCodeUtil.elementName(e) for e in prog);
+  end if;
+
   if obfuscate then
-    (prog, cls_path, cmt, obfuscateMap) := Obfuscate.obfuscateProgram(prog, cls_path, cmt);
+    (prog, cls_path, cmt, obfuscateMap, names) := Obfuscate.obfuscateProgram(prog, cls_path, cmt);
+  end if;
+
+  if not stringEmpty(fileName) then
+    prog := TotalModelResources.copyResources(prog, fileName, uses, packages, names,
+      AbsynUtil.pathFirstIdent(classPath), SymbolTable.getAbsyn());
   end if;
 
   result := SCodeDump.programStr(prog, SCodeDump.defaultOptions);
@@ -8632,7 +8649,7 @@ algorithm
   prog := SCodeUtil.removeBuiltinsFromTopScope(prog);
   ocmt := SCodeUtil.getElementComment(InteractiveUtil.getPathedSCodeElementInProgram(classPath, prog));
   cmt := if isSome(ocmt) then Util.getOption(ocmt) else SCode.noComment;
-  str := totalModelString(prog, classPath, cmt, true, keepAnnotations, stripComments, obfuscate);
+  str := totalModelString(prog, classPath, cmt, true, keepAnnotations, stripComments, obfuscate, filename);
   System.writeFile(filename, str);
 end saveTotalModelDebug;
 

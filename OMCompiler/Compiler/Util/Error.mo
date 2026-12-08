@@ -1299,6 +1299,8 @@ public constant ErrorTypes.Message TARGET_RUNTIME_MISSING = ErrorTypes.MESSAGE(7
   "--target=%s needs the %s runtime, which is not installed (%s not found).");
 public constant ErrorTypes.Message TOTAL_MODEL_EXTERNAL_ANNOTATIONS_REMOVED = ErrorTypes.MESSAGE(7047, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "The annotations of external functions, e.g. %s, are removed. The saved model can fail to link. Use keepAnnotations = AnnotationFilter.Simulation to keep them.");
+public constant ErrorTypes.Message TOTAL_MODEL_RESOURCE_NOT_FOUND = ErrorTypes.MESSAGE(7048, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
+  "The URI %s does not refer to a file. The saved model keeps it unchanged.");
 
 constant SourceInfo dummyInfo = SOURCEINFO("",false,0,0,0,0,0.0);
 

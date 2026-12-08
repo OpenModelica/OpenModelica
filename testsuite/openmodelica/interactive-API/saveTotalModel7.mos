@@ -1,0 +1,140 @@
+// name: saveTotalModel7
+// keywords: saveTotalModel modelica:// resources #18732
+// status: correct
+//
+// saveTotalModel copies the files that modelica:// URIs refer to into
+// <name>_Resources beside the saved file and changes the URIs to refer to the
+// copies. A default directory of an external function gets an annotation.
+// Only the headers that are included and the named libraries are copied, the
+// libraries for all platforms.
+
+mkdir("saveTotalModel7_files/P/Resources/Include"); getErrorString();
+mkdir("saveTotalModel7_files/P/Resources/Library/linux64"); getErrorString();
+mkdir("saveTotalModel7_files/P/Resources/Library/win64"); getErrorString();
+mkdir("saveTotalModel7_files/P/Resources/Data"); getErrorString();
+writeFile("saveTotalModel7_files/P/package.mo", "package P
+  function f
+    input Real x;
+    output Real y;
+  external \"C\" y = f(x) annotation(Include = \"#include \\\"f.h\\\"\", Library = \"f\");
+  end f;
+
+  model M
+    parameter String file = \"modelica://P/Resources/Data/t.txt\";
+    parameter String missing = \"modelica://P/Resources/Data/missing.txt\";
+    Real y = f(time);
+  end M;
+end P;
+"); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Include/f.h", "#include \"f_impl.h\"\n"); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Include/f_impl.h", "double f(double x);\n"); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Include/unused.h", ""); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Library/linux64/libf.a", ""); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Library/linux64/libother.a", ""); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Library/win64/f.lib", ""); getErrorString();
+writeFile("saveTotalModel7_files/P/Resources/Data/t.txt", "data"); getErrorString();
+loadFile("saveTotalModel7_files/P/package.mo"); getErrorString();
+
+saveTotalModel("saveTotalModel7_files/T.mo", P.M); getErrorString();
+readFile("saveTotalModel7_files/T.mo");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Data/t.txt");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Include/f.h");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Include/f_impl.h");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Include/unused.h");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Library/linux64/libf.a");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Library/linux64/libother.a");
+regularFileExists("saveTotalModel7_files/T_Resources/P/Resources/Library/win64/f.lib");
+
+saveTotalModel("saveTotalModel7_files/O.mo", P.M, obfuscate = true); getErrorString();
+readFile("saveTotalModel7_files/O.mo");
+regularFileExists("saveTotalModel7_files/O_Resources/n0/Resources/Data/t.txt");
+
+clear(); getErrorString();
+loadFile("saveTotalModel7_files/T.mo"); getErrorString();
+regularFileExists(uriToFilename("modelica://P/T_Resources/P/Resources/Data/t.txt"));
+system("rm -rf saveTotalModel7_files");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// "[openmodelica/interactive-API/saveTotalModel7_files/P/package.mo:10:5-10:73:writable] Warning: The URI modelica://P/Resources/Data/missing.txt does not refer to a file. The saved model keeps it unchanged.
+// "
+// "package P
+//   function f
+//     input Real x;
+//     output Real y;
+//     external \"C\" y = f(x) annotation(Include = \"#include \\\"f.h\\\"\", Library = \"f\", IncludeDirectory = \"modelica://P/T_Resources/P/Resources/Include\", LibraryDirectory = \"modelica://P/T_Resources/P/Resources/Library\");
+//   end f;
+//
+//   model M
+//     parameter String file = \"modelica://P/T_Resources/P/Resources/Data/t.txt\";
+//     parameter String missing = \"modelica://P/Resources/Data/missing.txt\";
+//     Real y = f(time);
+//   end M;
+// end P;
+//
+// model M_total
+//   extends P.M;
+// end M_total;
+// "
+// true
+// true
+// true
+// false
+// true
+// false
+// true
+// true
+// "[openmodelica/interactive-API/saveTotalModel7_files/P/package.mo:10:5-10:73:writable] Warning: The URI modelica://P/Resources/Data/missing.txt does not refer to a file. The saved model keeps it unchanged.
+// "
+// "package n0
+//   function n1
+//     input Real n2;
+//     output Real n3;
+//     external \"C\" n3 = f(n2) annotation(Include = \"#include \\\"f.h\\\"\", Library = \"f\", IncludeDirectory = \"modelica://n0/O_Resources/n0/Resources/Include\", LibraryDirectory = \"modelica://n0/O_Resources/n0/Resources/Library\");
+//   end n1;
+//
+//   model n4
+//     parameter String n5 = \"modelica://n0/O_Resources/n0/Resources/Data/t.txt\";
+//     parameter String n6 = \"modelica://P/Resources/Data/missing.txt\";
+//     Real n3 = n1(time);
+//   end n4;
+// end n0;
+//
+// model n4_total
+//   extends n0.n4;
+// end n4_total;
+// "
+// true
+// true
+// ""
+// true
+// ""
+// true
+// 0
+// endResult

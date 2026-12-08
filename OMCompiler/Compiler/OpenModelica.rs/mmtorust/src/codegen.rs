@@ -198,6 +198,10 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
     // using `roxmltree`.
     "TaskGraphResults",
+    // An `external "C"` body (the file operations of saving the resources of
+    // a total model); hand-written in
+    // `openmodelica_util/src/TotalModelResourcesExt.rs`.
+    "TotalModelResourcesExt",
     // All bodies are `external "C"` (the interactive `--interactive=zmq`
     // server socket used by OMEdit). Hand-written FFI against the system `libzmq.so.5` in
     // `openmodelica_util/src/ZeroMQ.rs`.

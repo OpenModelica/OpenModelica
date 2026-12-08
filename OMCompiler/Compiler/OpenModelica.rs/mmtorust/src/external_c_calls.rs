@@ -131,6 +131,9 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("FMIImpl__initializeFMIImport", Fallible);
         m.insert("FMIImpl__releaseFMIImport", Fallible);
 
+        // ── TotalModelResourcesExt.mo ──────────────────────────────────────
+        m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
+
         // ── Memory.mo ──────────────────────────────────────────────────────
         m.insert("Memory_collect", Infallible);
         m.insert("Memory_setMaxHeapSize", Infallible);

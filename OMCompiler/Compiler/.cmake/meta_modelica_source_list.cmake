@@ -364,6 +364,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Conversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Obfuscate.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelDebug.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelResources.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ReverseLookup.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmCodegenUtil.mo
@@ -437,6 +438,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SBSet.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SimulationResults.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/TaskGraphResults.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Util/TotalModelResourcesExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnitConversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedMap.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedSet.mo
