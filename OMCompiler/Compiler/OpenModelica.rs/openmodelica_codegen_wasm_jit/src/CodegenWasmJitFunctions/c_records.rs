@@ -832,10 +832,6 @@ fn not_lowered(site: &'static str) -> &'static str {
     NOT_LOWERED
 }
 
-/// Why `_records.c` stays C: an `Include` annotation defines the C struct of a
-/// record.
-pub(crate) const EXTERNAL_STRUCT: &str = "a record with the C struct of an Include annotation";
-
 /// The paths of the records whose C struct an `Include` annotation defines,
 /// with a layout that native code does not know (`setExternalStructs`).
 pub(crate) fn include_structs(decls: &List<SimCodeFunction::RecordDeclaration>) -> Result<HashSet<String>> {
@@ -865,8 +861,10 @@ pub(crate) fn include_structs(decls: &List<SimCodeFunction::RecordDeclaration>) 
     Ok(included)
 }
 
-/// `recordMemberCopyToFromExternal`. The struct of the code generator has the
-/// layout of the record, with `const char*` for a String.
+/// `recordMemberCopyToFromExternal`, to the struct of the members in
+/// declaration order: the code generator defines it so, and the wrapper of
+/// a struct an `Include` defines takes it (`external_struct_sources`). It
+/// has the layout of the record, with `const char*` for a String.
 fn copy_external_member(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32, to: bool) -> Result<()> {
     use we::Instruction as I;
     match t {
@@ -933,7 +931,6 @@ pub(crate) fn record_file(
 ) -> Result<RecordFile> {
     use SimCodeFunction::RecordDeclaration as D;
     let mut file = RecordFile::default();
-    let included = include_structs(decls)?;
     for d in decls {
         match d {
             D::RECORD_DECL_FULL {
@@ -944,10 +941,6 @@ pub(crate) fn record_file(
                 ..
             } => {
                 let path = AbsynUtil::pathString(defPath.clone(), arcstr::literal!("."), true, false)?;
-                if externalStruct.is_some() && included.contains(path.as_str()) {
-                    note_decline(|| EXTERNAL_STRUCT.to_string());
-                    return Err(NOT_LOWERED);
-                }
                 let mut members = Vec::new();
                 for v in &**variables {
                     let SimCodeFunction::Variable::Variable::VARIABLE { bind_from_outside, .. } = &**v else {

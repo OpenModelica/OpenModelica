@@ -13,11 +13,30 @@ const NOT_LOWERED: &str = "CodegenNative: external function not lowered";
 fn lowered(t: &SigTy) -> bool {
     matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str)
         || c_arrays::value_array(t).is_some()
+        || c_arrays::record_array(t).is_some()
         || c_records::layout(t).is_some()
+}
+
+/// An array argument: by pointer to its `base_array_t`.
+fn is_array(t: &SigTy) -> bool {
+    c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some()
 }
 
 fn is_record(t: &SigTy) -> bool {
     matches!(t, SigTy::Record { .. })
+}
+
+/// The externals that native code calls through the wrappers of the unit that
+/// compiles the `Include` code, as wasm-jit does.
+#[derive(Default)]
+pub(crate) struct IncludeUnit {
+    /// The paths of the records whose C struct an `Include` defines.
+    pub(crate) structs: HashSet<String>,
+    /// Through `omc_ext_rec_<name>`: its records go in such a struct.
+    pub(crate) rec: HashSet<String>,
+    /// Through `omc_ext_call_<name>`: the `Include` code defines it, maybe
+    /// `static` or as a macro.
+    pub(crate) call: HashSet<String>,
 }
 
 /// Whether the C struct of `t` or of a record in it is in `included`.
@@ -153,6 +172,111 @@ fn move_struct(ctx: &mut FnCtx, src: u32, dst: u32, l: &c_records::Layout) {
     }
 }
 
+/// `extArg` of an array of records: their C structs, after the count of
+/// elements that the wrapper of a struct an `Include` defines reads. Each is
+/// a copy (`<R>_copy_to_external_p`) for an input, else zero.
+/// Returns the allocation and the address of the first struct.
+fn emit_struct_array(ctx: &mut FnCtx, arr: u32, rec: &SigTy, input: bool) -> Result<(u32, u32)> {
+    use we::Instruction as I;
+    let l = c_records::layout(rec).ok_or(NOT_LOWERED)?;
+    let (n, base, ext) = (
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(VTy::Ptr),
+    );
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+    ctx.emit(I::LocalSet(n));
+    // calloc(1, 8 + n * size), with size_t arguments.
+    ctx.emit(Op::CSize(1));
+    ctx.emit(Op::CSize(8));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::I32Const(l.size as i32));
+    ctx.emit(I::I32Mul);
+    ctx.emit(I::I32Add);
+    ctx.emit(call("calloc", &[A::P, A::P], Some(A::P)));
+    ctx.emit(I::LocalSet(base));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(Op::CSize(0));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::I32Add);
+    ctx.emit(Op::PtrStore(0));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(I::I32Const(8));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(ext));
+    if input {
+        let to = c_records::copy_external_fn(rec, true)?;
+        emit_each_element(ctx, arr, ext, n, l.size, |ctx, src, dst| {
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(call(to.clone(), &[A::P, A::P], None));
+        });
+    }
+    Ok((base, ext))
+}
+
+/// `extFunCallVarcopy` of an array of records: each C struct back into its
+/// element (`<R>_copy_from_external_p`).
+fn emit_struct_array_back(ctx: &mut FnCtx, ext: u32, arr: u32, rec: &SigTy) -> Result<()> {
+    use we::Instruction as I;
+    let l = c_records::layout(rec).ok_or(NOT_LOWERED)?;
+    let n = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+    ctx.emit(I::LocalSet(n));
+    let from = c_records::copy_external_fn(rec, false)?;
+    emit_each_element(ctx, arr, ext, n, l.size, |ctx, elem, c| {
+        ctx.emit(I::LocalGet(c));
+        ctx.emit(I::LocalGet(elem));
+        ctx.emit(call(from.clone(), &[A::P, A::P], None));
+    });
+    Ok(())
+}
+
+/// `body(element of arr, struct of ext)` for each of the `n` elements of
+/// `size` bytes.
+fn emit_each_element(
+    ctx: &mut FnCtx,
+    arr: u32,
+    ext: u32,
+    n: u32,
+    size: u32,
+    mut body: impl FnMut(&mut FnCtx, u32, u32),
+) {
+    use we::Instruction as I;
+    let (k, elem, c) = (
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(VTy::Ptr),
+    );
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(k));
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.emit(I::Loop(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::I32GeS);
+    ctx.emit(I::BrIf(1));
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(Op::PtrLoad(c_arrays::DATA));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(Op::PtrIndex(size));
+    ctx.emit(I::LocalSet(elem));
+    ctx.emit(I::LocalGet(ext));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(Op::PtrIndex(size));
+    ctx.emit(I::LocalSet(c));
+    body(ctx, elem, c);
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(k));
+    ctx.emit(I::Br(0));
+    ctx.emit(I::End);
+    ctx.emit(I::End);
+}
+
 /// The return of the external call: a scalar, or a struct that goes to the
 /// address `ext`, then into the record at `rec`.
 enum Ret {
@@ -184,7 +308,7 @@ pub(crate) fn compile_native_external(
     functions: &Arc<HashMap<String, c_runtime::CFunction>>,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
-    included: &HashSet<String>,
+    unit: &IncludeUnit,
 ) -> Result<Vec<c_functions::NativeFunction>> {
     use SimCodeFunction::SimExtArg::SimExtArg as X;
     use we::Instruction as I;
@@ -197,7 +321,6 @@ pub(crate) fn compile_native_external(
         outVars,
         biVars,
         variableDeclarations,
-        includes,
         language,
         info,
         dynamicLoad,
@@ -209,11 +332,6 @@ pub(crate) fn compile_native_external(
     let f77 = language.as_str() == "FORTRAN 77";
     if *dynamicLoad || !(f77 || matches!(language.as_str(), "C" | "BUILTIN")) {
         return Err(NOT_LOWERED);
-    }
-    // The code of an `Include` annotation, also a header it includes, can
-    // define the function static: the C body is compiled with it.
-    if !(&**includes).into_iter().all(|inc| declares_only(inc)) {
-        return Err(INCLUDE_KEEPS_C);
     }
     let named = |vars: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>| {
         (&**vars)
@@ -228,8 +346,16 @@ pub(crate) fn compile_native_external(
     if !all().all(|(_, t)| lowered(t)) || (f77 && all().any(|(_, t)| is_record(t))) {
         return Err(NOT_LOWERED);
     }
-    if all().any(|(_, t)| included_struct(t, included)) {
-        return Err(INCLUDE_KEEPS_C);
+    let target = match (
+        unit.rec.contains(extName.as_str()),
+        unit.call.contains(extName.as_str()),
+    ) {
+        (true, _) => format!("{}{extName}", openmodelica_wasm_jit::model::EXT_REC_PREFIX),
+        (false, true) => format!("{}{extName}", openmodelica_wasm_jit::model::EXT_CALL_PREFIX),
+        (false, false) => extName.to_string(),
+    };
+    if !unit.rec.contains(extName.as_str()) && all().any(|(_, t)| included_struct(t, &unit.structs)) {
+        return Err(NOT_LOWERED);
     }
     let mut c_name = String::from("omc_");
     c_runtime::underscore_path(name, &mut c_name);
@@ -298,7 +424,7 @@ pub(crate) fn compile_native_external(
         ctx.emit(I::LocalSet(frame));
         for (n, t) in &frame_vars {
             let (local, _) = ctx.locals[n].clone();
-            let by_ptr = c_arrays::value_array(t).is_some() || is_record(t);
+            let by_ptr = is_array(t) || is_record(t);
             ctx.emit(I::LocalGet(frame));
             if is_input(n) || by_ptr {
                 ctx.emit(I::LocalGet(local));
@@ -331,10 +457,10 @@ pub(crate) fn compile_native_external(
         let mut result = None;
         if let Some((n, t)) = outs.first() {
             let (local, _) = ctx.locals[n].clone();
-            match (c_arrays::value_array(t), dest) {
-                (Some(_), true) => c_arrays::move_to(&mut ctx, local, 0),
-                (None, true) if is_record(t) => {}
-                (None, false) => {
+            match (is_array(t), dest) {
+                (true, true) => c_arrays::move_to(&mut ctx, local, 0),
+                (false, true) if is_record(t) => {}
+                (false, false) => {
                     ctx.emit(I::LocalGet(frame));
                     ctx.emit(c_runtime::scalar_load(t.vty(), frame_off(n)));
                     ctx.emit(I::LocalSet(local));
@@ -420,6 +546,7 @@ pub(crate) fn compile_native_external(
             let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
             match c_arrays::value_array(&t) {
                 Some(_) => c_arrays::init_var(&mut ctx, v, local)?,
+                None if c_arrays::record_array(&t).is_some() => c_arrays::init_record_array(&mut ctx, v, local)?,
                 None if is_record(&t) => {
                     if is_input(&n) {
                         continue;
@@ -450,11 +577,11 @@ pub(crate) fn compile_native_external(
                 } = &**a
                     && matches!(c_arrays::scalar_array(&sig_ty_quiet(type_)?), Some((SigTy::Int, _)))
                 {
-                    let n = arg_name(cref)?;
+                    let n = sim_cref_key(cref)?;
                     if packed.contains_key(&n) {
                         continue;
                     }
-                    let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                    let local = place(&mut ctx, cref)?.0.ptr();
                     let slot = c_arrays::array_slot(&mut ctx)?;
                     ctx.emit(I::LocalGet(local));
                     ctx.emit(I::LocalGet(slot));
@@ -497,24 +624,34 @@ pub(crate) fn compile_native_external(
             // `extArg` of each argument; an output scalar goes through a slot,
             // a record through its C struct.
             let mut copies: Vec<(Place, SigTy, u32)> = Vec::new();
+            // (array, allocation, C structs, record, output)
+            let mut struct_arrays: Vec<(u32, u32, u32, SigTy, bool)> = Vec::new();
             let mut strings = Vec::new();
             let mut string_arrays: Vec<(u32, u32, bool)> = Vec::new();
             for a in &**extArgs {
                 match &**a {
                     X::SIMEXTARG {
                         cref,
+                        isInput,
                         outputIndex,
                         isArray: true,
                         type_,
                         ..
                     } => {
-                        let n = arg_name(cref)?;
                         let t = sig_ty_quiet(type_)?;
-                        let (elem, _) = c_arrays::value_array(&t).ok_or(NOT_LOWERED)?;
-                        let src = match packed.get(&n) {
+                        let src = match packed.get(&sim_cref_key(cref)?) {
                             Some(p) => *p,
-                            None => ctx.locals.get(&n).ok_or(NOT_LOWERED)?.0,
+                            None => place(&mut ctx, cref)?.0.ptr(),
                         };
+                        // An array of records: the array of their C structs.
+                        if let Some((rec, _)) = c_arrays::record_array(&t) {
+                            let (base, ext) = emit_struct_array(&mut ctx, src, rec, *isInput || *outputIndex == 0)?;
+                            struct_arrays.push((src, base, ext, rec.clone(), *outputIndex > 0));
+                            ctx.emit(I::LocalGet(ext));
+                            kinds.push(VTy::Ptr);
+                            continue;
+                        }
+                        let (elem, _) = c_arrays::value_array(&t).ok_or(NOT_LOWERED)?;
                         // `data_of_string_c89_array`: the `char*` of the elements.
                         if *elem == SigTy::Str {
                             let c89 = ctx.alloc_temp(VTy::Ptr);
@@ -605,8 +742,7 @@ pub(crate) fn compile_native_external(
                     }
                     // A `size_t`: the size, sign-extended.
                     X::SIMEXTARGSIZE { cref, exp, .. } => {
-                        let n = arg_name(cref)?;
-                        let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                        let local = place(&mut ctx, cref)?.0.ptr();
                         ctx.emit(Op::CSize(0));
                         ctx.emit(I::LocalGet(local));
                         let w = compile_exp(&mut ctx, exp)?;
@@ -639,7 +775,7 @@ pub(crate) fn compile_native_external(
                     None => (None, None),
                 };
                 ctx.emit(Op::CCall(Arc::new(CFn {
-                    name: extName.to_string().into(),
+                    name: target.clone().into(),
                     params: kinds.into(),
                     result,
                     agg,
@@ -685,6 +821,13 @@ pub(crate) fn compile_native_external(
                 }
                 _ => {}
             }
+            for (arr, base, ext, rec, output) in struct_arrays {
+                if output {
+                    emit_struct_array_back(&mut ctx, ext, arr, &rec)?;
+                }
+                ctx.emit(I::LocalGet(base));
+                ctx.emit(call("free", &[A::P], None));
+            }
             for s in strings {
                 c_runtime::release_string(&mut ctx, s);
             }
@@ -710,8 +853,8 @@ pub(crate) fn compile_native_external(
                     && *outputIndex > 0
                     && matches!(c_arrays::scalar_array(&sig_ty_quiet(type_)?), Some((SigTy::Int, _)))
                 {
-                    let n = arg_name(cref)?;
-                    let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                    let n = sim_cref_key(cref)?;
+                    let local = place(&mut ctx, cref)?.0.ptr();
                     match (*isInput, packed.get(&n)) {
                         (true, Some(p)) => {
                             ctx.emit(I::LocalGet(*p));
@@ -730,7 +873,7 @@ pub(crate) fn compile_native_external(
         for (k, ptr) in out_ptrs.iter().enumerate() {
             let (n, t) = &outs[k + 1];
             let (local, _) = ctx.locals[n].clone();
-            if c_arrays::value_array(t).is_some() {
+            if is_array(t) {
                 c_arrays::store_output(&mut ctx, local, *ptr, t)?;
                 continue;
             }
@@ -759,7 +902,7 @@ pub(crate) fn compile_native_external(
         ctx.emit(I::End);
         // The first output, for `omc_ret_`.
         if let Some((n, t)) = outs.first()
-            && c_arrays::value_array(t).is_none()
+            && !is_array(t)
             && !is_record(t)
         {
             let (local, _) = ctx.locals[n].clone();
@@ -997,7 +1140,6 @@ fn emit_f77_call(
 /// declare the functions of the libraries that OpenModelica links.
 /// Why an external function with the code of an `Include` annotation stays C:
 /// that code is the user's C.
-pub(crate) const INCLUDE_KEEPS_C: &str = "CodegenNative: external function with C code in an Include annotation";
 
 pub(crate) fn declares_only(include: &str) -> bool {
     const HEADERS: [&str; 8] = [

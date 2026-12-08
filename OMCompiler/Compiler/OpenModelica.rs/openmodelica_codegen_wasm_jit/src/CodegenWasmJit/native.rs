@@ -272,18 +272,16 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         functions: Vec::new(),
         missing: Vec::new(),
     };
-    let (functions, objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals)?;
-    let all_functions = fn_declined.is_empty();
+    let (unit_text, unit) = include_unit(sim_code)?;
+    if let Some(text) = unit_text {
+        let file = format!("{}_includes.c", state.file_prefix);
+        std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
+        native.objects.push(format!("{}_includes.o", state.file_prefix));
+    }
+    let (functions, objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals, &unit)?;
     native.functions = functions;
     native.objects.extend(objects);
-    // `_functions.c` compiles the code of the `Include` annotations.
-    let includes = lst(&sim_code.modelInfo.functions).any(|f| match &**f {
-        SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { includes, .. } => !(&**includes)
-            .into_iter()
-            .all(|inc| crate::CodegenWasmJitFunctions::c_external::declares_only(inc)),
-        _ => false,
-    });
-    if all_functions && !includes {
+    if fn_declined.is_empty() {
         native.files.push("_functions.c");
     }
     if let Some(objects) = native_records(sim_code, &state, &by_name, &mut literals)? {
@@ -319,7 +317,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         native.objects.extend(glue.objects);
         native.files.extend(files);
     }
-    native.missing = missing_parts(prefix, &native.files, includes, &declined, &fn_declined);
+    native.missing = missing_parts(prefix, &native.files, &declined, &fn_declined);
     STATE.with(|s| *s.borrow_mut() = Some(state));
     Ok(native)
 }
@@ -349,18 +347,8 @@ const C_FILES: [&str; 20] = [
 ];
 
 /// What keeps a C file of the model, one line each; empty when the model is
-/// all native code. `_functions.c` may stay for the C code of `Include`
-/// annotations alone.
-fn missing_parts(
-    prefix: &str,
-    files: &[&'static str],
-    includes: bool,
-    equations: &Declined,
-    functions: &Declined,
-) -> Vec<String> {
-    use crate::CodegenWasmJitFunctions::c_external::INCLUDE_KEEPS_C;
-    use crate::CodegenWasmJitFunctions::c_records::EXTERNAL_STRUCT;
-    let user_c = |why: &String| why.starts_with(INCLUDE_KEEPS_C);
+/// all native code.
+fn missing_parts(prefix: &str, files: &[&'static str], equations: &Declined, functions: &Declined) -> Vec<String> {
     let declined = super::native_glue::take_declined_files();
     let mut missing = Vec::new();
     for file in C_FILES.into_iter().filter(|f| !files.contains(f)) {
@@ -368,23 +356,77 @@ fn missing_parts(
             .iter()
             .find(|(f, _)| f == file)
             .map_or("not lowered", |(_, why)| why.as_str());
-        // The C structs of the records that the external functions of the
-        // `Include` code take are part of that code.
-        let user_c_only = includes && functions.keys().all(user_c);
-        if user_c_only && (file == "_functions.c" || (file == "_records.c" && why.contains(EXTERNAL_STRUCT))) {
-            continue;
-        }
         missing.push(format!("{prefix}{file}: {why}"));
     }
     if !missing.is_empty() {
         for (why, n) in equations {
             missing.push(format!("{n} equations: {why}"));
         }
-        for (why, n) in functions.iter().filter(|(why, _)| !user_c(why)) {
+        for (why, n) in functions {
             missing.push(format!("{n} functions: {why}"));
         }
     }
     missing
+}
+
+/// The unit that compiles the code of the `Include` annotations, as wasm-jit
+/// does, with the wrappers native code calls: `omc_ext_call_<name>` for a
+/// function the code defines, `omc_ext_rec_<name>` for one whose records go in
+/// a struct an `Include` defines. `None` without such code.
+fn include_unit(
+    sim_code: &SimCode::SimCode,
+) -> Result<(Option<String>, crate::CodegenWasmJitFunctions::c_external::IncludeUnit)> {
+    use crate::CodegenWasmJitFunctions::c_external::{IncludeUnit, declares_only};
+    use openmodelica_wasm_jit::model::{INCLUDE_PREAMBLE, ext_c_type, ext_param_types, ext_wrappers};
+    let mut unit = IncludeUnit {
+        structs: crate::CodegenWasmJitFunctions::c_records::include_structs(&sim_code.recordDecls)?,
+        ..Default::default()
+    };
+    let mut sigs = Vec::new();
+    let mut coded = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    for f in lst(&sim_code.modelInfo.functions) {
+        let SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { includes, language, .. } = &**f else {
+            continue;
+        };
+        if language.as_str() != "C" {
+            continue;
+        }
+        for inc in &**includes {
+            if !texts.iter().any(|t| t == inc.as_str()) {
+                texts.push(inc.to_string());
+            }
+        }
+        let Ok(sig) = crate::CodegenWasmJitFunctions::external_import_sig(f) else {
+            continue;
+        };
+        if !(&**includes).into_iter().all(|inc| declares_only(inc)) {
+            coded.push(sig.clone());
+        }
+        sigs.push(sig);
+    }
+    let structs = crate::CodegenWasmJitFunctions::external_struct_sources(&sim_code.recordDecls, &sigs)?;
+    unit.rec = structs.wrapped.iter().cloned().collect();
+    // A record result has no call wrapper: the symbol itself.
+    let calls: Vec<_> = coded
+        .into_iter()
+        .filter(|s| !unit.rec.contains(&s.name))
+        .filter(|s| ext_param_types(s).is_some() && s.ret.as_ref().is_none_or(|t| ext_c_type(t).is_some()))
+        .collect();
+    unit.call = calls.iter().map(|s| s.name.clone()).collect();
+    if calls.is_empty() && unit.rec.is_empty() {
+        return Ok((None, unit));
+    }
+    let text = [
+        INCLUDE_PREAMBLE,
+        &structs.prelude,
+        &texts.join("\n"),
+        "\n",
+        &ext_wrappers(&calls),
+        &structs.wrappers,
+    ]
+    .concat();
+    Ok((Some(text), unit))
 }
 
 /// The functions and descriptions of `_records.c` as native code, all or
@@ -491,6 +533,7 @@ fn native_functions(
     state: &State,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
+    unit: &crate::CodegenWasmJitFunctions::c_external::IncludeUnit,
 ) -> Result<(Vec<String>, Vec<String>, Declined)> {
     use crate::CodegenWasmJitFunctions::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
@@ -500,14 +543,13 @@ fn native_functions(
         .as_ref()
         .map(|c| c.functions.clone())
         .ok_or("CodegenNative: no C data (internal error)")?;
-    let included = crate::CodegenWasmJitFunctions::c_records::include_structs(&sim_code.recordDecls)?;
     let mut names = Vec::new();
     let mut jobs = Vec::new();
     let mut declined: Declined = Default::default();
     for f in lst(&mi.functions) {
         let made = match &**f {
             SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { .. } => {
-                c_external::compile_native_external(f, &callable, by_name, literals, &included)
+                c_external::compile_native_external(f, &callable, by_name, literals, unit)
             }
             _ => c_functions::compile_native_function(f, &callable, by_name, literals).map(|nf| vec![nf]),
         };
