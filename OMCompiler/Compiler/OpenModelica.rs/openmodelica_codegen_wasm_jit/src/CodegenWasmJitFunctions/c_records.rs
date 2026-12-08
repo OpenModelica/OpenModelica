@@ -5,6 +5,7 @@
 
 use super::c_arrays::{A, CSlot, call};
 use super::*;
+use std::collections::HashSet;
 
 const NOT_LOWERED: &str = "CodegenNative: record not lowered";
 
@@ -514,6 +515,10 @@ pub(super) fn assign_output(ctx: &mut FnCtx, target: &DAE::Exp, r: &SigTy, vals:
             }
             _ => {}
         }
+        if ctx.native_fn.is_none() && ctx.sim.is_some() {
+            store_to_vars(ctx, vals[0], componentRef)?;
+            return Ok(true);
+        }
     }
     if !is_member(ctx, componentRef) {
         return Ok(false);
@@ -827,8 +832,83 @@ fn not_lowered(site: &'static str) -> &'static str {
     NOT_LOWERED
 }
 
-/// Why `_records.c` stays C: a record has the C struct of an external function.
-pub(crate) const EXTERNAL_STRUCT: &str = "a record with the C struct of an external function";
+/// Why `_records.c` stays C: an `Include` annotation defines the C struct of a
+/// record.
+pub(crate) const EXTERNAL_STRUCT: &str = "a record with the C struct of an Include annotation";
+
+/// The paths of the records whose C struct an `Include` annotation defines,
+/// with a layout that native code does not know (`setExternalStructs`).
+pub(crate) fn include_structs(decls: &List<SimCodeFunction::RecordDeclaration>) -> Result<HashSet<String>> {
+    use SimCodeFunction::RecordDeclaration as D;
+    let structs: Vec<_> = decls
+        .into_iter()
+        .filter_map(|d| match d {
+            D::RECORD_DECL_FULL {
+                defPath,
+                externalStruct: Some(s),
+                ..
+            } => Some((defPath, s)),
+            _ => None,
+        })
+        .collect();
+    let defined: HashSet<&str> = structs
+        .iter()
+        .filter(|(_, s)| s.define)
+        .map(|(_, s)| s.tag.as_str())
+        .collect();
+    let mut included = HashSet::default();
+    for (path, s) in structs {
+        if !s.tag.is_empty() && !defined.contains(s.tag.as_str()) {
+            included.insert(AbsynUtil::pathString(path.clone(), arcstr::literal!("."), true, false)?.to_string());
+        }
+    }
+    Ok(included)
+}
+
+/// `recordMemberCopyToFromExternal`. The struct of the code generator has the
+/// layout of the record, with `const char*` for a String.
+fn copy_external_member(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32, to: bool) -> Result<()> {
+    use we::Instruction as I;
+    match t {
+        SigTy::Real | SigTy::Int | SigTy::Bool => {
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(c_runtime::scalar_load(t.vty(), 0));
+            ctx.emit(c_runtime::scalar_store(t.vty(), 0));
+        }
+        SigTy::Str if to => {
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(Op::PtrLoad(0));
+            ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+            ctx.emit(I::I32Add);
+            ctx.emit(Op::PtrStore(0));
+        }
+        SigTy::Str => {
+            let chars = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(Op::PtrLoad(0));
+            ctx.emit(I::LocalSet(chars));
+            let s = c_runtime::emit_string_from_c(ctx, chars);
+            c_runtime::emit_string_move(ctx, dst, s);
+        }
+        SigTy::Record { .. } => {
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(call(copy_external_fn(t, to)?, &[A::P, A::P], None));
+        }
+        _ => return Err(not_lowered("copy_external_member")),
+    }
+    Ok(())
+}
+
+pub(super) fn copy_external_fn(t: &SigTy, to: bool) -> Result<String> {
+    Ok(format!(
+        "{}_copy_{}_external_p",
+        c_type(t)?,
+        if to { "to" } else { "from" }
+    ))
+}
 
 /// What a native `_records.c` defines.
 #[derive(Default)]
@@ -853,6 +933,7 @@ pub(crate) fn record_file(
 ) -> Result<RecordFile> {
     use SimCodeFunction::RecordDeclaration as D;
     let mut file = RecordFile::default();
+    let included = include_structs(decls)?;
     for d in decls {
         match d {
             D::RECORD_DECL_FULL {
@@ -862,7 +943,8 @@ pub(crate) fn record_file(
                 externalStruct,
                 ..
             } => {
-                if externalStruct.is_some() {
+                let path = AbsynUtil::pathString(defPath.clone(), arcstr::literal!("."), true, false)?;
+                if externalStruct.is_some() && included.contains(path.as_str()) {
                     note_decline(|| EXTERNAL_STRUCT.to_string());
                     return Err(NOT_LOWERED);
                 }
@@ -876,7 +958,6 @@ pub(crate) fn record_file(
                     }
                     members.push(var_name_ty(v)?);
                 }
-                let path = AbsynUtil::pathString(defPath.clone(), arcstr::literal!("."), true, false)?;
                 let t = SigTy::Record {
                     path: path.as_str().into(),
                     fields: Arc::new(members.iter().map(|(n, t)| (n.as_str().into(), t.clone())).collect()),
@@ -963,6 +1044,27 @@ pub(crate) fn record_file(
                             },
                             format!("{name}_{what}_p"),
                             vec![VTy::Ptr],
+                            None,
+                        )?;
+                    }
+                }
+                // `recordCopyExternalDefs`.
+                if externalStruct.is_some() {
+                    for to in [true, false] {
+                        record_fn(
+                            &mut file,
+                            functions,
+                            by_name,
+                            literals,
+                            &mut |ctx| {
+                                for (_, ft, off) in &l.members {
+                                    let (src, dst) = (member_ptr(ctx, 0, *off), member_ptr(ctx, 1, *off));
+                                    copy_external_member(ctx, ft, src, dst, to)?;
+                                }
+                                Ok(())
+                            },
+                            copy_external_fn(&t, to)?,
+                            vec![VTy::Ptr, VTy::Ptr],
                             None,
                         )?;
                     }

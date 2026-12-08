@@ -828,6 +828,36 @@ pub(super) fn release_string(ctx: &mut FnCtx, s: u32) {
     ctx.emit(runtime_call("omc_rc_release", &[VTy::Ptr], None));
 }
 
+/// `omc_string_new(chars ? chars : "")`.
+pub(crate) fn emit_string_from_c(ctx: &mut FnCtx, chars: u32) -> u32 {
+    use we::Instruction as I;
+    let s = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(chars));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    emit_string_literal(ctx, "");
+    ctx.emit(I::LocalSet(s));
+    ctx.emit(I::Else);
+    ctx.emit(I::LocalGet(chars));
+    ctx.emit(runtime_call("omc_string_new", &[VTy::Ptr], Some(VTy::Ptr)));
+    ctx.emit(I::LocalSet(s));
+    ctx.emit(I::End);
+    s
+}
+
+/// `omc_string_move(slot, s)` of a new string `s`.
+pub(crate) fn emit_string_move(ctx: &mut FnCtx, slot: u32, s: u32) {
+    use we::Instruction as I;
+    let old = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(slot));
+    ctx.emit(Op::PtrLoad(0));
+    ctx.emit(I::LocalSet(old));
+    ctx.emit(I::LocalGet(slot));
+    ctx.emit(I::LocalGet(s));
+    ctx.emit(Op::PtrStore(0));
+    release_string(ctx, old);
+}
+
 /// The address of a string literal (`OMC_DEFSTRINGLIT`, util/omc_string.h): a
 /// count that is never written, the length and the bytes.
 fn emit_string_literal(ctx: &mut FnCtx, text: &str) {

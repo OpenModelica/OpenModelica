@@ -495,13 +495,14 @@ fn native_functions(
         .as_ref()
         .map(|c| c.functions.clone())
         .ok_or("CodegenNative: no C data (internal error)")?;
+    let included = crate::CodegenWasmJitFunctions::c_records::include_structs(&sim_code.recordDecls)?;
     let mut names = Vec::new();
     let mut jobs = Vec::new();
     let mut declined: Declined = Default::default();
     for f in lst(&mi.functions) {
         let made = match &**f {
             SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { .. } => {
-                c_external::compile_native_external(f, &callable, by_name, literals)
+                c_external::compile_native_external(f, &callable, by_name, literals, &included)
             }
             _ => c_functions::compile_native_function(f, &callable, by_name, literals).map(|nf| vec![nf]),
         };
