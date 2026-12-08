@@ -99,6 +99,7 @@ void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long ini
 void omc_unknown_base_partition(int kind, long idx);
 void omc_inferred_clock_warning(void);
 void omc_assert_state_sets(int nStateSets, int index);
+void omc_inconsistent_initial_equation(double res, const char *exp);
 void omc_ls_solving_message(int index, double time);
 void omc_ls_failed(threadData_t *threadData, int index, double time);
 void omc_division_by_zero(threadData_t *threadData, const char *desc);

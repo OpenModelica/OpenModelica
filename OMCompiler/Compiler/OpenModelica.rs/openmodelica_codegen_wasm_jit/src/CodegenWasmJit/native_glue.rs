@@ -268,12 +268,8 @@ pub(super) fn glue(
         &sim_code.initialEquations_lambda0,
         &sim_code.removedInitialEquations,
     ];
-    let removed_ok = lst(&sim_code.removedInitialEquations).all(|eq| match &**eq {
-        // A residual is checked with other relations and divisions.
-        SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } => matches!(&**exp, DAE::Exp::SCONST { .. }),
-        SimCode::SimEqSystem::SES_FOR_RESIDUAL { .. } => false,
-        _ => true,
-    });
+    let removed = removed_initial(sim_code, prefix, state, by_name, literals);
+    let removed_ok = removed.is_some();
     if sim_code.modelInfo.varInfo.numMixedSystems == 0
         && removed_ok
         && initial.iter().all(|eqs| lst(eqs).all(|eq| is_native(eq, done)))
@@ -303,12 +299,7 @@ pub(super) fn glue(
             b.op(I::I32Const(0));
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
-        let mut b = Body::model();
-        for index in calls(&sim_code.removedInitialEquations) {
-            b.call_model(eq_fn(index));
-        }
-        b.op(I::I32Const(0));
-        work.push(b.job(format!("{prefix}_functionRemovedInitialEquations"), Some(VTy::I32)));
+        work.extend(removed);
         files.push("_06inz.c");
     } else if sim_code.modelInfo.varInfo.numMixedSystems != 0 {
         glue_declined(prefix, "_06inz.c", "mixed systems");
@@ -644,6 +635,59 @@ fn bound_parameters(
         agg: None,
     }));
     Some(work)
+}
+
+/// `functionRemovedInitialEquations`: a residual is checked in the context
+/// "other", the other equations are called.
+fn removed_initial(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Work> {
+    use crate::CodegenWasmJitFunctions::{c_arrays, c_runtime};
+    let sim = SimCtx {
+        c_context: CContext::Other,
+        ..state.sim.clone()
+    };
+    let mut ctx = FnCtx::new_native(sim, by_name, literals);
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.c_return = Some(ctx.ctrl_depth());
+    for eq in lst(&sim_code.removedInitialEquations) {
+        match &**eq {
+            SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } if matches!(&**exp, DAE::Exp::SCONST { .. }) => {}
+            SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } => {
+                c_runtime::emit_removed_residual(&mut ctx, exp).ok()?;
+            }
+            SimCode::SimEqSystem::SES_FOR_RESIDUAL { .. } => return None,
+            SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
+            other => {
+                ctx.emit(I::LocalGet(0));
+                ctx.emit(I::LocalGet(1));
+                ctx.emit(Op::CCall(Arc::new(CFn {
+                    name: format!("{prefix}_eqFunction_{}", general_index(other)?).into(),
+                    params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+                    result: None,
+                    agg: None,
+                })));
+            }
+        }
+    }
+    ctx.emit(I::End);
+    ctx.c_return = None;
+    let slots = ctx.c_slots.clone();
+    c_arrays::release_slots(&mut ctx, &slots);
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    Some(Work::Function(Job {
+        name: format!("{prefix}_functionRemovedInitialEquations"),
+        params: vec![VTy::Ptr; 2],
+        result: Some(VTy::I32),
+        locals,
+        ops,
+        agg: None,
+    }))
 }
 
 /// `initializeStateSets(nStateSets, statesetData, data)` and the native

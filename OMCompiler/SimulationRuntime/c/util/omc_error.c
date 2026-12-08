@@ -967,6 +967,11 @@ void omc_unknown_base_partition(int kind, long idx)
   throwStreamPrint(NULL, "Internal Error: unknown %s partition %ld", names[kind], idx);
 }
 
+void omc_inconsistent_initial_equation(double res, const char *exp)
+{
+  errorStreamPrint(OMC_LOG_INIT, 0, "The initialization problem is inconsistent due to the following equation: 0 != %g = %s", res, exp);
+}
+
 void omc_assert_state_sets(int nStateSets, int index)
 {
   assertStreamPrint(NULL, nStateSets > index, "Internal Error: nStateSets mismatch!");

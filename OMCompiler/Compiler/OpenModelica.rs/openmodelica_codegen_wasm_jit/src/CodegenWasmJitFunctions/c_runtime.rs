@@ -1576,6 +1576,32 @@ pub(crate) fn emit_state_set(
     Ok(())
 }
 
+/// `functionRemovedInitialEquationsBody` of a residual: `res = exp`, and
+/// `return 1` with a message when `fabs(res) > 1e-5`.
+pub(crate) fn emit_removed_residual(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<()> {
+    use we::Instruction as I;
+    let res = ctx.alloc_temp(WTy::F64);
+    let w = compile_exp(ctx, exp)?;
+    coerce(ctx, w, WTy::F64);
+    ctx.emit(I::LocalSet(res));
+    ctx.emit(I::LocalGet(res));
+    ctx.emit(I::F64Abs);
+    ctx.emit(I::F64Const(1e-5f64.into()));
+    ctx.emit(I::F64Gt);
+    ctx.emit(I::If(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(res));
+    ctx.emit(Op::CStr(dumped_exp(exp)?.as_str().into()));
+    ctx.emit(runtime_call(
+        "omc_inconsistent_initial_equation",
+        &[VTy::F64, VTy::Ptr],
+        None,
+    ));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::Return);
+    ctx.emit(I::End);
+    Ok(())
+}
+
 /// The functions of `functionInput` for scalar inputs `crefs`: the body of
 /// `input_function`, `input_function_init`, `input_function_updateStartValues`
 /// or `inputNames` (`what` 0 to 3).
