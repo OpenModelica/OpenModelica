@@ -503,7 +503,7 @@ fn compile_for_c_array(
     let n = ctx.alloc_temp(WTy::I32);
     ctx.emit(I::LocalGet(arr));
     ctx.emit(I::I32Const(1));
-    ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+    ctx.emit(call("omc_array_size_p", &[A::P, A::I], Some(A::I)));
     ctx.emit(I::LocalSet(n));
     let k = ctx.alloc_temp(WTy::I32);
     ctx.emit(I::I32Const(0));

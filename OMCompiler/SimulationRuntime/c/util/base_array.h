@@ -130,6 +130,8 @@ void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts,
    that are not reference counted. */
 void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze);
 void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest);
+_index_t omc_array_size_p(const base_array_t *a, int i);
+_index_t omc_array_nr_of_elements_p(const base_array_t *a);
 
 /* Take a reference to what this array holds, so that a second base_array_t (a
    copy of the struct, or an output handed to a caller) can own it too. */

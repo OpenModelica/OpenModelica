@@ -226,6 +226,117 @@ pub(crate) struct CFunction {
     pub(super) results: Vec<SigTy>,
     /// A record constructor, whose result is the record of the call.
     pub(super) constructor: bool,
+    /// The position in `modelInfo.functions`, `<f>_index` of the templates.
+    pub(crate) index: i32,
+}
+
+/// `--profiling`: `Config.profileFunctions`, `profileSome` and `profileAll`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Profiling {
+    pub(crate) functions: bool,
+    pub(crate) blocks: bool,
+    pub(crate) all: bool,
+}
+
+pub(crate) fn profiling() -> Profiling {
+    let level = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone())
+        .map(|l| l.to_string())
+        .unwrap_or_default();
+    Profiling {
+        functions: level != "none",
+        blocks: level.starts_with("blocks"),
+        all: level == "all",
+    }
+}
+
+/// util/rtclock.h.
+const SIM_TIMER_FIRST_FUNCTION: i32 = 16;
+
+/// `SIM_PROF_TICK_FN(ix)` or `SIM_PROF_ACC_FN(ix)`.
+pub(crate) fn emit_profile_function(ctx: &mut FnCtx, tick: bool, ix: i32) {
+    ctx.emit(we::Instruction::I32Const(ix + SIM_TIMER_FIRST_FUNCTION));
+    emit_rt_timer(ctx, tick);
+}
+
+fn emit_rt_timer(ctx: &mut FnCtx, tick: bool) {
+    match tick {
+        true => ctx.emit(runtime_call("rt_tick", &[VTy::I32], None)),
+        false => ctx.emit(runtime_call("rt_accumulate", &[VTy::I32], None)),
+    }
+}
+
+/// `SIM_PROF_TICK_EQ`, `SIM_PROF_ACC_EQ` or, with `ncall`,
+/// `SIM_PROF_ADD_NCALL_EQ` of the profile clock that `index` pushes.
+pub(crate) fn emit_profile_equation(
+    ctx: &mut FnCtx,
+    tick: bool,
+    ncall: Option<i32>,
+    index: impl FnOnce(&mut FnCtx) -> Result<()>,
+) -> Result<()> {
+    use super::c_data::abi::{DATA, MODEL_DATA};
+    use we::Instruction as I;
+    index(ctx)?;
+    ctx.emit(I::I32Const(SIM_TIMER_FIRST_FUNCTION));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(core::mem::offset_of!(DATA, modelData) as u32));
+    ctx.emit(I::I32Load(mem_arg(
+        core::mem::offset_of!(MODEL_DATA, modelDataXml.nFunctions) as u32,
+        2,
+    )));
+    ctx.emit(I::I32Add);
+    match ncall {
+        Some(n) => {
+            ctx.emit(I::I32Const(n));
+            ctx.emit(runtime_call("rt_add_ncall", &[VTy::I32, VTy::I32], None));
+        }
+        None => emit_rt_timer(ctx, tick),
+    }
+    Ok(())
+}
+
+/// `modelInfoGetEquation(&data->modelData->modelDataXml, eq).profileBlockIndex`.
+pub(crate) fn emit_profile_block(ctx: &mut FnCtx, eq: i32) -> Result<()> {
+    use super::c_data::abi::{DATA, EQUATION_INFO as E, MODEL_DATA};
+    use core::mem::{offset_of, size_of};
+    use we::Instruction as I;
+    let info = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(size_of::<E>() as u32));
+    ctx.emit(I::LocalTee(info));
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+    ctx.emit(I::I32Const(offset_of!(MODEL_DATA, modelDataXml) as i32));
+    ctx.emit(I::I32Add);
+    ctx.emit(Op::CSize(
+        u32::try_from(eq).map_err(|_| "CodegenNative: equation index")?,
+    ));
+    let ints = [
+        offset_of!(E, id),
+        offset_of!(E, section),
+        offset_of!(E, profileBlockIndex),
+        offset_of!(E, parent),
+        offset_of!(E, numVar),
+        offset_of!(E, numVarUsed),
+    ];
+    let mut fields: Vec<(u32, VTy)> = ints.iter().map(|o| (*o as u32, VTy::I32)).collect();
+    fields.push((offset_of!(E, vars) as u32, VTy::Ptr));
+    fields.push((offset_of!(E, varsUsed) as u32, VTy::Ptr));
+    fields.sort_by_key(|(o, _)| *o);
+    ctx.emit(Op::CCall(Arc::new(CFn {
+        name: "modelInfoGetEquation".into(),
+        params: vec![VTy::Ptr; 3].into(),
+        result: None,
+        agg: Some(Arc::new(CAggSig {
+            params: vec![None, None, None],
+            result: Some(Arc::new(CAgg {
+                size: size_of::<E>() as u32,
+                fields,
+            })),
+        })),
+    })));
+    ctx.emit(I::LocalGet(info));
+    ctx.emit(I::I32Load(mem_arg(offset_of!(E, profileBlockIndex) as u32, 2)));
+    Ok(())
 }
 
 /// `underscorePath` of the C templates.
@@ -336,6 +447,7 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
             params,
             results,
             constructor,
+            index: -1,
         },
     ))
 }
@@ -543,7 +655,15 @@ pub(super) fn emit_function_call_values(
             ctx.emit(we::Instruction::LocalGet(*slot));
         }
     }
+    // `SIM_PROF_TICK_FN` and `SIM_PROF_ACC_FN` around a call of an equation.
+    let profiled = ctx.native_fn.is_none() && f.index >= 0 && profiling().functions;
+    if profiled {
+        emit_profile_function(ctx, true, f.index);
+    }
     ctx.emit(Op::CCall(call));
+    if profiled {
+        emit_profile_function(ctx, false, f.index);
+    }
     // C's `callSpillAndCheck`.
     let first = match (results.first(), dest) {
         (Some(r), None) => {
@@ -2252,7 +2372,7 @@ pub(crate) fn emit_attribute_assign(
         true => {
             let arr = super::c_arrays::compile_array(ctx, exp)?;
             ctx.emit(I::LocalGet(arr));
-            ctx.emit(call("base_array_nr_of_elements", &[A::Arr], Some(A::I)));
+            ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
             ctx.emit(I::LocalSet(len));
             (arr, None)
         }
@@ -2267,7 +2387,7 @@ pub(crate) fn emit_attribute_assign(
         }
     };
     ctx.emit(I::LocalGet(attr));
-    ctx.emit(call("base_array_nr_of_elements", &[A::Arr], Some(A::I)));
+    ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
     ctx.emit(I::LocalGet(len));
     ctx.emit(I::I32Ne);
     ctx.emit(I::If(we::BlockType::Empty));

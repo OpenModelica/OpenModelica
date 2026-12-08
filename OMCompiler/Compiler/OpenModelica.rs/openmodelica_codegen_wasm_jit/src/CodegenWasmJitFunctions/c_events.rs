@@ -17,18 +17,24 @@ fn set_context(ctx: &mut FnCtx, context: CContext) {
     }
 }
 
-/// `if (measure_time_flag) function(SIM_TIMER_ZC);`.
+/// `if (measure_time_flag) function(SIM_TIMER_ZC);`, without the test when
+/// profiling.
 fn emit_timer(ctx: &mut FnCtx, function: &'static str, result: Option<VTy>) {
     use we::Instruction as I;
-    ctx.emit(Op::CSymbol("measure_time_flag"));
-    ctx.emit(I::I32Load(mem_arg(0, 2)));
-    ctx.emit(I::If(we::BlockType::Empty));
+    let profiling = c_runtime::profiling().functions;
+    if !profiling {
+        ctx.emit(Op::CSymbol("measure_time_flag"));
+        ctx.emit(I::I32Load(mem_arg(0, 2)));
+        ctx.emit(I::If(we::BlockType::Empty));
+    }
     ctx.emit(I::I32Const(SIM_TIMER_ZC));
     ctx.emit(Op::CCall(Arc::new(CFn::runtime(function, &[VTy::I32], result))));
     if result.is_some() {
         ctx.emit(I::Drop);
     }
-    ctx.emit(I::End);
+    if !profiling {
+        ctx.emit(I::End);
+    }
 }
 
 /// A sample of `function_initSample`: index, start, interval and the

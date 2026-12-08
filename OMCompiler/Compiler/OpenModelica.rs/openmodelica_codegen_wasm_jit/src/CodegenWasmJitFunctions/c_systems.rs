@@ -21,6 +21,26 @@ fn emit_error_check(ctx: &mut FnCtx) {
     ctx.emit(I::End);
 }
 
+/// `SIM_PROF_*_EQ` of the equation `index` with `--profiling=all`.
+fn profile_all(ctx: &mut FnCtx, tick: bool, index: i32) -> Result<()> {
+    if !c_runtime::profiling().all {
+        return Ok(());
+    }
+    c_runtime::emit_profile_equation(ctx, tick, None, |ctx| {
+        ctx.emit(we::Instruction::I32Const(index));
+        Ok(())
+    })
+}
+
+/// `SIM_PROF_*_EQ(modelInfoGetEquation(..., index).profileBlockIndex[, ncall])`
+/// with `--profiling=blocks`.
+fn profile_block(ctx: &mut FnCtx, tick: bool, ncall: Option<i32>, index: i32) -> Result<()> {
+    if !c_runtime::profiling().blocks {
+        return Ok(());
+    }
+    c_runtime::emit_profile_equation(ctx, tick, ncall, |ctx| c_runtime::emit_profile_block(ctx, index))
+}
+
 /// `threadData->lastEquationSolved = index`.
 fn emit_last_equation(ctx: &mut FnCtx, index: i32) {
     use we::Instruction as I;
@@ -91,9 +111,12 @@ pub(crate) fn emit_nls_equation(
 ) -> Result<()> {
     use we::Instruction as I;
     ctx.eq = index;
+    profile_all(ctx, true, index)?;
     ctx.emit(I::I32Const(index));
     emit_sim_time(ctx)?;
     ctx.emit(runtime_call("omc_nls_solving_message", &[VTy::I32, VTy::F64], None));
+    profile_block(ctx, true, None, index)?;
+    profile_block(ctx, true, Some(-1), index)?;
     let old = emit_nls_field(ctx, system, offset_of!(NONLINEAR_SYSTEM_DATA, nlsxOld));
     for (i, cref) in crefs.iter().enumerate() {
         ctx.emit(I::LocalGet(old));
@@ -118,6 +141,8 @@ pub(crate) fn emit_nls_equation(
     for (i, cref) in crefs.iter().enumerate() {
         emit_assign_from(ctx, cref, x, i)?;
     }
+    profile_block(ctx, false, None, index)?;
+    profile_all(ctx, false, index)?;
     emit_last_equation(ctx, index);
     Ok(())
 }
@@ -142,6 +167,8 @@ pub(crate) fn emit_residual(
     // `_return:`, where the arrays of the residuals are released.
     ctx.emit(I::Block(we::BlockType::Empty));
     let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    profile_all(ctx, true, index)?;
+    profile_block(ctx, true, Some(1), index)?;
     let value = ctx.alloc_temp(WTy::F64);
     for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear) {
         let mut name = String::new();
@@ -195,6 +222,7 @@ pub(crate) fn emit_residual(
         coerce(ctx, w, WTy::F64);
         ctx.emit(I::F64Store(mem_arg(8 * *res_index, 3)));
     }
+    profile_all(ctx, false, index)?;
     if nonlinear {
         emit_last_equation(ctx, index);
     }
@@ -271,6 +299,7 @@ pub(crate) fn emit_ls_equation(
     const NOT_REAL: &str = "CodegenWasmJit: linear system variable is not a Real variable";
     ctx.eq = index;
     let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
+    profile_all(ctx, true, index)?;
     let aux = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(Op::CScratch(8 * vars.len().max(1) as u32));
     ctx.emit(I::LocalSet(aux));
@@ -309,6 +338,7 @@ pub(crate) fn emit_ls_equation(
     ctx.emit(I::I32Const(index));
     emit_sim_time(ctx)?;
     ctx.emit(runtime_call("omc_ls_solving_message", &[VTy::I32, VTy::F64], None));
+    profile_block(ctx, true, None, index)?;
     if jacobian {
         let ls = emit_ls_data(ctx, system);
         ctx.emit(I::LocalGet(ls));
@@ -333,6 +363,8 @@ pub(crate) fn emit_ls_equation(
     for (i, cref) in vars.iter().enumerate() {
         emit_assign_from(ctx, cref, aux, i)?;
     }
+    profile_block(ctx, false, None, index)?;
+    profile_all(ctx, false, index)?;
     emit_last_equation(ctx, index);
     Ok(())
 }

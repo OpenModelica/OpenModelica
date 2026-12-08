@@ -159,6 +159,16 @@ void omc_string_array_copy_data(const string_array source, string_array *dest)
     }
 }
 
+void omc_string_array_alloc_copy_p(const string_array *source, string_array *dest)
+{
+  omc_string_array_alloc_copy(*source, dest);
+}
+
+void omc_string_array_copy_data_p(const string_array *source, string_array *dest)
+{
+  omc_string_array_copy_data(*source, dest);
+}
+
 /*
  a[1:3] := b;
 */

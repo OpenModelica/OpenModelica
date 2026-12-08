@@ -26,10 +26,6 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     if !sim_code.scalarized {
         return Err("CodegenNative: --simCodeScalarize=false is not lowered");
     }
-    let profiling = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone())?;
-    if profiling.as_str() != "none" {
-        return Err("CodegenNative: profiling is not lowered");
-    }
     let (vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, None)?;
     let _array_dims = ArrayDimsScope::new(&array_runs);
     let counts = openmodelica_sim_meta::LayoutCounts {
@@ -56,7 +52,12 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     let mut c_data = CData::new(&l32, &counts, n_samples);
     c_data.functions = Arc::new(
         lst(&mi.functions)
-            .filter_map(|f| crate::CodegenWasmJitFunctions::c_runtime::c_function(f))
+            .enumerate()
+            .filter_map(|(i, f)| {
+                let (key, mut cf) = crate::CodegenWasmJitFunctions::c_runtime::c_function(f)?;
+                cf.index = i as i32;
+                Some((key, cf))
+            })
             .collect(),
     );
     let sim = SimCtx {
@@ -602,7 +603,21 @@ pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSy
     ctx.eq = index;
     ctx.emit(we::Instruction::Block(we::BlockType::Empty));
     let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    // `equation_withProfile`.
+    let all = crate::CodegenWasmJitFunctions::c_runtime::profiling().all;
+    let profile = |ctx: &mut FnCtx, tick: bool| {
+        crate::CodegenWasmJitFunctions::c_runtime::emit_profile_equation(ctx, tick, None, |ctx| {
+            ctx.emit(we::Instruction::I32Const(index));
+            Ok(())
+        })
+    };
+    if all {
+        profile(ctx, true)?;
+    }
     lower_equation_inner(ctx, eq, &nested)?;
+    if all {
+        profile(ctx, false)?;
+    }
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(we::Instruction::I32Const(index));
     ctx.emit(we::Instruction::I32Store(mem_arg(

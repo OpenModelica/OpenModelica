@@ -74,17 +74,23 @@ impl Body {
         info
     }
 
-    /// `if (measure_time_flag) function(timer);`.
+    /// `if (measure_time_flag) function(timer);`, without the test when
+    /// profiling.
     fn timer(&mut self, function: &'static str, timer: i32, result: Option<VTy>) {
-        self.op(Op::CSymbol("measure_time_flag"));
-        self.op(I::I32Load(mem_arg(0, 2)));
-        self.op(I::If(we::BlockType::Empty));
+        let profiling = crate::CodegenWasmJitFunctions::c_runtime::profiling().functions;
+        if !profiling {
+            self.op(Op::CSymbol("measure_time_flag"));
+            self.op(I::I32Load(mem_arg(0, 2)));
+            self.op(I::If(we::BlockType::Empty));
+        }
         self.op(I::I32Const(timer));
         self.call(function, &[VTy::I32], result);
         if result.is_some() {
             self.op(I::Drop);
         }
-        self.op(I::End);
+        if !profiling {
+            self.op(I::End);
+        }
     }
 
     /// `base->field++` for a `long`.
@@ -3167,11 +3173,24 @@ fn main_file(
 
     // int main(int argc, char **argv)
     let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
+    let level = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone()).ok()?;
+    let p = crate::CodegenWasmJitFunctions::c_runtime::profiling();
+    let measure = match (level.as_str() == "blocks+html", p.blocks, p.all) {
+        (true, ..) => 5,
+        (_, true, _) => 1,
+        (_, _, true) => 2,
+        _ => 0,
+    };
     b.op(I::LocalGet(0));
     b.op(I::LocalGet(1));
     b.op(function_address(model("setupDataStruc"), ptrs(2), None));
     b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
-    b.call("omc_model_main", &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32], int);
+    b.op(I::I32Const(measure));
+    b.call(
+        "omc_model_main",
+        &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32],
+        int,
+    );
     work.push(b.job("main".to_string(), int));
     Some(work)
 }

@@ -217,6 +217,19 @@ void simple_array_copy_data(const base_array_t src_cp, base_array_t* dst, size_t
     memcpy(dst->data, src->data, sze*nr_of_elements);
 }
 
+/* simple_array_alloc_copy and simple_array_copy_data with the source by
+ * pointer, for native code: its compiler copies a struct argument with a
+ * call of memcpy. */
+void omc_array_alloc_copy_p(const base_array_t *src, base_array_t *dst, size_t sze)
+{
+  simple_array_alloc_copy(*src, dst, sze);
+}
+
+void omc_array_copy_data_p(const base_array_t *src, base_array_t *dst, size_t sze)
+{
+  simple_array_copy_data(*src, dst, sze);
+}
+
 
 
 void* generic_array_get(const base_array_t* src, size_t sze, ...) {

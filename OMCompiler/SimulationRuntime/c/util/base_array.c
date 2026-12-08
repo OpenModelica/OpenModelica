@@ -871,6 +871,18 @@ void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts,
     }
 }
 
+/* By-value base_array_t arguments as pointers, for native code: its
+ * compiler copies a struct argument with a call of memcpy. */
+_index_t omc_array_size_p(const base_array_t *a, int i)
+{
+    return size_of_dimension_base_array(*a, i);
+}
+
+_index_t omc_array_nr_of_elements_p(const base_array_t *a)
+{
+    return base_array_nr_of_elements(*a);
+}
+
 /* `matrix(a)` as the C templates write it: dimensions past the second must
  * have size 1; dest gets a copy of the data. */
 void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest)

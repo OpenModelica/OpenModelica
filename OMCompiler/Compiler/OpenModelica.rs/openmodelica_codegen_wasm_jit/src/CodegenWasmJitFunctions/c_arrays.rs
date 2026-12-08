@@ -241,9 +241,9 @@ pub(super) fn store_output(ctx: &mut FnCtx, value: u32, out: u32, t: &SigTy) -> 
         ctx.emit(Op::PtrLoad(DIM_SIZE));
         ctx.emit(I::I32Eqz);
         ctx.emit(I::If(we::BlockType::Empty));
-        ctx.emit(call("simple_array_alloc_copy", &[A::Arr, A::P, A::P], None));
+        ctx.emit(call("omc_array_alloc_copy_p", &[A::P, A::P, A::P], None));
         ctx.emit(I::Else);
-        ctx.emit(call("simple_array_copy_data", &[A::Arr, A::P, A::P], None));
+        ctx.emit(call("omc_array_copy_data_p", &[A::P, A::P, A::P], None));
         ctx.emit(I::End);
         ctx.emit(I::End);
         return Ok(());
@@ -310,7 +310,7 @@ fn index_spec(ctx: &mut FnCtx, subs: &[metamodelica::Ref<DAE::Subscript>]) -> Re
                 ctx.emit(I::I32Const(i as i32));
                 ctx.emit(I::LocalGet(indices));
                 ctx.emit(I::I32Const(1));
-                ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+                ctx.emit(call("omc_array_size_p", &[A::P, A::I], Some(A::I)));
                 ctx.emit(I::LocalGet(indices));
                 ctx.emit(call("integer_array_make_index_array", &[A::Arr], Some(A::P)));
                 ctx.emit(I::I32Const(i32::from(b'A')));
@@ -365,11 +365,11 @@ fn copy_data(ctx: &mut FnCtx, src: u32, dst: u32, elem: &SigTy) {
     ctx.emit(we::Instruction::LocalGet(src));
     ctx.emit(we::Instruction::LocalGet(dst));
     if *elem == SigTy::Str {
-        ctx.emit(call("omc_string_array_copy_data", &[A::Arr, A::P], None));
+        ctx.emit(call("omc_string_array_copy_data_p", &[A::P, A::P], None));
         return;
     }
     ctx.emit(Op::CSize(elem_size(elem)));
-    ctx.emit(call("simple_array_copy_data", &[A::Arr, A::P, A::P], None));
+    ctx.emit(call("omc_array_copy_data_p", &[A::P, A::P, A::P], None));
 }
 
 /// `alloc_<t>_array(&a, n, dims...)` for one or two dimensions.
@@ -416,10 +416,10 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
             ctx.emit(we::Instruction::LocalGet(src));
             ctx.emit(we::Instruction::LocalGet(slot));
             if elem == SigTy::Str {
-                ctx.emit(call("omc_string_array_alloc_copy", &[A::Arr, A::P], None));
+                ctx.emit(call("omc_string_array_alloc_copy_p", &[A::P, A::P], None));
             } else {
                 ctx.emit(Op::CSize(elem_size(&elem)));
-                ctx.emit(call("simple_array_alloc_copy", &[A::Arr, A::P, A::P], None));
+                ctx.emit(call("omc_array_alloc_copy_p", &[A::P, A::P, A::P], None));
             }
         }
         (Some(rhs), false) => {
@@ -1374,7 +1374,7 @@ pub(super) fn init_record_array(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::
         ctx.emit(I::LocalGet(src));
         ctx.emit(I::LocalGet(slot));
         ctx.emit(Op::CSize(size));
-        ctx.emit(call("simple_array_alloc_copy", &[A::Arr, A::P, A::P], None));
+        ctx.emit(call("omc_array_alloc_copy_p", &[A::P, A::P, A::P], None));
         return Ok(());
     }
     let name = match dims.len() {
@@ -1557,7 +1557,7 @@ pub(super) fn compile_size(ctx: &mut FnCtx, exp: &DAE::Exp, sz: Option<&DAE::Exp
     ctx.emit(we::Instruction::LocalGet(arr));
     let w = compile_exp(ctx, d)?;
     coerce(ctx, w, WTy::I32);
-    ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+    ctx.emit(call("omc_array_size_p", &[A::P, A::I], Some(A::I)));
     Ok(())
 }
 

@@ -364,14 +364,17 @@ pub(crate) fn compile_native_external(
                         coerce(&mut ctx, w, t.wty());
                         kinds.push(vt);
                     }
+                    // A `size_t`: the size, sign-extended.
                     X::SIMEXTARGSIZE { cref, exp, .. } => {
                         let n = arg_name(cref)?;
                         let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                        ctx.emit(Op::CSize(0));
                         ctx.emit(I::LocalGet(local));
                         let w = compile_exp(&mut ctx, exp)?;
                         coerce(&mut ctx, w, WTy::I32);
-                        ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
-                        kinds.push(VTy::I32);
+                        ctx.emit(call("omc_array_size_p", &[A::P, A::I], Some(A::I)));
+                        ctx.emit(I::I32Add);
+                        kinds.push(VTy::Ptr);
                     }
                     X::SIMNOEXTARG => return Err(NOT_LOWERED),
                 }
@@ -645,7 +648,7 @@ fn emit_f77_call(
                 ctx.emit(I::LocalGet(array));
                 let w = compile_exp(ctx, exp)?;
                 coerce(ctx, w, WTy::I32);
-                ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+                ctx.emit(call("omc_array_size_p", &[A::P, A::I], Some(A::I)));
                 store(ctx, slot, VTy::I32);
                 ctx.emit(I::LocalGet(slot));
             }

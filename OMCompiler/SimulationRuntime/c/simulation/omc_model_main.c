@@ -62,7 +62,7 @@ static int rml_execution_failed(void)
   return 1;
 }
 
-int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode)
+int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime)
 {
   /*
     Set the error functions to be used for simulation.
@@ -82,7 +82,7 @@ int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadDa
   SIMULATION_INFO simInfo;
   data.modelData = &modelData;
   data.simulationInfo = &simInfo;
-  measure_time_flag = 0;
+  measure_time_flag = measureTime;
   compiledInDAEMode = daeMode;
   OMC_INIT(0);
   omc_alloc_interface.init();
