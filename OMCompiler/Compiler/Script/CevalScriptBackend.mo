@@ -9685,7 +9685,7 @@ algorithm
         dir := System.dirname(fileName);
         fileName := System.basename(fileName);
         v := ValuesMake.makeArray({Values.STRING(name),Values.STRING(dir)});
-        b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(dir,".");
+        b := stringEq(fileName,"NFModelicaBuiltin.mo") or stringEq(dir,".");
       then List.consOnTrue(not b,v,acc);
   end match;
 end makeLoadLibrariesEntryAbsyn;

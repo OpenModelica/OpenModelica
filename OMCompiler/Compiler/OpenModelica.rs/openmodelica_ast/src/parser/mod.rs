@@ -4439,7 +4439,7 @@ fn code_expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
             // modification* `()` (elabCodeType maps C_MODIFICATION to
             // C_EXPRESSION_OR_MODIFICATION, which the
             // `input ExpressionOrModification m = $Code(());` defaults in
-            // ModelicaBuiltin.mo rely on), and `$Code((x))` is the
+            // NFModelicaBuiltin.mo rely on), and `$Code((x))` is the
             // one-element modification list `(x)`. Only `$Code(((x)))`
             // and non-parenthesised contents reach the expression branch
             // — that is what the grammar's "Allow Code((<expr>))"
@@ -6067,14 +6067,10 @@ end P;\n\
     fn parse_builtin_files_metamodelica_grammar() {
         // FBuiltin.getInitialFunctions parses these with the MetaModelica
         // grammar at startup; a parse failure there breaks every session.
-        for f in ["ModelicaBuiltin.mo", "NFModelicaBuiltin.mo"] {
-            let path = format!("/projects/OpenModelica/build/lib/omc/{f}");
-            let Ok(src) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if let Err(e) = parse(&src, f, f, Grammar::MetaModelica, false, 0.0) {
-                panic!("{f} failed to parse under MetaModelica grammar: {e}");
-            }
+        let f = "NFModelicaBuiltin.mo";
+        let src = include_str!("../../../../NFFrontEnd/NFModelicaBuiltin.mo");
+        if let Err(e) = parse(src, f, f, Grammar::MetaModelica, false, 0.0) {
+            panic!("{f} failed to parse under MetaModelica grammar: {e}");
         }
     }
 

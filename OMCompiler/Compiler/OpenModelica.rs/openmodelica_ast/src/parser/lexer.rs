@@ -1217,7 +1217,7 @@ impl<'s> Lexer<'s> {
             // DER/INNER/OUTER live in BaseModelica_Lexer.g: keywords in every
             // grammar. `der` is readmitted as an identifier where Modelica.g's
             // `identifier` rule applies (see `t_ident`), e.g. `function der`
-            // in ModelicaBuiltin.mo; `inner`/`outer` are never identifiers.
+            // in NFModelicaBuiltin.mo; `inner`/`outer` are never identifiers.
             "der" => TokenKind::Der,
             "discrete" => TokenKind::Discrete,
             "each" => TokenKind::Each,

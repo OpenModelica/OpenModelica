@@ -40,7 +40,7 @@ encapsulated package NFBuiltin
 
 
   Definitions for various builtin Modelica types and variables that can't be
-  defined by ModelicaBuiltin.mo.
+  defined by NFModelicaBuiltin.mo.
   "
 
 public
