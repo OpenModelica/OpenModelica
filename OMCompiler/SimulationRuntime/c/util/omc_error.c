@@ -977,6 +977,17 @@ void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int in
   raiseStreamPrint(threadData, "Index %ld out of bounds [1..%d] for array %s", (long) index, n, array);
 }
 
+/* omc_assert(threadData, omc_dummyFileInfo, msg) of a function, or of an
+ * equation `raise`, which is omc_assert_withEquationIndexes. */
+void omc_assert_message(threadData_t *threadData, void *raise, const int *equationIndexes, const char *msg)
+{
+  if (raise) {
+    ((void (*)(threadData_t*, FILE_INFO, const int*, const char*, ...)) raise)(threadData, omc_dummyFileInfo, equationIndexes, "%s", msg);
+  } else {
+    omc_assert(threadData, omc_dummyFileInfo, "%s", msg);
+  }
+}
+
 void omc_assert_state_sets(int nStateSets, int index)
 {
   assertStreamPrint(NULL, nStateSets > index, "Internal Error: nStateSets mismatch!");

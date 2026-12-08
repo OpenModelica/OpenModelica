@@ -837,7 +837,7 @@ impl Job {
 
 /// The inner equations of a system as the residual function runs them: the
 /// equation functions to call, then `(res_index, exp)` of the residuals.
-fn system_parts(
+pub(super) fn system_parts(
     prefix: &str,
     eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>,
 ) -> Result<(Vec<String>, Vec<(u32, metamodelica::Ref<DAE::Exp>)>)> {
@@ -915,7 +915,7 @@ fn lower_linear(
             params: vec![VTy::Ptr; 4],
             result: None,
             locals: Vec::new(),
-            ops: c_systems::residual_entry(body),
+            ops: c_systems::residual_entry(body, None),
             agg: None,
         });
         return Ok(jobs);
@@ -988,7 +988,7 @@ fn lower_nonlinear(
         params: vec![VTy::Ptr; 4],
         result: None,
         locals: Vec::new(),
-        ops: c_systems::residual_entry(body),
+        ops: c_systems::residual_entry(body, None),
         agg: None,
     };
 

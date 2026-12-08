@@ -77,16 +77,23 @@ const ZERO_STEP: &str = "assertion range step != 0 failed";
 /// A zero step never reaches `stop`; C's generated code asserts on it.
 pub(super) fn emit_step_check(ctx: &mut FnCtx, step: &Option<metamodelica::Ref<DAE::Exp>>, step_l: u32) -> Result<()> {
     match const_step(step) {
-        Some(0) => emit_runtime_error(ctx, ZERO_STEP),
+        Some(0) => emit_zero_step(ctx),
         Some(_) => Ok(()),
         None => {
             ctx.emit(we::Instruction::LocalGet(step_l));
             ctx.emit(we::Instruction::I32Eqz);
             ctx.emit(we::Instruction::If(we::BlockType::Empty));
-            emit_runtime_error(ctx, ZERO_STEP)?;
+            emit_zero_step(ctx)?;
             ctx.emit(we::Instruction::End);
             Ok(())
         }
+    }
+}
+
+pub(super) fn emit_zero_step(ctx: &mut FnCtx) -> Result<()> {
+    match ctx.c_mode() {
+        true => c_runtime::emit_assert_message(ctx, ZERO_STEP),
+        false => emit_runtime_error(ctx, ZERO_STEP),
     }
 }
 
@@ -102,7 +109,7 @@ pub(super) fn emit_range_count(
     // A zero step would divide by zero below, before any loop asserts on it.
     let step_l = match (const_step(step), step) {
         (Some(0), _) => {
-            emit_runtime_error(ctx, ZERO_STEP)?;
+            emit_zero_step(ctx)?;
             None
         }
         (None, Some(e)) => {

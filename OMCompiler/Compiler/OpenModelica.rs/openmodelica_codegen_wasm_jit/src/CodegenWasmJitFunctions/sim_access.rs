@@ -1318,19 +1318,25 @@ pub(super) fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
 
 /// `cr` with its leaf subscripts replaced by the constant element index.
 pub(super) fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::Ref<DAE::ComponentRef> {
+    let subs = index.iter().map(|i| {
+        metamodelica::Ref::new(DAE::Subscript::INDEX {
+            exp: metamodelica::Ref::new(DAE::Exp::ICONST { integer: *i }),
+        })
+    });
+    cref_with_leaf_subscripts(cr, subs.collect())
+}
+
+/// `cr` with its leaf subscripts replaced by `subs`.
+pub(super) fn cref_with_leaf_subscripts(
+    cr: &DAE::ComponentRef,
+    subs: Vec<metamodelica::Ref<DAE::Subscript>>,
+) -> metamodelica::Ref<DAE::ComponentRef> {
     use DAE::ComponentRef as C;
     match cr {
         C::CREF_IDENT { ident, identType, .. } => metamodelica::Ref::new(C::CREF_IDENT {
             ident: ident.clone(),
             identType: identType.clone(),
-            subscriptLst: index
-                .iter()
-                .map(|i| {
-                    metamodelica::Ref::new(DAE::Subscript::INDEX {
-                        exp: metamodelica::Ref::new(DAE::Exp::ICONST { integer: *i }),
-                    })
-                })
-                .collect(),
+            subscriptLst: subs.into_iter().collect(),
         }),
         C::CREF_QUAL {
             ident,
@@ -1341,7 +1347,7 @@ pub(super) fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> meta
             ident: ident.clone(),
             identType: identType.clone(),
             subscriptLst: subscriptLst.clone(),
-            componentRef: cref_with_leaf_subs(componentRef, index),
+            componentRef: cref_with_leaf_subscripts(componentRef, subs),
         }),
         other => metamodelica::Ref::new(other.clone()),
     }
@@ -1349,7 +1355,7 @@ pub(super) fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> meta
 
 /// The 1-based indices a constant `SLICE` subscript selects: `lo:hi`, `lo:s:hi`
 /// or `{i, j, …}` of literals.
-fn const_index_list(exp: &DAE::Exp) -> Option<Vec<i32>> {
+pub(super) fn const_index_list(exp: &DAE::Exp) -> Option<Vec<i32>> {
     match exp {
         DAE::Exp::RANGE { start, step, stop, .. } => {
             let lo = const_index_value(start)?;

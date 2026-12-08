@@ -1664,25 +1664,58 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
 /// its element type, if `cref` has no subscripts and the sizes are known.
 fn sim_elements(cref: &DAE::ComponentRef) -> Option<(Vec<metamodelica::Ref<DAE::ComponentRef>>, Vec<u32>, SigTy)> {
     let (leaf_ty, subs) = cref_leaf(cref)?;
-    if !subs.is_empty() || !matches!(leaf_ty, DAE::Type::T_ARRAY { .. }) {
+    if !matches!(leaf_ty, DAE::Type::T_ARRAY { .. }) {
         return None;
     }
-    let dims = const_dims(leaf_ty).ok()?;
+    let full = const_dims(leaf_ty).ok()?;
     let elem = sig_ty_quiet(array_elem_type(leaf_ty)).ok()?;
-    if dims.is_empty() || !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+    let subs: Vec<&metamodelica::Ref<DAE::Subscript>> = (&**subs).into_iter().collect();
+    if full.is_empty() || !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
         return None;
     }
-    let total: u32 = dims.iter().product();
-    let mut elems = Vec::with_capacity(total as usize);
-    for k in 0..total {
-        let mut rem = k;
-        let mut index = vec![0i32; dims.len()];
-        for (axis, d) in dims.iter().enumerate().rev() {
-            index[axis] = (rem % d) as i32 + 1;
-            rem /= d;
-        }
-        elems.push(cref_with_leaf_subs(cref, &index));
+    if !subs.is_empty() && subs.len() != full.len() {
+        return None;
     }
+    let index = |i: i32| {
+        metamodelica::Ref::new(DAE::Subscript::INDEX {
+            exp: metamodelica::Ref::new(DAE::Exp::ICONST { integer: i }),
+        })
+    };
+    // Per axis: the subscripts it takes, and whether the axis stays.
+    let mut axes = Vec::with_capacity(full.len());
+    for (k, &d) in full.iter().enumerate() {
+        axes.push(match subs.get(k).map(|s| &***s) {
+            None | Some(DAE::Subscript::WHOLEDIM) => ((1..=d as i32).map(index).collect::<Vec<_>>(), true),
+            Some(DAE::Subscript::SLICE { exp }) => (const_index_list(exp)?.into_iter().map(index).collect(), true),
+            Some(DAE::Subscript::INDEX { .. }) => (vec![subs[k].clone()], false),
+            Some(DAE::Subscript::WHOLE_NONEXP { .. }) => return None,
+        });
+    }
+    let dims: Vec<u32> = axes
+        .iter()
+        .filter(|(_, keep)| *keep)
+        .map(|(v, _)| v.len() as u32)
+        .collect();
+    if dims.is_empty() {
+        return None;
+    }
+    let mut elems: Vec<Vec<metamodelica::Ref<DAE::Subscript>>> = vec![Vec::new()];
+    for (choices, _) in &axes {
+        elems = elems
+            .into_iter()
+            .flat_map(|prefix| {
+                choices.iter().map(move |c| {
+                    let mut subs = prefix.clone();
+                    subs.push(c.clone());
+                    subs
+                })
+            })
+            .collect();
+    }
+    let elems = elems
+        .into_iter()
+        .map(|subs| cref_with_leaf_subscripts(cref, subs))
+        .collect();
     Some((elems, dims, elem))
 }
 
@@ -1764,26 +1797,58 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
 }
 
 /// `cref = exp` for a model array of a C model, as `equationArrayCallAssign`
-/// writes it: the data copied into the elements, which must be one after the
-/// other; `false` if `cref` is not such an array.
+/// writes it: the data copied into the elements; `false` if `cref` is not such
+/// an array.
 pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
     use we::Instruction as I;
     let Some((elems, dims, elem)) = sim_elements(cref) else {
         return Ok(false);
     };
-    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or_else(|| not_lowered("sim_assign:913"))?;
+    let contiguous = sim_contiguous(ctx, &elems, &elem)?;
     let src = compile_array(ctx, rhs)?;
-    let dst = array_slot(ctx)?;
-    release(ctx, dst);
-    wrap_sim(ctx, dst, region, rel, &dims)?;
     // `if (!OMC_ERROR_RAISED())`
     ctx.emit_thread_data();
     ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
     ctx.emit(I::I32Eqz);
     ctx.emit(I::If(we::BlockType::Empty));
-    copy_data(ctx, src, dst, &elem);
+    store_sim_elements(ctx, src, &elems, &elem, &dims, contiguous)?;
     ctx.emit(I::End);
     Ok(true)
+}
+
+/// The data of the array at `src` into the model variables `elems`: copied
+/// when they are one after the other, else one at a time.
+fn store_sim_elements(
+    ctx: &mut FnCtx,
+    src: u32,
+    elems: &[metamodelica::Ref<DAE::ComponentRef>],
+    elem: &SigTy,
+    dims: &[u32],
+    contiguous: Option<(c_data::CRegion, u32)>,
+) -> Result<()> {
+    use we::Instruction as I;
+    if let Some((region, rel)) = contiguous {
+        let dst = array_slot(ctx)?;
+        release(ctx, dst);
+        wrap_sim(ctx, dst, region, rel, dims)?;
+        copy_data(ctx, src, dst, elem);
+        return Ok(());
+    }
+    for (k, e) in elems.iter().enumerate() {
+        let value = ctx.alloc_temp(elem.wty());
+        ctx.emit(I::LocalGet(src));
+        ctx.emit(Op::PtrLoad(DATA));
+        ctx.emit(c_runtime::scalar_load(elem.vty(), k as u32 * elem_size(elem)));
+        ctx.emit(I::LocalSet(value));
+        let rhs = RhsSource::Temp {
+            local: value,
+            wty: elem.wty(),
+        };
+        if !compile_sim_cref_assign(ctx, e, rhs)? {
+            return Err(not_lowered("store_sim_elements"));
+        }
+    }
+    Ok(())
 }
 
 /// The value of a constant scalar, as the bytes of its C type.
@@ -1889,16 +1954,11 @@ pub(super) fn copy_into(ctx: &mut FnCtx, src: u32, dst: u32, t: &SigTy) -> Resul
     Ok(())
 }
 
-/// Copy the array at `src` into the elements of the model array `cref`, which
-/// must be one after the other.
+/// Copy the array at `src` into the elements of the model array `cref`.
 pub(super) fn sim_copy_into(ctx: &mut FnCtx, cref: &DAE::ComponentRef, src: u32) -> Result<()> {
     let (elems, dims, elem) = sim_elements(cref).ok_or_else(|| not_lowered("sim_copy_into:1034"))?;
-    let (region, rel) = sim_contiguous(ctx, &elems, &elem)?.ok_or_else(|| not_lowered("sim_copy_into:1035"))?;
-    let dst = array_slot(ctx)?;
-    release(ctx, dst);
-    wrap_sim(ctx, dst, region, rel, &dims)?;
-    copy_data(ctx, src, dst, &elem);
-    Ok(())
+    let contiguous = sim_contiguous(ctx, &elems, &elem)?;
+    store_sim_elements(ctx, src, &elems, &elem, &dims, contiguous)
 }
 
 /// `NOT_LOWERED`, and for the statistics where.

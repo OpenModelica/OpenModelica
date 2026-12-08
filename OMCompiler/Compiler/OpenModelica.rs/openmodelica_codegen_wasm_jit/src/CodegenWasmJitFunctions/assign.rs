@@ -303,6 +303,31 @@ pub(super) fn compile_tuple_assign(
                     DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.sim.is_some() => {
                         c_records::sim_store_flat(ctx, componentRef, vals)?
                     }
+                    // `R(a, b) = f(...)` after alias elimination: each member
+                    // into its argument, as `algStmtAssignWithRhsExpStr`.
+                    DAE::Exp::CALL { expLst: targets, .. } | DAE::Exp::RECORD { exps: targets, .. }
+                        if ctx.native_fn.is_none() && ctx.sim.is_some() =>
+                    {
+                        let fields = flat_fields(r)
+                            .ok_or("CodegenNative: record output not lowered")?
+                            .clone();
+                        let targets: Vec<&metamodelica::Ref<DAE::Exp>> = (&**targets).into_iter().collect();
+                        if targets.len() != fields.len() {
+                            return Err("CodegenNative: record output into this target is not lowered");
+                        }
+                        for ((target, (_, ft)), v) in targets.iter().zip(fields.iter()).zip(vals.iter()) {
+                            let DAE::Exp::CREF { componentRef, .. } = &***target else {
+                                return Err("CodegenNative: record output into this target is not lowered");
+                            };
+                            let rhs = RhsSource::Temp {
+                                local: *v,
+                                wty: ft.wty(),
+                            };
+                            if !compile_sim_cref_assign(ctx, componentRef, rhs)? {
+                                return Err("CodegenNative: record output into this target is not lowered");
+                            }
+                        }
+                    }
                     _ => return Err("CodegenNative: record output into this target is not lowered"),
                 },
                 None => store_fresh_into_tuple_target(ctx, lhs_exp, r, vals[0])?,

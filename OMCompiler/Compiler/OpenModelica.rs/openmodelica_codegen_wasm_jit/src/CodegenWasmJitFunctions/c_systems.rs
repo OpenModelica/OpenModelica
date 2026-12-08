@@ -21,6 +21,30 @@ fn emit_error_check(ctx: &mut FnCtx) {
     ctx.emit(I::End);
 }
 
+/// `threadData->lastEquationSolved = index`.
+fn emit_last_equation(ctx: &mut FnCtx, index: i32) {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Const(index));
+    ctx.emit(I::I32Store(mem_arg(
+        offset_of!(threadData_t, lastEquationSolved) as u32,
+        2,
+    )));
+}
+
+/// `&data->simulationInfo->linearSystemData[system]` in a new local.
+fn emit_ls_data(ctx: &mut FnCtx, system: u32) -> u32 {
+    use super::c_data::abi::LINEAR_SYSTEM_DATA;
+    let local = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(we::Instruction::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, linearSystemData) as u32));
+    ctx.emit(we::Instruction::I32Const(system as i32));
+    ctx.emit(Op::PtrIndex(size_of::<LINEAR_SYSTEM_DATA>() as u32));
+    ctx.emit(we::Instruction::LocalSet(local));
+    local
+}
+
 /// `data->simulationInfo->nonlinearSystemData[system].<field>`, a pointer, in
 /// a new local.
 fn emit_nls_field(ctx: &mut FnCtx, system: u32, field: usize) -> u32 {
@@ -94,13 +118,15 @@ pub(crate) fn emit_nls_equation(
     for (i, cref) in crefs.iter().enumerate() {
         emit_assign_from(ctx, cref, x, i)?;
     }
+    emit_last_equation(ctx, index);
     Ok(())
 }
 
 /// The residual function of the system `index`, with `xloc` and `res` in locals
-/// 2 and 3: the iteration variables, the calls of the inner equation functions
-/// `calls`, and `res[k] = exp` for `residuals`. A nonlinear system first checks
-/// that the iteration variables are finite.
+/// 2 and 3, or in a Jacobian 3 and 4 after `jacobian`: the iteration
+/// variables, the calls of the inner equation functions `calls`, and
+/// `res[k] = exp` for `residuals`. A nonlinear system first checks that the
+/// iteration variables are finite.
 pub(crate) fn emit_residual(
     ctx: &mut FnCtx,
     index: i32,
@@ -110,6 +136,8 @@ pub(crate) fn emit_residual(
     residuals: &[(u32, metamodelica::Ref<DAE::Exp>)],
 ) -> Result<()> {
     use we::Instruction as I;
+    let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
+    let (xloc, res) = if jacobian { (3, 4) } else { (2, 3) };
     ctx.eq = index;
     // `_return:`, where the arrays of the residuals are released.
     ctx.emit(I::Block(we::BlockType::Empty));
@@ -120,7 +148,7 @@ pub(crate) fn emit_residual(
         if !push_dumped_cref(cref, false, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
         }
-        ctx.emit(I::LocalGet(2));
+        ctx.emit(I::LocalGet(xloc));
         ctx.emit(I::F64Load(mem_arg(8 * i as u32, 3)));
         ctx.emit(I::LocalTee(value));
         ctx.emit(I::LocalGet(value));
@@ -132,7 +160,7 @@ pub(crate) fn emit_residual(
         ctx.emit(I::I32Const(index));
         ctx.emit(Op::CStr(name.as_str().into()));
         ctx.emit(I::LocalGet(value));
-        ctx.emit(I::LocalGet(3));
+        ctx.emit(I::LocalGet(res));
         ctx.emit(I::I32Const(crefs.len() as i32));
         emit_sim_time(ctx)?;
         const PARAMS: &[VTy] = &[VTy::Ptr, VTy::I32, VTy::Ptr, VTy::F64, VTy::Ptr, VTy::I32, VTy::F64];
@@ -141,14 +169,18 @@ pub(crate) fn emit_residual(
         ctx.emit(I::End);
     }
     for (i, cref) in crefs.iter().enumerate() {
-        emit_assign_from(ctx, cref, 2, i)?;
+        emit_assign_from(ctx, cref, xloc, i)?;
     }
+    // `f(data, threadData)`, or in a Jacobian `f(data, threadData, jacobian,
+    // parentJacobian)` with both the `parentJacobian` of the system.
+    let params: &[VTy] = if jacobian { &[VTy::Ptr; 4] } else { &[VTy::Ptr; 2] };
     for callee in calls {
-        ctx.emit(I::LocalGet(0));
-        ctx.emit(I::LocalGet(1));
+        for local in [0, 1, 2, 2].into_iter().take(params.len()) {
+            ctx.emit(I::LocalGet(local));
+        }
         ctx.emit(Op::CCall(Arc::new(CFn {
             name: callee.clone().into(),
-            params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+            params: params.into(),
             result: None,
             agg: None,
         })));
@@ -158,18 +190,13 @@ pub(crate) fn emit_residual(
         if !matches!(exp_sigty(exp)?, SigTy::Real | SigTy::Int | SigTy::Bool) {
             return Err("CodegenWasmJit: array residual is not lowered for a C model");
         }
-        ctx.emit(I::LocalGet(3));
+        ctx.emit(I::LocalGet(res));
         let w = compile_exp(ctx, exp)?;
         coerce(ctx, w, WTy::F64);
         ctx.emit(I::F64Store(mem_arg(8 * *res_index, 3)));
     }
     if nonlinear {
-        ctx.emit(I::LocalGet(1));
-        ctx.emit(I::I32Const(index));
-        ctx.emit(I::I32Store(mem_arg(
-            offset_of!(threadData_t, lastEquationSolved) as u32,
-            2,
-        )));
+        emit_last_equation(ctx, index);
     }
     ctx.emit(I::End);
     ctx.c_return = outer;
@@ -189,24 +216,46 @@ pub(crate) fn emit_nls_iteration_vars(ctx: &mut FnCtx, crefs: &[metamodelica::Re
 }
 
 /// `residualFunc(userData, xloc, res, iflag)`: a call of
-/// `body(userData->data, userData->threadData, xloc, res)`.
-pub(crate) fn residual_entry(body: String) -> Vec<Op> {
+/// `body(userData->data, userData->threadData, xloc, res)`, or for the linear
+/// system `jacobian` of a Jacobian of
+/// `body(data, threadData, linearSystemData[jacobian].parentJacobian, xloc, res)`.
+pub(crate) fn residual_entry(body: String, jacobian: Option<u32>) -> Vec<Op> {
+    use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
-    vec![
+    let mut ops = vec![
         I::LocalGet(0).into(),
         Op::PtrLoad(offset_of!(RESIDUAL_USERDATA, data) as u32),
         I::LocalGet(0).into(),
         Op::PtrLoad(offset_of!(RESIDUAL_USERDATA, threadData) as u32),
+    ];
+    if let Some(system) = jacobian {
+        ops.extend([
+            I::LocalGet(0).into(),
+            Op::PtrLoad(offset_of!(RESIDUAL_USERDATA, data) as u32),
+            Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32),
+            Op::PtrLoad(offset_of!(SIMULATION_INFO, linearSystemData) as u32),
+            Op::PtrLoad(
+                system * size_of::<LINEAR_SYSTEM_DATA>() as u32 + offset_of!(LINEAR_SYSTEM_DATA, parentJacobian) as u32,
+            ),
+        ]);
+    }
+    let params: &[VTy] = if jacobian.is_some() {
+        &[VTy::Ptr; 5]
+    } else {
+        &[VTy::Ptr; 4]
+    };
+    ops.extend([
         I::LocalGet(1).into(),
         I::LocalGet(2).into(),
         Op::CCall(Arc::new(CFn {
             name: body.into(),
-            params: (&[VTy::Ptr; 4][..]).into(),
+            params: params.into(),
             result: None,
             agg: None,
         })),
         I::End.into(),
-    ]
+    ]);
+    ops
 }
 
 /// The equation function of the linear system `index`, number `system` of
@@ -217,14 +266,22 @@ pub(crate) fn emit_ls_equation(
     system: u32,
     vars: &[metamodelica::Ref<DAE::ComponentRef>],
 ) -> Result<()> {
+    use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     const NOT_REAL: &str = "CodegenWasmJit: linear system variable is not a Real variable";
     ctx.eq = index;
+    let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
     let aux = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(Op::CScratch(8 * vars.len().max(1) as u32));
     ctx.emit(I::LocalSet(aux));
-    // `aux_x` starts from the values of the step before.
-    for (i, cref) in vars.iter().enumerate() {
+    // `aux_x` starts from the values of the step before; a Jacobian has only
+    // the values now.
+    for (i, cref) in vars.iter().enumerate().filter(|_| jacobian) {
+        ctx.emit(I::LocalGet(aux));
+        emit_read(ctx, cref)?;
+        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    }
+    for (i, cref) in vars.iter().enumerate().filter(|_| !jacobian) {
         let off = {
             let sim = ctx.sim()?;
             let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_REAL)?;
@@ -235,17 +292,29 @@ pub(crate) fn emit_ls_equation(
         };
         let c = ctx.sim()?.c_data.clone().ok_or(NOT_REAL)?;
         let (region, rel) = c.resolve(plain_off(off)?)?;
-        if region != super::c_data::CRegion::RealVars {
-            return Err(NOT_REAL);
-        }
+        // `crefOld` of a parameter is the parameter.
+        let old = match region {
+            super::c_data::CRegion::RealVars => super::c_data::CRegion::RealVarsOld,
+            super::c_data::CRegion::RealParameter => region,
+            _ => {
+                note_decline(|| format!("linear system variable in region {region:?}"));
+                return Err(NOT_REAL);
+            }
+        };
         ctx.emit(I::LocalGet(aux));
-        ctx.emit_c_base(super::c_data::CRegion::RealVarsOld)?;
+        ctx.emit_c_base(old)?;
         ctx.emit(I::F64Load(mem_arg(rel, 3)));
         ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
     }
     ctx.emit(I::I32Const(index));
     emit_sim_time(ctx)?;
     ctx.emit(runtime_call("omc_ls_solving_message", &[VTy::I32, VTy::F64], None));
+    if jacobian {
+        let ls = emit_ls_data(ctx, system);
+        ctx.emit(I::LocalGet(ls));
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::PtrStore(offset_of!(LINEAR_SYSTEM_DATA, parentJacobian) as u32));
+    }
     ctx.emit(I::LocalGet(0));
     ctx.emit(I::LocalGet(1));
     ctx.emit(I::I32Const(system as i32));
@@ -264,6 +333,7 @@ pub(crate) fn emit_ls_equation(
     for (i, cref) in vars.iter().enumerate() {
         emit_assign_from(ctx, cref, aux, i)?;
     }
+    emit_last_equation(ctx, index);
     Ok(())
 }
 

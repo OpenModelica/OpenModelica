@@ -634,6 +634,25 @@ pub(super) fn compile_tsub(
     attr: &DAE::CallAttributes,
     ix: i32,
 ) -> Result<Option<WTy>> {
+    let scalar = |r: &SigTy| matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool);
+    let Some((local, r)) = tsub_output(ctx, path, args, attr, ix, scalar)? else {
+        return Ok(None);
+    };
+    ctx.emit(we::Instruction::LocalGet(local));
+    Ok(Some(r.wty()))
+}
+
+/// Output `ix` of a call whose type `accept` takes, in a local; the String
+/// outputs that are dropped are released. `None` if the function is not
+/// native.
+fn tsub_output(
+    ctx: &mut FnCtx,
+    path: &Absyn::Path,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    attr: &DAE::CallAttributes,
+    ix: i32,
+    accept: impl Fn(&SigTy) -> bool,
+) -> Result<Option<(u32, SigTy)>> {
     if attr.builtin || attr.isFunctionPointerCall {
         return Ok(None);
     }
@@ -648,7 +667,7 @@ pub(super) fn compile_tsub(
         .get(k)
         .cloned()
         .ok_or("CodegenNative: tuple subscript out of range")?;
-    if !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool) {
+    if !accept(&r) {
         return Err("CodegenNative: tuple subscript of this type not lowered");
     }
     let outs = emit_function_call_values(ctx, f, args, &attr.ty)?;
@@ -657,8 +676,7 @@ pub(super) fn compile_tsub(
             release_string(ctx, o[0]);
         }
     }
-    ctx.emit(we::Instruction::LocalGet(outs[k][0]));
-    Ok(Some(r.wty()))
+    Ok(Some((outs[k][0], r)))
 }
 
 /// An `if` whose condition almost never holds: the `nop` in front marks it, as
@@ -740,7 +758,10 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         }
         DAE::Exp::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;
-            let functions = ctx.c_function(&mangled).ok_or(NOT_LOWERED)?;
+            let Some(functions) = ctx.c_function(&mangled) else {
+                note_decline(|| format!("String result of {mangled}, which is not native"));
+                return Err(NOT_LOWERED);
+            };
             let f = &functions[&mangled];
             if f.results.first() != Some(&SigTy::Str) {
                 return Err(NOT_LOWERED);
@@ -771,6 +792,13 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(I::LocalSet(out));
             ctx.emit(I::End);
             return Ok(out);
+        }
+        DAE::Exp::TSUB { exp, ix, .. } if let DAE::Exp::CALL { path, expLst, attr } = &**exp => {
+            let string = |r: &SigTy| *r == SigTy::Str;
+            return match tsub_output(ctx, path, expLst, attr, *ix, string)? {
+                Some((local, _)) => Ok(local),
+                None => Err(NOT_LOWERED),
+            };
         }
         DAE::Exp::SCONST { string } => emit_string_literal(ctx, string),
         DAE::Exp::SHARED_LITERAL { exp, .. } | DAE::Exp::BOX { exp } => return emit_string(ctx, exp),
@@ -856,7 +884,10 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 _ => return Err("CodegenWasmJit: String() of these arguments not lowered for a C model"),
             }
         }
-        _ => return Err(NOT_LOWERED),
+        other => {
+            note_decline(|| format!("String expression {}", dumped_exp(other).unwrap_or_default()));
+            return Err(NOT_LOWERED);
+        }
     }
     ctx.emit(I::LocalSet(out));
     Ok(out)
@@ -865,6 +896,27 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
 static ASSERT_SITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// `assertCommon` of the C templates in an equation: the message goes through
+/// `omc_assert(threadData, omc_dummyFileInfo, msg)` in a function, else with
+/// the equation indexes, then `OMC_ERROR_CHECK`.
+pub(super) fn emit_assert_message(ctx: &mut FnCtx, msg: &str) -> Result<()> {
+    ctx.emit_thread_data();
+    match ctx.native_fn.is_some() {
+        true => {
+            ctx.emit(Op::CSize(0));
+            ctx.emit(Op::CSize(0));
+        }
+        false => {
+            ctx.emit(Op::CSymbol("omc_assert_withEquationIndexes"));
+            ctx.emit(Op::PtrLoad(0));
+            ctx.emit(Op::CInts([1, ctx.eq].into()));
+        }
+    }
+    ctx.emit(Op::CStr(msg.into()));
+    ctx.emit(runtime_call("omc_assert_message", &[VTy::Ptr; 4], None));
+    ctx.emit_error_check();
+    Ok(())
+}
+
 /// `omc_assert_equation` (util/omc_error.h).
 pub(super) fn emit_assert(
     ctx: &mut FnCtx,

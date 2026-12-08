@@ -7,7 +7,7 @@ use core::mem::offset_of;
 use super::native::{Job, State, Work, list_specs, spec_work};
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{CContext, DISCRETE_CALL, ERROR_STATE, NEED_TO_ITERATE, abi};
-use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
+use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg, note_decline};
 use we::Instruction as I;
 
 /// util/rtclock.h.
@@ -389,33 +389,43 @@ pub(super) fn glue(
         let in_loop = lst(&sim_code.zeroCrossings)
             .chain(lst(&sim_code.relations))
             .any(|zc| zc.iter.is_some());
+        let detail = crate::CodegenWasmJitFunctions::take_decline_detail().unwrap_or_default();
         glue_declined(
             prefix,
             "_05evt.c",
-            if in_loop {
-                "a zero crossing in a for-loop"
-            } else {
-                "an event function that is not lowered"
+            &match in_loop {
+                true => "a zero crossing in a for-loop".to_string(),
+                false => format!("an event function that is not lowered {detail}"),
             },
         );
     }
 
     // `simulationFile_nls`.
+    let declined = |file: &str| {
+        let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
+        glue_declined(prefix, file, detail.as_deref().unwrap_or("not lowered"));
+    };
     if let Some(systems) = nonlinear_file(sim_code, prefix, state, done) {
         work.extend(systems);
         files.push("_02nls.c");
+    } else {
+        declined("_02nls.c");
     }
 
     // `simulationFile_lsy`.
-    if let Some(systems) = linear_file(sim_code, prefix, done) {
+    if let Some(systems) = linear_file(sim_code, prefix, state, done, by_name, literals) {
         work.extend(systems);
         files.push("_03lsy.c");
+    } else {
+        declined("_03lsy.c");
     }
 
     // `simulationFile_jac`.
     if let Some(jacobians) = jacobian_file(sim_code, prefix, state, by_name, literals) {
         work.extend(jacobians);
         files.push("_12jac.c");
+    } else {
+        declined("_12jac.c");
     }
 
     // The files that have no code: the mixed systems of a model without them,
@@ -659,38 +669,35 @@ fn removed_initial(
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
 ) -> Option<Work> {
-    use crate::CodegenWasmJitFunctions::{c_arrays, c_runtime};
+    use crate::CodegenWasmJitFunctions::c_runtime;
     let sim = SimCtx {
         c_context: CContext::Other,
         ..state.sim.clone()
     };
     let mut ctx = FnCtx::new_native(sim, by_name, literals);
-    ctx.emit(I::Block(we::BlockType::Empty));
-    ctx.c_return = Some(ctx.ctrl_depth());
-    for eq in lst(&sim_code.removedInitialEquations) {
-        match &**eq {
-            SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } if matches!(&**exp, DAE::Exp::SCONST { .. }) => {}
-            SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } => {
-                c_runtime::emit_removed_residual(&mut ctx, exp).ok()?;
-            }
-            SimCode::SimEqSystem::SES_FOR_RESIDUAL { .. } => return None,
-            SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
-            other => {
-                ctx.emit(I::LocalGet(0));
-                ctx.emit(I::LocalGet(1));
-                ctx.emit(Op::CCall(Arc::new(CFn {
-                    name: format!("{prefix}_eqFunction_{}", general_index(other)?).into(),
-                    params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
-                    result: None,
-                    agg: None,
-                })));
+    in_return_block(&mut ctx, |ctx| {
+        for eq in lst(&sim_code.removedInitialEquations) {
+            match &**eq {
+                SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } if matches!(&**exp, DAE::Exp::SCONST { .. }) => {}
+                SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } => {
+                    c_runtime::emit_removed_residual(ctx, exp).ok()?;
+                }
+                SimCode::SimEqSystem::SES_FOR_RESIDUAL { .. } => return None,
+                SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
+                other => {
+                    ctx.emit(I::LocalGet(0));
+                    ctx.emit(I::LocalGet(1));
+                    ctx.emit(Op::CCall(Arc::new(CFn {
+                        name: format!("{prefix}_eqFunction_{}", general_index(other)?).into(),
+                        params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+                        result: None,
+                        agg: None,
+                    })));
+                }
             }
         }
-    }
-    ctx.emit(I::End);
-    ctx.c_return = None;
-    let slots = ctx.c_slots.clone();
-    c_arrays::release_slots(&mut ctx, &slots);
+        Some(())
+    })?;
     ctx.emit(I::I32Const(0));
     let (locals, ops) = ctx.finish_native();
     Some(Work::Function(Job {
@@ -735,6 +742,24 @@ fn state_sets(
         }),
         b.job(format!("{prefix}_initializeStateSets"), None),
     ])
+}
+
+/// `body` in the `_return:` block of a C function, then the release of the
+/// array temporaries that it made.
+fn in_return_block<T>(ctx: &mut FnCtx, body: impl FnOnce(&mut FnCtx) -> Option<T>) -> Option<T> {
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.c_return = Some(ctx.ctrl_depth());
+    let out = body(ctx)?;
+    ctx.emit(I::End);
+    ctx.c_return = None;
+    let slots = ctx.c_slots.clone();
+    crate::CodegenWasmJitFunctions::c_arrays::release_slots(ctx, &slots);
+    Some(out)
+}
+
+/// The value of `r`; its error is noted as the reason of a decline.
+fn noted<T>(r: metamodelica::Result<T>) -> Option<T> {
+    r.map_err(|e| note_decline(|| e.to_string())).ok()
 }
 
 /// With `OMC_NATIVE_STATS=2`: why a file of the C templates stays C.
@@ -907,16 +932,9 @@ fn store_delayed(
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
 ) -> Option<Work> {
-    use crate::CodegenWasmJitFunctions::c_arrays;
     let delayed = super::aux_fns::delayed_exps(sim_code).ok()?;
     let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
-    ctx.emit(I::Block(we::BlockType::Empty));
-    ctx.c_return = Some(ctx.ctrl_depth());
-    ctx.emit_store_delayed(&delayed).ok()?;
-    ctx.emit(I::End);
-    ctx.c_return = None;
-    let slots = ctx.c_slots.clone();
-    c_arrays::release_slots(&mut ctx, &slots);
+    in_return_block(&mut ctx, |ctx| ctx.emit_store_delayed(&delayed).ok())?;
     ctx.emit(I::I32Const(0));
     let (locals, ops) = ctx.finish_native();
     Some(Work::Function(Job {
@@ -1004,13 +1022,7 @@ fn attribute_equations(
             };
             let mut ctx = FnCtx::new_native(sim, by_name, literals);
             ctx.eq = *index;
-            ctx.emit(I::Block(we::BlockType::Empty));
-            ctx.c_return = Some(ctx.ctrl_depth());
-            emit_attribute_assign(&mut ctx, cref, exp, attribute).ok()?;
-            ctx.emit(I::End);
-            ctx.c_return = None;
-            let slots = ctx.c_slots.clone();
-            crate::CodegenWasmJitFunctions::c_arrays::release_slots(&mut ctx, &slots);
+            in_return_block(&mut ctx, |ctx| emit_attribute_assign(ctx, cref, exp, attribute).ok())?;
             let (locals, ops) = ctx.finish_native();
             work.push(Work::Function(Job::equation(
                 format!("{prefix}_eqFunction_{index}"),
@@ -1024,7 +1036,7 @@ fn attribute_equations(
 }
 
 /// The functions of `simulationFile_evt`, or `None` when one of them is not
-/// lowered. Events in for-loops are not lowered.
+/// lowered. Zero crossings in for-loops are not lowered.
 fn events(
     sim_code: &SimCode::SimCode,
     prefix: &str,
@@ -1059,14 +1071,12 @@ fn events(
             iter,
         } = event
         {
-            if iter.is_some() {
-                return None;
-            }
-            samples.push((*index, startExp.clone(), intervalExp.clone()));
+            let iters = iter.as_ref().map(|it| lst(it).cloned().collect()).unwrap_or_default();
+            samples.push((*index, startExp.clone(), intervalExp.clone(), iters));
         }
     }
     let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
-    c_events::emit_init_sample(&mut ctx, &samples).ok()?;
+    in_return_block(&mut ctx, |ctx| noted(c_events::emit_init_sample(ctx, &samples)))?;
     work.push(pointer_job(ctx, "function_initSample", vec![VTy::Ptr; 2], None));
 
     // The zero crossings and the relations, without the iterator of a loop
@@ -1140,7 +1150,7 @@ fn events(
 
     // `function_ZeroCrossings(data, threadData, gout)`.
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
-    c_events::emit_zero_crossings(&mut ctx, &crossings).ok()?;
+    in_return_block(&mut ctx, |ctx| noted(c_events::emit_zero_crossings(ctx, &crossings)))?;
     ctx.emit(I::I32Const(0));
     work.push(pointer_job(
         ctx,
@@ -1169,7 +1179,7 @@ fn events(
 
     // `function_updateRelations(data, threadData, evalforZeroCross)`.
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
-    c_events::emit_update_relations(&mut ctx, &relations).ok()?;
+    in_return_block(&mut ctx, |ctx| noted(c_events::emit_update_relations(ctx, &relations)))?;
     ctx.emit(I::I32Const(0));
     work.push(pointer_job(
         ctx,
@@ -1186,7 +1196,8 @@ fn events(
         }
     }
     let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
-    c_events::emit_next_time_event(&mut ctx, &triggers).ok()?;
+    let next = in_return_block(&mut ctx, |ctx| noted(c_events::emit_next_time_event(ctx, &triggers)))?;
+    ctx.emit(I::LocalGet(next));
     work.push(pointer_job(
         ctx,
         "function_nextTimeEvent",
@@ -1570,7 +1581,14 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
 /// The functions of `simulationFile_lsy` that are not the residual or the
 /// matrix functions: the static data of each system and `initialLinearSystem`.
 /// `None` when a system or one of its inner equations is not native.
-fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, done: &HashSet<i32>) -> Option<Vec<Work>> {
+fn linear_file(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
     use SimCode::SimEqSystem as E;
     use abi::LINEAR_SYSTEM_DATA as S;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
@@ -1592,7 +1610,18 @@ fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, done: &HashSet<i32>) -
             continue;
         };
         let index = ls.index;
-        if alternativeTearing.is_some() || !done.contains(&index) || !lst(&ls.residual).all(|eq| is_native(eq, done)) {
+        if ls.partOfJac && alternativeTearing.is_none() {
+            work.extend(jacobian_linear_residual(
+                sim_code, prefix, state, by_name, literals, ls,
+            )?);
+        } else if alternativeTearing.is_some()
+            || !done.contains(&index)
+            || !lst(&ls.residual).all(|eq| is_native(eq, done))
+        {
+            note_decline(|| match alternativeTearing.is_some() {
+                true => format!("linear system {index} with dynamic tearing"),
+                false => format!("linear system {index} is not native"),
+            });
             return None;
         }
 
@@ -1804,6 +1833,80 @@ fn jacobian_slots(
     Some(Arc::new(slots))
 }
 
+/// `residualFunc<index>` of the linear system `ls` of a Jacobian, and the
+/// equations that it calls, in the context of the Jacobian that holds it.
+fn jacobian_linear_residual(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    ls: &SimCode::LinearSystem,
+) -> Option<Vec<Work>> {
+    use super::native::{lower_one, system_parts};
+    use crate::CodegenWasmJitFunctions::c_systems;
+    let index = ls.index;
+    if ls.jacobianMatrix.is_none() {
+        note_decline(|| format!("linear system {index} of a Jacobian without its own Jacobian"));
+        return None;
+    }
+    let holds = |jm: &&metamodelica::Ref<SimCode::JacobianMatrix>| {
+        lst(&jm.columns)
+            .flat_map(|c| lst(&c.columnEqns).chain(lst(&c.constantEqns)))
+            .any(|eq| matches!(&**eq, SimCode::SimEqSystem::SES_LINEAR { lSystem, .. } if lSystem.index == index))
+    };
+    let Some(jm) = lst(&sim_code.jacobianMatrices).find(holds) else {
+        note_decline(|| format!("linear system {index} is in no Jacobian"));
+        return None;
+    };
+    let sim = SimCtx {
+        c_context: CContext::Jacobian,
+        vars: state.sim.vars.with_overlay(jacobian_slots(jm)?),
+        ..state.sim.clone()
+    };
+    let job = |ctx: FnCtx, name: String, params: usize| {
+        let (locals, ops) = ctx.finish_native();
+        Work::Function(Job {
+            name,
+            params: vec![VTy::Ptr; params],
+            result: None,
+            locals,
+            ops,
+            agg: None,
+        })
+    };
+    let mut work = Vec::new();
+    for eq in lst(&ls.residual) {
+        if let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } = &**eq {
+            let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+            noted(lower_one(&mut ctx, eq, *index))?;
+            work.push(job(ctx, format!("{prefix}_eqFunction_{index}"), 4));
+        }
+    }
+    let (calls, residuals) = noted(system_parts(prefix, &ls.residual))?;
+    if calls.len() != work.len() {
+        note_decline(|| format!("linear system {index} of a Jacobian calls an equation that is not lowered"));
+        return None;
+    }
+    let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
+    let body = format!("{prefix}_residualFunc{index}_body");
+    let mut ctx = FnCtx::new_native_params(sim, by_name, literals, 5);
+    noted(c_systems::emit_residual(
+        &mut ctx, index, false, &vars, &calls, &residuals,
+    ))?;
+    work.push(job(ctx, body.clone(), 5));
+    let system = u32::try_from(ls.indexLinearSystem).ok()?;
+    work.push(Work::Function(Job {
+        name: format!("residualFunc{index}"),
+        params: vec![VTy::Ptr; 4],
+        result: None,
+        locals: Vec::new(),
+        ops: c_systems::residual_entry(body, Some(system)),
+        agg: None,
+    }));
+    Some(work)
+}
+
 /// The equations of a column of a Jacobian in native code: a function for each
 /// equation, and `list`, a function with the code of all of them. `None` for
 /// an equation that is not an assignment or is not lowered.
@@ -1816,6 +1919,7 @@ fn jacobian_equations(
     list: &str,
 ) -> Option<Vec<Work>> {
     use super::native::{emit_error_return, lower_one};
+    use crate::CodegenWasmJitFunctions::c_systems;
     let mut work = Vec::new();
     let job = |ctx: FnCtx, name: String| {
         let (locals, ops) = ctx.finish_native();
@@ -1828,13 +1932,31 @@ fn jacobian_equations(
             agg: None,
         })
     };
+    let lower = |ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>| match &**eq {
+        SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } => noted(lower_one(ctx, eq, *index)),
+        SimCode::SimEqSystem::SES_LINEAR {
+            lSystem,
+            alternativeTearing: None,
+            ..
+        } if lSystem.partOfJac => {
+            let system = u32::try_from(lSystem.indexLinearSystem).ok()?;
+            let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&lSystem.vars).map(|v| v.name.clone()).collect();
+            noted(c_systems::emit_ls_equation(ctx, lSystem.index, system, &vars))
+        }
+        other => {
+            note_decline(|| {
+                format!(
+                    "an equation of kind {} in a Jacobian",
+                    super::equations::eq_kind_name(other)
+                )
+            });
+            None
+        }
+    };
     let mut fused = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
     for eq in eqs {
-        let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } = &***eq else {
-            return None;
-        };
         let from = fused.instr_len();
-        lower_one(&mut fused, eq, *index).ok()?;
+        lower(&mut fused, eq)?;
         if fused.calls_c_since(from) {
             emit_error_return(&mut fused);
         }
@@ -1843,7 +1965,7 @@ fn jacobian_equations(
     for eq in eqs {
         let index = eq_index_of(eq);
         let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-        lower_one(&mut ctx, eq, index).ok()?;
+        lower(&mut ctx, eq)?;
         work.push(job(ctx, format!("{prefix}_eqFunction_{index}")));
     }
     Some(work)
@@ -1871,6 +1993,7 @@ fn jacobian_file(
             || !jm.generic_loop_calls.is_empty()
             || columns.len() > 1
         {
+            note_decline(|| format!("jacobian {name}: sparsity matrix, generic loop calls or several columns"));
             return None;
         }
         let constant_eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> =
@@ -1881,11 +2004,13 @@ fn jacobian_file(
         let rows = columns.first().map_or(0, |c| c.numberOfResultVars);
         let trivial = jm.seedVars.is_empty() || (columns.len() == 1 && rows == 0);
         if columns.is_empty() && !jm.seedVars.is_empty() {
+            note_decline(|| format!("jacobian {name} has seed variables and no column"));
             return None;
         }
 
         // `generateMatrix`: without rows or seeds the templates emit no equations.
         if trivial && has_equations {
+            note_decline(|| format!("jacobian {name} has equations and no rows"));
             return None;
         }
         let column_list = format!("{prefix}_nativeJac{name}_column");

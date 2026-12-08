@@ -20,7 +20,7 @@ pub(crate) fn emit_resizable_assign(
 ) -> Result<()> {
     let call = lookup_call(ctx, call_index)?;
     let iters: Vec<&BackendDAE::SimIterator> = (&**iters).into_iter().collect();
-    emit_loops(ctx, &iters, &mut |ctx| emit_call_body(ctx, &call))
+    emit_loops(ctx, &iters, &mut |ctx, _| emit_call_body(ctx, &call))
 }
 
 /// `SES_GENERIC_ASSIGN`: run call `call_index` for each index in `scal_indices`.
@@ -439,15 +439,46 @@ fn iter_sub_iter(iter: &BackendDAE::SimIterator) -> &SubIters {
     }
 }
 
+/// The iteration of one loop of [`emit_loops`].
+#[derive(Clone, Copy)]
+pub(crate) enum LoopPosition {
+    Range { it: u32, start: u32, step: u32 },
+    List { counter: u32 },
+}
+
+impl LoopPosition {
+    /// C's `forIteratorBody`: the zero-based iteration.
+    pub(crate) fn emit(self, ctx: &mut FnCtx) {
+        use we::Instruction as I;
+        match self {
+            LoopPosition::Range { it, start, step } => {
+                ctx.emit(I::LocalGet(it));
+                ctx.emit(I::LocalGet(start));
+                ctx.emit(I::I32Sub);
+                ctx.emit(I::LocalGet(step));
+                ctx.emit(I::I32DivS);
+            }
+            LoopPosition::List { counter } => ctx.emit(I::LocalGet(counter)),
+        }
+    }
+}
+
+type LoopBody<'a> = dyn FnMut(&mut FnCtx, &[LoopPosition]) -> Result<()> + 'a;
+
 /// C's `forIterator`: nested loops over `iters`, outermost first.
-fn emit_loops(
+pub(crate) fn emit_loops(ctx: &mut FnCtx, iters: &[&BackendDAE::SimIterator], body: &mut LoopBody) -> Result<()> {
+    emit_loops_at(ctx, iters, &mut Vec::new(), body)
+}
+
+fn emit_loops_at(
     ctx: &mut FnCtx,
     iters: &[&BackendDAE::SimIterator],
-    body: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
+    positions: &mut Vec<LoopPosition>,
+    body: &mut LoopBody,
 ) -> Result<()> {
     use we::Instruction as I;
     let Some((iter, rest)) = iters.split_first() else {
-        return body(ctx);
+        return body(ctx, positions);
     };
     let BackendDAE::SimIterator::SIM_ITERATOR_RANGE {
         name,
@@ -458,7 +489,7 @@ fn emit_loops(
         ..
     } = iter
     else {
-        return emit_list_loop(ctx, iter, rest, body);
+        return emit_list_loop(ctx, iter, rest, positions, body);
     };
     let it = ctx.alloc_temp(WTy::I32);
     let start_l = ctx.alloc_temp(WTy::I32);
@@ -482,7 +513,13 @@ fn emit_loops(
     ctx.emit(I::I32Eqz);
     ctx.emit(I::BrIf(1));
     let sub_bounds = emit_sub_iters(ctx, sub_iter, it)?;
-    emit_loops(ctx, rest, body)?;
+    positions.push(LoopPosition::Range {
+        it,
+        start: start_l,
+        step: step_l,
+    });
+    emit_loops_at(ctx, rest, positions, body)?;
+    positions.pop();
     for b in sub_bounds.into_iter().rev() {
         unbind_iter(ctx, b);
     }
@@ -502,7 +539,8 @@ fn emit_list_loop(
     ctx: &mut FnCtx,
     iter: &BackendDAE::SimIterator,
     rest: &[&BackendDAE::SimIterator],
-    body: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
+    positions: &mut Vec<LoopPosition>,
+    body: &mut LoopBody,
 ) -> Result<()> {
     use we::Instruction as I;
     let BackendDAE::SimIterator::SIM_ITERATOR_LIST {
@@ -540,7 +578,9 @@ fn emit_list_loop(
     ctx.emit(I::I32Add);
     ctx.emit(I::LocalSet(counter));
     let sub_bounds = emit_sub_iters(ctx, sub_iter, counter)?;
-    emit_loops(ctx, rest, body)?;
+    positions.push(LoopPosition::List { counter: k });
+    emit_loops_at(ctx, rest, positions, body)?;
+    positions.pop();
     for b in sub_bounds.into_iter().rev() {
         unbind_iter(ctx, b);
     }

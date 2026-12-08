@@ -31,12 +31,19 @@ fn emit_timer(ctx: &mut FnCtx, function: &'static str, result: Option<VTy>) {
     ctx.emit(I::End);
 }
 
-/// `function_initSample`: start and interval of each sample
-/// `(index, start, interval)`, in the other context.
-pub(crate) fn emit_init_sample(
-    ctx: &mut FnCtx,
-    samples: &[(i32, metamodelica::Ref<DAE::Exp>, metamodelica::Ref<DAE::Exp>)],
-) -> Result<()> {
+/// A sample of `function_initSample`: index, start, interval and the
+/// iterators of the for-loop around it.
+pub(crate) type Sample = (
+    i32,
+    metamodelica::Ref<DAE::Exp>,
+    metamodelica::Ref<DAE::Exp>,
+    Vec<openmodelica_backend_types::BackendDAE::SimIterator>,
+);
+
+/// `function_initSample`. A sample in a for-loop takes one entry per iteration,
+/// at its flattened iteration after the entries before it.
+pub(crate) fn emit_init_sample(ctx: &mut FnCtx, samples: &[Sample]) -> Result<()> {
+    use openmodelica_backend_types::BackendDAE::SimIterator as S;
     use we::Instruction as I;
     set_context(ctx, CContext::Other);
     let info = ctx.alloc_temp(VTy::Ptr);
@@ -44,33 +51,104 @@ pub(crate) fn emit_init_sample(
     ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(offset_of!(MODEL_DATA, samplesInfo) as u32));
     ctx.emit(I::LocalSet(info));
-    for (i, (index, start, interval)) in samples.iter().enumerate() {
-        let at = (i * size_of::<SAMPLE_INFO>()) as u32;
-        let values = [
-            (start, offset_of!(SAMPLE_INFO, start)),
-            (interval, offset_of!(SAMPLE_INFO, interval)),
-        ];
-        // The expressions first, as the statements before the assignments in C.
-        let mut locals = Vec::new();
-        for (exp, field) in values {
-            let w = compile_exp(ctx, exp)?;
-            coerce(ctx, w, WTy::F64);
-            let value = ctx.alloc_temp(WTy::F64);
-            ctx.emit(I::LocalSet(value));
-            locals.push((value, field));
+    let i = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(i));
+    for (index, start, interval, iters) in samples {
+        if iters.is_empty() {
+            emit_sample(ctx, info, i, None, *index, start, interval)?;
+            emit_increment(ctx, i);
+            continue;
         }
-        let index_at = at + offset_of!(SAMPLE_INFO, index) as u32;
-        ctx.emit(I::LocalGet(info));
-        ctx.emit(Op::CLong(*index));
-        ctx.emit(match size_of::<core::ffi::c_long>() {
-            8 => Op::PtrStore(index_at),
-            _ => I::I32Store(mem_arg(index_at, 2)).into(),
-        });
-        for (value, field) in locals {
-            ctx.emit(I::LocalGet(info));
-            ctx.emit(I::LocalGet(value));
-            ctx.emit(I::F64Store(mem_arg(at + field as u32, 3)));
-        }
+        let base = ctx.alloc_temp(WTy::I32);
+        ctx.emit(I::LocalGet(i));
+        ctx.emit(I::LocalSet(base));
+        let iters: Vec<&S> = iters.iter().collect();
+        set_context(ctx, CContext::ZeroCrossings);
+        generic_calls::emit_loops(ctx, &iters, &mut |ctx, positions| {
+            let tmp = ctx.alloc_temp(WTy::I32);
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::LocalSet(tmp));
+            for (iter, position) in iters.iter().zip(positions).rev() {
+                position.emit(ctx);
+                match iter {
+                    S::SIM_ITERATOR_RANGE { size, .. } => {
+                        let w = compile_exp(ctx, size)?;
+                        coerce(ctx, w, WTy::I32);
+                    }
+                    S::SIM_ITERATOR_LIST { size, .. } => ctx.emit(I::I32Const(*size)),
+                }
+                ctx.emit(I::LocalGet(tmp));
+                ctx.emit(I::I32Mul);
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalSet(tmp));
+            }
+            set_context(ctx, CContext::Other);
+            emit_sample(ctx, info, base, Some(tmp), *index, start, interval)?;
+            emit_increment(ctx, i);
+            set_context(ctx, CContext::ZeroCrossings);
+            Ok(())
+        })?;
+        set_context(ctx, CContext::Other);
+    }
+    Ok(())
+}
+
+fn emit_increment(ctx: &mut FnCtx, local: u32) {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(local));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(local));
+}
+
+/// `samplesInfo[at + tmp] = {index + tmp, start, interval}`.
+fn emit_sample(
+    ctx: &mut FnCtx,
+    info: u32,
+    at: u32,
+    tmp: Option<u32>,
+    index: i32,
+    start: &metamodelica::Ref<DAE::Exp>,
+    interval: &metamodelica::Ref<DAE::Exp>,
+) -> Result<()> {
+    use we::Instruction as I;
+    // The expressions first, as the statements before the assignments in C.
+    let mut values = Vec::new();
+    for (exp, field) in [
+        (start, offset_of!(SAMPLE_INFO, start)),
+        (interval, offset_of!(SAMPLE_INFO, interval)),
+    ] {
+        let w = compile_exp(ctx, exp)?;
+        coerce(ctx, w, WTy::F64);
+        let value = ctx.alloc_temp(WTy::F64);
+        ctx.emit(I::LocalSet(value));
+        values.push((value, field as u32));
+    }
+    let entry = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(info));
+    ctx.emit(I::LocalGet(at));
+    if let Some(tmp) = tmp {
+        ctx.emit(I::LocalGet(tmp));
+        ctx.emit(I::I32Add);
+    }
+    ctx.emit(Op::PtrIndex(size_of::<SAMPLE_INFO>() as u32));
+    ctx.emit(I::LocalSet(entry));
+    ctx.emit(I::LocalGet(entry));
+    ctx.emit(Op::CLong(index));
+    if let Some(tmp) = tmp {
+        ctx.emit(I::LocalGet(tmp));
+        ctx.emit(I::I32Add);
+    }
+    let index_at = offset_of!(SAMPLE_INFO, index) as u32;
+    ctx.emit(match size_of::<core::ffi::c_long>() {
+        8 => Op::PtrStore(index_at),
+        _ => I::I32Store(mem_arg(index_at, 2)).into(),
+    });
+    for (value, field) in values {
+        ctx.emit(I::LocalGet(entry));
+        ctx.emit(I::LocalGet(value));
+        ctx.emit(I::F64Store(mem_arg(field, 3)));
     }
     Ok(())
 }
@@ -231,8 +309,8 @@ pub(crate) fn emit_update_relations(ctx: &mut FnCtx, relations: &[metamodelica::
 }
 
 /// `function_nextTimeEvent`: the earliest trigger `(time, after)` later than
-/// now, or `DBL_MAX`; the value is left on the stack.
-pub(crate) fn emit_next_time_event(ctx: &mut FnCtx, triggers: &[(metamodelica::Ref<DAE::Exp>, bool)]) -> Result<()> {
+/// now, or `DBL_MAX`, in the returned local.
+pub(crate) fn emit_next_time_event(ctx: &mut FnCtx, triggers: &[(metamodelica::Ref<DAE::Exp>, bool)]) -> Result<u32> {
     use we::Instruction as I;
     set_context(ctx, CContext::Other);
     let (now, event, next) = (
@@ -269,6 +347,5 @@ pub(crate) fn emit_next_time_event(ctx: &mut FnCtx, triggers: &[(metamodelica::R
         ctx.emit(I::LocalSet(next));
         ctx.emit(I::End);
     }
-    ctx.emit(I::LocalGet(next));
-    Ok(())
+    Ok(next)
 }
