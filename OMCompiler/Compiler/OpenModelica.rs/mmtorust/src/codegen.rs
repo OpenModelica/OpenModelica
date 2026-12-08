@@ -13619,7 +13619,15 @@ fn emit_parteval<'a>(
     }
 
     let params_list = closure_params.join(", ");
-    let call_expr = format!("{func_str}({})", call_arg_exprs.join(", "));
+    // A function-typed local is captured by a clone, so that it can still be
+    // used after the closure is built, e.g. in the next iteration of a loop.
+    let callee = if callee_is_local {
+        captures.insert(0, format!("let __pe_f = {func_str}.clone();"));
+        "__pe_f".to_owned()
+    } else {
+        func_str.clone()
+    };
+    let call_expr = format!("{callee}({})", call_arg_exprs.join(", "));
     // The closure escapes into a function-pointer slot whose signature is
     // `... -> Result<T>`. When the inner function is *infallible* (its Rust
     // signature returns `T`), the closure body produces `T` and we have to
