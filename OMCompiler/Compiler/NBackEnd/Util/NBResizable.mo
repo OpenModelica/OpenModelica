@@ -1139,6 +1139,40 @@ protected
   end getVarReplacements;
 
 public
+  function restrictedFors
+    "the iterations of a resizable for-equation with a scalar body in indices (at the
+     analysis sizes) as for-equations over symbolic sub-ranges, one per box.
+     NONE() if it is no such equation or a box can not be restricted."
+    input Pointer<Equation> eqn_ptr;
+    input list<Integer> indices;
+    input Pointer<Integer> eq_index;
+    input String str "name prefix of the new equations";
+    output Option<list<Pointer<Equation>>> eqns = NONE();
+  protected
+    Equation eqn = Pointer.access(eqn_ptr);
+    list<Option<Iterator>> iters;
+    list<Pointer<Equation>> acc = {};
+    Pointer<Equation> new_ptr;
+  algorithm
+    () := match eqn
+      case Equation.FOR_EQUATION() guard Iterator.isResizable(eqn.iter) and
+          Equation.size(eqn_ptr, true) == Iterator.size(eqn.iter, true) algorithm
+        iters := list(restrictIterator(eqn.iter, part) for part in boxes(indices, Iterator.sizes(eqn.iter, true)));
+        if not List.any(iters, isNone) then
+          for iter in iters loop
+            eqn.iter := Util.getOption(iter);
+            eqn.size := Iterator.size(eqn.iter);
+            new_ptr := Pointer.create(eqn);
+            Equation.createName(new_ptr, eq_index, str);
+            acc := new_ptr :: acc;
+          end for;
+          eqns := SOME(listReverse(acc));
+        end if;
+      then ();
+      else ();
+    end match;
+  end restrictedFors;
+
   function restrictIterator
     "The iterator restricted to the box of iterations given by flat slice indices
      at the analysis sizes (zero based, last frame fastest). Positions near the

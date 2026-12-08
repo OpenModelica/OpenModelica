@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+partialFixedArray.mos \
 startCycleJacobian.mos \
 impureParameterBinding.mos \
 attributeInitParameter.mos \
