@@ -50,6 +50,23 @@ void simple_alloc_2d_base_array(base_array_t *dest, int r, int c, void *data);
 /* Allocate array */
 size_t alloc_base_array(base_array_t *dest, int ndims, va_list ap);
 
+/* An owned array of elements of sze bytes, with its sizes in the same block
+   as the elements. */
+void omc_array_alloc_dims(base_array_t *dest, int ndims, const _index_t *dims, size_t sze);
+void omc_array_alloc_1d(base_array_t *dest, _index_t n, size_t sze);
+void omc_array_alloc_2d(base_array_t *dest, _index_t r, _index_t c, size_t sze);
+/* The shape of source. */
+void omc_array_alloc_like(base_array_t *dest, const base_array_t *source, size_t sze);
+/* The shape of source, with size_k as the size of dimension k (1-based). */
+void omc_array_alloc_cat(base_array_t *dest, const base_array_t *source, int k, _index_t size_k, size_t sze);
+/* ndims sizes from ap; returns the number of elements. */
+size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap);
+
+/* dest borrows data, and its sizes go into the caller's
+   struct { mmc_uint_t rc; _index_t d[ndims]; } at hdr, which must outlive it:
+   no heap block. */
+void omc_array_view(base_array_t *dest, void *data, int ndims, mmc_uint_t *hdr, ...);
+
 /* Number of elements in array. */
 _index_t base_array_nr_of_elements(const base_array_t a);
 

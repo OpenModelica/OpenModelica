@@ -3030,11 +3030,10 @@ template indexedAssign(DAE.Exp lhs, String exp, Context context,
         let ispec = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
         let type = expTypeShort(aty)
         let wrapperArray = tempDecl(arrayType, &varDecls, &varFrees)
-        let dimsLenStr = listLength(crefDims(cr))
         let dimsValuesStr = (crefDims(cr) |> dim => '(_index_t)<%dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
         let arrName = contextCref(crefStripSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
         <<
-        <%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, (modelica_<%type%>*)&<%arrName%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>
+        <%arrayView(type, wrapperArray, '(modelica_<%type%>*)&<%arrName%>', listLength(crefDims(cr)), dimsValuesStr, &varDecls)%>
         indexed_assign_<%arrayType%>(<%exp%>, &<%wrapperArray%>, &<%ispec%>);
         >>
   else
@@ -4776,6 +4775,17 @@ template rcAssignRetain(String ty, Text lhs, Text rhs)
     else '<%lhs%> = <%rhs%>;<%\n%>'
 end rcAssignRetain;
 
+template arrayView(String type, Text wrapperArray, Text data, Integer ndims, Text dims, Text &varDecls)
+ "<type>_array_create, with the sizes in a local next to the wrapper instead
+  of a heap block."
+::=
+  if intEq(ndims, 0) then
+    '<%rcReleaseBefore(type + "_array", wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%data%>, 0);<%\n%>'
+  else
+    let &varDecls += 'struct { mmc_uint_t rc; _index_t d[<%ndims%>]; } <%wrapperArray%>_dims;<%\n%>'
+    '<%rcReleaseBefore(type + "_array", wrapperArray)%>omc_array_view(&<%wrapperArray%>, <%data%>, <%ndims%>, &<%wrapperArray%>_dims.rc, <%dims%>);<%\n%>'
+end arrayView;
+
 template rcReleaseBefore(String ty, Text name)
  "A temporary in a loop is re-evaluated each pass but declared once, so what it
   held has to go before it is built over. Only valid on a zeroed tempDecl."
@@ -5108,22 +5118,21 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
               '((modelica_<%type%>*)&(<%nosubname%>))'
             else
               '((modelica_<%type%>*)<%daeExpCrefRhsArrayElems(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)%>.data)'
-          '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%arrayData%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>'
+          arrayView(type, wrapperArray, arrayData, listLength(dims), dimsValuesStr, &varDecls)
       let &preExp += t
     wrapperArray
     else if contiguousSlice(cr, type, context) then
       let data = contiguousSliceData(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%data%>, <%listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr)))%>, <%contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%d%>' ;separator=", "%>);<%\n%>'
+      let &preExp += arrayView(type, wrapperArray, data, listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr))), (contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%d%>' ;separator=", "), &varDecls)
       wrapperArray
     else
       let &sub = buffer ""
-      let dimsLenStr = listLength(crefDims(cr))
       let dimsValuesStr = (crefDims(cr) |> dim => '(_index_t)<%dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
       let arrData = if isContiguousArrayCref(crefStripSubs(cr), context) then
           '&<%contextCref(crefStripSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>'
         else
           '<%daeExpCrefRhsArrayElems(crefStripSubs(cr), type, context, &preExp, &varDecls, &varFrees, &auxFunction)%>.data'
-      let &preExp += '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, (modelica_<%type%>*)<%arrData%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>'
+      let &preExp += arrayView(type, wrapperArray, '(modelica_<%type%>*)<%arrData%>', listLength(crefDims(cr)), dimsValuesStr, &varDecls)
       let slicedArray = tempDecl(arrayType, &varDecls, &varFrees)
       let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
       let &preExp += '<%rcReleaseBefore(arrayType, slicedArray)%>index_alloc_<%type%>_array(&<%wrapperArray%>, &<%spec1%>, &<%slicedArray%>);<%\n%>'
@@ -5284,7 +5293,6 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
     let arrayType = type + "_array"
     let wrapperArray = tempDecl(arrayType, &varDecls, &varFrees)
     if crefSubIsScalar(cr) then
-      let dimsLenStr = listLength(dims)
       let dimsValuesStr = (dims |> dim => '(_index_t)<%dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
       // Workaround for https://github.com/OpenModelica/OpenModelica/issues/14470
       let arrayData = if hasZeroDimension(dims) then
@@ -5303,7 +5311,7 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
             else
               contextCref(crefArrayGetFirstCref(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
           '((modelica_<%type%>*)&(<%nosubname%>))'
-      let t = '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%arrayData%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>'
+      let t = arrayView(type, wrapperArray, arrayData, listLength(dims), dimsValuesStr, &varDecls)
       let &preExp += t
     wrapperArray
   else

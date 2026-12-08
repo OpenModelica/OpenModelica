@@ -92,22 +92,20 @@ void string_array_create(string_array *dest, modelica_string *data,
 
 void simple_alloc_1d_string_array(string_array* dest, int n)
 {
-    simple_alloc_1d_base_array(dest, n, string_alloc(n));
+    omc_array_alloc_1d(dest, n, sizeof(modelica_string));
 }
 
 void simple_alloc_2d_string_array(string_array* dest, int r, int c)
 {
-    simple_alloc_2d_base_array(dest, r, c, string_alloc(r * c));
+    omc_array_alloc_2d(dest, r, c, sizeof(modelica_string));
 }
 
 void alloc_string_array(string_array *dest, int ndims, ...)
 {
-    size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    omc_array_alloc_va(dest, ndims, sizeof(modelica_string), ap);
     va_end(ap);
-    dest->data = string_alloc(elements);
 }
 
 void alloc_string_array_data(string_array* a)
@@ -634,15 +632,7 @@ void cat_alloc_string_array(int k, string_array* dest, int n,
     for(i = k; i < elts[0]->ndims; i++) {
         n_sub *= elts[0]->dim_size[i];
     }
-    /* allocate dest structure */
-    dest->data = string_alloc( n_super * new_k_dim_size * n_sub);
-    dest->ndims = elts[0]->ndims;
-    dest->dim_size = size_alloc(dest->ndims);
-    dest->owns_data = 1;
-    for(j = 0; j < dest->ndims; j++) {
-        dest->dim_size[j] = elts[0]->dim_size[j];
-    }
-    dest->dim_size[k-1] = new_k_dim_size;
+    omc_array_alloc_cat(dest, elts[0], k, new_k_dim_size, sizeof(modelica_string));
     /* concatenation along k-th dimension */
     j = 0;
     for(i = 0; i < n_super; i++) {
@@ -881,9 +871,8 @@ void fill_alloc_string_array(string_array* dest, modelica_string value, int ndim
   size_t elements = 0;
   va_list ap;
   va_start(ap, ndims);
-  elements = alloc_base_array(dest, ndims, ap);
+  elements = omc_array_alloc_va(dest, ndims, sizeof(modelica_string), ap);
   va_end(ap);
-  dest->data = string_alloc(elements);
 
   for(i = 0; i < elements; ++i) {
       string_set(dest, i, value);

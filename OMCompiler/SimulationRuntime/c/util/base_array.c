@@ -540,6 +540,106 @@ size_t alloc_base_array(base_array_t *dest, int ndims, va_list ap)
     return nr_of_elements;
 }
 
+/* The elements and the sizes of an owned array share one counted block:
+   [rc][elements][OMC_RC_IMMORTAL][dim_size...][1...]. The immortal word makes
+   the retain/release of dim_size in omc_array_retain/release no-ops, so the
+   sizes go with data. Unused size slots hold 1. */
+#define OMC_ARRAY_MIN_DIM_SLOTS 2
+
+void omc_array_alloc_dims(base_array_t *dest, int ndims, const _index_t *dims, size_t sze)
+{
+    int i, slots = ndims > OMC_ARRAY_MIN_DIM_SLOTS ? ndims : OMC_ARRAY_MIN_DIM_SLOTS;
+    size_t n = 1, bytes;
+    mmc_uint_t *hdr;
+    char *block;
+
+    for (i = 0; i < ndims; ++i) {
+        n *= dims[i];
+    }
+    bytes = (n * sze + sizeof(mmc_uint_t) - 1) / sizeof(mmc_uint_t) * sizeof(mmc_uint_t);
+    block = (char*) omc_alloc_interface.malloc(bytes + sizeof(mmc_uint_t) + slots * sizeof(_index_t));
+    hdr = (mmc_uint_t*) (block + bytes);
+    *hdr = OMC_RC_IMMORTAL;
+    dest->dim_size = (_index_t*) (hdr + 1);
+    for (i = 0; i < slots; ++i) {
+        dest->dim_size[i] = i < ndims ? dims[i] : 1;
+    }
+    dest->ndims = ndims;
+    dest->data = block;
+    dest->owns_data = 1;
+}
+
+void omc_array_alloc_1d(base_array_t *dest, _index_t n, size_t sze)
+{
+    omc_array_alloc_dims(dest, 1, &n, sze);
+    dest->flexible = 0;
+}
+
+void omc_array_alloc_2d(base_array_t *dest, _index_t r, _index_t c, size_t sze)
+{
+    _index_t dims[2];
+    dims[0] = r;
+    dims[1] = c;
+    omc_array_alloc_dims(dest, 2, dims, sze);
+    dest->flexible = 0;
+}
+
+void omc_array_alloc_like(base_array_t *dest, const base_array_t *source, size_t sze)
+{
+    assert(base_array_ok(source));
+    omc_array_alloc_dims(dest, source->ndims, source->dim_size, sze);
+    dest->flexible = source->flexible;
+}
+
+void omc_array_alloc_cat(base_array_t *dest, const base_array_t *source, int k, _index_t size_k, size_t sze)
+{
+    _index_t local[8], *dims = source->ndims <= 8 ? local : (_index_t*) malloc(source->ndims * sizeof(_index_t));
+    int i;
+
+    for (i = 0; i < source->ndims; ++i) {
+        dims[i] = source->dim_size[i];
+    }
+    dims[k - 1] = size_k;
+    omc_array_alloc_dims(dest, source->ndims, dims, sze);
+    if (dims != local) {
+        free(dims);
+    }
+}
+
+size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap)
+{
+    _index_t local[8], *dims = ndims <= 8 ? local : (_index_t*) malloc(ndims * sizeof(_index_t));
+    int i;
+
+    for (i = 0; i < ndims; ++i) {
+        dims[i] = va_arg(ap, _index_t);
+    }
+    omc_array_alloc_dims(dest, ndims, dims, sze);
+    dest->flexible = 0;
+    if (dims != local) {
+        free(dims);
+    }
+    return base_array_nr_of_elements(*dest);
+}
+
+void omc_array_view(base_array_t *dest, void *data, int ndims, mmc_uint_t *hdr, ...)
+{
+    va_list ap;
+    int i;
+
+    *hdr = OMC_RC_IMMORTAL;
+    dest->dim_size = (_index_t*) (hdr + 1);
+    va_start(ap, hdr);
+    for (i = 0; i < ndims; ++i) {
+        dest->dim_size[i] = va_arg(ap, _index_t);
+    }
+    va_end(ap);
+    dest->ndims = ndims;
+    dest->data = data;
+    dest->flexible = 0;
+    dest->owns_data = 0;
+}
+
 /**
  * @brief Copy dimension specification from one array to another.
  *
@@ -903,10 +1003,11 @@ void omc_array_release(base_array_t *a)
     if (!a) {
         return;
     }
+    /* First: dim_size may live in the block that data frees. */
+    omc_rc_release_inline(a->dim_size);
     if (a->owns_data) {
         omc_rc_release_inline(a->data);
     }
-    omc_rc_release_inline(a->dim_size);
     a->data = NULL;
     a->dim_size = NULL;
     a->ndims = 0;
