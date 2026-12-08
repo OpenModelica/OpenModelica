@@ -290,7 +290,10 @@ pub fn nativeEquations(
                 return Ok(());
             }
             Ok(native) => native.missing,
-            Err(e) => vec![e.to_string()],
+            Err(e) => vec![match crate::CodegenWasmJitFunctions::take_decline_detail() {
+                Some(detail) => format!("{e}: {detail}"),
+                None => e.to_string(),
+            }],
         };
         const SHOWN: usize = 20;
         let mut text = format!("-d=nativeEquations cannot compile {prefix} to native code:");

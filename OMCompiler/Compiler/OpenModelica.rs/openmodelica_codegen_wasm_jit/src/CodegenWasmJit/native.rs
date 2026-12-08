@@ -22,6 +22,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     if has_symbolic_dims(&mi.vars) {
         return Err("CodegenNative: resizable arrays are not lowered");
     }
+    // The C templates then index the variables through simulationInfo->*Index.
+    if !sim_code.scalarized {
+        return Err("CodegenNative: --simCodeScalarize=false is not lowered");
+    }
     let profiling = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone())?;
     if profiling.as_str() != "none" {
         return Err("CodegenNative: profiling is not lowered");
@@ -1288,6 +1292,13 @@ fn check_positions(vars: &SimCodeVar::SimVars, map: &SimVarMap, l: &openmodelica
             let slot = map.vars.get(&sim_cref_key(&sv.name)?);
             let index = u32::try_from(sv.index).map_err(|_| "CodegenNative: variable without an index")?;
             if slot.map(|s| s.off) != Some(SimOff::from(base + stride * index)) {
+                crate::CodegenWasmJitFunctions::note_decline(|| {
+                    format!(
+                        "{} at index {index}: {}",
+                        sim_cref_key(&sv.name).unwrap_or_default(),
+                        slot.map_or("no slot".to_string(), |s| format!("slot {:?}", s.off))
+                    )
+                });
                 return Err("CodegenNative: the layout and the C variable order differ");
             }
         }
