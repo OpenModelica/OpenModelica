@@ -174,6 +174,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/model.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_glue.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_sparsity.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_ext.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_fmu.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/nls.rs

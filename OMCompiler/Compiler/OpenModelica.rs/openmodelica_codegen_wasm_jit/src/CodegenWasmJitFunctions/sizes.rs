@@ -43,7 +43,8 @@ impl SizeScope {
 
 impl Drop for SizeScope {
     fn drop(&mut self) {
-        TABLE.with(|t| *t.borrow_mut() = None);
+        // A scope in a thread local outlives the table at thread exit.
+        let _ = TABLE.try_with(|t| *t.borrow_mut() = None);
     }
 }
 
@@ -185,6 +186,8 @@ pub(crate) struct SizeLocals {
     table: Option<u32>,
     /// entry -> (`data + value` local, `value` local)
     by_entry: HashMap<u32, (Option<u32>, Option<u32>)>,
+    /// A C model: (entry, region) -> local of the region's base plus the value.
+    c_ptrs: HashMap<(u32, c_data::CRegion), u32>,
 }
 
 impl FnCtx<'_> {
@@ -208,8 +211,23 @@ impl FnCtx<'_> {
     /// access's memarg: `data` and `off` itself, unless `off` is tagged.
     pub(crate) fn emit_sim_base(&mut self, off: SimOff) -> Result<u32> {
         if let Some(c) = self.sim()?.c_data.clone() {
-            let (region, rel) = c.resolve(plain_off(off)?)?;
-            self.emit_c_base(region)?;
+            let Some((k, rel)) = split_dyn(off) else {
+                let (region, rel) = c.resolve(plain_off(off)?)?;
+                self.emit_c_base(region)?;
+                return Ok(rel);
+            };
+            let (region, rel) = c.resolve(rel)?;
+            let l = match self.size_locals.c_ptrs.get(&(k, region)) {
+                Some(l) => *l,
+                None => {
+                    self.c_base_local(region)?;
+                    self.size_local(k, false);
+                    let l = self.alloc_temp(VTy::Ptr);
+                    self.size_locals.c_ptrs.insert((k, region), l);
+                    l
+                }
+            };
+            self.emit(we::Instruction::LocalGet(l));
             return Ok(rel);
         }
         match split_dyn(off) {
@@ -263,20 +281,138 @@ impl FnCtx<'_> {
 
     /// Push the base of a region of a C model's `DATA`.
     pub(crate) fn emit_c_base(&mut self, region: c_data::CRegion) -> Result<()> {
-        let cached = self.sim()?.c_bases.iter().find(|(r, _)| *r == region).map(|(_, l)| *l);
-        let base = match cached {
-            Some(l) => l,
-            None => {
-                let l = self.alloc_temp(VTy::Ptr);
-                let sim = self
-                    .sim
-                    .as_mut()
-                    .ok_or("CodegenWasmJit: sim context missing (internal error)")?;
-                sim.c_bases.push((region, l));
-                l
-            }
-        };
+        let base = self.c_base_local(region)?;
         self.emit(we::Instruction::LocalGet(base));
+        Ok(())
+    }
+
+    /// The local that [`Self::c_prologue`] loads the base of `region` into.
+    fn c_base_local(&mut self, region: c_data::CRegion) -> Result<u32> {
+        if let Some(l) = self.sim()?.c_bases.iter().find(|(r, _)| *r == region).map(|(_, l)| *l) {
+            return Ok(l);
+        }
+        let l = self.alloc_temp(VTy::Ptr);
+        let sim = self
+            .sim
+            .as_mut()
+            .ok_or("CodegenWasmJit: sim context missing (internal error)")?;
+        sim.c_bases.push((region, l));
+        Ok(l)
+    }
+
+    /// A C model: the sizes and the region positions the body used, computed
+    /// from the size parameters. Runs after [`Self::c_prologue`], which it can
+    /// add region bases to.
+    pub(crate) fn c_size_prologue(&mut self) -> Result<Vec<Op>> {
+        use we::Instruction as I;
+        let mut values: Vec<(u32, u32)> = self
+            .size_locals
+            .by_entry
+            .iter()
+            .filter_map(|(&k, &(_, v))| v.map(|v| (k, v)))
+            .collect();
+        if values.is_empty() {
+            return Ok(Vec::new());
+        }
+        values.sort();
+        let entries = TABLE.with(|t| t.borrow().as_ref().map(|t| t.entries.clone()).unwrap_or_default());
+        let mut out = Vec::new();
+        for (k, v) in values {
+            let sz = entries
+                .get(k as usize)
+                .ok_or("CodegenNative: unknown size (internal error)")?;
+            self.sz_ops(sz, &mut out)?;
+            out.push(I::LocalSet(v).into());
+        }
+        let mut ptrs: Vec<_> = self.size_locals.c_ptrs.iter().map(|(&(k, r), &l)| (k, r, l)).collect();
+        ptrs.sort_by_key(|(k, _, l)| (*k, *l));
+        for (k, region, l) in ptrs {
+            let base = self.c_base_local(region)?;
+            let v = self.size_local(k, false);
+            out.extend([
+                I::LocalGet(base).into(),
+                I::LocalGet(v).into(),
+                I::I32Add.into(),
+                I::LocalSet(l).into(),
+            ]);
+        }
+        Ok(out)
+    }
+
+    /// Push the value of `v` with the size parameters read from C.
+    fn sz_ops(&mut self, v: &Sz, out: &mut Vec<Op>) -> Result<()> {
+        use openmodelica_sim_meta::sizes::Atom;
+        use we::Instruction as I;
+        let (c, terms) = v.parts();
+        out.push(I::I32Const(c as i32).into());
+        for (atoms, k) in terms {
+            out.push(I::I32Const(*k as i32).into());
+            for atom in atoms {
+                match atom {
+                    Atom::Param(i) => {
+                        let cd = self
+                            .sim()?
+                            .c_data
+                            .clone()
+                            .ok_or("CodegenNative: no C data (internal error)")?;
+                        let &(region, off) = cd
+                            .size_params
+                            .get(*i as usize)
+                            .ok_or("CodegenNative: unknown size parameter (internal error)")?;
+                        let base = self.c_base_local(region)?;
+                        out.extend([I::LocalGet(base).into(), I::I32Load(mem_arg(off, 2)).into()]);
+                    }
+                    Atom::Align8(e) => {
+                        self.sz_ops(e, out)?;
+                        out.extend([I::I32Const(7), I::I32Add, I::I32Const(-8), I::I32And].map(Op::from));
+                    }
+                    // `Atom::eval`: a division by zero is 0.
+                    Atom::Div(a, b) => {
+                        let d = self.alloc_temp(WTy::I32);
+                        self.sz_ops(a, out)?;
+                        self.sz_ops(b, out)?;
+                        out.extend(
+                            [
+                                I::LocalTee(d),
+                                I::LocalGet(d),
+                                I::I32Eqz,
+                                I::I32Or,
+                                I::I32DivS,
+                                I::I32Const(0),
+                                I::LocalGet(d),
+                                I::Select,
+                            ]
+                            .map(Op::from),
+                        );
+                    }
+                    Atom::Max(a, b) | Atom::Min(a, b) => {
+                        let (x, y) = (self.alloc_temp(WTy::I32), self.alloc_temp(WTy::I32));
+                        self.sz_ops(a, out)?;
+                        out.push(I::LocalSet(x).into());
+                        self.sz_ops(b, out)?;
+                        out.push(I::LocalSet(y).into());
+                        let cmp = if matches!(atom, Atom::Max(..)) {
+                            I::I32GtS
+                        } else {
+                            I::I32LtS
+                        };
+                        out.extend(
+                            [
+                                I::LocalGet(x),
+                                I::LocalGet(y),
+                                I::LocalGet(x),
+                                I::LocalGet(y),
+                                cmp,
+                                I::Select,
+                            ]
+                            .map(Op::from),
+                        );
+                    }
+                }
+                out.push(I::I32Mul.into());
+            }
+            out.push(I::I32Add.into());
+        }
         Ok(())
     }
 

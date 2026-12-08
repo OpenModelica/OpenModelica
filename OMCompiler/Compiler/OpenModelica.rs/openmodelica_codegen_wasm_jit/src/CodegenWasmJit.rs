@@ -172,6 +172,9 @@ mod native;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/native_glue.rs"]
 mod native_glue;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/native_sparsity.rs"]
+mod native_sparsity;
 
 // MetaModelica-facing entry points: `translateModel`, `runSimulation`,
 // `finishCompile`, `emitStandalone`, `runSimulationWasmtime`.

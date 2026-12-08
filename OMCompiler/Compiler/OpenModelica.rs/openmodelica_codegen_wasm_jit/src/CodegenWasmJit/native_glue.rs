@@ -2437,16 +2437,33 @@ fn jacobian_file(
         // the iterators of its rows expanded.
         let resizable_init = format!("{prefix}_initialResizableAnalyticJacobian{name}");
         let mut b = Body::new(&[VTy::Ptr; 3]);
-        if resizable {
-            let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
-            let tmp_vars = match columns.first() {
+        let tmp_vars = || -> Option<i32> {
+            match columns.first() {
                 Some(c) => SimCodeCodegenUtil::numScalarElems(&c.columnVars)
                     .ok()?
                     .to_string()
                     .parse()
-                    .ok()?,
-                None => 0,
-            };
+                    .ok(),
+                None => Some(0),
+            }
+        };
+        if let Some(pat) = state.sym_patterns.get(name.as_str()) {
+            let function = |present: bool, what: &str| present.then(|| format!("{prefix}_functionJac{name}_{what}"));
+            work.push(noted(super::native_sparsity::init_job(
+                state,
+                by_name,
+                literals,
+                resizable_init.clone(),
+                pat,
+                tmp_vars()?,
+                (
+                    function(has_equations, "column"),
+                    function(!constant_eqs.is_empty(), "constantEqns"),
+                ),
+            ))?);
+        } else if resizable {
+            let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
+            let tmp_vars = tmp_vars()?;
             let null = b.local(VTy::Ptr);
             emit_init_jacobian(
                 &mut b,
@@ -2465,10 +2482,11 @@ fn jacobian_file(
                 rows.max(0) as usize,
             )?;
             b.op(I::I32Const(0));
+            work.push(b.job(resizable_init.clone(), Some(VTy::I32)));
         } else {
             b.op(I::I32Const(1));
+            work.push(b.job(resizable_init.clone(), Some(VTy::I32)));
         }
-        work.push(b.job(resizable_init.clone(), Some(VTy::I32)));
 
         // `initialAnalyticJacobians`: an adjoint matrix has the transposed
         // pattern and the colors of the rows.

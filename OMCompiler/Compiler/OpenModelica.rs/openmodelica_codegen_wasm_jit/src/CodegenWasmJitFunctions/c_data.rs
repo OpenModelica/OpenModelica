@@ -147,6 +147,30 @@ pub(crate) const DAE_AUX_OFF: u32 = TERMINAL_OFF + (6 << 20);
 pub(crate) const JAC_REGION: u32 = 1 << 20;
 const ABSENT_OFF: u32 = 3 << 29;
 
+/// The regions of the variables in the layout of a model with resizable
+/// arrays, each at [`resizable_start`]: the constant part of an offset then
+/// names its region, and the rest is a runtime position in it.
+const RESIZABLE_REGIONS: [CRegion; 12] = [
+    CRegion::RealVars,
+    CRegion::RealParameter,
+    CRegion::IntegerVars,
+    CRegion::IntegerParameter,
+    CRegion::BooleanVars,
+    CRegion::BooleanParameter,
+    CRegion::RealVarsPre,
+    CRegion::IntegerVarsPre,
+    CRegion::BooleanVarsPre,
+    CRegion::StringVars,
+    CRegion::StringParameter,
+    CRegion::ExtObjs,
+];
+const RESIZABLE_REGION: u32 = 1 << 26;
+
+pub(crate) fn resizable_start(region: CRegion) -> u32 {
+    let k = RESIZABLE_REGIONS.iter().position(|r| *r == region).unwrap_or(0) as u32;
+    (k + 1) * RESIZABLE_REGION
+}
+
 /// What the lowering does not reach in a C model.
 #[derive(Clone, Copy)]
 pub(crate) enum Absent {
@@ -192,6 +216,12 @@ pub(crate) struct CData {
     /// Without scalarization: the entry of the static data of the variable at
     /// a position of a region, and the element of an array.
     pub(crate) entries: super::HashMap<(CRegion, u32), (u32, Option<u32>)>,
+    /// With resizable arrays: where each size parameter is, by its index in
+    /// `Atom::Param`.
+    pub(crate) size_params: Vec<(CRegion, u32)>,
+    /// With resizable arrays, whose positions are only known at runtime: the
+    /// region, static data entry and element of each variable by its key.
+    pub(crate) keys: super::HashMap<String, (CRegion, u32, Option<u32>)>,
 }
 
 impl CData {
@@ -262,6 +292,8 @@ impl CData {
             regions,
             functions: Default::default(),
             entries: Default::default(),
+            size_params: Vec::new(),
+            keys: Default::default(),
             other,
             pointers: vec![
                 (l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs),
@@ -269,6 +301,26 @@ impl CData {
                 (l.sparam_off, l.sparam_off + 4 * c.n_str_param, CRegion::StringParameter),
             ],
         }
+    }
+
+    /// The variable regions at [`resizable_start`].
+    pub(crate) fn set_resizable(&mut self) {
+        let handles = [CRegion::StringVars, CRegion::StringParameter, CRegion::ExtObjs];
+        self.regions.retain(|(_, _, r, _)| !RESIZABLE_REGIONS.contains(r));
+        self.pointers.clear();
+        for region in RESIZABLE_REGIONS {
+            let start = resizable_start(region);
+            match handles.contains(&region) {
+                true => self.pointers.push((start, start + RESIZABLE_REGION, region)),
+                false => self.regions.push((start, start + RESIZABLE_REGION, region, 0)),
+            }
+        }
+    }
+
+    /// [`Self::is_pointer`] of an offset that can be tagged: its constant part
+    /// names the region.
+    pub(crate) fn is_pointer_at(&self, off: super::SimOff) -> bool {
+        self.is_pointer(super::sizes::split_dyn(off).map_or(off as u32, |(_, rel)| rel))
     }
 
     /// Whether the handle at layout offset `off` is a pointer in C.

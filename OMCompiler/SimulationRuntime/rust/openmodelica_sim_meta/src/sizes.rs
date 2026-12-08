@@ -108,6 +108,12 @@ impl Sz {
         }
     }
 
+    /// The constant term and the terms `(atoms, coefficient)`, for code that
+    /// computes the value.
+    pub fn parts(&self) -> (i64, &[(Vec<Atom>, i64)]) {
+        (self.c, &self.terms)
+    }
+
     /// The value for size parameter values `params`.
     pub fn eval(&self, params: &[i64]) -> i64 {
         let mut v = self.c;

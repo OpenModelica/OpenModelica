@@ -277,7 +277,8 @@ pub(super) fn build_sim_model(
             .try_map(|v| Ok::<_, &str>(SimOff::from(*v)), |v| Ok(SimOff::from(*v)))?,
     };
 
-    let (mut var_map, mut result_vars, editable_params) = build_var_map(vars, &array_runs, &layout, &lz, &dyn_vars)?;
+    let (mut var_map, mut result_vars, editable_params) =
+        build_var_map(vars, &array_runs, &layout, &lz, &dyn_vars, false)?;
     let (prof_plan, prof_info) = prof_plan(sim_code, mi)?;
     var_map.prof = prof_plan;
     // DAE-mode residual/auxiliary variables: their own `SimData` regions, indexed by
@@ -2292,7 +2293,7 @@ pub(super) fn build_sim_model(
     }
 
     if let Some(scope) = &size_scope {
-        let jac_a_sym = size_params.as_mut().and_then(|sp| sym_jac_a(sim_code, sp));
+        let jac_a_sym = size_params.as_mut().and_then(|sp| sym_jac_a(sim_code, sp, false));
         let mut params = size_params.take().map(|p| (p.params, p.keys)).unwrap_or_default();
         for (p, key) in params.0.iter_mut().zip(&params.1) {
             p.off = crate::CodegenWasmJitFunctions::sizes::meta_off(

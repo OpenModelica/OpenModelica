@@ -451,7 +451,7 @@ fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
     };
     // An external object of a C model is a pointer.
     if let Some(c) = ctx.sim()?.c_data.clone()
-        && c.is_pointer(plain_off(slot.off)?)
+        && c.is_pointer_at(slot.off)
     {
         if slot.negate != Neg::None || slot.heap {
             return Err("CodegenNative: external object of this kind not lowered");
@@ -571,6 +571,12 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
         ctx.emit(we::Instruction::LocalGet(value));
         ctx.emit(Op::PtrStore(0));
         c_runtime::release_string(ctx, old);
+        return Ok(true);
+    }
+    if ctx.c_mode()
+        && let RhsSource::Exp(e) = rhs
+        && c_arrays::dyn_sim_assign(ctx, cref, e)?
+    {
         return Ok(true);
     }
     let subs = cref_subs(cref);
@@ -711,7 +717,7 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
     // An external object of a C model: `extObjs[i] = constructor(...)`, as an
     // equation of `updateBoundParameters` writes it.
     if let Some(c) = ctx.sim()?.c_data.clone()
-        && c.is_pointer(plain_off(slot.off)?)
+        && c.is_pointer_at(slot.off)
     {
         if slot.negate != Neg::None || slot.heap {
             if slot.heap && slot.negate == Neg::None {
@@ -1773,10 +1779,7 @@ pub(super) fn emit_sim_string_elem_addr(ctx: &mut FnCtx, cref: &DAE::ComponentRe
     else {
         return Ok(false);
     };
-    let pointer = sim
-        .c_data
-        .as_ref()
-        .is_some_and(|c| plain_off(group.base_off).is_ok_and(|off| c.is_pointer(off)));
+    let pointer = sim.c_data.as_ref().is_some_and(|c| c.is_pointer_at(group.base_off));
     if !pointer {
         return Ok(false);
     }
@@ -1795,6 +1798,6 @@ pub(super) fn sim_string_slot(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<O
     let Some(slot) = sim_var_key(sim, cref).ok().and_then(|k| sim.vars.get(&k)) else {
         return Ok(None);
     };
-    let pointer = plain_off(slot.off).is_ok_and(|off| c.is_pointer(off));
+    let pointer = c.is_pointer_at(slot.off);
     Ok((pointer && slot.heap && slot.negate == Neg::None).then_some(slot.off))
 }

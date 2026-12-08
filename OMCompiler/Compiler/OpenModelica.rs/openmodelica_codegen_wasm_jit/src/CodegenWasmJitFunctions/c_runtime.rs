@@ -1755,23 +1755,43 @@ fn emit_start_addr(ctx: &mut FnCtx, sd: &StaticData) {
     ctx.emit(Op::PtrIndex(sd.stride));
 }
 
+/// The start attribute of the array variable `cref`: the `base_array_t` in its
+/// static data.
+pub(super) fn emit_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
+    let sd = emit_static_data(ctx, cref)?;
+    ctx.emit(we::Instruction::I32Const(sd.start_array as i32));
+    ctx.emit(we::Instruction::I32Add);
+    let l = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(we::Instruction::LocalSet(l));
+    Ok(l)
+}
+
 /// The static data of the variable `cref`; pushes the array it is in.
 fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticData> {
     use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
     use core::mem::{offset_of, size_of};
     const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
-    let (off, wty) = {
-        let sim = ctx.sim()?;
-        let key = sim_var_key(sim, cref)?;
-        let slot = sim.vars.get(&key).ok_or(NOT_LOWERED)?;
-        if slot.heap || slot.negate != Neg::None {
-            note_decline(|| format!("static data of {key}"));
-            return Err(NOT_LOWERED);
-        }
-        (slot.off, slot.wty)
-    };
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
-    let (region, rel) = c.resolve(plain_off(off)?)?;
+    let key = sim_var_key(ctx.sim()?, cref)?;
+    // The entry and element from the key, or else the byte offset in the region.
+    let (wty, region, located, rel) = match c.keys.get(&key) {
+        Some(&(region, entry, elem)) => {
+            let wty = match region {
+                CRegion::RealVars | CRegion::RealParameter => WTy::F64,
+                _ => WTy::I32,
+            };
+            (wty, region, Some((entry, elem)), 0)
+        }
+        None => {
+            let slot = ctx.sim()?.vars.get(&key).ok_or(NOT_LOWERED)?;
+            if slot.heap || slot.negate != Neg::None {
+                note_decline(|| format!("static data of {key}"));
+                return Err(NOT_LOWERED);
+            }
+            let (region, rel) = c.resolve(plain_off(slot.off)?)?;
+            (slot.wty, region, None, rel)
+        }
+    };
     // (size, name, start, start data, time_unvarying, bytes of a value)
     let real = (
         size_of::<STATIC_REAL_DATA>(),
@@ -1824,8 +1844,10 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     ctx.emit(we::Instruction::LocalGet(0));
     ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(array as u32));
-    let pos = rel / stride;
-    let (entry, elem) = c.entries.get(&(region, pos)).copied().unwrap_or((pos, None));
+    let (entry, elem) = located.unwrap_or_else(|| {
+        let pos = rel / stride;
+        c.entries.get(&(region, pos)).copied().unwrap_or((pos, None))
+    });
     let element = entry * size as u32;
     Ok(StaticData {
         wty,

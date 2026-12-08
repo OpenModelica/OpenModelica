@@ -19,10 +19,13 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined_files();
     let mi = &sim_code.modelInfo;
-    if has_symbolic_dims(&mi.vars) {
-        return Err("CodegenNative: resizable arrays are not lowered");
+    let resizable = has_symbolic_dims(&mi.vars);
+    if resizable && sim_code.scalarized {
+        return Err("CodegenNative: resizable arrays are not lowered with scalarization");
     }
-    let (vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, None)?;
+    let sizes = resizable.then(crate::CodegenWasmJitFunctions::sizes::SizeScope::begin);
+    let mut size_params = resizable.then(|| SizeParams::new(&mi.vars)).transpose()?;
+    let (vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, size_params.as_mut())?;
     let _array_dims = ArrayDimsScope::new(&array_runs);
     let counts = openmodelica_sim_meta::LayoutCounts {
         n_states: count(&vars.stateVars) as u32,
@@ -38,20 +41,63 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         ..Default::default()
     };
     let flags = openmodelica_sim_meta::LayoutFlags::default();
-    let lz = openmodelica_sim_meta::Layout::<Sz>::build(resizable_counts(&counts, &dyn_vars), flags);
+    let mut lz = openmodelica_sim_meta::Layout::<Sz>::build(resizable_counts(&counts, &dyn_vars), flags);
+    if resizable {
+        use crate::CodegenWasmJitFunctions::c_data::resizable_start;
+        for (off, region) in [
+            (&mut lz.real_off, CRegion::RealVars),
+            (&mut lz.rparam_off, CRegion::RealParameter),
+            (&mut lz.int_off, CRegion::IntegerVars),
+            (&mut lz.iparam_off, CRegion::IntegerParameter),
+            (&mut lz.bool_off, CRegion::BooleanVars),
+            (&mut lz.bparam_off, CRegion::BooleanParameter),
+            (&mut lz.pre_real_off, CRegion::RealVarsPre),
+            (&mut lz.pre_int_off, CRegion::IntegerVarsPre),
+            (&mut lz.pre_bool_off, CRegion::BooleanVarsPre),
+            (&mut lz.str_off, CRegion::StringVars),
+            (&mut lz.sparam_off, CRegion::StringParameter),
+            (&mut lz.eobj_off, CRegion::ExtObjs),
+        ] {
+            *off = Sz::lit(resizable_start(region) as i64);
+        }
+    }
     let l32 = openmodelica_sim_meta::Layout::<u32>::build(counts.clone(), flags);
     let layout = l32.try_map(|v| Ok::<_, &str>(SimOff::from(*v)), |v| Ok(SimOff::from(*v)))?;
-    let (mut var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars)?;
+    let (mut var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars, true)?;
     var_map.generic_calls = Arc::new(
         lst(&sim_code.generic_loop_calls)
             .map(|c| (super::equations::generic_call_index(c), c.clone()))
             .collect(),
     );
-    let entries = check_positions(&vars, &var_map, &l32, sim_code.scalarized)?;
+    let entries = match resizable {
+        false => check_positions(&vars, &var_map, &l32, sim_code.scalarized)?,
+        true => HashMap::default(),
+    };
 
     let n_samples = collect_samples(&sim_code.timeEvents)?.len() as u32;
     let mut c_data = CData::new(&l32, &counts, n_samples);
     c_data.entries = entries;
+    // Made before the locations of the size parameters: it can add some.
+    let sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern> = size_params
+        .as_mut()
+        .and_then(|sp| super::sparsity::sym_jac_a(sim_code, sp, true))
+        .map(|p| ("A".to_string(), p))
+        .into_iter()
+        .collect();
+    if let Some(params) = &size_params {
+        c_data.set_resizable();
+        c_data.keys = static_keys(&vars, &dyn_vars)?;
+        for key in &params.keys {
+            let off = var_map
+                .vars
+                .get(key)
+                .map(|slot| slot.off)
+                .ok_or("CodegenNative: a size parameter is not a variable")?;
+            let off = crate::CodegenWasmJitFunctions::sizes::plain_off(off)
+                .map_err(|_| "CodegenNative: a size parameter after a resizable Integer parameter")?;
+            c_data.size_params.push(c_data.resolve(off)?);
+        }
+    }
     c_data.functions = Arc::new(
         lst(&mi.functions)
             .enumerate()
@@ -105,6 +151,8 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         array_runs,
         eqs: HashMap::default(),
         threads: openmodelica_util::Config::noProc()?.max(1) as usize,
+        _sizes: sizes,
+        sym_patterns,
     };
     // The lists the C templates emit with `contextSimulationDiscrete`. The start
     // value equations are `contextOther`, which has other relations and divisions.
@@ -636,6 +684,10 @@ pub(super) struct State {
     /// The equations that are native code.
     eqs: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>>,
     threads: usize,
+    /// The sizes of resizable arrays, which [`finish`] lowers more code with.
+    _sizes: Option<crate::CodegenWasmJitFunctions::sizes::SizeScope>,
+    /// The sparsity of the Jacobians of runtime size, by matrix name.
+    pub(super) sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern>,
 }
 
 thread_local! {
@@ -1385,6 +1437,76 @@ impl Worker {
 
 /// A C model indexes its arrays with `SimVar.index`: the layout must put every
 /// variable at that position.
+/// The region, static data entry and element of each variable of a model with
+/// resizable arrays, by key.
+#[allow(clippy::type_complexity)]
+fn static_keys(vars: &SimCodeVar::SimVars, dyns: &DynVars) -> Result<HashMap<String, (CRegion, u32, Option<u32>)>> {
+    let mut keys = HashMap::default();
+    let real_dyns: Vec<&DynVar> = dyns
+        .states
+        .iter()
+        .chain(&dyns.ders)
+        .chain(&dyns.algs)
+        .chain(&dyns.discrete_algs)
+        .collect();
+    let lists: [(Vec<&List<metamodelica::Ref<SimCodeVar::SimVar>>>, Vec<&DynVar>, CRegion); 6] = [
+        (
+            vec![
+                &vars.stateVars,
+                &vars.derivativeVars,
+                &vars.algVars,
+                &vars.discreteAlgVars,
+            ],
+            real_dyns,
+            CRegion::RealVars,
+        ),
+        (
+            vec![&vars.paramVars],
+            dyns.params.iter().collect(),
+            CRegion::RealParameter,
+        ),
+        (
+            vec![&vars.intAlgVars],
+            dyns.int_algs.iter().collect(),
+            CRegion::IntegerVars,
+        ),
+        (
+            vec![&vars.intParamVars],
+            dyns.int_params.iter().collect(),
+            CRegion::IntegerParameter,
+        ),
+        (
+            vec![&vars.boolAlgVars],
+            dyns.bool_algs.iter().collect(),
+            CRegion::BooleanVars,
+        ),
+        (
+            vec![&vars.boolParamVars],
+            dyns.bool_params.iter().collect(),
+            CRegion::BooleanParameter,
+        ),
+    ];
+    for (lists, dyns, region) in lists {
+        let mut count: HashMap<i32, u32> = HashMap::default();
+        for sv in lists.iter().flat_map(|l| svs(l)) {
+            *count.entry(sv.index).or_default() += 1;
+        }
+        let mut seen: HashMap<i32, u32> = HashMap::default();
+        for sv in lists.iter().flat_map(|l| svs(l)) {
+            let entry = u32::try_from(sv.index).map_err(|_| "CodegenNative: variable without an index")?;
+            let k = seen.entry(sv.index).or_default();
+            let elem = (count[&sv.index] > 1).then_some(*k);
+            *k += 1;
+            keys.insert(sim_cref_key(&sv.name)?, (region, entry, elem));
+        }
+        for dv in dyns {
+            let entry = u32::try_from(dv.sv.index).map_err(|_| "CodegenNative: variable without an index")?;
+            keys.insert(sim_cref_key(&dv.sv.name)?, (region, entry, None));
+        }
+    }
+    Ok(keys)
+}
+
 fn check_positions(
     vars: &SimCodeVar::SimVars,
     map: &SimVarMap,

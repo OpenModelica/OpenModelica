@@ -660,8 +660,9 @@ pub(super) fn jac_pattern_info(jac: &SimCode::JacobianMatrix, n: usize) -> Optio
 
 /// The ODE Jacobian's sparsity of a resizable model, for the runtime to expand
 /// once the sizes are known. Rows and columns are the states' positions in the
-/// layout: the constant-size states in `stateVars` order, then the runtime-sized.
-pub(super) fn sym_jac_a(sim_code: &SimCode::SimCode, sizes: &mut SizeParams) -> Option<SymPattern> {
+/// layout: the constant-size states in `stateVars` order, then the runtime-sized;
+/// with `c_order` all in `stateVars` order, as C's seed and result vectors.
+pub(super) fn sym_jac_a(sim_code: &SimCode::SimCode, sizes: &mut SizeParams, c_order: bool) -> Option<SymPattern> {
     let jm = jac_a_matrix(sim_code)?;
     let SimCode::Sparsity::SPARSITY { rows, .. } = &jm.sparsityMatrix else {
         return None;
@@ -672,7 +673,7 @@ pub(super) fn sym_jac_a(sim_code: &SimCode::SimCode, sizes: &mut SizeParams) -> 
         let dims = sizes.dims(&sv.type_).ok()?;
         let stripped = strip_all_subs(&sv.name)?;
         let entry = (sim_cref_key(&stripped).ok()?, dims);
-        match entry.1.iter().all(|d| d.is_const()) {
+        match c_order || entry.1.iter().all(|d| d.is_const()) {
             true => fixed.push(entry),
             false => dynamic.push(entry),
         }

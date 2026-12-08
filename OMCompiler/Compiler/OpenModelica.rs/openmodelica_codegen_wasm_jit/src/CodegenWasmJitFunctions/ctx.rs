@@ -917,7 +917,7 @@ impl<'a> FnCtx<'a> {
     }
     /// Allocate a fresh scratch local of the given type and return its index.
     /// Never reused, so transient uses inside one expression never clobber.
-    pub(super) fn alloc_temp(&mut self, ty: impl Into<VTy>) -> u32 {
+    pub(crate) fn alloc_temp(&mut self, ty: impl Into<VTy>) -> u32 {
         let idx = self.n_params + self.extra_locals.len() as u32;
         self.extra_locals.push(ty.into());
         idx
@@ -1765,8 +1765,11 @@ impl<'a> FnCtx<'a> {
     /// [`Self::finish_sim`] for a function over a C `DATA`, as `Op`s.
     pub(crate) fn finish_native(mut self) -> (Vec<VTy>, Vec<Op>) {
         self.emit(we::Instruction::End);
+        // Checked where the sizes are made: each has a C location.
+        let sizes = self.c_size_prologue().unwrap_or_default();
         let mut prologue = c_arrays::slot_prologue(&self.c_slots);
         prologue.extend(self.c_prologue());
+        prologue.extend(sizes);
         self.instrs.splice(0..0, prologue);
         (self.extra_locals, self.instrs)
     }
