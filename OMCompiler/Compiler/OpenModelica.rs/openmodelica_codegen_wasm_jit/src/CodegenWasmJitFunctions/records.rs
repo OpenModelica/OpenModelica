@@ -1222,6 +1222,9 @@ pub(super) fn emit_elem_addr(
 /// heap result is owned (+1), so it must be released, not merely dropped. Shared
 /// by `STMT_NORETCALL` and the `when`-body `NORETCALL` operator.
 pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<()> {
+    if ctx.c_mode() && c_runtime::emit_noretcall(ctx, exp)? {
+        return Ok(());
+    }
     let results = compile_call_drop(ctx, exp)?;
     for sty in results.iter().rev() {
         match sty.release_fn() {

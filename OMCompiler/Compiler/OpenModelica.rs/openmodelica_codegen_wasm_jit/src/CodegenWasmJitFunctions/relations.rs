@@ -59,13 +59,30 @@ pub(super) fn compile_relation(
         return compile_relation_fresh(ctx, e1, op, e2);
     }
     if ctx.sim()?.c_data.is_some() {
-        if asub.is_some() {
-            return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
-        }
         let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
+        // `rel.index + (iterator - i)/j` of a relation in a loop.
+        let dyn_index = match asub {
+            Some(_) if ctx.sim()?.c_context == c_data::CContext::ZeroCrossings => {
+                return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
+            }
+            Some((iterator, i, j)) => {
+                let w = compile_exp(ctx, iterator)?;
+                coerce(ctx, w, WTy::I32);
+                ctx.emit(we::Instruction::I32Const(*i));
+                ctx.emit(we::Instruction::I32Sub);
+                ctx.emit(we::Instruction::I32Const(*j));
+                ctx.emit(we::Instruction::I32DivS);
+                ctx.emit(we::Instruction::I32Const(index));
+                ctx.emit(we::Instruction::I32Add);
+                let local = ctx.alloc_temp(WTy::I32);
+                ctx.emit(we::Instruction::LocalSet(local));
+                Some(local)
+            }
+            None => None,
+        };
         return match ctx.sim()?.c_context {
             c_data::CContext::Simulation | c_data::CContext::Jacobian => {
-                c_runtime::emit_relation(ctx, e1, op, e2, index, time_event)
+                c_runtime::emit_relation(ctx, e1, op, e2, index, dyn_index, time_event)
             }
             c_data::CContext::Other => compile_relation_fresh(ctx, e1, op, e2),
             c_data::CContext::ZeroCrossings => c_runtime::emit_relation_zc(ctx, e1, op, e2, index, time_event),

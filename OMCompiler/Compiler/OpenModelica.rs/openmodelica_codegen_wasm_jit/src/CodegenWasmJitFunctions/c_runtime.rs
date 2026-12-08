@@ -85,6 +85,7 @@ pub(super) fn emit_relation(
     op: &DAE::Operator,
     e2: &metamodelica::Ref<DAE::Exp>,
     index: i32,
+    dyn_index: Option<u32>,
     time_event: bool,
 ) -> Result<WTy> {
     use DAE::Operator as O;
@@ -98,7 +99,18 @@ pub(super) fn emit_relation(
     };
     let zc = Arc::new(CFn::runtime(zc, ZC_PARAMS, Some(VTy::I32)));
     let real = relation_is_real(op)? && !time_event;
-    let at = mem_arg(index as u32 * 4, 2);
+    // The relation of a loop has the index in the local `dyn_index`.
+    let addr = |ctx: &mut FnCtx, region: CRegion| -> Result<we::MemArg> {
+        ctx.emit_c_base(region)?;
+        Ok(match dyn_index {
+            Some(local) => {
+                ctx.emit(I::LocalGet(local));
+                ctx.emit(Op::PtrIndex(4));
+                mem_arg(0, 2)
+            }
+            None => mem_arg(index as u32 * 4, 2),
+        })
+    };
     let (a, b, res) = (
         ctx.alloc_temp(WTy::F64),
         ctx.alloc_temp(WTy::F64),
@@ -116,13 +128,13 @@ pub(super) fn emit_relation(
         ctx.emit(I::LocalSet(res));
     };
     let store = |ctx: &mut FnCtx| -> Result<()> {
-        ctx.emit_c_base(CRegion::Relations)?;
+        let at = addr(ctx, CRegion::Relations)?;
         ctx.emit(I::LocalGet(res));
         ctx.emit(I::I32Store(at));
         Ok(())
     };
     let load = |ctx: &mut FnCtx, region: CRegion, to: u32| -> Result<()> {
-        ctx.emit_c_base(region)?;
+        let at = addr(ctx, region)?;
         ctx.emit(I::I32Load(at));
         ctx.emit(I::LocalSet(to));
         Ok(())
@@ -169,7 +181,7 @@ pub(super) fn emit_relation(
     ctx.emit(I::I32Eq);
     ctx.emit(I::If(we::BlockType::Empty));
     banded(ctx);
-    ctx.emit_c_base(CRegion::Relations)?;
+    let at = addr(ctx, CRegion::Relations)?;
     ctx.emit(I::I32Load(at));
     ctx.emit(Op::CCall(zc.clone()));
     ctx.emit(I::LocalSet(res));
@@ -187,7 +199,7 @@ pub(super) fn emit_relation(
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Ne);
     ctx.emit(I::If(we::BlockType::Empty));
-    ctx.emit_c_base(CRegion::RelationsSettled)?;
+    let at = addr(ctx, CRegion::RelationsSettled)?;
     ctx.emit(I::I32Const(RELATION_SWITCHED_EXACTLY));
     ctx.emit(I::I32Store(at));
     ctx.emit(I::End);
@@ -578,6 +590,30 @@ pub(super) fn emit_function_call(
         ctx.emit(we::Instruction::LocalGet(v));
     }
     Ok(f.results.clone())
+}
+
+/// A call of a generated function as a statement: an array or record output
+/// stays in its slot until `_return:`, a String output is released; `false`
+/// if `exp` calls no such function.
+pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<bool> {
+    let DAE::Exp::CALL { path, expLst, attr } = exp else {
+        return Ok(false);
+    };
+    if attr.builtin || attr.isFunctionPointerCall {
+        return Ok(false);
+    }
+    let mangled = mangle(path)?;
+    let Some(functions) = ctx.c_function(&mangled) else {
+        return Ok(false);
+    };
+    let f = &functions[&mangled];
+    let outs = emit_function_call_values(ctx, f, expLst, &attr.ty)?;
+    for (o, t) in outs.iter().zip(&f.results) {
+        if *t == SigTy::Str {
+            release_string(ctx, o[0]);
+        }
+    }
+    Ok(true)
 }
 
 /// `daeExpTsub`: output `ix` of a call of a generated function, a scalar;
@@ -1382,6 +1418,8 @@ pub(super) fn emit_div_mod(
 /// the data of its start value and of `time_unvarying`.
 struct StaticData {
     wty: WTy,
+    /// `real`, `integer` or `boolean`.
+    short: &'static str,
     name: u32,
     start: u32,
     time_unvarying: u32,
@@ -1424,13 +1462,13 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         offset_of!(STATIC_BOOLEAN_DATA, time_unvarying),
         4,
     );
-    let (array, (size, name, start, time_unvarying, stride)) = match region {
-        CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), real),
-        CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), real),
-        CRegion::IntegerVars => (offset_of!(MODEL_DATA, integerVarsData), integer),
-        CRegion::IntegerParameter => (offset_of!(MODEL_DATA, integerParameterData), integer),
-        CRegion::BooleanVars => (offset_of!(MODEL_DATA, booleanVarsData), boolean),
-        CRegion::BooleanParameter => (offset_of!(MODEL_DATA, booleanParameterData), boolean),
+    let (array, short, (size, name, start, time_unvarying, stride)) = match region {
+        CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), "real", real),
+        CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), "real", real),
+        CRegion::IntegerVars => (offset_of!(MODEL_DATA, integerVarsData), "integer", integer),
+        CRegion::IntegerParameter => (offset_of!(MODEL_DATA, integerParameterData), "integer", integer),
+        CRegion::BooleanVars => (offset_of!(MODEL_DATA, booleanVarsData), "boolean", boolean),
+        CRegion::BooleanParameter => (offset_of!(MODEL_DATA, booleanParameterData), "boolean", boolean),
         _ => return Err(NOT_LOWERED),
     };
     ctx.emit(we::Instruction::LocalGet(0));
@@ -1439,10 +1477,85 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     let element = rel / stride * size as u32;
     Ok(StaticData {
         wty,
+        short,
         name: element + name as u32,
         start: element + start as u32,
         time_unvarying: element + time_unvarying as u32,
     })
+}
+
+/// The functions of `functionInput` for scalar inputs `crefs`: the body of
+/// `input_function`, `input_function_init`, `input_function_updateStartValues`
+/// or `inputNames` (`what` 0 to 3).
+pub(crate) fn emit_inputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>], what: u32) -> Result<()> {
+    use super::c_arrays::{A, call};
+    use super::c_data::abi::{DATA, SIMULATION_INFO};
+    use core::mem::offset_of;
+    use we::Instruction as I;
+    let inputs = ctx.alloc_temp(VTy::Ptr);
+    if what != 3 {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
+        ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, inputVars) as u32));
+        ctx.emit(I::LocalSet(inputs));
+    }
+    for (i, cref) in crefs.iter().enumerate() {
+        let at = 8 * i as u32;
+        match what {
+            // `cref = inputVars[i]`.
+            0 => {
+                let value = ctx.alloc_temp(WTy::F64);
+                ctx.emit(I::LocalGet(inputs));
+                ctx.emit(I::F64Load(mem_arg(at, 3)));
+                ctx.emit(I::LocalSet(value));
+                let rhs = RhsSource::Temp {
+                    local: value,
+                    wty: WTy::F64,
+                };
+                if !compile_sim_cref_assign(ctx, cref, rhs)? {
+                    return Err("CodegenNative: input is not a model variable");
+                }
+            }
+            // `inputVars[i] = <t>_get(start, 0)`.
+            1 => {
+                ctx.emit(I::LocalGet(inputs));
+                let w = emit_start_read(ctx, cref)?;
+                coerce(ctx, w, WTy::F64);
+                ctx.emit(I::F64Store(mem_arg(at, 3)));
+            }
+            // `<t>_array_ensure_size(&start, 1); put_<t>_element(inputVars[i], 0, &start)`.
+            2 => {
+                let sd = emit_static_data(ctx, cref)?;
+                let start = ctx.alloc_temp(VTy::Ptr);
+                ctx.emit(I::I32Const(sd.start as i32 - super::c_arrays::DATA as i32));
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalSet(start));
+                ctx.emit(I::LocalGet(start));
+                ctx.emit(I::I32Const(1));
+                ctx.emit(call(format!("{}_array_ensure_size", sd.short), &[A::P, A::I], None));
+                ctx.emit(I::LocalGet(inputs));
+                ctx.emit(I::F64Load(mem_arg(at, 3)));
+                let value = match sd.short {
+                    "real" => A::F,
+                    _ => {
+                        ctx.emit(I::I32TruncSatF64S);
+                        A::I
+                    }
+                };
+                ctx.emit(I::I32Const(0));
+                ctx.emit(I::LocalGet(start));
+                ctx.emit(call(format!("put_{}_element", sd.short), &[value, A::I, A::P], None));
+            }
+            // `names[i] = <t>VarsData[index].info.name`.
+            _ => {
+                ctx.emit(I::LocalGet(1));
+                let sd = emit_static_data(ctx, cref)?;
+                ctx.emit(Op::PtrLoad(sd.name));
+                ctx.emit(Op::PtrStore(at));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `$START.cref := rhs` of `equationSimpleAssign`: the start value, the

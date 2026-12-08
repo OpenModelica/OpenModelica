@@ -231,6 +231,8 @@ pub(super) fn glue(
         let b = Body::new(&[VTy::I32, VTy::Ptr, VTy::Ptr]);
         work.push(b.job(format!("{prefix}_initializeStateSets"), None));
         files.push("_04set.c");
+    } else {
+        glue_declined(prefix, "_04set.c", "state sets");
     }
 
     // `functionAlgebraic`.
@@ -308,6 +310,12 @@ pub(super) fn glue(
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_functionRemovedInitialEquations"), Some(VTy::I32)));
         files.push("_06inz.c");
+    } else if sim_code.modelInfo.varInfo.numMixedSystems != 0 {
+        glue_declined(prefix, "_06inz.c", "mixed systems");
+    } else if !removed_ok {
+        glue_declined(prefix, "_06inz.c", "a removed initial equation");
+    } else {
+        glue_declined(prefix, "_06inz.c", "an initial equation that is not native");
     }
 
     // `simulationFile_bnd`.
@@ -638,6 +646,13 @@ fn bound_parameters(
     Some(work)
 }
 
+/// With `OMC_NATIVE_STATS=2`: why a file of the C templates stays C.
+fn glue_declined(prefix: &str, file: &str, why: &str) {
+    if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
+        eprintln!("CodegenNative:   file declined: {prefix}{file}: {why}");
+    }
+}
+
 /// The functions of `simulationFile_syn`, or `None` when an equation of a
 /// clocked partition is not native.
 fn synchronous(
@@ -658,6 +673,7 @@ fn synchronous(
         for (s, sub) in lst(&partition.subPartitions).enumerate() {
             let eqs: Vec<_> = lst(&sub.equations).chain(lst(&sub.removedEquations)).collect();
             if !eqs.iter().all(|eq| is_native(eq, done)) {
+                glue_declined(prefix, "_15syn.c", "a clocked equation that is not native");
                 return None;
             }
             let indices: Vec<i32> = eqs
@@ -672,6 +688,7 @@ fn synchronous(
             subs.push(name);
             for (var, _) in lst(&sub.vars) {
                 if var.arrayCref.is_some() {
+                    glue_declined(prefix, "_15syn.c", "an array variable of a clocked partition");
                     return None;
                 }
                 if matches!(
@@ -2043,27 +2060,68 @@ fn main_file(
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
     let flag = |f: &openmodelica_util::Flags::DebugFlag| Flags::isSet(f.clone()).unwrap_or(true);
-    if flag(&Flags::HPCOM)
-        || Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?
-        || info.numInVars != 0
-        || info.numSetcVars != 0
+    let why = if flag(&Flags::HPCOM) || Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()? {
+        Some("parallel simulation")
+    } else if svs(&mi.vars.inputVars).any(|v| {
+        matches!(&*v.type_, DAE::Type::T_ARRAY { .. })
+            || !matches!(
+                v.aliasvar,
+                openmodelica_simcode_types::SimCodeVar::AliasVariable::NOALIAS
+            )
+    }) || info.numInVars as usize != svs(&mi.vars.inputVars).count()
+    {
+        Some("inputs that are arrays or aliases")
+    } else if info.numSetcVars != 0
         || info.numSetbVars != 0
         || info.numDataReconVars != 0
         || info.numRelatedBoundaryConditions != 0
-        || !mi.vars.inputVars.is_empty()
-        || !sim_code.localKnownVars.is_empty()
-        || sim_code.modelStructure.is_some()
-        || !lst(&sim_code.allEquations).all(|eq| is_native(eq, done))
     {
+        Some("data reconciliation")
+    } else if !sim_code.localKnownVars.is_empty() {
+        Some("local known variables")
+    } else if sim_code.modelStructure.is_some() {
+        Some("FMI model structure")
+    } else if let Some(eq) = lst(&sim_code.allEquations).find(|eq| !is_native(eq, done)) {
+        glue_declined(
+            prefix,
+            ".c",
+            &format!(
+                "an equation that is not native ({})",
+                super::equations::eq_kind_name(eq)
+            ),
+        );
+        return None;
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        glue_declined(prefix, ".c", why);
         return None;
     }
     let mut work = Vec::new();
     let model = |name: &str| format!("{prefix}_{name}");
+    // `functionInput`.
+    let inputs: Vec<metamodelica::Ref<DAE::ComponentRef>> = svs(&mi.vars.inputVars).map(|v| v.name.clone()).collect();
+    for (what, name, params) in [
+        (0, "input_function", vec![VTy::Ptr; 2]),
+        (1, "input_function_init", vec![VTy::Ptr; 2]),
+        (2, "input_function_updateStartValues", vec![VTy::Ptr; 2]),
+        (3, "inputNames", vec![VTy::Ptr; 2]),
+    ] {
+        let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+        crate::CodegenWasmJitFunctions::c_runtime::emit_inputs(&mut ctx, &inputs, what).ok()?;
+        ctx.emit(I::I32Const(0));
+        let (locals, ops) = ctx.finish_native();
+        work.push(Work::Function(Job {
+            name: model(name),
+            params,
+            result: Some(VTy::I32),
+            locals,
+            ops,
+            agg: None,
+        }));
+    }
     for name in [
-        "input_function",
-        "input_function_init",
-        "input_function_updateStartValues",
-        "inputNames",
         "data_function",
         "dataReconciliationInputNames",
         "dataReconciliationUnmeasuredVariables",
