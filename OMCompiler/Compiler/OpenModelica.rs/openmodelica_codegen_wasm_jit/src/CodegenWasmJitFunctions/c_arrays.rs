@@ -51,7 +51,7 @@ impl CSlot {
 }
 
 /// The function that releases an array of `elem`.
-fn release_fn(elem: &SigTy) -> &'static str {
+pub(super) fn release_fn(elem: &SigTy) -> &'static str {
     match elem {
         SigTy::Str => "omc_string_array_release",
         _ => "omc_array_release",
@@ -493,7 +493,12 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 .ok_or_else(|| not_lowered("compile_array:306"))?;
             let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
             match outs.first().map(|o| o.as_slice()) {
-                Some([slot]) if value_array(&functions[&mangled].results[0]).is_some() => Ok(*slot),
+                Some([slot])
+                    if value_array(&functions[&mangled].results[0]).is_some()
+                        || record_array(&functions[&mangled].results[0]).is_some() =>
+                {
+                    Ok(*slot)
+                }
                 _ => Err(not_lowered("compile_array:310")),
             }
         }
@@ -1714,7 +1719,7 @@ fn sim_elements(cref: &DAE::ComponentRef) -> Option<(Vec<metamodelica::Ref<DAE::
     let full = const_dims(leaf_ty).ok()?;
     let elem = sig_ty_quiet(array_elem_type(leaf_ty)).ok()?;
     let subs: Vec<&metamodelica::Ref<DAE::Subscript>> = (&**subs).into_iter().collect();
-    if full.is_empty() || !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+    if full.is_empty() || !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str) {
         return None;
     }
     if !subs.is_empty() && subs.len() != full.len() {
@@ -1811,8 +1816,8 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
     let Some((elems, dims, elem)) = sim_elements(cref) else {
         return compile_sim_record_array(ctx, cref);
     };
-    let dst = array_slot(ctx)?;
-    release(ctx, dst);
+    let dst = array_slot_of(ctx, &elem)?;
+    release_of(ctx, dst, &elem);
     if let Some((region, rel)) = sim_contiguous(ctx, &elems, &elem)? {
         wrap_sim(ctx, dst, region, rel, &dims)?;
         return Ok(dst);
@@ -1833,6 +1838,22 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
         None,
     ));
     for (k, e) in elems.iter().enumerate() {
+        if elem == SigTy::Str {
+            let s = c_runtime::emit_string(
+                ctx,
+                &DAE::Exp::CREF {
+                    componentRef: e.clone(),
+                    ty: metamodelica::Ref::new(DAE::Type::T_STRING {
+                        varLst: Default::default(),
+                    }),
+                },
+            )?;
+            ctx.emit(we::Instruction::LocalGet(dst));
+            ctx.emit(Op::PtrLoad(DATA));
+            ctx.emit(we::Instruction::LocalGet(s));
+            ctx.emit(Op::PtrStore(k as u32 * elem_size(&elem)));
+            continue;
+        }
         ctx.emit(we::Instruction::LocalGet(dst));
         ctx.emit(Op::PtrLoad(DATA));
         let w = compile_sim_cref_read(ctx, e)?.ok_or_else(|| not_lowered("compile_sim_array:898"))?;
@@ -1990,6 +2011,17 @@ fn store_sim_elements(
         return Ok(());
     }
     for (k, e) in elems.iter().enumerate() {
+        if *elem == SigTy::Str {
+            let value = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(Op::PtrLoad(DATA));
+            ctx.emit(Op::PtrLoad(k as u32 * elem_size(elem)));
+            ctx.emit(I::LocalSet(value));
+            if !emit_sim_string_store(ctx, e, value)? {
+                return Err(not_lowered("store_sim_elements"));
+            }
+            continue;
+        }
         let value = ctx.alloc_temp(elem.wty());
         ctx.emit(I::LocalGet(src));
         ctx.emit(Op::PtrLoad(DATA));

@@ -10,7 +10,7 @@ const NOT_LOWERED: &str = "CodegenNative: external function not lowered";
 
 /// Whether native code passes this variable of an external function.
 fn lowered(t: &SigTy) -> bool {
-    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str) || c_arrays::scalar_array(t).is_some()
+    matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str) || c_arrays::value_array(t).is_some()
 }
 
 /// `extType` of a scalar.
@@ -121,7 +121,7 @@ pub(crate) fn compile_native_external(
         ctx.emit(I::LocalSet(frame));
         for (n, t) in &frame_vars {
             let (local, _) = ctx.locals[n].clone();
-            let array = c_arrays::scalar_array(t).is_some();
+            let array = c_arrays::value_array(t).is_some();
             ctx.emit(I::LocalGet(frame));
             if is_input(n) || array {
                 ctx.emit(I::LocalGet(local));
@@ -154,7 +154,7 @@ pub(crate) fn compile_native_external(
         let mut result = None;
         if let Some((n, t)) = outs.first() {
             let (local, _) = ctx.locals[n].clone();
-            match (c_arrays::scalar_array(t), dest) {
+            match (c_arrays::value_array(t), dest) {
                 (Some(_), true) => c_arrays::move_to(&mut ctx, local, 0),
                 (None, false) => {
                     ctx.emit(I::LocalGet(frame));
@@ -240,7 +240,7 @@ pub(crate) fn compile_native_external(
         for v in &**variableDeclarations {
             let (n, t) = var_name_ty(v)?;
             let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
-            match c_arrays::scalar_array(&t) {
+            match c_arrays::value_array(&t) {
                 Some(_) => c_arrays::init_var(&mut ctx, v, local)?,
                 None => init_var(&mut ctx, v, &mut array_allocs, &mut done, &no_body)?,
             }
@@ -276,6 +276,7 @@ pub(crate) fn compile_native_external(
             let mut kinds = Vec::new();
             let mut copies: Vec<(String, u32, VTy)> = Vec::new();
             let mut strings = Vec::new();
+            let mut string_arrays: Vec<(u32, u32, bool)> = Vec::new();
             for a in &**extArgs {
                 match &**a {
                     X::SIMEXTARG {
@@ -287,11 +288,21 @@ pub(crate) fn compile_native_external(
                     } => {
                         let n = arg_name(cref)?;
                         let t = sig_ty_quiet(type_)?;
-                        let (elem, _) = c_arrays::scalar_array(&t).ok_or(NOT_LOWERED)?;
+                        let (elem, _) = c_arrays::value_array(&t).ok_or(NOT_LOWERED)?;
                         let src = match packed.get(&n) {
                             Some(p) => *p,
                             None => ctx.locals.get(&n).ok_or(NOT_LOWERED)?.0,
                         };
+                        // `data_of_string_c89_array`: the `char*` of the elements.
+                        if *elem == SigTy::Str {
+                            let c89 = ctx.alloc_temp(VTy::Ptr);
+                            ctx.emit(I::LocalGet(src));
+                            ctx.emit(call("data_of_string_c89_array", &[A::Arr], Some(A::P)));
+                            ctx.emit(I::LocalTee(c89));
+                            string_arrays.push((src, c89, *outputIndex > 0));
+                            kinds.push(VTy::Ptr);
+                            continue;
+                        }
                         let _ = (outputIndex, c_arrays::short(elem)?);
                         // `data_of_<t>_c89_array` is `(arr).data`.
                         ctx.emit(I::LocalGet(src));
@@ -411,6 +422,16 @@ pub(crate) fn compile_native_external(
             for s in strings {
                 c_runtime::release_string(&mut ctx, s);
             }
+            // `unpack_string_array` of an output, then `extFunCallFree`.
+            for (arr, c89, output) in string_arrays {
+                if output {
+                    ctx.emit(I::LocalGet(arr));
+                    ctx.emit(I::LocalGet(c89));
+                    ctx.emit(call("unpack_string_array", &[A::P, A::P], None));
+                }
+                ctx.emit(I::LocalGet(c89));
+                ctx.emit(call("omc_rc_release", &[A::P], None));
+            }
             for a in &**extArgs {
                 if let X::SIMEXTARG {
                     cref,
@@ -443,7 +464,7 @@ pub(crate) fn compile_native_external(
         for (k, ptr) in out_ptrs.iter().enumerate() {
             let (n, t) = &outs[k + 1];
             let (local, _) = ctx.locals[n].clone();
-            if c_arrays::scalar_array(t).is_some() {
+            if c_arrays::value_array(t).is_some() {
                 c_arrays::store_output(&mut ctx, local, *ptr, t)?;
                 continue;
             }
@@ -463,7 +484,7 @@ pub(crate) fn compile_native_external(
         ctx.emit(I::End);
         // The first output, for `omc_ret_`.
         if let Some((n, t)) = outs.first()
-            && c_arrays::scalar_array(t).is_none()
+            && c_arrays::value_array(t).is_none()
         {
             let (local, _) = ctx.locals[n].clone();
             ctx.emit(I::LocalGet(1));

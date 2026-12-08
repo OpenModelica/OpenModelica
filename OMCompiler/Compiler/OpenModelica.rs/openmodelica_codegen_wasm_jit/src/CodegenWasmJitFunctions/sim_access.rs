@@ -1714,6 +1714,34 @@ fn compile_sim_string_assign(ctx: &mut FnCtx, off: SimOff, rhs: RhsSource) -> Re
     Ok(true)
 }
 
+/// `omc_string_store` of the String at `value` into the String variable
+/// `cref` of a C model: it takes a reference of its own and drops the one
+/// it held. `false` if `cref` is not such a variable.
+pub(super) fn emit_sim_string_store(ctx: &mut FnCtx, cref: &DAE::ComponentRef, value: u32) -> Result<bool> {
+    use we::Instruction as I;
+    let addr = ctx.alloc_temp(VTy::Ptr);
+    match sim_string_slot(ctx, cref)? {
+        Some(off) => ctx.emit_sim_addr(off)?,
+        None if emit_sim_string_elem_addr(ctx, cref)? => {}
+        None => return Ok(false),
+    }
+    ctx.emit(I::LocalSet(addr));
+    let old = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(addr));
+    ctx.emit(Op::PtrLoad(0));
+    ctx.emit(I::LocalSet(old));
+    ctx.emit(I::LocalGet(addr));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+        "omc_rc_retain",
+        &[VTy::Ptr],
+        Some(VTy::Ptr),
+    ))));
+    ctx.emit(Op::PtrStore(0));
+    c_runtime::release_string(ctx, old);
+    Ok(true)
+}
+
 /// Push the address of `cref`, an element of a String array of a C model
 /// with a subscript that is not constant; `false` if it is not one.
 pub(super) fn emit_sim_string_elem_addr(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<bool> {
