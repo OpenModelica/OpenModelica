@@ -3,6 +3,11 @@
 # hits em++'s `-Xclang -iwithsysroot/PATH`; rewrite it to the equivalent
 # `-isystem <sysroot>/PATH` (same search order, identical output) so sccache caches.
 set -euo pipefail
+# sccache adds -fdiagnostics-color=always, which clang calls unused for assembly;
+# emcc builds its system libraries with -Werror.
+for a in "$@"; do
+  case "$a" in *.s|*.S) exec "$@";; esac
+done
 argv=("$@")
 sysroot=
 prev=
