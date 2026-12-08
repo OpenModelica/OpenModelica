@@ -149,15 +149,15 @@ pub(crate) fn emit_nls_equation(
 
 /// The residual function of the system `index`, with `xloc` and `res` in locals
 /// 2 and 3, or in a Jacobian 3 and 4 after `jacobian`: the iteration
-/// variables, the calls of the inner equation functions `calls`, and
-/// `res[k] = exp` for `residuals`. A nonlinear system first checks that the
-/// iteration variables are finite.
+/// variables, the inner equations that `equations` emits and releases the
+/// slots of, and `res[k] = exp` for `residuals`. A nonlinear system first
+/// checks that the iteration variables are finite.
 pub(crate) fn emit_residual(
     ctx: &mut FnCtx,
     index: i32,
     nonlinear: bool,
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
-    calls: &[String],
+    equations: impl FnOnce(&mut FnCtx) -> Result<()>,
     residuals: &[(u32, metamodelica::Ref<DAE::Exp>)],
 ) -> Result<()> {
     use we::Instruction as I;
@@ -198,21 +198,10 @@ pub(crate) fn emit_residual(
     for (i, cref) in crefs.iter().enumerate() {
         emit_assign_from(ctx, cref, xloc, i)?;
     }
-    // `f(data, threadData)`, or in a Jacobian `f(data, threadData, jacobian,
-    // parentJacobian)` with both the `parentJacobian` of the system.
-    let params: &[VTy] = if jacobian { &[VTy::Ptr; 4] } else { &[VTy::Ptr; 2] };
-    for callee in calls {
-        for local in [0, 1, 2, 2].into_iter().take(params.len()) {
-            ctx.emit(I::LocalGet(local));
-        }
-        ctx.emit(Op::CCall(Arc::new(CFn {
-            name: callee.clone().into(),
-            params: params.into(),
-            result: None,
-            agg: None,
-        })));
-        ctx.emit_error_check();
-    }
+    let inner = ctx.c_slots.len();
+    equations(ctx)?;
+    let inner = inner..ctx.c_slots.len();
+    ctx.eq = index;
     for (res_index, exp) in residuals {
         if !matches!(exp_sigty(exp)?, SigTy::Real | SigTy::Int | SigTy::Bool) {
             return Err("CodegenWasmJit: array residual is not lowered for a C model");
@@ -228,8 +217,33 @@ pub(crate) fn emit_residual(
     }
     ctx.emit(I::End);
     ctx.c_return = outer;
-    let slots = ctx.c_slots.clone();
+    let slots: Vec<_> = (0..ctx.c_slots.len())
+        .filter(|k| !inner.contains(k))
+        .map(|k| ctx.c_slots[k].clone())
+        .collect();
     super::c_arrays::release_slots(ctx, &slots);
+    Ok(())
+}
+
+/// Calls of the equation functions `calls` in a residual function:
+/// `f(data, threadData)`, or in a Jacobian `f(data, threadData, jacobian,
+/// parentJacobian)` with both the `parentJacobian` of the system.
+pub(crate) fn emit_equation_calls(ctx: &mut FnCtx, calls: &[String]) -> Result<()> {
+    use we::Instruction as I;
+    let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
+    let params: &[VTy] = if jacobian { &[VTy::Ptr; 4] } else { &[VTy::Ptr; 2] };
+    for callee in calls {
+        for local in [0, 1, 2, 2].into_iter().take(params.len()) {
+            ctx.emit(I::LocalGet(local));
+        }
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: callee.clone().into(),
+            params: params.into(),
+            result: None,
+            agg: None,
+        })));
+        ctx.emit_error_check();
+    }
     Ok(())
 }
 

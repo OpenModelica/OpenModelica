@@ -2227,16 +2227,25 @@ fn jacobian_linear_residual(
             work.push(job(ctx, format!("{prefix}_eqFunction_{index}"), 4));
         }
     }
-    let (calls, residuals) = noted(system_parts(prefix, &ls.residual))?;
-    if calls.len() != work.len() {
+    let (eqs, residuals) = noted(system_parts(&ls.residual))?;
+    if eqs.len() != work.len() {
         note_decline(|| format!("linear system {index} of a Jacobian calls an equation that is not lowered"));
         return None;
     }
     let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
     let body = format!("{prefix}_residualFunc{index}_body");
     let mut ctx = FnCtx::new_native_params(sim, by_name, literals, 5);
+    let calls: Vec<String> = eqs
+        .iter()
+        .map(|eq| format!("{prefix}_eqFunction_{}", eq_index_of(eq)))
+        .collect();
     noted(c_systems::emit_residual(
-        &mut ctx, index, false, &vars, &calls, &residuals,
+        &mut ctx,
+        index,
+        false,
+        &vars,
+        |ctx| c_systems::emit_equation_calls(ctx, &calls),
+        &residuals,
     ))?;
     work.push(job(ctx, body.clone(), 5));
     let system = u32::try_from(ls.indexLinearSystem).ok()?;

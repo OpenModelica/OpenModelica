@@ -649,6 +649,7 @@ thread_local! {
 pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, index: i32) -> Result<()> {
     let nested: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
     ctx.eq = index;
+    let first = ctx.c_slots.len();
     ctx.emit(we::Instruction::Block(we::BlockType::Empty));
     let outer = ctx.c_return.replace(ctx.ctrl_depth());
     // `equation_withProfile`.
@@ -674,7 +675,8 @@ pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSy
     )));
     ctx.emit(we::Instruction::End);
     ctx.c_return = outer;
-    let slots = ctx.c_slots.clone();
+    // The other slots belong to the equations before this one in `ctx`.
+    let slots = ctx.c_slots[first..].to_vec();
     crate::CodegenWasmJitFunctions::c_arrays::release_slots(ctx, &slots);
     Ok(())
 }
@@ -990,14 +992,17 @@ impl Job {
 }
 
 /// The inner equations of a system as the residual function runs them: the
-/// equation functions to call, then `(res_index, exp)` of the residuals.
+/// equations before the residuals, then `(res_index, exp)` of the residuals.
+#[allow(clippy::type_complexity)]
 pub(super) fn system_parts(
-    prefix: &str,
     eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>,
-) -> Result<(Vec<String>, Vec<(u32, metamodelica::Ref<DAE::Exp>)>)> {
+) -> Result<(
+    Vec<metamodelica::Ref<SimCode::SimEqSystem>>,
+    Vec<(u32, metamodelica::Ref<DAE::Exp>)>,
+)> {
     use SimCode::SimEqSystem as E;
     const NOT_LOWERED: &str = "CodegenNative: equation system of this form is not lowered";
-    let mut calls = Vec::new();
+    let mut inner = Vec::new();
     let mut residuals = Vec::new();
     for eq in lst(eqs) {
         match &**eq {
@@ -1034,14 +1039,33 @@ pub(super) fn system_parts(
             | E::SES_NONLINEAR {
                 alternativeTearing: None,
                 ..
-            } => calls.push(format!("{prefix}_eqFunction_{}", eq_index_of(eq))),
+            } => inner.push(eq.clone()),
             other => {
                 crate::CodegenWasmJitFunctions::note_decline(|| eq_kind_name(other).to_string());
                 return Err(NOT_LOWERED);
             }
         }
     }
-    Ok((calls, residuals))
+    Ok((inner, residuals))
+}
+
+/// The inner equations of a system in its residual function: the code of an
+/// assignment, as C inlines its equation function, else a call.
+fn emit_system_equations(ctx: &mut FnCtx, prefix: &str, eqs: &[metamodelica::Ref<SimCode::SimEqSystem>]) -> Result<()> {
+    use crate::CodegenWasmJitFunctions::c_systems;
+    for eq in eqs {
+        let index = eq_index_of(eq);
+        if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+            c_systems::emit_equation_calls(ctx, &[format!("{prefix}_eqFunction_{index}")])?;
+            continue;
+        }
+        let from = ctx.instr_len();
+        lower_one(ctx, eq, index)?;
+        if ctx.calls_c_since(from) {
+            ctx.emit_error_check();
+        }
+    }
+    Ok(())
 }
 
 /// The functions of a linear system without dynamic tearing: the equation
@@ -1067,10 +1091,11 @@ fn lower_linear(
     let (locals, ops) = ctx.finish_native();
     let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
     if ls.jacobianMatrix.is_some() {
-        let (calls, residuals) = system_parts(prefix, &ls.residual)?;
+        let (eqs, residuals) = system_parts(&ls.residual)?;
         let body = format!("{prefix}_residualFunc{index}_body");
         let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-        c_systems::emit_residual(&mut ctx, index, false, &vars, &calls, &residuals)?;
+        let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
+        c_systems::emit_residual(&mut ctx, index, false, &vars, equations, &residuals)?;
         let (locals, ops) = ctx.finish_native();
         jobs.push(Job {
             name: body.clone(),
@@ -1135,7 +1160,7 @@ fn lower_nonlinear(
     let index = nls.index;
     let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
     let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
-    let (calls, residuals) = system_parts(prefix, &nls.eqs)?;
+    let (eqs, residuals) = system_parts(&nls.eqs)?;
     let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
     c_systems::emit_nls_equation(&mut ctx, index, system, &crefs)?;
     let (locals, ops) = ctx.finish_native();
@@ -1143,7 +1168,8 @@ fn lower_nonlinear(
 
     let body = format!("{prefix}_residualFunc{index}_body");
     let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-    c_systems::emit_residual(&mut ctx, index, true, &crefs, &calls, &residuals)?;
+    let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
+    c_systems::emit_residual(&mut ctx, index, true, &crefs, equations, &residuals)?;
     let (locals, ops) = ctx.finish_native();
     let residual_body = Job {
         name: body.clone(),
