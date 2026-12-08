@@ -1318,16 +1318,10 @@ template functionBody(SimCodeFunction.Function fn, Boolean isSimulation)
  "Generates the body for a function."
 ::=
   match fn
-  case fn as FUNCTION(__) then
-    if System.nativeFunction('omc_<%underscorePath(fn.name)%>') then functionBodyBoxed(fn, isSimulation)
-    else functionBodyRegularFunction(fn, isSimulation)
+  case fn as FUNCTION(__)                    then functionBodyRegularFunction(fn, isSimulation)
   case fn as KERNEL_FUNCTION(__)             then functionBodyKernelFunctionInterface(fn)
-  case fn as EXTERNAL_FUNCTION(__) then
-    if System.nativeFunction('omc_<%underscorePath(fn.name)%>') then functionBodyBoxed(fn, isSimulation)
-    else functionBodyExternalFunction(fn, isSimulation)
-  case fn as RECORD_CONSTRUCTOR(__) then
-    if System.nativeFunction('omc_<%underscorePath(fn.name)%>') then functionBodyBoxed(fn, isSimulation)
-    else functionBodyRecordConstructor(fn, isSimulation)
+  case fn as EXTERNAL_FUNCTION(__)           then functionBodyExternalFunction(fn, isSimulation)
+  case fn as RECORD_CONSTRUCTOR(__)          then functionBodyRecordConstructor(fn, isSimulation)
 end functionBody;
 
 template functionBodyParModelica(SimCodeFunction.Function fn)

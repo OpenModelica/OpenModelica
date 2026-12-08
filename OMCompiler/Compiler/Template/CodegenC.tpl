@@ -113,9 +113,9 @@ import ExpressionDumpTpl.*;
     let &includes += closeFile()
 
     let &records = buffer ""
-    let &records += if not System.nativeFile(fileNamePrefix, "_records.c") then redirectToFile('<%fileNamePrefix%>_records.c')
-    let &records += if not System.nativeFile(fileNamePrefix, "_records.c") then recordsFile(fileNamePrefix, recordDecls, true /*isSimulation*/)
-    let &records += if not System.nativeFile(fileNamePrefix, "_records.c") then closeFile()
+    let &records += redirectToFile('<%fileNamePrefix%>_records.c')
+    let &records += recordsFile(fileNamePrefix, recordDecls, true /*isSimulation*/)
+    let &records += closeFile()
 
     // adpro: write the main .c file last! Make on windows does not seem to realize that
     //        the .c file is newer than the .o file if we have succesive simulate commands
@@ -2595,16 +2595,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
           <%prebody%>
           <%body%>
           >>
-          if System.nativeEquation(modelNamePrefix, ls.index) then
-          <<
-          <%auxFunction%>
-          <%tmp%>
-
-          extern void residualFunc<%ls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);
-          OMC_DISABLE_OPT
-          <%initializeStaticLSVars(ls.vars, ls.index)%>
-          >>
-          else
           <<
           <%auxFunction%>
           <%tmp%>
@@ -2643,14 +2633,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
             let expPart = daeExp(exp, contextSimulationDiscrete, &preExp, &varDecls2, &varFrees2, &auxFunction)
               '<%preExp%>linearSystemData->setBElement(<%i0%>, <%expPart%>, linearSystemData, threadData);'
           ;separator="\n")
-          if System.nativeEquation(modelNamePrefix, ls.index) then
-          <<
-          extern void setLinearMatrixA<%ls.index%>(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
-          extern void setLinearVectorb<%ls.index%>(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
-          OMC_DISABLE_OPT
-          <%initializeStaticLSVars(ls.vars, ls.index)%>
-          >>
-          else
           <<
           <%auxFunction%>
           OMC_DISABLE_OPT
@@ -3141,7 +3123,7 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       let sparseData = if not inFile then generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
       let nonlinearData = if not inFile then generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
       let bodyStaticData = if not inFile then generateStaticInitialData(nls.crefs, indexName, useResizable)
-      let updateIterationVars = if System.nativeEquation(modelNamePrefix, nls.index) then "" else getIterationVars(nls.crefs, indexName)
+      let updateIterationVars = getIterationVars(nls.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
       <%residualFunction%>
@@ -3159,7 +3141,7 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       let sparseData = if not inFile then generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
       let nonlinearData = if not inFile then generateStaticEmptyNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA')
       let bodyStaticData = if not inFile then generateStaticInitialData(nls.crefs, indexName, '')
-      let updateIterationVars = if System.nativeEquation(modelNamePrefix, nls.index) then "" else getIterationVars(nls.crefs, indexName)
+      let updateIterationVars = getIterationVars(nls.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
       <%residualFunction%>
@@ -3387,17 +3369,6 @@ match system
       else
         'int residualFuncConstraints<%nls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag)'
     let returnValue = if intEq(whichSet, 1) then 'return 0;'
-    if System.nativeEquation(modelNamePrefix, nls.index) then
-    <<
-    <%innerNLSSystems%>
-
-    /* inner equations */
-    <%&innerEqns%>
-
-    extern void residualFunc<%nls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);
-    extern void getIterationVarsNLS<%nls.index%>(DATA* data, double *array);
-    >>
-    else
     <<
     <%innerNLSSystems%>
 
@@ -5027,7 +4998,7 @@ template functionXXX_system(list<SimEqSystem> eqs, String name, Integer n, Strin
   let calls = equations_call(eqs, modelNamePrefix, contextSimulationNonDiscrete, 'data->simulationInfo->evalSelection', true, &chunks)
   <<
   /* forwarded equations */
-  <%if SimCodeCodegenUtil.nativeEquationsAll(modelNamePrefix, eqs) then "" else (eqs |> eq => equationForward_(eq, contextSimulationNonDiscrete, modelNamePrefix); separator="\n")%>
+  <%eqs |> eq => equationForward_(eq, contextSimulationNonDiscrete, modelNamePrefix); separator="\n"%>
 
   <%chunks%>
   static void function<%name%>_system<%n%>(DATA *data, threadData_t *threadData)
@@ -7194,24 +7165,10 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
   Residual equations are handled differently."
 ::=
   let OMC_NO_OPT = if noOpt then 'OMC_DISABLE_OPT<%\n%>' else (match eq case SES_LINEAR(__) then 'OMC_DISABLE_OPT<%\n%>')
-  let native = match context
-    case JACOBIAN_CONTEXT(__) then ""
-    else (match eq
-      case SES_SIMPLE_ASSIGN(__)
-      case SES_ARRAY_CALL_ASSIGN(__)
-      case SES_WHEN(__)
-      case SES_INVERSE_ALGORITHM(__)
-      case SES_ALGORITHM(__) then (if System.nativeEquation(modelNamePrefix, index) then "native")
-      case SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing=NONE()) then
-        (if System.nativeEquation(modelNamePrefix, nls.index) then "native")
-      case SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing=NONE()) then
-        (if System.nativeEquation(modelNamePrefix, ls.index) then "native"))
   match eq
 
     case SES_ALIAS(__) then 'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%aliasOf%>(DATA *data, threadData_t *threadData);<%\n%>'
     case SES_ALGORITHM(statements={}) then ""
-    else if native then
-      'extern void <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA *data, threadData_t *threadData);<%\n%>'
     else
     (
     let ix = equationIndex(eq) /*System.tmpTickIndex(10)*/
@@ -7379,12 +7336,6 @@ template equation_impl2(Integer base_idx, Integer sub_idx, SimEqSystem eq, Conte
   )
 end equation_impl2;
 
-template cFile(String fileNamePrefix, String suffix)
-  "The name of a generated C file for the makefile; nothing for a file that is native code."
-::=
-  if System.nativeFile(makeC89Identifier(fileNamePrefix), suffix) then "" else '<%fileNamePrefix%><%suffix%>'
-end cFile;
-
 template equation_call(SimEqSystem eq, String modelNamePrefix, Context context)
   "Generates either a normal or jacobian equation depending on context.
    ToDo: add other cases?"
@@ -7417,54 +7368,17 @@ template equations_call(list<SimEqSystem> eqs, String modelNamePrefix, Context c
     let params = match context
       case JACOBIAN_CONTEXT() then 'DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian'
       else 'DATA *data, threadData_t *threadData'
-    // A call sequence of native equations only is one native function, with a
-    // table of the equation functions for a selection.
-    let listFn = match context
-      case JACOBIAN_CONTEXT() then ""
-      else SimCodeCodegenUtil.nativeEquationList(modelNamePrefix, eqs, optimize, boolNot(stringEq(selection, "")))
-    if listFn then
-      (let &chunks += 'extern void <%listFn%>(<%params%>);<%\n%>'
-      match selection
-        case "" then '<%listFn%>(<%args%>);'
-        else
-          let &chunks += 'extern void (*const <%listFn%>_table[])(<%argsType%>);<%\n%>'
-          <<
-          if (<%selection%>) {
-            for (int i = 0; i < <%selection%>->n; i++) {
-              <%listFn%>_table[<%selection%>->idx[i]](<%args%>);
-              if (OMC_ERROR_RAISED()) break;
-            }
-          } else {
-            <%listFn%>(<%args%>);
-          }
-          >>)
-    else
-    (
     // Stop at an equation that raised: the ones after it must not run and
     // report asserts of their own. Direct calls, since one indirect call site
     // with thousands of targets mispredicts; the cap bounds inlining.
-    // A native function stands in for the inlining of a run of native equations.
-    let runsOf = match context
-      case JACOBIAN_CONTEXT() then ""
-      else if optimize then modelNamePrefix else ""
     let calls = (List.partition(eqs, 500) |> part =>
         let chunk = '<%symbolName(modelNamePrefix, "eqChunk")%>_<%System.tmpTickIndex(2)%>'
-        let &runDecls = buffer ""
-        let partCalls = (SimCodeCodegenUtil.nativeEquationCalls(runsOf, part) |> (eq, run) =>
-            match run
-            case "" then '<%name%>_<%equationIndexGeneral(eq)%>(<%args%>); if (OMC_ERROR_RAISED()) break;'
-            case "-" then ''
-            else
-              let &runDecls += 'extern void <%run%>(<%params%>);<%\n%>'
-              '<%run%>(<%args%>); if (OMC_ERROR_RAISED()) break;'
-          ; separator="\n")
         let &chunks +=
           <<
-          <%runDecls%>
           <%if optimize then "" else "OMC_DISABLE_OPT\n"%>static void <%chunk%>(<%params%>)
           {
             do {
-              <%partCalls%>
+              <%part |> eq => '<%name%>_<%equationIndexGeneral(eq)%>(<%args%>); if (OMC_ERROR_RAISED()) break;'; separator="\n"%>
             } while (0);
           }
 
@@ -7494,7 +7408,6 @@ template equations_call(list<SimEqSystem> eqs, String modelNamePrefix, Context c
           <%seq%>
         }
         >>
-    )
 end equations_call;
 
 template equation_withProfile(String index, String body)
@@ -8555,8 +8468,9 @@ end simulationParModelicaKernelsFile;
   /* adrpo: leave a newline at the end of file to get rid of the warning */
 end simulationFunctionsHeaderFile;
 
-template simulationMakefile(String target, SimCode simCode, list<String> extraFiles)
- "Generates the contents of the makefile for the simulation case."
+template simulationMakefile(String target, SimCode simCode, list<String> extraFiles, list<String> nativeObjects)
+ "Generates the contents of the makefile for the simulation case. With
+  --simCodeTarget=cranelift it only links nativeObjects."
 ::=
 match target
 case "msvc" then
@@ -8589,11 +8503,11 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   LDFLAGS=/link /STACK:16777216 /LIBPATH:"$(OMLIB)" <%dirExtra%> <%libsStr%> $(RUNTIME_LIBS)
 
   FILEPREFIX=<%fileNamePrefix%>
-  MAINFILE=<%cFile(fileNamePrefix, ".c")%>
-  CFILES=<%cFile(fileNamePrefix, "_functions.c")%> <%cFile(fileNamePrefix, "_records.c")%> \
-  <%cFile(fileNamePrefix, "_01exo.c")%> <%cFile(fileNamePrefix, "_02nls.c")%> <%cFile(fileNamePrefix, "_03lsy.c")%> <%cFile(fileNamePrefix, "_04set.c")%> <%cFile(fileNamePrefix, "_05evt.c")%> <%cFile(fileNamePrefix, "_06inz.c")%> <%cFile(fileNamePrefix, "_07dly.c")%> \
-  <%cFile(fileNamePrefix, "_08bnd.c")%> <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%cFile(fileNamePrefix, "_11mix.c")%> <%cFile(fileNamePrefix, "_12jac.c")%> <%cFile(fileNamePrefix, "_13opt.c")%> <%cFile(fileNamePrefix, "_14lnz.c")%> \
-  <%cFile(fileNamePrefix, "_15syn.c")%> <%cFile(fileNamePrefix, "_16dae.c")%> <%cFile(fileNamePrefix, "_18spd.c")%> <%extraFiles |> extraFile => extraFile ;separator=" "%>
+  MAINFILE=$(FILEPREFIX).c
+  CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
+  <%fileNamePrefix%>_01exo.c <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%fileNamePrefix%>_04set.c <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%fileNamePrefix%>_07dly.c \
+  <%fileNamePrefix%>_08bnd.c <%fileNamePrefix%>_09alg.c <%fileNamePrefix%>_10asr.c <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
+  <%fileNamePrefix%>_15syn.c <%fileNamePrefix%>_16dae.c <%fileNamePrefix%>_18spd.c <%extraFiles |> extraFile => extraFile ;separator=" "%>
   GENERATEDFILES=$(MAINFILE) $(FILEPREFIX).makefile $(FILEPREFIX)_literals.h $(FILEPREFIX)_functions.h $(CFILES)
 
   omc_main_target:
@@ -8623,6 +8537,7 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   let linkBinDirWindows = if boolOr(stringEq(makefileParams.platform, "win32"),stringEq(makefileParams.platform, "win64")) then '-L"<%makefileParams.omhome%>/bin"'
   let extraCflags = match sopt case SOME(s as SIMULATION_SETTINGS(__)) then
     match s.method case "dassljac" then "-D_OMC_JACOBIAN "
+  let headers = if not Config.simCodeCranelift() then '<%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h'
 
   <<
   # Makefile generated by OpenModelica
@@ -8644,25 +8559,33 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   RUNTIME_LIBS=<%makefileParams.runtimelibs%>
   LDFLAGS=-L"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc" -L"<%makefileParams.omhome%>/lib" <%linkBinDirWindows%> <%linkerDirFlags%> <%ParModelicaExpLibs%> <%makefileParams.ldflags%> $(RUNTIME_LIBS)
   DIREXTRA=<%stringReplace(dirExtra,"#","\\#") /* make strips everything after # */%>
-  MAINFILE=<%cFile(fileNamePrefix, ".c")%>
-  MAINOBJ=<%if System.nativeFile(makeC89Identifier(fileNamePrefix), ".c") then "" else '<%fileNamePrefix%>.o'%>
-  CFILES=<%cFile(fileNamePrefix, "_functions.c")%> <%cFile(fileNamePrefix, "_records.c")%> \
-  <%cFile(fileNamePrefix, "_01exo.c")%> <%cFile(fileNamePrefix, "_02nls.c")%> <%cFile(fileNamePrefix, "_03lsy.c")%> <%cFile(fileNamePrefix, "_04set.c")%> <%cFile(fileNamePrefix, "_05evt.c")%> <%cFile(fileNamePrefix, "_06inz.c")%> <%cFile(fileNamePrefix, "_07dly.c")%> \
-  <%cFile(fileNamePrefix, "_08bnd.c")%> <%cFile(fileNamePrefix, "_09alg.c")%> <%cFile(fileNamePrefix, "_10asr.c")%> <%cFile(fileNamePrefix, "_11mix.c")%> <%cFile(fileNamePrefix, "_12jac.c")%> <%cFile(fileNamePrefix, "_13opt.c")%> <%cFile(fileNamePrefix, "_14lnz.c")%> \
-  <%cFile(fileNamePrefix, "_15syn.c")%> <%cFile(fileNamePrefix, "_16dae.c")%> <%cFile(fileNamePrefix, "_18spd.c")%> <%extraFiles |> extraFile => ' \<%\n%>  <%extraFile%>'%>
+  <%if Config.simCodeCranelift() then
+  <<
+  OFILES=<%nativeObjects ; separator=" "%>
+  GENERATEDFILES=<%fileNamePrefix%>.makefile
+  >>
+  else
+  <<
+  MAINFILE=<%fileNamePrefix%>.c
+  MAINOBJ=<%fileNamePrefix%>.o
+  CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
+  <%fileNamePrefix%>_01exo.c <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%fileNamePrefix%>_04set.c <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%fileNamePrefix%>_07dly.c \
+  <%fileNamePrefix%>_08bnd.c <%fileNamePrefix%>_09alg.c <%fileNamePrefix%>_10asr.c <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
+  <%fileNamePrefix%>_15syn.c <%fileNamePrefix%>_16dae.c <%fileNamePrefix%>_18spd.c <%extraFiles |> extraFile => ' \<%\n%>  <%extraFile%>'%>
 
-  OFILES=$(CFILES:.c=.o) <%System.nativeObjects(makeC89Identifier(fileNamePrefix))%>
+  OFILES=$(CFILES:.c=.o)
   GENERATEDFILES=$(MAINFILE) <%fileNamePrefix%>.makefile <%fileNamePrefix%>_literals.h <%fileNamePrefix%>_functions.h $(CFILES)
+  >>%>
 
   .PHONY: omc_main_target clean bundle
 
   # This is to make sure that <%fileNamePrefix%>_*.c are always compiled.
   .PHONY: $(CFILES)
 
-  omc_main_target: $(MAINOBJ) <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES)
+  omc_main_target: $(MAINOBJ) <%headers%> $(OFILES)
   <%\t%><% if Flags.getConfigBool(Flags.PARMODAUTO) then '$(CXX)' else '$(CC)'%> -I. -o <%fileNamePrefix%>$(EXEEXT) $(MAINOBJ) $(OFILES) $(DIREXTRA) <%libsPos1%> <%libsPos2%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS)
 
-  omc_dll_target: $(MAINOBJ) <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES)
+  omc_dll_target: $(MAINOBJ) <%headers%> $(OFILES)
   <%\t%>$(CC) -DOMC_DLL_MAIN_DEFINE -o $(MAINOBJ) -c $(MAINFILE) $(DIREXTRA) <%libsPos1%> <%libsPos2%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS)
   <%\t%><% if Flags.getConfigBool(Flags.PARMODAUTO) then '$(CXX)' else '$(CC)'%> -shared -I. -o <%fileNamePrefix%>$(DLLEXT) $(MAINOBJ) $(OFILES) $(DIREXTRA) <%libsPos1%> <%libsPos2%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS)
 

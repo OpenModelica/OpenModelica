@@ -255,39 +255,23 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
     if res.is_ok() { 0 } else { 1 }
 }
 
-/// `CodegenWasmJit.nativeEquations`: compile the equations, functions and
-/// glue of a C model to object files and register them for the C templates
-/// (`System.nativeEquation`, `System.nativeObjects`). A part that cannot be
-/// lowered is an error.
+/// `CodegenWasmJit.nativeEquations`: compile the model to object files for
+/// `--simCodeTarget=cranelift`. A part that cannot be lowered is an error.
 pub fn nativeEquations(
     simCode: metamodelica::Ref<SimCode::SimCode>,
     guid: ArcStr,
     linearization: ArcStr,
-) -> Result<()> {
-    let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
-    openmodelica_util::System::set_native_equations(
-        &prefix,
-        Default::default(),
-        Vec::new(),
-        Vec::new(),
-        Default::default(),
-    );
+) -> Result<List<ArcStr>> {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     {
+        let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
         let id: ArcStr = "CodegenNative".into();
         openmodelica_error::ErrorExt::setCheckpoint(id.clone());
         let done = native::compile(&simCode, &prefix, guid.as_str(), linearization.as_str());
         openmodelica_error::ErrorExt::rollBack(id);
         let missing = match done {
             Ok(native) if native.missing.is_empty() => {
-                openmodelica_util::System::set_native_equations(
-                    &prefix,
-                    native.eqs.into_iter().collect(),
-                    native.objects,
-                    native.files,
-                    native.functions.into_iter().collect(),
-                );
-                return Ok(());
+                return Ok(native.objects.into_iter().map(ArcStr::from).collect());
             }
             Ok(native) => native.missing,
             Err(e) => vec![match crate::CodegenWasmJitFunctions::take_decline_detail() {
@@ -305,25 +289,16 @@ pub fn nativeEquations(
             text.push_str(&format!("\n  ({} more)", missing.len() - SHOWN));
         }
         let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(text));
-        return Err("CodegenNative: the model is not all native code");
+        Err("CodegenNative: the model is not all native code")
     }
-    Ok(())
-}
-
-/// `CodegenWasmJit.nativeEquationsFinish`: write the run functions the C
-/// templates called (`System.nativeRuns`) since [`nativeEquations`].
-pub fn nativeEquationsFinish(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<()> {
-    let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
     {
-        let id: ArcStr = "CodegenNative".into();
-        openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-        let objects = native::finish(&simCode, &prefix);
-        openmodelica_error::ErrorExt::rollBack(id);
-        // The generated C calls these functions: without them it does not link.
-        openmodelica_util::System::add_native_objects(&prefix, objects?);
+        let _ = (simCode, guid, linearization);
+        let _ = openmodelica_util::Error::addCompilerError(arcstr::literal!(
+            "--simCodeTarget=cranelift is not available in this omc build."
+        ));
+        Err("CodegenNative: not in this build")
     }
-    Ok(())
 }
 
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish

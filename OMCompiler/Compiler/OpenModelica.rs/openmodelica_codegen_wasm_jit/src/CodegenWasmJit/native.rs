@@ -1,10 +1,6 @@
-//! Native code for the equations of a C or C+Rust model: each equation this can
-//! lower becomes `<prefix>_eqFunction_<index>` in an object file
-//! `<prefix>_native<k>.o`, and the C templates declare those functions instead
-//! of defining them. Where the templates call such equations one after the other,
-//! they call one function `<prefix>_eqRun_<n>` instead, which [`finish`] writes
-//! to `<prefix>_native_run<k>.o`: the C compiler inlines its equation functions
-//! into their callers, and this stands in for that.
+//! Native code for `--simCodeTarget=cranelift`: the equations, functions and
+//! glue of a model as object files with the ABI of the C target. Each equation
+//! is `<prefix>_eqFunction_<index>` in `<prefix>_native<k>.o`.
 
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
@@ -15,7 +11,6 @@ use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
 pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, linearization: &str) -> Result<Native> {
-    STATE.with(|s| s.borrow_mut().take());
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined_files();
     let mi = &sim_code.modelInfo;
@@ -155,7 +150,6 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         prefix: prefix.to_string(),
         file_prefix: sim_code.fileNamePrefix.to_string(),
         sim,
-        array_runs,
         eqs: HashMap::default(),
         threads: openmodelica_util::Config::noProc()?.max(1) as usize,
         _sizes: sizes,
@@ -288,7 +282,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         lowering += t.elapsed();
         match made {
             Ok(work) => {
-                // A run is in the simulation context.
+                // Fused call sequences are in the simulation context.
                 if context == CContext::Simulation {
                     lowered.insert(index, eq.clone());
                 }
@@ -323,10 +317,8 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     lowered.retain(|index, _| done.contains(index));
     state.eqs = lowered;
     let mut native = Native {
-        eqs: made.done,
         objects: made.objects,
         files: Vec::new(),
-        functions: Vec::new(),
         missing: Vec::new(),
     };
     let (unit_text, unit) = include_unit(sim_code)?;
@@ -335,8 +327,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
         native.objects.push(format!("{}_includes.o", state.file_prefix));
     }
-    let (functions, objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals, &unit)?;
-    native.functions = functions;
+    let (objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals, &unit)?;
     native.objects.extend(objects);
     if fn_declined.is_empty() {
         native.files.push("_functions.c");
@@ -375,7 +366,6 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         native.files.extend(files);
     }
     native.missing = missing_parts(prefix, &native.files, &declined, &fn_declined);
-    STATE.with(|s| *s.borrow_mut() = Some(state));
     Ok(native)
 }
 
@@ -571,27 +561,24 @@ fn native_records(
     Ok(Some(objects))
 }
 
-/// What [`compile`] made: the native equations, the object files, the
-/// suffixes of the files of the C templates that are native as a whole, and the
-/// C names of the native Modelica functions.
+/// What [`compile`] made: the object files, and the suffixes of the files of
+/// the C target that are native as a whole.
 pub(super) struct Native {
-    pub(super) eqs: Vec<i32>,
     pub(super) objects: Vec<String>,
     pub(super) files: Vec<&'static str>,
-    pub(super) functions: Vec<String>,
     /// What keeps C code in the model, see [`missing_parts`].
     pub(super) missing: Vec<String>,
 }
 
-/// The Modelica functions of `_functions.c` that can be native code: their C
-/// names, the objects and why the others are not.
+/// The Modelica functions of `_functions.c` as native code: the objects and
+/// why the others are not.
 fn native_functions(
     sim_code: &SimCode::SimCode,
     state: &State,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
     unit: &crate::CodegenWasmJitFunctions::c_external::IncludeUnit,
-) -> Result<(Vec<String>, Vec<String>, Declined)> {
+) -> Result<(Vec<String>, Declined)> {
     use crate::CodegenWasmJitFunctions::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
     let callable = state
@@ -600,7 +587,6 @@ fn native_functions(
         .as_ref()
         .map(|c| c.functions.clone())
         .ok_or("CodegenNative: no C data (internal error)")?;
-    let mut names = Vec::new();
     let mut jobs = Vec::new();
     let mut declined: Declined = Default::default();
     for f in lst(&mi.functions) {
@@ -617,7 +603,6 @@ fn native_functions(
         });
         match made {
             Ok(nfs) => {
-                let name = nfs[0].name.clone();
                 let group = nfs
                     .into_iter()
                     .map(|nf| Job {
@@ -629,8 +614,7 @@ fn native_functions(
                         agg: nf.agg,
                     })
                     .collect();
-                jobs.push(Work::Group(names.len() as i32, group));
-                names.push(name);
+                jobs.push(Work::Group(jobs.len() as i32, group));
             }
             Err(why) => {
                 let key = format!(
@@ -661,10 +645,7 @@ fn native_functions(
             eprintln!("CodegenNative:   {n} functions declined: {why}");
         }
     }
-    let functions: Vec<String> = made.done.iter().map(|k| names[*k as usize].clone()).collect();
-    // `_functions.c` has nothing else that is used when every function is
-    // native: native code passes no `boxvar_` or `boxptr_` of it.
-    Ok((functions, made.objects, declined))
+    Ok((made.objects, declined))
 }
 
 /// `jobs` and the `closure<N>_<f>` functions that their lowering made.
@@ -684,16 +665,15 @@ fn with_closures(mut jobs: Vec<Job>) -> Vec<Job> {
     jobs
 }
 
-/// What [`finish`] needs of [`compile`]'s model.
+/// The model [`compile`] lowers, for the glue.
 pub(super) struct State {
     prefix: String,
     file_prefix: String,
     pub(super) sim: SimCtx,
-    array_runs: ArrayRuns,
     /// The equations that are native code.
     eqs: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>>,
     threads: usize,
-    /// The sizes of resizable arrays, which [`finish`] lowers more code with.
+    /// The sizes of resizable arrays while the model is lowered.
     _sizes: Option<crate::CodegenWasmJitFunctions::sizes::SizeScope>,
     /// The sparsity of the Jacobians of runtime size, by matrix name.
     pub(super) sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern>,
@@ -702,10 +682,6 @@ pub(super) struct State {
     pub(super) jac_dyn: HashMap<String, (Sz, Vec<Sz>)>,
     /// The number of column variables of these Jacobians, by matrix name.
     pub(super) jac_tmp: HashMap<String, Sz>,
-}
-
-thread_local! {
-    static STATE: std::cell::RefCell<Option<State>> = const { std::cell::RefCell::new(None) };
 }
 
 /// One equation in an equation function: its body, then C's
@@ -836,63 +812,13 @@ fn emit_call(ctx: &mut FnCtx, callee: String) {
 const FUSED_MAX: usize = 64;
 const CALLS_MAX: usize = 256;
 
-/// A function [`finish`] has to make.
+/// A function of a call sequence.
 pub(super) enum Spec {
     /// The code of these equations, one after the other.
     Fused(String, Vec<i32>),
     /// Calls of these functions, one after the other.
     Calls(String, Vec<String>),
     Table(String, Vec<String>),
-}
-
-/// The object files of the functions the C templates asked for: the runs, and
-/// the lists with their tables.
-pub(super) fn finish(sim_code: &SimCode::SimCode, prefix: &str) -> Result<Vec<String>> {
-    let Some(state) = STATE.with(|s| s.borrow_mut().take()).filter(|s| s.prefix == prefix) else {
-        return Ok(Vec::new());
-    };
-    let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
-    let mut specs: Vec<Spec> = openmodelica_util::System::take_native_runs(prefix)
-        .into_iter()
-        .enumerate()
-        .map(|(n, run)| Spec::Fused(format!("{prefix}_eqRun_{n}"), run))
-        .collect();
-    for (n, (eqs, fuse, table)) in openmodelica_util::System::take_native_lists(prefix)
-        .into_iter()
-        .enumerate()
-    {
-        specs.extend(list_specs(prefix, format!("{prefix}_eqList_{n}"), &eqs, fuse, table));
-    }
-    if specs.is_empty() {
-        return Ok(Vec::new());
-    }
-    crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
-    let _array_dims = ArrayDimsScope::new(&state.array_runs);
-    let by_name: HashMap<String, FnInfo> = HashMap::default();
-    let mut literals = Literals::default();
-    let start = std::time::Instant::now();
-    let n_specs = specs.len();
-    let work = specs
-        .into_iter()
-        .map(|spec| spec_work(&state, &by_name, &mut literals, prefix, spec));
-    let made = run_workers(
-        prefix,
-        &format!("{}_native_run", state.file_prefix),
-        state.threads,
-        work,
-    )?;
-    if made.declined.values().sum::<usize>() != 0 {
-        return Err("CodegenNative: a run function did not compile (internal error)");
-    }
-    if std::env::var_os("OMC_NATIVE_STATS").is_some() {
-        eprintln!(
-            "CodegenNative: {prefix}: {n_specs} run and list functions compiled, {} objects; {:.2} s wall ({:.2} s compiling)",
-            made.objects.len(),
-            start.elapsed().as_secs_f64(),
-            made.busy.as_secs_f64(),
-        );
-    }
-    Ok(made.objects)
 }
 
 /// The functions of the call sequence `name` of the equations `eqs`: their code
@@ -1238,7 +1164,6 @@ fn lower_nonlinear(
     nls: &SimCode::NonlinearSystem,
 ) -> Result<Vec<Job>> {
     use crate::CodegenWasmJitFunctions::c_systems;
-    use SimCode::SimEqSystem as E;
     const NOT_LOWERED: &str = "CodegenNative: nonlinear system of this form is not lowered";
     if nls.clockIndex.is_some() {
         return Err(NOT_LOWERED);

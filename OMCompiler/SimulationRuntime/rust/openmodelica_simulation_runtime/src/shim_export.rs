@@ -50,10 +50,3 @@ shim_entry!(
     omr_shim_assert_warning_simulation_withEquationIndexes
 );
 shim_entry!(omc_terminate_simulation, omr_shim_terminate_simulation);
-
-#[cfg(omc_model_main)]
-shim_entry!(omc_model_main, omr_model_main);
-#[cfg(omc_model_main)]
-shim_entry!(omc_performSimulation, omr_performSimulation);
-#[cfg(omc_model_main)]
-shim_entry!(omc_updateContinuousSystem, omr_updateContinuousSystem);

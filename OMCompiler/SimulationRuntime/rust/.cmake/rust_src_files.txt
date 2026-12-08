@@ -156,7 +156,6 @@ openmodelica_simulation_runtime/src/optimization.rs
 openmodelica_simulation_runtime/src/parmod.rs
 openmodelica_simulation_runtime/src/port.rs
 openmodelica_simulation_runtime/src/run.rs
-openmodelica_simulation_runtime/src/model_main.c
 openmodelica_simulation_runtime/src/shim.c
 openmodelica_simulation_runtime/src/shim_export.rs
 openmodelica_simulation_runtime/src/spatial.rs

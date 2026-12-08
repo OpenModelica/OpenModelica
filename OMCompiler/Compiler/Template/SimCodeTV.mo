@@ -1322,26 +1322,6 @@ end SimCodeFunction;
 
 package SimCodeCodegenUtil
 
-  function nativeEquationCalls
-    input String modelNamePrefix;
-    input list<SimCode.SimEqSystem> eqs;
-    output list<tuple<SimCode.SimEqSystem, String>> calls;
-  end nativeEquationCalls;
-
-  function nativeEquationList
-    input String modelNamePrefix;
-    input list<SimCode.SimEqSystem> eqs;
-    input Boolean fuse;
-    input Boolean table;
-    output String name;
-  end nativeEquationList;
-
-  function nativeEquationsAll
-    input String modelNamePrefix;
-    input list<SimCode.SimEqSystem> eqs;
-    output Boolean native;
-  end nativeEquationsAll;
-
   function discreteChangeRanges
     input SimCodeVar.SimVars vars;
     output list<Integer> ranges;
@@ -2268,28 +2248,6 @@ package System
   function tmpTickReset
     input Integer start;
   end tmpTickReset;
-
-  function nativeEquation
-    input String modelNamePrefix;
-    input Integer index;
-    output Boolean native;
-  end nativeEquation;
-
-  function nativeObjects
-    input String modelNamePrefix;
-    output String objects;
-  end nativeObjects;
-
-  function nativeFile
-    input String modelNamePrefix;
-    input String suffix;
-    output Boolean native;
-  end nativeFile;
-
-  function nativeFunction
-    input String name;
-    output Boolean native;
-  end nativeFunction;
 
   function tmpTickIndex
     input Integer index;
@@ -4271,6 +4229,10 @@ package Config
   function simCodeRustRuntime
     output Boolean rust;
   end simCodeRustRuntime;
+
+  function simCodeCranelift
+    output Boolean cranelift;
+  end simCodeCranelift;
 
   function simulationCodeTarget
   "@author: adrpo

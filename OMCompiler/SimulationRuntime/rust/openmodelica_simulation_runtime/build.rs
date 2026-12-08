@@ -148,30 +148,6 @@ fn fmi_runtime_cfg() -> bool {
     fmi
 }
 
-/// Compile src/model_main.c, the C runtime's `omc_model_main`, where the C
-/// headers are known and Rust can export its names.
-fn model_main(fmi: bool, trampolines: bool) {
-    println!("cargo:rustc-check-cfg=cfg(omc_model_main)");
-    println!("cargo:rerun-if-changed=src/model_main.c");
-    let Ok(dirs) = std::env::var("OMC_SIMRT_INCLUDE_DIRS") else {
-        return;
-    };
-    if fmi || !trampolines || std::env::var_os("CARGO_FEATURE_STANDALONE").is_none() {
-        return;
-    }
-    let mut build = cc::Build::new();
-    build.file("src/model_main.c").warnings(false);
-    for dir in dirs.split('|').filter(|s| !s.is_empty()) {
-        build.include(dir);
-        println!("cargo:rerun-if-changed={dir}/simulation/omc_model_main.c");
-    }
-    if std::env::var("CARGO_CFG_UNIX").is_ok() {
-        build.define("OM_HAVE_PTHREADS", None);
-    }
-    build.compile("omc_rust_runtime_model_main");
-    println!("cargo:rustc-cfg=omc_model_main");
-}
-
 /// The attribute that takes a mirror item out of the FMU flavour. `build.rs` reads
 /// `abi.rs` as text, so it has to honour the same gate the compiler will.
 const FMI_GATE: &str = "#[cfg(not(omc_fmi_runtime))]";
@@ -186,7 +162,6 @@ fn main() {
         shim.define("OMR_SHIM_TRAMPOLINES", None);
     }
     shim.compile("omc_rust_runtime_shim");
-    model_main(fmi, trampolines);
     if !trampolines {
         export_shim_entry_points();
     }

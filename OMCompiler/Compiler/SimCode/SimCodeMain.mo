@@ -595,8 +595,9 @@ algorithm
       list<PartialRunTpl> codegenFuncs;
       Integer numThreads, n;
       list<tuple<Boolean,list<String>>> res = {};
-      list<String> strs, tmp, matches;
+      list<String> strs, tmp, matches, objects;
       String esp32Dir;
+      Boolean cranelift;
 
     case "Cpp"
       algorithm
@@ -611,8 +612,18 @@ algorithm
         guid := System.getUUIDStr();
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        if Config.simCodeCranelift() then
-          CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
+        cranelift := Config.simCodeCranelift();
+        objects := {};
+        if cranelift then
+          if Config.simulationCodeTarget() == "msvc" then
+            Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=cranelift does not support --target=msvc."});
+            fail();
+          end if;
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
+          writeExternalFunctionsFile(simCode);
+          for str in objects loop
+            generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
+          end for;
         end if;
         codegenFuncs := {};
         codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
@@ -621,49 +632,50 @@ algorithm
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
           System.removeFile(simCode.fileNamePrefix + "_paramdeps.bin");
         end if;
-        codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
-        for f in {
-          // external objects
-          (CodegenC.simulationFile_exo, "_01exo.c"),
-          // non-linear systems
-          (CodegenC.simulationFile_nls, "_02nls.c"),
-          (CodegenC.simulationFile_lsy, "_03lsy.c"),
-          (CodegenC.simulationFile_set, "_04set.c"),
-          (CodegenC.simulationFile_evt, "_05evt.c"),
-          (CodegenC.simulationFile_inz, "_06inz.c"),
-          (CodegenC.simulationFile_dly, "_07dly.c"),
-          (CodegenC.simulationFile_bnd, "_08bnd.c"),
-          (CodegenC.simulationFile_alg, "_09alg.c"),
-          (CodegenC.simulationFile_asr, "_10asr.c"),
-          (CodegenC.simulationFile_jac, "_12jac.c"),
-          (CodegenC.simulationFile_jac_header, "_12jac.h"),
-          (CodegenC.simulationFile_opt, "_13opt.c"),
-          (CodegenC.simulationFile_opt_header, "_13opt.h"),
-          (CodegenC.simulationFile_lnz, "_14lnz.c"),
-          (CodegenC.simulationFile_syn, "_15syn.c"),
-          (CodegenC.simulationFile_dae, "_16dae.c"),
-          (CodegenC.simulationFile_dae_header, "_16dae.h"),
-          (CodegenC.simulationFile_spd, "_18spd.c"),
-          (CodegenC.simulationHeaderFile, "_model.h")
-        } loop
-          (func,str) := f;
-          if not System.nativeFile(System.makeC89Identifier(simCode.fileNamePrefix), str) then
+        if not cranelift then
+          codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
+          for f in {
+            // external objects
+            (CodegenC.simulationFile_exo, "_01exo.c"),
+            // non-linear systems
+            (CodegenC.simulationFile_nls, "_02nls.c"),
+            (CodegenC.simulationFile_lsy, "_03lsy.c"),
+            (CodegenC.simulationFile_set, "_04set.c"),
+            (CodegenC.simulationFile_evt, "_05evt.c"),
+            (CodegenC.simulationFile_inz, "_06inz.c"),
+            (CodegenC.simulationFile_dly, "_07dly.c"),
+            (CodegenC.simulationFile_bnd, "_08bnd.c"),
+            (CodegenC.simulationFile_alg, "_09alg.c"),
+            (CodegenC.simulationFile_asr, "_10asr.c"),
+            (CodegenC.simulationFile_jac, "_12jac.c"),
+            (CodegenC.simulationFile_jac_header, "_12jac.h"),
+            (CodegenC.simulationFile_opt, "_13opt.c"),
+            (CodegenC.simulationFile_opt_header, "_13opt.h"),
+            (CodegenC.simulationFile_lnz, "_14lnz.c"),
+            (CodegenC.simulationFile_syn, "_15syn.c"),
+            (CodegenC.simulationFile_dae, "_16dae.c"),
+            (CodegenC.simulationFile_dae_header, "_16dae.h"),
+            (CodegenC.simulationFile_spd, "_18spd.c"),
+            (CodegenC.simulationHeaderFile, "_model.h")
+          } loop
+            (func,str) := f;
             codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
             (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
             if n==2 then
               _::str::_ := matches;
               generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
             end if;
-          end if;
-        end for;
-        for str in {"_11mix.o\n","_functions.o\n","_info.json\n","_init.bin\n"} loop
+          end for;
+          for str in {"_11mix.o\n","_functions.o\n"} loop
+            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
+          end for;
+          codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
+          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
+          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
+        end if;
+        for str in {"_info.json\n","_init.bin\n"} loop
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
         end for;
-        codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
-        if not System.nativeFile(System.makeC89Identifier(simCode.fileNamePrefix), ".c") then
-          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
-        end if;
-        codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
 
         codegenFuncs := (function runToStr(func=function SerializeModelInfo.serialize(code=infoSimCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
 
@@ -697,14 +709,8 @@ algorithm
             generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
           end if;
         end for;
-        if Config.simCodeCranelift() then
-          CodegenWasmJit.nativeEquationsFinish(simCode);
-        end if;
         // write the makefile last!
-        Tpl.closeFile(Tpl.tplCallWithFailError3(CodegenC.simulationMakefile,Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
-        if Config.simCodeCranelift() then
-          System.nativeReset(System.makeC89Identifier(simCode.fileNamePrefix));
-        end if;
+        Tpl.closeFile(Tpl.tplCallWithFailError3(function CodegenC.simulationMakefile(in_a_nativeObjects=objects),Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
       then ();
 
     case "ExperimentalEmbeddedC"

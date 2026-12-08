@@ -210,26 +210,16 @@ algorithm
 end fmuCsSolvers;
 
 function nativeEquations
-  " Compile the equations, functions and glue of a C model to object files
-    and register them for the C templates (System.nativeFile,
-    System.nativeEquation). A part that cannot be compiled is an error.
-    Implemented in Rust. "
+  " Compile the model to object files for --simCodeTarget=cranelift. A part
+    that cannot be compiled is an error. Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
   input String linearization "The C code of simulationFile_lnz.";
+  output list<String> objects;
 algorithm
   Error.addInternalError("CodegenWasmJit.nativeEquations: native code is only implemented in the Rust omc build", sourceInfo());
   fail();
 end nativeEquations;
-
-function nativeEquationsFinish
-  " Write the object files of the functions System.nativeRuns handed out to the
-    C templates for the model in `simCode`. Implemented in Rust. "
-  input SimCode.SimCode simCode;
-algorithm
-  Error.addInternalError("CodegenWasmJit.nativeEquationsFinish: native code is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end nativeEquationsFinish;
 
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty
