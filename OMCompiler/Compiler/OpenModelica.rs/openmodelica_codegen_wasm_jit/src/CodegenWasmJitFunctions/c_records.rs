@@ -64,7 +64,7 @@ pub(crate) fn struct_record(t: &SigTy) -> Option<Layout> {
 }
 
 /// The C name of the record type, `underscorePath` of its path.
-fn c_type(t: &SigTy) -> Result<String> {
+pub(super) fn c_type(t: &SigTy) -> Result<String> {
     let SigTy::Record { path, .. } = t else {
         return Err(not_lowered("c_type:69"));
     };
@@ -577,6 +577,25 @@ fn sim_members(cref: &DAE::ComponentRef) -> Result<(SigTy, Vec<(SigTy, u32, meta
         })
         .collect();
     Ok((t, members))
+}
+
+/// A record of scalars, its fields in the locals `vals`, into the variables
+/// of the model record `cref`.
+pub(super) fn sim_store_flat(ctx: &mut FnCtx, cref: &DAE::ComponentRef, vals: &[u32]) -> Result<()> {
+    let (_, members) = sim_members(cref)?;
+    if members.len() != vals.len() {
+        return Err(not_lowered("sim_store_flat"));
+    }
+    for ((ft, _, mcref), v) in members.iter().zip(vals) {
+        let rhs = RhsSource::Temp {
+            local: *v,
+            wty: ft.wty(),
+        };
+        if !compile_sim_cref_assign(ctx, mcref, rhs)? {
+            return Err(not_lowered("sim_store_flat"));
+        }
+    }
+    Ok(())
 }
 
 /// Fill the struct at `dst` from the variables of the model record `cref`, as

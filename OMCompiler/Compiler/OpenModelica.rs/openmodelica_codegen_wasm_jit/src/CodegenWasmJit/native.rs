@@ -108,13 +108,19 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     }
     // `functionEquationsSynchronous` emits the equations of the clocked
     // partitions with `contextOther`.
-    let clocked = lst(&sim_code.clockedPartitions).enumerate().flat_map(|(b, partition)| {
-        lst(&partition.subPartitions).enumerate().flat_map(move |(s, sub)| {
-            lst(&sub.equations)
-                .chain(lst(&sub.removedEquations))
-                .map(move |eq| (eq, CContext::Other, Some((b as u32, s as u32))))
-        })
-    });
+    let mut clocked = Vec::new();
+    for (b, partition) in lst(&sim_code.clockedPartitions).enumerate() {
+        for (s, sub) in lst(&partition.subPartitions).enumerate() {
+            let mut eqs = Vec::new();
+            for eq in lst(&sub.equations).chain(lst(&sub.removedEquations)) {
+                with_nested(eq, &mut eqs);
+            }
+            clocked.extend(
+                eqs.into_iter()
+                    .map(|eq| (eq, CContext::Other, Some((b as u32, s as u32)))),
+            );
+        }
+    }
     let candidates = nested
         .into_iter()
         .map(|eq| (eq, CContext::Simulation, None))
@@ -141,7 +147,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
                 if context != CContext::Simulation
                     && !matches!(other, E::SES_SIMPLE_ASSIGN { .. })
                     && !(clock.is_some()
-                        && matches!(other, E::SES_ALGORITHM { .. } | E::SES_ARRAY_CALL_ASSIGN { .. })) =>
+                        && matches!(
+                            other,
+                            E::SES_ALGORITHM { .. } | E::SES_ARRAY_CALL_ASSIGN { .. } | E::SES_IFEQUATION { .. }
+                        )) =>
             {
                 *declined
                     .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
@@ -149,6 +158,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
                 return None;
             }
             E::SES_SIMPLE_ASSIGN { index, .. }
+            | E::SES_IFEQUATION { index, .. }
             | E::SES_ARRAY_CALL_ASSIGN { index, .. }
             | E::SES_WHEN { index, .. }
             | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
@@ -187,7 +197,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
                     ..state.sim.clone()
                 };
                 let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
-                let lowered = lower_one(&mut ctx, eq, index);
+                let lowered = match &**eq {
+                    E::SES_IFEQUATION { .. } => lower_if_equation(&mut ctx, prefix, eq, index),
+                    _ => lower_one(&mut ctx, eq, index),
+                };
                 let closures = with_closures(Vec::new());
                 lowered.map(|()| {
                     let (locals, ops) = ctx.finish_native();
@@ -506,6 +519,66 @@ pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSy
         2,
     )));
     ctx.emit(we::Instruction::End);
+    ctx.c_return = outer;
+    let slots = ctx.c_slots.clone();
+    crate::CodegenWasmJitFunctions::c_arrays::release_slots(ctx, &slots);
+    Ok(())
+}
+
+/// `equationIfEquationAssign`: the equation functions of the first branch
+/// whose condition holds, else of the else branch.
+fn lower_if_equation(ctx: &mut FnCtx, prefix: &str, eq: &SimCode::SimEqSystem, index: i32) -> Result<()> {
+    use SimCode::SimEqSystem as E;
+    use we::Instruction as I;
+    let E::SES_IFEQUATION {
+        ifbranches, elsebranch, ..
+    } = eq
+    else {
+        return Err("CodegenNative: not an if-equation");
+    };
+    ctx.eq = index;
+    ctx.emit(I::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    let calls = |ctx: &mut FnCtx, eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>| -> Result<()> {
+        for eq in lst(eqs) {
+            match &**eq {
+                E::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
+                E::SES_RESIDUAL { .. } | E::SES_FOR_RESIDUAL { .. } | E::SES_ALIAS { .. } => {
+                    return Err("CodegenNative: if-equation with a branch of this kind not lowered");
+                }
+                other => {
+                    ctx.emit(I::LocalGet(0));
+                    ctx.emit(I::LocalGet(1));
+                    ctx.emit(Op::CCall(Arc::new(CFn {
+                        name: format!("{prefix}_eqFunction_{}", eq_index_of(other)).into(),
+                        params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+                        result: None,
+                        agg: None,
+                    })));
+                    ctx.emit_error_check();
+                }
+            }
+        }
+        Ok(())
+    };
+    let branches: Vec<_> = lst(ifbranches).collect();
+    for (cond, eqs) in &branches {
+        ctx.emit_condition(cond)?;
+        ctx.emit(I::If(we::BlockType::Empty));
+        calls(ctx, eqs)?;
+        ctx.emit(I::Else);
+    }
+    calls(ctx, elsebranch)?;
+    for _ in &branches {
+        ctx.emit(I::End);
+    }
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Const(index));
+    ctx.emit(I::I32Store(mem_arg(
+        core::mem::offset_of!(abi::threadData_t, lastEquationSolved) as u32,
+        2,
+    )));
+    ctx.emit(I::End);
     ctx.c_return = outer;
     let slots = ctx.c_slots.clone();
     crate::CodegenWasmJitFunctions::c_arrays::release_slots(ctx, &slots);

@@ -788,6 +788,15 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         }
         E::BINARY { exp1, operator, exp2 } => compile_array_binary(ctx, e, exp1, operator, exp2),
         // `smooth(p, a)` is `a`; `pre(a)` of a model array is its pre values.
+        // `hold(e)` / `sample(e, clk)` after partitioning: `e`.
+        E::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "$getPart") =>
+        {
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            match args.as_slice() {
+                [a] => compile_array(ctx, a),
+                _ => Err(NOT_LOWERED),
+            }
+        }
         E::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "smooth") => {
             let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
             match args.as_slice() {

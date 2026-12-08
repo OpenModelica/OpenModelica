@@ -298,12 +298,13 @@ pub(super) fn compile_tuple_assign(
                 }
                 None if c_arrays::value_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
                 None if *r == SigTy::Str => c_runtime::store_string(ctx, lhs_exp, vals[0])?,
-                None if flat_fields(r).is_some() => {
-                    if !matches!(&***lhs_exp, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
-                    {
-                        return Err("CodegenNative: record output into this target is not lowered");
+                None if flat_fields(r).is_some() => match &***lhs_exp {
+                    DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD) => {}
+                    DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.sim.is_some() => {
+                        c_records::sim_store_flat(ctx, componentRef, vals)?
                     }
-                }
+                    _ => return Err("CodegenNative: record output into this target is not lowered"),
+                },
                 None => store_fresh_into_tuple_target(ctx, lhs_exp, r, vals[0])?,
             }
         }

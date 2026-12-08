@@ -1055,6 +1055,13 @@ impl<'a> FnCtx<'a> {
     }
 
     /// Lower one equation `cref := rhs` into this context.
+    /// Push the Boolean value of `cond`.
+    pub(crate) fn emit_condition(&mut self, cond: &DAE::Exp) -> Result<()> {
+        let w = compile_exp(self, cond)?;
+        coerce(self, w, WTy::I32);
+        Ok(())
+    }
+
     pub(crate) fn sim_assign(&mut self, lhs: &DAE::Exp, rhs: &DAE::Exp) -> Result<()> {
         compile_assign(self, lhs, rhs)
     }
