@@ -437,6 +437,9 @@ pub(super) fn compile_for_array(
         return Err("CodegenWasmJit: for-loop over a multi-dimensional array not yet supported");
     }
     let elem = (*elem).clone();
+    if ctx.c_mode() {
+        return compile_for_c_array(ctx, iter, range, body, elem);
+    }
     // Evaluate the iterable to an owned array handle.
     compile_exp(ctx, range)?;
     let arr_t = ctx.alloc_temp(WTy::I32);
@@ -478,6 +481,56 @@ pub(super) fn compile_for_array(
     ctx.emit(we::Instruction::End); // loop
     ctx.emit(we::Instruction::End); // block
     release_temp_array(ctx, arr_t)?;
+    restore_local(ctx, iter, prev);
+    Ok(())
+}
+
+/// `algStmtForGeneric_impl` of a C model: the iterator takes the elements of
+/// the array one after the other.
+fn compile_for_c_array(
+    ctx: &mut FnCtx,
+    iter: &ArcStr,
+    range: &DAE::Exp,
+    body: &List<metamodelica::Ref<DAE::Statement>>,
+    elem: SigTy,
+) -> Result<()> {
+    use c_arrays::{A, call};
+    use we::Instruction as I;
+    if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str) {
+        return Err("CodegenNative: for-loop over an array of this type not lowered");
+    }
+    let arr = c_arrays::compile_array(ctx, range)?;
+    let n = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+    ctx.emit(I::LocalSet(n));
+    let k = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(k));
+    let it = ctx.alloc_temp(elem.vty());
+    let prev = ctx.locals.insert(iter.to_string(), (it, elem.clone()));
+    ctx.emit(I::Block(we::BlockType::Empty));
+    let break_level = ctx.ctrl_depth;
+    ctx.emit(I::Loop(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::I32GeS);
+    ctx.emit(I::BrIf(1));
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(Op::PtrLoad(c_arrays::DATA));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(Op::PtrIndex(c_arrays::elem_size(&elem)));
+    ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
+    ctx.emit(I::LocalSet(it));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(k));
+    compile_loop_body(ctx, break_level, body)?;
+    ctx.emit(I::Br(0));
+    ctx.emit(I::End); // loop
+    ctx.emit(I::End); // block
     restore_local(ctx, iter, prev);
     Ok(())
 }

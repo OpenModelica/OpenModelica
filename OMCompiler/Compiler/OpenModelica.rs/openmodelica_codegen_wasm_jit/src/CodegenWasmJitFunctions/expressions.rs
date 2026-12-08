@@ -302,6 +302,14 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
 fn compile_let(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str, binding: &DAE::Exp, body: &DAE::Exp) -> Result<WTy> {
     let sty = exp_sigty(binding)?;
     let is_array = matches!(sty, SigTy::Array { .. });
+    // `daeExpLet` of a function: the array once, in a variable.
+    if ctx.native_fn.is_some() && c_arrays::value_array(&sty).is_some() {
+        let local = c_arrays::compile_array(ctx, binding)?;
+        let prev = ctx.locals.insert(name.to_string(), (local, sty));
+        let res = compile_exp(ctx, body);
+        restore_local(ctx, name, prev);
+        return res;
+    }
     if (ctx.sim().is_ok() && is_array) || (sty.is_heap() && !is_array) {
         let expanded = openmodelica_frontend_base::Expression::expandLets(metamodelica::Ref::new(exp.clone()))?;
         return compile_exp(ctx, &expanded);

@@ -871,6 +871,26 @@ void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts,
     }
 }
 
+/* `matrix(a)` as the C templates write it: dimensions past the second must
+ * have size 1; dest gets a copy of the data. */
+void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest)
+{
+    int dim;
+    _index_t n;
+    void *data;
+
+    for (dim = 3; dim <= a->ndims; dim++) {
+        if (size_of_dimension_base_array(*a, dim) != 1) {
+            raiseStreamPrint(threadData, "Invalid dimension %d of argument to matrix, expected dimension size 1 but got %d.", dim, (int) size_of_dimension_base_array(*a, dim));
+            break;
+        }
+    }
+    n = base_array_nr_of_elements(*a);
+    data = omc_alloc_interface.malloc(sze * n);
+    memcpy(data, a->data, sze * n);
+    simple_alloc_2d_base_array(dest, size_of_dimension_base_array(*a, 1), size_of_dimension_base_array(*a, 2), data);
+}
+
 void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
 {
     int i, j, r;

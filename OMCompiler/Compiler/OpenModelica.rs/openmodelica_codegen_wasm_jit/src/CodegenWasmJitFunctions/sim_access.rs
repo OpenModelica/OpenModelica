@@ -136,7 +136,7 @@ pub(super) fn cref_append_field(
 /// (verified in `finalize_array_groups`). The row-major linear index is built at
 /// run time (Horner: `acc = acc*dims[k] + (e_k - 1)`), so the subscripts may be
 /// non-constant. Returns the element value type.
-fn emit_sim_array_elem_addr(
+pub(super) fn emit_sim_array_elem_addr(
     ctx: &mut FnCtx,
     group: &ArrayGroup,
     sub_exps: &[metamodelica::Ref<DAE::Exp>],
@@ -205,7 +205,11 @@ fn emit_sim_scatter_elem(
     if addr_only && negated {
         return Err("CodegenWasmJit: assignment to negated alias");
     }
-    let tagged = group.elems.iter().any(|(off, _)| sizes::is_dyn(*off));
+    // A C model has no offset table: the addresses themselves.
+    let tagged = ctx.c_mode() || group.elems.iter().any(|(off, _)| sizes::is_dyn(*off));
+    if ctx.c_mode() && group.heap {
+        return Err("CodegenNative: String alias array with a subscript that is not constant not lowered");
+    }
     let dims: Vec<Sz> = group.dims.iter().map(|&d| Sz::lit(d as i64)).collect();
     emit_sim_flat_index(ctx, &dims, sub_exps)?;
     let flat = ctx.alloc_temp(WTy::I32);
@@ -540,6 +544,24 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
         if subscriptLst.is_empty() && ctx.locals.contains_key(ident.as_str()) {
             return Ok(false);
         }
+    }
+    if ctx.c_mode() && emit_sim_string_elem_addr(ctx, cref)? {
+        let addr = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(we::Instruction::LocalSet(addr));
+        let RhsSource::Exp(e) = &rhs else {
+            return Err("CodegenNative: String assignment of this form not lowered");
+        };
+        let e: &DAE::Exp = e;
+        let value = c_runtime::emit_string(ctx, e)?;
+        let old = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(we::Instruction::LocalGet(addr));
+        ctx.emit(Op::PtrLoad(0));
+        ctx.emit(we::Instruction::LocalSet(old));
+        ctx.emit(we::Instruction::LocalGet(addr));
+        ctx.emit(we::Instruction::LocalGet(value));
+        ctx.emit(Op::PtrStore(0));
+        c_runtime::release_string(ctx, old);
+        return Ok(true);
     }
     let subs = cref_subs(cref);
     // Array element with a non-constant subscript: store to the run-time address.
@@ -1373,6 +1395,7 @@ pub(super) fn const_index_list(exp: &DAE::Exp) -> Option<Vec<i32>> {
             Some(out)
         }
         DAE::Exp::ARRAY { array, .. } => (&**array).into_iter().map(|e| const_index_value(e)).collect(),
+        DAE::Exp::SHARED_LITERAL { exp, .. } => const_index_list(exp),
         _ => None,
     }
 }
@@ -1688,6 +1711,42 @@ fn compile_sim_string_assign(ctx: &mut FnCtx, off: SimOff, rhs: RhsSource) -> Re
     ctx.emit(we::Instruction::LocalGet(value));
     ctx.emit(Op::PtrStore(rel));
     c_runtime::release_string(ctx, old);
+    Ok(true)
+}
+
+/// Push the address of `cref`, an element of a String array of a C model
+/// with a subscript that is not constant; `false` if it is not one.
+pub(super) fn emit_sim_string_elem_addr(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<bool> {
+    if cref_subs(cref) != CrefSubs::Other {
+        return Ok(false);
+    }
+    let Some((base, sub_exps)) = array_ref_of(cref)? else {
+        return Ok(false);
+    };
+    if sub_exps.iter().all(|e| const_index_value(e).is_some()) {
+        return Ok(false);
+    }
+    let sim = ctx.sim()?;
+    let Some(group) = sim
+        .array_groups
+        .get(&base)
+        .filter(|g| g.heap && g.dims.len() == sub_exps.len())
+        .cloned()
+    else {
+        return Ok(false);
+    };
+    let pointer = sim
+        .c_data
+        .as_ref()
+        .is_some_and(|c| plain_off(group.base_off).is_ok_and(|off| c.is_pointer(off)));
+    if !pointer {
+        return Ok(false);
+    }
+    emit_sim_flat_index(ctx, &group.dims, &sub_exps)?;
+    ctx.emit(we::Instruction::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(we::Instruction::I32Mul);
+    ctx.emit_sim_addr(group.base_off)?;
+    ctx.emit(we::Instruction::I32Add);
     Ok(true)
 }
 

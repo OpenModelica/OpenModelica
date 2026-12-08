@@ -259,7 +259,11 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
 /// glue of a C model to object files and register them for the C templates
 /// (`System.nativeEquation`, `System.nativeObjects`). A part that cannot be
 /// lowered is an error.
-pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcStr) -> Result<()> {
+pub fn nativeEquations(
+    simCode: metamodelica::Ref<SimCode::SimCode>,
+    guid: ArcStr,
+    linearization: ArcStr,
+) -> Result<()> {
     let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
     openmodelica_util::System::set_native_equations(
         &prefix,
@@ -272,7 +276,7 @@ pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcSt
     {
         let id: ArcStr = "CodegenNative".into();
         openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-        let done = native::compile(&simCode, &prefix, guid.as_str());
+        let done = native::compile(&simCode, &prefix, guid.as_str(), linearization.as_str());
         openmodelica_error::ErrorExt::rollBack(id);
         let missing = match done {
             Ok(native) if native.missing.is_empty() => {

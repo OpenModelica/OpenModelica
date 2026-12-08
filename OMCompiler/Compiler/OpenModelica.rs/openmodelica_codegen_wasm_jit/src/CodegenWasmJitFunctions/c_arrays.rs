@@ -111,7 +111,7 @@ pub(super) fn short(elem: &SigTy) -> Result<&'static str> {
     }
 }
 
-fn elem_size(elem: &SigTy) -> u32 {
+pub(super) fn elem_size(elem: &SigTy) -> u32 {
     if let Some(fields) = flat_fields(elem) {
         return c_runtime::c_struct(fields).size;
     }
@@ -607,6 +607,23 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 _ => Err(not_lowered("compile_array:tsub")),
             }
         }
+        E::CALL { path, expLst, attr }
+            if attr.builtin && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "matrix") =>
+        {
+            let [arg] = (&**expLst).into_iter().collect::<Vec<_>>()[..] else {
+                return Err(not_lowered("compile_array:matrix"));
+            };
+            let elem = elem_of(&exp_sigty(arg)?)?;
+            let src = compile_array(ctx, arg)?;
+            let dst = array_slot_of(ctx, &elem)?;
+            release_of(ctx, dst, &elem);
+            ctx.emit_thread_data();
+            ctx.emit(we::Instruction::LocalGet(src));
+            ctx.emit(Op::CSize(elem_size(&elem)));
+            ctx.emit(we::Instruction::LocalGet(dst));
+            ctx.emit(call("omc_matrix_alloc", &[A::P, A::P, A::P, A::P], None));
+            Ok(dst)
+        }
         // `<f>_alloc_<t>_array(&a, [&b,] &tmp)`.
         E::CALL { path, expLst, attr }
             if attr.builtin
@@ -839,6 +856,28 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 return Err(NOT_LOWERED);
             };
             compile_sim_array(ctx, &pre_cref(componentRef))
+        }
+        E::LET { name, binding, body } => {
+            let sty = exp_sigty(binding)?;
+            let local = match &sty {
+                SigTy::Real | SigTy::Int | SigTy::Bool => {
+                    let w = compile_exp(ctx, binding)?;
+                    coerce(ctx, w, sty.wty());
+                    let local = ctx.alloc_temp(sty.vty());
+                    ctx.emit(we::Instruction::LocalSet(local));
+                    local
+                }
+                t if ctx.native_fn.is_some() && value_array(t).is_some() => compile_array(ctx, binding)?,
+                _ => {
+                    let expanded =
+                        openmodelica_frontend_base::Expression::expandLets(metamodelica::Ref::new(e.clone()))?;
+                    return compile_array(ctx, &expanded);
+                }
+            };
+            let prev = ctx.locals.insert(name.to_string(), (local, sty));
+            let out = compile_array(ctx, body);
+            restore_local(ctx, name, prev);
+            out
         }
         // `cond ? a : b`: the array of the branch taken.
         E::IFEXP {
@@ -1764,7 +1803,9 @@ fn wrap_sim(ctx: &mut FnCtx, dst: u32, region: c_data::CRegion, rel: u32, dims: 
 /// A model array as `daeExpCrefRhsSimContext` passes it: an array over its
 /// data when the elements are one after the other, else a copy of them.
 pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
-    let (elems, dims, elem) = sim_elements(cref).ok_or_else(|| not_lowered("compile_sim_array:873"))?;
+    let Some((elems, dims, elem)) = sim_elements(cref) else {
+        return compile_sim_record_array(ctx, cref);
+    };
     let dst = array_slot(ctx)?;
     release(ctx, dst);
     if let Some((region, rel)) = sim_contiguous(ctx, &elems, &elem)? {
@@ -1792,6 +1833,48 @@ pub(super) fn compile_sim_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Re
         let w = compile_sim_cref_read(ctx, e)?.ok_or_else(|| not_lowered("compile_sim_array:898"))?;
         coerce(ctx, w, elem.wty());
         ctx.emit(c_runtime::scalar_store(elem.vty(), k as u32 * elem_size(&elem)));
+    }
+    Ok(dst)
+}
+
+/// A model array of records as `daeExpCrefRhsSimContext` passes it: a new
+/// array of the records, each built from its variables (`<R>_wrap_vars`).
+fn compile_sim_record_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
+    use we::Instruction as I;
+    let (leaf_ty, subs) = cref_leaf(cref).ok_or_else(|| not_lowered("compile_sim_array:873"))?;
+    let t = sig_ty_quiet(leaf_ty)?;
+    let (elem, 1) = record_array(&t).ok_or_else(|| not_lowered("compile_sim_array:873"))? else {
+        return Err(not_lowered("compile_sim_array:873"));
+    };
+    let [n] = const_dims(leaf_ty)?[..] else {
+        return Err(not_lowered("compile_sim_array:873"));
+    };
+    if !subs.is_empty() {
+        return Err(not_lowered("compile_sim_array:873"));
+    }
+    let fields = flat_fields(elem).ok_or(NOT_LOWERED)?.clone();
+    let layout = c_runtime::c_struct(&fields);
+    let item_ty = metamodelica::Ref::new(array_elem_type(leaf_ty).clone());
+    let dst = array_slot(ctx)?;
+    release(ctx, dst);
+    ctx.emit(I::LocalGet(dst));
+    ctx.emit(I::I32Const(n as i32));
+    ctx.emit(I::I32Const(n as i32));
+    ctx.emit(Op::CSize(layout.size));
+    ctx.emit(call("generic_alloc", &[A::I, A::P], Some(A::P)));
+    ctx.emit(call("simple_alloc_1d_base_array", &[A::P, A::I, A::P], None));
+    for k in 0..n {
+        let item = DAE::Exp::CREF {
+            componentRef: cref_with_leaf_subs(cref, &[k as i32 + 1]),
+            ty: item_ty.clone(),
+        };
+        let vals = compile_flat(ctx, &item, &fields)?;
+        for ((off, vt), v) in layout.fields.iter().zip(&vals) {
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(Op::PtrLoad(DATA));
+            ctx.emit(I::LocalGet(*v));
+            ctx.emit(c_runtime::scalar_store(*vt, k * layout.size + off));
+        }
     }
     Ok(dst)
 }

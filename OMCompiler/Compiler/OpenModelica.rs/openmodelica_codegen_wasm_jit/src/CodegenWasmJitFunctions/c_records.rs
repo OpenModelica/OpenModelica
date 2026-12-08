@@ -196,6 +196,34 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
     Ok(())
 }
 
+/// `<R>_array_get(a, 1, i)` of a record array expression `a`: a local that
+/// points at the element.
+fn array_element(ctx: &mut FnCtx, a: &DAE::Exp, sub: &List<metamodelica::Ref<DAE::Subscript>>) -> Result<u32> {
+    use we::Instruction as I;
+    let t = exp_sigty(a)?;
+    let (elem, 1) = c_arrays::record_array(&t).ok_or_else(|| not_lowered("compile_struct:asub"))? else {
+        return Err(not_lowered("compile_struct:asub"));
+    };
+    let size = c_arrays::elem_size(elem);
+    let [sub] = (&**sub).into_iter().collect::<Vec<_>>()[..] else {
+        return Err(not_lowered("compile_struct:asub"));
+    };
+    let DAE::Subscript::INDEX { exp: index } = &**sub else {
+        return Err(not_lowered("compile_struct:asub"));
+    };
+    let arr = c_arrays::compile_array(ctx, a)?;
+    let out = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(Op::PtrLoad(c_arrays::DATA));
+    let w = compile_exp(ctx, index)?;
+    coerce(ctx, w, WTy::I32);
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Sub);
+    ctx.emit(Op::PtrIndex(size));
+    ctx.emit(I::LocalSet(out));
+    Ok(out)
+}
+
 /// The value of a record expression: a local that points at its struct, a
 /// variable or a temporary of the function.
 pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
@@ -238,7 +266,7 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 _ => exp,
             };
             let E::ARRAY { array: items, .. } = &**array else {
-                return Err(not_lowered("compile_struct:asub"));
+                return array_element(ctx, exp, sub);
             };
             let subs: Vec<&metamodelica::Ref<DAE::Subscript>> = (&**sub).into_iter().collect();
             let [sub] = subs.as_slice() else {
@@ -737,6 +765,22 @@ fn store_to_vars(ctx: &mut FnCtx, src: u32, cref: &DAE::ComponentRef) -> Result<
                     return Err(not_lowered("store_to_vars:577"));
                 }
             }
+            // `omc_string_store`: the variable takes a reference of its own.
+            SigTy::Str => {
+                let off = sim_string_slot(ctx, &field_cref)?.ok_or_else(|| not_lowered("store_to_vars:string"))?;
+                let (value, old) = (ctx.alloc_temp(VTy::Ptr), ctx.alloc_temp(VTy::Ptr));
+                ctx.emit(I::LocalGet(at));
+                ctx.emit(Op::PtrLoad(0));
+                ctx.emit(call("omc_rc_retain", &[A::P], Some(A::P)));
+                ctx.emit(I::LocalSet(value));
+                let rel = ctx.emit_sim_base(off)?;
+                ctx.emit(Op::PtrLoad(rel));
+                ctx.emit(I::LocalSet(old));
+                let rel = ctx.emit_sim_base(off)?;
+                ctx.emit(I::LocalGet(value));
+                ctx.emit(Op::PtrStore(rel));
+                c_runtime::release_string(ctx, old);
+            }
             SigTy::Record { .. } => store_to_vars(ctx, at, &field_cref)?,
             _ if c_arrays::scalar_array(&ft).is_some() => c_arrays::sim_copy_into(ctx, &field_cref, at)?,
             _ => return Err(not_lowered("store_to_vars:582")),
@@ -782,6 +826,9 @@ fn not_lowered(site: &'static str) -> &'static str {
     NOT_LOWERED
 }
 
+/// Why `_records.c` stays C: a record has the C struct of an external function.
+pub(crate) const EXTERNAL_STRUCT: &str = "a record with the C struct of an external function";
+
 /// What a native `_records.c` defines.
 #[derive(Default)]
 pub(crate) struct RecordFile {
@@ -815,7 +862,8 @@ pub(crate) fn record_file(
                 ..
             } => {
                 if externalStruct.is_some() {
-                    return Err(not_lowered("record_file:external struct"));
+                    note_decline(|| EXTERNAL_STRUCT.to_string());
+                    return Err(NOT_LOWERED);
                 }
                 let mut members = Vec::new();
                 for v in &**variables {

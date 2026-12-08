@@ -569,7 +569,7 @@ constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(),
 constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
   "Dumps information about equation solving.");
 constant DebugFlag NATIVE_EQUATIONS = DEBUG_FLAG(195, "nativeEquations", EXTERNAL(), false,
-  "Compiles the equations of a C model that it can to native code with Cranelift.");
+  "Compiles the code of a C model to native code with Cranelift. A part that it cannot compile is an error.");
 
 public
 // CONFIGURATION FLAGS

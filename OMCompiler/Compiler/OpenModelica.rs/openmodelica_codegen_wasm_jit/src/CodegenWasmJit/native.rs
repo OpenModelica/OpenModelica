@@ -14,7 +14,7 @@ use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
-pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> Result<Native> {
+pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, linearization: &str) -> Result<Native> {
     STATE.with(|s| s.borrow_mut().take());
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined_files();
@@ -273,7 +273,16 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
         native.objects.extend(objects);
         native.files.push("_records.c");
     }
-    let (mut work, files) = super::native_glue::glue(sim_code, prefix, guid, &state, &done, &by_name, &mut literals);
+    let (mut work, files) = super::native_glue::glue(
+        sim_code,
+        prefix,
+        guid,
+        linearization,
+        &state,
+        &done,
+        &by_name,
+        &mut literals,
+    );
     work.extend(with_closures(Vec::new()).into_iter().map(Work::Function));
     if !work.is_empty() {
         let glue = run_workers(
@@ -333,17 +342,21 @@ fn missing_parts(
     functions: &Declined,
 ) -> Vec<String> {
     use crate::CodegenWasmJitFunctions::c_external::INCLUDE_KEEPS_C;
+    use crate::CodegenWasmJitFunctions::c_records::EXTERNAL_STRUCT;
     let user_c = |why: &String| why.starts_with(INCLUDE_KEEPS_C);
     let declined = super::native_glue::take_declined_files();
     let mut missing = Vec::new();
     for file in C_FILES.into_iter().filter(|f| !files.contains(f)) {
-        if file == "_functions.c" && includes && functions.keys().all(user_c) {
-            continue;
-        }
         let why = declined
             .iter()
             .find(|(f, _)| f == file)
             .map_or("not lowered", |(_, why)| why.as_str());
+        // The C structs of the records that the external functions of the
+        // `Include` code take are part of that code.
+        let user_c_only = includes && functions.keys().all(user_c);
+        if user_c_only && (file == "_functions.c" || (file == "_records.c" && why.contains(EXTERNAL_STRUCT))) {
+            continue;
+        }
         missing.push(format!("{prefix}{file}: {why}"));
     }
     if !missing.is_empty() {

@@ -612,7 +612,7 @@ algorithm
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
         if Flags.isSet(Flags.NATIVE_EQUATIONS) then
-          CodegenWasmJit.nativeEquations(simCode, guid);
+          CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
         end if;
         codegenFuncs := {};
         codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;

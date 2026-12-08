@@ -215,6 +215,7 @@ function nativeEquations
     System.nativeEquation answers for them. Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
+  input String linearization "The C code of simulationFile_lnz.";
 algorithm
 end nativeEquations;
 

@@ -949,9 +949,10 @@ void omc_no_optimica(void)
   throwStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");
 }
 
-const char* omc_linearization_disabled(void)
+/* A linear model frame that is not available: the message, and no frame. */
+const char* omc_linearization_message(const char *msg)
 {
-  errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization disabled. Use compiler flag `--linearizationDumpLanguage` to change target language.");
+  errorStreamPrint(OMC_LOG_STDOUT, 0, "%s", msg);
   return "";
 }
 
@@ -1027,6 +1028,12 @@ void omc_start_message_integer(const char *name, int value)
 void omc_reinit_message(const char *format, double value)
 {
   infoStreamPrint(OMC_LOG_EVENTS, 0, format, value);
+}
+
+/* `print(s)`: fputs(s, stdout). */
+void omc_print(const char *s)
+{
+  fputs(s, stdout);
 }
 
 void omc_terminate_message(void *terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,

@@ -145,6 +145,7 @@ pub(super) fn glue(
     sim_code: &SimCode::SimCode,
     prefix: &str,
     guid: &str,
+    linearization: &str,
     state: &State,
     done: &HashSet<i32>,
     by_name: &HashMap<String, FnInfo>,
@@ -468,16 +469,25 @@ pub(super) fn glue(
         files.push("_13opt.c");
     }
 
-    // `simulationFile_lnz` without a language for the linear model.
-    let language =
-        openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::LINEARIZATION_DUMP_LANGUAGE.clone());
-    if language.is_ok_and(|l| l.as_str() == "none") {
-        for name in ["linear_model_frame", "linear_model_datarecovery_frame"] {
+    // `simulationFile_lnz`: each function returns the text of the template,
+    // or prints its message and returns "".
+    let frames = ["linear_model_frame", "linear_model_datarecovery_frame"]
+        .map(|name| linear_model_frame(linearization, &format!("{prefix}_{name}")).map(|f| (name, f)));
+    if let [Some(a), Some(b)] = frames {
+        for (name, frame) in [a, b] {
             let mut b = Body::new(&[]);
-            b.call("omc_linearization_disabled", &[], Some(VTy::Ptr));
+            match frame {
+                Frame::Text(text) => b.op(Op::CStr(text.as_str().into())),
+                Frame::Message(msg) => {
+                    b.op(Op::CStr(msg.as_str().into()));
+                    b.call("omc_linearization_message", &[VTy::Ptr], Some(VTy::Ptr));
+                }
+            }
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::Ptr)));
         }
         files.push("_14lnz.c");
+    } else {
+        glue_declined(prefix, "_14lnz.c", "a linear model frame of another form");
     }
 
     // `simulationFile_syn`.
@@ -755,6 +765,64 @@ fn in_return_block<T>(ctx: &mut FnCtx, body: impl FnOnce(&mut FnCtx) -> Option<T
     let slots = ctx.c_slots.clone();
     crate::CodegenWasmJitFunctions::c_arrays::release_slots(ctx, &slots);
     Some(out)
+}
+
+/// What a function of `simulationFile_lnz` does.
+enum Frame {
+    /// `return "<text>";`
+    Text(String),
+    /// `errorStreamPrint(OMC_LOG_STDOUT, 0, "<msg>"); return "";`
+    Message(String),
+}
+
+/// The function `name` of the C code `c` of `simulationFile_lnz`.
+fn linear_model_frame(c: &str, name: &str) -> Option<Frame> {
+    let head = format!("const char *{name}()");
+    let mut rest = c[c.find(&head)? + head.len()..]
+        .trim_start()
+        .strip_prefix('{')?
+        .trim_start();
+    let message = match rest.strip_prefix("errorStreamPrint(OMC_LOG_STDOUT, 0,") {
+        Some(after) => {
+            let (msg, after) = c_string_literals(after)?;
+            rest = after.trim_start().strip_prefix(");")?.trim_start();
+            Some(msg)
+        }
+        None => None,
+    };
+    let (text, after) = c_string_literals(rest.strip_prefix("return")?)?;
+    after.trim_start().strip_prefix(';')?.trim_start().strip_prefix('}')?;
+    Some(match message {
+        Some(msg) if text.is_empty() => Frame::Message(msg),
+        Some(_) => return None,
+        None => Frame::Text(text),
+    })
+}
+
+/// The value of the C string literals at the start of `s`, one after the
+/// other, and the text after them.
+fn c_string_literals(mut s: &str) -> Option<(String, &str)> {
+    let mut out = String::new();
+    let mut any = false;
+    while let Some(lit) = s.trim_start().strip_prefix('"') {
+        any = true;
+        let mut chars = lit.char_indices();
+        let end = loop {
+            match chars.next()? {
+                (i, '"') => break i,
+                (_, '\\') => match chars.next()?.1 {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    c @ ('"' | '\\' | '\'' | '?') => out.push(c),
+                    _ => return None,
+                },
+                (_, c) => out.push(c),
+            }
+        };
+        s = &lit[end + 1..];
+    }
+    any.then_some((out, s))
 }
 
 /// The value of `r`; its error is noted as the reason of a decline.

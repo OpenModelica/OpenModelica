@@ -608,6 +608,19 @@ pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<bool> {
     let DAE::Exp::CALL { path, expLst, attr } = exp else {
         return Ok(false);
     };
+    // `fputs(omc_string_data(s), stdout)`.
+    if attr.builtin
+        && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "print")
+        && let [s] = (&**expLst).into_iter().collect::<Vec<_>>().as_slice()
+    {
+        let s = emit_string(ctx, s)?;
+        ctx.emit(we::Instruction::LocalGet(s));
+        ctx.emit(we::Instruction::I32Const(core::mem::size_of::<usize>() as i32));
+        ctx.emit(we::Instruction::I32Add);
+        ctx.emit(runtime_call("omc_print", &[VTy::Ptr], None));
+        release_string(ctx, s);
+        return Ok(true);
+    }
     if attr.builtin || attr.isFunctionPointerCall {
         return Ok(false);
     }
@@ -709,6 +722,49 @@ fn emit_string_literal(ctx: &mut FnCtx, text: &str) {
     ctx.emit(we::Instruction::I32Add);
 }
 
+/// Push the start value of the String variable `var` of a C model
+/// (`attribute.start.data[0]` of its static data), or its value at the last
+/// event (`simulationInfo->stringVarsPre`; a parameter is its own).
+fn emit_string_attribute(ctx: &mut FnCtx, start: bool, var: &DAE::ComponentRef) -> Result<()> {
+    use super::c_data::abi::{DATA, MODEL_DATA, SIMULATION_INFO, STATIC_STRING_DATA};
+    use core::mem::{offset_of, size_of};
+    const NOT_LOWERED: &str = "CodegenNative: start or pre value of this String variable not lowered";
+    let off = sim_string_slot(ctx, var)?.ok_or(NOT_LOWERED)?;
+    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let (region, rel) = c.resolve(plain_off(off)?)?;
+    let word = size_of::<usize>() as u32;
+    let (data, info) = match (region, start) {
+        (CRegion::StringVars, true) => (offset_of!(MODEL_DATA, stringVarsData), None),
+        (CRegion::StringParameter, true) => (offset_of!(MODEL_DATA, stringParameterData), None),
+        (CRegion::StringVars, false) => (0, Some(offset_of!(SIMULATION_INFO, stringVarsPre))),
+        (CRegion::StringParameter, false) => (0, None),
+        _ => return Err(NOT_LOWERED),
+    };
+    match (start, info) {
+        (true, _) => {
+            ctx.emit(we::Instruction::LocalGet(0));
+            ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+            ctx.emit(Op::PtrLoad(data as u32));
+            let element = rel / word * size_of::<STATIC_STRING_DATA>() as u32;
+            ctx.emit(Op::PtrLoad(
+                element + offset_of!(STATIC_STRING_DATA, attribute.start.data) as u32,
+            ));
+            ctx.emit(Op::PtrLoad(0));
+        }
+        (false, Some(pre)) => {
+            ctx.emit(we::Instruction::LocalGet(0));
+            ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
+            ctx.emit(Op::PtrLoad(pre as u32));
+            ctx.emit(Op::PtrLoad(rel));
+        }
+        (false, None) => {
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(Op::PtrLoad(rel));
+        }
+    }
+    Ok(())
+}
+
 /// A String expression as an owned `modelica_string` in a new local.
 pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
     use we::Instruction as I;
@@ -749,11 +805,33 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(Op::PtrLoad(0));
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
+        // `$START.s` and `$PRE.s` of a String variable of a C model.
+        DAE::Exp::CREF { componentRef, .. }
+            if ctx.native_fn.is_none()
+                && ctx.c_mode()
+                && let DAE::ComponentRef::CREF_QUAL {
+                    ident,
+                    componentRef: var,
+                    ..
+                } = &**componentRef
+                && matches!(ident.as_str(), "$START" | "$PRE") =>
+        {
+            emit_string_attribute(ctx, ident.as_str() == "$START", var)?;
+            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
         // A String variable of a C model.
         DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.c_mode() => {
-            let off = sim_string_slot(ctx, componentRef)?.ok_or(NOT_LOWERED)?;
-            let rel = ctx.emit_sim_base(off)?;
-            ctx.emit(Op::PtrLoad(rel));
+            match sim_string_slot(ctx, componentRef)? {
+                Some(off) => {
+                    let rel = ctx.emit_sim_base(off)?;
+                    ctx.emit(Op::PtrLoad(rel));
+                }
+                None if emit_sim_string_elem_addr(ctx, componentRef)? => ctx.emit(Op::PtrLoad(0)),
+                None => {
+                    note_decline(|| format!("String variable {}", dumped_exp(e).unwrap_or_default()));
+                    return Err(NOT_LOWERED);
+                }
+            }
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         DAE::Exp::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
