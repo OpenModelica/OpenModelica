@@ -673,6 +673,7 @@ void index_real_array(const real_array *source,
 {
     _index_t *idx_vec1;
     _index_t *idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_size_buf;
     int j;
     int i;
 
@@ -694,8 +695,8 @@ void index_real_array(const real_array *source,
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims);
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims);
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for (i = 0; i < source->ndims; ++i)
     {
@@ -743,8 +744,7 @@ void index_alloc_real_array(const real_array *source,
                             const index_spec_t *source_spec,
                             real_array *dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_real_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_real));
     index_real_array(source, source_spec, dest);
 }
 
@@ -826,7 +826,8 @@ void array_real_array(real_array *dest, int n, real_array first, ...)
     int i, j, c;
     va_list ap;
 
-    real_array *elts = (real_array *)malloc(sizeof(real_array) * n);
+    real_array elts_local[8];
+    real_array *elts = n <= 8 ? elts_local : (real_array *)malloc(sizeof(real_array) * n);
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap, first);
@@ -848,7 +849,9 @@ void array_real_array(real_array *dest, int n, real_array first, ...)
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /**
@@ -866,7 +869,8 @@ void array_alloc_real_array(real_array *dest, int n, real_array first, ...)
     int i, j, c;
     va_list ap;
 
-    real_array *elts = (real_array *)malloc(sizeof(real_array) * n);
+    real_array elts_local[8];
+    real_array *elts = n <= 8 ? elts_local : (real_array *)malloc(sizeof(real_array) * n);
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap, first);
@@ -909,7 +913,9 @@ void array_alloc_real_array(real_array *dest, int n, real_array first, ...)
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /**
@@ -954,7 +960,8 @@ void cat_real_array(int k, real_array *dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const real_array **elts = (const real_array **)malloc(sizeof(real_array *) * n);
+    const real_array *elts_local[8];
+    const real_array **elts = n <= 8 ? elts_local : (const real_array **)malloc(sizeof(real_array *) * n);
 
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -1009,7 +1016,9 @@ void cat_real_array(int k, real_array *dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /**
@@ -1032,7 +1041,8 @@ void cat_alloc_real_array(int k,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const real_array **elts = (const real_array **)malloc(sizeof(real_array *) * n);
+    const real_array *elts_local[8];
+    const real_array **elts = n <= 8 ? elts_local : (const real_array **)malloc(sizeof(real_array *) * n);
 
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -1087,7 +1097,9 @@ void cat_alloc_real_array(int k,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /**

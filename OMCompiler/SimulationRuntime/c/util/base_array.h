@@ -67,6 +67,14 @@ size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap)
    no heap block. */
 void omc_array_view(base_array_t *dest, void *data, int ndims, mmc_uint_t *hdr, ...);
 
+/* The shape that index_alloc_base_array_size computes. */
+void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze);
+
+/* Up to 8 indices in buf, else a counted block. The immortal count of buf
+   makes omc_rc_release_inline a no-op on it. */
+typedef struct { mmc_uint_t rc; _index_t d[8]; } omc_index_buf_t;
+_index_t* omc_index_alloc(omc_index_buf_t *buf, int n);
+
 /* Number of elements in array. */
 _index_t base_array_nr_of_elements(const base_array_t a);
 
