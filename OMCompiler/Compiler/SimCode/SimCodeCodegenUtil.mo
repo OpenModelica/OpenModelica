@@ -546,17 +546,6 @@ algorithm
   end match;
 end getArraySimVars;
 
-public function functionInfo
-  input SimCodeFunction.Function fn;
-  output SourceInfo info;
-algorithm
-  info := match fn
-    case SimCodeFunction.FUNCTION(info = info) then info;
-    case SimCodeFunction.EXTERNAL_FUNCTION(info = info) then info;
-    case SimCodeFunction.RECORD_CONSTRUCTOR(info = info) then info;
-  end match;
-end functionInfo;
-
 public function eqInfo
   input SimCode.SimEqSystem eq;
   output SourceInfo info;
@@ -1003,94 +992,6 @@ algorithm
   for eq in jacobianEquations loop idxOut := intMax(idxOut, simEqSystemIndex(eq)); end for;
   for eq in jacobianEquations loop idxOut := intMax(idxOut, simEqSystemIndex(eq)); end for;
 end getMaxSimEqSystemIndex;
-
-public function getDaeEqsNotPartOfOdeSystem "Get a list of eqSystem-objects that are solved in DAE, but not in the ODE-system.
-author: marcusw"
-  input SimCode.SimCode iSimCode;
-  output list<SimCode.SimEqSystem> oEqs;
-protected
-  array<Option<SimCode.SimEqSystem>> allEqs;
-  list<tuple<Integer, SimCode.SimEqSystem>> allEqIdxMapping; //mapping SimEqIdx -> SimEqSystem
-  list<SimCode.SimEqSystem> allEquations;
-  list<list<SimCode.SimEqSystem>> odeEquations;
-  Integer highestIdx;
-  list<SimCode.SimEqSystem> tmpEqs;
-algorithm
-  SimCode.SIMCODE(allEquations=allEquations,odeEquations=odeEquations) := iSimCode;
-  (allEqIdxMapping, highestIdx) := List.fold(allEquations, getDaeEqsNotPartOfOdeSystem0, ({}, 0));
-  allEqs := arrayCreate(highestIdx, NONE());
-  allEqs := List.fold(allEqIdxMapping, getDaeEqsNotPartOfOdeSystem1, allEqs);
-  allEqs := List.fold(odeEquations, getDaeEqsNotPartOfOdeSystem2, allEqs);
-  tmpEqs := {};
-  tmpEqs := Array.fold(allEqs, getDaeEqsNotPartOfOdeSystem4, tmpEqs);
-  oEqs := Dangerous.listReverseInPlace(tmpEqs);
-end getDaeEqsNotPartOfOdeSystem;
-
-protected function getDaeEqsNotPartOfOdeSystem0 "Add the given equation system object to the mapping list (simEqIdx -> SimEqSystem).
-author: marcusw"
-  input SimCode.SimEqSystem iEqSystem;
-  input tuple<list<tuple<Integer, SimCode.SimEqSystem>>, Integer> iMappingWithHighestIdx; //<mapping simEqIdx -> SimEqSystem, highestIdx>
-  output tuple<list<tuple<Integer, SimCode.SimEqSystem>>, Integer> outMappingWithHighestIdx;
-protected
-  Integer index, highestIdx;
-  list<tuple<Integer, SimCode.SimEqSystem>> allEqIdxMapping;
-algorithm
-  index := simEqSystemIndex(iEqSystem);
-  (allEqIdxMapping, highestIdx) := iMappingWithHighestIdx;
-  allEqIdxMapping := (index, iEqSystem)::allEqIdxMapping;
-  highestIdx := intMax(highestIdx, index);
-  outMappingWithHighestIdx := (allEqIdxMapping, highestIdx);
-end getDaeEqsNotPartOfOdeSystem0;
-
-protected function getDaeEqsNotPartOfOdeSystem1 "Set the array at position simEqIdx to the simEqSystem-object.
-author: marcusw"
-  input tuple<Integer, SimCode.SimEqSystem> iEqSystem; //<simEqIdx, simEqSystem>
-  input array<Option<SimCode.SimEqSystem>> iEqArray;
-  output array<Option<SimCode.SimEqSystem>> oEqArray;
-protected
-  Integer eqSysIdx;
-  SimCode.SimEqSystem eqSys;
-algorithm
-  (eqSysIdx, eqSys) := iEqSystem;
-  oEqArray := arrayUpdate(iEqArray, eqSysIdx, SOME(eqSys));
-end getDaeEqsNotPartOfOdeSystem1;
-
-protected function getDaeEqsNotPartOfOdeSystem2 "Set the array at position simEqIdx to NONE().
-author: marcusw"
-  input list<SimCode.SimEqSystem> iEqSystem;
-  input array<Option<SimCode.SimEqSystem>> iEqArray;
-  output array<Option<SimCode.SimEqSystem>> oEqArray;
-algorithm
-  oEqArray := List.fold(iEqSystem, getDaeEqsNotPartOfOdeSystem3, iEqArray);
-end getDaeEqsNotPartOfOdeSystem2;
-
-protected function getDaeEqsNotPartOfOdeSystem3 "Set the array at position simEqIdx to NONE().
-author: marcusw"
-  input SimCode.SimEqSystem iEqSystem;
-  input array<Option<SimCode.SimEqSystem>> iEqArray;
-  output array<Option<SimCode.SimEqSystem>> oEqArray;
-protected
-  Integer eqSysIdx;
-algorithm
-  eqSysIdx := simEqSystemIndex(iEqSystem);
-  oEqArray := arrayUpdate(iEqArray, eqSysIdx, NONE());
-end getDaeEqsNotPartOfOdeSystem3;
-
-protected function getDaeEqsNotPartOfOdeSystem4 "Append the element to the list if it is not NONE().
-author: marcusw"
-  input Option<SimCode.SimEqSystem> iEqSystemOpt;
-  input list<SimCode.SimEqSystem> iResList;
-  output list<SimCode.SimEqSystem> oResList;
-protected
-  SimCode.SimEqSystem eqSys;
-algorithm
-  oResList := match iEqSystemOpt
-    case SOME(eqSys)
-      then eqSys::iResList;
-    else
-      then iResList;
-  end match;
-end getDaeEqsNotPartOfOdeSystem4;
 
 public function getStateSimVarIndexFromIndex
   input list<SimCodeVar.SimVar> inStateVars;
@@ -2312,94 +2213,6 @@ algorithm
   end for;
   residuals := listReverse(residuals);
 end fmi3DaeResiduals;
-
-protected function getNLSysRHS
-    input list<SimCode.SimEqSystem> eqs;
-    input list<DAE.ComponentRef> res ;
-    output list<DAE.ComponentRef> unknowns;
-algorithm
-    unknowns := matchcontinue (eqs,res)
-        local list<SimCode.SimEqSystem> tail;
-              DAE.Exp exp;
-        case ({},_)
-            then res;
-        case (SimCode.SES_RESIDUAL(exp=exp) :: tail,_)
-            then getNLSysRHS(tail,listAppend(res,Expression.getAllCrefs(exp)));
-        case (SimCode.SES_FOR_RESIDUAL(exp=exp) :: tail,_)
-            then getNLSysRHS(tail,listAppend(res,Expression.getAllCrefs(exp))); // strip crefs?
-        case (SimCode.SES_GENERIC_RESIDUAL(exp=exp) :: tail,_)
-            then getNLSysRHS(tail,listAppend(res,Expression.getAllCrefs(exp))); // strip crefs?
-        case (_,)
-            algorithm
-                print("getNLSysRHS failed\n");
-            then
-                fail();
-    end matchcontinue;
-end getNLSysRHS;
-
-protected function computeDependenciesHelper
-    input list<SimCode.SimEqSystem> eqs;
-    input list<DAE.ComponentRef> unknowns;
-    input list<SimCode.SimEqSystem> res;
-    output list<SimCode.SimEqSystem> deps;
-algorithm
-    deps := matchcontinue (eqs, res)
-        local list<SimCode.SimEqSystem> tail;
-              SimCode.SimEqSystem head;
-              list<DAE.ComponentRef> new_unknowns;
-              list<SimCode.SimEqSystem> r;
-              DAE.ComponentRef cref;
-              list<DAE.ComponentRef> linsys_unk;
-              list<DAE.ComponentRef> nlsys_unk;
-              list<SimCode.SimEqSystem> nlsys_eqs;
-              DAE.Exp exp;
-              list<DAE.Exp> beqs;
-    case ({}, r)
-        then r;
-    case ((head as SimCode.SES_SIMPLE_ASSIGN(cref=cref,exp=exp))::tail, r)
-        algorithm
-            true := List.isMemberOnTrue(cref,unknowns,ComponentReferenceBasics.crefEqual);
-            // We must include this equation in the ODE
-            new_unknowns := Expression.getAllCrefs(exp);
-            // And include all those one defining the RHS
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns), listAppend(r,{head}));
-    case ((head as SimCode.SES_SIMPLE_ASSIGN_CONSTRAINTS(cref=cref,exp=exp))::tail, r)
-        algorithm
-            true := List.isMemberOnTrue(cref,unknowns,ComponentReferenceBasics.crefEqual);
-            // We must include this equation in the ODE
-            new_unknowns := Expression.getAllCrefs(exp);
-            // And include all those one defining the RHS
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns), listAppend(r,{head}));
-    case ((head as SimCode.SES_LINEAR(lSystem = SimCode.LINEARSYSTEM( beqs=beqs)))::tail, r)
-        algorithm
-            // This linear system defines the following crefs
-            linsys_unk := getSimEqSystemCrefsLHS(head);
-            // If any of those are in our unkowns me must include this equation system
-            false := listEmpty(List.intersectionOnTrue(linsys_unk,unknowns,ComponentReferenceBasics.crefEqual));
-            // And include all the variables of the RHS to the unkowns
-            new_unknowns := List.flatten(List.map(beqs, Expression.getAllCrefs));
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns),listAppend(r,{head}));
-    case ((head as SimCode.SES_NONLINEAR(nlSystem=SimCode.NONLINEARSYSTEM(crefs=nlsys_unk, eqs=nlsys_eqs)))::tail, r)
-        algorithm
-        // If any of the uknwonw of the NL system are in our unkowns me must include this equation system
-        false := listEmpty(List.intersectionOnTrue(nlsys_unk,unknowns,ComponentReferenceBasics.crefEqual));
-        new_unknowns := getNLSysRHS(nlsys_eqs,{});
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns),listAppend(r,{head}));
-    case (_::tail, r)
-        then  computeDependenciesHelper(tail,unknowns,r);
-    end matchcontinue;
-end computeDependenciesHelper;
-
-public function computeDependencies
-    input list<SimCode.SimEqSystem> eqs;
-    input DAE.ComponentRef cref;
-    output list<SimCode.SimEqSystem> deps;
-algorithm
-    deps := match cref
-    case _
-        then listReverse(computeDependenciesHelper(listReverse(eqs),{cref},{}));
-    end match;
-end computeDependencies;
 
 public function getSimEqSystemsByIndexLst
   input list<Integer> idcs;
