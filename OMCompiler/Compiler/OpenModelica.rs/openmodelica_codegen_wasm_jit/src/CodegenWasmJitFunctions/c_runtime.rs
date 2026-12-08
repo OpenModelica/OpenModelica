@@ -1502,10 +1502,15 @@ pub(super) fn emit_math_event(
     ctx: &mut FnCtx,
     name: &str,
     ops: &[&metamodelica::Ref<DAE::Exp>],
-    idx: u32,
+    idx: &DAE::Exp,
     result_wty: WTy,
 ) -> Result<SigTy> {
     use we::Instruction as I;
+    let push_idx = |ctx: &mut FnCtx| -> Result<()> {
+        let w = compile_exp(ctx, idx)?;
+        coerce(ctx, w, WTy::I32);
+        Ok(())
+    };
     // The zero-crossing functions take the value as it is now.
     if ctx.sim()?.c_context == super::c_data::CContext::ZeroCrossings {
         return match name {
@@ -1541,7 +1546,7 @@ pub(super) fn emit_math_event(
         "integer" | "floor" | "ceil" => {
             let w = compile_exp(ctx, ops[0])?;
             coerce(ctx, w, WTy::F64);
-            ctx.emit(I::I32Const(idx as i32));
+            push_idx(ctx)?;
             ctx.emit(I::LocalGet(0));
             const PARAMS: &[VTy] = &[VTy::F64, VTy::I32, VTy::Ptr];
             Ok(match name {
@@ -1566,7 +1571,7 @@ pub(super) fn emit_math_event(
                 let w = compile_exp(ctx, op)?;
                 coerce(ctx, w, wt);
             }
-            ctx.emit(I::I32Const(idx as i32));
+            push_idx(ctx)?;
             ctx.emit(I::LocalGet(0));
             ctx.emit_thread_data();
             const INT: &[VTy] = &[VTy::I32, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr];
@@ -1946,7 +1951,16 @@ pub(crate) fn emit_removed_residual(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<(
 /// The functions of `functionInput` for scalar inputs `crefs`: the body of
 /// `input_function`, `input_function_init`, `input_function_updateStartValues`
 /// or `inputNames` (`what` 0 to 3).
-pub(crate) fn emit_inputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>], what: u32) -> Result<()> {
+/// An input of `functionInput`, or element `k` of an array input of `count`
+/// elements, which has its name of its own.
+pub(crate) struct Input {
+    pub(crate) cref: metamodelica::Ref<DAE::ComponentRef>,
+    pub(crate) k: u32,
+    pub(crate) count: u32,
+    pub(crate) name: Option<String>,
+}
+
+pub(crate) fn emit_inputs(ctx: &mut FnCtx, inputs_of: &[Input], what: u32) -> Result<()> {
     use super::c_arrays::{A, call};
     use super::c_data::abi::{DATA, SIMULATION_INFO};
     use core::mem::offset_of;
@@ -1958,7 +1972,8 @@ pub(crate) fn emit_inputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Compo
         ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, inputVars) as u32));
         ctx.emit(I::LocalSet(inputs));
     }
-    for (i, cref) in crefs.iter().enumerate() {
+    for (i, input) in inputs_of.iter().enumerate() {
+        let cref = &input.cref;
         let at = 8 * i as u32;
         match what {
             // `cref = inputVars[i]`.
@@ -1982,16 +1997,18 @@ pub(crate) fn emit_inputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Compo
                 coerce(ctx, w, WTy::F64);
                 ctx.emit(I::F64Store(mem_arg(at, 3)));
             }
-            // `<t>_array_ensure_size(&start, 1); put_<t>_element(inputVars[i], 0, &start)`.
+            // `<t>_array_ensure_size(&start, count); put_<t>_element(inputVars[i], k, &start)`.
             2 => {
                 let sd = emit_static_data(ctx, cref)?;
                 let start = ctx.alloc_temp(VTy::Ptr);
-                ctx.emit(I::I32Const(sd.start as i32 - super::c_arrays::DATA as i32));
+                ctx.emit(I::I32Const(sd.start_array as i32));
                 ctx.emit(I::I32Add);
                 ctx.emit(I::LocalSet(start));
-                ctx.emit(I::LocalGet(start));
-                ctx.emit(I::I32Const(1));
-                ctx.emit(call(format!("{}_array_ensure_size", sd.short), &[A::P, A::I], None));
+                if input.k == 0 {
+                    ctx.emit(I::LocalGet(start));
+                    ctx.emit(I::I32Const(input.count as i32));
+                    ctx.emit(call(format!("{}_array_ensure_size", sd.short), &[A::P, A::I], None));
+                }
                 ctx.emit(I::LocalGet(inputs));
                 ctx.emit(I::F64Load(mem_arg(at, 3)));
                 let value = match sd.short {
@@ -2001,9 +2018,14 @@ pub(crate) fn emit_inputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Compo
                         A::I
                     }
                 };
-                ctx.emit(I::I32Const(0));
+                ctx.emit(I::I32Const(input.k as i32));
                 ctx.emit(I::LocalGet(start));
                 ctx.emit(call(format!("put_{}_element", sd.short), &[value, A::I, A::P], None));
+            }
+            _ if input.name.is_some() => {
+                ctx.emit(I::LocalGet(1));
+                ctx.emit(Op::CStr(input.name.as_deref().unwrap_or_default().into()));
+                ctx.emit(Op::PtrStore(at));
             }
             // `names[i] = <t>VarsData[index].info.name`.
             _ => {
@@ -2375,6 +2397,9 @@ pub(crate) fn emit_attribute_assign(
     use core::mem::{offset_of, size_of};
     use we::Instruction as I;
     const NOT_LOWERED: &str = "CodegenNative: attribute equation not lowered";
+    // An attribute of a whole array is in the entry of its first element.
+    let first = super::c_arrays::sim_elements(cref).and_then(|(elems, ..)| elems.into_iter().next());
+    let cref = first.as_deref().unwrap_or(cref);
     let off = {
         let sim = ctx.sim()?;
         let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_LOWERED)?;
@@ -2430,7 +2455,9 @@ pub(crate) fn emit_attribute_assign(
     ctx.emit(I::LocalGet(0));
     ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(array as u32));
-    ctx.emit(I::I32Const((rel / stride * size as u32) as i32));
+    let pos = rel / stride;
+    let entry = c.entries.get(&(region, pos)).map_or(pos, |e| e.0);
+    ctx.emit(I::I32Const((entry * size as u32) as i32));
     ctx.emit(I::I32Add);
     ctx.emit(I::LocalSet(data));
     let attr = ctx.alloc_temp(VTy::Ptr);

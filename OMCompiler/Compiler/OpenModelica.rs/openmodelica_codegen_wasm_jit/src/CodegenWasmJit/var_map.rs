@@ -708,7 +708,7 @@ fn run_base(cr: &metamodelica::Ref<DAE::ComponentRef>) -> Option<String> {
 }
 
 /// Parse `numArrayElement` (dimension sizes) to integers; empty for a scalar.
-fn array_dims_of(nae: &List<ArcStr>) -> Result<Vec<u32>> {
+pub(super) fn array_dims_of(nae: &List<ArcStr>) -> Result<Vec<u32>> {
     let mut dims = Vec::new();
     for s in &**nae {
         match s.trim().parse::<u32>() {

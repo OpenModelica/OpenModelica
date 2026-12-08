@@ -1711,7 +1711,12 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
 
 /// The elements of the model array `cref` in row-major order, its sizes and
 /// its element type, if `cref` has no subscripts and the sizes are known.
-fn sim_elements(cref: &DAE::ComponentRef) -> Option<(Vec<metamodelica::Ref<DAE::ComponentRef>>, Vec<u32>, SigTy)> {
+pub(super) fn sim_elements(
+    cref: &DAE::ComponentRef,
+) -> Option<(Vec<metamodelica::Ref<DAE::ComponentRef>>, Vec<u32>, SigTy)> {
+    if let Some(found) = outer_array_elements(cref) {
+        return Some(found);
+    }
     let (leaf_ty, subs) = cref_leaf(cref)?;
     if !matches!(leaf_ty, DAE::Type::T_ARRAY { .. }) {
         return None;
@@ -1764,6 +1769,60 @@ fn sim_elements(cref: &DAE::ComponentRef) -> Option<(Vec<metamodelica::Ref<DAE::
     let elems = elems
         .into_iter()
         .map(|subs| cref_with_leaf_subscripts(cref, subs))
+        .collect();
+    Some((elems, dims, elem))
+}
+
+/// Without scalarization the elements of `p.d` of an array of records `p`
+/// are the variables `p.d[k]`, in row-major order of all the dimensions.
+fn outer_array_elements(
+    cref: &DAE::ComponentRef,
+) -> Option<(Vec<metamodelica::Ref<DAE::ComponentRef>>, Vec<u32>, SigTy)> {
+    if openmodelica_util::Flags::getConfigBool(openmodelica_util::Flags::SIM_CODE_SCALARIZE.clone()).ok()? {
+        return None;
+    }
+    let mut dims = Vec::new();
+    let mut node = cref;
+    let leaf_ty = loop {
+        match node {
+            DAE::ComponentRef::CREF_QUAL {
+                identType,
+                subscriptLst,
+                componentRef,
+                ..
+            } if subscriptLst.is_empty() => {
+                dims.extend(const_dims(identType).ok()?);
+                node = componentRef;
+            }
+            DAE::ComponentRef::CREF_IDENT {
+                identType,
+                subscriptLst,
+                ..
+            } if subscriptLst.is_empty() => break identType,
+            _ => return None,
+        }
+    };
+    if dims.is_empty() {
+        return None;
+    }
+    dims.extend(const_dims(leaf_ty).ok()?);
+    let elem = sig_ty_quiet(array_elem_type(leaf_ty)).ok()?;
+    if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str) {
+        return None;
+    }
+    let elems = crate::CodegenWasmJit::row_major_indices(&dims)
+        .into_iter()
+        .map(|idx| {
+            let subs = idx
+                .into_iter()
+                .map(|i| {
+                    metamodelica::Ref::new(DAE::Subscript::INDEX {
+                        exp: metamodelica::Ref::new(DAE::Exp::ICONST { integer: i }),
+                    })
+                })
+                .collect();
+            cref_with_leaf_subscripts(cref, subs)
+        })
         .collect();
     Some((elems, dims, elem))
 }

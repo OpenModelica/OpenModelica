@@ -136,9 +136,6 @@ fn compile_math_event(
     result_wty: WTy,
 ) -> Result<SigTy> {
     use we::Instruction as I;
-    if ctx.c_mode() {
-        return c_runtime::emit_math_event(ctx, name, ops, idx, result_wty);
-    }
     let (base, fresh_off) = {
         let s = ctx.sim()?;
         if idx >= s.n_mathevents {
@@ -287,6 +284,11 @@ pub(super) fn compile_math_builtin(
     // Event forms (trailing index) get held/refresh semantics; plain arities fall
     // through to the value handling below.
     if crate::CodegenWasmJit::math_event_kind(name, argv.len()).is_some() {
+        // C takes the index as an argument, which in a for-loop depends on
+        // the iterator.
+        if ctx.c_mode() {
+            return c_runtime::emit_math_event(ctx, name, &argv[..argv.len() - 1], argv[argv.len() - 1], result_wty);
+        }
         let idx = crate::CodegenWasmJit::math_event_index(argv[argv.len() - 1])?;
         return compile_math_event(ctx, name, &argv[..argv.len() - 1], idx, result_wty);
     }

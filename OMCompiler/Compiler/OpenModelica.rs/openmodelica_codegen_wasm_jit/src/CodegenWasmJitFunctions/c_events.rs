@@ -175,6 +175,17 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
         info,
         offset_of!(SIMULATION_INFO, callStatistics.functionZeroCrossings),
     );
+    // `&mathEventsValuePre[index + extra]`; in a loop the index is an
+    // expression of the iterator's value.
+    let pre_at = |ctx: &mut FnCtx, index: &DAE::Exp, extra: i32| -> Result<()> {
+        ctx.emit_c_base(CRegion::MathEventsPre)?;
+        let w = compile_exp(ctx, index)?;
+        coerce(ctx, w, WTy::I32);
+        ctx.emit(I::I32Const(extra));
+        ctx.emit(I::I32Add);
+        ctx.emit(Op::PtrIndex(8));
+        Ok(())
+    };
     let mut position = 0u32;
     for exp in crossings {
         let condition = ctx.alloc_temp(WTy::I32);
@@ -191,9 +202,6 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
                 match (name.as_str(), args.as_slice()) {
                     ("sample", [_, _, _]) => continue,
                     ("integer" | "floor" | "ceil", [value, index]) => {
-                        let DAE::Exp::ICONST { integer: index } = &***index else {
-                            return Err(NOT_LOWERED);
-                        };
                         let round = if name.as_str() == "ceil" {
                             I::F64Ceil
                         } else {
@@ -202,17 +210,14 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
                         let w = compile_exp(ctx, value)?;
                         coerce(ctx, w, WTy::F64);
                         ctx.emit(round.clone());
-                        ctx.emit_c_base(CRegion::MathEventsPre)?;
-                        ctx.emit(I::F64Load(mem_arg(*index as u32 * 8, 3)));
+                        pre_at(ctx, index, 0)?;
+                        ctx.emit(I::F64Load(mem_arg(0, 3)));
                         ctx.emit(round);
                         ctx.emit(I::F64Ne);
                     }
                     // floor (mod) or trunc (div) of the quotient now, against
                     // that of the two values kept at the last event.
                     ("mod" | "div", [a, b, index]) => {
-                        let DAE::Exp::ICONST { integer: index } = &***index else {
-                            return Err(NOT_LOWERED);
-                        };
                         let round = if name.as_str() == "mod" {
                             I::F64Floor
                         } else {
@@ -237,10 +242,10 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
                             }
                         }
                         ctx.emit(round.clone());
-                        ctx.emit_c_base(CRegion::MathEventsPre)?;
-                        ctx.emit(I::F64Load(mem_arg(*index as u32 * 8, 3)));
-                        ctx.emit_c_base(CRegion::MathEventsPre)?;
-                        ctx.emit(I::F64Load(mem_arg(*index as u32 * 8 + 8, 3)));
+                        pre_at(ctx, index, 0)?;
+                        ctx.emit(I::F64Load(mem_arg(0, 3)));
+                        pre_at(ctx, index, 1)?;
+                        ctx.emit(I::F64Load(mem_arg(0, 3)));
                         ctx.emit(I::F64Div);
                         ctx.emit(round);
                         ctx.emit(I::F64Ne);
