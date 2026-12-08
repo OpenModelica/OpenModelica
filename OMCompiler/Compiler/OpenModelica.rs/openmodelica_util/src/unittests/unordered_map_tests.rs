@@ -308,14 +308,14 @@ fn test_keylist_and_valuelist() -> Result<()> {
 #[test]
 fn test_tolist_empty_map() {
     let m = empty_map();
-    let lst = UM::toList(m);
+    let lst = UM::toList(m).unwrap();
     assert!(lst.is_empty());
 }
 
 #[test]
 fn test_tolist_contains_all_pairs() -> Result<()> {
     let m = map_of(&[("k", 7)])?;
-    let lst = UM::toList(m);
+    let lst = UM::toList(m)?;
     let mut pairs: Vec<(String, i32)> = vec![];
     for (k, v) in &*lst {
         pairs.push((k.to_string(), *v));

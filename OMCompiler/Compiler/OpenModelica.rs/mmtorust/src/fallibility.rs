@@ -1077,7 +1077,16 @@ impl Walk {
                     self.scan_exp(argValue);
                 }
             }
-            Absyn::FunctionArgs::FOR_ITER_FARG { exp, iterators, .. } => {
+            Absyn::FunctionArgs::FOR_ITER_FARG {
+                exp,
+                iterType,
+                iterators,
+            } => {
+                // Fails when the ranges have different lengths.
+                if matches!(iterType, Absyn::ReductionIterType::THREAD) && iterators.len() > 1 {
+                    self.has_fail = true;
+                    self.reasons.insert("threaded for");
+                }
                 self.scan_exp(exp);
                 for it in &**iterators {
                     let Absyn::ForIterator { range, guardExp, .. } = &**it;
