@@ -555,62 +555,74 @@ public
     function map
       input output VariableAttributes attributes;
       input expFunc func;
+      input Boolean shallow = false "only the attribute expressions themselves, not their subexpressions";
       partial function expFunc
         input output Expression exp;
       end expFunc;
     algorithm
       attributes := match attributes
         case VAR_ATTR_REAL() algorithm
-          attributes.quantity     := Util.applyOption(attributes.quantity,    function Binding.mapExp(mapFn = func));
-          attributes.unit         := Util.applyOption(attributes.unit,        function Binding.mapExp(mapFn = func));
-          attributes.displayUnit  := Util.applyOption(attributes.displayUnit, function Binding.mapExp(mapFn = func));
-          attributes.min          := Util.applyOption(attributes.min,         function Binding.mapExp(mapFn = func));
-          attributes.max          := Util.applyOption(attributes.max,         function Binding.mapExp(mapFn = func));
-          attributes.start        := Util.applyOption(attributes.start,       function Binding.mapExp(mapFn = func));
-          attributes.fixed        := Util.applyOption(attributes.fixed,       function Binding.mapExp(mapFn = func));
-          attributes.nominal      := Util.applyOption(attributes.nominal,     function Binding.mapExp(mapFn = func));
-          attributes.binding      := Util.applyOption(attributes.binding,     function Binding.mapExp(mapFn = func));
+          attributes.quantity     := Util.applyOption(attributes.quantity,    function mapBinding(func = func, shallow = shallow));
+          attributes.unit         := Util.applyOption(attributes.unit,        function mapBinding(func = func, shallow = shallow));
+          attributes.displayUnit  := Util.applyOption(attributes.displayUnit, function mapBinding(func = func, shallow = shallow));
+          attributes.min          := Util.applyOption(attributes.min,         function mapBinding(func = func, shallow = shallow));
+          attributes.max          := Util.applyOption(attributes.max,         function mapBinding(func = func, shallow = shallow));
+          attributes.start        := Util.applyOption(attributes.start,       function mapBinding(func = func, shallow = shallow));
+          attributes.fixed        := Util.applyOption(attributes.fixed,       function mapBinding(func = func, shallow = shallow));
+          attributes.nominal      := Util.applyOption(attributes.nominal,     function mapBinding(func = func, shallow = shallow));
+          attributes.binding      := Util.applyOption(attributes.binding,     function mapBinding(func = func, shallow = shallow));
         then attributes;
 
         case VAR_ATTR_INT() algorithm
-          attributes.quantity     := Util.applyOption(attributes.quantity,    function Binding.mapExp(mapFn = func));
-          attributes.min          := Util.applyOption(attributes.min,         function Binding.mapExp(mapFn = func));
-          attributes.max          := Util.applyOption(attributes.max,         function Binding.mapExp(mapFn = func));
-          attributes.start        := Util.applyOption(attributes.start,       function Binding.mapExp(mapFn = func));
-          attributes.fixed        := Util.applyOption(attributes.fixed,       function Binding.mapExp(mapFn = func));
-          attributes.binding      := Util.applyOption(attributes.binding,     function Binding.mapExp(mapFn = func));
+          attributes.quantity     := Util.applyOption(attributes.quantity,    function mapBinding(func = func, shallow = shallow));
+          attributes.min          := Util.applyOption(attributes.min,         function mapBinding(func = func, shallow = shallow));
+          attributes.max          := Util.applyOption(attributes.max,         function mapBinding(func = func, shallow = shallow));
+          attributes.start        := Util.applyOption(attributes.start,       function mapBinding(func = func, shallow = shallow));
+          attributes.fixed        := Util.applyOption(attributes.fixed,       function mapBinding(func = func, shallow = shallow));
+          attributes.binding      := Util.applyOption(attributes.binding,     function mapBinding(func = func, shallow = shallow));
         then attributes;
 
         case VAR_ATTR_BOOL() algorithm
-          attributes.quantity     := Util.applyOption(attributes.quantity,    function Binding.mapExp(mapFn = func));
-          attributes.start        := Util.applyOption(attributes.start,       function Binding.mapExp(mapFn = func));
-          attributes.fixed        := Util.applyOption(attributes.fixed,       function Binding.mapExp(mapFn = func));
-          attributes.binding      := Util.applyOption(attributes.binding,     function Binding.mapExp(mapFn = func));
+          attributes.quantity     := Util.applyOption(attributes.quantity,    function mapBinding(func = func, shallow = shallow));
+          attributes.start        := Util.applyOption(attributes.start,       function mapBinding(func = func, shallow = shallow));
+          attributes.fixed        := Util.applyOption(attributes.fixed,       function mapBinding(func = func, shallow = shallow));
+          attributes.binding      := Util.applyOption(attributes.binding,     function mapBinding(func = func, shallow = shallow));
         then attributes;
 
         case VAR_ATTR_STRING() algorithm
-          attributes.quantity     := Util.applyOption(attributes.quantity,    function Binding.mapExp(mapFn = func));
-          attributes.start        := Util.applyOption(attributes.start,       function Binding.mapExp(mapFn = func));
-          attributes.fixed        := Util.applyOption(attributes.fixed,       function Binding.mapExp(mapFn = func));
-          attributes.binding      := Util.applyOption(attributes.binding,     function Binding.mapExp(mapFn = func));
+          attributes.quantity     := Util.applyOption(attributes.quantity,    function mapBinding(func = func, shallow = shallow));
+          attributes.start        := Util.applyOption(attributes.start,       function mapBinding(func = func, shallow = shallow));
+          attributes.fixed        := Util.applyOption(attributes.fixed,       function mapBinding(func = func, shallow = shallow));
+          attributes.binding      := Util.applyOption(attributes.binding,     function mapBinding(func = func, shallow = shallow));
         then attributes;
 
         case VAR_ATTR_ENUMERATION() algorithm
-          attributes.quantity     := Util.applyOption(attributes.quantity,    function Binding.mapExp(mapFn = func));
-          attributes.min          := Util.applyOption(attributes.min,         function Binding.mapExp(mapFn = func));
-          attributes.max          := Util.applyOption(attributes.max,         function Binding.mapExp(mapFn = func));
-          attributes.start        := Util.applyOption(attributes.start,       function Binding.mapExp(mapFn = func));
-          attributes.fixed        := Util.applyOption(attributes.fixed,       function Binding.mapExp(mapFn = func));
-          attributes.binding      := Util.applyOption(attributes.binding,     function Binding.mapExp(mapFn = func));
+          attributes.quantity     := Util.applyOption(attributes.quantity,    function mapBinding(func = func, shallow = shallow));
+          attributes.min          := Util.applyOption(attributes.min,         function mapBinding(func = func, shallow = shallow));
+          attributes.max          := Util.applyOption(attributes.max,         function mapBinding(func = func, shallow = shallow));
+          attributes.start        := Util.applyOption(attributes.start,       function mapBinding(func = func, shallow = shallow));
+          attributes.fixed        := Util.applyOption(attributes.fixed,       function mapBinding(func = func, shallow = shallow));
+          attributes.binding      := Util.applyOption(attributes.binding,     function mapBinding(func = func, shallow = shallow));
         then attributes;
 
         case VAR_ATTR_RECORD() algorithm
-          attributes.childrenAttr := listArray(list(map(attr, func) for attr in attributes.childrenAttr));
+          attributes.childrenAttr := listArray(list(map(attr, func, shallow) for attr in attributes.childrenAttr));
         then attributes;
 
         else attributes;
       end match;
     end map;
+
+    function mapBinding
+      input output Binding binding;
+      input expFunc func;
+      input Boolean shallow;
+      partial function expFunc
+        input output Expression exp;
+      end expFunc;
+    algorithm
+      binding := if shallow then Binding.mapExpShallow(binding, func) else Binding.mapExp(binding, func);
+    end mapBinding;
 
     function setFixed
       input output VariableAttributes attributes;
@@ -740,6 +752,19 @@ public
         else NONE();
       end match;
     end getFixedAttribute;
+
+    function removeStart
+      input output VariableAttributes attributes;
+    algorithm
+      attributes := match attributes
+        case VAR_ATTR_REAL() algorithm attributes.start := NONE(); then attributes;
+        case VAR_ATTR_INT() algorithm attributes.start := NONE(); then attributes;
+        case VAR_ATTR_BOOL() algorithm attributes.start := NONE(); then attributes;
+        case VAR_ATTR_STRING() algorithm attributes.start := NONE(); then attributes;
+        case VAR_ATTR_ENUMERATION() algorithm attributes.start := NONE(); then attributes;
+        else attributes;
+      end match;
+    end removeStart;
 
     function setMin
       input output VariableAttributes attributes;

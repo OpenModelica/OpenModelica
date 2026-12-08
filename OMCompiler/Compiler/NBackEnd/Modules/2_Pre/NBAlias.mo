@@ -69,7 +69,7 @@ protected
   // NF imports
   import BackendExtension = NFBackendExtension;
   import NFBackendExtension.{StateSelect, TearingSelect};
-  import NFBackendExtension.VariableKind;
+  import NFBackendExtension.{BackendInfo, VariableAttributes, VariableKind};
   import NFBinding.Binding;
   import Call = NFCall;
   import ComponentRef = NFComponentRef;
@@ -115,6 +115,7 @@ public
   //               Single Variable constants and functions
   // ==========================================================================
   constant Real NOMINAL_THRESHOLD = 1000.0;
+  constant String ELEMENT_STR = "$ELEM" "name of the placeholders of array elements in alias sets";
 
   function main
     "Wrapper function for any alias removal function. This will be
@@ -250,6 +251,9 @@ protected
           // 5. save replacements in bindings of alias variables
           // -----------------------------------
           changed := applyReplacements(eqData.equations, varData, replacements);
+          // the auxiliary equations are not part of eqData yet
+          _ := EquationPointers.mapExp(EquationPointers.fromList(auxEquations), function Replacements.applySimpleExp(replacements = replacements),
+            SOME(function Replacements.applySimpleCref(replacements = replacements)));
           auxEquations := aliasFollowUp(eqData.equations, varData, varData.unknowns, newEquations, EqData.getUniqueIndex(eqData), context, replacements, changed, auxEquations,
             alias_records, kind, acc_discrete_states, acc_previous);
           simplifyEquations(auxEquations, acc_discrete_states, acc_previous);
@@ -642,6 +646,8 @@ protected
     output Boolean b = true;
   algorithm
     b := match (UnorderedMap.get(cref, exceptionMap), exp)
+      // array elements keep their equations
+      case (_, _) guard(isElementReplacement((cref, exp))) then false;
       // no exception for this cref
       case (NONE(), _) then true;
       // cref exception. only allow replacement by a cref
@@ -809,9 +815,11 @@ protected
     input UnorderedSet<ComponentRef> alias_records "records of simple record equations";
     input Boolean dumpEmpty = true;
     output UnorderedMap<ComponentRef, Expression> replacements;
-    output EquationPointers newEquations;
+    output EquationPointers newEquations = equations;
   protected
     Integer size, setIdx = 1;
+    UnorderedMap<ComponentRef, Expression> set_repl;
+    list<Pointer<Equation>> kept;
     UnorderedMap<ComponentRef, SetPtr> map;
     list<AliasSet> sets;
   algorithm
@@ -821,9 +829,11 @@ protected
     // collect (cref) -> (simpleSet) hashtable
     size := VariablePointers.size(variables);
     map := UnorderedMap.new<SetPtr>(ComponentRef.hash, ComponentRef.isEqual, size);
-    (newEquations, map) := NBEquation.EquationPointers.foldRemovePtr(equations, function findSimpleEquation(alias_records = alias_records), map);
+    map := EquationPointers.foldPtr(equations, function findSimpleEquation(alias_records = alias_records), map);
 
     sets := getSimpleSets(map, size);
+    // sets of array elements keep their equations
+    sets := list(set for set guard(not List.all(set.simple_variables, ComponentRef.hasSubscripts)) in sets);
     if Flags.isSet(Flags.DUMP_REPL) and (dumpEmpty or not listEmpty(sets)) then
       print(StringUtil.headline_2("[dumprepl] " + context + " Alias Sets:") + "\n");
       if listEmpty(sets) then
@@ -842,10 +852,185 @@ protected
     // --------------------------------------------------------------------------------------------------------
     replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual, size);
     for set in sets loop
-      replacements := createReplacementRules(set, index, replacements, kind);
+      if not List.any(set.simple_variables, ComponentRef.hasSubscripts) then
+        replacements := createReplacementRules(set, index, replacements, kind);
+        removeSetEquations(set, {}, equations);
+      else
+        set_repl := createElementReplacementRules(set, index, UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual), kind);
+        // the set keeps its equations if every replacement involves array elements
+        if not List.all(UnorderedMap.toList(set_repl), isElementReplacement) then
+          kept := keepElementEquations(set, set_repl);
+          for tpl in UnorderedMap.toList(set_repl) loop
+            UnorderedMap.add(Util.tuple21(tpl), Util.tuple22(tpl), replacements);
+          end for;
+          removeSetEquations(set, kept, equations);
+        end if;
+      end if;
+    end for;
+  end aliasCausalize;
+
+  function createElementReplacementRules
+    "Creates replacement rules for a set with array elements, e.g. a[1] = b. The elements are
+    replaced by scalar placeholders for createReplacementRules. Elements do not replace and are
+    not replaced (see isValidReplacement), so they keep their attributes. A kept scalar can get
+    the start value of an element if no scalar of the set has one."
+    input AliasSet set;
+    input Pointer<Integer> index;
+    input output UnorderedMap<ComponentRef, Expression> replacements;
+    input Partition.Kind kind;
+  protected
+    UnorderedMap<ComponentRef, Expression> to_tmp = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Expression> to_elem = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Expression> tmp_repl = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    AliasSet tmp_set = set;
+    Pointer<Variable> tmp_ptr;
+    ComponentRef cref, tmp_cref;
+    Variable var;
+    VariableAttributes attr;
+    Integer tmp_idx = 1;
+    Expression exp;
+    Boolean scalar_start = List.any(list(BVariable.hasStartAttr(BVariable.getVarPointer(cr, sourceInfo()))
+      for cr guard(not ComponentRef.hasSubscripts(cr)) in set.simple_variables), Util.id);
+  algorithm
+    for cr in set.simple_variables loop
+      if ComponentRef.hasSubscripts(cr) then
+        var := Pointer.access(BVariable.getVarPointer(cr, sourceInfo()));
+        attr := VariableAttributes.map(Variable.getVariableAttributes(var), function attributeElement(subs = ComponentRef.subscriptsAllFlat(cr)), true);
+        attr := VariableAttributes.setFixed(attr, Type.BOOLEAN(), false, true);
+        if scalar_start then
+          attr := VariableAttributes.removeStart(attr);
+        end if;
+        (tmp_ptr, tmp_cref) := BVariable.makeAuxVar(ELEMENT_STR, tmp_idx, ComponentRef.getSubscriptedType(cr), false);
+        tmp_idx := tmp_idx + 1;
+        var.name := tmp_cref;
+        var.ty := ComponentRef.getSubscriptedType(cr);
+        var.binding := Binding.UNBOUND();
+        var.children := {};
+        var.backendinfo := BackendInfo.setAttributes(var.backendinfo, attr, var.backendinfo.annotations);
+        Pointer.update(tmp_ptr, var);
+        UnorderedMap.add(cr, Expression.fromCref(tmp_cref), to_tmp);
+        UnorderedMap.add(tmp_cref, Expression.fromCref(cr), to_elem);
+      end if;
     end for;
 
-  end aliasCausalize;
+    tmp_set.simple_variables := list(Expression.toCref(replaceCref(Expression.fromCref(cr), to_tmp)) for cr in set.simple_variables);
+    tmp_set.simple_equations := list(replaceCrefsEquation(eqn, to_tmp) for eqn in set.simple_equations);
+    tmp_set.const_opt := Util.applyOption(set.const_opt, function replaceCrefsEquation(map = to_tmp));
+    tmp_repl := createReplacementRules(tmp_set, index, tmp_repl, kind);
+    for tpl in UnorderedMap.toList(tmp_repl) loop
+      (cref, exp) := tpl;
+      UnorderedMap.add(Expression.toCref(replaceCref(Expression.fromCref(cref), to_elem)), Expression.map(exp, function replaceCref(map = to_elem)), replacements);
+    end for;
+  end createElementReplacementRules;
+
+  function removeSetEquations
+    "removes the equations of a set that are replaced, all but the kept ones"
+    input AliasSet set;
+    input list<Pointer<Equation>> kept;
+    input EquationPointers equations;
+  algorithm
+    for eqn in List.consOption(set.const_opt, set.simple_equations) loop
+      if not List.any(list(referenceEq(eqn, k) for k in kept), Util.id) then
+        Pointer.update(EquationPointers.getEqnByName(equations, Equation.getEqnName(eqn)), Equation.DUMMY_EQUATION());
+      end if;
+    end for;
+  end removeSetEquations;
+
+  function keepElementEquations
+    "An element of a set with valid replacements keeps an equation of the set that only relates
+    it to variables that are not replaced by element replacements, instead of a new equation for
+    its replacement. The replacement is removed."
+    input AliasSet set;
+    input UnorderedMap<ComponentRef, Expression> set_repl;
+    output list<Pointer<Equation>> kept = {};
+  protected
+    UnorderedSet<ComponentRef> vars = UnorderedSet.fromList(set.simple_variables, ComponentRef.hash, ComponentRef.isEqual);
+    list<ComponentRef> elements = list(Util.tuple21(tpl) for tpl guard(isElementReplacement(tpl)) in UnorderedMap.toList(set_repl));
+    list<Pointer<Equation>> candidates = List.consOption(set.const_opt, set.simple_equations), rest;
+    list<ComponentRef> crefs;
+    Boolean found;
+  algorithm
+    for elem in elements loop
+      rest := {};
+      found := false;
+      for eqn in candidates loop
+        if not found then
+          crefs := Equation.collectCrefs(Pointer.access(eqn), function Equation.collectFromSet(check_set = vars));
+          found := List.isMemberOnTrue(elem, crefs, ComponentRef.isEqual) and
+            not List.any(list(not ComponentRef.isEqual(cr, elem) and List.isMemberOnTrue(cr, elements, ComponentRef.isEqual) for cr in crefs), Util.id);
+          if found then
+            kept := eqn :: kept;
+            UnorderedMap.remove(elem, set_repl);
+          else
+            rest := eqn :: rest;
+          end if;
+        else
+          rest := eqn :: rest;
+        end if;
+      end for;
+      candidates := listReverse(rest);
+    end for;
+  end keepElementEquations;
+
+  function isElementPlaceholder
+    input Pointer<Variable> var_ptr;
+    output Boolean b = StringUtil.startsWith(ComponentRef.firstName(BVariable.getVarName(var_ptr)), ELEMENT_STR + "_");
+  end isElementPlaceholder;
+
+  function isAliasElement
+    "true for a scalar element of an array of a builtin type with parameter subscripts, e.g. x[2] or x[n]"
+    input ComponentRef cref;
+    output Boolean b;
+  protected
+    Type ty = ComponentRef.getSubscriptedType(cref);
+  algorithm
+    b := (Type.isReal(ty) or Type.isInteger(ty) or Type.isBoolean(ty) or Type.isEnumeration(ty))
+      and List.all(list(Subscript.isIndex(sub) and isParameterExpression(Subscript.toExp(sub)) for sub in ComponentRef.subscriptsAllFlat(cref)), Util.id);
+  end isAliasElement;
+
+  function attributeElement
+    "the element of an attribute at the subscripts of its variable. attributes can have less
+    dimensions than the variable (e.g. leading dimensions or scalar), they only get the leading subscripts."
+    input output Expression exp;
+    input list<Subscript> subs;
+  protected
+    Integer n = attributeDimensions(exp);
+  algorithm
+    if n > 0 then
+      exp := BVariable.applySubscriptsSimplify(List.firstN(subs, min(n, listLength(subs))), exp);
+    end if;
+  end attributeElement;
+
+  function attributeDimensions
+    "the number of dimensions of an attribute expression. literal arrays and array constructors
+    are counted from their structure, since their type can be the element type."
+    input Expression exp;
+    output Integer n;
+  algorithm
+    n := match exp
+      local
+        Call call;
+      case Expression.ARRAY() then 1 + (if arrayEmpty(exp.elements) then 0 else attributeDimensions(arrayGet(exp.elements, 1)));
+      case Expression.CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR()) then listLength(call.iters) + attributeDimensions(call.exp);
+      else Type.dimensionCount(Expression.typeOf(exp));
+    end match;
+  end attributeDimensions;
+
+  function replaceCref
+    input output Expression exp;
+    input UnorderedMap<ComponentRef, Expression> map;
+  algorithm
+    exp := match exp
+      case Expression.CREF() then UnorderedMap.getOrDefault(exp.cref, map, exp);
+      else exp;
+    end match;
+  end replaceCref;
+
+  function replaceCrefsEquation
+    input Pointer<Equation> eqn;
+    input UnorderedMap<ComponentRef, Expression> map;
+    output Pointer<Equation> new_eqn = Pointer.create(Equation.map(Pointer.access(eqn), function replaceCref(map = map)));
+  end replaceCrefsEquation;
 
   function applyReplacements
     "applies the replacements to all equations and variable bindings and returns the changed equations"
@@ -944,7 +1129,6 @@ protected
     "Checks if the equation is simple and adds it to the correct set in the hashTable."
     input Pointer<Equation> eq_ptr;
     input output UnorderedMap<ComponentRef, SetPtr> map;
-    output Boolean delete = false;
     input UnorderedSet<ComponentRef> alias_records "records of simple record equations";
   protected
     Equation eq;
@@ -985,7 +1169,7 @@ protected
       crefTpl := EMPTY_CREF_TPL;
     end if;
 
-    (map, delete) := match crefTpl
+    map := match crefTpl
       local
         SetPtr set_ptr, set1_ptr, set2_ptr;
         AliasSet set, set1, set2;
@@ -1014,7 +1198,7 @@ protected
             Pointer.update(set_ptr, set);
           end if;
         end if;
-      then (map, true);
+      then map;
 
       // two variable crefs are connected by a simple equation
       case CREF_TPL(cr_lst = {cr1, cr2}) algorithm
@@ -1106,10 +1290,10 @@ protected
           UnorderedMap.add(cr1, set_ptr, map);
           UnorderedMap.add(cr2, set_ptr, map);
         end if;
-      then (map, true);
+      then map;
 
       // no replacements can be done with this equation
-      else (map, false);
+      else map;
     end match;
   end findSimpleEquation;
 
@@ -1480,9 +1664,9 @@ protected
       // variable found
       // 1. not time and not param or const
       // 2. less than two previous variables
-      // 3. if it is an array, it has to be the full array. no slice replacement here
+      // 3. if it is an array, it has to be the full array or a scalar element (createElementReplacementRules)
       case Expression.CREF()
-        guard((tpl.varCount < 2) and not ComponentRef.hasSubscripts(exp.cref))
+        guard((tpl.varCount < 2) and (not ComponentRef.hasSubscripts(exp.cref) or isAliasElement(exp.cref)))
         algorithm
           // add the variable to the list and bump var count
           tpl.cr_lst := exp.cref :: tpl.cr_lst;
@@ -1502,6 +1686,21 @@ protected
     output Boolean b = List.any(list(Expression.contains(Subscript.toExp(sub), isVariableCref)
       for sub guard(not Subscript.isWhole(sub)) in ComponentRef.subscriptsAllFlat(cref)), Util.id);
   end hasVariableSubscript;
+
+  function isElementReplacement
+    input tuple<ComponentRef, Expression> replacement;
+    output Boolean b = ComponentRef.hasSubscripts(Util.tuple21(replacement)) or Expression.contains(Util.tuple22(replacement), isVariableElement);
+  end isElementReplacement;
+
+  function isVariableElement
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF() then ComponentRef.hasSubscripts(exp.cref) and isVariableCref(exp);
+      else false;
+    end match;
+  end isVariableElement;
 
   function isVariableCref
     input Expression exp;
@@ -2342,6 +2541,9 @@ protected
   algorithm
     if BVariable.isFunctionAlias(var_ptr) or BVariable.isClockAlias(var_ptr) then
       rating := -10000;
+    elseif isElementPlaceholder(var_ptr) then
+      // keep a scalar if possible, elements can not replace other variables
+      rating := -1000;
     else
       name := BVariable.getVarName(var_ptr);
       rating := -ComponentRef.depth(name);
