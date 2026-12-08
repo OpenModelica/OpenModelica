@@ -87,7 +87,7 @@ pub fn realNeg(x: Real) -> Real {
 }
 
 /// Modelica `sign(v)` builtin: the signum of a Real, returning an Integer
-/// `-1`, `0`, or `1` (see ModelicaBuiltin.mo `function sign`). Note this is
+/// `-1`, `0`, or `1` (see NFModelicaBuiltin.mo `function sign`). Note this is
 /// NOT `f64::signum`, which returns `±1.0` for zero/negative-zero; Modelica
 /// requires `sign(0) == 0`. Integer arguments are coerced to Real at the call
 /// site (the builtin's formal is `Real v`), so a single Real overload suffices.

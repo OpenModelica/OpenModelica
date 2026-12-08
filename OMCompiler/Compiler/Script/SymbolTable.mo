@@ -673,7 +673,7 @@ algorithm
         algorithm
           dir := System.dirname(fileName);
           fileName := System.basename(fileName);
-          b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(dir,".");
+          b := stringEq(fileName,"NFModelicaBuiltin.mo") or stringEq(dir,".");
           if not b then
             if AvlTreeStringString.hasKey(tree, name) then
               infos := list(cl.info for cl in classes);

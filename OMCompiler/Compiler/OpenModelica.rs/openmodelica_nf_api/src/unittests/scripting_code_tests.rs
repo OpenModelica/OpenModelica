@@ -21,10 +21,6 @@ fn write_builtins() -> String {
     std::fs::create_dir_all(&omc).unwrap();
     for (name, src) in [
         (
-            "ModelicaBuiltin.mo",
-            include_str!("../../../../FrontEnd/ModelicaBuiltin.mo"),
-        ),
-        (
             "NFModelicaBuiltin.mo",
             include_str!("../../../../NFFrontEnd/NFModelicaBuiltin.mo"),
         ),

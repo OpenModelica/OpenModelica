@@ -1269,14 +1269,14 @@ function(omc_rust_setup_codegen)
   # mmtorust-generated *from this .mo*. The standalone `scripting_api_gen` tool
   # depends only on the hand-written parser crate (openmodelica_ast, not
   # generated), so it builds and runs with no prior codegen. It parses the
-  # OpenModelica.Scripting package out of FrontEnd/ModelicaBuiltin.mo and emits
+  # OpenModelica.Scripting package out of NFFrontEnd/NFModelicaBuiltin.mo and emits
   # the .mo directly (no Tpl, no Lookup). The Qt .cpp/.h are emitted later by
   # mmtorust (emit_scripting_api_qt).
   #
-  # DEPENDS on ModelicaBuiltin.mo so the API is regenerated whenever the builtin
+  # DEPENDS on NFModelicaBuiltin.mo so the API is regenerated whenever the builtin
   # OpenModelica.Scripting package changes, and on the generator's own source.
   set(SCRIPTING_API_MO ${CMAKE_CURRENT_SOURCE_DIR}/Script/OpenModelicaScriptingAPI.mo)
-  set(MODELICA_BUILTIN_MO ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ModelicaBuiltin.mo)
+  set(MODELICA_BUILTIN_MO ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFModelicaBuiltin.mo)
   add_custom_command(
     OUTPUT ${SCRIPTING_API_MO}
     WORKING_DIRECTORY ${RUST_OMC_DIR}
@@ -1285,7 +1285,7 @@ function(omc_rust_setup_codegen)
     COMMAND ${RUST_TARGET_DIR}/release/scripting_api_gen${RUST_HOST_EXE_SUFFIX} ${MODELICA_BUILTIN_MO} ${SCRIPTING_API_MO}
     DEPENDS ${MODELICA_BUILTIN_MO}
             ${RUST_OMC_DIR}/openmodelica_scripting_api_gen/src/main.rs
-    COMMENT "Rust: generating OpenModelicaScriptingAPI.mo from ModelicaBuiltin.mo (no omc)"
+    COMMENT "Rust: generating OpenModelicaScriptingAPI.mo from NFModelicaBuiltin.mo (no omc)"
     VERBATIM)
   add_custom_target(rust_scripting_api DEPENDS ${SCRIPTING_API_MO})
   add_dependencies(rust_scripting_api rust_src_sync)
@@ -1737,7 +1737,6 @@ function(omc_rust_setup_codegen)
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_2_x.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_3_x.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFModelicaBuiltin.mo
-        ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ModelicaBuiltin.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/PDEModelicaBuiltin.mo)
   install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omc)
 
