@@ -87,7 +87,7 @@ fn trivial(t: &SigTy) -> Result<bool> {
 
 /// `<R>_<what>_p(ptr)`, if the record is not trivial.
 pub(super) fn emit_rc(ctx: &mut FnCtx, t: &SigTy, what: &str, ptr: u32) -> Result<()> {
-    if !trivial(t)? {
+    if !trivial(t)? && !(what == "release" && release_inline(ctx, t, ptr)) {
         ctx.emit(we::Instruction::LocalGet(ptr));
         ctx.emit(call(format!("{}_{what}_p", c_type(t)?), &[A::P], None));
     }
@@ -108,6 +108,7 @@ pub(super) fn record_slot(ctx: &mut FnCtx, t: &SigTy) -> Result<u32> {
     ctx.c_slots.push(CSlot {
         local,
         size: l.size,
+        record: release.as_ref().map(|_| t.clone()),
         release,
     });
     Ok(local)
@@ -631,14 +632,42 @@ pub(super) fn compile_rsub(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str) -> Resul
 /// The stack struct of a record variable of a function.
 pub(super) fn slot(t: &SigTy, local: u32) -> Result<CSlot> {
     let l = layout(t).ok_or_else(|| not_lowered("slot:459"))?;
+    let counted = !trivial(t)?;
     Ok(CSlot {
         local,
         size: l.size,
-        release: match trivial(t)? {
-            true => None,
-            false => Some(format!("{}_release_p", c_type(t)?).into()),
+        release: match counted {
+            false => None,
+            true => Some(format!("{}_release_p", c_type(t)?).into()),
         },
+        record: counted.then(|| t.clone()),
     })
+}
+
+/// The most members that [`release_inline`] releases.
+const INLINE_RELEASES: usize = 8;
+
+/// `<R>_release_p(ptr)` as the releases of its members, as a C compiler
+/// inlines it, for a record with a few strings and arrays to release; false
+/// for another record, with nothing emitted.
+pub(crate) fn release_inline(ctx: &mut FnCtx, t: &SigTy, ptr: u32) -> bool {
+    let Some(l) = layout(t) else { return false };
+    let counted: Vec<(SigTy, u32)> = l
+        .members
+        .iter()
+        .filter(|(_, ft, _)| !matches!(ft, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr))
+        .map(|(_, ft, off)| (ft.clone(), *off))
+        .collect();
+    let simple = |ft: &SigTy| *ft == SigTy::Str || c_arrays::value_array(ft).is_some();
+    if counted.len() > INLINE_RELEASES || !counted.iter().all(|(ft, _)| simple(ft)) {
+        return false;
+    }
+    for (ft, off) in counted {
+        let at = member_ptr(ctx, ptr, off);
+        // Cannot fail for a string or an array.
+        let _ = rc_member(ctx, &ft, at, "release");
+    }
+    true
 }
 
 /// The members of the model record `cref`, with their crefs.

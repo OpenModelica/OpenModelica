@@ -27,13 +27,14 @@ pub(crate) fn base_array() -> Arc<CAgg> {
     })
 }
 
-/// A struct on the stack: the local that points at it, its size, and the
-/// function that releases what it holds.
+/// A struct on the stack: the local that points at it, its size, the
+/// function that releases what it holds and, for a record, its type.
 #[derive(Clone)]
 pub(crate) struct CSlot {
     pub(crate) local: u32,
     pub(crate) size: u32,
     pub(crate) release: Option<Arc<str>>,
+    pub(crate) record: Option<SigTy>,
 }
 
 impl CSlot {
@@ -46,6 +47,7 @@ impl CSlot {
             local,
             size: BASE_ARRAY_SIZE,
             release: Some(release_fn(elem).into()),
+            record: None,
         }
     }
 }
@@ -197,10 +199,16 @@ pub(crate) fn slot_prologue(slots: &[CSlot]) -> Vec<Op> {
 /// The releases of `_return:`.
 pub(crate) fn release_slots(ctx: &mut FnCtx, slots: &[CSlot]) {
     for slot in slots {
-        if let Some(f) = &slot.release {
-            ctx.emit(we::Instruction::LocalGet(slot.local));
-            ctx.emit(call(f.to_string(), &[A::P], None));
+        let Some(f) = &slot.release else { continue };
+        if slot
+            .record
+            .as_ref()
+            .is_some_and(|t| super::c_records::release_inline(ctx, t, slot.local))
+        {
+            continue;
         }
+        ctx.emit(we::Instruction::LocalGet(slot.local));
+        ctx.emit(call(f.to_string(), &[A::P], None));
     }
 }
 
@@ -280,6 +288,7 @@ fn index_spec(ctx: &mut FnCtx, subs: &[metamodelica::Ref<DAE::Subscript>]) -> Re
         local: spec,
         size: INDEX_SPEC_SIZE,
         release: Some("omc_index_spec_release".into()),
+        record: None,
     });
     ctx.emit(I::LocalGet(spec));
     ctx.emit(call("omc_index_spec_release", &[A::P], None));
