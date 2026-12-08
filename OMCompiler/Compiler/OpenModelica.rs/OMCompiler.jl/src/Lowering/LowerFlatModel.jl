@@ -585,11 +585,30 @@ function lowerBinding(b::Node)::Union{Nothing, IR.Expression}
   return lowerExp(b.bindingExp)
 end
 
+"""
+The StateSelect literal the expression `e` names, `""` for another expression (a parameter). For an array variable
+with omc's arrays kept, the literal all its elements have: `fill(StateSelect.avoid, 3)`, `{l, l}`, an array
+constructor of one literal.
+"""
+function stateSelectMember(e::Node)::String
+  local c = ctor(e)
+  c === :ENUM_LITERAL && return e.name
+  c === :CREF && return ctor(e.cref) === :CREF ? nodeName(e.cref.node) : ""
+  if c === :ARRAY
+    local members = unique!(String[stateSelectMember(x) for x in e.elements])
+    return length(members) == 1 ? members[1] : ""
+  elseif c === :CALL
+    local call = e.call
+    ctor(call) === :TYPED_ARRAY_CONSTRUCTOR && return stateSelectMember(call.exp)
+    (ctor(call) === :TYPED_CALL && call.attributes.builtin && apply("Function.name", call.fn) == "fill" &&
+     !isempty(call.arguments)) && return stateSelectMember(call.arguments[1])
+  end
+  return ""
+end
+
 function lowerStateSelect(b::Node)::Union{Nothing, IR.StateSelect}
   local e = bindingExp(b)
-  local member = e === nothing ? "" :
-                 ctor(e) === :ENUM_LITERAL ? e.name :
-                 ctor(e) === :CREF && ctor(e.cref) === :CREF ? nodeName(e.cref.node) : ""
+  local member = e === nothing ? "" : stateSelectMember(e)
   local s = get(L.STATE_SELECTS, member, nothing)
   s === nothing && @warn "OMJLIR lowering: StateSelect $(e === nothing ? "" : expString(e)) is not a literal of StateSelect, ignored"
   return s

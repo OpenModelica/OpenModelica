@@ -161,6 +161,31 @@ else
       @test OMCompiler.debugFlag("{\"--std=3.6\"}", "nfExpandOperations", true)
       @test OMCompiler.debugFlag("{\"-d=nfExpandFuncArgs\"}", "nfExpandFuncArgs", false)
       @test !OMCompiler.debugFlag("{\"--std=3.6\"}", "nfExpandFuncArgs", false)
+      #= an each-binding over a component array is given for the array (vectorizeBindings), and an array variable's
+         stateSelect, which omc writes as fill(StateSelect.prefer, 3), is read =#
+      local cells::OMCompiler.FlatModel = OMCompiler.instantiate("Cells.M"; scalarize = false, string = """
+        package Cells
+          model Cell
+            input Real u[3];
+            Real x[3](each start = 0, each fixed = true, each stateSelect = StateSelect.prefer);
+          equation
+            der(x) = u - x;
+          end Cell;
+          model M
+            Real r[3] = {1, 2, 3} * time;
+            Cell c[2](each u = r);
+          end M;
+        end Cells;""")
+      local bindings::Dict{String, String} = Dict{String, String}(
+        OMCompiler.apply("ComponentRef.toString", v.name) => OMCompiler.apply("Expression.toString", v.binding.bindingExp)
+        for v in cells.model.variables if OMCompiler.ctor(v.binding) in (:TYPED_BINDING, :FLAT_BINDING))
+      @test get(bindings, "c.u", "") in ("{r, r}", "fill(r, 2)")
+      local lowered = OMCompiler.LowerFlatModel.lowerFlatModel(cells.model, cells.functions)
+      @test only(v for v in lowered.variables if string(v.name) == "c.x").attributes.stateSelect == OMBackend.OMJLIR.PREFER
+      @test OMCompiler.evaluate("getCommandLineOptions()") == options
+      #= omc's instantiateModel fails on the kept arrays' stateSelect: an error from flatModelica, a line from show =#
+      @test_throws OMCompiler.ModelicaError OMCompiler.flatModelica(cells)
+      @test startswith(sprint(show, MIME"text/plain"(), cells), "OMCompiler.FlatModel(\"Cells.M\"): omc prints no flat")
     end
 
     #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). =#

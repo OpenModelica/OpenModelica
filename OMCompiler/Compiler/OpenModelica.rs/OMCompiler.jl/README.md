@@ -103,9 +103,14 @@ form it handles (one small model each simulates correctly). Larger models with t
 
 By default omc scalarizes the model: the array code is then made from scalar equations, in which
 OMBackend rolls repeated components into arrays. With the arrays kept (`instantiate`'s
-`scalarize = false`, omc's `-d=-nfScalarize`) 11 of the 12 MSL examples validate, all on the array
-code; MultiBody.Examples.Elementary.Pendulum does not translate (an error that names the reasons),
-and does with the default. The array code and OMBackend's scalarization of kept arrays are reached
-through OMBackend's internal functions (`reducedArrayModel`,
-`generateReducedArrayPreserveDETargetCode`, `backendScalarizedModel`). An exported executable
-package has not been built with juliac here.
+`scalarize = false`: omc's `-d=-nfScalarize,vectorizeBindings`, the flags of its new backend) 11 of
+the 12 MSL examples validate, all on the array code. MultiBody.Examples.Elementary.Pendulum does
+not translate on OMBackend 2.0.2 and 2.1.0 (an error that names the reasons), and does with the
+default: an `each` modifier of an array over a component array is `fill({0, 0, 0}, 2)` in omc's
+flat model, whose element `[i, j]` these versions do not take.
+omc prints no flat Modelica of a model with the arrays kept that has an array variable with a
+`stateSelect` (an internal error of `instantiateModel`); `translate` is not affected.
+
+The array code and OMBackend's scalarization of kept arrays are reached through OMBackend's
+internal functions (`reducedArrayModel`, `generateReducedArrayPreserveDETargetCode`,
+`backendScalarizedModel`). An exported executable package has not been built with juliac here.

@@ -122,16 +122,17 @@ end
 """
     withArraysKept(f)
 
-`f()` with omc's scalarization off (the debug flag `nfScalarize`). An instantiation without it also switches
-`nfExpandOperations` and `nfExpandFuncArgs` off and leaves them off (NFInst.mo, `resetGlobalFlags`): the three flags
-are set back to what they were.
+`f()` with omc's arrays kept: its debug flags `nfScalarize` off and `vectorizeBindings` on, the two omc's new
+backend sets (NFInst.mo, `resetGlobalFlags`). With `vectorizeBindings` a binding of a component array's element is
+given for the array (`each R = R` over two components: `{R, R}`). An instantiation without `nfScalarize` also switches
+`nfExpandOperations` and `nfExpandFuncArgs` off and leaves them off: the four flags are set back to what they were.
 """
 function withArraysKept(f::Function)
   local options::String = evaluate("getCommandLineOptions()")
   local restore::String = join((string(debugFlag(options, flag, default) ? "" : "-", flag)
-                                for (flag, default) in (("nfScalarize", true), ("nfExpandOperations", true),
-                                                        ("nfExpandFuncArgs", false))), ",")
-  evaluate("setCommandLineOptions(\"-d=-nfScalarize\")")
+                                for (flag, default) in (("nfScalarize", true), ("vectorizeBindings", false),
+                                                        ("nfExpandOperations", true), ("nfExpandFuncArgs", false))), ",")
+  evaluate("setCommandLineOptions(\"-d=-nfScalarize,vectorizeBindings\")")
   try
     return f()
   finally
@@ -149,8 +150,9 @@ top-level class. `libraries`: each a `.mo` file, a package directory, or `"Model
 omc's messages.
 
 `scalarize = true` (as `OMFrontend.instantiate`'s): omc scalarizes the arrays, `Real x[3]` is three variables.
-`false`: omc keeps them (its debug flag `nfScalarize` off for this instantiation), `x` is one variable and
-`der(x) = -k .* x` one equation; `translate` then gives OMBackend's array code with `x` as an array.
+`false`: omc keeps them (its debug flags `nfScalarize` off and `vectorizeBindings` on for this instantiation, as
+for omc's new backend), `x` is one variable and `der(x) = -k .* x` one equation; `translate` then gives OMBackend's
+array code with `x` as an array.
 """
 function instantiate(model::String = ""; file::String = "", string::String = "",
                      libraries::Vector{String} = String[], scalarize::Bool = true)::FlatModel
@@ -183,11 +185,16 @@ end
     flatModelica(fm::FlatModel) -> String
 
 omc's flat Modelica of `fm` (`instantiateModel`; omc instantiates the class again, its arrays scalarized or kept as
-`fm`'s).
+`fm`'s). A `ModelicaError` with omc's messages where omc prints none: with the arrays kept, `instantiateModel` fails
+on an array variable with a `stateSelect` (an internal error of omc's `NFConvertDAE.getStateSelectName`).
 """
 function flatModelica(fm::FlatModel)::String
+  errorMessages()
   local call::Function = () -> evaluate("instantiateModel(" * fm.name * ")")
-  return unquote(fm.scalarized ? call() : withArraysKept(call))
+  local text::String = unquote(fm.scalarized ? call() : withArraysKept(call))
+  isempty(strip(text)) || return text
+  local messages::Vector{String} = errorMessages()
+  throw(ModelicaError(isempty(messages) ? ["omc printed no flat Modelica of $(fm.name)"] : messages))
 end
 
 Base.print(io::IO, fm::FlatModel) = print(io, flatModelica(fm))
@@ -197,8 +204,15 @@ function Base.show(io::IO, fm::FlatModel)
   return nothing
 end
 
-function Base.show(io::IO, ::MIME"text/plain", fm::FlatModel)
-  print(io, flatModelica(fm))
+"The flat Modelica; where omc prints none, the short form and omc's messages (a REPL display does not throw)."
+function Base.show(io::IO, mime::MIME"text/plain", fm::FlatModel)
+  local text::String = try
+    flatModelica(fm)
+  catch e
+    e isa ModelicaError || rethrow()
+    string(sprint(show, fm), ": omc prints no flat Modelica of it (", join(e.messages, "; "), ")")
+  end
+  print(io, text)
   return nothing
 end
 
