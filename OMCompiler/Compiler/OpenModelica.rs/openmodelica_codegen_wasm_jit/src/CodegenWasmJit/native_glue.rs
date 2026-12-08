@@ -2953,8 +2953,10 @@ fn main_file(
     let mut work = Vec::new();
     let model = |name: &str| format!("{prefix}_{name}");
     // `functionInput`: the elements of an array input one after the other.
+    let dyn_inputs = state.sim.c_data.as_ref().is_some_and(|c| c.is_resizable())
+        && SimCodeCodegenUtil::hasSymbolicDims(&mi.vars.inputVars).unwrap_or(false);
     let mut inputs = Vec::new();
-    for v in svs(&mi.vars.inputVars) {
+    for v in svs(&mi.vars.inputVars).filter(|_| !dyn_inputs) {
         let dims = match scalarized() {
             true => Vec::new(),
             false => super::var_map::array_dims_of(&v.numArrayElement).ok()?,
@@ -2981,7 +2983,21 @@ fn main_file(
             });
         }
     }
-    if info.numInVars as usize != inputs.len() {
+    if dyn_inputs {
+        for (what, name) in [
+            (0, "input_function"),
+            (1, "input_function_init"),
+            (2, "input_function_updateStartValues"),
+            (3, "inputNames"),
+        ] {
+            work.push(noted(super::native_sparsity::dyn_inputs_job(
+                state,
+                sim_code,
+                model(name),
+                what,
+            ))?);
+        }
+    } else if info.numInVars as usize != inputs.len() {
         glue_declined(prefix, ".c", "inputs of a size that is not known");
         return None;
     }
@@ -2990,7 +3006,10 @@ fn main_file(
         (1, "input_function_init", vec![VTy::Ptr; 2]),
         (2, "input_function_updateStartValues", vec![VTy::Ptr; 2]),
         (3, "inputNames", vec![VTy::Ptr; 2]),
-    ] {
+    ]
+    .into_iter()
+    .filter(|_| !dyn_inputs)
+    {
         let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
         crate::CodegenWasmJitFunctions::c_runtime::emit_inputs(&mut ctx, &inputs, what).ok()?;
         ctx.emit(I::I32Const(0));

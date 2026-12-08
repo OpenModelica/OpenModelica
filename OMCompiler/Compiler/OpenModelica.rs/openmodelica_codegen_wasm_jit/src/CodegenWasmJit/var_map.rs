@@ -588,7 +588,7 @@ pub(super) fn scalarize_sim_vars(
     out.realOptimizeFinalConstraintsVars = s!(realOptimizeFinalConstraintsVars);
     out.intAlgVars = s!(intAlgVars, int_algs);
     out.boolAlgVars = s!(boolAlgVars, bool_algs);
-    out.inputVars = s!(inputVars);
+    out.inputVars = s!(inputVars, inputs);
     out.outputVars = s!(outputVars);
     out.aliasVars = s!(aliasVars, aliases);
     out.intAliasVars = s!(intAliasVars, int_aliases);

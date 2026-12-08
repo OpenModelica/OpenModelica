@@ -535,10 +535,20 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
     }
     if dyn_inputs {
         let n = SimCodeCodegenUtil::numScalarElemsBeforeExp(vars.inputVars.clone(), inputs.len() as i32)?;
+        let field = offset_of!(abi::MODEL_DATA, nInputVars) as u32;
         ctx.emit(I::LocalGet(model));
-        emit_structural(&mut ctx, model, &n, &start_of)?;
-        ctx.emit(I::I64ExtendI32S);
-        ctx.emit(I::I64Store(mem_arg(offset_of!(abi::MODEL_DATA, nInputVars) as u32, 3)));
+        match core::mem::size_of::<core::ffi::c_long>() {
+            8 => {
+                ctx.emit(Op::CSize(0));
+                emit_structural(&mut ctx, model, &n, &start_of)?;
+                ctx.emit(Op::PtrIndex(1));
+                ctx.emit(Op::PtrStore(field));
+            }
+            _ => {
+                emit_structural(&mut ctx, model, &n, &start_of)?;
+                ctx.emit(I::I32Store(mem_arg(field, 2)));
+            }
+        }
     }
     let (locals, ops) = ctx.finish_native();
     Ok(Some(Work::Function(Job {
@@ -746,6 +756,174 @@ pub(super) fn nls_attributes_job(
         name,
         params: vec![VTy::Ptr; 3],
         result: None,
+        locals,
+        ops,
+        agg: None,
+    }))
+}
+
+/// A function of `functionInput` (`what` 0 to 3 as `c_runtime::emit_inputs`)
+/// for inputs of which some are arrays of runtime size: the values of each
+/// input one after the other in `inputVars`, its size from the start values
+/// of the size parameters, as C does.
+pub(super) fn dyn_inputs_job(state: &State, sim_code: &SimCode::SimCode, name: String, what: u32) -> Result<Work> {
+    use crate::CodegenWasmJitFunctions::c_data::abi;
+    use crate::CodegenWasmJitFunctions::c_runtime::emit_start_array;
+    use core::mem::offset_of;
+    const NOT_LOWERED: &str = "CodegenNative: input of runtime size not lowered";
+    let vars = &sim_code.modelInfo.vars;
+    let start_of: HashMap<String, i32> = lst(&vars.intParamVars)
+        .filter_map(|sv| Some((sim_cref_key(&sv.name).ok()?, sv.index)))
+        .collect();
+    let by_name = HashMap::default();
+    let mut literals = Literals::default();
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 2);
+    let (model, inputs, o, k, n) = (
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+    );
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    ctx.emit(I::LocalSet(model));
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(offset_of!(abi::SIMULATION_INFO, inputVars) as u32));
+    ctx.emit(I::LocalSet(inputs));
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(o));
+    for sv in lst(&vars.inputVars) {
+        let mut dims = Vec::new();
+        let mut t = &*sv.type_;
+        while let DAE::Type::T_ARRAY { ty, dims: ds } = t {
+            for d in lst(ds) {
+                dims.push(match &**d {
+                    DAE::Dimension::DIM_EXP { exp } => exp.clone(),
+                    DAE::Dimension::DIM_INTEGER { integer } => {
+                        metamodelica::Ref::new(DAE::Exp::ICONST { integer: *integer })
+                    }
+                    _ => return Err(NOT_LOWERED),
+                });
+            }
+            t = ty;
+        }
+        if !matches!(t, DAE::Type::T_REAL { .. }) {
+            return Err(NOT_LOWERED);
+        }
+        let key = sim_cref_key(&sv.name)?;
+        let base_off = match dims.is_empty() {
+            true => state.sim.vars.get(&key).map(|s| s.off),
+            false => state.sim.array_groups.get(&key).map(|g| g.base_off),
+        }
+        .ok_or(NOT_LOWERED)?;
+        let shown = cref_display(&sv.name)?;
+        ctx.emit(I::I32Const(1));
+        for d in &dims {
+            emit_structural(&mut ctx, model, d, &start_of)?;
+            ctx.emit(I::I32Mul);
+        }
+        ctx.emit(I::LocalSet(n));
+        let start = match what {
+            1 | 2 => Some(emit_start_array(&mut ctx, &sv.name)?),
+            _ => None,
+        };
+        if let (2, Some(start)) = (what, start) {
+            ctx.emit(I::LocalGet(start));
+            ctx.emit(I::LocalGet(n));
+            ctx.emit(c_call("real_array_ensure_size", &[VTy::Ptr, VTy::I32], None));
+        }
+        let dims_at = ctx.alloc_temp(VTy::Ptr);
+        if what == 3 && !dims.is_empty() {
+            ctx.emit(Op::CScratch(4 * dims.len() as u32));
+            ctx.emit(I::LocalSet(dims_at));
+            for (j, d) in dims.iter().enumerate() {
+                ctx.emit(I::LocalGet(dims_at));
+                emit_structural(&mut ctx, model, d, &start_of)?;
+                ctx.emit(I::I32Store(mem_arg(4 * j as u32, 2)));
+            }
+        }
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalSet(k));
+        emit_loop(&mut ctx, k, n, |ctx| {
+            // The slot of `inputVars` or `names`: `o + k`.
+            let slot = |ctx: &mut FnCtx, buf: u32| {
+                ctx.emit(I::LocalGet(buf));
+                ctx.emit(I::LocalGet(o));
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(I::I32Add);
+                ctx.emit(Op::PtrIndex(8));
+            };
+            let var = |ctx: &mut FnCtx| -> Result<()> {
+                ctx.emit_sim_addr(base_off)?;
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(Op::PtrIndex(8));
+                Ok(())
+            };
+            // `start.data[nr_of_elements(start) == 1 ? 0 : k]`
+            let start_value = |ctx: &mut FnCtx, start: u32| {
+                ctx.emit(I::LocalGet(start));
+                ctx.emit(Op::PtrLoad(16));
+                ctx.emit(I::LocalGet(start));
+                ctx.emit(c_call("omc_array_nr_of_elements_p", &[VTy::Ptr], Some(VTy::I32)));
+                ctx.emit(I::I32Const(1));
+                ctx.emit(I::I32Ne);
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(I::I32Mul);
+                ctx.emit(Op::PtrIndex(8));
+                ctx.emit(I::F64Load(mem_arg(0, 3)));
+            };
+            match (what, start) {
+                (0, _) => {
+                    var(ctx)?;
+                    slot(ctx, inputs);
+                    ctx.emit(I::F64Load(mem_arg(0, 3)));
+                    ctx.emit(I::F64Store(mem_arg(0, 3)));
+                }
+                (1, Some(start)) => {
+                    slot(ctx, inputs);
+                    start_value(ctx, start);
+                    ctx.emit(I::F64Store(mem_arg(0, 3)));
+                }
+                (2, Some(start)) => {
+                    slot(ctx, inputs);
+                    ctx.emit(I::F64Load(mem_arg(0, 3)));
+                    ctx.emit(I::LocalGet(k));
+                    ctx.emit(I::LocalGet(start));
+                    ctx.emit(c_call("put_real_element", &[VTy::F64, VTy::I32, VTy::Ptr], None));
+                }
+                _ => {
+                    slot(ctx, 1);
+                    match dims.is_empty() {
+                        true => ctx.emit(Op::CStr(shown.as_str().into())),
+                        false => {
+                            ctx.emit(Op::CStr(shown.as_str().into()));
+                            ctx.emit(I::I32Const(dims.len() as i32));
+                            ctx.emit(I::LocalGet(dims_at));
+                            ctx.emit(Op::CSize(0));
+                            ctx.emit(I::LocalGet(k));
+                            ctx.emit(Op::PtrIndex(1));
+                            let params: &'static [VTy] = &[VTy::Ptr, VTy::I32, VTy::Ptr, VTy::Ptr];
+                            ctx.emit(c_call("omc_array_element_name", params, Some(VTy::Ptr)));
+                        }
+                    }
+                    ctx.emit(Op::PtrStore(0));
+                }
+            }
+            Ok(())
+        })?;
+        ctx.emit(I::LocalGet(o));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(o));
+    }
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    Ok(Work::Function(Job {
+        name,
+        params: vec![VTy::Ptr; 2],
+        result: Some(VTy::I32),
         locals,
         ops,
         agg: None,

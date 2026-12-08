@@ -165,6 +165,13 @@ pub(super) fn build_sim_model(
         None
     };
     let (scalarized_vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, size_params.as_mut())?;
+    if let Some(input) = dyn_vars.inputs.first() {
+        record_error(format!(
+            "CodegenWasmJit: the resizable array `{}` is not supported in this variable category",
+            cref_display(&input.sv.name)?
+        ));
+        return Err("CodegenWasmJit: unsupported resizable array");
+    }
     let _array_dims = ArrayDimsScope::new(&array_runs);
     let vars = &scalarized_vars;
     let states: Vec<&SimCodeVar::SimVar> = svs(&vars.stateVars).collect();

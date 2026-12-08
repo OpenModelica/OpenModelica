@@ -80,6 +80,7 @@ extern "C"
 
   void calculateAllScalarLength(MODEL_DATA *modelData);
 
+  char *omc_array_element_name(const char *name, int ndims, const modelica_integer *dims, size_t k);
   void computeVarIndices(SIMULATION_INFO *simulationInfo,
                          MODEL_DATA *modelData);
 

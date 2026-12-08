@@ -1763,7 +1763,7 @@ fn emit_start_addr(ctx: &mut FnCtx, sd: &StaticData) {
 
 /// The start attribute of the array variable `cref`: the `base_array_t` in its
 /// static data.
-pub(super) fn emit_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
+pub(crate) fn emit_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<u32> {
     let sd = emit_static_data(ctx, cref)?;
     ctx.emit(we::Instruction::I32Const(sd.start_array as i32));
     ctx.emit(we::Instruction::I32Add);
