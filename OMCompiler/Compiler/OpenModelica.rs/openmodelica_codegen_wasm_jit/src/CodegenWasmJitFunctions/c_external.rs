@@ -545,7 +545,7 @@ pub(crate) fn compile_native_external(
             let (n, t) = var_name_ty(v)?;
             let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
             match c_arrays::value_array(&t) {
-                Some(_) => c_arrays::init_var(&mut ctx, v, local)?,
+                Some(_) => c_arrays::init_var(&mut ctx, v, local, false)?,
                 None if c_arrays::record_array(&t).is_some() => c_arrays::init_record_array(&mut ctx, v, local)?,
                 None if is_record(&t) => {
                     if is_input(&n) {

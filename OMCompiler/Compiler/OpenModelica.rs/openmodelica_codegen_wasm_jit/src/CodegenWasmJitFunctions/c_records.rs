@@ -1201,7 +1201,7 @@ fn construct_member(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable, t:
         return Err(not_lowered("construct_member:variable"));
     };
     match t {
-        _ if c_arrays::value_array(t).is_some() => c_arrays::init_var(ctx, v, at),
+        _ if c_arrays::value_array(t).is_some() => c_arrays::init_var(ctx, v, at, false),
         SigTy::Record { .. } => {
             if value.is_some() {
                 return Err(not_lowered("construct_member:record binding"));

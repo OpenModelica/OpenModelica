@@ -402,7 +402,12 @@ fn alloc(ctx: &mut FnCtx, slot: u32, elem: &SigTy, dims: &[metamodelica::Ref<DAE
 }
 
 /// `arrayVarAllocInit` of a variable of a function.
-pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable, slot: u32) -> Result<()> {
+pub(super) fn init_var(
+    ctx: &mut FnCtx,
+    v: &SimCodeFunction::Variable::Variable,
+    slot: u32,
+    borrow_literal: bool,
+) -> Result<()> {
     let SimCodeFunction::Variable::Variable::VARIABLE {
         ty,
         value,
@@ -419,6 +424,14 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
     let elem = elem_of(&t)?;
     let dims = var_array_dims(v)?;
     let unknown = dims.iter().any(|d| matches!(&**d, DAE::Dimension::DIM_UNKNOWN));
+    // A variable that is never written: the constant itself, which owns
+    // nothing and has immortal sizes, for the copy C makes.
+    if let Some(rhs) = value.as_ref().filter(|_| borrow_literal)
+        && let Some(lit) = literal_array(ctx, rhs)?
+    {
+        super::c_records::copy_bytes(ctx, lit, slot, BASE_ARRAY_SIZE);
+        return Ok(());
+    }
     match (value, unknown) {
         (Some(rhs), true) => {
             let src = compile_array(ctx, rhs)?;

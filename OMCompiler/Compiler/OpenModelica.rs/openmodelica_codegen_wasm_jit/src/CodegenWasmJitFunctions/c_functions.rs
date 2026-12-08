@@ -274,6 +274,10 @@ pub(crate) fn compile_native_function(
     });
     ctx.c_slots = arrays;
     // C's `varInitLocal`, in the order of the declarations.
+    let mut written = Some(HashSet::default());
+    if !written_vars(body, written.get_or_insert_default()) {
+        written = None;
+    }
     let mut array_allocs = Vec::new();
     let mut done = Vec::new();
     for v in &**variableDeclarations {
@@ -281,7 +285,9 @@ pub(crate) fn compile_native_function(
         match ctx.locals.get(&n) {
             Some((slot, _)) if c_arrays::value_array(&t).is_some() => {
                 let slot = *slot;
-                c_arrays::init_var(&mut ctx, v, slot)?;
+                let borrow =
+                    written.as_ref().is_some_and(|w| !w.contains(n.as_str())) && !outs.iter().any(|(o, _)| *o == n);
+                c_arrays::init_var(&mut ctx, v, slot, borrow)?;
             }
             Some((slot, _)) if c_arrays::record_array(&t).is_some() => {
                 let slot = *slot;
@@ -430,4 +436,61 @@ fn short_type(t: &SigTy) -> String {
         SigTy::Func { .. } => "function".to_string(),
         other => format!("{other:?}"),
     }
+}
+
+/// Add the local variables that `stmts` assign, also in part, to `out`; false
+/// when a statement writes in a way not known here.
+fn written_vars(stmts: &List<metamodelica::Ref<DAE::Statement>>, out: &mut HashSet<String>) -> bool {
+    use DAE::Statement as S;
+    let root = |e: &DAE::Exp, out: &mut HashSet<String>| match e {
+        DAE::Exp::CREF { componentRef, .. } => match &**componentRef {
+            DAE::ComponentRef::CREF_IDENT { ident, .. } | DAE::ComponentRef::CREF_QUAL { ident, .. } => {
+                out.insert(ident.to_string());
+                true
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    let branches = |mut e: &DAE::Else, out: &mut HashSet<String>| loop {
+        match e {
+            DAE::Else::NOELSE => return true,
+            DAE::Else::ELSE { statementLst } => return written_vars(statementLst, out),
+            DAE::Else::ELSEIF {
+                statementLst, else_, ..
+            } => {
+                if !written_vars(statementLst, out) {
+                    return false;
+                }
+                e = else_;
+            }
+        }
+    };
+    (&**stmts).into_iter().all(|s| match &**s {
+        S::STMT_ASSIGN { exp1, .. } => root(exp1, out),
+        S::STMT_ASSIGN_ARR { lhs, .. } => root(lhs, out),
+        S::STMT_TUPLE_ASSIGN { expExpLst, .. } => (&**expExpLst).into_iter().all(|e| {
+            matches!(&**e, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
+                || root(e, out)
+        }),
+        S::STMT_IF {
+            statementLst, else_, ..
+        } => written_vars(statementLst, out) && branches(else_, out),
+        S::STMT_FOR { statementLst, iter, .. } | S::STMT_PARFOR { statementLst, iter, .. } => {
+            out.insert(iter.to_string());
+            written_vars(statementLst, out)
+        }
+        S::STMT_WHILE { statementLst, .. } => written_vars(statementLst, out),
+        S::STMT_ARRAY_INIT { name, .. } => {
+            out.insert(name.to_string());
+            true
+        }
+        S::STMT_ASSERT { .. }
+        | S::STMT_TERMINATE { .. }
+        | S::STMT_NORETCALL { .. }
+        | S::STMT_RETURN { .. }
+        | S::STMT_BREAK { .. }
+        | S::STMT_CONTINUE { .. } => true,
+        _ => false,
+    })
 }
