@@ -396,9 +396,11 @@ fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
     })
 }
 
-/// The C signature of a function of `_functions.c`: a record result returns by
+/// The signature of a function of `_functions.c`: a record result returns by
 /// value (through parameter 0), then `threadData`, the inputs and pointers to
-/// the outputs after the first.
+/// the outputs after the first. Only native code calls these functions, so an
+/// array or record input is a pointer to the caller's: an input is not
+/// written to.
 pub(crate) fn c_signature(name: String, params: &[SigTy], results: &[SigTy]) -> CFn {
     let result_struct = results.first().and_then(c_struct_of);
     let mut vtys = Vec::new();
@@ -411,7 +413,7 @@ pub(crate) fn c_signature(name: String, params: &[SigTy], results: &[SigTy]) -> 
     structs.push(None);
     for p in params {
         vtys.push(p.vty());
-        structs.push(c_struct_of(p));
+        structs.push(None);
     }
     for _ in results.iter().skip(1) {
         vtys.push(VTy::Ptr);
