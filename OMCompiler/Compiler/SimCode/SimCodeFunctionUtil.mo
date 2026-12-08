@@ -827,6 +827,7 @@ algorithm
         vars := sortVarDecls(List.filterOnTrue(daeElts, isVarQ));
         varDecls := List.map(vars, daeInOutSimVar);
         bodyStmts := listAppend(elaborateStatement(e) for e guard DAEUtil.isAlgorithm(e) in daeElts);
+        varDecls := list(constantLiteralLocal(v, outVars, bodyStmts) for v in varDecls);
         info := ElementSource.getElementSourceFileInfo(source);
       then
         (SimCodeFunction.FUNCTION(fpath, outVars, funArgs, varDecls, bodyStmts, visibility, info), includes, includeDirs, libs,libPaths);
@@ -928,6 +929,95 @@ algorithm
         fail();
   end matchcontinue;
 end elaborateFunction;
+
+protected function constantLiteralLocal
+  "An array bound to a shared literal that is not an output and that no
+   statement assigns becomes a constant, so the code generators can use the
+   literal instead of a copy."
+  input SimCodeFunction.Variable var;
+  input list<SimCodeFunction.Variable> outVars;
+  input list<DAE.Statement> body;
+  output SimCodeFunction.Variable outVar = var;
+algorithm
+  _ := match var
+    case SimCodeFunction.VARIABLE(value = SOME(DAE.SHARED_LITERAL()), bind_from_outside = false)
+      guard not listEmpty(var.instDims) or Types.isArray(var.ty)
+      algorithm
+        for v in outVars loop
+          _ := match v
+            case SimCodeFunction.VARIABLE() guard ComponentReferenceBasics.crefEqual(v.name, var.name)
+              algorithm return; then ();
+            else ();
+          end match;
+        end for;
+        if not statementsAssign(body, ComponentReferenceBasics.crefFirstIdent(var.name)) then
+          outVar := SimCodeFunction.VARIABLE(var.name, var.ty, var.value, var.instDims, var.parallelism, DAE.CONST(), var.bind_from_outside);
+        end if;
+      then ();
+    else ();
+  end match;
+end constantLiteralLocal;
+
+protected function statementsAssign
+  "Whether the statements may assign the variable named ident; true for a
+   statement it does not know."
+  input list<DAE.Statement> stmts;
+  input String ident;
+  output Boolean b = false;
+algorithm
+  for s in stmts loop
+    b := match s
+      case DAE.STMT_ASSIGN() then expNames(s.exp1, ident);
+      case DAE.STMT_TUPLE_ASSIGN() then List.exist1(s.expExpLst, expNames, ident);
+      case DAE.STMT_ASSIGN_ARR() then expNames(s.lhs, ident);
+      case DAE.STMT_IF() then statementsAssign(s.statementLst, ident) or elseAssigns(s.else_, ident);
+      case DAE.STMT_FOR() then statementsAssign(s.statementLst, ident);
+      case DAE.STMT_PARFOR() then statementsAssign(s.statementLst, ident);
+      case DAE.STMT_WHILE() then statementsAssign(s.statementLst, ident);
+      case DAE.STMT_WHEN()
+        then statementsAssign(s.statementLst, ident) or
+             (match s.elseWhen local DAE.Statement w; case SOME(w) then statementsAssign({w}, ident); else false; end match);
+      case DAE.STMT_REINIT() then expNames(s.var, ident);
+      case DAE.STMT_ARRAY_INIT() then stringEq(s.name, ident);
+      case DAE.STMT_ASSERT() then false;
+      case DAE.STMT_TERMINATE() then false;
+      case DAE.STMT_NORETCALL() then false;
+      case DAE.STMT_RETURN() then false;
+      case DAE.STMT_BREAK() then false;
+      case DAE.STMT_CONTINUE() then false;
+      else true;
+    end match;
+    if b then
+      return;
+    end if;
+  end for;
+end statementsAssign;
+
+protected function elseAssigns
+  input DAE.Else e;
+  input String ident;
+  output Boolean b;
+algorithm
+  b := match e
+    case DAE.ELSEIF() then statementsAssign(e.statementLst, ident) or elseAssigns(e.else_, ident);
+    case DAE.ELSE() then statementsAssign(e.statementLst, ident);
+    else false;
+  end match;
+end elseAssigns;
+
+protected function expNames
+  "Whether a cref in exp starts with ident."
+  input DAE.Exp exp;
+  input String ident;
+  output Boolean b = false;
+algorithm
+  for cr in Expression.extractCrefsFromExpDerPreStart(exp, false) loop
+    if stringEq(ComponentReferenceBasics.crefFirstIdent(cr), ident) then
+      b := true;
+      return;
+    end if;
+  end for;
+end expNames;
 
 protected function typesSimFunctionArg
 "Generates code from a function argument."
