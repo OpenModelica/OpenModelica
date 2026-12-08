@@ -119,7 +119,6 @@ openmodelica_codegen_util/src/MidCode.rs
 openmodelica_codegen_util/src/SimCodeCodegenUtil.rs
 openmodelica_codegen_xml/src/CodegenXML.rs
 openmodelica_dump_extra/src/BlockCallRewrite.rs
-openmodelica_dump_extra/src/DumpGraphviz.rs
 openmodelica_frontend/src/AbsynJLDumpTpl.rs
 openmodelica_frontend/src/BackendCevalInterface.rs
 openmodelica_frontend/src/Builtin.rs
@@ -198,7 +197,6 @@ openmodelica_frontend_dump/src/ElementSource.rs
 openmodelica_frontend_dump/src/ExpressionBasics.rs
 openmodelica_frontend_dump/src/ExpressionDumpTpl.rs
 openmodelica_frontend_dump/src/FCore.rs
-openmodelica_frontend_dump/src/Graphviz.rs
 openmodelica_frontend_dump/src/HashTable.rs
 openmodelica_frontend_dump/src/HashTable3.rs
 openmodelica_frontend_dump/src/HashTableCG.rs

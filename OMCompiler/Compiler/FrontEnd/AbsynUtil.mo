@@ -4011,14 +4011,6 @@ algorithm
   end if;
 end transformAnnotationInArgs;
 
-public function opEqual
- input Absyn.Operator op1;
- input Absyn.Operator op2;
- output Boolean isEqual;
-algorithm
-  isEqual := valueEq(op1, op2);
-end opEqual;
-
 public function dummyTraverseExp<Arg>
   input Absyn.Exp inExp;
   input Arg inArg;

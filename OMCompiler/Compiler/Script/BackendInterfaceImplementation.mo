@@ -49,14 +49,11 @@ import BackendCevalInterface;
 import CevalScript;
 import NFApi;
 import NFInteractive;
-import RewriteRules;
 import SymbolTable;
 
 public function initializeBackendInterface
 algorithm
   BackendInterface.initializeBackendInterface(BackendInterface.BACKEND_INTERFACE_FUNCTIONS(
-    noRewriteRulesFrontEnd,
-    rewriteFrontEnd,
     appendLibrary,
     evalScriptingFunction,
     NFInteractive.lookupVariable));
@@ -100,20 +97,6 @@ algorithm
 
   result := CevalScript.cevalInteractiveFunctions2(name, args, Absyn.MSG(info));
 end evalScriptingFunction;
-
-function noRewriteRulesFrontEnd
-  output Boolean noRules;
-algorithm
-  noRules := RewriteRules.noRewriteRulesFrontEnd();
-end noRewriteRulesFrontEnd;
-
-function rewriteFrontEnd
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp;
-  output Boolean isChanged;
-algorithm
-  (outExp,isChanged) := RewriteRules.rewriteFrontEnd(inExp);
-end rewriteFrontEnd;
 
 function appendLibrary
   input Absyn.Path modelName;

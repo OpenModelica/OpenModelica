@@ -28,7 +28,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionBasics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplify.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplifyTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Graphviz.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inline.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBasics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MMath.mo
@@ -216,7 +215,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ZeroCrossings.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DumpGraphviz.mo
 
     # "NBackend Classes";
     ${CMAKE_CURRENT_SOURCE_DIR}/NBackEnd/Classes/NBackendDAE.mo
