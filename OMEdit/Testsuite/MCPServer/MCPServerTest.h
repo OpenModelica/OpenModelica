@@ -62,6 +62,7 @@ private slots:
   void editSourceCodeErrors();
   void setSourceCodeKeepsText();
   void getClassLocation();
+  void getTotalModelKeepAnnotations();
   void refuseUnappliedTextChanges();
   void reloadFileChangedOnDisk();
   void cleanupTestCase();

@@ -201,10 +201,10 @@ public:
   bool deleteClass(QString className);
   QString getSourceFile(QString className);
   bool setSourceFile(QString className, QString path);
-  bool saveTotalModel(QString fileName, QString className, bool stripAnnotations, bool stripComments, bool obfuscate, bool simplified);
+  bool saveTotalModel(QString fileName, QString className, QString keepAnnotations, bool stripComments, bool obfuscate, bool simplified);
   QString list(QString className);
   QString listFile(QString className, bool nestedClasses = true);
-  QString getTotalModel(QString className, bool stripAnnotations = false, bool stripComments = false, bool obfuscate = false);
+  QString getTotalModel(QString className, QString keepAnnotations = "All", bool stripComments = false, bool obfuscate = false);
   QString diffModelicaFileListings(const QString &before, const QString &after);
   QString instantiateModel(QString className);
   QString runScript(QString fileName);
