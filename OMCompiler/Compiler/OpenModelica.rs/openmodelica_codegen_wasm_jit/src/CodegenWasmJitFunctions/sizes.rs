@@ -216,7 +216,7 @@ impl FnCtx<'_> {
                 self.emit_c_base(region)?;
                 return Ok(rel);
             };
-            let (region, rel) = c.resolve(rel)?;
+            let (region, past) = c.resolve_dyn(rel)?;
             let l = match self.size_locals.c_ptrs.get(&(k, region)) {
                 Some(l) => *l,
                 None => {
@@ -228,7 +228,14 @@ impl FnCtx<'_> {
                 }
             };
             self.emit(we::Instruction::LocalGet(l));
-            return Ok(rel);
+            return match u32::try_from(past) {
+                Ok(past) => Ok(past),
+                Err(_) => {
+                    self.emit(we::Instruction::I32Const(past as i32));
+                    self.emit(we::Instruction::I32Add);
+                    Ok(0)
+                }
+            };
         }
         match split_dyn(off) {
             None => {

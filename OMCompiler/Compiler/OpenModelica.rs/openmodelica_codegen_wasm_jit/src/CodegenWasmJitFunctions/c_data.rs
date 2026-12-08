@@ -222,6 +222,7 @@ pub(crate) struct CData {
     /// With resizable arrays, whose positions are only known at runtime: the
     /// region, static data entry and element of each variable by its key.
     pub(crate) keys: super::HashMap<String, (CRegion, u32, Option<u32>)>,
+    resizable: bool,
 }
 
 impl CData {
@@ -294,6 +295,7 @@ impl CData {
             entries: Default::default(),
             size_params: Vec::new(),
             keys: Default::default(),
+            resizable: false,
             other,
             pointers: vec![
                 (l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs),
@@ -305,6 +307,7 @@ impl CData {
 
     /// The variable regions at [`resizable_start`].
     pub(crate) fn set_resizable(&mut self) {
+        self.resizable = true;
         let handles = [CRegion::StringVars, CRegion::StringParameter, CRegion::ExtObjs];
         self.regions.retain(|(_, _, r, _)| !RESIZABLE_REGIONS.contains(r));
         self.pointers.clear();
@@ -320,7 +323,34 @@ impl CData {
     /// [`Self::is_pointer`] of an offset that can be tagged: its constant part
     /// names the region.
     pub(crate) fn is_pointer_at(&self, off: super::SimOff) -> bool {
-        self.is_pointer(super::sizes::split_dyn(off).map_or(off as u32, |(_, rel)| rel))
+        match super::sizes::split_dyn(off) {
+            Some((_, rel)) => self
+                .resolve_dyn(rel)
+                .is_ok_and(|(r, _)| matches!(r, CRegion::StringVars | CRegion::StringParameter | CRegion::ExtObjs)),
+            None => self.is_pointer(off as u32),
+        }
+    }
+
+    /// The region of `rel`, the constant part of a tagged offset, and the bytes
+    /// of `rel` past its start: below the start when a size has a negative
+    /// constant term (`n - 1`).
+    pub(crate) fn resolve_dyn(&self, rel: u32) -> Result<(CRegion, i64)> {
+        if !self.resizable {
+            let (region, byte) = self.resolve(rel)?;
+            return Ok((region, byte as i64));
+        }
+        let half = (RESIZABLE_REGION / 2) as i64;
+        for region in RESIZABLE_REGIONS {
+            let past = rel as i64 - resizable_start(region) as i64;
+            if (-half..half).contains(&past) {
+                let handle = matches!(
+                    region,
+                    CRegion::StringVars | CRegion::StringParameter | CRegion::ExtObjs
+                );
+                return Ok((region, if handle { 2 * past } else { past }));
+            }
+        }
+        self.resolve(rel).map(|(region, byte)| (region, byte as i64))
     }
 
     /// Whether the handle at layout offset `off` is a pointer in C.
