@@ -219,24 +219,28 @@ end
 """
     translate(fm::FlatModel; scalarize = false, tunableParameters = String[], kwargs...)
 
-Lower `fm` to OMBackend's OMJLIR (`LowerFlatModel`) and translate it in OMBackend; `kwargs` are
-`OMBackend.translate`'s (`mode`, `observedFilter`, ...). The model is then simulated by name
+Lower `fm` to OMBackend's OMJLIR (`LowerFlatModel`) and translate it with `OMBackend.translate(lower, name)`;
+`kwargs` are that function's (`mode`, `observedFilter`, ...). The model is then simulated by name
 (`OMBackend.simulate(fm.name; tspan)`, or `simulate(fm; tspan)`).
 
-`scalarize = false` (the default, as OM.jl's): OMBackend's array code where it takes the model (index reduction in
-array form, which rolls repeated components into arrays; `OMBackend.exportModel`'s `Executable` needs this code),
-else the scalar code. `OMBackend.scalarizedFallbackReason(fm.name)` gives the reason for the scalar code.
-`scalarize = true`: the scalar code.
+`scalarize = false` (the default, as OM.jl's): OMBackend's routes with the arrays kept. Its array code where it
+takes the model (index reduction in array form, which rolls repeated components into arrays;
+`OMBackend.exportModel`'s `Executable` needs this code), else its scalar code.
+`OMBackend.scalarizedFallbackReason(fm.name)` gives the reason for the scalar code.
+`scalarize = true`: the scalar code, of a model omc scalarized (`instantiate`'s default).
 
 A model instantiated with its arrays kept (`instantiate`'s `scalarize = false`) has them as arrays in the array
-code. For its scalar code OMBackend scalarizes them; an error with OMBackend's reasons where it cannot: instantiate
-such a model with `scalarize = true`.
+code. Where no route of OMBackend takes it, an error with OMBackend's reasons; its scalar code alone
+(`scalarize = true`) is an `ArgumentError`: instantiate such a model with `scalarize = true`.
 
 `tunableParameters`: Modelica names of parameters kept as parameters of the compiled model (as `OM.translate`), so a
 simulation sets them without a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. The
 array code has no tunable parameters: such a model gets the scalar code.
 """
 function translate(fm::FlatModel; scalarize::Bool = false, tunableParameters::Vector{String} = String[], kwargs...)
+  (scalarize && !fm.scalarized) &&
+    throw(ArgumentError("$(fm.name) is instantiated with its arrays kept: for the scalar code alone instantiate it " *
+                        "with scalarize = true"))
   isempty(tunableParameters) && return _translate(fm, scalarize; kwargs...)
   #= OMBackend's passes read the tunable set too (parameterElimination keeps them): the whole translation in
      its scope. =#
@@ -245,61 +249,22 @@ function translate(fm::FlatModel; scalarize::Bool = false, tunableParameters::Ve
   end
 end
 
-"`translate` in the scope of its tunable parameters: the array code unless `scalarize`, else the scalar code."
+"""
+`translate` in the scope of its tunable parameters. OMBackend's routes with the arrays kept unless `scalarize`: the
+array code, else the scalar code of the model scalarized by OMBackend. Where none takes a model omc scalarized, and
+with `scalarize`, the scalar route.
+"""
 function _translate(fm::FlatModel, scalarize::Bool; kwargs...)
-  delete!(OMBackend.ARRAY_PATH_REASONS, OMBackend.canonicalName(fm.name))
-  local result::Union{Nothing, Tuple{String, Expr}} =
-    scalarize ? nothing : _translateArrayCode(fm; observedFilter = get(kwargs, :observedFilter, nothing))
-  result === nothing || return result
-  fm.scalarized || return _translateScalarizedByBackend(fm; kwargs...)
-  local ir::OMBackend.OMJLIR.Model = OMBackend.Passes.runPasses!(LowerFlatModel.lowerFlatModel(fm.model, fm.functions))
-  return OMBackend.translate(ir; kwargs...)
-end
-
-"""
-The scalar code of `fm`, instantiated with its arrays kept: scalarized by OMBackend and through its passes
-(`OMBackend.backendScalarizedModel`, internal: the third route of its OMFrontend extension), then translated. An
-error with OMBackend's reasons where that does not take the model.
-"""
-function _translateScalarizedByBackend(fm::FlatModel; kwargs...)
-  local name::String = OMBackend.canonicalName(fm.name)
-  local model::Union{Nothing, OMBackend.OMJLIR.Model} = OMBackend.backendScalarizedModel(name) do
-    LowerFlatModel.lowerFlatModel(fm.model, fm.functions)
+  #= OMBackend lowers once for each route that reads the model as lowered =#
+  local lower::Function = () -> LowerFlatModel.lowerFlatModel(fm.model, fm.functions)
+  if !scalarize
+    local result::Union{Nothing, Tuple{String, Expr}} = OMBackend.translate(lower, fm.name; scalarize = false, kwargs...)
+    result === nothing || return result
+    fm.scalarized ||
+      error("OMBackend cannot translate $(fm.name) with its arrays kept " *
+            "($(OMBackend.scalarizedFallbackReason(OMBackend.canonicalName(fm.name)))). Instantiate it with scalarize = true.")
   end
-  local failure::String = "no route takes it"
-  if model !== nothing
-    try
-      local result = OMBackend.translate(model; kwargs...)
-      #= translate builds the model, or leaves it to simulate; a build that failed is found here, as in OMBackend's
-         OMFrontend extension (`_translateKept`), not as an error of the simulation =#
-      (haskey(OMBackend.IMTKGen.BUILT, name) || name in OMBackend.IMTKGen.BUILT_AT_SIMULATE) && return result
-      failure = "the model scalarized by OMBackend does not build"
-    catch err
-      err isa InterruptException && rethrow()
-      failure = "the model scalarized by OMBackend does not translate: " * first(sprint(showerror, err), 200)
-    end
-    OMBackend.forgetModel(name)
-  end
-  error("OMBackend cannot translate $(fm.name) with its arrays kept ($(OMBackend.scalarizedFallbackReason(name)); " *
-        "$failure). Instantiate it with scalarize = true.")
-end
-
-"""
-OMBackend's array code of `fm`: its index reduced in array form (`OMBackend.reducedArrayModel`), then the array code
-generated (`OMBackend.generateReducedArrayPreserveDETargetCode`). `nothing` where either declines the model; OMBackend
-logs and records the reason (`OMBackend.scalarizedFallbackReason`). The first two routes of OMBackend's OMFrontend
-extension (`_translateArraysKept`). The functions are OMBackend's internals, the same in 2.0.2 and 2.1.0.
-"""
-function _translateArrayCode(fm::FlatModel;
-                             observedFilter::Union{Nothing, Vector{String}, Vector{Regex}})::Union{Nothing, Tuple{String, Expr}}
-  local name::String = OMBackend.canonicalName(fm.name)
-  delete!(OMBackend.ARRAY_PRESERVE_DE_MODELS, name)
-  #= lowered inside the step, so that what the lowering does not take declines the array code =#
-  local reduced::Union{Nothing, OMBackend.OMJLIR.Model} = OMBackend.reducedArrayModel(name) do
-    LowerFlatModel.lowerFlatModel(fm.model, fm.functions)
-  end
-  reduced === nothing && return nothing
-  return OMBackend.generateReducedArrayPreserveDETargetCode(name, reduced; observedFilter)
+  return OMBackend.translate(lower, fm.name; scalarize = true, kwargs...)
 end
 
 """

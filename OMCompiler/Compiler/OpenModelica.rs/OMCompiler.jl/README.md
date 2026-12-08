@@ -27,7 +27,8 @@ Pkg.develop(path = "OMCompiler/Compiler/OpenModelica.rs/OMCompiler.jl")
 ```
 
 `import OMCompiler` loads OMBackend and its dependencies (ModelingToolkit, OrdinaryDiffEq). The first
-load after installing precompiles about 150 packages (about 3.5 minutes).
+load after installing precompiles about 150 packages (about 3.5 minutes). OMBackend 2.2 is needed:
+`translate` calls its `translate(lower, name; scalarize)`.
 
 ## Use
 
@@ -53,7 +54,8 @@ OMBackend.simulate(fm.name; tspan = (0.0, 1.0), parameters = Dict(:spring_c => 2
 
 `translate` and `simulate` take `scalarize`, as in OM.jl. `false` (the default): OMBackend's array
 code where it takes the model, else its scalar code; `OMBackend.scalarizedFallbackReason(fm.name)`
-gives the reason. `true`: the scalar code. A model with tunable parameters gets the scalar code.
+gives the reason. `true`: the scalar code, of a model omc scalarized. A model with tunable
+parameters gets the scalar code.
 
 `instantiate` takes `scalarize` too, as `OMFrontend.instantiate`. `true` (the default): omc
 scalarizes the arrays, `Real x[1000]` is 1000 variables. `false`: omc keeps them, `x` is one
@@ -98,19 +100,19 @@ The lowering (`src/Lowering/LowerFlatModel.jl`) is OMBackend's omc lowering of 1
 
 A for-equation in a when-equation and `y[:]` targets need no port: omc's frontend hands the lowering a
 form it handles (one small model each simulates correctly). Larger models with these shapes
-(Buildings) are untested. Tested with OMBackend 2.0.2 and 2.1.0: the 7 models `test/runtests.jl` simulates and
+(Buildings) are untested. Tested with OMBackend 2.2.0: the 8 models `test/runtests.jl` simulates and
 12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).
 
 By default omc scalarizes the model: the array code is then made from scalar equations, in which
 OMBackend rolls repeated components into arrays. With the arrays kept (`instantiate`'s
-`scalarize = false`: omc's `-d=-nfScalarize,vectorizeBindings`, the flags of its new backend) 11 of
-the 12 MSL examples validate, all on the array code. MultiBody.Examples.Elementary.Pendulum does
-not translate on OMBackend 2.0.2 and 2.1.0 (an error that names the reasons), and does with the
-default: an `each` modifier of an array over a component array is `fill({0, 0, 0}, 2)` in omc's
-flat model, whose element `[i, j]` these versions do not take.
+`scalarize = false`: omc's `-d=-nfScalarize,vectorizeBindings`, the flags of its new backend) the
+12 MSL examples validate too, all on the array code. A model with the arrays kept that no route of
+OMBackend takes is an error that names OMBackend's reasons; such a model translates with the
+default. The scalar code alone of a model with the arrays kept (`translate(fm; scalarize = true)`)
+is an `ArgumentError`.
 omc prints no flat Modelica of a model with the arrays kept that has an array variable with a
 `stateSelect` (an internal error of `instantiateModel`); `translate` is not affected.
 
-The array code and OMBackend's scalarization of kept arrays are reached through OMBackend's
-internal functions (`reducedArrayModel`, `generateReducedArrayPreserveDETargetCode`,
-`backendScalarizedModel`). An exported executable package has not been built with juliac here.
+`translate` calls OMBackend's public functions only; the lowering builds OMBackend's OMJLIR, which
+is not public (`[compat]` names one minor version). An exported executable package has not been
+built with juliac here.

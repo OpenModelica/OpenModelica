@@ -127,19 +127,24 @@ else
     end
 
     #= The omc route: omc's flat model, its arrays scalarized by omc or kept (`arrays`) -> OMJLIR (LowerFlatModel) ->
-       OMBackend, its array code (scalarize = false, the default) and its scalar code. =#
+       OMBackend, its array code (scalarize = false, the default) and its scalar code. The scalar code alone of a
+       model with its arrays kept: an ArgumentError (instantiate it scalarized). =#
     @testset "simulate $name, arrays $arrays, scalarize = $scalarize" for (name::String, case::RouteCase) in ROUTE_CASES,
                                                                           arrays::String in ("scalarized", "kept"),
                                                                           scalarize::Bool in (false, true)
       local fm::OMCompiler.FlatModel = OMCompiler.instantiate(startswith(case.source, "package") ? name * ".M" : "";
                                                               string = case.source, scalarize = arrays == "scalarized")
-      local sol = OMCompiler.simulate(fm; tspan = case.tspan, scalarize, reltol = 1e-8, abstol = 1e-10)
-      #= the code asked for: the array code takes each of these models =#
-      @test hasArrayCode(fm.name) == !scalarize
-      @test string(sol.retcode) == "Success"
-      for (variable::String, expected::Float64) in case.checks
-        local values::Vector{Float64} = OMBackend.variableValues(sol, variable)
-        @test isapprox(values[end], expected; rtol = 1e-5, atol = 1e-8)
+      if arrays == "kept" && scalarize
+        @test_throws ArgumentError OMCompiler.simulate(fm; tspan = case.tspan, scalarize)
+      else
+        local sol = OMCompiler.simulate(fm; tspan = case.tspan, scalarize, reltol = 1e-8, abstol = 1e-10)
+        #= the code asked for: the array code takes each of these models =#
+        @test hasArrayCode(fm.name) == !scalarize
+        @test string(sol.retcode) == "Success"
+        for (variable::String, expected::Float64) in case.checks
+          local values::Vector{Float64} = OMBackend.variableValues(sol, variable)
+          @test isapprox(values[end], expected; rtol = 1e-5, atol = 1e-8)
+        end
       end
     end
 
@@ -186,6 +191,18 @@ else
       #= omc's instantiateModel fails on the kept arrays' stateSelect: an error from flatModelica, a line from show =#
       @test_throws OMCompiler.ModelicaError OMCompiler.flatModelica(cells)
       @test startswith(sprint(show, MIME"text/plain"(), cells), "OMCompiler.FlatModel(\"Cells.M\"): omc prints no flat")
+      #= the each-modifiers over the component array, fill(fill(0.0, 3), 2) and fill(r, 2) in omc's flat model: the
+         array code (OMBackend 2.2 takes the element [i, j] of fill(vector, n)). der(x) = k t - x, x(0) = 0:
+         x(1) = k / e =#
+      local sol = OMCompiler.simulate(cells; reltol = 1e-8, abstol = 1e-10)
+      @test hasArrayCode(cells.name)
+      @test isapprox(OMBackend.variableValues(sol, "c[2].x[3]")[end], 3 * exp(-1.0); rtol = 1e-6)
+      #= tunable parameters with the arrays kept: the scalar code, the arrays scalarized by OMBackend =#
+      local rates::OMCompiler.FlatModel = OMCompiler.instantiate("Rates"; scalarize = false)
+      local tuned = OMCompiler.simulate(rates; parameters = Dict(Symbol("k[2]") => 4.0), reltol = 1e-8, abstol = 1e-10)
+      @test !hasArrayCode(rates.name)
+      @test isapprox(OMBackend.variableValues(tuned, "x[2]")[end], exp(-4.0); rtol = 1e-6)
+      @test isapprox(OMBackend.variableValues(tuned, "x[3]")[end], exp(-3.0); rtol = 1e-6)
     end
 
     #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). =#
