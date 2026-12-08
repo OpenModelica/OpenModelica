@@ -115,9 +115,8 @@ void generic_array_create(threadData_t* td, base_array_t* dst, constructor_func 
 
     va_list ap;
     va_start(ap, sze);
-    nr_of_elements = alloc_base_array(dst, ndims, ap);
+    nr_of_elements = omc_array_alloc_va(dst, ndims, sze, ap);
     va_end(ap);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     // If we get here then the dst array has known dims
     // Which means it is not flexible.
@@ -136,9 +135,8 @@ void simple_array_create(threadData_t* td, base_array_t* dst, int ndims, size_t 
 
     va_list ap;
     va_start(ap, sze);
-    nr_of_elements = alloc_base_array(dst, ndims, ap);
+    nr_of_elements = omc_array_alloc_va(dst, ndims, sze, ap);
     va_end(ap);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     // If we get here then the dst array has known dims
     // Which means it is not flexible.
@@ -154,7 +152,7 @@ void generic_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, copy
 {
     const base_array_t* src = &src_cp;
 
-    clone_base_array_spec(src, dst);
+    omc_array_alloc_like(dst, src, sze);
 
     // If we get here then it means the dst array had a default value (i.e., binding to src array)
     // Which means even if it was unknown size, it is not flexible anymore and is
@@ -162,7 +160,6 @@ void generic_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, copy
     dst->flexible = 0;
 
     size_t nr_of_elements = base_array_nr_of_elements(*dst);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     size_t i;
     char* d_data = (char*)(dst->data);
@@ -176,7 +173,7 @@ void simple_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, size_
 {
     const base_array_t* src = &src_cp;
 
-    clone_base_array_spec(src, dst);
+    omc_array_alloc_like(dst, src, sze);
 
     // If we get here then it means the dst array had a default value (i.e., binding to src array)
     // Which means even if it was unknown size, it is not flexible anymore and is
@@ -184,7 +181,6 @@ void simple_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, size_
     dst->flexible = 0;
 
     size_t nr_of_elements = base_array_nr_of_elements(*dst);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     memcpy(dst->data, src->data, sze*nr_of_elements);
 }
