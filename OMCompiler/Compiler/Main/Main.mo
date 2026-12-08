@@ -56,7 +56,6 @@ import ClockIndexes;
 import Config;
 import Debug;
 import Dump;
-import DumpGraphviz;
 import Error;
 import ErrorExt;
 import ExecStat.{execStat,execStatReset};
@@ -153,7 +152,6 @@ algorithm
     (stmts, prog) := parseCommand(inCommand);
     outResult := handleCommand2(stmts, prog, inCommand);
     outResult := makeDebugResult(Flags.DUMP, outResult);
-    outResult := makeDebugResult(Flags.DUMP_GRAPHVIZ, outResult);
   end if;
 
   System.reportProgress(-1, 0) "PHASE_IDLE";
@@ -190,9 +188,6 @@ algorithm
         if Flags.isSet(Flags.DUMP) then
           Debug.trace("\n--------------- Parsed program ---------------\n");
           Print.printBuf(Dump.unparseStr(prog2));
-        end if;
-        if Flags.isSet(Flags.DUMP_GRAPHVIZ) then
-          DumpGraphviz.dump(prog2);
         end if;
         result := makeClassDefResult(prog) "Return vector of toplevel classnames.";
         SymbolTable.setAbsyn(prog2);
@@ -434,9 +429,6 @@ algorithm
         if Flags.isSet(Flags.DUMP_JL) then
           Debug.trace("\n--------------- Julia representation of the parsed program ---------------\n");
           print(Tpl.tplString(AbsynJLDumpTpl.dump, SymbolTable.getAbsyn()) + "\n");
-        end if;
-        if Flags.isSet(Flags.DUMP_GRAPHVIZ) then
-          DumpGraphviz.dump(SymbolTable.getAbsyn());
         end if;
 
         execStat("Parsed file");

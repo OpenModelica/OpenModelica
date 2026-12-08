@@ -49,8 +49,6 @@ public
 
 uniontype BackendInterfaceFunctions
   record BACKEND_INTERFACE_FUNCTIONS
-    partialNoRewriteRulesFrontEnd noRewriteRulesFrontEnd;
-    partialRewriteFrontEnd rewriteFrontEnd;
     partialAppendLibrary appendLibrary;
     partialEvalScriptingFunction evalScriptingFunction;
     partialLookupScriptVariable lookupScriptVariable;
@@ -64,27 +62,15 @@ algorithm
 end initializeBackendInterface;
 
 public function initializeWithoutBackend
-  "A table for a host that has no backend: no rewrite rules, no library
-   loading, no scripting functions and no script variables. The new frontend
-   reaches the table, e.g. to load a library that it does not find, so a host
-   that instantiates without the compiler -- the documentation generator --
-   installs this one; the compiler installs its own from
-   BackendInterfaceImplementation."
+  "A table for a host that has no backend: no library loading, no scripting
+   functions and no script variables. The new frontend reaches the table, e.g.
+   to load a library that it does not find, so a host that instantiates
+   without the compiler -- the documentation generator -- installs this one;
+   the compiler installs its own from BackendInterfaceImplementation."
 algorithm
   initializeBackendInterface(BACKEND_INTERFACE_FUNCTIONS(
-    noBackendRewriteRules, keepExpression, noBackendLibrary, noScriptingFunctions,
-    noScriptVariables));
+    noBackendLibrary, noScriptingFunctions, noScriptVariables));
 end initializeWithoutBackend;
-
-protected function noBackendRewriteRules
-  output Boolean noRules = true;
-end noBackendRewriteRules;
-
-protected function keepExpression
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp = inExp;
-  output Boolean isChanged = false;
-end keepExpression;
 
 protected function noBackendLibrary
   input Absyn.Path modelName;
@@ -111,30 +97,6 @@ algorithm
 end noScriptVariables;
 
 public
-
-function noRewriteRulesFrontEnd
-  output Boolean noRules;
-protected
-  BackendInterfaceFunctions functions;
-  partialNoRewriteRulesFrontEnd func;
-algorithm
-  functions := getGlobalRoot(Global.backendInterface);
-  func := functions.noRewriteRulesFrontEnd;
-  noRules := func();
-end noRewriteRulesFrontEnd;
-
-function rewriteFrontEnd
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp;
-  output Boolean isChanged;
-protected
-  BackendInterfaceFunctions functions;
-  partialRewriteFrontEnd func;
-algorithm
-  functions := getGlobalRoot(Global.backendInterface);
-  func := functions.rewriteFrontEnd;
-  (outExp,isChanged) := func(inExp);
-end rewriteFrontEnd;
 
 function appendLibrary
   input Absyn.Path modelName;
@@ -179,16 +141,6 @@ algorithm
   func := functions.lookupScriptVariable;
   exp := func(cref);
 end lookupScriptVariable;
-
-partial function partialNoRewriteRulesFrontEnd
-  output Boolean noRules;
-end partialNoRewriteRulesFrontEnd;
-
-partial function partialRewriteFrontEnd
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp;
-  output Boolean isChanged;
-end partialRewriteFrontEnd;
 
 partial function partialAppendLibrary
   input Absyn.Path modelName;

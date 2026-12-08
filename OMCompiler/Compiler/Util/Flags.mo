@@ -238,8 +238,8 @@ constant DebugFlag SHOW_STATEMENT = DEBUG_FLAG(28, "showStatement", EXTERNAL(), 
   "Shows the statement that is currently being evaluated when evaluating a script.");
 constant DebugFlag DUMP = DEBUG_FLAG(29, "dump", EXTERNAL(), false,
   "Dumps the absyn representation of a program.");
-constant DebugFlag DUMP_GRAPHVIZ = DEBUG_FLAG(30, "graphviz", EXTERNAL(), false,
-  "Dumps the absyn representation of a program in graphviz format.");
+constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(30, "forceScalarize", EXTERNAL(), false,
+  "Forces scalarization to be done when it would normally be automatically disabled.");
 constant DebugFlag EXEC_STAT = DEBUG_FLAG(31, "execstat", EXTERNAL(), false,
   "Prints out execution statistics for the compiler.");
 constant DebugFlag TRANSFORMS_BEFORE_DUMP = DEBUG_FLAG(32, "transformsbeforedump", INTERNAL(), false,
@@ -568,8 +568,6 @@ constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(),
   "Dumps information about resizable paremeter handling.");
 constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
   "Dumps information about equation solving.");
-constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(195, "forceScalarize", EXTERNAL(), false,
-  "Forces scalarization to be done when it would normally be automatically disabled.");
 
 public
 // CONFIGURATION FLAGS
@@ -879,7 +877,7 @@ constant ConfigFlag HPCOM_CODE = CONFIG_FLAG(46, "hpcomCode",
   "Sets the code-type produced by hpcom (openmp | pthreads | pthreads_spin | tbb | mpi). Default: openmp.");
 constant ConfigFlag REWRITE_RULES_FILE = CONFIG_FLAG(47, "rewriteRulesFile", NONE(), EXTERNAL(),
   STRING_FLAG(""), NONE(),
-  "Activates user given rewrite rules for Absyn expressions. The rules are read from the given file and are of the form rewrite(fromExp, toExp);");
+  "Activates user given rewrite rules for backend expressions. The rules are read from the given file and are of the form rewriteBackEnd(fromExp, toExp);");
 constant ConfigFlag REPLACE_HOMOTOPY = CONFIG_FLAG(48, "replaceHomotopy",
   NONE(), EXTERNAL(), STRING_FLAG("none"),
   SOME(STRING_DESC_OPTION({

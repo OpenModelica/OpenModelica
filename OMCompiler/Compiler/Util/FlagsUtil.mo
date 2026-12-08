@@ -91,7 +91,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.TYPES,
   Flags.SHOW_STATEMENT,
   Flags.DUMP,
-  Flags.DUMP_GRAPHVIZ,
+  Flags.FORCE_SCALARIZE,
   Flags.EXEC_STAT,
   Flags.TRANSFORMS_BEFORE_DUMP,
   Flags.DAE_DUMP_GRAPHV,
@@ -255,8 +255,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.VECTORIZE_BINDINGS,
   Flags.DUMP_EVENTS,
   Flags.DUMP_RESIZABLE,
-  Flags.DUMP_SOLVE,
-  Flags.FORCE_SCALARIZE
+  Flags.DUMP_SOLVE
 };
 
 protected
