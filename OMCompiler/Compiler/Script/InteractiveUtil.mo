@@ -47,7 +47,6 @@ encapsulated package InteractiveUtil
 import Absyn;
 import ProgramUtil;
 import AbsynUtil;
-import DAE;
 import Interactive;
 import Interactive.Access;
 import SCode;
@@ -57,7 +56,6 @@ import Values;
 protected
 
 import Config;
-import DAE.Connect;
 import Dump;
 import Error;
 import ErrorExt;

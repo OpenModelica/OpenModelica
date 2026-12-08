@@ -235,7 +235,6 @@ uniontype splitElements
     list<DAE.Element> co;
     list<DAE.Element> o;
     list<DAE.Element> ca;
-    list<compWithSplitElements> sm;
   end SPLIT_ELEMENTS;
 end splitElements;
 
@@ -357,14 +356,6 @@ package DAE
       Exp array;
       ElementSource source "the origin of the component/equation/algorithm";
     end INITIAL_ARRAY_EQUATION;
-
-    record CONNECT_EQUATION "a connect equation"
-      Element lhsElement;
-      Connect.Face lhsFace;
-      Element rhsElement;
-      Connect.Face rhsFace;
-      ElementSource source "the origin of the component/equation/algorithm";
-    end CONNECT_EQUATION;
 
     record COMPLEX_EQUATION "an equation of complex type, e.g. record = func(..)"
       Exp lhs;
@@ -1195,7 +1186,6 @@ package DAE
     end DIM_EXP;
 
     record DIM_UNKNOWN "Dimension with unknown size."
-      //DimensionBinding dimensionBinding "unknown dimension can be bound or unbound";
     end DIM_UNKNOWN;
   end Dimension;
 

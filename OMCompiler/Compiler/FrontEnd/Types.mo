@@ -65,7 +65,6 @@ protected type Properties = DAE.Properties;
 protected type TupleConst = DAE.TupleConst;
 protected type Type = DAE.Type;
 protected type Var = DAE.Var;
-protected type EqMod = DAE.EqMod;
 
 protected import ComponentReference;
 protected import ComponentReferenceBasics;

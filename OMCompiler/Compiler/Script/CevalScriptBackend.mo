@@ -125,7 +125,6 @@ import SimCodeMain;
 import SimCodeFunction;
 import SimCodeFunctionUtil;
 import SimCodeUtil;
-import StateMachineFlatten;
 import SimulationResults;
 import StringUtil;
 import SymbolTable;
@@ -1230,7 +1229,7 @@ algorithm
 
     case ("modelEquationsUC",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(outputFile),Values.BOOL(dumpExtractionSteps)})
       algorithm
-        (funcs, SOME(dae)) := runFrontEnd(className, relaxedFrontEnd = false, transform = true);
+        (funcs, SOME(dae)) := runFrontEnd(className, relaxedFrontEnd = false);
         ret_val := Uncertainties.modelEquationsUC(className, dae, funcs, outputFile, dumpExtractionSteps);
       then
         ret_val;
@@ -3447,7 +3446,6 @@ public function runFrontEnd
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat = false;
-  input Boolean transform = false;
   output AvlTreePathFunction.Tree functions = AvlTreePathFunction.Tree.EMPTY();
   output Option<DAE.DAElist> odae = NONE();
   output String flatString = "";
@@ -3470,10 +3468,6 @@ algorithm
       print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - DAE generated");
-
-    if transform then
-      dae := DAEUtil.transformationsBeforeBackend(functions, dae, StateMachineFlatten.stateMachineToDataFlow);
-    end if;
 
     odae := SOME(dae);
   else
@@ -6693,7 +6687,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6733,7 +6727,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6774,7 +6768,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6813,7 +6807,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;

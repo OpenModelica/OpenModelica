@@ -60,7 +60,6 @@ protected type Properties = DAE.Properties;
 protected type TupleConst = DAE.TupleConst;
 protected type Type = DAE.Type;
 protected type Var = DAE.Var;
-protected type EqMod = DAE.EqMod;
 
 public function unparseType
 "This function prints a Modelica type as a piece of Modelica code."
