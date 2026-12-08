@@ -2500,14 +2500,16 @@ end simVarIndexRuns;
 
 public function isCheckedDivisor
   "Whether the generated equations can divide by exp without a check: a Real
-   division by a literal that is not zero, or by a divisor of
-   SimCode.checkedDivisors."
+   division by a literal that is not zero, by a divisor of
+   SimCode.checkedDivisors, or by one that the loop around the code checks."
   input DAE.Type ty "of the division";
   input DAE.Exp exp;
+  input SimCodeFunction.Context context;
   output Boolean checked;
 protected
   Option<SimCode.SimCode> code;
   UnorderedSet<DAE.Exp> divisors;
+  list<DAE.Exp> loop_divisors;
 algorithm
   checked := match (ty, exp)
     case (DAE.T_REAL(), DAE.RCONST()) then exp.real <> 0.0;
@@ -2515,13 +2517,85 @@ algorithm
     case (DAE.T_REAL(), _)
       algorithm
         code := getGlobalRoot(Global.optionSimCode);
-      then match code
-        case SOME(SimCode.SIMCODE(checkedDivisors = SOME(divisors))) then UnorderedSet.contains(exp, divisors);
+      then match (context, code)
+        case (SimCodeFunction.SIMULATION_CONTEXT(checkedDivisors = loop_divisors), _)
+          guard List.isMemberOnTrue(exp, loop_divisors, ExpressionBasics.expEqual)
+          then true;
+        case (_, SOME(SimCode.SIMCODE(checkedDivisors = SOME(divisors)))) then UnorderedSet.contains(exp, divisors);
         else false;
       end match;
     else false;
   end match;
 end isCheckedDivisor;
+
+public function loopInvariantDivisors
+  "The divisors of the Real divisions in a resizable generic call that need a
+   check and that the loop does not change: literals and scalar variables that
+   the loop does not assign, and sums, differences and products of them."
+  input SimCode.SimGenericCall call;
+  output list<DAE.Exp> divisors = {};
+protected
+  list<DAE.ComponentRef> loop_crefs;
+algorithm
+  divisors := match call
+    case SimCode.SINGLE_GENERIC_CALL(resizable = true)
+      algorithm
+        loop_crefs := list(ComponentReference.crefStripSubs(cr) for cr in Expression.extractCrefsFromExp(call.lhs));
+        for iter in call.iters loop
+          loop_crefs := match iter
+            case BackendDAE.SIM_ITERATOR_RANGE() then iter.name :: listAppend(list(Util.tuple21(t) for t in iter.sub_iter), loop_crefs);
+            case BackendDAE.SIM_ITERATOR_LIST() then iter.name :: listAppend(list(Util.tuple21(t) for t in iter.sub_iter), loop_crefs);
+          end match;
+        end for;
+        (_, divisors) := Expression.traverseExpBottomUp(call.rhs, function collectLoopInvariantDivisor(loopCrefs = loop_crefs), {});
+      then listReverse(divisors);
+    else {};
+  end match;
+end loopInvariantDivisors;
+
+protected function collectLoopInvariantDivisor
+  input output DAE.Exp exp;
+  input list<DAE.ComponentRef> loopCrefs;
+  input output list<DAE.Exp> divisors;
+protected
+  DAE.Type ty;
+  DAE.Exp e2;
+algorithm
+  divisors := match exp
+    case DAE.BINARY(operator = DAE.DIV(ty = ty as DAE.T_REAL()), exp2 = e2)
+      guard isLoopInvariantDivisor(e2, loopCrefs)
+            and not isCheckedDivisor(ty, e2, SimCodeFunction.contextSimulationNonDiscrete)
+            and not List.isMemberOnTrue(e2, divisors, ExpressionBasics.expEqual)
+      then e2 :: divisors;
+    else divisors;
+  end match;
+end collectLoopInvariantDivisor;
+
+protected function isLoopInvariantDivisor
+  input DAE.Exp exp;
+  input list<DAE.ComponentRef> loopCrefs;
+  output Boolean b;
+algorithm
+  b := match exp
+    case DAE.RCONST() then true;
+    case DAE.ICONST() then true;
+    case DAE.CREF() then not ComponentReference.crefHaveSubs(exp.componentRef)
+      and not List.isMemberOnTrue(exp.componentRef, loopCrefs, ComponentReferenceBasics.crefEqual);
+    case DAE.CAST() then isLoopInvariantDivisor(exp.exp, loopCrefs);
+    case DAE.UNARY(operator = DAE.UMINUS()) then isLoopInvariantDivisor(exp.exp, loopCrefs);
+    case DAE.BINARY(operator = DAE.ADD()) then isLoopInvariantDivisor(exp.exp1, loopCrefs) and isLoopInvariantDivisor(exp.exp2, loopCrefs);
+    case DAE.BINARY(operator = DAE.SUB()) then isLoopInvariantDivisor(exp.exp1, loopCrefs) and isLoopInvariantDivisor(exp.exp2, loopCrefs);
+    case DAE.BINARY(operator = DAE.MUL()) then isLoopInvariantDivisor(exp.exp1, loopCrefs) and isLoopInvariantDivisor(exp.exp2, loopCrefs);
+    else false;
+  end match;
+end isLoopInvariantDivisor;
+
+public function checkedDivisorsContext
+  "The context of code in a loop that checks that these divisors are not zero
+   before it starts."
+  input list<DAE.Exp> divisors;
+  output SimCodeFunction.Context context = SimCodeFunction.SIMULATION_CONTEXT(false, false, divisors);
+end checkedDivisorsContext;
 
 public function getSimCode
   output SimCode.SimCode code;
@@ -4335,6 +4409,27 @@ algorithm
     else DAE.RCONST(1.0);
   end match;
 end getExpNominal;
+
+public function getGenericCall
+  "The generic call with the index, NONE() if there is none."
+  input list<SimCode.SimGenericCall> calls;
+  input Integer index;
+  output Option<SimCode.SimGenericCall> call = NONE();
+protected
+  Integer i;
+algorithm
+  for c in calls loop
+    i := match c
+      case SimCode.SINGLE_GENERIC_CALL() then c.index;
+      case SimCode.IF_GENERIC_CALL() then c.index;
+      case SimCode.WHEN_GENERIC_CALL() then c.index;
+    end match;
+    if i == index then
+      call := SOME(c);
+      return;
+    end if;
+  end for;
+end getGenericCall;
 
 public function simIteratorString
   input BackendDAE.SimIterator iter;
