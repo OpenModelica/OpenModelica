@@ -4284,20 +4284,6 @@ protected
     s := Expression.CALL(call);
   end typeSumCall;
 
-  // Helper: build matrix * vector (or matrix * matrix) MULTARY with a proper mul operator
-  function makeMul
-    input Expression a;
-    input Expression b;
-    input Operator.SizeClassification sc;
-    input Type ty;
-    output Expression res;
-  algorithm
-    res := Expression.BINARY(
-      a,
-      Operator.fromClassification((NFOperator.MathClassification.MULTIPLICATION, sc), ty),
-      b);
-  end makeMul;
-
   // Drop the last array dimension by indexing it with 1:
   // arr[..., 1]. If arr is not an array, return it unchanged.
   function dropLastDimIndex1

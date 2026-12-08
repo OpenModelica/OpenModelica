@@ -499,7 +499,7 @@ public
         rhs := Expression.MULTARY(
             arguments = {rhs, sub_exp},
             inv_arguments = {},
-            operator = Operator.makeAdd(Expression.typeOf(sub_exp)));
+            operator = Operator.makeAddCheckType(Expression.typeOf(sub_exp)));
       end for;
       rhs := SimplifyExp.simplify(rhs);
       if Flags.isSet(Flags.DUMP_ASSC) then

@@ -685,8 +685,7 @@ public
         if not expanded then
           return;
         end if;
-        (default_exp, op) := if name == "sum" then (Expression.makeZero(ty), Operator.makeAdd(ty))
-                             else (Expression.makeOne(ty), Operator.makeMul(ty));
+        (default_exp, op) := getReductionDefaultAndOp(name, ty);
       then SimplifyExp.simplify(List.fold(Expression.arrayScalarElements(arg), function makeBinary(op = op), default_exp));
 
       case Expression.CALL(call = call as Call.TYPED_REDUCTION()) algorithm
@@ -702,13 +701,24 @@ public
           end if;
           iters := (Util.tuple21(iter), range) :: iters;
         end for;
-        (default_exp, op) := if name == "sum" then (Expression.makeZero(ty), Operator.makeAdd(ty))
-                             else (Expression.makeOne(ty), Operator.makeMul(ty));
+        (default_exp, op) := getReductionDefaultAndOp(name, ty);
       then SimplifyExp.simplify(Expression.foldReduction(call.exp, listReverse(iters), default_exp,
         function SimplifyExp.simplify(includeScope = false), function makeBinary(op = op)));
       else exp;
     end match;
   end expandReduction;
+
+  function getReductionDefaultAndOp
+    input String name;
+    input Type ty;
+    output Expression default;
+    output Operator op;
+  algorithm
+    (default, op) := match name
+      case "sum" then (Expression.makeZero(ty), Operator.makeAddCheckType(ty));
+      case "product" then (Expression.makeOne(ty), Operator.makeMulCheckType(ty));
+    end match;
+  end getReductionDefaultAndOp;
 
   function makeBinary
     input Expression exp1;
@@ -1333,7 +1343,7 @@ protected
       // not cref = exp
       case (Expression.LUNARY(exp = Expression.CREF(cref = checkCref)), exp)
         guard(ComponentRef.isEqual(cref, checkCref) and not Expression.containsCref(exp, cref))
-      then (Equation.updateLHSandRHS(eqn, Expression.logicNegate(lhs), Expression.logicNegate(rhs)), Status.EXPLICIT, RelationInversion.FALSE);
+      then (Equation.updateLHSandRHS(eqn, Expression.logicNegateCheckType(lhs), Expression.logicNegateCheckType(rhs)), Status.EXPLICIT, RelationInversion.FALSE);
 
       // 4.1 negate (MINUS) and swap lhs and rhs
       // exp = -cref
@@ -1345,7 +1355,7 @@ protected
       // exp = not cref
       case (exp, Expression.LUNARY(exp = Expression.CREF(cref = checkCref)))
         guard(ComponentRef.isEqual(cref, checkCref) and not Expression.containsCref(exp, cref))
-      then (Equation.updateLHSandRHS(eqn, Expression.logicNegate(rhs), Expression.logicNegate(lhs)), Status.EXPLICIT, RelationInversion.FALSE);
+      then (Equation.updateLHSandRHS(eqn, Expression.logicNegateCheckType(rhs), Expression.logicNegateCheckType(lhs)), Status.EXPLICIT, RelationInversion.FALSE);
 
       // simple solve tuples
       case (exp as Expression.TUPLE(), _) guard(tupleSolvable(exp.elements, {BVariable.getVarPointer(cref, sourceInfo())})) then (eqn, Status.EXPLICIT, RelationInversion.FALSE);
@@ -1423,7 +1433,7 @@ protected
     crefExp := Expression.fromCref(cref);
     ty := ComponentRef.getSubscriptedType(cref, true);
     numerator := replaceUndelayed(residual, crefExp, Expression.makeZero(ty));
-    mulOp := Operator.makeMul(ty);
+    mulOp := Operator.makeMulCheckType(ty);
     uminOp := Operator.makeUMinus(ty);
     // Set eqn: cref = - f/f'
     eqn := Equation.setLHS(eqn, crefExp);
@@ -1704,7 +1714,7 @@ protected
           if Expression.containsCref(exp.exp2, cref) then
             status := Status.IMPLICIT;
           else
-            inverseInstructions := Expression.BINARY(substExp, exp.operator, Expression.MULTARY({}, {exp.exp2}, Operator.makeMul(ty))) :: inverseInstructions;
+            inverseInstructions := Expression.BINARY(substExp, exp.operator, Expression.MULTARY({}, {exp.exp2}, Operator.makeMulCheckType(ty))) :: inverseInstructions;
           end if;
         else
           (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp2, cref, crefFound, inverseInstructions);
@@ -1727,7 +1737,7 @@ protected
             purity      = NFPrefixes.Purity.PURE
             ));
             // split the instructions, s.t. only top level search for substExp/dummyCref has to be performed in applyInstruction
-            inverseInstructions := local_exp1 :: Expression.MULTARY({substExp}, {local_exp2}, Operator.makeMul(ty)) :: inverseInstructions;
+            inverseInstructions := local_exp1 :: Expression.MULTARY({substExp}, {local_exp2}, Operator.makeMulCheckType(ty)) :: inverseInstructions;
           end if;
         end if;
         then ();
@@ -1928,7 +1938,7 @@ protected
             // calc inverse w.r.t first argument and append to instructions
             inverseInstructions := match name
               case "atan2" algorithm // atan2(x,y) -> x=y*tan($SUBST_CREF)
-                inverseInstructions := Expression.MULTARY({substExp, argExp2}, {}, Operator.makeMul(ty)) :: inverseInstructions;
+                inverseInstructions := Expression.MULTARY({substExp, argExp2}, {}, Operator.makeMulCheckType(ty)) :: inverseInstructions;
                 then solveUniqueCreateSubstCall(NFBuiltinFuncs.TAN_REAL, substExp, inverseInstructions);
               else algorithm // fallback -> set implicit
                 if Flags.isSet(Flags.DUMP_SOLVE) then
@@ -1948,7 +1958,7 @@ protected
             // calc inverse w.r.t second argument and append to instructions
             inverseInstructions := match name
               case "atan2" algorithm // atan2(x,y) -> y=x/tan($SUBST_CREF)
-                inverseInstructions := Expression.MULTARY({argExp1}, {substExp}, Operator.makeMul(ty)) :: inverseInstructions;
+                inverseInstructions := Expression.MULTARY({argExp1}, {substExp}, Operator.makeMulCheckType(ty)) :: inverseInstructions;
                 then solveUniqueCreateSubstCall(NFBuiltinFuncs.TAN_REAL, substExp, inverseInstructions);
               else algorithm // fallback -> set implicit
                 if Flags.isSet(Flags.DUMP_SOLVE) then
@@ -2246,7 +2256,7 @@ protected
         dims      := Type.arrayDims(arrTy);
         sizes     := list(Dimension.size(dim) for dim in dims);
         elements  := expandArraySumExpDim(sizes, arrayCref, elemTy);
-        new_exp   := Expression.MULTARY(listReverse(elements), {}, Operator.makeAdd(elemTy));
+        new_exp   := Expression.MULTARY(listReverse(elements), {}, Operator.makeAddCheckType(elemTy));
       then new_exp;
 
       // a*x and x*a with vectors a and x -> a[1]*x[1] + ... + a[n]*x[n]
@@ -2257,10 +2267,10 @@ protected
         for i in 1:Dimension.size(listHead(Type.arrayDims(Expression.typeOf(exp.exp1)))) loop
           elements := Expression.BINARY(
             SimplifyExp.simplify(Expression.applySubscripts({Subscript.INDEX(Expression.INTEGER(i))}, exp.exp1)),
-            Operator.makeMul(elemTy),
+            Operator.makeMulCheckType(elemTy),
             SimplifyExp.simplify(Expression.applySubscripts({Subscript.INDEX(Expression.INTEGER(i))}, exp.exp2))) :: elements;
         end for;
-      then Expression.MULTARY(listReverse(elements), {}, Operator.makeAdd(elemTy));
+      then Expression.MULTARY(listReverse(elements), {}, Operator.makeAddCheckType(elemTy));
 
       else exp;
     end match;
