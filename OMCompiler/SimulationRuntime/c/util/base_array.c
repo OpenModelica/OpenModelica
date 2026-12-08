@@ -119,14 +119,19 @@ _index_t getIndex_5D(_index_t * dim, int i, int j, int k, int l, int m) {
  *
  * @return Total number of elements in the array.
  */
-_index_t base_array_nr_of_elements(const base_array_t a)
+_index_t omc_array_nr_of_elements_p(const base_array_t *a)
 {
   int i;
   _index_t nr_of_elements = 1;
-  for(i = 0; i < a.ndims; ++i) {
-     nr_of_elements *= a.dim_size[i];
+  for(i = 0; i < a->ndims; ++i) {
+     nr_of_elements *= a->dim_size[i];
   }
   return nr_of_elements;
+}
+
+_index_t base_array_nr_of_elements(const base_array_t a)
+{
+  return omc_array_nr_of_elements_p(&a);
 }
 
 /**
@@ -142,23 +147,27 @@ _index_t base_array_nr_of_elements(const base_array_t a)
  *
  * @attention Uses 1-based indexing for dimensions (Modelica convention).
  */
-_index_t size_of_dimension_base_array(const base_array_t a, int i)
+_index_t omc_array_size_p(const base_array_t *a, int i)
 {
-  /* assert(base_array_ok(&a)); */
-  if ((i > 0) && (i <= a.ndims)) {
-    return a.dim_size[i-1];
+  if ((i > 0) && (i <= a->ndims)) {
+    return a->dim_size[i-1];
   }
   /* This is a weird work-around to return 0 if the dimension is out of bounds and a dimension is 0
    * The reason is that we lose the dimensions in the DAE.ARRAY after a 0-dimension
    * Note: We return size(arr,2)=0 if arr has dimensions [0,2], and not the expected 2
    */
-  for (i=0; i<a.ndims; i++) {
-    if (a.dim_size[i] == 0) {
+  for (i=0; i<a->ndims; i++) {
+    if (a->dim_size[i] == 0) {
       return 0;
     }
   }
-  fprintf(stderr, "size_of_dimension_base_array failed for i=%d, ndims=%d (ndims out of bounds)\n", i, a.ndims);
+  fprintf(stderr, "size_of_dimension_base_array failed for i=%d, ndims=%d (ndims out of bounds)\n", i, a->ndims);
   abort();
+}
+
+_index_t size_of_dimension_base_array(const base_array_t a, int i)
+{
+  return omc_array_size_p(&a, i);
 }
 
 /**
@@ -871,18 +880,6 @@ void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts,
     }
 }
 
-/* By-value base_array_t arguments as pointers, for native code: its
- * compiler copies a struct argument with a call of memcpy. */
-_index_t omc_array_size_p(const base_array_t *a, int i)
-{
-    return size_of_dimension_base_array(*a, i);
-}
-
-_index_t omc_array_nr_of_elements_p(const base_array_t *a)
-{
-    return base_array_nr_of_elements(*a);
-}
-
 /* `matrix(a)` as the C templates write it: dimensions past the second must
  * have size 1; dest gets a copy of the data. */
 void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest)
@@ -1132,7 +1129,7 @@ void omc_array_release(base_array_t *a)
 void omc_record_array_release(base_array_t *a, void (*release)(void*), size_t elem_size)
 {
     if (a && a->owns_data && a->data && omc_rc_is_last(a->data)) {
-        size_t i, n = base_array_nr_of_elements(*a);
+        size_t i, n = omc_array_nr_of_elements_p(a);
         char *elems = (char*) a->data;
         for (i = 0; i < n; ++i) {
             release(elems + i*elem_size);
@@ -1144,7 +1141,7 @@ void omc_record_array_release(base_array_t *a, void (*release)(void*), size_t el
 void omc_string_array_release(base_array_t *a)
 {
     if (a && a->owns_data && a->data && omc_rc_is_last(a->data)) {
-        size_t i, n = base_array_nr_of_elements(*a);
+        size_t i, n = omc_array_nr_of_elements_p(a);
         modelica_string *elems = (modelica_string*) a->data;
         for (i = 0; i < n; ++i) {
             omc_string_release(elems[i]);
