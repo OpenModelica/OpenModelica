@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+ConsecutiveBins.mos \
 ErrorInTask.mos \
 ResidualErrorInTask.mos \
 TaskGraphDependencies.mos \
