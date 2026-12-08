@@ -553,19 +553,9 @@ pub(crate) fn emit_ls_equation(
             }
             slot.off
         };
-        let c = ctx.sim()?.c_data.clone().ok_or(NOT_REAL)?;
-        let (region, rel) = c.resolve(plain_off(off)?)?;
-        // `crefOld` of a parameter is the parameter.
-        let old = match region {
-            super::c_data::CRegion::RealVars => super::c_data::CRegion::RealVarsOld,
-            super::c_data::CRegion::RealParameter => region,
-            _ => {
-                note_decline(|| format!("linear system variable in region {region:?}"));
-                return Err(NOT_REAL);
-            }
-        };
+        // `crefOld`: the value of the step before; of a parameter the parameter.
         ctx.emit(I::LocalGet(aux));
-        ctx.emit_c_base(old)?;
+        let (_, rel) = ctx.emit_sim_base_old(off)?;
         ctx.emit(I::F64Load(mem_arg(rel, 3)));
         ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
     }

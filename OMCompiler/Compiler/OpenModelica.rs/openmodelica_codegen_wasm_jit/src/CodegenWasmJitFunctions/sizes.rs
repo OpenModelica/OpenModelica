@@ -217,25 +217,7 @@ impl FnCtx<'_> {
                 return Ok(rel);
             };
             let (region, past) = c.resolve_dyn(rel)?;
-            let l = match self.size_locals.c_ptrs.get(&(k, region)) {
-                Some(l) => *l,
-                None => {
-                    self.c_base_local(region)?;
-                    self.size_local(k, false);
-                    let l = self.alloc_temp(VTy::Ptr);
-                    self.size_locals.c_ptrs.insert((k, region), l);
-                    l
-                }
-            };
-            self.emit(we::Instruction::LocalGet(l));
-            return match u32::try_from(past) {
-                Ok(past) => Ok(past),
-                Err(_) => {
-                    self.emit(we::Instruction::I32Const(past as i32));
-                    self.emit(we::Instruction::I32Add);
-                    Ok(0)
-                }
-            };
+            return self.emit_tagged_base(k, region, past);
         }
         match split_dyn(off) {
             None => {
@@ -247,6 +229,59 @@ impl FnCtx<'_> {
                 let l = self.size_local(k, true);
                 self.emit(we::Instruction::LocalGet(l));
                 Ok(rel)
+            }
+        }
+    }
+
+    /// The base of a tagged offset `(k, ..)`: `region` plus the value of entry
+    /// `k`, and `past` bytes after it.
+    fn emit_tagged_base(&mut self, k: u32, region: c_data::CRegion, past: i64) -> Result<u32> {
+        let l = match self.size_locals.c_ptrs.get(&(k, region)) {
+            Some(l) => *l,
+            None => {
+                self.c_base_local(region)?;
+                self.size_local(k, false);
+                let l = self.alloc_temp(VTy::Ptr);
+                self.size_locals.c_ptrs.insert((k, region), l);
+                l
+            }
+        };
+        self.emit(we::Instruction::LocalGet(l));
+        match u32::try_from(past) {
+            Ok(past) => Ok(past),
+            Err(_) => {
+                self.emit(we::Instruction::I32Const(past as i32));
+                self.emit(we::Instruction::I32Add);
+                Ok(0)
+            }
+        }
+    }
+
+    /// [`Self::emit_sim_base`] of a variable of `RealVars` or a parameter, in
+    /// `old` instead of `RealVars`: the same positions in `localData[1]`.
+    pub(crate) fn emit_sim_base_old(&mut self, off: SimOff) -> Result<(c_data::CRegion, u32)> {
+        use c_data::CRegion;
+        let c = self
+            .sim()?
+            .c_data
+            .clone()
+            .ok_or("CodegenNative: no C data (internal error)")?;
+        let old = |region: CRegion| match region {
+            CRegion::RealVars => Ok(CRegion::RealVarsOld),
+            CRegion::RealParameter => Ok(region),
+            _ => Err("CodegenWasmJit: linear system variable is not a Real variable"),
+        };
+        match split_dyn(off) {
+            None => {
+                let (region, rel) = c.resolve(plain_off(off)?)?;
+                let region = old(region)?;
+                self.emit_c_base(region)?;
+                Ok((region, rel))
+            }
+            Some((k, rel)) => {
+                let (region, past) = c.resolve_dyn(rel)?;
+                let region = old(region)?;
+                Ok((region, self.emit_tagged_base(k, region, past)?))
             }
         }
     }
