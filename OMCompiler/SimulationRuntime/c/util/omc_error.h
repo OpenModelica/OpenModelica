@@ -98,6 +98,7 @@ const char* omc_linearization_disabled(void);
 void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized);
 void omc_unknown_base_partition(int kind, long idx);
 void omc_inferred_clock_warning(void);
+void omc_assert_state_sets(int nStateSets, int index);
 void omc_ls_solving_message(int index, double time);
 void omc_ls_failed(threadData_t *threadData, int index, double time);
 void omc_division_by_zero(threadData_t *threadData, const char *desc);

@@ -1420,6 +1420,7 @@ struct StaticData {
     wty: WTy,
     /// `real`, `integer` or `boolean`.
     short: &'static str,
+    info: u32,
     name: u32,
     start: u32,
     time_unvarying: u32,
@@ -1462,6 +1463,11 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         offset_of!(STATIC_BOOLEAN_DATA, time_unvarying),
         4,
     );
+    let info = match region {
+        CRegion::RealVars | CRegion::RealParameter => offset_of!(STATIC_REAL_DATA, info),
+        CRegion::IntegerVars | CRegion::IntegerParameter => offset_of!(STATIC_INTEGER_DATA, info),
+        _ => offset_of!(STATIC_BOOLEAN_DATA, info),
+    };
     let (array, short, (size, name, start, time_unvarying, stride)) = match region {
         CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), "real", real),
         CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), "real", real),
@@ -1478,10 +1484,95 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     Ok(StaticData {
         wty,
         short,
+        info: element + info as u32,
         name: element + name as u32,
         start: element + start as u32,
         time_unvarying: element + time_unvarying as u32,
     })
+}
+
+/// `functionInitialStateSets` for state set `i`, with `data` in local 0, the
+/// `STATE_SET_DATA` array in local 2 and `nStateSets` in local 3.
+pub(crate) fn emit_state_set(
+    ctx: &mut FnCtx,
+    i: u32,
+    set: &openmodelica_simcode_types::SimCode::StateSet,
+    prefix: &str,
+) -> Result<()> {
+    use super::c_arrays::{A, call};
+    use super::c_data::abi::{STATE_SET_DATA as S, VAR_INFO, modelica_integer, modelica_real};
+    use core::mem::{offset_of, size_of};
+    use we::Instruction as I;
+    let at = i * size_of::<S>() as u32;
+    let field = |f: usize| at + f as u32;
+    let (nc, ns) = (set.nCandidates, set.nStates);
+    ctx.emit(I::LocalGet(3));
+    ctx.emit(I::I32Const(i as i32));
+    ctx.emit(call("omc_assert_state_sets", &[A::I, A::I], None));
+    for (off, v) in [
+        (offset_of!(S, nCandidates), nc),
+        (offset_of!(S, nStates), ns),
+        (offset_of!(S, nDummyStates), nc - ns),
+        (offset_of!(S, jacobianIndex), set.jacobianMatrix.jacobianIndex),
+    ] {
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(I::I32Const(v));
+        ctx.emit(I::I32Store(mem_arg(field(off), 2)));
+    }
+    let calloc = |ctx: &mut FnCtx, off: usize, n: i32, size: usize| {
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::CSize(n.max(0) as u32));
+        ctx.emit(Op::CSize(size as u32));
+        ctx.emit(call("calloc", &[A::P, A::P], Some(A::P)));
+        ctx.emit(Op::PtrStore(field(off)));
+    };
+    let var_info = |ctx: &mut FnCtx, cref: &DAE::ComponentRef| -> Result<()> {
+        let sd = emit_static_data(ctx, cref)?;
+        ctx.emit(I::I32Const(sd.info as i32));
+        ctx.emit(I::I32Add);
+        Ok(())
+    };
+    for (off, n, crefs) in [
+        (offset_of!(S, states), ns, &set.states),
+        (offset_of!(S, statescandidates), nc, &set.statescandidates),
+    ] {
+        calloc(ctx, off, n, size_of::<VAR_INFO>());
+        for (k, cref) in (&**crefs).into_iter().enumerate() {
+            ctx.emit(I::LocalGet(2));
+            ctx.emit(Op::PtrLoad(field(off)));
+            var_info(ctx, cref)?;
+            ctx.emit(Op::PtrStore(8 * k as u32));
+        }
+    }
+    ctx.emit(I::LocalGet(2));
+    var_info(ctx, &set.crA)?;
+    ctx.emit(Op::PtrStore(field(offset_of!(S, A))));
+    calloc(ctx, offset_of!(S, rowPivot), nc - ns, size_of::<modelica_integer>());
+    calloc(ctx, offset_of!(S, colPivot), nc, size_of::<modelica_integer>());
+    calloc(ctx, offset_of!(S, J), nc * (nc - ns), size_of::<modelica_real>());
+    let name = &set.jacobianMatrix.matrixName;
+    for (off, f, n) in [
+        (
+            offset_of!(S, analyticalJacobianColumn),
+            format!("{prefix}_functionJac{name}_column"),
+            4,
+        ),
+        (
+            offset_of!(S, initialAnalyticalJacobian),
+            format!("{prefix}_initialAnalyticJacobian{name}"),
+            3,
+        ),
+    ] {
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::CFnAddr(Arc::new(CFn {
+            name: f.into(),
+            params: vec![VTy::Ptr; n].into(),
+            result: Some(VTy::I32),
+            agg: None,
+        })));
+        ctx.emit(Op::PtrStore(field(off)));
+    }
+    Ok(())
 }
 
 /// The functions of `functionInput` for scalar inputs `crefs`: the body of

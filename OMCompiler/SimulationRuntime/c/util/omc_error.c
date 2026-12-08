@@ -967,6 +967,11 @@ void omc_unknown_base_partition(int kind, long idx)
   throwStreamPrint(NULL, "Internal Error: unknown %s partition %ld", names[kind], idx);
 }
 
+void omc_assert_state_sets(int nStateSets, int index)
+{
+  assertStreamPrint(NULL, nStateSets > index, "Internal Error: nStateSets mismatch!");
+}
+
 void omc_inferred_clock_warning(void)
 {
   warningStreamPrint(OMC_LOG_STDOUT, 0, "Inferred clock, using default clock 'Clock(intervalCounter=1, resolution=1)'");

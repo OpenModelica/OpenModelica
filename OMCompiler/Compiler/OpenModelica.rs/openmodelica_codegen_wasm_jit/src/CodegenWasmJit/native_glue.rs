@@ -226,13 +226,13 @@ pub(super) fn glue(
         files.push("_01exo.c");
     }
 
-    // `functionInitialStateSets` of a model without state sets.
-    if sim_code.stateSets.is_empty() {
-        let b = Body::new(&[VTy::I32, VTy::Ptr, VTy::Ptr]);
-        work.push(b.job(format!("{prefix}_initializeStateSets"), None));
+    // `functionInitialStateSets`: `<prefix>_native_initializeStateSets(data,
+    // NULL, statesetData, nStateSets)` does the work.
+    if let Some(set_work) = state_sets(sim_code, prefix, state, by_name, literals) {
+        work.extend(set_work);
         files.push("_04set.c");
     } else {
-        glue_declined(prefix, "_04set.c", "state sets");
+        glue_declined(prefix, "_04set.c", "a state set");
     }
 
     // `functionAlgebraic`.
@@ -644,6 +644,40 @@ fn bound_parameters(
         agg: None,
     }));
     Some(work)
+}
+
+/// `initializeStateSets(nStateSets, statesetData, data)` and the native
+/// function that it calls.
+fn state_sets(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
+    let inner = format!("{prefix}_native_initializeStateSets");
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 4);
+    for (i, set) in lst(&sim_code.stateSets).enumerate() {
+        crate::CodegenWasmJitFunctions::c_runtime::emit_state_set(&mut ctx, i as u32, set, prefix).ok()?;
+    }
+    let (locals, ops) = ctx.finish_native();
+    let mut b = Body::new(&[VTy::I32, VTy::Ptr, VTy::Ptr]);
+    b.op(I::LocalGet(2));
+    b.op(Op::CSize(0));
+    b.op(I::LocalGet(1));
+    b.op(I::LocalGet(0));
+    b.call(inner.clone(), &[VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32], None);
+    Some(vec![
+        Work::Function(Job {
+            name: inner,
+            params: vec![VTy::Ptr, VTy::Ptr, VTy::Ptr, VTy::I32],
+            result: None,
+            locals,
+            ops,
+            agg: None,
+        }),
+        b.job(format!("{prefix}_initializeStateSets"), None),
+    ])
 }
 
 /// With `OMC_NATIVE_STATS=2`: why a file of the C templates stays C.
