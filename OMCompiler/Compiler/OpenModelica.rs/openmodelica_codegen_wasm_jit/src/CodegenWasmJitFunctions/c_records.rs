@@ -768,58 +768,21 @@ pub(crate) fn record_file(
                     defPath,
                     &members.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
                 )?;
-                let mut make = |f: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
-                                fname: String,
-                                params: Vec<VTy>,
-                                agg: Option<Arc<CAggSig>>|
-                 -> Result<()> {
-                    let mut ctx = c_functions::native_ctx(
-                        HashMap::default(),
-                        Vec::new(),
-                        params.len() as u32,
-                        by_name,
-                        literals,
-                        HashMap::default(),
-                        0,
-                    );
-                    ctx.emit(we::Instruction::Block(we::BlockType::Empty));
-                    ctx.native_fn = Some(c_functions::NativeFn {
-                        return_level: ctx.ctrl_depth(),
-                        functions: functions.clone(),
-                    });
-                    f(&mut ctx)?;
-                    ctx.emit(we::Instruction::End);
-                    let slots = ctx.c_slots.clone();
-                    c_arrays::release_slots(&mut ctx, &slots);
-                    let (locals, ops) = ctx.finish_native();
-                    file.functions.push(c_functions::NativeFunction {
-                        name: fname,
-                        params,
-                        result: None,
-                        locals,
-                        ops,
-                        agg,
-                    });
-                    Ok(())
-                };
                 let l = layout(&t).ok_or_else(|| not_lowered("record_file:layout"))?;
-                let member_ptr = |ctx: &mut FnCtx, base: u32, off: u32| {
-                    let p = ctx.alloc_temp(VTy::Ptr);
-                    ctx.emit(we::Instruction::LocalGet(base));
-                    ctx.emit(we::Instruction::I32Const(off as i32));
-                    ctx.emit(we::Instruction::I32Add);
-                    ctx.emit(we::Instruction::LocalSet(p));
-                    p
-                };
                 // `<R>_construct_p(threadData, ths)`.
                 let vars: Vec<metamodelica::Ref<SimCodeFunction::Variable::Variable>> =
                     (&**variables).into_iter().cloned().collect();
-                make(
+                record_fn(
+                    &mut file,
+                    functions,
+                    by_name,
+                    literals,
                     &mut |ctx| {
                         ctx.thread_data = 0;
-                        for (v, (_, ft, off)) in vars.iter().zip(&l.members) {
+                        for (v, (mname, ft, off)) in vars.iter().zip(&l.members) {
                             let at = member_ptr(ctx, 1, *off);
                             construct_member(ctx, v, ft, at)?;
+                            register_member(ctx, mname, ft, at);
                         }
                         Ok(())
                     },
@@ -833,7 +796,11 @@ pub(crate) fn record_file(
                     .collect();
                 let sig = c_runtime::c_signature(format!("{name}_wrap_vars_p"), &in_tys, &[]);
                 let counted = !trivial(&t)?;
-                make(
+                record_fn(
+                    &mut file,
+                    functions,
+                    by_name,
+                    literals,
                     &mut |ctx| {
                         for (k, (_, ft, off)) in l.members.iter().enumerate() {
                             let at = member_ptr(ctx, 1, *off);
@@ -846,7 +813,11 @@ pub(crate) fn record_file(
                     sig.agg.clone(),
                 )?;
                 // `<R>_copy_p(src, dst)`.
-                make(
+                record_fn(
+                    &mut file,
+                    functions,
+                    by_name,
+                    literals,
                     &mut |ctx| {
                         for (_, ft, off) in &l.members {
                             let (src, dst) = (member_ptr(ctx, 0, *off), member_ptr(ctx, 1, *off));
@@ -860,7 +831,11 @@ pub(crate) fn record_file(
                 )?;
                 if counted {
                     for what in ["release", "retain", "disown"] {
-                        make(
+                        record_fn(
+                            &mut file,
+                            functions,
+                            by_name,
+                            literals,
                             &mut |ctx| {
                                 for (_, ft, off) in &l.members {
                                     let at = member_ptr(ctx, 0, *off);
@@ -874,6 +849,79 @@ pub(crate) fn record_file(
                         )?;
                     }
                 }
+            }
+            // `recordConstructorDef` of a constructor that takes the members
+            // bound from outside as parameters.
+            D::RECORD_DECL_ADD_CONSTRCTOR {
+                ctor_name,
+                variables,
+                defPath,
+                ..
+            } => {
+                let vars: Vec<metamodelica::Ref<SimCodeFunction::Variable::Variable>> =
+                    (&**variables).into_iter().cloned().collect();
+                let members = vars.iter().map(|v| var_name_ty(v)).collect::<Result<Vec<_>>>()?;
+                let path = AbsynUtil::pathString(defPath.clone(), arcstr::literal!("."), true, false)?;
+                let t = SigTy::Record {
+                    path: path.as_str().into(),
+                    fields: Arc::new(members.iter().map(|(n, t)| (n.as_str().into(), t.clone())).collect()),
+                };
+                let l = layout(&t).ok_or_else(|| not_lowered("record_file:layout"))?;
+                let bound = |v: &SimCodeFunction::Variable::Variable| {
+                    matches!(
+                        v,
+                        SimCodeFunction::Variable::Variable::VARIABLE {
+                            bind_from_outside: true,
+                            ..
+                        }
+                    )
+                };
+                let mut in_tys = vec![SigTy::Ptr];
+                for (v, (_, ft)) in vars.iter().zip(&members) {
+                    if bound(v) {
+                        if !matches!(ft, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str) {
+                            return Err(not_lowered("record_file:bound member"));
+                        }
+                        in_tys.push(ft.clone());
+                    }
+                }
+                let sig = c_runtime::c_signature(format!("{ctor_name}_construct_p"), &in_tys, &[]);
+                record_fn(
+                    &mut file,
+                    functions,
+                    by_name,
+                    literals,
+                    &mut |ctx| {
+                        ctx.thread_data = 0;
+                        let mut k = 2;
+                        for (v, (mname, ft, off)) in vars.iter().zip(&l.members) {
+                            let at = member_ptr(ctx, 1, *off);
+                            if !bound(v) {
+                                construct_member(ctx, v, ft, at)?;
+                                register_member(ctx, mname, ft, at);
+                                continue;
+                            }
+                            let has_value = matches!(
+                                &**v,
+                                SimCodeFunction::Variable::Variable::VARIABLE { value: Some(_), .. }
+                            );
+                            if *ft == SigTy::Str {
+                                ctx.emit(we::Instruction::LocalGet(at));
+                                ctx.emit(Op::CSize(0));
+                                ctx.emit(Op::PtrStore(0));
+                            }
+                            if has_value {
+                                store_member(ctx, ft, at, k, true)?;
+                            }
+                            register_member(ctx, mname, ft, at);
+                            k += 1;
+                        }
+                        Ok(())
+                    },
+                    format!("{ctor_name}_construct_p"),
+                    sig.params.to_vec(),
+                    sig.agg.clone(),
+                )?;
             }
             D::RECORD_DECL_DEF { path, fieldNames } => {
                 let names: Vec<String> = (&**fieldNames).into_iter().map(|n| n.to_string()).collect();
@@ -951,6 +999,77 @@ fn construct_member(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable, t:
         }
         _ => Err(not_lowered("construct_member:type")),
     }
+}
+
+/// A pointer `off` bytes past the pointer in local `base`, in a new local.
+fn member_ptr(ctx: &mut FnCtx, base: u32, off: u32) -> u32 {
+    let p = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(we::Instruction::LocalGet(base));
+    ctx.emit(we::Instruction::I32Const(off as i32));
+    ctx.emit(we::Instruction::I32Add);
+    ctx.emit(we::Instruction::LocalSet(p));
+    p
+}
+
+/// A function of `_records.c` whose body `f` makes, inside a `_return:`
+/// block.
+#[allow(clippy::too_many_arguments)]
+fn record_fn(
+    file: &mut RecordFile,
+    functions: &Arc<HashMap<String, c_runtime::CFunction>>,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+    f: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
+    fname: String,
+    params: Vec<VTy>,
+    agg: Option<Arc<CAggSig>>,
+) -> Result<()> {
+    let mut ctx = c_functions::native_ctx(
+        HashMap::default(),
+        Vec::new(),
+        params.len() as u32,
+        by_name,
+        literals,
+        HashMap::default(),
+        0,
+    );
+    ctx.emit(we::Instruction::Block(we::BlockType::Empty));
+    ctx.native_fn = Some(c_functions::NativeFn {
+        return_level: ctx.ctrl_depth(),
+        functions: functions.clone(),
+    });
+    f(&mut ctx)?;
+    ctx.emit(we::Instruction::End);
+    let slots = ctx.c_slots.clone();
+    c_arrays::release_slots(&mut ctx, &slots);
+    let (locals, ops) = ctx.finish_native();
+    file.functions.push(c_functions::NativeFunction {
+        name: fname,
+        params,
+        result: None,
+        locals,
+        ops,
+        agg,
+    });
+    Ok(())
+}
+
+/// Make member `name` at `at` readable by the defaults of the members after
+/// it, as `ths-><name>` in C.
+fn register_member(ctx: &mut FnCtx, name: &str, t: &SigTy, at: u32) {
+    use we::Instruction as I;
+    let local = match t {
+        SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str => {
+            let v = ctx.alloc_temp(t.vty());
+            ctx.emit(I::LocalGet(at));
+            ctx.emit(c_runtime::scalar_load(t.vty(), 0));
+            ctx.emit(I::LocalSet(v));
+            v
+        }
+        _ if c_arrays::scalar_array(t).is_some() || struct_record(t).is_some() => at,
+        _ => return,
+    };
+    ctx.locals.insert(name.to_string(), (local, t.clone()));
 }
 
 /// `recordCreateFromVarsDef` of one member: the value in parameter `input`.

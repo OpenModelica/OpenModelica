@@ -721,10 +721,6 @@ fn synchronous(
             }
             subs.push(name);
             for (var, _) in lst(&sub.vars) {
-                if var.arrayCref.is_some() {
-                    glue_declined(prefix, "_15syn.c", "an array variable of a clocked partition");
-                    return None;
-                }
                 if matches!(
                     var.aliasvar,
                     openmodelica_simcode_types::SimCodeVar::AliasVariable::NOALIAS
