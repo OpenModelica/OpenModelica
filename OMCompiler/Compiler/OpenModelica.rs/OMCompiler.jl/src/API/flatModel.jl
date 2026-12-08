@@ -166,41 +166,72 @@ function Base.show(io::IO, ::MIME"text/plain", fm::FlatModel)
 end
 
 """
-    translate(fm::FlatModel; tunableParameters = String[], kwargs...)
+    translate(fm::FlatModel; scalarize = false, tunableParameters = String[], kwargs...)
 
-Lower `fm` to OMBackend's OMJLIR (`LowerFlatModel`), run OMBackend's passes and translate it with
-`OMBackend.translate`; `kwargs` are that function's (`mode`, `observedFilter`, ...). `tunableParameters`: Modelica
-names of parameters kept as parameters of the compiled model (as `OM.translate`), so a simulation sets them without
-a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. The model is then simulated by name
+Lower `fm` to OMBackend's OMJLIR (`LowerFlatModel`) and translate it in OMBackend; `kwargs` are
+`OMBackend.translate`'s (`mode`, `observedFilter`, ...). The model is then simulated by name
 (`OMBackend.simulate(fm.name; tspan)`, or `simulate(fm; tspan)`).
+
+`scalarize = false` (the default, as OM.jl's): OMBackend's array code where it takes the model (index reduction in
+array form, which rolls repeated components into arrays; `OMBackend.exportModel`'s `Executable` needs this code),
+else the scalar code. `OMBackend.scalarizedFallbackReason(fm.name)` gives the reason for the scalar code.
+`scalarize = true`: the scalar code.
+
+`tunableParameters`: Modelica names of parameters kept as parameters of the compiled model (as `OM.translate`), so a
+simulation sets them without a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. The
+array code has no tunable parameters: such a model gets the scalar code.
 """
-function translate(fm::FlatModel; tunableParameters::Vector{String} = String[], kwargs...)
-  isempty(tunableParameters) && return _translate(fm; kwargs...)
+function translate(fm::FlatModel; scalarize::Bool = false, tunableParameters::Vector{String} = String[], kwargs...)
+  isempty(tunableParameters) && return _translate(fm, scalarize; kwargs...)
   #= OMBackend's passes read the tunable set too (parameterElimination keeps them): the whole translation in
      its scope. =#
   return OMBackend.withTunableParameters(tunableParameters) do
-    _translate(fm; kwargs...)
+    _translate(fm, scalarize; kwargs...)
   end
 end
 
-"`translate` without tunable parameters: lower, OMBackend's passes, `OMBackend.translate`."
-function _translate(fm::FlatModel; kwargs...)
+"`translate` in the scope of its tunable parameters: the array code unless `scalarize`, else the scalar code."
+function _translate(fm::FlatModel, scalarize::Bool; kwargs...)
+  local result::Union{Nothing, Tuple{String, Expr}} =
+    scalarize ? nothing : _translateArrayCode(fm; observedFilter = get(kwargs, :observedFilter, nothing))
+  result === nothing || return result
   local ir::OMBackend.OMJLIR.Model = OMBackend.Passes.runPasses!(LowerFlatModel.lowerFlatModel(fm.model, fm.functions))
   return OMBackend.translate(ir; kwargs...)
+end
+
+"""
+OMBackend's array code of `fm`: its index reduced in array form (`OMBackend.reducedArrayModel`), then the array code
+generated (`OMBackend.generateReducedArrayPreserveDETargetCode`). `nothing` where either declines the model; OMBackend
+logs and records the reason (`OMBackend.scalarizedFallbackReason`). The first two routes of OMBackend's OMFrontend
+extension (`_translateArraysKept`); its third, the backend's scalarization, is what the scalar code is here: omc has
+scalarized the model already. The functions are OMBackend's internals, the same in 2.0.2 and 2.1.0.
+"""
+function _translateArrayCode(fm::FlatModel;
+                             observedFilter::Union{Nothing, Vector{String}, Vector{Regex}})::Union{Nothing, Tuple{String, Expr}}
+  local name::String = OMBackend.canonicalName(fm.name)
+  delete!(OMBackend.ARRAY_PRESERVE_DE_MODELS, name)
+  delete!(OMBackend.ARRAY_PATH_REASONS, name)
+  #= lowered inside the step, so that what the lowering does not take declines the array code =#
+  local reduced::Union{Nothing, OMBackend.OMJLIR.Model} = OMBackend.reducedArrayModel(name) do
+    LowerFlatModel.lowerFlatModel(fm.model, fm.functions)
+  end
+  reduced === nothing && return nothing
+  return OMBackend.generateReducedArrayPreserveDETargetCode(name, reduced; observedFilter)
 end
 
 """
     simulate(fm::FlatModel; tspan = (0.0, 1.0), tunableParameters = String[], kwargs...)
 
 Translate `fm` (`translate`, with `tunableParameters`) and simulate it with `OMBackend.simulate`. `kwargs` go to
-the function they belong to: `warnMissingStartValues`, `eliminateNonDynamic`, `observedFilter` and `checkSimCode` to
-`OMBackend.translate`; `mode` to both; the rest (`reltol`, `solver`, `parameters`, ...) to `OMBackend.simulate`.
-The names in `parameters` are compiled tunable too. Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
+the function they belong to: `scalarize` to `translate`; `warnMissingStartValues`, `eliminateNonDynamic`,
+`observedFilter` and `checkSimCode` to `OMBackend.translate`; `mode` to both; the rest (`reltol`, `solver`,
+`parameters`, ...) to `OMBackend.simulate`. The names in `parameters` are compiled tunable too.
+Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
 """
 function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
                   tunableParameters::Vector{String} = String[], kwargs...)
-  local translateOnly::NTuple{4, Symbol} =
-    (:warnMissingStartValues, :eliminateNonDynamic, :observedFilter, :checkSimCode)
+  local translateOnly::NTuple{5, Symbol} =
+    (:scalarize, :warnMissingStartValues, :eliminateNonDynamic, :observedFilter, :checkSimCode)
   local translateKwargs = (; (k => v for (k, v) in kwargs if k === :mode || k in translateOnly)...)
   local simulateKwargs = (; (k => v for (k, v) in kwargs if !(k in translateOnly))...)
   #= OMBackend.simulate sets only parameters compiled tunable: those of `parameters` are. =#

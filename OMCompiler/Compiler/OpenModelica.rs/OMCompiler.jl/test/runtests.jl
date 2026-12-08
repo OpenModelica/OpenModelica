@@ -55,6 +55,16 @@ const ROUTE_CASES::Vector{Pair{String, RouteCase}} = [
                         (0.0, 1.0), [("x", 1 / 3)]),
 ]
 
+"Whether the translated model `name` has OMBackend's array code: only that code is exported as an `Executable`."
+function hasArrayCode(name::String)::Bool
+  try
+    OMBackend.exportModel(joinpath(mktempdir(), "package"), name, OMBackend.Executable())
+    return true
+  catch
+    return false
+  end
+end
+
 if isempty(get(ENV, "OPENMODELICAHOME", ""))
   #= CI must run them: a run without omc is not a pass there. =#
   get(ENV, "CI", "") == "true" && error("OPENMODELICAHOME is not set: the OMCompiler tests need omc's install tree")
@@ -116,11 +126,15 @@ else
       @test_throws ArgumentError OMCompiler.instantiate("Decay"; libraries = ["Modelica); deleteFile(\"x\""])
     end
 
-    #= The omc route: omc's flat model -> OMJLIR (LowerFlatModel) -> OMBackend. =#
-    @testset "simulate $name" for (name::String, case::RouteCase) in ROUTE_CASES
+    #= The omc route: omc's flat model -> OMJLIR (LowerFlatModel) -> OMBackend, its array code (scalarize = false, the
+       default) and its scalar code. =#
+    @testset "simulate $name, scalarize = $scalarize" for (name::String, case::RouteCase) in ROUTE_CASES,
+                                                          scalarize::Bool in (false, true)
       local fm::OMCompiler.FlatModel = OMCompiler.instantiate(startswith(case.source, "package") ? name * ".M" : "";
                                                               string = case.source)
-      local sol = OMCompiler.simulate(fm; tspan = case.tspan, reltol = 1e-8, abstol = 1e-10)
+      local sol = OMCompiler.simulate(fm; tspan = case.tspan, scalarize, reltol = 1e-8, abstol = 1e-10)
+      #= the code asked for: the array code takes each of these models =#
+      @test hasArrayCode(fm.name) == !scalarize
       @test string(sol.retcode) == "Success"
       for (variable::String, expected::Float64) in case.checks
         local values::Vector{Float64} = OMBackend.variableValues(sol, variable)
@@ -139,6 +153,9 @@ else
         end Tune;""")
       local sol = OMCompiler.simulate(fm; tspan = (0, 1), tunableParameters = ["k"], reltol = 1e-8, abstol = 1e-10)
       @test OMBackend.isTunable(fm.name, ["k"])
+      #= the array code has no tunable parameters: the scalar code, OMBackend's reason recorded =#
+      @test !hasArrayCode(fm.name)
+      @test occursin("withTunableParameters", OMBackend.scalarizedFallbackReason(fm.name))
       @test isapprox(OMBackend.variableValues(sol, "x")[end], exp(-1.0); rtol = 1e-6)
       local sol2 = OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0), reltol = 1e-8, abstol = 1e-10)
       @test isapprox(OMBackend.variableValues(sol2, "x")[end], exp(-2.0); rtol = 1e-6)
@@ -147,8 +164,23 @@ else
       @test isapprox(OMBackend.variableValues(sol3, "x")[end], exp(-3.0); rtol = 1e-6)
     end
 
+    #= OMBackend's exports of a model translated here: an Executable from the array code only, a Julia file from both. =#
+    @testset "exportModel" begin
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = first(ROUTE_CASES)[2].source)
+      OMCompiler.translate(fm)
+      local package::String = joinpath(mktempdir(), "DecayExecutable")
+      @test OMBackend.exportModel(package, fm.name, OMBackend.Executable()) == package
+      @test isfile(joinpath(package, "Project.toml")) && isfile(joinpath(package, "src", "Decay.jl"))
+      local source::String = joinpath(mktempdir(), "Decay.jl")
+      @test filesize(OMBackend.exportModel(source, fm.name)) > 0
+      OMCompiler.translate(fm; scalarize = true)
+      @test_throws "needs the array code" OMBackend.exportModel(joinpath(mktempdir(), "p"), fm.name, OMBackend.Executable())
+      @test filesize(OMBackend.exportModel(source, fm.name)) > 0
+    end
+
     #= A zeroDerivative input that changes (OMBackend's test/Models/ZeroFlow.mo ValveOpening): the Jacobian takes the
-       partial by k numerically. Lowered as noDerivative it is 0 and the solve takes 334717 steps instead of 60. =#
+       partial by k numerically. Lowered as noDerivative it is 0 and the solve takes 334717 steps instead of 60.
+       The scalar code: the array code does not read the annotation (21 steps either way). =#
     @testset "zeroDerivative input" begin
       local fm::OMCompiler.FlatModel = OMCompiler.instantiate("Valve.M"; string = """
         package Valve
@@ -180,7 +212,7 @@ else
             x = dp(m, k);
           end M;
         end Valve;""")
-      local sol = OMCompiler.simulate(fm; tspan = (0, 0.5), reltol = 1e-8, abstol = 1e-8)
+      local sol = OMCompiler.simulate(fm; tspan = (0, 0.5), scalarize = true, reltol = 1e-8, abstol = 1e-8)
       @test string(sol.retcode) == "Success"
       @test length(sol.t) < 1000
     end

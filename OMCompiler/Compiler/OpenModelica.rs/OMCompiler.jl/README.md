@@ -51,6 +51,18 @@ OMCompiler.translate(fm; tunableParameters = ["spring.c"])
 OMBackend.simulate(fm.name; tspan = (0.0, 1.0), parameters = Dict(:spring_c => 2e4))
 ```
 
+`translate` and `simulate` take `scalarize`, as in OM.jl. `false` (the default): OMBackend's array
+code where it takes the model, else its scalar code; `OMBackend.scalarizedFallbackReason(fm.name)`
+gives the reason. `true`: the scalar code. A model with tunable parameters gets the scalar code.
+`OMBackend.exportModel` writes a translated model as a Julia file, or, from the array code, as the
+package of an executable:
+
+```julia
+OMCompiler.translate(fm)
+OMBackend.exportModel("First.jl", fm.name)
+OMBackend.exportModel("FirstExecutable", fm.name, OMBackend.Executable())
+```
+
 The flat model is a `Node`, a handle to omc's own value, read field by field:
 
 ```julia
@@ -78,3 +90,9 @@ A for-equation in a when-equation and `y[:]` targets need no port: omc's fronten
 form it handles (one small model each simulates correctly). Larger models with these shapes
 (Buildings) are untested. Tested with OMBackend 2.0.2 and 2.1.0: the 7 models `test/runtests.jl` simulates and
 12 MSL 4.1.0 examples (Rotational.Examples.First, CoupledClutches, Filter, ...).
+
+omc scalarizes the model: the array code is made from scalar equations, in which OMBackend rolls
+repeated components into arrays. Arrays kept by omc (`-d=-nfScalarize`) are not lowered. The array
+code is reached through OMBackend's internal functions (`reducedArrayModel`,
+`generateReducedArrayPreserveDETargetCode`). An exported executable package has not been built with
+juliac here.
