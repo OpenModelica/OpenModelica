@@ -17,6 +17,7 @@ use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> Result<Native> {
     STATE.with(|s| s.borrow_mut().take());
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
+    super::native_glue::take_declined_files();
     let mi = &sim_code.modelInfo;
     if has_symbolic_dims(&mi.vars) {
         return Err("CodegenNative: resizable arrays are not lowered");
@@ -252,8 +253,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
         objects: made.objects,
         files: Vec::new(),
         functions: Vec::new(),
+        missing: Vec::new(),
     };
-    let (functions, objects, all_functions) = native_functions(sim_code, &state, &by_name, &mut literals)?;
+    let (functions, objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals)?;
+    let all_functions = fn_declined.is_empty() && sim_code.generic_loop_calls.is_empty();
     native.functions = functions;
     native.objects.extend(objects);
     // `_functions.c` compiles the code of the `Include` annotations.
@@ -290,8 +293,68 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
         native.objects.extend(glue.objects);
         native.files.extend(files);
     }
+    native.missing = missing_parts(prefix, &native.files, includes, &declined, &fn_declined);
     STATE.with(|s| *s.borrow_mut() = Some(state));
     Ok(native)
+}
+
+/// The C files of the makefile (`CodegenC.tpl:simulationMakefile`).
+const C_FILES: [&str; 20] = [
+    ".c",
+    "_functions.c",
+    "_records.c",
+    "_01exo.c",
+    "_02nls.c",
+    "_03lsy.c",
+    "_04set.c",
+    "_05evt.c",
+    "_06inz.c",
+    "_07dly.c",
+    "_08bnd.c",
+    "_09alg.c",
+    "_10asr.c",
+    "_11mix.c",
+    "_12jac.c",
+    "_13opt.c",
+    "_14lnz.c",
+    "_15syn.c",
+    "_16dae.c",
+    "_18spd.c",
+];
+
+/// What keeps a C file of the model, one line each; empty when the model is
+/// all native code. `_functions.c` may stay for the C code of `Include`
+/// annotations alone.
+fn missing_parts(
+    prefix: &str,
+    files: &[&'static str],
+    includes: bool,
+    equations: &Declined,
+    functions: &Declined,
+) -> Vec<String> {
+    use crate::CodegenWasmJitFunctions::c_external::INCLUDE_KEEPS_C;
+    let user_c = |why: &String| why.starts_with(INCLUDE_KEEPS_C);
+    let declined = super::native_glue::take_declined_files();
+    let mut missing = Vec::new();
+    for file in C_FILES.into_iter().filter(|f| !files.contains(f)) {
+        if file == "_functions.c" && includes && functions.keys().all(user_c) {
+            continue;
+        }
+        let why = declined
+            .iter()
+            .find(|(f, _)| f == file)
+            .map_or("not lowered", |(_, why)| why.as_str());
+        missing.push(format!("{prefix}{file}: {why}"));
+    }
+    if !missing.is_empty() {
+        for (why, n) in equations {
+            missing.push(format!("{n} equations: {why}"));
+        }
+        for (why, n) in functions.iter().filter(|(why, _)| !user_c(why)) {
+            missing.push(format!("{n} functions: {why}"));
+        }
+    }
+    missing
 }
 
 /// The functions and descriptions of `_records.c` as native code, all or
@@ -313,9 +376,11 @@ fn native_records(
     let file = match c_records::record_file(&sim_code.recordDecls, &callable, by_name, literals) {
         Ok(file) => file,
         Err(why) => {
+            let why = decline_key(why);
             if stats {
-                eprintln!("CodegenNative: {}: records stay C: {}", state.prefix, decline_key(why));
+                eprintln!("CodegenNative: {}: records stay C: {why}", state.prefix);
             }
+            super::native_glue::glue_declined(&state.prefix, "_records.c", &why);
             return Ok(None);
         }
     };
@@ -385,16 +450,18 @@ pub(super) struct Native {
     pub(super) objects: Vec<String>,
     pub(super) files: Vec<&'static str>,
     pub(super) functions: Vec<String>,
+    /// What keeps C code in the model, see [`missing_parts`].
+    pub(super) missing: Vec<String>,
 }
 
 /// The Modelica functions of `_functions.c` that can be native code: their C
-/// names and the objects.
+/// names, the objects and why the others are not.
 fn native_functions(
     sim_code: &SimCode::SimCode,
     state: &State,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
-) -> Result<(Vec<String>, Vec<String>, bool)> {
+) -> Result<(Vec<String>, Vec<String>, Declined)> {
     use crate::CodegenWasmJitFunctions::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
     let callable = state
@@ -436,10 +503,11 @@ fn native_functions(
                 names.push(name);
             }
             Err(why) => {
-                let mut key = decline_key(why);
-                if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
-                    key = format!("{key}: {}", crate::CodegenWasmJitFunctions::function_path(f));
-                }
+                let key = format!(
+                    "{}: {}",
+                    decline_key(why),
+                    crate::CodegenWasmJitFunctions::function_path(f)
+                );
                 *declined.entry(key).or_default() += 1
             }
         }
@@ -466,8 +534,7 @@ fn native_functions(
     let functions: Vec<String> = made.done.iter().map(|k| names[*k as usize].clone()).collect();
     // `_functions.c` has nothing else that is used when every function is
     // native: native code passes no `boxvar_` or `boxptr_` of it.
-    let all = functions.len() == lst(&mi.functions).count() && sim_code.generic_loop_calls.is_empty();
-    Ok((functions, made.objects, all))
+    Ok((functions, made.objects, declined))
 }
 
 /// `jobs` and the `closure<N>_<f>` functions that their lowering made.

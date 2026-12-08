@@ -762,11 +762,22 @@ fn noted<T>(r: metamodelica::Result<T>) -> Option<T> {
     r.map_err(|e| note_decline(|| e.to_string())).ok()
 }
 
-/// With `OMC_NATIVE_STATS=2`: why a file of the C templates stays C.
-fn glue_declined(prefix: &str, file: &str, why: &str) {
+thread_local! {
+    static DECLINED_FILES: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Why a file of the C templates is not native; with `OMC_NATIVE_STATS=2`
+/// also printed.
+pub(super) fn glue_declined(prefix: &str, file: &str, why: &str) {
     if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
         eprintln!("CodegenNative:   file declined: {prefix}{file}: {why}");
     }
+    DECLINED_FILES.with(|d| d.borrow_mut().push((file.to_string(), why.to_string())));
+}
+
+/// The files that [`glue_declined`] noted since the last call, and why.
+pub(super) fn take_declined_files() -> Vec<(String, String)> {
+    DECLINED_FILES.with(|d| core::mem::take(&mut *d.borrow_mut()))
 }
 
 /// The functions of `simulationFile_syn`, or `None` when an equation of a

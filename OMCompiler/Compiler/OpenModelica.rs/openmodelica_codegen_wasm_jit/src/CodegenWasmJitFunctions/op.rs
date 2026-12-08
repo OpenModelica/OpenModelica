@@ -153,13 +153,9 @@ thread_local! {
     static DECLINE_DETAIL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-/// With `OMC_NATIVE_STATS`: say what made the native lowering give an equation
-/// back to C, for the statistics.
+/// Say what the native lowering could not lower, for the error message.
 pub(crate) fn note_decline(detail: impl FnOnce() -> String) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("OMC_NATIVE_STATS").is_some()) {
-        DECLINE_DETAIL.with(|d| *d.borrow_mut() = Some(detail()));
-    }
+    DECLINE_DETAIL.with(|d| *d.borrow_mut() = Some(detail()));
 }
 
 pub(crate) fn take_decline_detail() -> Option<String> {

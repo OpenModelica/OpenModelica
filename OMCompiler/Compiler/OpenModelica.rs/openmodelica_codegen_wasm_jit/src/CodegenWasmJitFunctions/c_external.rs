@@ -54,14 +54,13 @@ pub(crate) fn compile_native_external(
         return Err(NOT_LOWERED);
     };
     let f77 = language.as_str() == "FORTRAN 77";
-    if *dynamicLoad || !(f77 || matches!(language.as_str(), "C" | "BUILTIN")) || extName.as_str() == "ModelicaError" {
+    if *dynamicLoad || !(f77 || matches!(language.as_str(), "C" | "BUILTIN")) {
         return Err(NOT_LOWERED);
     }
     // The code of an `Include` annotation, also a header it includes, can
     // define the function static: the C body is compiled with it.
     if !(&**includes).into_iter().all(|inc| declares_only(inc)) {
-        note_decline(|| "external function with an Include annotation".to_string());
-        return Err(NOT_LOWERED);
+        return Err(INCLUDE_KEEPS_C);
     }
     let named = |vars: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>| {
         (&**vars)
@@ -374,12 +373,22 @@ pub(crate) fn compile_native_external(
                 X::SIMNOEXTARG => None,
                 _ => return Err(NOT_LOWERED),
             };
-            ctx.emit(Op::CCall(Arc::new(CFn {
-                name: extName.to_string().into(),
-                params: kinds.into(),
-                result: ret.as_ref().map(|(_, vt)| *vt),
-                agg: None,
-            })));
+            // `ModelicaError` fails an assertion (#9681).
+            if extName.as_str() == "ModelicaError" {
+                if ret.is_some() || kinds.as_slice() != [VTy::Ptr] {
+                    return Err(NOT_LOWERED);
+                }
+                let msg = ctx.alloc_temp(VTy::Ptr);
+                ctx.emit(I::LocalSet(msg));
+                emit_assert_text(&mut ctx, info, |ctx| ctx.emit(I::LocalGet(msg)))?;
+            } else {
+                ctx.emit(Op::CCall(Arc::new(CFn {
+                    name: extName.to_string().into(),
+                    params: kinds.into(),
+                    result: ret.as_ref().map(|(_, vt)| *vt),
+                    agg: None,
+                })));
+            }
             // `extFunCallVarcopy`; a String output is `omc_string_new` of the
             // bytes.
             let new_string = |ctx: &mut FnCtx, t: &SigTy| {
@@ -689,6 +698,10 @@ fn emit_f77_call(
 
 /// Whether `include` only includes headers of ModelicaExternalC, which
 /// declare the functions of the libraries that OpenModelica links.
+/// Why an external function with the code of an `Include` annotation stays C:
+/// that code is the user's C.
+pub(crate) const INCLUDE_KEEPS_C: &str = "CodegenNative: external function with C code in an Include annotation";
+
 pub(crate) fn declares_only(include: &str) -> bool {
     const HEADERS: [&str; 8] = [
         "ModelicaFFT.h",
@@ -709,6 +722,11 @@ pub(crate) fn declares_only(include: &str) -> bool {
 
 /// `omc_assert(threadData, info, "%s", message)`.
 fn emit_message_assert(ctx: &mut FnCtx, info: &metamodelica::SourceInfo, message: &str) -> Result<()> {
+    emit_assert_text(ctx, info, |ctx| ctx.emit(Op::CStr(message.into())))
+}
+
+/// [`emit_message_assert`] with the message that `message` pushes.
+fn emit_assert_text(ctx: &mut FnCtx, info: &metamodelica::SourceInfo, message: impl FnOnce(&mut FnCtx)) -> Result<()> {
     use we::Instruction as I;
     let file = openmodelica_util::Testsuite::friendly(info.fileName.clone())?;
     ctx.emit_thread_data();
@@ -728,7 +746,7 @@ fn emit_message_assert(ctx: &mut FnCtx, info: &metamodelica::SourceInfo, message
     ctx.emit(Op::CStr("".into()));
     ctx.emit(Op::CStr("".into()));
     ctx.emit(Op::CSize(0));
-    ctx.emit(Op::CStr(message.into()));
+    message(ctx);
     const PARAMS: &[A] = &[
         A::P,
         A::P,

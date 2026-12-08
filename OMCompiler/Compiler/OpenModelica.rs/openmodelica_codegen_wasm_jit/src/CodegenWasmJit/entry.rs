@@ -255,10 +255,10 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
     if res.is_ok() { 0 } else { 1 }
 }
 
-/// `CodegenWasmJit.nativeEquations`: compile the equations of a C model that can
-/// be lowered to object files and register both for the C templates
-/// (`System.nativeEquation`, `System.nativeObjects`). An equation that cannot be
-/// lowered stays C code.
+/// `CodegenWasmJit.nativeEquations`: compile the equations, functions and
+/// glue of a C model to object files and register them for the C templates
+/// (`System.nativeEquation`, `System.nativeObjects`). A part that cannot be
+/// lowered is an error.
 pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcStr) -> Result<()> {
     let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
     openmodelica_util::System::set_native_equations(
@@ -274,17 +274,31 @@ pub fn nativeEquations(simCode: metamodelica::Ref<SimCode::SimCode>, guid: ArcSt
         openmodelica_error::ErrorExt::setCheckpoint(id.clone());
         let done = native::compile(&simCode, &prefix, guid.as_str());
         openmodelica_error::ErrorExt::rollBack(id);
-        match done {
-            Ok(native) => openmodelica_util::System::set_native_equations(
-                &prefix,
-                native.eqs.into_iter().collect(),
-                native.objects,
-                native.files,
-                native.functions.into_iter().collect(),
-            ),
-            Err(e) if std::env::var_os("OMC_NATIVE_STATS").is_some() => eprintln!("CodegenNative: {prefix}: {e}"),
-            Err(_) => {}
+        let missing = match done {
+            Ok(native) if native.missing.is_empty() => {
+                openmodelica_util::System::set_native_equations(
+                    &prefix,
+                    native.eqs.into_iter().collect(),
+                    native.objects,
+                    native.files,
+                    native.functions.into_iter().collect(),
+                );
+                return Ok(());
+            }
+            Ok(native) => native.missing,
+            Err(e) => vec![e.to_string()],
+        };
+        const SHOWN: usize = 20;
+        let mut text = format!("-d=nativeEquations cannot compile {prefix} to native code:");
+        for line in missing.iter().take(SHOWN) {
+            text.push_str("\n  ");
+            text.push_str(line);
         }
+        if missing.len() > SHOWN {
+            text.push_str(&format!("\n  ({} more)", missing.len() - SHOWN));
+        }
+        let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(text));
+        return Err("CodegenNative: the model is not all native code");
     }
     Ok(())
 }
