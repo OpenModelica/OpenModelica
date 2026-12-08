@@ -62,8 +62,16 @@ pub(super) fn compile_relation(
         let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
         // `rel.index + (iterator - i)/j` of a relation in a loop.
         let dyn_index = match asub {
-            Some(_) if ctx.sim()?.c_context == c_data::CContext::ZeroCrossings => {
-                return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
+            // A crossing in a loop has one copy per iteration, with the
+            // iterator replaced by its value.
+            Some((iterator, i, j)) if ctx.sim()?.c_context == c_data::CContext::ZeroCrossings => {
+                let DAE::Exp::ICONST { integer } = &**iterator else {
+                    return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
+                };
+                if time_event {
+                    return compile_relation_fresh(ctx, e1, op, e2);
+                }
+                return c_runtime::emit_relation_zc(ctx, e1, op, e2, index + (integer - i) / j, false);
             }
             Some((iterator, i, j)) => {
                 let w = compile_exp(ctx, iterator)?;

@@ -1712,7 +1712,40 @@ struct StaticData {
     info: u32,
     name: u32,
     start: u32,
+    /// The offset of `attribute.start`, the element of an array without
+    /// scalarization, and the bytes of a value.
+    start_array: u32,
+    elem: Option<u32>,
+    stride: u32,
     time_unvarying: u32,
+}
+
+/// The address of the start value, from the array of static data on the
+/// stack. An element `k` is `start.data[k]`, or `start.data[0]` if the start
+/// attribute holds one value for all elements (`crefToCStr`).
+fn emit_start_addr(ctx: &mut FnCtx, sd: &StaticData) {
+    use we::Instruction as I;
+    let Some(k) = sd.elem else {
+        ctx.emit(Op::PtrLoad(sd.start));
+        return;
+    };
+    let array = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalSet(array));
+    ctx.emit(I::LocalGet(array));
+    ctx.emit(Op::PtrLoad(sd.start));
+    ctx.emit(I::LocalGet(array));
+    ctx.emit(I::I32Const(sd.start_array as i32));
+    ctx.emit(I::I32Add);
+    ctx.emit(super::c_arrays::call(
+        "omc_array_nr_of_elements_p",
+        &[super::c_arrays::A::P],
+        Some(super::c_arrays::A::I),
+    ));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Ne);
+    ctx.emit(I::I32Const(k as i32));
+    ctx.emit(I::I32Mul);
+    ctx.emit(Op::PtrIndex(sd.stride));
 }
 
 /// The static data of the variable `cref`; pushes the array it is in.
@@ -1732,10 +1765,11 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     };
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
     let (region, rel) = c.resolve(plain_off(off)?)?;
-    // (size, name, start data, time_unvarying, bytes of a value)
+    // (size, name, start, start data, time_unvarying, bytes of a value)
     let real = (
         size_of::<STATIC_REAL_DATA>(),
         offset_of!(STATIC_REAL_DATA, info.name),
+        offset_of!(STATIC_REAL_DATA, attribute.start),
         offset_of!(STATIC_REAL_DATA, attribute.start.data),
         offset_of!(STATIC_REAL_DATA, time_unvarying),
         8,
@@ -1743,6 +1777,7 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     let integer = (
         size_of::<STATIC_INTEGER_DATA>(),
         offset_of!(STATIC_INTEGER_DATA, info.name),
+        offset_of!(STATIC_INTEGER_DATA, attribute.start),
         offset_of!(STATIC_INTEGER_DATA, attribute.start.data),
         offset_of!(STATIC_INTEGER_DATA, time_unvarying),
         4,
@@ -1750,6 +1785,7 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     let boolean = (
         size_of::<STATIC_BOOLEAN_DATA>(),
         offset_of!(STATIC_BOOLEAN_DATA, info.name),
+        offset_of!(STATIC_BOOLEAN_DATA, attribute.start),
         offset_of!(STATIC_BOOLEAN_DATA, attribute.start.data),
         offset_of!(STATIC_BOOLEAN_DATA, time_unvarying),
         4,
@@ -1766,7 +1802,7 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         CRegion::IntegerVars | CRegion::IntegerParameter => offset_of!(STATIC_INTEGER_DATA, info),
         _ => offset_of!(STATIC_BOOLEAN_DATA, info),
     };
-    let (array, short, (size, name, start, time_unvarying, stride)) = match region {
+    let (array, short, (size, name, start_array, start, time_unvarying, stride)) = match region {
         CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), "real", real),
         CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), "real", real),
         CRegion::IntegerVars => (offset_of!(MODEL_DATA, integerVarsData), "integer", integer),
@@ -1781,13 +1817,18 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     ctx.emit(we::Instruction::LocalGet(0));
     ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(array as u32));
-    let element = rel / stride * size as u32;
+    let pos = rel / stride;
+    let (entry, elem) = c.entries.get(&(region, pos)).copied().unwrap_or((pos, None));
+    let element = entry * size as u32;
     Ok(StaticData {
         wty,
         short,
         info: element + info as u32,
         name: element + name as u32,
         start: element + start as u32,
+        start_array: element + start_array as u32,
+        elem,
+        stride,
         time_unvarying: element + time_unvarying as u32,
     })
 }
@@ -1980,7 +2021,8 @@ pub(crate) fn emit_inputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Compo
 /// variable, and the log line.
 pub(super) fn emit_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: RhsSource) -> Result<bool> {
     use we::Instruction as I;
-    let StaticData { wty, name, start, .. } = emit_static_data(ctx, cref)?;
+    let sd = emit_static_data(ctx, cref)?;
+    let (wty, name) = (sd.wty, sd.name);
     let array = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalSet(array));
     let w = rhs.push(ctx)?;
@@ -1988,7 +2030,7 @@ pub(super) fn emit_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: 
     let value = ctx.alloc_temp(wty);
     ctx.emit(I::LocalSet(value));
     ctx.emit(I::LocalGet(array));
-    ctx.emit(Op::PtrLoad(start));
+    emit_start_addr(ctx, &sd);
     ctx.emit(I::LocalGet(value));
     ctx.emit(match wty {
         WTy::F64 => I::F64Store(mem_arg(0, 3)),
@@ -2010,8 +2052,9 @@ pub(super) fn emit_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: 
 /// The value of `$START.cref`.
 pub(super) fn emit_start_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<WTy> {
     use we::Instruction as I;
-    let StaticData { wty, start, .. } = emit_static_data(ctx, cref)?;
-    ctx.emit(Op::PtrLoad(start));
+    let sd = emit_static_data(ctx, cref)?;
+    let wty = sd.wty;
+    emit_start_addr(ctx, &sd);
     ctx.emit(match wty {
         WTy::F64 => I::F64Load(mem_arg(0, 3)),
         _ => I::I32Load(mem_arg(0, 2)),

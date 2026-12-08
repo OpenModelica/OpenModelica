@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
-    Absent, CContext, CData, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
+    Absent, CContext, CData, CRegion, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
 };
 use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
@@ -21,10 +21,6 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     let mi = &sim_code.modelInfo;
     if has_symbolic_dims(&mi.vars) {
         return Err("CodegenNative: resizable arrays are not lowered");
-    }
-    // The C templates then index the variables through simulationInfo->*Index.
-    if !sim_code.scalarized {
-        return Err("CodegenNative: --simCodeScalarize=false is not lowered");
     }
     let (vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, None)?;
     let _array_dims = ArrayDimsScope::new(&array_runs);
@@ -45,11 +41,17 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     let lz = openmodelica_sim_meta::Layout::<Sz>::build(resizable_counts(&counts, &dyn_vars), flags);
     let l32 = openmodelica_sim_meta::Layout::<u32>::build(counts.clone(), flags);
     let layout = l32.try_map(|v| Ok::<_, &str>(SimOff::from(*v)), |v| Ok(SimOff::from(*v)))?;
-    let (var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars)?;
-    check_positions(&vars, &var_map, &l32)?;
+    let (mut var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars)?;
+    var_map.generic_calls = Arc::new(
+        lst(&sim_code.generic_loop_calls)
+            .map(|c| (super::equations::generic_call_index(c), c.clone()))
+            .collect(),
+    );
+    let entries = check_positions(&vars, &var_map, &l32, sim_code.scalarized)?;
 
     let n_samples = collect_samples(&sim_code.timeEvents)?.len() as u32;
     let mut c_data = CData::new(&l32, &counts, n_samples);
+    c_data.entries = entries;
     c_data.functions = Arc::new(
         lst(&mi.functions)
             .enumerate()
@@ -174,7 +176,10 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
             | E::SES_IFEQUATION { index, .. }
             | E::SES_ARRAY_CALL_ASSIGN { index, .. }
             | E::SES_WHEN { index, .. }
-            | E::SES_INVERSE_ALGORITHM { index, .. } => *index,
+            | E::SES_INVERSE_ALGORITHM { index, .. }
+            | E::SES_RESIZABLE_ASSIGN { index, .. }
+            | E::SES_GENERIC_ASSIGN { index, .. }
+            | E::SES_ENTWINED_ASSIGN { index, .. } => *index,
             // The C templates emit nothing for an empty algorithm.
             E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
             E::SES_NONLINEAR {
@@ -268,7 +273,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
         missing: Vec::new(),
     };
     let (functions, objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals)?;
-    let all_functions = fn_declined.is_empty() && sim_code.generic_loop_calls.is_empty();
+    let all_functions = fn_declined.is_empty();
     native.functions = functions;
     native.objects.extend(objects);
     // `_functions.c` compiles the code of the `Include` annotations.
@@ -1296,24 +1301,76 @@ impl Worker {
 
 /// A C model indexes its arrays with `SimVar.index`: the layout must put every
 /// variable at that position.
-fn check_positions(vars: &SimCodeVar::SimVars, map: &SimVarMap, l: &openmodelica_sim_meta::Layout<u32>) -> Result<()> {
-    for (list, base, stride) in [
-        (&vars.stateVars, l.real_off, 8),
-        (&vars.derivativeVars, l.real_off, 8),
-        (&vars.algVars, l.real_off, 8),
-        (&vars.discreteAlgVars, l.real_off, 8),
-        (&vars.paramVars, l.rparam_off, 8),
-        (&vars.intAlgVars, l.int_off, 4),
-        (&vars.intParamVars, l.iparam_off, 4),
-        (&vars.boolAlgVars, l.bool_off, 4),
-        (&vars.boolParamVars, l.bparam_off, 4),
-        (&vars.extObjVars, l.eobj_off, 4),
-        (&vars.stringAlgVars, l.str_off, 4),
-        (&vars.stringParamVars, l.sparam_off, 4),
+fn check_positions(
+    vars: &SimCodeVar::SimVars,
+    map: &SimVarMap,
+    l: &openmodelica_sim_meta::Layout<u32>,
+    scalarized: bool,
+) -> Result<HashMap<(CRegion, u32), (u32, Option<u32>)>> {
+    let mut entries = HashMap::default();
+    for (lists, base, stride, region) in [
+        (
+            &[
+                &vars.stateVars,
+                &vars.derivativeVars,
+                &vars.algVars,
+                &vars.discreteAlgVars,
+            ][..],
+            l.real_off,
+            8,
+            Some(CRegion::RealVars),
+        ),
+        (&[&vars.paramVars][..], l.rparam_off, 8, Some(CRegion::RealParameter)),
+        (&[&vars.intAlgVars][..], l.int_off, 4, Some(CRegion::IntegerVars)),
+        (
+            &[&vars.intParamVars][..],
+            l.iparam_off,
+            4,
+            Some(CRegion::IntegerParameter),
+        ),
+        (&[&vars.boolAlgVars][..], l.bool_off, 4, Some(CRegion::BooleanVars)),
+        (
+            &[&vars.boolParamVars][..],
+            l.bparam_off,
+            4,
+            Some(CRegion::BooleanParameter),
+        ),
+        (&[&vars.extObjVars][..], l.eobj_off, 4, None),
+        (&[&vars.stringAlgVars][..], l.str_off, 4, None),
+        (&[&vars.stringParamVars][..], l.sparam_off, 4, None),
     ] {
-        for sv in svs(list) {
+        // Without scalarization an array is one entry, and its elements start
+        // at `<t>VarsIndex[index]`, the sizes of the entries before it.
+        let mut start: HashMap<i32, u32> = HashMap::default();
+        let mut sizes = std::collections::BTreeMap::<i32, u32>::new();
+        if !scalarized {
+            for sv in lists.iter().flat_map(|list| svs(list)) {
+                *sizes.entry(sv.index).or_default() += 1;
+            }
+            let mut pos = 0;
+            for (&i, &n) in &sizes {
+                start.insert(i, pos);
+                pos += n;
+            }
+        }
+        let mut seen: HashMap<i32, u32> = HashMap::default();
+        for sv in lists.iter().flat_map(|list| svs(list)) {
             let slot = map.vars.get(&sim_cref_key(&sv.name)?);
-            let index = u32::try_from(sv.index).map_err(|_| "CodegenNative: variable without an index")?;
+            if sv.index < 0 {
+                return Err("CodegenNative: variable without an index");
+            }
+            let index = match scalarized {
+                true => sv.index as u32,
+                false => {
+                    let k = seen.entry(sv.index).or_default();
+                    *k += 1;
+                    if let Some(region) = region {
+                        let elem = (sizes[&sv.index] > 1).then_some(*k - 1);
+                        entries.insert((region, start[&sv.index] + *k - 1), (sv.index as u32, elem));
+                    }
+                    start[&sv.index] + *k - 1
+                }
+            };
             if slot.map(|s| s.off) != Some(SimOff::from(base + stride * index)) {
                 crate::CodegenWasmJitFunctions::note_decline(|| {
                     format!(
@@ -1326,5 +1383,5 @@ fn check_positions(vars: &SimCodeVar::SimVars, map: &SimVarMap, l: &openmodelica
             }
         }
     }
-    Ok(())
+    Ok(entries)
 }

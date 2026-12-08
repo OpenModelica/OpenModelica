@@ -145,7 +145,7 @@ pub(super) fn zc_equations(zcs: &List<openmodelica_backend_types::BackendDAE::Ze
 /// A for-loop crossing occupies one slot per iteration: C's `forIteratorBody`
 /// offsets `gout` mixed-radix, first iterator least significant. The counts are
 /// constant, so the same slots come from substituting each iterator value in.
-fn expand_iter_crossing(
+pub(super) fn expand_iter_crossing(
     relation: &metamodelica::Ref<DAE::Exp>,
     iters: &Option<List<openmodelica_backend_types::BackendDAE::SimIterator>>,
 ) -> Result<Vec<metamodelica::Ref<DAE::Exp>>> {

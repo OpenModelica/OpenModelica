@@ -1365,19 +1365,30 @@ fn events(
     in_return_block(&mut ctx, |ctx| noted(c_events::emit_init_sample(ctx, &samples)))?;
     work.push(pointer_job(ctx, "function_initSample", vec![VTy::Ptr; 2], None));
 
-    // The zero crossings and the relations, without the iterator of a loop
-    // that is not there.
-    let scalar = |list: &List<BackendDAE::ZeroCrossing>| {
-        lst(list)
-            .map(|zc| {
-                zc.iter
-                    .is_none()
-                    .then(|| SimCodeCodegenUtil::stripAsubIfNoIter(zc.relation_.clone(), false))
-            })
-            .collect::<Option<Vec<metamodelica::Ref<DAE::Exp>>>>()
-    };
-    let crossings = scalar(&sim_code.zeroCrossings)?;
-    let relations = scalar(&sim_code.relations)?;
+    // The zero crossings and the relations with their descriptions, one for
+    // each iteration of a loop (C's `forIteratorBody`), and whether in a loop.
+    type Entry<'a> = (metamodelica::Ref<DAE::Exp>, String, &'a BackendDAE::ZeroCrossing, bool);
+    fn expand(list: &List<BackendDAE::ZeroCrossing>) -> Option<Vec<Entry<'_>>> {
+        let mut out = Vec::new();
+        for zc in lst(list) {
+            if zc.iter.is_none() {
+                let exp = SimCodeCodegenUtil::stripAsubIfNoIter(zc.relation_.clone(), false);
+                let text = dumped_exp(&exp).ok()?;
+                out.push((exp, text, zc, false));
+                continue;
+            }
+            let text = dumped_exp(&zc.relation_).ok()?;
+            let exps = super::events::expand_iter_crossing(&zc.relation_, &zc.iter).ok()?;
+            for (k, exp) in exps.into_iter().enumerate() {
+                out.push((exp, format!("[{}] {text}", k + 1), zc, true));
+            }
+        }
+        Some(out)
+    }
+    let crossing_entries = expand(&sim_code.zeroCrossings)?;
+    let relation_entries = expand(&sim_code.relations)?;
+    let crossings: Vec<metamodelica::Ref<DAE::Exp>> = crossing_entries.iter().map(|e| e.0.clone()).collect();
+    let relations: Vec<metamodelica::Ref<DAE::Exp>> = relation_entries.iter().map(|e| e.0.clone()).collect();
 
     // `const char *zeroCrossingDescription(int i, int **out_EquationIndexes)`.
     let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
@@ -1394,8 +1405,8 @@ fn events(
         );
         let mut text = Vec::new();
         let mut occur = Vec::new();
-        for (zc, exp) in lst(&sim_code.zeroCrossings).zip(&crossings) {
-            text.push(Pointee::Str(dumped_exp(exp).ok()?));
+        for (_, desc, zc, _) in &crossing_entries {
+            text.push(Pointee::Str(desc.clone()));
             let eqs: Vec<i32> = lst(&zc.occurEquLst).copied().collect();
             occur.push(Pointee::Ints(core::iter::once(eqs.len() as i32).chain(eqs).collect()));
         }
@@ -1452,8 +1463,8 @@ fn events(
     } else {
         let texts = format!("{prefix}_native_relationTexts");
         let mut text = Vec::new();
-        for exp in &relations {
-            text.push(Pointee::Str(dumped_exp(exp).ok()?));
+        for (_, desc, ..) in &relation_entries {
+            text.push(Pointee::Str(desc.clone()));
         }
         work.push(Work::Pointers(texts.clone(), text));
         b.op(Op::CNamed(texts.as_str().into()));
@@ -1476,7 +1487,7 @@ fn events(
 
     // `function_nextTimeEvent`.
     let mut triggers = Vec::new();
-    for exp in &relations {
+    for (exp, ..) in relation_entries.iter().filter(|e| !e.3) {
         if let Some(trigger) = SimCodeCodegenUtil::timeEventTrigger(exp).ok()? {
             triggers.push(trigger);
         }
@@ -2228,7 +2239,10 @@ fn jacobian_equations(
     let lower = |ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>| match &**eq {
         SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. }
         | SimCode::SimEqSystem::SES_ALGORITHM { index, .. }
-        | SimCode::SimEqSystem::SES_ARRAY_CALL_ASSIGN { index, .. } => noted(lower_one(ctx, eq, *index)),
+        | SimCode::SimEqSystem::SES_ARRAY_CALL_ASSIGN { index, .. }
+        | SimCode::SimEqSystem::SES_RESIZABLE_ASSIGN { index, .. }
+        | SimCode::SimEqSystem::SES_GENERIC_ASSIGN { index, .. }
+        | SimCode::SimEqSystem::SES_ENTWINED_ASSIGN { index, .. } => noted(lower_one(ctx, eq, *index)),
         SimCode::SimEqSystem::SES_LINEAR {
             lSystem,
             alternativeTearing: None,
@@ -2284,11 +2298,13 @@ fn jacobian_file(
     for jm in lst(&sim_code.jacobianMatrices) {
         let name = &jm.matrixName;
         let columns: Vec<&metamodelica::Ref<SimCode::JacobianColumn>> = lst(&jm.columns).collect();
-        if matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })
-            || !jm.generic_loop_calls.is_empty()
-            || columns.len() > 1
-        {
-            note_decline(|| format!("jacobian {name}: sparsity matrix, generic loop calls or several columns"));
+        if columns.len() > 1 {
+            note_decline(|| format!("jacobian {name}: several columns"));
+            return None;
+        }
+        let resizable = matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
+        if resizable && jm.isAdjoint {
+            note_decline(|| format!("jacobian {name}: adjoint with a resizable pattern"));
             return None;
         }
         let constant_eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> =
@@ -2314,6 +2330,7 @@ fn jacobian_file(
             let sim = SimCtx {
                 c_context: CContext::Jacobian,
                 vars: state.sim.vars.with_overlay(jacobian_slots(jm)?),
+                generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
                 ..state.sim.clone()
             };
             work.extend(jacobian_equations(
@@ -2369,13 +2386,89 @@ fn jacobian_file(
         }
         work.push(b.job(format!("{prefix}_Jac{name}_DAG"), None));
 
-        // `initialResizableAnalyticJacobians` without a resizable pattern.
+        // `initialResizableAnalyticJacobians`: the pairs of the pattern, with
+        // the iterators of its rows expanded.
+        let resizable_init = format!("{prefix}_initialResizableAnalyticJacobian{name}");
         let mut b = Body::new(&[VTy::Ptr; 3]);
-        b.op(I::I32Const(1));
-        work.push(b.job(
-            format!("{prefix}_initialResizableAnalyticJacobian{name}"),
-            Some(VTy::I32),
-        ));
+        if resizable {
+            let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
+            let tmp_vars = match columns.first() {
+                Some(c) => SimCodeCodegenUtil::numScalarElems(&c.columnVars)
+                    .ok()?
+                    .to_string()
+                    .parse()
+                    .ok()?,
+                None => 0,
+            };
+            let by_col = super::sparsity::resizable_rows_by_col(jm, n_cols, rows.max(0) as usize)?;
+            let (pair_cols, pair_rows): (Vec<u32>, Vec<u32>) = by_col
+                .iter()
+                .enumerate()
+                .flat_map(|(c, rs)| rs.iter().map(move |&r| (c as u32, r as u32)))
+                .unzip();
+            let null = b.local(VTy::Ptr);
+            emit_init_jacobian(
+                &mut b,
+                (n_cols as i32, rows, tmp_vars, null),
+                prefix,
+                name,
+                (has_equations, !constant_eqs.is_empty()),
+                false,
+            );
+            let pairs = b.local(VTy::Ptr);
+            b.op(Op::CScratch(core::mem::size_of::<abi::SPARSE_PAIRS>() as u32));
+            b.op(I::LocalSet(pairs));
+            for field in 0..(core::mem::size_of::<abi::SPARSE_PAIRS>() / 8) as u32 {
+                b.op(I::LocalGet(pairs));
+                b.op(Op::CSize(0));
+                b.op(Op::PtrStore(8 * field));
+            }
+            if !pair_cols.is_empty() {
+                let bytes = |v: &[u32]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>();
+                let (cs, rs, k) = (b.local(VTy::Ptr), b.local(VTy::Ptr), b.local(VTy::I32));
+                b.op(Op::CConst(bytes(&pair_cols).into()));
+                b.op(I::LocalSet(cs));
+                b.op(Op::CConst(bytes(&pair_rows).into()));
+                b.op(I::LocalSet(rs));
+                b.op(I::Block(we::BlockType::Empty));
+                b.op(I::Loop(we::BlockType::Empty));
+                b.op(I::LocalGet(k));
+                b.op(I::I32Const(pair_cols.len() as i32));
+                b.op(I::I32Eq);
+                b.op(I::BrIf(1));
+                b.op(I::LocalGet(pairs));
+                for table in [cs, rs] {
+                    b.op(I::LocalGet(table));
+                    b.op(I::LocalGet(k));
+                    b.op(Op::PtrIndex(4));
+                    b.op(I::I32Load(mem_arg(0, 2)));
+                }
+                b.call("addSparsePair", &[VTy::Ptr, VTy::I32, VTy::I32], None);
+                b.op(I::LocalGet(k));
+                b.op(I::I32Const(1));
+                b.op(I::I32Add);
+                b.op(I::LocalSet(k));
+                b.op(I::Br(0));
+                b.op(I::End);
+                b.op(I::End);
+            }
+            let sp = b.local(VTy::Ptr);
+            b.op(I::LocalGet(pairs));
+            b.op(I::I32Const(n_cols as i32));
+            b.call("sparsePatternFromPairs", &[VTy::Ptr, VTy::I32], Some(VTy::Ptr));
+            b.op(I::LocalSet(sp));
+            b.op(I::LocalGet(2));
+            b.op(I::LocalGet(sp));
+            b.op(Op::PtrStore(offset_of!(J, sparsePattern) as u32));
+            b.op(I::LocalGet(sp));
+            b.op(I::I32Const(rows));
+            b.op(I::I32Const(n_cols as i32));
+            b.call("computeColumnColoring", &[VTy::Ptr, VTy::I32, VTy::I32], None);
+            b.op(I::I32Const(0));
+        } else {
+            b.op(I::I32Const(1));
+        }
+        work.push(b.job(resizable_init.clone(), Some(VTy::I32)));
 
         // `initialAnalyticJacobians`: an adjoint matrix has the transposed
         // pattern and the colors of the rows.
@@ -2384,7 +2477,12 @@ fn jacobian_file(
             false => (&jm.sparsity, &jm.coloredCols, jm.maxColorCols),
         };
         let mut b = Body::new(&[VTy::Ptr; 3]);
-        if pattern.is_empty() {
+        if resizable {
+            for local in 0..3 {
+                b.op(I::LocalGet(local));
+            }
+            b.call(resizable_init, &[VTy::Ptr; 3], Some(VTy::I32));
+        } else if pattern.is_empty() {
             let null = b.local(VTy::Ptr);
             for field in [
                 offset_of!(J, sparsePattern),
@@ -2420,39 +2518,13 @@ fn jacobian_file(
             b.op(Op::CStr(format!("{file_prefix}_Jac{name}.bin").as_str().into()));
             b.call("openSparsePatternFile", &[VTy::Ptr; 3], Some(VTy::Ptr));
             b.op(I::LocalSet(file));
-            // initJacobian(jacobian, sizeCols, sizeRows, sizeTmpVars, NULL,
-            // evalColumn, constantEqns, NULL, isAdjoint)
-            b.op(I::LocalGet(2));
-            b.op(I::I32Const(lst(&jm.seedVars).count() as i32));
-            b.op(I::I32Const(rows));
-            b.op(I::I32Const(tmp_vars));
-            b.op(I::LocalGet(null));
-            for (present, function) in [(has_equations, "column"), (!constant_eqs.is_empty(), "constantEqns")] {
-                match present {
-                    true => b.op(function_address(
-                        format!("{prefix}_functionJac{name}_{function}"),
-                        vec![VTy::Ptr; 4],
-                        Some(VTy::I32),
-                    )),
-                    false => b.op(I::LocalGet(null)),
-                }
-            }
-            b.op(I::LocalGet(null));
-            b.op(I::I32Const(jm.isAdjoint as i32));
-            b.call(
-                "initJacobian",
-                &[
-                    VTy::Ptr,
-                    VTy::I32,
-                    VTy::I32,
-                    VTy::I32,
-                    VTy::Ptr,
-                    VTy::Ptr,
-                    VTy::Ptr,
-                    VTy::Ptr,
-                    VTy::I32,
-                ],
-                None,
+            emit_init_jacobian(
+                &mut b,
+                (lst(&jm.seedVars).count() as i32, rows, tmp_vars, null),
+                prefix,
+                name,
+                (has_equations, !constant_eqs.is_empty()),
+                jm.isAdjoint,
             );
             b.op(I::I32Const(lead as i32));
             b.op(I::I32Const(nnz as i32));
@@ -2510,6 +2582,50 @@ fn jacobian_file(
         work.push(b.job(format!("{prefix}_initialAnalyticJacobian{name}"), Some(VTy::I32)));
     }
     Some(work)
+}
+
+/// `initJacobian(jacobian, sizeCols, sizeRows, sizeTmpVars, NULL, evalColumn,
+/// constantEqns, NULL, isAdjoint)`; `null` is a local that holds NULL.
+fn emit_init_jacobian(
+    b: &mut Body,
+    (cols, rows, tmp_vars, null): (i32, i32, i32, u32),
+    prefix: &str,
+    name: &str,
+    (column, constant): (bool, bool),
+    adjoint: bool,
+) {
+    b.op(I::LocalGet(2));
+    b.op(I::I32Const(cols));
+    b.op(I::I32Const(rows));
+    b.op(I::I32Const(tmp_vars));
+    b.op(I::LocalGet(null));
+    for (present, function) in [(column, "column"), (constant, "constantEqns")] {
+        match present {
+            true => b.op(function_address(
+                format!("{prefix}_functionJac{name}_{function}"),
+                vec![VTy::Ptr; 4],
+                Some(VTy::I32),
+            )),
+            false => b.op(I::LocalGet(null)),
+        }
+    }
+    b.op(I::LocalGet(null));
+    b.op(I::I32Const(adjoint as i32));
+    b.call(
+        "initJacobian",
+        &[
+            VTy::Ptr,
+            VTy::I32,
+            VTy::I32,
+            VTy::I32,
+            VTy::Ptr,
+            VTy::Ptr,
+            VTy::Ptr,
+            VTy::Ptr,
+            VTy::I32,
+        ],
+        None,
+    );
 }
 
 /// util/rtclock.h.

@@ -10,7 +10,7 @@ pub(crate) mod abi;
 
 use abi::{DATA, SIMULATION_DATA, SIMULATION_INFO};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum CRegion {
     /// `localData[0]`, for `timeValue`.
     Local0,
@@ -189,6 +189,9 @@ pub(crate) struct CData {
     /// `(start, end, region)` of the regions of 4-byte handles that C holds as
     /// pointers.
     pointers: Vec<(u32, u32, CRegion)>,
+    /// Without scalarization: the entry of the static data of the variable at
+    /// a position of a region, and the element of an array.
+    pub(crate) entries: super::HashMap<(CRegion, u32), (u32, Option<u32>)>,
 }
 
 impl CData {
@@ -258,6 +261,7 @@ impl CData {
         CData {
             regions,
             functions: Default::default(),
+            entries: Default::default(),
             other,
             pointers: vec![
                 (l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs),

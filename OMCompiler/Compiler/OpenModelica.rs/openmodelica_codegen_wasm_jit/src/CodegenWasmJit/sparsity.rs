@@ -108,7 +108,11 @@ fn nls_jac_pattern_static(jm: &SimCode::JacobianMatrix, n: usize) -> Option<NlsJ
 /// C's `initialResizableAnalyticJacobian<M>`, with the equation iterators expanded
 /// at build time. A regular whole-array dependency of a whole-array unknown pairs
 /// element-wise (`resizableColCountRegular`); everything else is the cross product.
-fn resizable_rows_by_col(jm: &SimCode::JacobianMatrix, n_cols: usize, n_rows: usize) -> Option<Vec<Vec<i32>>> {
+pub(super) fn resizable_rows_by_col(
+    jm: &SimCode::JacobianMatrix,
+    n_cols: usize,
+    n_rows: usize,
+) -> Option<Vec<Vec<i32>>> {
     let SimCode::Sparsity::SPARSITY { rows, .. } = &jm.sparsityMatrix else {
         return None;
     };
