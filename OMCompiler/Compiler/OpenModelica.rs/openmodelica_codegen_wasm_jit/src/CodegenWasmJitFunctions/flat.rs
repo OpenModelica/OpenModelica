@@ -176,6 +176,12 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
             }
             return Ok(out);
         }
+        E::CREF { componentRef, .. }
+            if ctx.native_fn.is_some()
+                && let Some(vals) = c_arrays::record_element_values(ctx, componentRef, fields)? =>
+        {
+            return Ok(vals);
+        }
         E::CREF { .. } => {
             if let Some(v) = flat_var_ref(ctx, e).cloned() {
                 let out = field_temps(ctx, fields);

@@ -484,6 +484,11 @@ pub(super) fn emit_function_call_values(
         } else if c_arrays::value_array(r).is_some() {
             let slot = c_arrays::temp_of(ctx, r)?;
             slots.push((k, slot));
+        } else if c_arrays::record_array(r).is_some() {
+            let slot = c_arrays::array_slot(ctx)?;
+            ctx.emit(we::Instruction::LocalGet(slot));
+            ctx.emit(c_arrays::call("omc_array_release", &[c_arrays::A::P], None));
+            slots.push((k, slot));
         } else if k > 0 || flat_fields(r).is_some() {
             let slot = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(Op::CScratch(size(r)));
@@ -562,7 +567,10 @@ pub(super) fn emit_function_call_values(
                     .find(|(j, _)| *j == k)
                     .map(|(_, s)| *s)
                     .ok_or("CodegenNative: output slot missing (internal error)")?;
-                match c_arrays::value_array(r).is_some() || c_records::struct_record(r).is_some() {
+                match c_arrays::value_array(r).is_some()
+                    || c_arrays::record_array(r).is_some()
+                    || c_records::struct_record(r).is_some()
+                {
                     true => outs.push(vec![slot]),
                     false => outs.push(load_value(ctx, slot, r)),
                 }
