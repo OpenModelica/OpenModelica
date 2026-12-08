@@ -395,6 +395,23 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
     compile_sim_scalar_read(ctx, cref)
 }
 
+/// In C mode, the group of `cref` when it is an element of an array of runtime
+/// size: such an element has no slot of its own, also with constant indices.
+fn dyn_elem_group(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<Option<ArrayGroup>> {
+    if !ctx.c_mode() {
+        return Ok(None);
+    }
+    let Some((base, subs)) = array_ref_of(cref)? else {
+        return Ok(None);
+    };
+    Ok(ctx
+        .sim()?
+        .array_groups
+        .get(&base)
+        .filter(|g| g.dims.len() == subs.len() && !g.heap && g.dims.iter().any(|d| !d.is_const()))
+        .cloned())
+}
+
 /// The rest of [`compile_sim_cref_read`] once no array element or slice form applies.
 fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<WTy>> {
     let key = match sim_var_key(ctx.sim()?, cref) {
@@ -440,6 +457,15 @@ fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
             if is_jac_column_elem_key(&key) {
                 ctx.emit(we::Instruction::F64Const(0.0.into()));
                 return Ok(Some(WTy::F64));
+            }
+            if let Some(group) = dyn_elem_group(ctx, cref)? {
+                let (_, subs) = array_ref_of(cref)?.ok_or("CodegenWasmJit: array element without subscripts")?;
+                let wty = emit_sim_array_elem_addr(ctx, &group, &subs)?;
+                match wty {
+                    WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
+                    WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(0, 2))),
+                }
+                return Ok(Some(wty));
             }
             crate::CodegenWasmJit::record_error(format!(
                 "CodegenWasmJit: simulation reference to unknown variable `{key}`{}",
@@ -581,12 +607,13 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
     }
     let subs = cref_subs(cref);
     // Array element with a non-constant subscript: store to the run-time address.
-    if let Some((base, sub_exps)) = if subs == CrefSubs::Other {
+    let dyn_elem = dyn_elem_group(ctx, cref)?.is_some();
+    if let Some((base, sub_exps)) = if subs == CrefSubs::Other || dyn_elem {
         array_ref_of(cref)?
     } else {
         None
     } {
-        if sub_exps.iter().any(|e| const_index_value(e).is_none()) {
+        if dyn_elem || sub_exps.iter().any(|e| const_index_value(e).is_none()) {
             // Either group leaves the element's address on the stack.
             let elem = match ctx
                 .sim()?

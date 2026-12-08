@@ -1878,9 +1878,8 @@ fn wrap_dyn_sim(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<(u32
     if !matches!(leaf_ty, DAE::Type::T_ARRAY { .. }) {
         return Ok(None);
     }
-    let (base, subs) = match super::sim_keys::array_ref_of(cref)? {
-        Some(found) => found,
-        None => (sim_cref_key(cref)?, Vec::new()),
+    let Some((base, subs)) = leading_indices(cref) else {
+        return Ok(None);
     };
     let Some(group) = ctx.sim()?.array_groups.get(&base).cloned() else {
         return Ok(None);
@@ -1909,6 +1908,44 @@ fn wrap_dyn_sim(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<(u32
     ctx.emit(I::LocalGet(dims));
     ctx.emit(call("omc_array_wrap", &[A::P, A::P, A::I, A::P], None));
     Ok(Some((dst, elem)))
+}
+
+/// The key of the array variable of `cref` and its leading indices: the
+/// `INDEX` subscripts of all its components up to the first whole dimension,
+/// after which there is none.
+fn leading_indices(cref: &DAE::ComponentRef) -> Option<(String, Vec<metamodelica::Ref<DAE::Exp>>)> {
+    use DAE::ComponentRef as C;
+    let (mut base, mut exps, mut whole) = (String::new(), Vec::new(), false);
+    let mut node = cref;
+    loop {
+        let (ident, subs, next) = match node {
+            C::CREF_IDENT {
+                ident, subscriptLst, ..
+            } => (ident, subscriptLst, None),
+            C::CREF_QUAL {
+                ident,
+                subscriptLst,
+                componentRef,
+                ..
+            } => (ident, subscriptLst, Some(componentRef)),
+            _ => return None,
+        };
+        base.push_str(ident);
+        for sub in &**subs {
+            match &**sub {
+                DAE::Subscript::INDEX { exp } if !whole => exps.push(exp.clone()),
+                DAE::Subscript::WHOLEDIM => whole = true,
+                _ => return None,
+            }
+        }
+        match next {
+            Some(n) => {
+                base.push('.');
+                node = n;
+            }
+            None => return Some((base, exps)),
+        }
+    }
 }
 
 /// `$START.x` of a model array of runtime size: an array of its size with the
