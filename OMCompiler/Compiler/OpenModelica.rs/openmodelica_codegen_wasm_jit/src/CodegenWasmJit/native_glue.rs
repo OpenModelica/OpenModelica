@@ -1698,7 +1698,17 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
     let mut table = Body::new(&[VTy::I32, VTy::Ptr]);
     for nls in &systems {
         let index = nls.index;
-        if !done.contains(&index) || !lst(&nls.eqs).all(|eq| is_native(eq, done)) {
+        if !done.contains(&index) {
+            note_decline(|| format!("nonlinear system {index} is not native"));
+            return None;
+        }
+        if let Some(eq) = lst(&nls.eqs).find(|eq| !is_native(eq, done)) {
+            note_decline(|| {
+                format!(
+                    "an equation of nonlinear system {index} is not native: {}",
+                    eq_index_of(eq)
+                )
+            });
             return None;
         }
         let jacobian = nls.jacobianMatrix.as_ref();
@@ -1726,7 +1736,22 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         b.op(I::LocalGet(0));
         b.op(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
         b.op(I::LocalSet(model));
-        for (k, cref) in crefs.iter().enumerate().filter(|_| !dynamic) {
+        // In a model with resizable arrays the positions are only known at runtime.
+        let runtime_positions = !dynamic && state.sim.c_data.as_ref().is_some_and(|c| c.is_resizable());
+        if runtime_positions {
+            let attributes = format!("initializeStaticDataNLS{index}_attributes");
+            let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = crefs.iter().map(|c| (*c).clone()).collect();
+            work.push(noted(super::native_sparsity::nls_attributes_job(
+                state,
+                attributes.clone(),
+                &crefs,
+            ))?);
+            for local in 0..3 {
+                b.op(I::LocalGet(local));
+            }
+            b.call(attributes, &[VTy::Ptr; 3], None);
+        }
+        for (k, cref) in crefs.iter().enumerate().filter(|_| !dynamic && !runtime_positions) {
             let (parameter, position) = real_position(&state.sim, cref)?;
             let kind = if parameter {
                 VAR_KIND_PARAMETER
@@ -2150,7 +2175,10 @@ fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix, state: &State) -> 
         .chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)))
         .chain(listed.iter());
     for var in vars {
-        let found = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table).ok()?;
+        let Ok(found) = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table) else {
+            note_decline(|| "a Jacobian variable missing from its table".to_string());
+            return None;
+        };
         let (region, c_region) = match &found.varKind {
             VarKind::JAC_VAR => (JAC_RESULT_OFF, CRegion::JacResult),
             VarKind::JAC_TMP_VAR => (JAC_TMP_OFF, CRegion::JacTmp),
@@ -2192,6 +2220,7 @@ fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix, state: &State) -> 
         }
         let index = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()).ok()?;
         let DAE::Exp::ICONST { integer } = &*index else {
+            note_decline(|| format!("the position of Jacobian variable {key} at runtime"));
             return None;
         };
         let at = 8 * u32::try_from(*integer).ok()?;
@@ -2199,7 +2228,13 @@ fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix, state: &State) -> 
         // its first element.
         let dims = match scalarized() {
             true => Vec::new(),
-            false => super::var_map::array_dims_of(&found.numArrayElement).ok()?,
+            false => match super::var_map::array_dims_of(&found.numArrayElement) {
+                Ok(dims) => dims,
+                Err(_) => {
+                    note_decline(|| format!("the dimensions of Jacobian variable {key}"));
+                    return None;
+                }
+            },
         };
         let n: u32 = dims.iter().product();
         if at + 8 * n.max(1) > JAC_REGION {
@@ -2518,7 +2553,7 @@ fn jacobian_file(
                 by_name,
                 literals,
                 resizable_init.clone(),
-                pat,
+                super::native_sparsity::Pairs::Sym(pat),
                 &match state.jac_tmp.get(name.as_str()) {
                     Some(t) => t.clone(),
                     None => Sz::lit(tmp_vars()? as i64),
@@ -2528,9 +2563,43 @@ fn jacobian_file(
                     function(!constant_eqs.is_empty(), "constantEqns"),
                 ),
             ))?);
+        } else if let Some(tmp) = state.jac_tmp.get(name.as_str()).filter(|_| resizable) {
+            // Constant rows and columns, column variables of runtime size.
+            let Some(n_cols) = super::nls_jac::jac_seed_scalar_count(jm) else {
+                note_decline(|| format!("the sparsity of jacobian {name} at runtime"));
+                return None;
+            };
+            let Some(by_col) = super::sparsity::resizable_rows_by_col(jm, n_cols, rows.max(0) as usize) else {
+                note_decline(|| format!("the sparsity of jacobian {name}"));
+                return None;
+            };
+            let pairs = by_col
+                .iter()
+                .enumerate()
+                .flat_map(|(c, rs)| rs.iter().map(move |&r| (c as u32, r as u32)))
+                .collect();
+            let function = |present: bool, what: &str| present.then(|| format!("{prefix}_functionJac{name}_{what}"));
+            work.push(noted(super::native_sparsity::init_job(
+                state,
+                by_name,
+                literals,
+                resizable_init.clone(),
+                super::native_sparsity::Pairs::Fixed(pairs, n_cols as u32, rows.max(0) as u32),
+                tmp,
+                (
+                    function(has_equations, "column"),
+                    function(!constant_eqs.is_empty(), "constantEqns"),
+                ),
+            ))?);
         } else if resizable {
-            let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
-            let tmp_vars = tmp_vars()?;
+            let Some(n_cols) = super::nls_jac::jac_seed_scalar_count(jm) else {
+                note_decline(|| format!("the sparsity of jacobian {name} at runtime"));
+                return None;
+            };
+            let Some(tmp_vars) = tmp_vars() else {
+                note_decline(|| format!("the size of jacobian {name} at runtime"));
+                return None;
+            };
             let null = b.local(VTy::Ptr);
             emit_init_jacobian(
                 &mut b,

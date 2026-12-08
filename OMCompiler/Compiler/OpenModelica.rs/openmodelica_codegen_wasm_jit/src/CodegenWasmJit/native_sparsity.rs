@@ -20,23 +20,41 @@ fn c_call(name: &'static str, params: &'static [VTy], result: Option<VTy>) -> Op
 
 /// `initJacobian(jacobian, n, n, tmp_vars, NULL, column, constantEqns, NULL,
 /// FALSE)`, the pairs of `pat`, then `jacobian->sparsePattern` and its coloring.
+/// The pairs of a pattern: from its symbolic rows, or known at compile time
+/// with the numbers of columns and rows.
+pub(super) enum Pairs<'a> {
+    Sym(&'a SymPattern),
+    Fixed(Vec<(u32, u32)>, u32, u32),
+}
+
 pub(super) fn init_job(
     state: &State,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
     name: String,
-    pat: &SymPattern,
+    source: Pairs,
     tmp_vars: &Sz,
     (column, constant): (Option<String>, Option<String>),
 ) -> Result<Work> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
-    let n = ctx.alloc_temp(WTy::I32);
-    ctx.emit_size(&pat.n)?;
-    ctx.emit(I::LocalSet(n));
+    let (n, rows) = (ctx.alloc_temp(WTy::I32), ctx.alloc_temp(WTy::I32));
+    match &source {
+        Pairs::Sym(pat) => {
+            ctx.emit_size(&pat.n)?;
+            ctx.emit(I::LocalTee(n));
+            ctx.emit(I::LocalSet(rows));
+        }
+        Pairs::Fixed(_, cols, r) => {
+            ctx.emit(I::I32Const(*cols as i32));
+            ctx.emit(I::LocalSet(n));
+            ctx.emit(I::I32Const(*r as i32));
+            ctx.emit(I::LocalSet(rows));
+        }
+    }
     ctx.emit(I::LocalGet(2));
     ctx.emit(I::LocalGet(n));
-    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::LocalGet(rows));
     ctx.emit_size(tmp_vars)?;
     ctx.emit(Op::CSize(0));
     for f in [column, constant] {
@@ -73,7 +91,17 @@ pub(super) fn init_job(
         ctx.emit(Op::CSize(0));
         ctx.emit(Op::PtrStore(8 * word));
     }
-    emit_pairs(&mut ctx, pat, pairs, n)?;
+    match source {
+        Pairs::Sym(pat) => emit_pairs(&mut ctx, pat, pairs, n)?,
+        Pairs::Fixed(list, ..) => {
+            for (c, r) in list {
+                ctx.emit(I::LocalGet(pairs));
+                ctx.emit(I::I32Const(c as i32));
+                ctx.emit(I::I32Const(r as i32));
+                ctx.emit(c_call("addSparsePair", &[VTy::Ptr, VTy::I32, VTy::I32], None));
+            }
+        }
+    }
     let sp = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(pairs));
     ctx.emit(I::LocalGet(n));
@@ -83,7 +111,7 @@ pub(super) fn init_job(
     ctx.emit(I::LocalGet(sp));
     ctx.emit(Op::PtrStore(core::mem::offset_of!(abi::JACOBIAN, sparsePattern) as u32));
     ctx.emit(I::LocalGet(sp));
-    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::LocalGet(rows));
     ctx.emit(I::LocalGet(n));
     ctx.emit(c_call("computeColumnColoring", &[VTy::Ptr, VTy::I32, VTy::I32], None));
     ctx.emit(I::I32Const(0));
@@ -417,94 +445,13 @@ pub(super) fn nls_static_job(
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
     pat: Option<&SymPattern>,
 ) -> Result<Work> {
-    use super::native_glue::{VAR_KIND_PARAMETER, VAR_KIND_VARIABLE, VAR_TYPE_REAL};
-    use crate::CodegenWasmJitFunctions::c_data::{CRegion, abi};
+    use crate::CodegenWasmJitFunctions::c_data::abi;
     use abi::NONLINEAR_SYSTEM_DATA as S;
     use core::mem::offset_of;
-    const NOT_LOWERED: &str = "CodegenNative: static data of a nonlinear system of runtime size not lowered";
-    let c = state.sim.c_data.clone().ok_or(NOT_LOWERED)?;
     let by_name = HashMap::default();
     let mut literals = Literals::default();
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 5);
-    let (info, model, i, k, n, pos) = (
-        ctx.alloc_temp(VTy::Ptr),
-        ctx.alloc_temp(VTy::Ptr),
-        ctx.alloc_temp(WTy::I32),
-        ctx.alloc_temp(WTy::I32),
-        ctx.alloc_temp(WTy::I32),
-        ctx.alloc_temp(VTy::Ptr),
-    );
-    ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
-    ctx.emit(I::LocalSet(info));
-    ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
-    ctx.emit(I::LocalSet(model));
-    ctx.emit(I::I32Const(0));
-    ctx.emit(I::LocalSet(i));
-    for cref in crefs {
-        let key = sim_cref_key(cref)?;
-        let &(region, entry, elem) = c.keys.get(&key).ok_or(NOT_LOWERED)?;
-        let (index_field, kind) = match region {
-            CRegion::RealVars => (offset_of!(abi::SIMULATION_INFO, realVarsIndex), VAR_KIND_VARIABLE),
-            CRegion::RealParameter => (offset_of!(abi::SIMULATION_INFO, realParamsIndex), VAR_KIND_PARAMETER),
-            _ => return Err(NOT_LOWERED),
-        };
-        match crate::CodegenWasmJitFunctions::c_systems::dyn_iter_group(&ctx, cref)? {
-            Some(group) => ctx.emit_size(&group.total)?,
-            None => ctx.emit(I::I32Const(1)),
-        }
-        ctx.emit(I::LocalSet(n));
-        ctx.emit(I::I32Const(elem.unwrap_or(0) as i32));
-        ctx.emit(I::LocalSet(k));
-        ctx.emit(I::LocalGet(n));
-        ctx.emit(I::LocalGet(k));
-        ctx.emit(I::I32Add);
-        ctx.emit(I::LocalSet(n));
-        ctx.emit(I::Block(we::BlockType::Empty));
-        ctx.emit(I::Loop(we::BlockType::Empty));
-        ctx.emit(I::LocalGet(k));
-        ctx.emit(I::LocalGet(n));
-        ctx.emit(I::I32GeS);
-        ctx.emit(I::BrIf(1));
-        ctx.emit(I::LocalGet(info));
-        ctx.emit(Op::PtrLoad(index_field as u32));
-        ctx.emit(Op::PtrLoad(8 * entry));
-        ctx.emit(I::LocalGet(k));
-        ctx.emit(Op::PtrIndex(1));
-        ctx.emit(I::LocalSet(pos));
-        for (field, getter, typed) in [
-            (offset_of!(S, positiveNominal), "getPositiveNominalFromScalarIdx", false),
-            (offset_of!(S, nominalSign), "getNominalSignFromScalarIdx", false),
-            (offset_of!(S, min), "getMinFromScalarIdx", true),
-            (offset_of!(S, max), "getMaxFromScalarIdx", true),
-        ] {
-            ctx.emit(I::LocalGet(2));
-            ctx.emit(Op::PtrLoad(field as u32));
-            ctx.emit(I::LocalGet(i));
-            ctx.emit(Op::PtrIndex(8));
-            ctx.emit(I::LocalGet(info));
-            ctx.emit(I::LocalGet(model));
-            if typed {
-                ctx.emit(I::I32Const(VAR_TYPE_REAL));
-            }
-            ctx.emit(I::I32Const(kind));
-            ctx.emit(I::LocalGet(pos));
-            const TYPED: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr];
-            const UNTYPED: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::Ptr];
-            ctx.emit(c_call(getter, if typed { TYPED } else { UNTYPED }, Some(VTy::F64)));
-            ctx.emit(I::F64Store(mem_arg(0, 3)));
-        }
-        for l in [i, k] {
-            ctx.emit(I::LocalGet(l));
-            ctx.emit(I::I32Const(1));
-            ctx.emit(I::I32Add);
-            ctx.emit(I::LocalSet(l));
-        }
-        ctx.emit(I::Br(0));
-        ctx.emit(I::End);
-        ctx.emit(I::End);
-    }
+    emit_nls_attributes(&mut ctx, crefs)?;
     if let Some(pat) = pat {
         let cols = ctx.alloc_temp(WTy::I32);
         ctx.emit_size(&pat.n)?;
@@ -688,4 +635,119 @@ fn emit_structural(ctx: &mut FnCtx, model: u32, e: &DAE::Exp, start_of: &HashMap
         _ => return Err(NOT_LOWERED),
     }
     Ok(())
+}
+
+/// `getXFromScalarIdx(.., <t>VarsIndex[e] + k)` of each element of the
+/// iteration variables `crefs` into the attribute arrays of the system in
+/// parameter 2, with `data` in parameter 0.
+fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<()> {
+    use super::native_glue::{VAR_KIND_PARAMETER, VAR_KIND_VARIABLE, VAR_TYPE_REAL};
+    use crate::CodegenWasmJitFunctions::c_data::{CRegion, abi};
+    use abi::NONLINEAR_SYSTEM_DATA as S;
+    use core::mem::offset_of;
+    const NOT_LOWERED: &str = "CodegenNative: static data of a nonlinear system of runtime size not lowered";
+    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let (info, model, i, k, n, pos) = (
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(VTy::Ptr),
+    );
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
+    ctx.emit(I::LocalSet(info));
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    ctx.emit(I::LocalSet(model));
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(i));
+    for cref in crefs {
+        let key = sim_cref_key(cref)?;
+        let &(region, entry, elem) = c.keys.get(&key).ok_or(NOT_LOWERED)?;
+        let (index_field, kind) = match region {
+            CRegion::RealVars => (offset_of!(abi::SIMULATION_INFO, realVarsIndex), VAR_KIND_VARIABLE),
+            CRegion::RealParameter => (offset_of!(abi::SIMULATION_INFO, realParamsIndex), VAR_KIND_PARAMETER),
+            _ => return Err(NOT_LOWERED),
+        };
+        match crate::CodegenWasmJitFunctions::c_systems::dyn_iter_group(ctx, cref)? {
+            Some(group) => ctx.emit_size(&group.total)?,
+            None => ctx.emit(I::I32Const(1)),
+        }
+        ctx.emit(I::LocalSet(n));
+        ctx.emit(I::I32Const(elem.unwrap_or(0) as i32));
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(n));
+        ctx.emit(I::Block(we::BlockType::Empty));
+        ctx.emit(I::Loop(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(I::I32GeS);
+        ctx.emit(I::BrIf(1));
+        ctx.emit(I::LocalGet(info));
+        ctx.emit(Op::PtrLoad(index_field as u32));
+        ctx.emit(Op::PtrLoad(8 * entry));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(Op::PtrIndex(1));
+        ctx.emit(I::LocalSet(pos));
+        for (field, getter, typed) in [
+            (offset_of!(S, positiveNominal), "getPositiveNominalFromScalarIdx", false),
+            (offset_of!(S, nominalSign), "getNominalSignFromScalarIdx", false),
+            (offset_of!(S, min), "getMinFromScalarIdx", true),
+            (offset_of!(S, max), "getMaxFromScalarIdx", true),
+        ] {
+            ctx.emit(I::LocalGet(2));
+            ctx.emit(Op::PtrLoad(field as u32));
+            ctx.emit(I::LocalGet(i));
+            ctx.emit(Op::PtrIndex(8));
+            ctx.emit(I::LocalGet(info));
+            ctx.emit(I::LocalGet(model));
+            if typed {
+                ctx.emit(I::I32Const(VAR_TYPE_REAL));
+            }
+            ctx.emit(I::I32Const(kind));
+            ctx.emit(I::LocalGet(pos));
+            const TYPED: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr];
+            const UNTYPED: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::Ptr];
+            ctx.emit(c_call(getter, if typed { TYPED } else { UNTYPED }, Some(VTy::F64)));
+            ctx.emit(I::F64Store(mem_arg(0, 3)));
+        }
+        for l in [i, k] {
+            ctx.emit(I::LocalGet(l));
+            ctx.emit(I::I32Const(1));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalSet(l));
+        }
+        ctx.emit(I::Br(0));
+        ctx.emit(I::End);
+        ctx.emit(I::End);
+    }
+    Ok(())
+}
+
+/// `initializeStaticDataNLS<index>_attributes(data, threadData, sysData)`: the
+/// attributes of a system of constant size in a model with resizable arrays,
+/// whose variables are at positions only known at runtime.
+pub(super) fn nls_attributes_job(
+    state: &State,
+    name: String,
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+) -> Result<Work> {
+    let by_name = HashMap::default();
+    let mut literals = Literals::default();
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 3);
+    emit_nls_attributes(&mut ctx, crefs)?;
+    let (locals, ops) = ctx.finish_native();
+    Ok(Work::Function(Job {
+        name,
+        params: vec![VTy::Ptr; 3],
+        result: None,
+        locals,
+        ops,
+        agg: None,
+    }))
 }
