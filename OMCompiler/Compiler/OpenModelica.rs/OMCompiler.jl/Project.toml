@@ -8,7 +8,7 @@ Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
 OMBackend = "9400bd5f-7561-42f6-8760-03756753da50"
 
 [compat]
-# OMCompiler builds OMBackend's OMJLIR (OMJLIR, LowerUtil; not public): minor versions checked one by one.
+# OMCompiler builds OMBackend's OMJLIR (OMJLIR, LowerUtil, unsupported; not public): minor versions checked one by one.
 # 2.2: translate(lower, name; scalarize), the function translate calls.
 OMBackend = "~2.2"
 julia = "1.13"

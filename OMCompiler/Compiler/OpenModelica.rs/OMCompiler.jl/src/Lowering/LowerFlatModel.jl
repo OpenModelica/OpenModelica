@@ -610,7 +610,8 @@ function lowerStateSelect(b::Node)::Union{Nothing, IR.StateSelect}
   local e = bindingExp(b)
   local member = e === nothing ? "" : stateSelectMember(e)
   local s = get(L.STATE_SELECTS, member, nothing)
-  s === nothing && @warn "OMJLIR lowering: StateSelect $(e === nothing ? "" : expString(e)) is not a literal of StateSelect, ignored"
+  #= OMJLIR has one StateSelect a variable: an array's elements with different literals have no form in it =#
+  s === nothing && @warn "OMJLIR lowering: StateSelect $(e === nothing ? "" : expString(e)) is not a literal of StateSelect, nor an array of one literal: ignored"
   return s
 end
 

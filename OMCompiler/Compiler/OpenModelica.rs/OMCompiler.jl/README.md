@@ -44,8 +44,9 @@ OMBackend.variableValues(sol, "inertia3.w")
 Modelica. A model omc cannot instantiate raises a `ModelicaError` with omc's messages.
 `OMCompiler.translate(fm)` only translates; the model is then simulated by name with
 `OMBackend.simulate`. `tunableParameters` (in `translate` and `simulate`) keeps parameters
-tunable, as in `OM.translate`: a simulation of the same build sets them. `simulate(fm; parameters)`
-makes the parameters it sets tunable.
+tunable in the scalar code, as in `OM.translate`: a simulation of the same build sets them.
+`simulate(fm; parameters)` sets parameters: the array code sets every parameter as it is; where the
+model has the scalar code, it is translated with their names tunable.
 
 ```julia
 OMCompiler.translate(fm; tunableParameters = ["spring.c"])
@@ -54,8 +55,8 @@ OMBackend.simulate(fm.name; tspan = (0.0, 1.0), parameters = Dict(:spring_c => 2
 
 `translate` and `simulate` take `scalarize`, as in OM.jl. `false` (the default): OMBackend's array
 code where it takes the model, else its scalar code; `OMBackend.scalarizedFallbackReason(fm.name)`
-gives the reason. `true`: the scalar code, of a model omc scalarized. A model with tunable
-parameters gets the scalar code.
+gives the reason. `true`: the scalar code, of a model omc scalarized. A model translated with
+`tunableParameters` gets the scalar code.
 
 `instantiate` takes `scalarize` too, as `OMFrontend.instantiate`. `true` (the default): omc
 scalarizes the arrays, `Real x[1000]` is 1000 variables. `false`: omc keeps them, `x` is one
@@ -107,9 +108,11 @@ By default omc scalarizes the model: the array code is then made from scalar equ
 OMBackend rolls repeated components into arrays. With the arrays kept (`instantiate`'s
 `scalarize = false`: omc's `-d=-nfScalarize,vectorizeBindings`, the flags of its new backend) the
 12 MSL examples validate too, all on the array code. A model with the arrays kept that no route of
-OMBackend takes is an error that names OMBackend's reasons; such a model translates with the
-default. The scalar code alone of a model with the arrays kept (`translate(fm; scalarize = true)`)
-is an `ArgumentError`.
+OMBackend takes is an error that names OMBackend's reasons; instantiated with omc scalarizing
+(`instantiate`'s default) such a model translates. The scalar code alone of a model with the arrays
+kept (`translate(fm; scalarize = true)`) is an `ArgumentError`. An array variable whose elements
+have different `stateSelect` literals loses them with the arrays kept (a warning): OMBackend's
+model has one per variable.
 omc prints no flat Modelica of a model with the arrays kept that has an array variable with a
 `stateSelect` (an internal error of `instantiateModel`); `translate` is not affected.
 

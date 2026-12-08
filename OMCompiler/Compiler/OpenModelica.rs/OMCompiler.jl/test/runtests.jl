@@ -55,12 +55,16 @@ const ROUTE_CASES::Vector{Pair{String, RouteCase}} = [
                         (0.0, 1.0), [("x", 1 / 3)]),
 ]
 
-"Whether the translated model `name` has OMBackend's array code: only that code is exported as an `Executable`."
+"""
+Whether the translated model `name` has OMBackend's array code: only that code is exported as an `Executable`
+(OMBackend's error for the scalar code says so; another error of the export is one).
+"""
 function hasArrayCode(name::String)::Bool
   try
     OMBackend.exportModel(joinpath(mktempdir(), "package"), name, OMBackend.Executable())
     return true
-  catch
+  catch e
+    occursin("needs the array code", sprint(showerror, e)) || rethrow()
     return false
   end
 end
@@ -166,6 +170,31 @@ else
       @test OMCompiler.debugFlag("{\"--std=3.6\"}", "nfExpandOperations", true)
       @test OMCompiler.debugFlag("{\"-d=nfExpandFuncArgs\"}", "nfExpandFuncArgs", false)
       @test !OMCompiler.debugFlag("{\"--std=3.6\"}", "nfExpandFuncArgs", false)
+      @test !OMCompiler.debugFlag("{\"-d=failtrace,nonfScalarize\"}", "nfScalarize", true)
+      #= omc's flags set to something else before: the form asked for, and the flags as they were afterwards.
+         Scalarization off: the default instantiate scalarizes all the same =#
+      OMCompiler.setDebugFlags("-nfScalarize,nfExpandFuncArgs")
+      try
+        local changed::String = OMCompiler.evaluate("getCommandLineOptions()")
+        @test occursin("nonfScalarize", changed) && occursin("nfExpandFuncArgs", changed)
+        local forced::OMCompiler.FlatModel = OMCompiler.instantiate(string = source)
+        @test forced.scalarized && length(forced.model.variables) == 6
+        @test OMCompiler.evaluate("getCommandLineOptions()") == changed
+        @test length(OMCompiler.instantiate(string = source, scalarize = false).model.variables) == 2
+        @test OMCompiler.evaluate("getCommandLineOptions()") == changed
+      finally
+        OMCompiler.setDebugFlags("nfScalarize,-nfExpandFuncArgs,nfExpandOperations")
+      end
+      @test OMCompiler.evaluate("getCommandLineOptions()") == options
+      @test_throws ErrorException OMCompiler.setDebugFlags("noSuchDebugFlagOfOmc")
+      #= a model omc cannot instantiate, with the arrays kept: omc's messages, the flags as before =#
+      local wrong::Any = try
+        OMCompiler.instantiate(string = "model W Real x[2]; equation x = y; end W;", scalarize = false)
+      catch e
+        e
+      end
+      @test wrong isa OMCompiler.ModelicaError && any(m -> occursin("Variable y not found", m), wrong.messages)
+      @test OMCompiler.evaluate("getCommandLineOptions()") == options
       #= an each-binding over a component array is given for the array (vectorizeBindings), and an array variable's
          stateSelect, which omc writes as fill(StateSelect.prefer, 3), is read =#
       local cells::OMCompiler.FlatModel = OMCompiler.instantiate("Cells.M"; scalarize = false, string = """
@@ -187,6 +216,15 @@ else
       @test get(bindings, "c.u", "") in ("{r, r}", "fill(r, 2)")
       local lowered = OMCompiler.LowerFlatModel.lowerFlatModel(cells.model, cells.functions)
       @test only(v for v in lowered.variables if string(v.name) == "c.x").attributes.stateSelect == OMBackend.OMJLIR.PREFER
+      #= elements with different literals have no form in OMJLIR (one StateSelect a variable): none, with a warning =#
+      local mixed::OMCompiler.FlatModel = OMCompiler.instantiate(scalarize = false, string = """
+        model Mixed
+          Real x[2](each start = 1, each fixed = true, stateSelect = {StateSelect.prefer, StateSelect.avoid});
+        equation
+          der(x) = -x;
+        end Mixed;""")
+      local mixedLowered = @test_logs (:warn, r"nor an array of one literal") match_mode = :any OMCompiler.LowerFlatModel.lowerFlatModel(mixed.model, mixed.functions)
+      @test only(v for v in mixedLowered.variables if string(v.name) == "x").attributes.stateSelect === nothing
       @test OMCompiler.evaluate("getCommandLineOptions()") == options
       #= omc's instantiateModel fails on the kept arrays' stateSelect: an error from flatModelica, a line from show =#
       @test_throws OMCompiler.ModelicaError OMCompiler.flatModelica(cells)
@@ -197,34 +235,57 @@ else
       local sol = OMCompiler.simulate(cells; reltol = 1e-8, abstol = 1e-10)
       @test hasArrayCode(cells.name)
       @test isapprox(OMBackend.variableValues(sol, "c[2].x[3]")[end], 3 * exp(-1.0); rtol = 1e-6)
-      #= tunable parameters with the arrays kept: the scalar code, the arrays scalarized by OMBackend =#
-      local rates::OMCompiler.FlatModel = OMCompiler.instantiate("Rates"; scalarize = false)
-      local tuned = OMCompiler.simulate(rates; parameters = Dict(Symbol("k[2]") => 4.0), reltol = 1e-8, abstol = 1e-10)
+      #= parameters set by a simulation with the arrays kept: the array code sets every parameter =#
+      local rates::OMCompiler.FlatModel = OMCompiler.instantiate(string = source, scalarize = false)
+      local set = OMCompiler.simulate(rates; parameters = Dict(Symbol("k[2]") => 4.0), reltol = 1e-8, abstol = 1e-10)
+      @test hasArrayCode(rates.name)
+      @test isapprox(OMBackend.variableValues(set, "x[2]")[end], exp(-4.0); rtol = 1e-6)
+      @test isapprox(OMBackend.variableValues(set, "x[3]")[end], exp(-3.0); rtol = 1e-6)
+      #= translated with tunable parameters: the scalar code, the arrays scalarized by OMBackend =#
+      local tuned = OMCompiler.simulate(rates; tunableParameters = ["k[2]"], parameters = Dict(Symbol("k[2]") => 5.0),
+                                        reltol = 1e-8, abstol = 1e-10)
       @test !hasArrayCode(rates.name)
-      @test isapprox(OMBackend.variableValues(tuned, "x[2]")[end], exp(-4.0); rtol = 1e-6)
-      @test isapprox(OMBackend.variableValues(tuned, "x[3]")[end], exp(-3.0); rtol = 1e-6)
+      @test isapprox(OMBackend.variableValues(tuned, "x[2]")[end], exp(-5.0); rtol = 1e-6)
+      #= no route of OMBackend with the arrays kept (switched off): an error with its reasons for a model with its
+         arrays kept, the scalar route for one omc scalarized =#
+      withenv("OMBACKEND_ARRAY_INDEX_REDUCTION" => "false", "OMBACKEND_BACKEND_SCALARIZATION" => "false") do
+        @test_throws "with its arrays kept (array index reduction: switched off" OMCompiler.translate(rates)
+        local scalarRoute = OMCompiler.simulate(OMCompiler.instantiate(string = source); reltol = 1e-8, abstol = 1e-10)
+        @test !hasArrayCode("Rates")
+        @test isapprox(OMBackend.variableValues(scalarRoute, "x[3]")[end], exp(-3.0); rtol = 1e-6)
+      end
     end
 
-    #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). =#
+    #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). A model in a package: OMBackend
+       gives its reasons by the Modelica name. =#
     @testset "tunable parameters" begin
-      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = """
-        model Tune
-          parameter Real k = 1;
-          Real x(start = 1, fixed = true);
-        equation
-          der(x) = -k * x;
-        end Tune;""")
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate("Tuning.Tune"; string = """
+        package Tuning
+          model Tune
+            parameter Real k = 1;
+            Real x(start = 1, fixed = true);
+          equation
+            der(x) = -k * x;
+          end Tune;
+        end Tuning;""")
+      @test fm.name == "Tuning.Tune"
       local sol = OMCompiler.simulate(fm; tspan = (0, 1), tunableParameters = ["k"], reltol = 1e-8, abstol = 1e-10)
       @test OMBackend.isTunable(fm.name, ["k"])
-      #= the array code has no tunable parameters: the scalar code, OMBackend's reason recorded =#
+      #= translated with tunable parameters: the scalar code, OMBackend's reason recorded =#
       @test !hasArrayCode(fm.name)
       @test occursin("withTunableParameters", OMBackend.scalarizedFallbackReason(fm.name))
       @test isapprox(OMBackend.variableValues(sol, "x")[end], exp(-1.0); rtol = 1e-6)
       local sol2 = OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0), reltol = 1e-8, abstol = 1e-10)
       @test isapprox(OMBackend.variableValues(sol2, "x")[end], exp(-2.0); rtol = 1e-6)
-      #= `parameters` without `tunableParameters`: compiled tunable. =#
+      #= `parameters` without `tunableParameters`: the array code, which sets every parameter =#
       local sol3 = OMCompiler.simulate(fm; tspan = (0, 1), parameters = Dict(:k => 3.0), reltol = 1e-8, abstol = 1e-10)
+      @test hasArrayCode(fm.name)
       @test isapprox(OMBackend.variableValues(sol3, "x")[end], exp(-3.0); rtol = 1e-6)
+      #= with the scalar code asked for: compiled tunable =#
+      local sol4 = OMCompiler.simulate(fm; tspan = (0, 1), scalarize = true, parameters = Dict(:k => 4.0), reltol = 1e-8,
+                                       abstol = 1e-10)
+      @test !hasArrayCode(fm.name) && OMBackend.isTunable(fm.name, ["k"])
+      @test isapprox(OMBackend.variableValues(sol4, "x")[end], exp(-4.0); rtol = 1e-6)
     end
 
     #= OMBackend's exports of a model translated here: an Executable from the array code only, a Julia file from both. =#

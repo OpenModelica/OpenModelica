@@ -119,24 +119,36 @@ function debugFlag(options::String, flag::String, default::Bool)::Bool
   return occursin(Regex("\\b" * flag * "\\b"), options) || default
 end
 
-"""
-    withArraysKept(f)
+"omc's debug flags that say how its frontend hands arrays over, or that an instantiation changes, with their defaults (Flags.mo)."
+const ARRAY_FLAGS = (("nfScalarize", true), ("vectorizeBindings", false), ("nfExpandOperations", true),
+                     ("nfExpandFuncArgs", false))
 
-`f()` with omc's arrays kept: its debug flags `nfScalarize` off and `vectorizeBindings` on, the two omc's new
-backend sets (NFInst.mo, `resetGlobalFlags`). With `vectorizeBindings` a binding of a component array's element is
-given for the array (`each R = R` over two components: `{R, R}`). An instantiation without `nfScalarize` also switches
-`nfExpandOperations` and `nfExpandFuncArgs` off and leaves them off: the four flags are set back to what they were.
+"Set omc's debug flags `flags` (`a,-b`); an error with omc's messages where omc does not take them."
+function setDebugFlags(flags::String)::Nothing
+  strip(evaluate("setCommandLineOptions(\"-d=" * flags * "\")")) == "true" && return nothing
+  error("omc did not take the debug flags $flags: " * join(errorMessages(), "; "))
+end
+
 """
-function withArraysKept(f::Function)
+    withArrays(f, scalarized)
+
+`f()` (an instantiation with the loading before it) with omc's frontend scalarizing the arrays (`scalarized`) or
+keeping them, whatever its flags are; they are set back afterwards. Scalarized: the debug flag `nfScalarize` on (omc's default: nothing is changed then). Kept:
+`nfScalarize` off and `vectorizeBindings` on, the two omc's new backend sets (NFInst.mo, `resetGlobalFlags`); with
+`vectorizeBindings` a binding of a component array's element is given for the array (`each R = R` over two
+components: `{R, R}`). An instantiation without `nfScalarize` also switches `nfExpandOperations` and
+`nfExpandFuncArgs` off and leaves them off: the four flags are set back to what they were.
+"""
+function withArrays(f::Function, scalarized::Bool)
   local options::String = evaluate("getCommandLineOptions()")
-  local restore::String = join((string(debugFlag(options, flag, default) ? "" : "-", flag)
-                                for (flag, default) in (("nfScalarize", true), ("vectorizeBindings", false),
-                                                        ("nfExpandOperations", true), ("nfExpandFuncArgs", false))), ",")
-  evaluate("setCommandLineOptions(\"-d=-nfScalarize,vectorizeBindings\")")
+  local before::Vector{Tuple{String, Bool}} =
+    Tuple{String, Bool}[(flag, debugFlag(options, flag, default)) for (flag, default) in ARRAY_FLAGS]
+  (scalarized && before[1][2]) && return f()
+  setDebugFlags(scalarized ? "nfScalarize" : "-nfScalarize,vectorizeBindings")
   try
     return f()
   finally
-    evaluate("setCommandLineOptions(\"-d=" * restore * "\")")
+    evaluate("setCommandLineOptions(\"-d=" * join((string(on ? "" : "-", flag) for (flag, on) in before), ",") * "\")")
   end
 end
 
@@ -150,35 +162,38 @@ top-level class. `libraries`: each a `.mo` file, a package directory, or `"Model
 omc's messages.
 
 `scalarize = true` (as `OMFrontend.instantiate`'s): omc scalarizes the arrays, `Real x[3]` is three variables.
-`false`: omc keeps them (its debug flags `nfScalarize` off and `vectorizeBindings` on for this instantiation, as
-for omc's new backend), `x` is one variable and `der(x) = -k .* x` one equation; `translate` then gives OMBackend's
-array code with `x` as an array.
+`false`: omc keeps them (its debug flags `nfScalarize` off and `vectorizeBindings` on, as for omc's new backend),
+`x` is one variable and `der(x) = -k .* x` one equation; `translate` then gives OMBackend's array code with `x` as an
+array. Either way whatever these flags of omc are set to: they are set for this instantiation and set back
+(`withArrays`).
 """
 function instantiate(model::String = ""; file::String = "", string::String = "",
                      libraries::Vector{String} = String[], scalarize::Bool = true)::FlatModel
   isempty(file) || isempty(string) || throw(ArgumentError("pass `file` or `string`, not both"))
   isempty(file) || isfile(file) || throw(ArgumentError("no such file: $file"))
   isempty(FPTR) && init()
-  errorMessages()
-  for library::String in libraries
-    loadLibrary(library)
+  #= the loading too: with its scalarization off omc changes its flags at a loadString as at an instantiation =#
+  return withArrays(scalarize) do
+    errorMessages()
+    for library::String in libraries
+      loadLibrary(library)
+    end
+    isempty(file) || evaluateOrThrow("loadFile(" * quoted(file) * ")", file)
+    isempty(string) || evaluateOrThrow("loadString(" * quoted(string) * ")", "the string")
+    local name::String = isempty(model) ? onlyClass(file, string) : model
+    local fns::Ref{Ptr{Cvoid}} = Ref{Ptr{Cvoid}}(C_NULL)
+    local p::Ptr{Cvoid} = ccall(fp(:omjl_instantiate), Ptr{Cvoid}, (Cstring, Ref{Ptr{Cvoid}}), name, fns)
+    if p == C_NULL
+      local messages::Vector{String} = errorMessages()
+      local last::String = lasterror()
+      isempty(last) || pushfirst!(messages, last)
+      throw(ModelicaError(isempty(messages) ? ["could not instantiate $name"] : messages))
+    end
+    local flat::Node = convertvalue(p)
+    local functions::Vector{Node} = Node[f for f in something(convertvalue(fns[]), Node[])]
+    #= omc's name of the class, the name translate gives the model (LowerFlatModel), not the text passed. =#
+    FlatModel(apply("Path.toString", flat.name), flat, functions, scalarize)
   end
-  isempty(file) || evaluateOrThrow("loadFile(" * quoted(file) * ")", file)
-  isempty(string) || evaluateOrThrow("loadString(" * quoted(string) * ")", "the string")
-  local name::String = isempty(model) ? onlyClass(file, string) : model
-  local fns::Ref{Ptr{Cvoid}} = Ref{Ptr{Cvoid}}(C_NULL)
-  local call::Function = () -> ccall(fp(:omjl_instantiate), Ptr{Cvoid}, (Cstring, Ref{Ptr{Cvoid}}), name, fns)
-  local p::Ptr{Cvoid} = scalarize ? call() : withArraysKept(call)
-  if p == C_NULL
-    local messages::Vector{String} = errorMessages()
-    local last::String = lasterror()
-    isempty(last) || pushfirst!(messages, last)
-    throw(ModelicaError(isempty(messages) ? ["could not instantiate $name"] : messages))
-  end
-  local flat::Node = convertvalue(p)
-  local functions::Vector{Node} = Node[f for f in something(convertvalue(fns[]), Node[])]
-  #= omc's name of the class, the name translate gives the model (LowerFlatModel), not the text passed. =#
-  return FlatModel(apply("Path.toString", flat.name), flat, functions, scalarize)
 end
 
 """
@@ -191,7 +206,7 @@ on an array variable with a `stateSelect` (an internal error of omc's `NFConvert
 function flatModelica(fm::FlatModel)::String
   errorMessages()
   local call::Function = () -> evaluate("instantiateModel(" * fm.name * ")")
-  local text::String = unquote(fm.scalarized ? call() : withArraysKept(call))
+  local text::String = unquote(withArrays(call, fm.scalarized))
   isempty(strip(text)) || return text
   local messages::Vector{String} = errorMessages()
   throw(ModelicaError(isempty(messages) ? ["omc printed no flat Modelica of $(fm.name)"] : messages))
@@ -233,9 +248,10 @@ A model instantiated with its arrays kept (`instantiate`'s `scalarize = false`) 
 code. Where no route of OMBackend takes it, an error with OMBackend's reasons; its scalar code alone
 (`scalarize = true`) is an `ArgumentError`: instantiate such a model with `scalarize = true`.
 
-`tunableParameters`: Modelica names of parameters kept as parameters of the compiled model (as `OM.translate`), so a
-simulation sets them without a new translation: `OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. The
-array code has no tunable parameters: such a model gets the scalar code.
+`tunableParameters`: Modelica names of parameters kept as parameters of the compiled scalar code (as
+`OM.translate`), so a simulation sets them without a new translation:
+`OMBackend.simulate(fm.name; parameters = Dict(:k => 2.0))`. A model translated with them gets the scalar code.
+The array code needs none: a simulation sets every parameter it has (`OMBackend.isTunable`).
 """
 function translate(fm::FlatModel; scalarize::Bool = false, tunableParameters::Vector{String} = String[], kwargs...)
   (scalarize && !fm.scalarized) &&
@@ -273,7 +289,8 @@ end
 Translate `fm` (`translate`, with `tunableParameters`) and simulate it with `OMBackend.simulate`. `kwargs` go to
 the function they belong to: `scalarize` to `translate`; `warnMissingStartValues`, `eliminateNonDynamic`,
 `observedFilter` and `checkSimCode` to `OMBackend.translate`; `mode` to both; the rest (`reltol`, `solver`,
-`parameters`, ...) to `OMBackend.simulate`. The names in `parameters` are compiled tunable too.
+`parameters`, ...) to `OMBackend.simulate`. `parameters`: the array code sets them as it is; where the model has
+the scalar code, it is translated with their names tunable.
 Returns OMBackend's solution: `OMBackend.variableValues(sol, "x")`.
 """
 function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
@@ -282,9 +299,17 @@ function simulate(fm::FlatModel; tspan::Tuple{<:Real, <:Real} = (0.0, 1.0),
     (:scalarize, :warnMissingStartValues, :eliminateNonDynamic, :observedFilter, :checkSimCode)
   local translateKwargs = (; (k => v for (k, v) in kwargs if k === :mode || k in translateOnly)...)
   local simulateKwargs = (; (k => v for (k, v) in kwargs if !(k in translateOnly))...)
-  #= OMBackend.simulate sets only parameters compiled tunable: those of `parameters` are. =#
-  local tunable::Vector{String} = haskey(kwargs, :parameters) ?
-    unique!(vcat(tunableParameters, String[string(k) for k in keys(kwargs[:parameters])])) : tunableParameters
-  translate(fm; tunableParameters = tunable, translateKwargs...)
+  #= the names `parameters` sets (a dictionary or pairs) =#
+  local set::Vector{String} = haskey(kwargs, :parameters) ? String[string(k) for (k, _) in kwargs[:parameters]] : String[]
+  local tunable::Vector{String} = unique!(vcat(tunableParameters, set))
+  #= OMBackend's scalar code sets only parameters compiled tunable, its array code every parameter, and a
+     translation with tunable parameters gets no array code: the names of `parameters` tunable where the scalar code
+     is asked for, or is what the model gets =#
+  if isempty(set) || !isempty(tunableParameters) || get(kwargs, :scalarize, false)
+    translate(fm; tunableParameters = tunable, translateKwargs...)
+  else
+    translate(fm; translateKwargs...)
+    OMBackend.isTunable(fm.name, set) || translate(fm; tunableParameters = tunable, translateKwargs...)
+  end
   return OMBackend.simulate(fm.name; tspan = (Float64(tspan[1]), Float64(tspan[2])), simulateKwargs...)
 end
