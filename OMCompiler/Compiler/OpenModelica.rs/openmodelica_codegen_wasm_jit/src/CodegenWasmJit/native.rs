@@ -236,7 +236,12 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     let (functions, objects, all_functions) = native_functions(sim_code, &state, &by_name, &mut literals)?;
     native.functions = functions;
     native.objects.extend(objects);
-    if all_functions {
+    // `_functions.c` compiles the code of the `Include` annotations.
+    let includes = lst(&sim_code.modelInfo.functions).any(|f| match &**f {
+        SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { includes, .. } => !includes.is_empty(),
+        _ => false,
+    });
+    if all_functions && !includes {
         native.files.push("_functions.c");
     }
     if let Some(objects) = native_records(sim_code, &state, &by_name, &mut literals)? {

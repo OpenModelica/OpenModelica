@@ -53,16 +53,14 @@ pub(crate) fn compile_native_external(
     else {
         return Err(NOT_LOWERED);
     };
-    if *dynamicLoad || !matches!(language.as_str(), "C" | "BUILTIN") || extName.as_str() == "ModelicaError" {
+    let f77 = language.as_str() == "FORTRAN 77";
+    if *dynamicLoad || !(f77 || matches!(language.as_str(), "C" | "BUILTIN")) || extName.as_str() == "ModelicaError" {
         return Err(NOT_LOWERED);
     }
-    // Code in an `Include` annotation is compiled with the C files, where it
-    // can be static.
-    let code = |inc: &ArcStr| {
-        inc.lines()
-            .any(|l| !l.trim().is_empty() && !l.trim_start().starts_with("#include"))
-    };
-    if (&**includes).into_iter().any(code) {
+    // The code of an `Include` annotation, also a header it includes, can
+    // define the function static: the C body is compiled with it.
+    if !includes.is_empty() {
+        note_decline(|| "external function with an Include annotation".to_string());
         return Err(NOT_LOWERED);
     }
     let named = |vars: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>| {
@@ -125,13 +123,17 @@ pub(crate) fn compile_native_external(
         for (n, t) in &frame_vars {
             let (local, _) = ctx.locals[n].clone();
             let array = c_arrays::scalar_array(t).is_some();
+            ctx.emit(I::LocalGet(frame));
             if is_input(n) || array {
-                ctx.emit(I::LocalGet(frame));
                 ctx.emit(I::LocalGet(local));
                 ctx.emit(c_runtime::scalar_store(
                     if array { VTy::Ptr } else { t.vty() },
                     frame_off(n),
                 ));
+            } else {
+                // A String the body assigns releases what it held.
+                ctx.emit(Op::CSize(0));
+                ctx.emit(Op::PtrStore(frame_off(n)));
             }
         }
         for j in 0..n_out_ptrs {
@@ -244,182 +246,186 @@ pub(crate) fn compile_native_external(
                 None => init_var(&mut ctx, v, &mut array_allocs, &mut done, &no_body)?,
             }
         }
-        // `extFunCallVardecl`: an Integer input array is packed.
-        let mut packed: HashMap<String, u32> = HashMap::default();
-        for a in &**extArgs {
-            if let X::SIMEXTARG {
-                cref,
-                isInput: true,
-                isArray: true,
-                type_,
-                ..
-            } = &**a
-                && matches!(c_arrays::scalar_array(&sig_ty_quiet(type_)?), Some((SigTy::Int, _)))
-            {
-                let n = arg_name(cref)?;
-                if packed.contains_key(&n) {
-                    continue;
-                }
-                let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
-                let slot = c_arrays::array_slot(&mut ctx)?;
-                ctx.emit(I::LocalGet(local));
-                ctx.emit(I::LocalGet(slot));
-                ctx.emit(call("pack_alloc_integer_array", &[A::P, A::P], None));
-                packed.insert(n, slot);
-            }
-        }
-        // `extArg` of each argument; an output scalar goes through a slot.
-        let mut kinds = Vec::new();
-        let mut copies: Vec<(String, u32, VTy)> = Vec::new();
-        let mut strings = Vec::new();
-        for a in &**extArgs {
-            match &**a {
-                X::SIMEXTARG {
+        if f77 {
+            emit_f77_call(&mut ctx, extName, extArgs, extReturn, &bis)?;
+        } else {
+            // `extFunCallVardecl`: an Integer input array is packed.
+            let mut packed: HashMap<String, u32> = HashMap::default();
+            for a in &**extArgs {
+                if let X::SIMEXTARG {
                     cref,
+                    isInput: true,
+                    isArray: true,
+                    type_,
+                    ..
+                } = &**a
+                    && matches!(c_arrays::scalar_array(&sig_ty_quiet(type_)?), Some((SigTy::Int, _)))
+                {
+                    let n = arg_name(cref)?;
+                    if packed.contains_key(&n) {
+                        continue;
+                    }
+                    let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                    let slot = c_arrays::array_slot(&mut ctx)?;
+                    ctx.emit(I::LocalGet(local));
+                    ctx.emit(I::LocalGet(slot));
+                    ctx.emit(call("pack_alloc_integer_array", &[A::P, A::P], None));
+                    packed.insert(n, slot);
+                }
+            }
+            // `extArg` of each argument; an output scalar goes through a slot.
+            let mut kinds = Vec::new();
+            let mut copies: Vec<(String, u32, VTy)> = Vec::new();
+            let mut strings = Vec::new();
+            for a in &**extArgs {
+                match &**a {
+                    X::SIMEXTARG {
+                        cref,
+                        outputIndex,
+                        isArray: true,
+                        type_,
+                        ..
+                    } => {
+                        let n = arg_name(cref)?;
+                        let t = sig_ty_quiet(type_)?;
+                        let (elem, _) = c_arrays::scalar_array(&t).ok_or(NOT_LOWERED)?;
+                        let src = match packed.get(&n) {
+                            Some(p) => *p,
+                            None => ctx.locals.get(&n).ok_or(NOT_LOWERED)?.0,
+                        };
+                        let _ = (outputIndex, c_arrays::short(elem)?);
+                        // `data_of_<t>_c89_array` is `(arr).data`.
+                        ctx.emit(I::LocalGet(src));
+                        ctx.emit(Op::PtrLoad(c_arrays::DATA));
+                        kinds.push(VTy::Ptr);
+                    }
+                    X::SIMEXTARG {
+                        cref,
+                        isInput,
+                        outputIndex,
+                        type_,
+                        ..
+                    } => {
+                        let n = arg_name(cref)?;
+                        let t = sig_ty_quiet(type_)?;
+                        let vt = ext_vty(&t)?;
+                        let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                        let by_pointer = *outputIndex > 0 || (!*isInput && t != SigTy::Ptr && t != SigTy::Str);
+                        if t == SigTy::Str && !by_pointer {
+                            // `omc_string_data`: the bytes follow the length.
+                            ctx.emit(I::LocalGet(local));
+                            ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                            ctx.emit(I::I32Add);
+                            kinds.push(VTy::Ptr);
+                        } else if by_pointer {
+                            let slot = ctx.alloc_temp(VTy::Ptr);
+                            ctx.emit(Op::CScratch(8));
+                            ctx.emit(I::LocalTee(slot));
+                            if *outputIndex == 0 {
+                                // A protected variable: its value in, nothing back.
+                                ctx.emit(I::LocalGet(slot));
+                                ctx.emit(I::LocalGet(local));
+                                ctx.emit(c_runtime::scalar_store(vt, 0));
+                            } else {
+                                copies.push((n, slot, vt));
+                            }
+                            kinds.push(VTy::Ptr);
+                        } else {
+                            ctx.emit(I::LocalGet(local));
+                            kinds.push(vt);
+                        }
+                    }
+                    X::SIMEXTARGEXP { exp, type_ } => {
+                        let t = sig_ty_quiet(type_)?;
+                        let vt = ext_vty(&t)?;
+                        if t == SigTy::Str {
+                            let s = c_runtime::emit_string(&mut ctx, exp)?;
+                            ctx.emit(I::LocalGet(s));
+                            ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                            ctx.emit(I::I32Add);
+                            strings.push(s);
+                            kinds.push(VTy::Ptr);
+                            continue;
+                        }
+                        if vt == VTy::Ptr {
+                            return Err(NOT_LOWERED);
+                        }
+                        let w = compile_exp(&mut ctx, exp)?;
+                        coerce(&mut ctx, w, t.wty());
+                        kinds.push(vt);
+                    }
+                    X::SIMEXTARGSIZE { cref, exp, .. } => {
+                        let n = arg_name(cref)?;
+                        let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
+                        ctx.emit(I::LocalGet(local));
+                        let w = compile_exp(&mut ctx, exp)?;
+                        coerce(&mut ctx, w, WTy::I32);
+                        ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+                        kinds.push(VTy::I32);
+                    }
+                    X::SIMNOEXTARG => return Err(NOT_LOWERED),
+                }
+            }
+            let ret = match &**extReturn {
+                X::SIMEXTARG { cref, type_, .. } => {
+                    let t = sig_ty_quiet(type_)?;
+                    Some((arg_name(cref)?, ext_vty(&t)?))
+                }
+                X::SIMNOEXTARG => None,
+                _ => return Err(NOT_LOWERED),
+            };
+            ctx.emit(Op::CCall(Arc::new(CFn {
+                name: extName.to_string().into(),
+                params: kinds.into(),
+                result: ret.as_ref().map(|(_, vt)| *vt),
+                agg: None,
+            })));
+            // `extFunCallVarcopy`; a String output is `omc_string_new` of the
+            // bytes.
+            let new_string = |ctx: &mut FnCtx, t: &SigTy| {
+                if *t == SigTy::Str {
+                    ctx.emit(call("omc_string_new", &[A::P], Some(A::P)));
+                }
+            };
+            if let Some((n, _)) = &ret {
+                let (local, t) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
+                new_string(&mut ctx, &t);
+                ctx.emit(I::LocalSet(local));
+            }
+            for (n, slot, vt) in &copies {
+                let (local, t) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
+                ctx.emit(I::LocalGet(*slot));
+                ctx.emit(c_runtime::scalar_load(*vt, 0));
+                new_string(&mut ctx, &t);
+                ctx.emit(I::LocalSet(local));
+            }
+            for s in strings {
+                c_runtime::release_string(&mut ctx, s);
+            }
+            for a in &**extArgs {
+                if let X::SIMEXTARG {
+                    cref,
+                    isInput,
                     outputIndex,
                     isArray: true,
                     type_,
                     ..
-                } => {
+                } = &**a
+                    && *outputIndex > 0
+                    && matches!(c_arrays::scalar_array(&sig_ty_quiet(type_)?), Some((SigTy::Int, _)))
+                {
                     let n = arg_name(cref)?;
-                    let t = sig_ty_quiet(type_)?;
-                    let (elem, _) = c_arrays::scalar_array(&t).ok_or(NOT_LOWERED)?;
-                    let src = match packed.get(&n) {
-                        Some(p) => *p,
-                        None => ctx.locals.get(&n).ok_or(NOT_LOWERED)?.0,
-                    };
-                    let _ = (outputIndex, c_arrays::short(elem)?);
-                    // `data_of_<t>_c89_array` is `(arr).data`.
-                    ctx.emit(I::LocalGet(src));
-                    ctx.emit(Op::PtrLoad(c_arrays::DATA));
-                    kinds.push(VTy::Ptr);
-                }
-                X::SIMEXTARG {
-                    cref,
-                    isInput,
-                    outputIndex,
-                    type_,
-                    ..
-                } => {
-                    let n = arg_name(cref)?;
-                    let t = sig_ty_quiet(type_)?;
-                    let vt = ext_vty(&t)?;
                     let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
-                    let by_pointer = *outputIndex > 0 || (!*isInput && t != SigTy::Ptr && t != SigTy::Str);
-                    if t == SigTy::Str && !by_pointer {
-                        // `omc_string_data`: the bytes follow the length.
-                        ctx.emit(I::LocalGet(local));
-                        ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
-                        ctx.emit(I::I32Add);
-                        kinds.push(VTy::Ptr);
-                    } else if by_pointer {
-                        let slot = ctx.alloc_temp(VTy::Ptr);
-                        ctx.emit(Op::CScratch(8));
-                        ctx.emit(I::LocalTee(slot));
-                        if *outputIndex == 0 {
-                            // A protected variable: its value in, nothing back.
-                            ctx.emit(I::LocalGet(slot));
+                    match (*isInput, packed.get(&n)) {
+                        (true, Some(p)) => {
+                            ctx.emit(I::LocalGet(*p));
                             ctx.emit(I::LocalGet(local));
-                            ctx.emit(c_runtime::scalar_store(vt, 0));
-                        } else {
-                            copies.push((n, slot, vt));
+                            ctx.emit(call("unpack_copy_integer_array", &[A::P, A::P], None));
                         }
-                        kinds.push(VTy::Ptr);
-                    } else {
-                        ctx.emit(I::LocalGet(local));
-                        kinds.push(vt);
-                    }
-                }
-                X::SIMEXTARGEXP { exp, type_ } => {
-                    let t = sig_ty_quiet(type_)?;
-                    let vt = ext_vty(&t)?;
-                    if t == SigTy::Str {
-                        let s = c_runtime::emit_string(&mut ctx, exp)?;
-                        ctx.emit(I::LocalGet(s));
-                        ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
-                        ctx.emit(I::I32Add);
-                        strings.push(s);
-                        kinds.push(VTy::Ptr);
-                        continue;
-                    }
-                    if vt == VTy::Ptr {
-                        return Err(NOT_LOWERED);
-                    }
-                    let w = compile_exp(&mut ctx, exp)?;
-                    coerce(&mut ctx, w, t.wty());
-                    kinds.push(vt);
-                }
-                X::SIMEXTARGSIZE { cref, exp, .. } => {
-                    let n = arg_name(cref)?;
-                    let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
-                    ctx.emit(I::LocalGet(local));
-                    let w = compile_exp(&mut ctx, exp)?;
-                    coerce(&mut ctx, w, WTy::I32);
-                    ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
-                    kinds.push(VTy::I32);
-                }
-                X::SIMNOEXTARG => return Err(NOT_LOWERED),
-            }
-        }
-        let ret = match &**extReturn {
-            X::SIMEXTARG { cref, type_, .. } => {
-                let t = sig_ty_quiet(type_)?;
-                Some((arg_name(cref)?, ext_vty(&t)?))
-            }
-            X::SIMNOEXTARG => None,
-            _ => return Err(NOT_LOWERED),
-        };
-        ctx.emit(Op::CCall(Arc::new(CFn {
-            name: extName.to_string().into(),
-            params: kinds.into(),
-            result: ret.as_ref().map(|(_, vt)| *vt),
-            agg: None,
-        })));
-        // `extFunCallVarcopy`; a String output is `omc_string_new` of the
-        // bytes.
-        let new_string = |ctx: &mut FnCtx, t: &SigTy| {
-            if *t == SigTy::Str {
-                ctx.emit(call("omc_string_new", &[A::P], Some(A::P)));
-            }
-        };
-        if let Some((n, _)) = &ret {
-            let (local, t) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
-            new_string(&mut ctx, &t);
-            ctx.emit(I::LocalSet(local));
-        }
-        for (n, slot, vt) in &copies {
-            let (local, t) = ctx.locals.get(n).cloned().ok_or(NOT_LOWERED)?;
-            ctx.emit(I::LocalGet(*slot));
-            ctx.emit(c_runtime::scalar_load(*vt, 0));
-            new_string(&mut ctx, &t);
-            ctx.emit(I::LocalSet(local));
-        }
-        for s in strings {
-            c_runtime::release_string(&mut ctx, s);
-        }
-        for a in &**extArgs {
-            if let X::SIMEXTARG {
-                cref,
-                isInput,
-                outputIndex,
-                isArray: true,
-                type_,
-                ..
-            } = &**a
-                && *outputIndex > 0
-                && matches!(c_arrays::scalar_array(&sig_ty_quiet(type_)?), Some((SigTy::Int, _)))
-            {
-                let n = arg_name(cref)?;
-                let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
-                match (*isInput, packed.get(&n)) {
-                    (true, Some(p)) => {
-                        ctx.emit(I::LocalGet(*p));
-                        ctx.emit(I::LocalGet(local));
-                        ctx.emit(call("unpack_copy_integer_array", &[A::P, A::P], None));
-                    }
-                    _ => {
-                        ctx.emit(I::LocalGet(local));
-                        ctx.emit(call("unpack_integer_array", &[A::P], None));
+                        _ => {
+                            ctx.emit(I::LocalGet(local));
+                            ctx.emit(call("unpack_integer_array", &[A::P], None));
+                        }
                     }
                 }
             }
@@ -468,6 +474,217 @@ pub(crate) fn compile_native_external(
         }
     };
     Ok(vec![outer, body])
+}
+
+/// `extFunCallF77`: arrays in Fortran order in `_ext` copies, every other
+/// argument by address.
+fn emit_f77_call(
+    ctx: &mut FnCtx,
+    ext_name: &ArcStr,
+    ext_args: &List<metamodelica::Ref<SimCodeFunction::SimExtArg::SimExtArg>>,
+    ext_return: &SimCodeFunction::SimExtArg::SimExtArg,
+    bis: &[(String, SigTy)],
+) -> Result<()> {
+    use SimCodeFunction::SimExtArg::SimExtArg as X;
+    use we::Instruction as I;
+    let local = |ctx: &FnCtx, n: &str| ctx.locals.get(n).cloned().ok_or(NOT_LOWERED);
+    let scratch = |ctx: &mut FnCtx| {
+        let slot = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(Op::CScratch(8));
+        ctx.emit(I::LocalSet(slot));
+        slot
+    };
+    let store = |ctx: &mut FnCtx, slot: u32, vt: VTy| {
+        let value = ctx.alloc_temp(vt);
+        ctx.emit(I::LocalSet(value));
+        ctx.emit(I::LocalGet(slot));
+        ctx.emit(I::LocalGet(value));
+        ctx.emit(c_runtime::scalar_store(vt, 0));
+    };
+    // `extFunCallVardeclF77` and `extFunCallBiVarF77`: the Fortran copies of
+    // the arrays, and a slot for each scalar output.
+    let mut ext: HashMap<String, u32> = HashMap::default();
+    let mut to_f77 = |ctx: &mut FnCtx, n: &str, t: &SigTy| -> Result<()> {
+        if ext.contains_key(n) {
+            return Ok(());
+        }
+        let (src, _) = local(ctx, n)?;
+        let (elem, _) = c_arrays::scalar_array(t).ok_or(NOT_LOWERED)?;
+        let slot = c_arrays::array_slot(ctx)?;
+        ctx.emit(I::LocalGet(src));
+        ctx.emit(I::LocalGet(slot));
+        ctx.emit(call(
+            format!("convert_alloc_{}_array_to_f77", c_arrays::short(elem)?),
+            &[A::P, A::P],
+            None,
+        ));
+        ext.insert(n.to_string(), slot);
+        Ok(())
+    };
+    let mut outputs: Vec<(String, u32, SigTy)> = Vec::new();
+    for a in &**ext_args {
+        let X::SIMEXTARG {
+            cref,
+            isInput,
+            outputIndex,
+            isArray,
+            type_,
+            ..
+        } = &**a
+        else {
+            continue;
+        };
+        let n = arg_name(cref)?;
+        let t = sig_ty_quiet(type_)?;
+        if *isArray && (*isInput || *outputIndex > 0) {
+            to_f77(ctx, &n, &t)?;
+        } else if *outputIndex > 0 && !outputs.iter().any(|(m, ..)| *m == n) {
+            let vt = ext_vty(&t)?;
+            let slot = scratch(ctx);
+            ctx.emit(match vt {
+                VTy::F64 => I::F64Const(0.0.into()),
+                _ => I::I32Const(0),
+            });
+            store(ctx, slot, vt);
+            outputs.push((n, slot, t));
+        }
+    }
+    for (n, t) in bis {
+        if c_arrays::scalar_array(t).is_some() {
+            to_f77(ctx, n, t)?;
+        }
+    }
+    // `extArgF77`.
+    let mut kinds = Vec::new();
+    let mut strings = Vec::new();
+    for a in &**ext_args {
+        match &**a {
+            X::SIMEXTARG {
+                cref, isArray: true, ..
+            } => {
+                let slot = *ext.get(&arg_name(cref)?).ok_or(NOT_LOWERED)?;
+                ctx.emit(I::LocalGet(slot));
+                ctx.emit(Op::PtrLoad(c_arrays::DATA));
+            }
+            X::SIMEXTARG {
+                cref,
+                outputIndex,
+                type_,
+                ..
+            } => {
+                let n = arg_name(cref)?;
+                let t = sig_ty_quiet(type_)?;
+                let (value, _) = local(ctx, &n)?;
+                if t == SigTy::Str {
+                    ctx.emit(I::LocalGet(value));
+                    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                    ctx.emit(I::I32Add);
+                } else if *outputIndex > 0 {
+                    let (_, slot, _) = outputs.iter().find(|(m, ..)| *m == n).ok_or(NOT_LOWERED)?;
+                    ctx.emit(I::LocalGet(*slot));
+                } else {
+                    let slot = scratch(ctx);
+                    ctx.emit(I::LocalGet(value));
+                    store(ctx, slot, ext_vty(&t)?);
+                    ctx.emit(I::LocalGet(slot));
+                }
+            }
+            X::SIMEXTARGEXP { exp, type_ } => {
+                let t = sig_ty_quiet(type_)?;
+                if t == SigTy::Str {
+                    let s = c_runtime::emit_string(ctx, exp)?;
+                    ctx.emit(I::LocalGet(s));
+                    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                    ctx.emit(I::I32Add);
+                    strings.push(s);
+                } else {
+                    let vt = ext_vty(&t)?;
+                    if vt == VTy::Ptr {
+                        return Err(NOT_LOWERED);
+                    }
+                    let slot = scratch(ctx);
+                    let w = compile_exp(ctx, exp)?;
+                    coerce(ctx, w, t.wty());
+                    store(ctx, slot, vt);
+                    ctx.emit(I::LocalGet(slot));
+                }
+            }
+            X::SIMEXTARGSIZE { cref, exp, .. } => {
+                let (array, _) = local(ctx, &arg_name(cref)?)?;
+                let slot = scratch(ctx);
+                ctx.emit(I::LocalGet(array));
+                let w = compile_exp(ctx, exp)?;
+                coerce(ctx, w, WTy::I32);
+                ctx.emit(call("size_of_dimension_base_array", &[A::Arr, A::I], Some(A::I)));
+                store(ctx, slot, VTy::I32);
+                ctx.emit(I::LocalGet(slot));
+            }
+            X::SIMNOEXTARG => return Err(NOT_LOWERED),
+        }
+        kinds.push(VTy::Ptr);
+    }
+    let ret = match ext_return {
+        X::SIMEXTARG { cref, type_, .. } => {
+            let t = sig_ty_quiet(type_)?;
+            if c_arrays::scalar_array(&t).is_some() || t == SigTy::Str {
+                return Err(NOT_LOWERED);
+            }
+            Some((arg_name(cref)?, ext_vty(&t)?))
+        }
+        X::SIMNOEXTARG => None,
+        _ => return Err(NOT_LOWERED),
+    };
+    ctx.emit(Op::CCall(Arc::new(CFn {
+        name: format!("{ext_name}_").into(),
+        params: kinds.into(),
+        result: ret.as_ref().map(|(_, vt)| *vt),
+        agg: None,
+    })));
+    if let Some((n, _)) = &ret {
+        let (value, _) = local(ctx, n)?;
+        ctx.emit(I::LocalSet(value));
+    }
+    for s in strings {
+        c_runtime::release_string(ctx, s);
+    }
+    // `extFunCallVarcopyF77`.
+    for (n, slot, t) in &outputs {
+        let (value, _) = local(ctx, n)?;
+        ctx.emit(I::LocalGet(*slot));
+        ctx.emit(c_runtime::scalar_load(ext_vty(t)?, 0));
+        ctx.emit(I::LocalSet(value));
+    }
+    let mut copied = Vec::new();
+    for a in &**ext_args {
+        if let X::SIMEXTARG {
+            cref,
+            outputIndex,
+            isArray: true,
+            type_,
+            ..
+        } = &**a
+            && *outputIndex > 0
+        {
+            let n = arg_name(cref)?;
+            if copied.contains(&n) {
+                continue;
+            }
+            let t = sig_ty_quiet(type_)?;
+            let (elem, _) = c_arrays::scalar_array(&t).ok_or(NOT_LOWERED)?;
+            let (out, _) = local(ctx, &n)?;
+            ctx.emit(I::LocalGet(out));
+            ctx.emit(call("omc_array_release", &[A::P], None));
+            ctx.emit(I::LocalGet(*ext.get(&n).ok_or(NOT_LOWERED)?));
+            ctx.emit(I::LocalGet(out));
+            ctx.emit(call(
+                format!("convert_alloc_{}_array_from_f77", c_arrays::short(elem)?),
+                &[A::P, A::P],
+                None,
+            ));
+            copied.push(n);
+        }
+    }
+    Ok(())
 }
 
 /// `omc_assert(threadData, info, "%s", message)`.
