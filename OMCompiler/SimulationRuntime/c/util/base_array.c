@@ -871,6 +871,44 @@ void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts,
     }
 }
 
+void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    int i, j, r;
+    size_t n_sub = 1, n_super = 1, c = 0, part;
+    _index_t new_k_dim_size = 0;
+
+    omc_assert_macro(n > 0 && k >= 1 && elts[0].ndims >= k);
+    for (i = 0; i < n; i++) {
+        omc_assert_macro(elts[0].ndims == elts[i].ndims);
+        for (j = 0; j < elts[0].ndims; j++) {
+            omc_assert_macro(j == k - 1 || elts[0].dim_size[j] == elts[i].dim_size[j]);
+        }
+        new_k_dim_size += elts[i].dim_size[k - 1];
+    }
+    for (i = 0; i < k - 1; i++) {
+        n_super *= elts[0].dim_size[i];
+    }
+    for (i = k; i < elts[0].ndims; i++) {
+        n_sub *= elts[0].dim_size[i];
+    }
+    dest->ndims = elts[0].ndims;
+    dest->dim_size = size_alloc(dest->ndims);
+    for (j = 0; j < dest->ndims; j++) {
+        dest->dim_size[j] = elts[0].dim_size[j];
+    }
+    dest->dim_size[k - 1] = new_k_dim_size;
+    dest->flexible = 0;
+    dest->owns_data = 1;
+    dest->data = generic_alloc(n_super * new_k_dim_size * n_sub, sze);
+    for (i = 0; i < (int) n_super; i++) {
+        for (r = 0; r < n; r++) {
+            part = elts[r].dim_size[k - 1] * n_sub;
+            memcpy((char*)dest->data + c * sze, (const char*)elts[r].data + i * part * sze, part * sze);
+            c += part;
+        }
+    }
+}
+
 size_t omc_array_bounds_error(int dim, _index_t dim_size, _index_t sub)
 {
     omc_assert(NULL, omc_dummyFileInfo, "Dimension %d has bounds 1..%d, got array subscript %d", dim, (int)dim_size, (int)sub);

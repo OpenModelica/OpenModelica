@@ -126,6 +126,9 @@ void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *d
 /* array_alloc_<type>_array for the n arrays in elts, whose elements have sze
    bytes: the array of them, without the variable arguments. */
 void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze);
+/* cat_alloc_<t>_array of the n arrays at elts, for elements of sze bytes
+   that are not reference counted. */
+void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze);
 
 /* Take a reference to what this array holds, so that a second base_array_t (a
    copy of the struct, or an output handed to a caller) can own it too. */

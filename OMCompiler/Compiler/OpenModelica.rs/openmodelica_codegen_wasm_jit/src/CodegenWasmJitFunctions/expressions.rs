@@ -270,6 +270,11 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             let DAE::Exp::CALL { path, expLst, attr } = &**exp else {
                 return Err("CodegenWasmJit: tuple subscript of a non-call expression");
             };
+            if ctx.c_mode()
+                && let Some(w) = c_runtime::compile_tsub(ctx, path, expLst, attr, *ix)?
+            {
+                return Ok(w);
+            }
             let results = compile_call(ctx, path, expLst, attr)?;
             let want = (*ix as usize)
                 .checked_sub(1)

@@ -229,6 +229,27 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             }
         }
         E::RECORD { ty, exps, comp, .. } => compile_record_exp(ctx, ty, exps, comp),
+        // `cond ? a : b`: the record of the branch taken.
+        E::IFEXP {
+            expCond,
+            expThen,
+            expElse,
+        } => {
+            use we::Instruction as I;
+            let out = ctx.alloc_temp(VTy::Ptr);
+            let c = compile_exp(ctx, expCond)?;
+            coerce(ctx, c, WTy::I32);
+            ctx.emit(I::If(we::BlockType::Empty));
+            let a = compile_struct(ctx, expThen)?;
+            ctx.emit(I::LocalGet(a));
+            ctx.emit(I::LocalSet(out));
+            ctx.emit(I::Else);
+            let b = compile_struct(ctx, expElse)?;
+            ctx.emit(I::LocalGet(b));
+            ctx.emit(I::LocalSet(out));
+            ctx.emit(I::End);
+            Ok(out)
+        }
         _ => Err(not_lowered("compile_struct:230")),
     }
 }
@@ -387,6 +408,61 @@ pub(super) fn assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) 
         return Ok(true);
     }
     assign_member(ctx, &t, ptr, rhs, false)?;
+    Ok(true)
+}
+
+/// An output of type `r` of a call, in `vals`, into a record variable of the
+/// function or a member of one: `false` if the target is neither.
+pub(super) fn assign_output(ctx: &mut FnCtx, target: &DAE::Exp, r: &SigTy, vals: &[u32]) -> Result<bool> {
+    use we::Instruction as I;
+    let DAE::Exp::CREF { componentRef, .. } = target else {
+        return Ok(false);
+    };
+    if struct_record(r).is_some() {
+        // A record output nobody takes goes at `_return:` with its slot.
+        match &**componentRef {
+            DAE::ComponentRef::WILD => return Ok(true),
+            DAE::ComponentRef::CREF_IDENT {
+                ident, subscriptLst, ..
+            } if subscriptLst.is_empty() => {
+                if let Some((local, t)) = ctx.locals.get(ident.as_str()).cloned()
+                    && struct_record(&t).is_some()
+                {
+                    ctx.emit(I::LocalGet(vals[0]));
+                    ctx.emit(I::LocalGet(local));
+                    ctx.emit(call(format!("{}_copy_p", c_type(&t)?), &[A::P, A::P], None));
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    if !is_member(ctx, componentRef) {
+        return Ok(false);
+    }
+    let (ptr, t, subs) = member_addr(ctx, componentRef)?;
+    if !subs.is_empty() {
+        return Err(not_lowered("assign_output"));
+    }
+    match &t {
+        SigTy::Real | SigTy::Int | SigTy::Bool => {
+            ctx.emit(I::LocalGet(ptr));
+            ctx.emit(I::LocalGet(vals[0]));
+            ctx.emit(c_runtime::scalar_store(t.vty(), 0));
+        }
+        SigTy::Str => {
+            let old = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(I::LocalGet(ptr));
+            ctx.emit(Op::PtrLoad(0));
+            ctx.emit(I::LocalSet(old));
+            ctx.emit(I::LocalGet(ptr));
+            ctx.emit(I::LocalGet(vals[0]));
+            ctx.emit(Op::PtrStore(0));
+            c_runtime::release_string(ctx, old);
+        }
+        _ if c_arrays::scalar_array(&t).is_some() => c_arrays::copy_into(ctx, vals[0], ptr, &t)?,
+        _ => return Err(not_lowered("assign_output")),
+    }
     Ok(true)
 }
 

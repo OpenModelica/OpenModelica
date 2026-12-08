@@ -238,7 +238,9 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str) -> 
     native.objects.extend(objects);
     // `_functions.c` compiles the code of the `Include` annotations.
     let includes = lst(&sim_code.modelInfo.functions).any(|f| match &**f {
-        SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { includes, .. } => !includes.is_empty(),
+        SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { includes, .. } => !(&**includes)
+            .into_iter()
+            .all(|inc| crate::CodegenWasmJitFunctions::c_external::declares_only(inc)),
         _ => false,
     });
     if all_functions && !includes {

@@ -474,6 +474,12 @@ pub(super) fn emit_function_call_values(
             let slot = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(Op::CScratch(size(r)));
             ctx.emit(we::Instruction::LocalSet(slot));
+            // The callee releases the String the output held.
+            if *r == SigTy::Str {
+                ctx.emit(we::Instruction::LocalGet(slot));
+                ctx.emit(Op::CSize(0));
+                ctx.emit(Op::PtrStore(0));
+            }
             slots.push((k, slot));
         }
     }
@@ -566,6 +572,42 @@ pub(super) fn emit_function_call(
         ctx.emit(we::Instruction::LocalGet(v));
     }
     Ok(f.results.clone())
+}
+
+/// `daeExpTsub`: output `ix` of a call of a generated function, a scalar;
+/// `None` if the function is not one of the C functions.
+pub(super) fn compile_tsub(
+    ctx: &mut FnCtx,
+    path: &Absyn::Path,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    attr: &DAE::CallAttributes,
+    ix: i32,
+) -> Result<Option<WTy>> {
+    if attr.builtin || attr.isFunctionPointerCall {
+        return Ok(None);
+    }
+    let mangled = mangle(path)?;
+    let Some(functions) = ctx.c_function(&mangled) else {
+        return Ok(None);
+    };
+    let f = &functions[&mangled];
+    let k = usize::try_from(ix - 1).map_err(|_| "CodegenNative: tuple subscript out of range")?;
+    let r = f
+        .results
+        .get(k)
+        .cloned()
+        .ok_or("CodegenNative: tuple subscript out of range")?;
+    if !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool) {
+        return Err("CodegenNative: tuple subscript of this type not lowered");
+    }
+    let outs = emit_function_call_values(ctx, f, args, &attr.ty)?;
+    for (j, (o, t)) in outs.iter().zip(&f.results).enumerate() {
+        if j != k && *t == SigTy::Str {
+            release_string(ctx, o[0]);
+        }
+    }
+    ctx.emit(we::Instruction::LocalGet(outs[k][0]));
+    Ok(Some(r.wty()))
 }
 
 /// An `if` whose condition almost never holds: the `nop` in front marks it, as

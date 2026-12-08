@@ -286,6 +286,9 @@ pub(super) fn compile_tuple_assign(
             return Err("CodegenWasmJit: tuple assignment names more targets than the call returns");
         }
         for ((lhs_exp, vals), r) in lhs_v.iter().zip(&outs).zip(&f.results) {
+            if c_records::assign_output(ctx, lhs_exp, r, vals)? {
+                continue;
+            }
             match flat_var_ref(ctx, lhs_exp).cloned() {
                 Some(v) => {
                     for (src, dst) in vals.iter().zip(&v.locals) {

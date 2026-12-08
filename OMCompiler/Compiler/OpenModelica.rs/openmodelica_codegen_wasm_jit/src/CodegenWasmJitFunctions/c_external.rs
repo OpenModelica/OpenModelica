@@ -59,7 +59,7 @@ pub(crate) fn compile_native_external(
     }
     // The code of an `Include` annotation, also a header it includes, can
     // define the function static: the C body is compiled with it.
-    if !includes.is_empty() {
+    if !(&**includes).into_iter().all(|inc| declares_only(inc)) {
         note_decline(|| "external function with an Include annotation".to_string());
         return Err(NOT_LOWERED);
     }
@@ -685,6 +685,26 @@ fn emit_f77_call(
         }
     }
     Ok(())
+}
+
+/// Whether `include` only includes headers of ModelicaExternalC, which
+/// declare the functions of the libraries that OpenModelica links.
+pub(crate) fn declares_only(include: &str) -> bool {
+    const HEADERS: [&str; 8] = [
+        "ModelicaFFT.h",
+        "ModelicaIO.h",
+        "ModelicaInternal.h",
+        "ModelicaMatIO.h",
+        "ModelicaRandom.h",
+        "ModelicaStandardTables.h",
+        "ModelicaStrings.h",
+        "ModelicaUtilities.h",
+    ];
+    include.lines().map(str::trim).filter(|l| !l.is_empty()).all(|l| {
+        l.strip_prefix("#include")
+            .map(|h| h.trim().trim_matches(|c| matches!(c, '"' | '<' | '>')))
+            .is_some_and(|h| HEADERS.contains(&h))
+    })
 }
 
 /// `omc_assert(threadData, info, "%s", message)`.

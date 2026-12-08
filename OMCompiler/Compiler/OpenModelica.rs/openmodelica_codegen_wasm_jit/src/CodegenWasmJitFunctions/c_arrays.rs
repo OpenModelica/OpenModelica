@@ -508,6 +508,48 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 _ => Err(not_lowered("compile_array:tsub")),
             }
         }
+        // `cat_alloc_<t>_array(k, &tmp, n, &a1, ...)`.
+        E::CALL { path, expLst, attr }
+            if attr.builtin && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "cat") =>
+        {
+            use we::Instruction as I;
+            let elem = elem_of(&sig_ty(&attr.ty)?)?;
+            if elem == SigTy::Str {
+                return Err(not_lowered("compile_array:cat"));
+            }
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            let [dim, arrays @ ..] = args.as_slice() else {
+                return Err(not_lowered("compile_array:cat"));
+            };
+            let w = compile_exp(ctx, dim)?;
+            coerce(ctx, w, WTy::I32);
+            let k = ctx.alloc_temp(WTy::I32);
+            ctx.emit(I::LocalSet(k));
+            let parts = arrays
+                .iter()
+                .map(|a| compile_array(ctx, a))
+                .collect::<Result<Vec<u32>>>()?;
+            let elts = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(Op::CScratch(BASE_ARRAY_SIZE * parts.len().max(1) as u32));
+            ctx.emit(I::LocalSet(elts));
+            for (j, part) in parts.iter().enumerate() {
+                for off in (0..BASE_ARRAY_SIZE).step_by(8) {
+                    ctx.emit(I::LocalGet(elts));
+                    ctx.emit(I::LocalGet(*part));
+                    ctx.emit(Op::PtrLoad(off));
+                    ctx.emit(Op::PtrStore(j as u32 * BASE_ARRAY_SIZE + off));
+                }
+            }
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            ctx.emit(I::LocalGet(k));
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(I::I32Const(parts.len() as i32));
+            ctx.emit(I::LocalGet(elts));
+            ctx.emit(Op::CSize(elem_size(&elem)));
+            ctx.emit(call("omc_array_cat_alloc", &[A::I, A::P, A::I, A::P, A::P], None));
+            Ok(dst)
+        }
         E::CALL { path, expLst, attr }
             if attr.builtin
                 && matches!(&**path, Absyn::Path::IDENT { name } if matches!(name.as_str(), "fill" | "identity")) =>
@@ -1176,10 +1218,12 @@ pub(super) fn assign_from(ctx: &mut FnCtx, target: &DAE::Exp, src: u32) -> Resul
     else {
         return match &**componentRef {
             DAE::ComponentRef::WILD => Ok(()),
+            _ if ctx.native_fn.is_none() && ctx.sim.is_some() => sim_copy_into(ctx, componentRef, src),
             _ => Err(not_lowered("assign_from:789")),
         };
     };
     match ctx.locals.get(ident.as_str()).cloned() {
+        None if ctx.native_fn.is_none() && ctx.sim.is_some() => sim_copy_into(ctx, componentRef, src),
         Some((local, t)) if subscriptLst.is_empty() && value_array(&t).is_some() => {
             let elem = elem_of(&t)?;
             copy_data(ctx, src, local, &elem);
