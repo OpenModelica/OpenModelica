@@ -8,7 +8,8 @@
 // Array equations of slices (der(T) = Q[1:n] - Q[2:n+1] with
 // Q = cat(1, {a}, k * (T[1:n-1] - T[2:n]), {0})) are elementwise: the row of
 // der(T[i]) depends on T[i - 1], T[i], T[i + 1] (and T[1] through the boundary),
-// not on the whole slices T[1:n-1], T[2:n].
+// not on the whole slices T[1:n-1], T[2:n]. The slices are blocks of T and Q
+// in the generated code, not copies made with an index spec.
 
 loadString("
 model resizableSparsityArrayEqn
@@ -28,6 +29,7 @@ model resizableSparsityArrayEqnRef20 = resizableSparsityArrayEqn(n = 20);
 buildModel(resizableSparsityArrayEqn, stopTime = 1); getErrorString();
 // no slice of T as dependency of a row
 system("grep -q 'SEED_ODE_JAC.T\\[UNKNOWN_SUBSCRIPT [^]]*:' resizableSparsityArrayEqn_12jac.c");
+system("grep -q index_alloc_real_array resizableSparsityArrayEqn*.c");
 system("./resizableSparsityArrayEqn -override=n=20 -r=resizableSparsityArrayEqn_20.mat", "resizableSparsityArrayEqn_20.log");
 
 setCommandLineOptions("--resizableArrays=false"); getErrorString();
@@ -39,6 +41,7 @@ abs(val(T[20], 1, "resizableSparsityArrayEqn_20.mat") - val(T[20], 1, "resizable
 // ""
 // {"resizableSparsityArrayEqn", "resizableSparsityArrayEqn_init.xml"}
 // ""
+// 1
 // 1
 // 0
 // true
