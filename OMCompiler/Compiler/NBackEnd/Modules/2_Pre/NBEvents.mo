@@ -1560,7 +1560,7 @@ public
       algorithm
         neg_cond := match cond
           case Expression.END() then cond;  // FIXME what to do with END?
-          else Expression.logicNegate(cond);
+          else Expression.logicNegateCheckType(cond);
         end match;
       end logicNegateOrEnd;
     algorithm

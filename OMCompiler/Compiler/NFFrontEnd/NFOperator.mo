@@ -653,6 +653,11 @@ public
   function makeAdd
     input Type ty;
     output Operator op = OPERATOR(ty, Op.ADD, false);
+  end makeAdd;
+
+  function makeAddCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.ADD, false);
   algorithm
     () := match Type.arrayElementType(ty)
       case Type.INTEGER() then ();
@@ -663,9 +668,14 @@ public
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
     end match;
-  end makeAdd;
+  end makeAddCheckType;
 
   function makeSub
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.SUB, false);
+  end makeSub;
+
+  function makeSubCheckType
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB, false);
   algorithm
@@ -677,9 +687,14 @@ public
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
     end match;
-  end makeSub;
+  end makeSubCheckType;
 
   function makeMul
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.MUL, false);
+  end makeMul;
+
+  function makeMulCheckType
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL, false);
   algorithm
@@ -691,7 +706,7 @@ public
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
       then fail();
     end match;
-  end makeMul;
+  end makeMulCheckType;
 
   function makeScalarProduct
     input Type ty;
@@ -712,44 +727,16 @@ public
   function makeAddEW
     input Type ty;
     output Operator op = OPERATOR(ty, Op.ADD_EW, false);
-  algorithm
-    () := match Type.arrayElementType(ty)
-      case Type.INTEGER() then ();
-      case Type.REAL() then ();
-      case Type.STRING() then ();
-      case Type.UNKNOWN() then ();
-      else algorithm
-        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
-      then fail();
-    end match;
   end makeAddEW;
 
   function makeSubEW
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB_EW, false);
-  algorithm
-    () := match Type.arrayElementType(ty)
-      case Type.INTEGER() then ();
-      case Type.REAL() then ();
-      case Type.UNKNOWN() then ();
-      else algorithm
-        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
-      then fail();
-    end match;
   end makeSubEW;
 
   function makeMulEW
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL_EW, false);
-  algorithm
-    () := match Type.arrayElementType(ty)
-      case Type.INTEGER() then ();
-      case Type.REAL() then ();
-      case Type.UNKNOWN() then ();
-      else algorithm
-        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
-      then fail();
-    end match;
   end makeMulEW;
 
   function makeDivEW
@@ -765,6 +752,11 @@ public
   function makeAnd
     input Type ty;
     output Operator op = OPERATOR(ty, Op.AND, false);
+  end makeAnd;
+
+  function makeAndCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.AND, false);
   algorithm
     () := match Type.arrayElementType(ty)
       case Type.BOOLEAN() then ();
@@ -773,22 +765,19 @@ public
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
       then fail();
     end match;
-  end makeAnd;
+  end makeAndCheckType;
 
   function makeOr
     input Type ty;
     output Operator op = OPERATOR(ty, Op.OR, false);
-  algorithm
-    () := match Type.arrayElementType(ty)
-      case Type.BOOLEAN() then ();
-      case Type.UNKNOWN() then ();
-      else algorithm
-        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
-      then fail();
-    end match;
   end makeOr;
 
   function makeNot
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.NOT, false);
+  end makeNot;
+
+  function makeNotCheckType
     input Type ty;
     output Operator op = OPERATOR(ty, Op.NOT, false);
   algorithm
@@ -799,7 +788,7 @@ public
         Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
       then fail();
     end match;
-  end makeNot;
+  end makeNotCheckType;
 
   function makeLess
     input Type ty;
