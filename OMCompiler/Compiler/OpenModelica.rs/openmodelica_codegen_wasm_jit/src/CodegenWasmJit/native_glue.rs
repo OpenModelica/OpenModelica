@@ -539,7 +539,7 @@ pub(super) fn glue(
 fn is_native(eq: &SimCode::SimEqSystem, done: &HashSet<i32>) -> bool {
     use SimCode::SimEqSystem as E;
     match eq {
-        E::SES_ALIAS { .. } | E::SES_RESIDUAL { .. } => true,
+        E::SES_ALIAS { .. } | E::SES_RESIDUAL { .. } | E::SES_FOR_RESIDUAL { .. } => true,
         E::SES_ALGORITHM { statements, .. } if statements.is_empty() => true,
         other => general_index(other).is_some_and(|index| done.contains(&index)),
     }
@@ -550,7 +550,7 @@ fn calls(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>) -> Vec<i32> {
     use SimCode::SimEqSystem as E;
     lst(eqs)
         .filter(|eq| match &***eq {
-            E::SES_RESIDUAL { .. } => false,
+            E::SES_RESIDUAL { .. } | E::SES_FOR_RESIDUAL { .. } => false,
             E::SES_ALGORITHM { statements, .. } => !statements.is_empty(),
             _ => true,
         })
@@ -1702,9 +1702,7 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             return None;
         }
         let jacobian = nls.jacobianMatrix.as_ref();
-        if jacobian.is_some_and(|jm| matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. })) {
-            return None;
-        }
+        let resizable = jacobian.filter(|jm| matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. }));
         let crefs: Vec<&metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).collect();
 
         // initializeStaticDataNLS<index>(data, threadData, sysData,
@@ -1749,7 +1747,14 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         }
         b.op(I::LocalGet(3));
         b.op(I::If(we::BlockType::Empty));
-        emit_sparse_pattern(&mut b, 2, offset_of!(S, sparsePattern), jacobian.map(|jm| &**jm))?;
+        match resizable {
+            // `initializeResizableSparsityPattern<NLS>`.
+            Some(jm) => {
+                let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
+                emit_pattern_from_pairs(&mut b, 2, offset_of!(S, sparsePattern), jm, n_cols, crefs.len())?
+            }
+            None => emit_sparse_pattern(&mut b, 2, offset_of!(S, sparsePattern), jacobian.map(|jm| &**jm))?,
+        }
         b.op(I::End);
         if let Some(jm) = jacobian.filter(|jm| !jm.nonlinear.is_empty()) {
             b.op(I::LocalGet(4));
@@ -2107,7 +2112,14 @@ fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix) -> Option<SimCtx> 
     }
     let mut slots = HashMap::default();
     let mut groups = (*sim.array_groups).clone();
-    let vars = lst(&jm.seedVars).chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)));
+    // Without scalarization the results are only in the table.
+    let listed = match scalarized() {
+        true => Vec::new(),
+        false => super::nls_jac::jac_listed_vars(jm),
+    };
+    let vars = lst(&jm.seedVars)
+        .chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)))
+        .chain(listed.iter());
     for var in vars {
         let found = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table).ok()?;
         let region = match &found.varKind {
@@ -2426,12 +2438,6 @@ fn jacobian_file(
                     .ok()?,
                 None => 0,
             };
-            let by_col = super::sparsity::resizable_rows_by_col(jm, n_cols, rows.max(0) as usize)?;
-            let (pair_cols, pair_rows): (Vec<u32>, Vec<u32>) = by_col
-                .iter()
-                .enumerate()
-                .flat_map(|(c, rs)| rs.iter().map(move |&r| (c as u32, r as u32)))
-                .unzip();
             let null = b.local(VTy::Ptr);
             emit_init_jacobian(
                 &mut b,
@@ -2441,55 +2447,14 @@ fn jacobian_file(
                 (has_equations, !constant_eqs.is_empty()),
                 false,
             );
-            let pairs = b.local(VTy::Ptr);
-            b.op(Op::CScratch(core::mem::size_of::<abi::SPARSE_PAIRS>() as u32));
-            b.op(I::LocalSet(pairs));
-            for field in 0..(core::mem::size_of::<abi::SPARSE_PAIRS>() / 8) as u32 {
-                b.op(I::LocalGet(pairs));
-                b.op(Op::CSize(0));
-                b.op(Op::PtrStore(8 * field));
-            }
-            if !pair_cols.is_empty() {
-                let bytes = |v: &[u32]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>();
-                let (cs, rs, k) = (b.local(VTy::Ptr), b.local(VTy::Ptr), b.local(VTy::I32));
-                b.op(Op::CConst(bytes(&pair_cols).into()));
-                b.op(I::LocalSet(cs));
-                b.op(Op::CConst(bytes(&pair_rows).into()));
-                b.op(I::LocalSet(rs));
-                b.op(I::Block(we::BlockType::Empty));
-                b.op(I::Loop(we::BlockType::Empty));
-                b.op(I::LocalGet(k));
-                b.op(I::I32Const(pair_cols.len() as i32));
-                b.op(I::I32Eq);
-                b.op(I::BrIf(1));
-                b.op(I::LocalGet(pairs));
-                for table in [cs, rs] {
-                    b.op(I::LocalGet(table));
-                    b.op(I::LocalGet(k));
-                    b.op(Op::PtrIndex(4));
-                    b.op(I::I32Load(mem_arg(0, 2)));
-                }
-                b.call("addSparsePair", &[VTy::Ptr, VTy::I32, VTy::I32], None);
-                b.op(I::LocalGet(k));
-                b.op(I::I32Const(1));
-                b.op(I::I32Add);
-                b.op(I::LocalSet(k));
-                b.op(I::Br(0));
-                b.op(I::End);
-                b.op(I::End);
-            }
-            let sp = b.local(VTy::Ptr);
-            b.op(I::LocalGet(pairs));
-            b.op(I::I32Const(n_cols as i32));
-            b.call("sparsePatternFromPairs", &[VTy::Ptr, VTy::I32], Some(VTy::Ptr));
-            b.op(I::LocalSet(sp));
-            b.op(I::LocalGet(2));
-            b.op(I::LocalGet(sp));
-            b.op(Op::PtrStore(offset_of!(J, sparsePattern) as u32));
-            b.op(I::LocalGet(sp));
-            b.op(I::I32Const(rows));
-            b.op(I::I32Const(n_cols as i32));
-            b.call("computeColumnColoring", &[VTy::Ptr, VTy::I32, VTy::I32], None);
+            emit_pattern_from_pairs(
+                &mut b,
+                2,
+                offset_of!(J, sparsePattern),
+                jm,
+                n_cols,
+                rows.max(0) as usize,
+            )?;
             b.op(I::I32Const(0));
         } else {
             b.op(I::I32Const(1));
@@ -2608,6 +2573,77 @@ fn jacobian_file(
         work.push(b.job(format!("{prefix}_initialAnalyticJacobian{name}"), Some(VTy::I32)));
     }
     Some(work)
+}
+
+/// The sparsity pattern of the `SPARSITY` of `jm` into the field at `field`
+/// of the struct in local `owner`, as `initialResizableAnalyticJacobians`
+/// and `generateResizableSparseData` fill it: the (column, row) pairs of the
+/// rows with their iterators expanded, `sparsePatternFromPairs` and
+/// `computeColumnColoring`.
+fn emit_pattern_from_pairs(
+    b: &mut Body,
+    owner: u32,
+    field: usize,
+    jm: &SimCode::JacobianMatrix,
+    n_cols: usize,
+    n_rows: usize,
+) -> Option<()> {
+    let by_col = super::sparsity::resizable_rows_by_col(jm, n_cols, n_rows)?;
+    let (pair_cols, pair_rows): (Vec<u32>, Vec<u32>) = by_col
+        .iter()
+        .enumerate()
+        .flat_map(|(c, rs)| rs.iter().map(move |&r| (c as u32, r as u32)))
+        .unzip();
+    let pairs = b.local(VTy::Ptr);
+    b.op(Op::CScratch(core::mem::size_of::<abi::SPARSE_PAIRS>() as u32));
+    b.op(I::LocalSet(pairs));
+    for word in 0..(core::mem::size_of::<abi::SPARSE_PAIRS>() / 8) as u32 {
+        b.op(I::LocalGet(pairs));
+        b.op(Op::CSize(0));
+        b.op(Op::PtrStore(8 * word));
+    }
+    if !pair_cols.is_empty() {
+        let bytes = |v: &[u32]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>();
+        let (cs, rs, k) = (b.local(VTy::Ptr), b.local(VTy::Ptr), b.local(VTy::I32));
+        b.op(Op::CConst(bytes(&pair_cols).into()));
+        b.op(I::LocalSet(cs));
+        b.op(Op::CConst(bytes(&pair_rows).into()));
+        b.op(I::LocalSet(rs));
+        b.op(I::Block(we::BlockType::Empty));
+        b.op(I::Loop(we::BlockType::Empty));
+        b.op(I::LocalGet(k));
+        b.op(I::I32Const(pair_cols.len() as i32));
+        b.op(I::I32Eq);
+        b.op(I::BrIf(1));
+        b.op(I::LocalGet(pairs));
+        for table in [cs, rs] {
+            b.op(I::LocalGet(table));
+            b.op(I::LocalGet(k));
+            b.op(Op::PtrIndex(4));
+            b.op(I::I32Load(mem_arg(0, 2)));
+        }
+        b.call("addSparsePair", &[VTy::Ptr, VTy::I32, VTy::I32], None);
+        b.op(I::LocalGet(k));
+        b.op(I::I32Const(1));
+        b.op(I::I32Add);
+        b.op(I::LocalSet(k));
+        b.op(I::Br(0));
+        b.op(I::End);
+        b.op(I::End);
+    }
+    let sp = b.local(VTy::Ptr);
+    b.op(I::LocalGet(pairs));
+    b.op(I::I32Const(n_cols as i32));
+    b.call("sparsePatternFromPairs", &[VTy::Ptr, VTy::I32], Some(VTy::Ptr));
+    b.op(I::LocalSet(sp));
+    b.op(I::LocalGet(owner));
+    b.op(I::LocalGet(sp));
+    b.op(Op::PtrStore(field as u32));
+    b.op(I::LocalGet(sp));
+    b.op(I::I32Const(n_rows as i32));
+    b.op(I::I32Const(n_cols as i32));
+    b.call("computeColumnColoring", &[VTy::Ptr, VTy::I32, VTy::I32], None);
+    Some(())
 }
 
 /// `initJacobian(jacobian, sizeCols, sizeRows, sizeTmpVars, NULL, evalColumn,

@@ -389,6 +389,14 @@ pub(crate) fn emit_index_list_loop(
 /// A constant `Integer[:]` table as a module-wide object; leaves its element-data
 /// address in a fresh local.
 fn emit_const_int_table(ctx: &mut FnCtx, values: &[i32]) -> Result<u32> {
+    if ctx.c_mode() {
+        let table = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(Op::CConst(
+            values.iter().flat_map(|v| v.to_ne_bytes()).collect::<Vec<u8>>().into(),
+        ));
+        ctx.emit(we::Instruction::LocalSet(table));
+        return Ok(table);
+    }
     let array: List<metamodelica::Ref<DAE::Exp>> = values
         .iter()
         .map(|&v| metamodelica::Ref::new(DAE::Exp::ICONST { integer: v }))

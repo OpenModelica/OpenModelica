@@ -193,7 +193,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
                 ..
             } => lSystem.index,
             // Parts of a system, and other names of an equation.
-            E::SES_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
+            E::SES_RESIDUAL { .. } | E::SES_FOR_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
             other => {
                 *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
                 return None;
@@ -962,9 +962,25 @@ pub(super) fn system_parts(
             E::SES_RESIDUAL { res_index, exp, .. } => {
                 residuals.push((u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?, exp.clone()))
             }
+            // `systemResiduals`: `res[res_index + k]` of iteration `k`.
+            E::SES_FOR_RESIDUAL {
+                res_index,
+                iterators,
+                exp,
+                ..
+            } => {
+                let at = u32::try_from(*res_index).map_err(|_| NOT_LOWERED)?;
+                let exps = super::events::expand_iter_crossing_c(exp, &Some(iterators.clone()))?;
+                for (k, exp) in exps.into_iter().enumerate() {
+                    residuals.push((at + k as u32, exp));
+                }
+            }
             E::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
             E::SES_SIMPLE_ASSIGN { .. }
             | E::SES_ARRAY_CALL_ASSIGN { .. }
+            | E::SES_RESIZABLE_ASSIGN { .. }
+            | E::SES_GENERIC_ASSIGN { .. }
+            | E::SES_ENTWINED_ASSIGN { .. }
             | E::SES_IFEQUATION { .. }
             | E::SES_ALGORITHM { .. }
             | E::SES_WHEN { .. }
