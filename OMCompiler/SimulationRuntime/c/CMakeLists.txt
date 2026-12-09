@@ -7,9 +7,9 @@ project(OpenModelicaSimulationRuntimeC LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
-## glibc hides POSIX declarations in strict ISO C mode.
+## glibc and musl hide POSIX and XSI declarations, e.g. realpath, in strict ISO C mode.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_compile_definitions(_POSIX_C_SOURCE=200809L)
+  add_compile_definitions(_XOPEN_SOURCE=700)
 endif()
 
 ## Enforce standards as strictly as possible
