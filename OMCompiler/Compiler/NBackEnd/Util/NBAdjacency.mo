@@ -5093,29 +5093,34 @@ public
     input UnorderedMap<ComponentRef, Solvability> sol_map;
     input UnorderedSet<ComponentRef> rep_set;
     input Partition.Kind kind;
+  protected
+    Pointer<Variable> var;
   algorithm
     // only do something if its an initial partition
     if Partition.kindIsInitial(kind) then
       for cref in UnorderedSet.toList(occs) loop
-        () := match BVariable.getVarStart(BVariable.getVarPointer(cref, sourceInfo()))
-          local
-            Pointer<Variable> start;
-            ComponentRef start_cref;
+        var := BVariable.getVarPointer(cref, sourceInfo());
+        if not BVariable.isFixed(var) then
+          () := match BVariable.getVarStart(var)
+            local
+              Pointer<Variable> start;
+              ComponentRef start_cref;
 
-          // only save the x -> x.start dependency not the other way around
-          case SOME(start) guard(BVariable.isStart(start)) algorithm
-            start_cref := ComponentRef.copySubscripts(cref, BVariable.getVarName(start));
-            // add the start cref dependency in the same way the original variable occured
-            // but with UNSOLVABLE as it is only relevant for sorting and cannot be solved
-            UnorderedSet.add(start_cref, occs);
-            UnorderedMap.add(start_cref, UnorderedMap.getSafe(cref, dep_map, sourceInfo()), dep_map);
-            UnorderedMap.add(start_cref, Solvability.UNSOLVABLE(), sol_map);
-            if UnorderedSet.contains(cref, rep_set) then
-              UnorderedSet.add(start_cref, rep_set);
-            end if;
-          then ();
-          else ();
-        end match;
+            // only save the x -> x.start dependency not the other way around
+            case SOME(start) guard(BVariable.isStart(start)) algorithm
+              start_cref := ComponentRef.copySubscripts(cref, BVariable.getVarName(start));
+              // add the start cref dependency in the same way the original variable occured
+              // but with UNSOLVABLE as it is only relevant for sorting and cannot be solved
+              UnorderedSet.add(start_cref, occs);
+              UnorderedMap.add(start_cref, UnorderedMap.getSafe(cref, dep_map, sourceInfo()), dep_map);
+              UnorderedMap.add(start_cref, Solvability.UNSOLVABLE(), sol_map);
+              if UnorderedSet.contains(cref, rep_set) then
+                UnorderedSet.add(start_cref, rep_set);
+              end if;
+            then ();
+            else ();
+          end match;
+        end if;
       end for;
     end if;
   end addInitialStartOccurrences;
