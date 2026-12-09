@@ -39,6 +39,10 @@ pub(crate) enum CRegion {
     JacSeed,
     JacTmp,
     JacResult,
+    /// The same of `parentJacobian`, the fourth parameter.
+    ParentJacSeed,
+    ParentJacTmp,
+    ParentJacResult,
     /// `daeModeData->residualVars` and `auxiliaryVars` of DAE mode.
     DaeResidual,
     DaeAux,
@@ -67,6 +71,7 @@ impl CRegion {
     pub(crate) fn root(self) -> u32 {
         match self {
             CRegion::JacSeed | CRegion::JacTmp | CRegion::JacResult => 2,
+            CRegion::ParentJacSeed | CRegion::ParentJacTmp | CRegion::ParentJacResult => 3,
             _ => 0,
         }
     }
@@ -100,9 +105,9 @@ impl CRegion {
             CRegion::RelationsOutside => info(offset_of!(SIMULATION_INFO, relationsOutside)),
             CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
             CRegion::MathEventsPre => info(offset_of!(SIMULATION_INFO, mathEventsValuePre)),
-            CRegion::JacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
-            CRegion::JacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
-            CRegion::JacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
+            CRegion::JacSeed | CRegion::ParentJacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
+            CRegion::JacTmp | CRegion::ParentJacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
+            CRegion::JacResult | CRegion::ParentJacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
             CRegion::DaeResidual => vec![
                 offset_of!(DATA, simulationInfo),
                 offset_of!(SIMULATION_INFO, daeModeData),
@@ -143,6 +148,9 @@ pub(crate) const JAC_TMP_OFF: u32 = TERMINAL_OFF + (3 << 20);
 pub(crate) const JAC_RESULT_OFF: u32 = TERMINAL_OFF + (4 << 20);
 pub(crate) const DAE_RESIDUAL_OFF: u32 = TERMINAL_OFF + (5 << 20);
 pub(crate) const DAE_AUX_OFF: u32 = TERMINAL_OFF + (6 << 20);
+pub(crate) const PARENT_JAC_SEED_OFF: u32 = TERMINAL_OFF + (7 << 20);
+pub(crate) const PARENT_JAC_TMP_OFF: u32 = TERMINAL_OFF + (8 << 20);
+pub(crate) const PARENT_JAC_RESULT_OFF: u32 = TERMINAL_OFF + (9 << 20);
 /// Bytes of each of the three regions of a Jacobian.
 pub(crate) const JAC_REGION: u32 = 1 << 20;
 const ABSENT_OFF: u32 = 3 << 29;
@@ -246,6 +254,24 @@ impl CData {
             (JAC_SEED_OFF, JAC_SEED_OFF + JAC_REGION, CRegion::JacSeed, 0),
             (JAC_TMP_OFF, JAC_TMP_OFF + JAC_REGION, CRegion::JacTmp, 0),
             (JAC_RESULT_OFF, JAC_RESULT_OFF + JAC_REGION, CRegion::JacResult, 0),
+            (
+                PARENT_JAC_SEED_OFF,
+                PARENT_JAC_SEED_OFF + JAC_REGION,
+                CRegion::ParentJacSeed,
+                0,
+            ),
+            (
+                PARENT_JAC_TMP_OFF,
+                PARENT_JAC_TMP_OFF + JAC_REGION,
+                CRegion::ParentJacTmp,
+                0,
+            ),
+            (
+                PARENT_JAC_RESULT_OFF,
+                PARENT_JAC_RESULT_OFF + JAC_REGION,
+                CRegion::ParentJacResult,
+                0,
+            ),
             (DAE_RESIDUAL_OFF, DAE_RESIDUAL_OFF + JAC_REGION, CRegion::DaeResidual, 0),
             (DAE_AUX_OFF, DAE_AUX_OFF + JAC_REGION, CRegion::DaeAux, 0),
             (

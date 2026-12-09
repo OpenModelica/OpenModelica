@@ -1587,6 +1587,7 @@ pub(super) fn nonlinear_systems<'a>(
         } = system
         {
             if alternativeTearing.is_some() {
+                note_decline(|| format!("nonlinear system {} with dynamic tearing", nlSystem.index));
                 return None;
             }
             nonlinear_systems(&nlSystem.eqs, out)?;
@@ -1811,7 +1812,52 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             b.call(attributes, &[VTy::Ptr; 3], None);
         }
         for (k, cref) in crefs.iter().enumerate().filter(|_| !dynamic && !runtime_positions) {
-            let (parameter, position) = real_position(&state.sim, cref)?;
+            let Some((parameter, position)) = real_position(&state.sim, cref) else {
+                // `generateStaticInitialData` of an Integer or a Boolean.
+                let integer = crate::CodegenWasmJitFunctions::c_runtime::integer_position(&state.sim, cref);
+                if integer.is_none() && !crate::CodegenWasmJitFunctions::c_runtime::is_boolean(&state.sim, cref) {
+                    note_decline(|| format!("an iteration variable of nonlinear system {index} of this type"));
+                    return None;
+                }
+                b.op(I::LocalGet(2));
+                b.op(Op::PtrLoad(offset_of!(S, positiveNominal) as u32));
+                b.op(I::F64Const(1.0.into()));
+                b.op(I::F64Store(mem_arg(8 * k as u32, 3)));
+                for (field, attribute, bound) in [
+                    (
+                        offset_of!(S, min),
+                        offset_of!(abi::STATIC_INTEGER_DATA, attribute.min.data),
+                        f64::MIN,
+                    ),
+                    (
+                        offset_of!(S, max),
+                        offset_of!(abi::STATIC_INTEGER_DATA, attribute.max.data),
+                        f64::MAX,
+                    ),
+                ] {
+                    b.op(I::LocalGet(2));
+                    b.op(Op::PtrLoad(field as u32));
+                    match integer {
+                        // `integer_get(<attributes>.min, 0)`.
+                        Some((parameter, at)) => {
+                            let table = match parameter {
+                                true => offset_of!(abi::MODEL_DATA, integerParameterData),
+                                false => offset_of!(abi::MODEL_DATA, integerVarsData),
+                            };
+                            b.op(I::LocalGet(model));
+                            b.op(Op::PtrLoad(table as u32));
+                            b.op(Op::PtrLoad(
+                                at * core::mem::size_of::<abi::STATIC_INTEGER_DATA>() as u32 + attribute as u32,
+                            ));
+                            b.op(I::I32Load(mem_arg(0, 2)));
+                            b.op(I::F64ConvertI32S);
+                        }
+                        None => b.op(I::F64Const(bound.into())),
+                    }
+                    b.op(I::F64Store(mem_arg(8 * k as u32, 3)));
+                }
+                continue;
+            };
             let kind = if parameter {
                 VAR_KIND_PARAMETER
             } else {
@@ -2209,130 +2255,168 @@ fn linear_file(
 /// The context of the equations of a Jacobian: its variables in
 /// `jacobian->seedVars`, `tmpVars` and `resultVars`, as `jacCrefs` of the C
 /// templates finds them.
-fn jacobian_slots(sim: &SimCtx, jm: &SimCode::JacobianMatrix, state: &State) -> Option<SimCtx> {
+fn jacobian_slots(
+    sim: &SimCtx,
+    jm: &SimCode::JacobianMatrix,
+    parent: Option<&SimCode::JacobianMatrix>,
+    state: &State,
+) -> Option<SimCtx> {
     use crate::CodegenWasmJitFunctions::c_data::{
-        CRegion, JAC_REGION, JAC_RESULT_OFF, JAC_SEED_OFF, JAC_TMP_OFF, resizable_start,
+        CRegion, JAC_REGION, JAC_RESULT_OFF, JAC_SEED_OFF, JAC_TMP_OFF, PARENT_JAC_RESULT_OFF, PARENT_JAC_SEED_OFF,
+        PARENT_JAC_TMP_OFF, resizable_start,
     };
     let resizable = sim.c_data.as_ref().is_some_and(|c| c.is_resizable());
     use crate::CodegenWasmJitFunctions::{ArrayGroup, Neg, SimSlot, WTy};
     use openmodelica_backend_types::BackendDAE::VarKind;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     use openmodelica_sim_meta::Sz;
-    let table = jm.crefsHT.as_ref()?;
-    // The matrix `ADJ` has its variables in other arrays.
-    if jm.isAdjoint || jm.matrixName.as_str() == "ADJ" {
-        return None;
-    }
     let mut slots = HashMap::default();
     let mut groups = (*sim.array_groups).clone();
-    // Without scalarization the results are only in the table.
-    let listed = match scalarized() {
-        true => Vec::new(),
-        false => super::nls_jac::jac_listed_vars(jm),
-    };
-    let vars = lst(&jm.seedVars)
-        .chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)))
-        .chain(listed.iter());
-    for var in vars {
-        let Ok(found) = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table) else {
-            note_decline(|| "a Jacobian variable missing from its table".to_string());
+    // `cref2simvar` finds a variable of the parent at `parentJacobian`.
+    if parent.is_some() && resizable {
+        note_decline(|| "a Jacobian in a Jacobian with resizable arrays".to_string());
+        return None;
+    }
+    for (jm, of_parent) in parent.into_iter().map(|p| (p, true)).chain([(jm, false)]) {
+        let table = jm.crefsHT.as_ref()?;
+        // The matrix `ADJ` has its variables in other arrays.
+        if jm.isAdjoint || jm.matrixName.as_str() == "ADJ" {
             return None;
+        }
+        // Without scalarization the results are only in the table.
+        let listed = match scalarized() {
+            true => Vec::new(),
+            false => super::nls_jac::jac_listed_vars(jm),
         };
-        let (region, c_region) = match &found.varKind {
-            VarKind::JAC_VAR => (JAC_RESULT_OFF, CRegion::JacResult),
-            VarKind::JAC_TMP_VAR => (JAC_TMP_OFF, CRegion::JacTmp),
-            VarKind::SEED_VAR => (JAC_SEED_OFF, CRegion::JacSeed),
-            _ => continue,
-        };
-        let region = if resizable { resizable_start(c_region) } else { region };
-        let key = sim_cref_key(&var.name).ok()?;
-        // A position or size only known at runtime.
-        if let Some((index, dims)) = state.jac_dyn.get(&key) {
-            let off = crate::CodegenWasmJitFunctions::sizes::sim_offset(&(Sz::lit(region as i64) + index.clone() * 8))
-                .ok()?;
-            let slot = SimSlot {
-                off,
+        let vars = lst(&jm.seedVars)
+            .chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)))
+            .chain(listed.iter());
+        for var in vars {
+            let Ok(found) = SimCodeCodegenUtil::simVarFromHT(var.name.clone(), table) else {
+                note_decline(|| "a Jacobian variable missing from its table".to_string());
+                return None;
+            };
+            let (region, c_region) = match (&found.varKind, of_parent) {
+                (VarKind::JAC_VAR, false) => (JAC_RESULT_OFF, CRegion::JacResult),
+                (VarKind::JAC_TMP_VAR, false) => (JAC_TMP_OFF, CRegion::JacTmp),
+                (VarKind::SEED_VAR, false) => (JAC_SEED_OFF, CRegion::JacSeed),
+                (VarKind::JAC_VAR, true) => (PARENT_JAC_RESULT_OFF, CRegion::ParentJacResult),
+                (VarKind::JAC_TMP_VAR, true) => (PARENT_JAC_TMP_OFF, CRegion::ParentJacTmp),
+                (VarKind::SEED_VAR, true) => (PARENT_JAC_SEED_OFF, CRegion::ParentJacSeed),
+                _ => continue,
+            };
+            let region = if resizable { resizable_start(c_region) } else { region };
+            let key = sim_cref_key(&var.name).ok()?;
+            // A position or size only known at runtime.
+            if let Some((index, dims)) = state.jac_dyn.get(&key) {
+                let off =
+                    crate::CodegenWasmJitFunctions::sizes::sim_offset(&(Sz::lit(region as i64) + index.clone() * 8))
+                        .ok()?;
+                let slot = SimSlot {
+                    off,
+                    wty: WTy::F64,
+                    negate: Neg::None,
+                    heap: false,
+                    pre: 0,
+                };
+                if dims.is_empty() {
+                    slots.insert(key, slot);
+                    continue;
+                }
+                let mut key_pieces = vec![key.clone()];
+                key_pieces.resize(dims.len() + 1, String::new());
+                let total = dims.iter().fold(Sz::lit(1), |a, d| a * d.clone());
+                groups.insert(
+                    key,
+                    ArrayGroup {
+                        base_off: off,
+                        wty: WTy::F64,
+                        heap: false,
+                        dims: dims.clone(),
+                        total,
+                        key_pieces,
+                    },
+                );
+                continue;
+            }
+            let index = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()).ok()?;
+            let DAE::Exp::ICONST { integer } = &*index else {
+                note_decline(|| format!("the position of Jacobian variable {key} at runtime"));
+                return None;
+            };
+            let at = 8 * u32::try_from(*integer).ok()?;
+            // Without scalarization an array is one variable at the position of
+            // its first element.
+            let dims = match scalarized() {
+                true => Vec::new(),
+                false => match super::var_map::array_dims_of(&found.numArrayElement) {
+                    Ok(dims) => dims,
+                    Err(_) => {
+                        note_decline(|| format!("the dimensions of Jacobian variable {key}"));
+                        return None;
+                    }
+                },
+            };
+            let n: u32 = dims.iter().product();
+            if at + 8 * n.max(1) > JAC_REGION {
+                return None;
+            }
+            let slot = |k: u32| SimSlot {
+                off: SimOff::from(region + at + 8 * k),
                 wty: WTy::F64,
                 negate: Neg::None,
                 heap: false,
                 pre: 0,
             };
             if dims.is_empty() {
-                slots.insert(key, slot);
+                slots.insert(key, slot(0));
                 continue;
+            }
+            for (k, idx) in super::var_map::row_major_indices(&dims).into_iter().enumerate() {
+                let element = super::var_map::cref_with_indices(&var.name, &idx);
+                slots.insert(sim_cref_key(&element).ok()?, slot(k as u32));
             }
             let mut key_pieces = vec![key.clone()];
             key_pieces.resize(dims.len() + 1, String::new());
-            let total = dims.iter().fold(Sz::lit(1), |a, d| a * d.clone());
             groups.insert(
                 key,
                 ArrayGroup {
-                    base_off: off,
+                    base_off: SimOff::from(region + at),
                     wty: WTy::F64,
                     heap: false,
-                    dims: dims.clone(),
-                    total,
+                    dims: dims.iter().map(|&d| Sz::lit(d as i64)).collect(),
+                    total: Sz::lit(n as i64),
                     key_pieces,
                 },
             );
-            continue;
         }
-        let index = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()).ok()?;
-        let DAE::Exp::ICONST { integer } = &*index else {
-            note_decline(|| format!("the position of Jacobian variable {key} at runtime"));
-            return None;
-        };
-        let at = 8 * u32::try_from(*integer).ok()?;
-        // Without scalarization an array is one variable at the position of
-        // its first element.
-        let dims = match scalarized() {
-            true => Vec::new(),
-            false => match super::var_map::array_dims_of(&found.numArrayElement) {
-                Ok(dims) => dims,
-                Err(_) => {
-                    note_decline(|| format!("the dimensions of Jacobian variable {key}"));
-                    return None;
-                }
-            },
-        };
-        let n: u32 = dims.iter().product();
-        if at + 8 * n.max(1) > JAC_REGION {
-            return None;
-        }
-        let slot = |k: u32| SimSlot {
-            off: SimOff::from(region + at + 8 * k),
-            wty: WTy::F64,
-            negate: Neg::None,
-            heap: false,
-            pre: 0,
-        };
-        if dims.is_empty() {
-            slots.insert(key, slot(0));
-            continue;
-        }
-        for (k, idx) in super::var_map::row_major_indices(&dims).into_iter().enumerate() {
-            let element = super::var_map::cref_with_indices(&var.name, &idx);
-            slots.insert(sim_cref_key(&element).ok()?, slot(k as u32));
-        }
-        let mut key_pieces = vec![key.clone()];
-        key_pieces.resize(dims.len() + 1, String::new());
-        groups.insert(
-            key,
-            ArrayGroup {
-                base_off: SimOff::from(region + at),
-                wty: WTy::F64,
-                heap: false,
-                dims: dims.iter().map(|&d| Sz::lit(d as i64)).collect(),
-                total: Sz::lit(n as i64),
-                key_pieces,
-            },
-        );
     }
     Some(SimCtx {
         c_context: CContext::Jacobian,
         vars: sim.vars.with_overlay(Arc::new(slots)),
         array_groups: Arc::new(groups),
         ..sim.clone()
+    })
+}
+
+/// The Jacobian whose equations hold the system that `jm` is the Jacobian of.
+fn parent_jacobian<'a>(
+    sim_code: &'a SimCode::SimCode,
+    jm: &SimCode::JacobianMatrix,
+) -> Option<&'a SimCode::JacobianMatrix> {
+    use SimCode::SimEqSystem as E;
+    let of_jm = |eq: &E| {
+        match eq {
+            E::SES_LINEAR { lSystem, .. } => lSystem.jacobianMatrix.as_ref(),
+            E::SES_NONLINEAR { nlSystem, .. } => nlSystem.jacobianMatrix.as_ref(),
+            _ => None,
+        }
+        .is_some_and(|j| j.matrixName == jm.matrixName)
+    };
+    lst(&sim_code.jacobianMatrices).map(|p| &**p).find(|p| {
+        lst(&p.columns)
+            .flat_map(|c| lst(&c.columnEqns).chain(lst(&c.constantEqns)))
+            .any(|eq| of_jm(eq))
     })
 }
 
@@ -2362,7 +2446,7 @@ fn jacobian_linear_residual(
         note_decline(|| format!("linear system {index} is in no Jacobian"));
         return None;
     };
-    let sim = jacobian_slots(&state.sim, jm, state)?;
+    let sim = jacobian_slots(&state.sim, jm, None, state)?;
     let job = |ctx: FnCtx, name: String, params: usize| {
         let (locals, ops) = ctx.finish_native();
         Work::Function(Job {
@@ -2536,7 +2620,7 @@ fn jacobian_file(
         if has_equations {
             let sim = SimCtx {
                 generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
-                ..jacobian_slots(&state.sim, jm, state)?
+                ..jacobian_slots(&state.sim, jm, parent_jacobian(sim_code, jm), state)?
             };
             work.extend(jacobian_equations(
                 prefix,
