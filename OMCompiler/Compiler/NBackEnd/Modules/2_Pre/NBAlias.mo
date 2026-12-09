@@ -345,7 +345,7 @@ protected
           // -----------------------------------
           //            4. 5.
           // -----------------------------------
-          (eqData, varData) := aliasDefaultUpdateData(eqData, varData, replacements, Pointer.access(auxEquations), kind, SOME(alias_records));
+          (eqData, varData) := aliasDefaultUpdateData(eqData, varData, context, replacements, Pointer.access(auxEquations), kind, SOME(alias_records));
       then (varData, eqData);
 
       else algorithm
@@ -528,6 +528,7 @@ protected
   function aliasDefaultUpdateData
     input output EqData eqData;
     input output VarData varData;
+    input String context;
     input UnorderedMap<ComponentRef, Expression> replacements;
     input list<Pointer<Equation>> auxEquations;
     input Partition.Kind kind;
