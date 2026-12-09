@@ -75,7 +75,9 @@ void PM_Model_load_ODE_system(void* v_model, FunctionType* ode_system_funcs) {
 void PM_evaluate_ODE_system(void* v_model) {
 
     OMModel& model = *(static_cast<OMModel*>(v_model));
+    Equation::begin_evaluation(model.data, model.threadData);
     model.ODE_scheduler->execute();
+    Equation::end_evaluation(model.threadData);
 
     // pm_om_model.ODE_scheduler.execution_timer.start_timer();
     // for(int i = 0; i < size; ++i)
