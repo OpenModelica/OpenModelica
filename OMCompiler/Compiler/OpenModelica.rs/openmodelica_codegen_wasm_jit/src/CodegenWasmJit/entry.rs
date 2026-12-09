@@ -279,17 +279,7 @@ pub fn nativeEquations(
                 None => e.to_string(),
             }],
         };
-        const SHOWN: usize = 20;
-        let mut text = format!("--simCodeTarget=cranelift cannot compile {prefix} to native code:");
-        for line in missing.iter().take(SHOWN) {
-            text.push_str("\n  ");
-            text.push_str(line);
-        }
-        if missing.len() > SHOWN {
-            text.push_str(&format!("\n  ({} more)", missing.len() - SHOWN));
-        }
-        let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(text));
-        Err("CodegenNative: the model is not all native code")
+        not_native(&prefix, &missing)
     }
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
     {
@@ -299,6 +289,36 @@ pub fn nativeEquations(
         ));
         Err("CodegenNative: not in this build")
     }
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn not_native(prefix: &str, missing: &[String]) -> Result<List<ArcStr>> {
+    const SHOWN: usize = 20;
+    let mut text = format!("--simCodeTarget=cranelift cannot compile {prefix} to native code:");
+    for line in missing.iter().take(SHOWN) {
+        text.push_str("\n  ");
+        text.push_str(line);
+    }
+    if missing.len() > SHOWN {
+        text.push_str(&format!("\n  ({} more)", missing.len() - SHOWN));
+    }
+    let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(text));
+    Err("CodegenNative: the model is not all native code")
+}
+
+/// `CodegenWasmJit.nativeCompileDeferred`: with `-n=1`, `nativeEquations` only
+/// lowers the model, and this compiles it.
+pub fn nativeCompileDeferred() -> Result<()> {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let (prefix, missing) = native::compile_deferred().inspect_err(|e| {
+            let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(*e));
+        })?;
+        if !missing.is_empty() {
+            not_native(&prefix, &missing)?;
+        }
+    }
+    Ok(())
 }
 
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish

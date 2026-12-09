@@ -6188,7 +6188,10 @@ algorithm
         //SimCodeUtil.generateInitData(indexed_dlow_1, classname, filenameprefix, init_filename,
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
 
-        System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+        // translateModel started it for the compile of the native code.
+        if not Config.simCodeCranelift() then
+          System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+        end if;
         init_filename := filenameprefix + (if Config.simCodeTarget() == "Cpp" then "_init.xml" else "_init.bin");
 
         if Flags.isSet(Flags.DYN_LOAD) then

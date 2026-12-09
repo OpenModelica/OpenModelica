@@ -8,9 +8,15 @@ use crate::CodegenWasmJitFunctions::c_data::{
 };
 use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
+thread_local! {
+    /// With one thread, the work of each object file, compiled by [`compile_deferred`].
+    static DEFERRED: std::cell::RefCell<Vec<(String, String, Vec<Work>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
 pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, linearization: &str) -> Result<Native> {
+    DEFERRED.with_borrow_mut(Vec::clear);
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined_files();
     let mi = &sim_code.modelInfo;
@@ -1230,12 +1236,26 @@ pub(super) enum Work {
 }
 
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
+/// One thread compiles them later, in [`compile_deferred`].
 fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Item = Work>) -> Result<Compiled> {
-    let results: Vec<Result<Compiled>> = if threads == 1 {
-        let mut w = Worker::new(prefix, format!("{file}0.o"))?;
-        jobs.for_each(|j| w.compile(j));
-        vec![w.finish()]
-    } else {
+    if threads == 1 {
+        let works: Vec<Work> = jobs.collect();
+        let mut made = Compiled::default();
+        if !works.is_empty() {
+            let object = format!("{file}0.o");
+            made.objects.push(object.clone());
+            made.done = works
+                .iter()
+                .filter_map(|w| match w {
+                    Work::Group(index, _) => Some(*index),
+                    _ => None,
+                })
+                .collect();
+            DEFERRED.with_borrow_mut(|d| d.push((prefix.to_string(), object, works)));
+        }
+        return Ok(made);
+    }
+    let results: Vec<Result<Compiled>> = {
         std::thread::scope(|s| {
             let mut senders = Vec::new();
             let mut handles = Vec::new();
@@ -1284,6 +1304,20 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
         }
     }
     Ok(all)
+}
+
+/// Compile the work that [`run_workers`] kept, and write its object files.
+/// The model prefix and what does not compile, as `<object>: <why>`.
+pub(super) fn compile_deferred() -> Result<(String, Vec<String>)> {
+    let (mut model, mut missing) = (String::new(), Vec::new());
+    for (prefix, object, works) in DEFERRED.with_borrow_mut(std::mem::take) {
+        let mut w = Worker::new(&prefix, object.clone())?;
+        works.into_iter().for_each(|j| w.compile(j));
+        let made = w.finish()?;
+        missing.extend(made.declined.keys().map(|why| format!("{object}: {why}")));
+        model = prefix;
+    }
+    Ok((model, missing))
 }
 
 /// Constant data that a table of [`Work::Pointers`] points to.

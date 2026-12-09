@@ -1853,6 +1853,11 @@ algorithm
   end if;
 
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);
+  if Config.simCodeCranelift() then
+    // The compile of the native code after the templates is compile time.
+    System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+    CodegenWasmJit.nativeCompileDeferred();
+  end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, false);
 
   if not stringEmpty(flatString) and runSilent then
