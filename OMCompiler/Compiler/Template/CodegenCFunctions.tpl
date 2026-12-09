@@ -753,7 +753,7 @@ template arrayVarConstLiteralAlias(DAE.VarKind var_kind, Option<DAE.Exp> value, 
  "A Modelica `constant` array bound to a shared literal can never be assigned, so it can point
   straight at the literal instead of allocating a fresh copy of it on every call. Restricted to
   CONST on purpose: any other variability may be written to, and writing through a shared literal
-  would hit read-only memory."
+  would hit read-only memory. elaborateFunction makes a local that is never assigned CONST."
 ::=
   match var_kind
   case CONST(__) then

@@ -48,6 +48,7 @@ InverseAlgorithm3.mos \
 InverseAlgorithm4.mos \
 Issue16192.mos \
 Issue16198.mos \
+LiteralLocalAlias.mos \
 LocalVariableInit.mos \
 ModelicaTest.Fluid.Dissipation.Verifications.HeatTransfer.Channel.kc_evenGapLaminar.mos \
 NonexistentFunctionDerivative.mos \

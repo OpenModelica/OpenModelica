@@ -1,0 +1,87 @@
+// name: LiteralLocalAlias
+// keywords: function, array, literal
+// status: correct
+// teardown_command: rm -rf LiteralLocalAlias_*
+//
+// A protected array bound to a literal shares the literal only if no
+// statement assigns it.
+
+loadString("model LiteralLocalAlias
+  function readOnly
+    input Real x;
+    output Real y = 0;
+  protected
+    Real a[3] = {1, 2, 3};
+  algorithm
+    for i in 1:3 loop
+      y := y + a[i] * x;
+    end for;
+  end readOnly;
+  function assignIf
+    input Real x;
+    output Real y;
+  protected
+    Real a[3] = {1, 2, 3};
+  algorithm
+    if x > 0.5 then
+      a[2] := 10;
+    end if;
+    y := sum(a);
+  end assignIf;
+  function assignFor
+    input Real x;
+    output Real y;
+  protected
+    Real a[3] = {1, 2, 3};
+  algorithm
+    for i in 1:3 loop
+      a[i] := a[i] * x;
+    end for;
+    y := sum(a);
+  end assignFor;
+  function two
+    input Real x;
+    output Real a[2] = {x, 2 * x};
+    output Real b = 3;
+  end two;
+  function assignTuple
+    input Real x;
+    output Real y;
+  protected
+    Real a[2] = {4, 5};
+    Real b;
+  algorithm
+    (a, b) := two(x);
+    y := sum(a) + b;
+  end assignTuple;
+  Real r1 = readOnly(time);
+  Real r2 = assignIf(time);
+  Real r3 = assignFor(time);
+  Real r4 = assignTuple(time);
+end LiteralLocalAlias;"); getErrorString();
+simulate(LiteralLocalAlias); getErrorString();
+val(r1, 1.0);
+val(r2, 0.0);
+val(r2, 1.0);
+val(r3, 0.5);
+val(r3, 1.0);
+val(r4, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "LiteralLocalAlias_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'LiteralLocalAlias', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 6.0
+// 6.0
+// 14.0
+// 3.0
+// 6.0
+// 6.0
+// endResult
