@@ -50,6 +50,17 @@ simulate(Test4); getErrorString();
 // <No Clocked Alias Sets>
 //
 //
+// ==================================
+//   [dumprepl] Initial Alias Sets:
+// ==================================
+//
+// Alias Set 1:
+// **************
+// 	<No Constant/Parameter Binding>
+// 	### Set Equations:
+// 	[SCAL] (1) x = $START.x; ($RES_SRT_9)
+//
+//
 // record SimulationResult
 //     resultFile = "Test4_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Test4', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
@@ -68,6 +79,6 @@ simulate(Test4); getErrorString();
 // 	(z, 20.0)
 // Warning: NBResolveSingularities.balanceInitialization reports an overdetermined initialization!
 // Checking for consistency is not yet supported, following equations had to be removed:
-// [SCAL] (1) x = $START.x; ($RES_SRT_9)
+// [SCAL] (1) $START.x = x; ($RES_INI_11)
 // "
 // endResult
