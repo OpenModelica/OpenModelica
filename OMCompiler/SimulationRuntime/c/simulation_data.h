@@ -190,6 +190,41 @@ typedef struct NONLINEAR_PATTERN
   unsigned int* rows;                  // size: numberOfNonlinear - all rows appended in one vector
 } NONLINEAR_PATTERN;
 
+/* The sparsity and nonlinear patterns that omc computed for a Jacobian */
+typedef struct JACOBIAN_SPARSITY
+{
+  char *name;
+  SPARSE_PATTERN *pattern;            /* or NULL */
+  NONLINEAR_PATTERN *nonlinearPattern; /* or NULL */
+} JACOBIAN_SPARSITY;
+
+/* The static data of a nonlinear system (the Jacobian of its patterns, a kind
+ * and an index per iteration variable) or a linear system (four values per run
+ * of iteration variables), see omc_init_bin.h */
+typedef struct SYSTEM_STATIC_DATA
+{
+  int equationIndex;
+  char *jacobian;
+  unsigned int count;
+  int *values;
+} SYSTEM_STATIC_DATA;
+
+/* What the runtime reads from the init file besides the variables */
+typedef struct STATIC_MODEL_DATA
+{
+  size_t nJacobians;
+  JACOBIAN_SPARSITY *jacobians;
+  size_t nNonlinearSystems;
+  SYSTEM_STATIC_DATA *nonlinearSystems;
+  size_t nLinearSystems;
+  SYSTEM_STATIC_DATA *linearSystems;
+  size_t nZeroCrossings;
+  char **zeroCrossingDescriptions;
+  int **zeroCrossingEquations;        /* the number of equations, then the equations */
+  size_t nRelations;
+  char **relationDescriptions;
+} STATIC_MODEL_DATA;
+
 /**
  * @brief Analytic jacobian struct
  *
@@ -509,7 +544,6 @@ typedef struct LINEAR_SYSTEM_DATA
   initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian;
 
   void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag);
-  void (*initializeStaticLSData)(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData, modelica_boolean initSparsePattern);
   int (*strictTearingFunctionCall)(DATA* data, threadData_t* threadData);
   int (*checkConstraints)(DATA* data, threadData_t* threadData);
 
@@ -740,6 +774,7 @@ typedef struct MODEL_DATA
   size_t nEnumerationTypes;
   ENUMERATION_TYPE *enumerationTypes;  /* of the enumeration variables, from the init file */
   const long *discreteChangeRanges;    /* what checkForDiscreteChanges compares, see SimCodeCodegenUtil.discreteChangeRanges */
+  struct STATIC_MODEL_DATA *staticData; /* from the init file, see readStaticModelData */
 } MODEL_DATA;
 
 /**

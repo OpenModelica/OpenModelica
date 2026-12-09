@@ -232,18 +232,6 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   */
   int (*function_updateRelations)(DATA *data, threadData_t*, int evalZeroCross);
 
-  /*! \var zeroCrossingDescription
-  *
-  * This variable contains a description string for zero crossing condition.
-  */
-  const char *(*zeroCrossingDescription)(int i, int **out_EquationIndexes);
-
-  /*! \var relationDescription
-  *
-  * This variable contains a description string for continuous relations.
-  */
-  const char *(*relationDescription)(int i);
-
   /*! \fn function_initSample
   *
   *  This function initialize the sample-info struct.

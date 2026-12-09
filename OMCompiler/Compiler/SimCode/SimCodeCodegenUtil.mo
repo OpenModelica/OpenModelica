@@ -1327,6 +1327,67 @@ public function isWholeResizableArray
   output Boolean b = not ComponentReference.crefHaveSubs(cr) and isSymbolicArrayVar(var);
 end isWholeResizableArray;
 
+public function nlsStaticVariables
+  "The iteration variables of a nonlinear system as generateStaticInitialData
+   sets their nominal, min and max: a kind and an index each, the kind 0 for
+   the defaults, 1 and 2 for a Real variable and parameter, 3 and 4 for an
+   Integer variable and parameter. NONE() if the data is generated: for a whole
+   resizable array or an element of a non-scalarized array."
+  input list<DAE.ComponentRef> crefs;
+  input SimCode.SimCode simCode;
+  output Option<list<Integer>> values;
+protected
+  list<Integer> out = {};
+  SimCodeVar.SimVar var;
+  Integer kind, index;
+algorithm
+  for cr in crefs loop
+    if isWholeResizableArray(cr, cref2simvar(cr, simCode)) then
+      values := NONE();
+      return;
+    end if;
+    var := cref2simvar(ComponentReference.crefRemovePrePrefix(cr), simCode);
+    (kind, index) := match var
+      case SimCodeVar.SIMVAR(type_ = DAE.T_REAL())
+        then if var.index < 0 then (0, 0) else (if isParamVarKind(var.varKind) then 2 else 1, var.index);
+      case SimCodeVar.SIMVAR(type_ = DAE.T_INTEGER())
+        then if var.index < 0 then (-1, 0) else (if isParamVarKind(var.varKind) then 4 else 3, var.index);
+      else if simCode.scalarized then (0, 0) else (-1, 0);
+    end match;
+    if kind < 0 then
+      values := NONE();
+      return;
+    end if;
+    out := index :: kind :: out;
+  end for;
+  values := SOME(listReverse(out));
+end nlsStaticVariables;
+
+protected function isParamVarKind
+  input BackendDAE.VarKind kind;
+  output Boolean b;
+algorithm
+  b := match kind
+    case BackendDAE.PARAM() then true;
+    else false;
+  end match;
+end isParamVarKind;
+
+public function nlsStaticDataInInitFile
+  "Whether the runtime takes the static data of the nonlinear system from the
+   init file, see nlsStaticVariables; a Jacobian of the new backend has its
+   sparsity pattern in generated code."
+  input list<DAE.ComponentRef> crefs;
+  input Option<SimCode.JacobianMatrix> jacobian;
+  input SimCode.SimCode simCode;
+  output Boolean b;
+algorithm
+  b := match jacobian
+    case SOME(SimCode.JAC_MATRIX(sparsityMatrix = SimCode.Sparsity.SPARSITY())) then false;
+    else isSome(nlsStaticVariables(crefs, simCode));
+  end match;
+end nlsStaticDataInInitFile;
+
 public function residualOffsetExp
   "The position of the n-th residual (zero-based, counting only the residual
    equations, like the index of the residual template) of an algebraic loop in

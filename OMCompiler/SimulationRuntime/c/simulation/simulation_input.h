@@ -36,6 +36,7 @@
 #define _SIMULATION_INPUT_H
 
 #include "simulation_runtime.h"
+#include "../util/omc_init_bin.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,6 +56,10 @@ void read_input_defaults(MODEL_DATA* modelData,
                          threadData_t* threadData);
 /* -listVariables: JSON on stdout. */
 void list_variables(MODEL_DATA* modelData, threadData_t* threadData);
+void readStaticModelData(MODEL_DATA* modelData, const omc_init_bin* bin);
+void freeStaticModelData(MODEL_DATA* modelData);
+const JACOBIAN_SPARSITY* findJacobianSparsity(const MODEL_DATA* modelData, const char* name);
+const SYSTEM_STATIC_DATA* findSystemStaticData(const SYSTEM_STATIC_DATA* systems, size_t n, int equationIndex);
 void parseVariableStr(char* variableStr);
 int isQuantityOverridden(const char *name);
 

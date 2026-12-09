@@ -48,6 +48,7 @@
 #include "../util/uthash.h"
 #include "../util/varinfo.h"
 #include "solver/model_help.h"
+#include "jacobian_util.h"
 
 typedef struct hash_string_string
 {
@@ -852,6 +853,159 @@ static void read_sizes(const omc_init_bin_model *md, MODEL_DATA *modelData)
   modelData->nAliasStringArray = md->numberOfStringAliasVariables;
 }
 
+static int *copy_values(const unsigned char *values, size_t n)
+{
+  int *out = (int*) malloc((n + 1) * sizeof(int));
+  size_t k;
+  for (k = 0; k < n; k++) {
+    out[k] = omc_init_bin_value(values, k);
+  }
+  return out;
+}
+
+static SYSTEM_STATIC_DATA *copy_systems(const omc_init_bin_system *systems, size_t n, size_t valuesPerCount)
+{
+  SYSTEM_STATIC_DATA *out = (SYSTEM_STATIC_DATA*) calloc(n + 1, sizeof(SYSTEM_STATIC_DATA));
+  size_t i;
+  for (i = 0; i < n; i++) {
+    out[i].equationIndex = (int) systems[i].equationIndex;
+    out[i].jacobian = omc_strdup(systems[i].jacobian ? systems[i].jacobian : "");
+    out[i].count = systems[i].count;
+    out[i].values = copy_values(systems[i].values, valuesPerCount * systems[i].count);
+  }
+  return out;
+}
+
+static int compare_systems(const void *a, const void *b)
+{
+  const int x = ((const SYSTEM_STATIC_DATA*) a)->equationIndex, y = ((const SYSTEM_STATIC_DATA*) b)->equationIndex;
+  return (x > y) - (x < y);
+}
+
+static int compare_jacobians(const void *a, const void *b)
+{
+  return strcmp(((const JACOBIAN_SPARSITY*) a)->name, ((const JACOBIAN_SPARSITY*) b)->name);
+}
+
+static void free_systems(SYSTEM_STATIC_DATA *systems, size_t n)
+{
+  size_t i;
+  for (i = 0; i < n; i++) {
+    free(systems[i].jacobian);
+    free(systems[i].values);
+  }
+  free(systems);
+}
+
+/**
+ * @brief Keep what the runtime takes from the init file later: the patterns of
+ * the Jacobians, the static data of the systems and the descriptions of the
+ * zero crossings and relations.
+ *
+ * @param modelData   The data goes to modelData->staticData.
+ * @param bin         The loaded init file, or NULL.
+ */
+void readStaticModelData(MODEL_DATA* modelData, const omc_init_bin* bin)
+{
+  STATIC_MODEL_DATA *s;
+  size_t i;
+  freeStaticModelData(modelData);
+  if (!bin) {
+    return;
+  }
+  s = (STATIC_MODEL_DATA*) calloc(1, sizeof(STATIC_MODEL_DATA));
+  modelData->staticData = s;
+  s->nJacobians = bin->numJacobians;
+  s->jacobians = (JACOBIAN_SPARSITY*) calloc(bin->numJacobians + 1, sizeof(JACOBIAN_SPARSITY));
+  for (i = 0; i < bin->numJacobians; i++) {
+    const omc_init_bin_jacobian *j = &bin->jacobians[i];
+    JACOBIAN_SPARSITY *d = &s->jacobians[i];
+    d->name = omc_strdup(j->name);
+    if (j->numColumns) {
+      d->pattern = allocSparsePattern(j->numColumns, j->nnz, j->numColors);
+      omc_init_bin_sparsity(j, d->pattern->leadindex, d->pattern->index, d->pattern->colorCols);
+    }
+    if (j->numberOfEqns) {
+      d->nonlinearPattern = allocNonlinearPattern(j->numberOfVars, j->numberOfEqns, j->numberOfNonlinear);
+      omc_init_bin_nonlinear(j, d->nonlinearPattern->indexVar, d->nonlinearPattern->indexEqn,
+                             d->nonlinearPattern->columns, d->nonlinearPattern->rows);
+    }
+  }
+  qsort(s->jacobians, s->nJacobians, sizeof(JACOBIAN_SPARSITY), compare_jacobians);
+  s->nNonlinearSystems = bin->numNonlinearSystems;
+  s->nonlinearSystems = copy_systems(bin->nonlinearSystems, bin->numNonlinearSystems, 2);
+  qsort(s->nonlinearSystems, s->nNonlinearSystems, sizeof(SYSTEM_STATIC_DATA), compare_systems);
+  s->nLinearSystems = bin->numLinearSystems;
+  s->linearSystems = copy_systems(bin->linearSystems, bin->numLinearSystems, 4);
+  qsort(s->linearSystems, s->nLinearSystems, sizeof(SYSTEM_STATIC_DATA), compare_systems);
+  s->nZeroCrossings = bin->numZeroCrossings;
+  s->zeroCrossingDescriptions = (char**) calloc(bin->numZeroCrossings + 1, sizeof(char*));
+  s->zeroCrossingEquations = (int**) calloc(bin->numZeroCrossings + 1, sizeof(int*));
+  for (i = 0; i < bin->numZeroCrossings; i++) {
+    const omc_init_bin_event *e = &bin->zeroCrossings[i];
+    int *eqs = copy_values(e->equations, e->numEquations);
+    memmove(eqs + 1, eqs, e->numEquations * sizeof(int));
+    eqs[0] = (int) e->numEquations;
+    s->zeroCrossingDescriptions[i] = omc_strdup(e->description);
+    s->zeroCrossingEquations[i] = eqs;
+  }
+  s->nRelations = bin->numRelations;
+  s->relationDescriptions = (char**) calloc(bin->numRelations + 1, sizeof(char*));
+  for (i = 0; i < bin->numRelations; i++) {
+    s->relationDescriptions[i] = omc_strdup(bin->relations[i].description);
+  }
+}
+
+const JACOBIAN_SPARSITY* findJacobianSparsity(const MODEL_DATA* modelData, const char* name)
+{
+  const STATIC_MODEL_DATA *s = modelData->staticData;
+  JACOBIAN_SPARSITY key;
+  if (!s || !name) {
+    return NULL;
+  }
+  key.name = (char*) name;
+  return (const JACOBIAN_SPARSITY*) bsearch(&key, s->jacobians, s->nJacobians, sizeof(JACOBIAN_SPARSITY), compare_jacobians);
+}
+
+const SYSTEM_STATIC_DATA* findSystemStaticData(const SYSTEM_STATIC_DATA* systems, size_t n, int equationIndex)
+{
+  SYSTEM_STATIC_DATA key;
+  if (!systems) {
+    return NULL;
+  }
+  key.equationIndex = equationIndex;
+  return (const SYSTEM_STATIC_DATA*) bsearch(&key, systems, n, sizeof(SYSTEM_STATIC_DATA), compare_systems);
+}
+
+void freeStaticModelData(MODEL_DATA* modelData)
+{
+  STATIC_MODEL_DATA *s = modelData->staticData;
+  size_t i;
+  if (!s) {
+    return;
+  }
+  for (i = 0; i < s->nJacobians; i++) {
+    free(s->jacobians[i].name);
+    freeSparsePattern(s->jacobians[i].pattern);
+    freeNonlinearPattern(s->jacobians[i].nonlinearPattern);
+  }
+  free(s->jacobians);
+  free_systems(s->nonlinearSystems, s->nNonlinearSystems);
+  free_systems(s->linearSystems, s->nLinearSystems);
+  for (i = 0; i < s->nZeroCrossings; i++) {
+    free(s->zeroCrossingDescriptions[i]);
+    free(s->zeroCrossingEquations[i]);
+  }
+  free(s->zeroCrossingDescriptions);
+  free(s->zeroCrossingEquations);
+  for (i = 0; i < s->nRelations; i++) {
+    free(s->relationDescriptions[i]);
+  }
+  free(s->relationDescriptions);
+  free(s);
+  modelData->staticData = NULL;
+}
+
 static void read_enumeration_types(const omc_init_bin *bin, MODEL_DATA *modelData)
 {
   size_t i, k;
@@ -1053,6 +1207,7 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
 
   allocModelDataVars(modelData, TRUE, threadData);
   read_enumeration_types(&bin, modelData);
+  readStaticModelData(modelData, &bin);
 
   if (omc_flag[FLAG_IDAS]) {
     simulationInfo->sensitivityParList = (int*) calloc(modelData->nSensitivityParamVars, sizeof(int));

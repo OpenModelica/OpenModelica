@@ -424,8 +424,6 @@ pub struct LINEAR_SYSTEM_DATA {
     pub analyticalJacobianColumn: jacobianColumn_func_ptr,
     pub initialAnalyticalJacobian: initialAnalyticalJacobian_func_ptr,
     pub residualFunc: residual_func_ptr,
-    pub initializeStaticLSData:
-        Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, *mut LINEAR_SYSTEM_DATA, modelica_boolean)>,
     pub strictTearingFunctionCall: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
     pub checkConstraints: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
     pub min: *mut modelica_real,
@@ -637,6 +635,7 @@ pub struct MODEL_DATA {
     pub nEnumerationTypes: usize,
     pub enumerationTypes: *mut ENUMERATION_TYPE,
     pub discreteChangeRanges: *const c_long,
+    pub staticData: *mut c_void,
 }
 
 #[repr(C)]
@@ -938,8 +937,6 @@ pub struct OpenModelicaGeneratedFunctionCallbacks {
     pub function_ZeroCrossingsEquations: sim_fn,
     pub function_ZeroCrossings: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, *mut f64) -> c_int>,
     pub function_updateRelations: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, c_int) -> c_int>,
-    pub zeroCrossingDescription: Option<unsafe extern "C" fn(c_int, *mut *mut c_int) -> *const c_char>,
-    pub relationDescription: Option<unsafe extern "C" fn(c_int) -> *const c_char>,
     pub function_initSample: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t)>,
 
     pub INDEX_JAC_A: c_int,

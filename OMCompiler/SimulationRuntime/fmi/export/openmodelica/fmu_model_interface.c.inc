@@ -38,6 +38,7 @@
  */
 
 #include "../simulation/solver/solver_main.h"
+#include "../simulation/simulation_input.h"
 #include "../util/omc_fmu_init.h"
 #include "../util/omc_fmu_paramdeps.h"
 #include "../util/omc_mmap.h"
@@ -1553,6 +1554,7 @@ ModelInstance* FMIX(Instantiate)(fmiXString instanceName, OMC_FmuType fmuType, f
    */
   omc_fmu_init_experiment(init, comp->fmuData->simulationInfo);
   allocModelDataVars(comp->fmuData->modelData, FALSE, comp->threadData);
+  readStaticModelData(comp->fmuData->modelData, omc_fmu_init_bin(init));
   scalarAllocArrayAttributes(comp->fmuData->modelData);
   if (comp->fmuData->callback->updateStructuralParameters) {
     comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
@@ -1973,6 +1975,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
     /* deInitializeDataStruc freed the var data arrays; re-allocate them before they are
      * initialized and filled again, mirroring Instantiate. */
     allocModelDataVars(comp->fmuData->modelData, FALSE, comp->threadData);
+    readStaticModelData(comp->fmuData->modelData, omc_fmu_init_bin(init));
     scalarAllocArrayAttributes(comp->fmuData->modelData);
     if (comp->fmuData->callback->updateStructuralParameters) {
       comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);

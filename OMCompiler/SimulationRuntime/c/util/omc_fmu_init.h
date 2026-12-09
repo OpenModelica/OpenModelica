@@ -37,6 +37,7 @@
 #define OMC_FMU_INIT_H
 
 #include "../simulation_data.h"
+#include "omc_init_bin.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -52,6 +53,8 @@ void omc_fmu_init_free(OMC_FMU_INIT *init);
 
 /* The default experiment. */
 void omc_fmu_init_experiment(const OMC_FMU_INIT *init, SIMULATION_INFO *simulationInfo);
+/* The file as omc_fmu_init_load read it, until the first omc_fmu_init_variables. */
+const omc_init_bin* omc_fmu_init_bin(const OMC_FMU_INIT *init);
 /* With startOnly, the start attributes, else also the info, dimensions and
  * other attributes. Each call reads the file again. */
 void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *modelData, int startOnly);

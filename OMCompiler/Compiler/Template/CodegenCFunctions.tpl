@@ -7642,48 +7642,12 @@ template crefVarDimension(ComponentRef cr)
 end crefVarDimension;
 
 template lsVarKind(SimVar var)
-"var_kind enum constant matching this var, for initializeStaticLSVars."
+"var_kind enum constant matching this var."
 ::=
   match var
     case SIMVAR(varKind=PARAM()) then 'VAR_KIND_PARAMETER'
     case SIMVAR(__)              then 'VAR_KIND_VARIABLE'
 end lsVarKind;
-
-template initializeStaticLSVars(list<SimVar> vars, Integer index)
-"nominal, min and max of the iteration variables, read per run of consecutive indices
- (see simVarIndexRuns). The variables can be fixed=false parameters, their index is
- one of the parameters."
-::=
-  let len = listLength(simVarIndexRuns(vars))
-  let rows = (simVarIndexRuns(vars) |> (pos, idx, n, kind, firstVar) =>
-    match firstVar case var as SIMVAR() then
-      '{<%pos%>, <%idx%>, <%n%>, <%kind%>} /* <%crefCComment(var, crefStrNoUnderscore(var.name))%> */'
-    ;separator=",\n")
-  <<
-  void initializeStaticLSData<%index%>(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData, modelica_boolean initSparsePattern)
-  {
-    /* position, first index, length, kind (0 no index, 1 variable, 2 parameter, 3 other variable) */
-    const int runs[<%len%>][4] = {
-      <%rows%>
-    };
-    for (int r = 0; r < <%len%>; ++r) {
-      const enum var_kind kind = runs[r][3] == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
-      for (int k = 0; k < runs[r][2]; ++k) {
-        const int i = runs[r][0] + k;
-        if (runs[r][3] == 0) {
-          linearSystemData->positiveNominal[i] = 1.0;
-          linearSystemData->min[i]     = -DBL_MAX;
-          linearSystemData->max[i]     = DBL_MAX;
-        } else {
-          linearSystemData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, kind, runs[r][1] + k);
-          linearSystemData->min[i]     = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, runs[r][1] + k);
-          linearSystemData->max[i]     = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, runs[r][1] + k);
-        }
-      }
-    }
-  }
-  >>
-end initializeStaticLSVars;
 
 template crefIndexWithComment(ComponentRef cr)
 ::=

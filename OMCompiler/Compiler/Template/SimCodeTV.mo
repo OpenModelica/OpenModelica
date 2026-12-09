@@ -1734,6 +1734,13 @@ package SimCodeCodegenUtil
     output list<tuple<Integer, Integer, Integer, Integer, SimCodeVar.SimVar>> runs;
   end simVarIndexRuns;
 
+  function nlsStaticDataInInitFile
+    input list<DAE.ComponentRef> crefs;
+    input Option<SimCode.JacobianMatrix> jacobian;
+    input SimCode.SimCode simCode;
+    output Boolean b;
+  end nlsStaticDataInInitFile;
+
   function getSimCode
     output SimCode.SimCode code;
   end getSimCode;

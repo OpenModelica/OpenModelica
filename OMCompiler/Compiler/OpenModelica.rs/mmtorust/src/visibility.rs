@@ -55,8 +55,8 @@ use crate::unused_functions::RefScan;
 const HANDWRITTEN_EXPORTS: &[&str] = &[
     // openmodelica/src/main.rs → the program entry point.
     "Main.main",
-    // openmodelica_script_util/src/{SimulationResults,UnitParserExt,Unzip}.rs,
-    // openmodelica_backend/src/SerializeSparsityPattern.rs → error reporting.
+    // openmodelica_script_util/src/{SimulationResults,UnitParserExt,Unzip}.rs
+    // → error reporting.
     "Error.addMessage",
     // openmodelica_backend_main/src/capi.rs → path printing.
     "AbsynUtil.pathString",

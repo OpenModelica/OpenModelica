@@ -35,7 +35,9 @@
 enum {
   SECTION_STRINGS = 1, SECTION_MODEL, SECTION_EXPERIMENT, SECTION_ENUMERATIONS, SECTION_LITERALS, SECTION_KINDS,
   SECTION_NAMES, SECTION_FILES, SECTION_POSITIONS, SECTION_POSITION_TABLE, SECTION_REALS, SECTION_INTEGERS,
-  SECTION_TEXTS, SECTION_TEXT_TABLE, SECTION_ALIASES, SECTION_INPUTS, NUM_SECTIONS = SECTION_INPUTS
+  SECTION_TEXTS, SECTION_TEXT_TABLE, SECTION_ALIASES, SECTION_INPUTS, SECTION_JACOBIANS, SECTION_INDICES,
+  SECTION_NONLINEAR_SYSTEMS, SECTION_LINEAR_SYSTEMS, SECTION_ZERO_CROSSINGS, SECTION_RELATIONS,
+  NUM_SECTIONS = SECTION_RELATIONS
 };
 
 typedef struct section {
@@ -275,6 +277,95 @@ static int read_variables(omc_init_bin *bin, section *sections)
   return 0;
 }
 
+/* The values [start, start + count) of INDICES, or NULL if they are out of range. */
+static const unsigned char *indices(const section *s, uint64_t start, uint64_t count)
+{
+  return start + count <= s->size / 4 ? s->data + 4 * start : NULL;
+}
+
+static int read_jacobians(omc_init_bin *bin, const section *jacobians, const section *pool)
+{
+  size_t j;
+  if (jacobians->size && jacobians->width != 36) {
+    return fail(bin, "Jacobians of %lu bytes", (unsigned long) jacobians->width);
+  }
+  bin->numJacobians = jacobians->size / 36;
+  bin->jacobians = (omc_init_bin_jacobian *) calloc(bin->numJacobians + 1, sizeof(omc_init_bin_jacobian));
+  for (j = 0; j < bin->numJacobians; j++) {
+    const unsigned char *p = jacobians->data + 36 * j;
+    omc_init_bin_jacobian *jac = &bin->jacobians[j];
+    if (string(bin, p, &jac->name)) return 1;
+    jac->numColumns = le32(p + 4);
+    jac->nnz = le32(p + 8);
+    jac->numColors = le32(p + 12);
+    jac->numberOfVars = le32(p + 20);
+    jac->numberOfEqns = le32(p + 24);
+    jac->numberOfNonlinear = le32(p + 28);
+    jac->sparsity = indices(pool, le32(p + 16), 2 * (uint64_t) jac->numColumns + 1 + jac->nnz);
+    jac->nonlinear = indices(pool, le32(p + 32), (uint64_t) jac->numberOfVars + jac->numberOfEqns + 2
+                                                 + 2 * (uint64_t) jac->numberOfNonlinear);
+    if ((jac->numColumns && !jac->sparsity) || (jac->numberOfEqns && !jac->nonlinear)) {
+      return fail(bin, "Jacobian %s: pattern out of range", jac->name);
+    }
+  }
+  return 0;
+}
+
+/* The nonlinear (with a Jacobian name, two values per variable) or linear
+ * systems (four values per run). */
+static int read_systems(omc_init_bin *bin, const section *s, const section *pool, int nonlinear,
+                        size_t *num, omc_init_bin_system **systems)
+{
+  size_t j, width = nonlinear ? 16 : 12;
+  if (s->size && s->width != width) {
+    return fail(bin, "systems of %lu bytes", (unsigned long) s->width);
+  }
+  *num = s->size / width;
+  *systems = (omc_init_bin_system *) calloc(*num + 1, sizeof(omc_init_bin_system));
+  for (j = 0; j < *num; j++) {
+    const unsigned char *p = s->data + width * j;
+    omc_init_bin_system *sys = &(*systems)[j];
+    sys->equationIndex = le32(p);
+    if (nonlinear) {
+      if (string(bin, p + 4, &sys->jacobian)) return 1;
+      sys->count = le32(p + 8);
+      sys->values = indices(pool, le32(p + 12), 2 * (uint64_t) sys->count);
+    } else {
+      sys->count = le32(p + 4);
+      sys->values = indices(pool, le32(p + 8), 4 * (uint64_t) sys->count);
+    }
+    if (sys->count && !sys->values) {
+      return fail(bin, "system %lu: values out of range", (unsigned long) sys->equationIndex);
+    }
+  }
+  return 0;
+}
+
+/* The zero crossings (with equations) or relations. */
+static int read_events(omc_init_bin *bin, const section *s, const section *pool, int equations,
+                       size_t *num, omc_init_bin_event **events)
+{
+  size_t j, width = equations ? 12 : 4;
+  if (s->size && s->width != width) {
+    return fail(bin, "events of %lu bytes", (unsigned long) s->width);
+  }
+  *num = s->size / width;
+  *events = (omc_init_bin_event *) calloc(*num + 1, sizeof(omc_init_bin_event));
+  for (j = 0; j < *num; j++) {
+    const unsigned char *p = s->data + width * j;
+    omc_init_bin_event *e = &(*events)[j];
+    if (string(bin, p, &e->description)) return 1;
+    if (equations) {
+      e->numEquations = le32(p + 4);
+      e->equations = indices(pool, le32(p + 8), e->numEquations);
+      if (e->numEquations && !e->equations) {
+        return fail(bin, "zero crossing %lu: equations out of range", (unsigned long) j);
+      }
+    }
+  }
+  return 0;
+}
+
 static int parse(omc_init_bin *bin)
 {
   section sections[NUM_SECTIONS + 1];
@@ -344,7 +435,19 @@ static int parse(omc_init_bin *bin)
     }
   }
 
-  if (read_variables(bin, sections)) {
+  if (sections[SECTION_INDICES].size && sections[SECTION_INDICES].width != 4) {
+    return fail(bin, "indices of %lu bytes", (unsigned long) sections[SECTION_INDICES].width);
+  }
+  if (read_variables(bin, sections)
+      || read_jacobians(bin, &sections[SECTION_JACOBIANS], &sections[SECTION_INDICES])
+      || read_systems(bin, &sections[SECTION_NONLINEAR_SYSTEMS], &sections[SECTION_INDICES], 1,
+                      &bin->numNonlinearSystems, &bin->nonlinearSystems)
+      || read_systems(bin, &sections[SECTION_LINEAR_SYSTEMS], &sections[SECTION_INDICES], 0,
+                      &bin->numLinearSystems, &bin->linearSystems)
+      || read_events(bin, &sections[SECTION_ZERO_CROSSINGS], &sections[SECTION_INDICES], 1,
+                     &bin->numZeroCrossings, &bin->zeroCrossings)
+      || read_events(bin, &sections[SECTION_RELATIONS], &sections[SECTION_INDICES], 0,
+                     &bin->numRelations, &bin->relations)) {
     return 1;
   }
   m->numberOfContinuousStates = (int32_t) bin->classCount[OMC_INIT_BIN_REAL_STATE];
@@ -396,6 +499,11 @@ void omc_init_bin_free(omc_init_bin *bin)
   free(bin->data);
   free(bin->enumerations);
   free(bin->variables);
+  free(bin->jacobians);
+  free(bin->nonlinearSystems);
+  free(bin->linearSystems);
+  free(bin->zeroCrossings);
+  free(bin->relations);
   memset(bin, 0, sizeof(*bin));
 }
 
@@ -427,4 +535,44 @@ const char *omc_init_bin_literal(const omc_init_bin *bin, size_t index)
   }
   offset = le32(bin->literals + 4 * index);
   return offset < bin->stringsSize ? bin->strings + offset : NULL;
+}
+
+void omc_init_bin_sparsity(const omc_init_bin_jacobian *jacobian, unsigned int *leadindex, unsigned int *index,
+                           unsigned int *colorCols)
+{
+  const unsigned char *p = jacobian->sparsity;
+  uint32_t k;
+  for (k = 0; k <= jacobian->numColumns; k++, p += 4) {
+    leadindex[k] = le32(p);
+  }
+  for (k = 0; k < jacobian->nnz; k++, p += 4) {
+    index[k] = le32(p);
+  }
+  for (k = 0; k < jacobian->numColumns; k++, p += 4) {
+    colorCols[k] = le32(p);
+  }
+}
+
+void omc_init_bin_nonlinear(const omc_init_bin_jacobian *jacobian, unsigned int *indexVar, unsigned int *indexEqn,
+                            unsigned int *columns, unsigned int *rows)
+{
+  const unsigned char *p = jacobian->nonlinear;
+  uint32_t k;
+  for (k = 0; k <= jacobian->numberOfVars; k++, p += 4) {
+    indexVar[k] = le32(p);
+  }
+  for (k = 0; k <= jacobian->numberOfEqns; k++, p += 4) {
+    indexEqn[k] = le32(p);
+  }
+  for (k = 0; k < jacobian->numberOfNonlinear; k++, p += 4) {
+    columns[k] = le32(p);
+  }
+  for (k = 0; k < jacobian->numberOfNonlinear; k++, p += 4) {
+    rows[k] = le32(p);
+  }
+}
+
+int32_t omc_init_bin_value(const unsigned char *values, size_t k)
+{
+  return (int32_t) le32(values + 4 * k);
 }
