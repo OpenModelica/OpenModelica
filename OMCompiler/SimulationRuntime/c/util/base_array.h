@@ -62,11 +62,6 @@ void omc_array_alloc_cat(base_array_t *dest, const base_array_t *source, int k, 
 /* ndims sizes from ap; returns the number of elements. */
 size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap);
 
-/* dest borrows data, and its sizes go into the caller's
-   struct { mmc_uint_t rc; _index_t d[ndims]; } at hdr, which must outlive it:
-   no heap block. */
-void omc_array_view(base_array_t *dest, void *data, int ndims, mmc_uint_t *hdr, ...);
-
 /* The shape that index_alloc_base_array_size computes. */
 void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze);
 

@@ -793,7 +793,7 @@ template arrayVarAllocInit(ComponentRef var_cref, Type var_type, list<DAE.Dimens
         let dims_str = (var_dims |> dim => '(_index_t)<%dimension(dim, context, &preExpAlloc, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
         <<
         <%preExpAlloc%>
-        alloc_<%type_name%>_array(&(<%var_name%>), <%listLength(var_dims)%>, <%dims_str%>);
+        <%arrayAlloc(type_name, '&(<%var_name%>)', listLength(var_dims), dims_str)%>
         <%preExpBind%>
         <%type_name%>_array_copy_data(<%rhs%>, <%var_name%>);
 
@@ -812,7 +812,7 @@ template arrayVarAllocInit(ComponentRef var_cref, Type var_type, list<DAE.Dimens
         let dims_str = (var_dims |> dim => '(_index_t)<%dimension(dim, context, &preExpAlloc, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
         <<
         <%preExpAlloc%>
-        alloc_<%type_name%>_array(&(<%var_name%>), <%listLength(var_dims)%>, <%dims_str%>); // <%var_name%> has no default value.<%\n%>
+        <%arrayAlloc(type_name, '&(<%var_name%>)', listLength(var_dims), dims_str)%> // <%var_name%> has no default value.<%\n%>
         >>
   end match
 
@@ -1761,7 +1761,7 @@ case var as VARIABLE(parallelism = NON_PARALLEL(__)) then
   let &varInits += initRecords
   let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, appendCurrentCrefPrefix(contextFunction, prefix + "."), &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
   if instDims then
-    let defaultAlloc = 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
+    let defaultAlloc = '<%arrayAlloc(expTypeShort(var.ty), '&<%varName%>', listLength(instDims), instDimsInit)%><%\n%>'
     let defaultValue = varAllocDefaultValue(var, appendCurrentCrefPrefix(contextFunction, prefix + "."), varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
     let &varInits += defaultValue
     ""
@@ -4779,9 +4779,26 @@ template arrayView(String type, Text wrapperArray, Text data, Integer ndims, Tex
   if intEq(ndims, 0) then
     '<%rcReleaseBefore(type + "_array", wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%data%>, 0);<%\n%>'
   else
-    let &varDecls += 'struct { mmc_uint_t rc; _index_t d[<%ndims%>]; } <%wrapperArray%>_dims;<%\n%>'
-    '<%rcReleaseBefore(type + "_array", wrapperArray)%>omc_array_view(&<%wrapperArray%>, <%data%>, <%ndims%>, &<%wrapperArray%>_dims.rc, <%dims%>);<%\n%>'
+    let &varDecls += 'struct <%wrapperArray%>_dims_s { mmc_uint_t rc; _index_t d[<%ndims%>]; } <%wrapperArray%>_dims;<%\n%>'
+    <<
+    <%rcReleaseBefore(type + "_array", wrapperArray)%><%wrapperArray%>_dims = (struct <%wrapperArray%>_dims_s){OMC_RC_IMMORTAL, {<%dims%>}};
+    <%wrapperArray%> = (<%type%>_array){.ndims = <%ndims%>, .dim_size = <%wrapperArray%>_dims.d, .data = <%data%>, .flexible = 0, .owns_data = 0};<%\n%>
+    >>
 end arrayView;
+
+template arrayAlloc(String type, Text ptr, Integer ndims, Text dims)
+ "alloc_<type>_array(ptr, ndims, dims), without varargs for Real, Integer,
+  Boolean and String elements."
+::=
+  match type
+  case "real"
+  case "integer"
+  case "boolean"
+  case "string" then
+    if intEq(ndims, 0) then 'alloc_<%type%>_array(<%ptr%>, 0);'
+    else 'omc_array_alloc_dims(<%ptr%>, <%ndims%>, (const _index_t[]){<%dims%>}, sizeof(modelica_<%type%>));'
+  else 'alloc_<%type%>_array(<%ptr%>, <%ndims%>, <%dims%>);'
+end arrayAlloc;
 
 template rcReleaseBefore(String ty, Text name)
  "A temporary in a loop is re-evaluated each pass but declared once, so what it
@@ -6766,6 +6783,14 @@ case ARRAY(array={}, ty=arrTy) then
 case ARRAY(__) then
   let arrayTypeStr = expTypeArray(ty)
   let arrayVar = tempDecl(arrayTypeStr, &varDecls, &varFrees)
+  let short = if scalar then (match arrayTypeStr case "real_array" then "real" case "integer_array" then "integer" case "boolean_array" then "boolean" else "") else ""
+  if short then
+    let stores = (array |> e hasindex i0 =>
+        '((modelica_<%short%>*)<%arrayVar%>.data)[<%i0%>] = (modelica_<%short%>)<%daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)%>;'
+      ;separator="\n")
+    let &preExp += '<%rcReleaseBefore(arrayTypeStr, arrayVar)%>omc_array_alloc_1d(&<%arrayVar%>, <%listLength(array)%>, sizeof(modelica_<%short%>));<%\n%><%stores%><%\n%>'
+    arrayVar
+  else
   let scalarPrefix = if scalar then "scalar_" else ""
   let scalarRef = if scalar then "&" else ""
   let params = (array |> e =>
