@@ -1216,6 +1216,7 @@ pub(crate) fn record_file(
                             ft,
                             SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str | SigTy::Record { .. }
                         ) && c_arrays::value_array(ft).is_none()
+                            && c_arrays::record_array(ft).is_none()
                         {
                             return Err(not_lowered("record_file:bound member"));
                         }
@@ -1243,7 +1244,7 @@ pub(crate) fn record_file(
                                 SimCodeFunction::Variable::Variable::VARIABLE { value: Some(_), .. }
                             );
                             // `<t>_array_alloc_copy(in_m, ths->m)`.
-                            if let Some((elem, _)) = c_arrays::value_array(ft) {
+                            if let Some((elem, _)) = c_arrays::value_array(ft).or(c_arrays::record_array(ft)) {
                                 if !has_value {
                                     return Err(not_lowered("record_file:bound member"));
                                 }

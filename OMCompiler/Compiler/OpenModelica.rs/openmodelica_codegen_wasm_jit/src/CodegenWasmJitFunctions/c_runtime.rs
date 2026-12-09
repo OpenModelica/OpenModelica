@@ -2514,6 +2514,11 @@ pub(super) fn store_string(ctx: &mut FnCtx, target: &DAE::Exp, value: u32) -> Re
         release_string(ctx, value);
         return Ok(());
     }
+    // `omc_string_store(&<var>, value)` of a String variable of the model.
+    if ctx.native_fn.is_none() && super::sim_access::emit_sim_string_store(ctx, componentRef, value)? {
+        release_string(ctx, value);
+        return Ok(());
+    }
     let name = cref_ident(componentRef)?;
     let Some((local, SigTy::Str)) = ctx.locals.get(&name).cloned() else {
         return Err("CodegenNative: String into this target not lowered");
