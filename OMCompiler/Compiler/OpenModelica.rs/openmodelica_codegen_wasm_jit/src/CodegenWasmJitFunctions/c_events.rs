@@ -159,11 +159,22 @@ fn emit_sample(
     Ok(())
 }
 
+/// The most zero crossings or relations in one function: the SSA construction
+/// of Cranelift needs memory for each local in each block of a function, so
+/// a model with many of them gets functions for pieces of them.
+pub(crate) const ENTRIES_MAX: usize = 256;
+
+const PIECE_PARAMS: &[VTy] = &[VTy::Ptr; 3];
+
 /// `function_ZeroCrossings`, with `gout` in local 2: `1` or `-1` for each zero
-/// crossing; a `sample` has none.
-pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+/// crossing; a `sample` has none. With `pieces`, the functions that compute
+/// them, called with the same arguments.
+pub(crate) fn emit_zero_crossings(
+    ctx: &mut FnCtx,
+    crossings: &[metamodelica::Ref<DAE::Exp>],
+    pieces: &[String],
+) -> Result<()> {
     use we::Instruction as I;
-    const NOT_LOWERED: &str = "CodegenWasmJit: zero crossing of this form is not lowered for a C model";
     set_context(ctx, CContext::ZeroCrossings);
     emit_timer(ctx, "rt_tick", None);
     let info = ctx.alloc_temp(VTy::Ptr);
@@ -175,6 +186,34 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
         info,
         offset_of!(SIMULATION_INFO, callStatistics.functionZeroCrossings),
     );
+    if pieces.is_empty() {
+        emit_zero_crossing_values(ctx, crossings, 0)?;
+    }
+    for name in pieces {
+        for local in 0..3 {
+            ctx.emit(I::LocalGet(local));
+        }
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: name.clone().into(),
+            params: PIECE_PARAMS.into(),
+            result: None,
+            agg: None,
+        })));
+    }
+    emit_timer(ctx, "rt_accumulate", Some(VTy::F64));
+    Ok(())
+}
+
+/// The zero crossings of `function_ZeroCrossings` from `gout[position]` on;
+/// the position after them.
+pub(crate) fn emit_zero_crossing_values(
+    ctx: &mut FnCtx,
+    crossings: &[metamodelica::Ref<DAE::Exp>],
+    mut position: u32,
+) -> Result<u32> {
+    use we::Instruction as I;
+    const NOT_LOWERED: &str = "CodegenWasmJit: zero crossing of this form is not lowered for a C model";
+    set_context(ctx, CContext::ZeroCrossings);
     // `&mathEventsValuePre[index + extra]`; in a loop the index is an
     // expression of the iterator's value.
     let pre_at = |ctx: &mut FnCtx, index: &DAE::Exp, extra: i32| -> Result<()> {
@@ -186,7 +225,6 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
         ctx.emit(Op::PtrIndex(8));
         Ok(())
     };
-    let mut position = 0u32;
     for exp in crossings {
         let condition = ctx.alloc_temp(WTy::I32);
         match &**exp {
@@ -264,8 +302,7 @@ pub(crate) fn emit_zero_crossings(ctx: &mut FnCtx, crossings: &[metamodelica::Re
         ctx.emit(I::F64Store(mem_arg(position * 8, 3)));
         position += 1;
     }
-    emit_timer(ctx, "rt_accumulate", Some(VTy::F64));
-    Ok(())
+    Ok(position)
 }
 
 /// `base->field++` for a `long`.
@@ -292,30 +329,64 @@ fn emit_count(ctx: &mut FnCtx, base: u32, field: usize) {
 
 /// `function_updateRelations`, with `evalforZeroCross` in local 2:
 /// `relations[k]` of each relation, in the zero-crossing context or the other
-/// context. An entry that is not a relation keeps its value.
-pub(crate) fn emit_update_relations(ctx: &mut FnCtx, relations: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+/// context. With `pieces`, the functions `(data, threadData)` that compute
+/// them in each context.
+pub(crate) fn emit_update_relations(
+    ctx: &mut FnCtx,
+    relations: &[metamodelica::Ref<DAE::Exp>],
+    pieces: &[(String, String)],
+) -> Result<()> {
     use we::Instruction as I;
     ctx.emit(I::LocalGet(2));
     ctx.emit(I::If(we::BlockType::Empty));
     for context in [CContext::ZeroCrossings, CContext::Other] {
-        set_context(ctx, context);
-        for (k, exp) in relations.iter().enumerate() {
-            if !matches!(&**exp, DAE::Exp::RELATION { .. }) {
-                continue;
-            }
-            let value = ctx.alloc_temp(WTy::I32);
-            let w = compile_exp(ctx, exp)?;
-            coerce(ctx, w, WTy::I32);
-            ctx.emit(I::LocalSet(value));
-            ctx.emit_c_base(CRegion::Relations)?;
-            ctx.emit(I::LocalGet(value));
-            ctx.emit(I::I32Store(mem_arg(k as u32 * 4, 2)));
+        if pieces.is_empty() {
+            emit_relations(ctx, relations, 0, context)?;
+        }
+        for (zero_crossings, other) in pieces {
+            let name = match context {
+                CContext::ZeroCrossings => zero_crossings,
+                _ => other,
+            };
+            ctx.emit(I::LocalGet(0));
+            ctx.emit(I::LocalGet(1));
+            ctx.emit(Op::CCall(Arc::new(CFn {
+                name: name.clone().into(),
+                params: [VTy::Ptr; 2].as_slice().into(),
+                result: None,
+                agg: None,
+            })));
         }
         if context == CContext::ZeroCrossings {
             ctx.emit(I::Else);
         }
     }
     ctx.emit(I::End);
+    Ok(())
+}
+
+/// `relations[first + k]` of each relation in `context`. An entry that is not
+/// a relation keeps its value.
+pub(crate) fn emit_relations(
+    ctx: &mut FnCtx,
+    relations: &[metamodelica::Ref<DAE::Exp>],
+    first: usize,
+    context: CContext,
+) -> Result<()> {
+    use we::Instruction as I;
+    set_context(ctx, context);
+    for (k, exp) in relations.iter().enumerate() {
+        if !matches!(&**exp, DAE::Exp::RELATION { .. }) {
+            continue;
+        }
+        let value = ctx.alloc_temp(WTy::I32);
+        let w = compile_exp(ctx, exp)?;
+        coerce(ctx, w, WTy::I32);
+        ctx.emit(I::LocalSet(value));
+        ctx.emit_c_base(CRegion::Relations)?;
+        ctx.emit(I::LocalGet(value));
+        ctx.emit(I::I32Store(mem_arg((first + k) as u32 * 4, 2)));
+    }
     Ok(())
 }
 

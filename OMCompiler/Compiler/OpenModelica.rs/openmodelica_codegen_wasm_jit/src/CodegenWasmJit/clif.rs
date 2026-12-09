@@ -442,8 +442,14 @@ impl NativeModule {
             dead_depth: 0,
             after_nop: false,
             frefs: HashMap::default(),
+            straight: straight_locals(params.len(), locals.len(), ops),
+            straight_vals: vec![None; params.len() + locals.len()],
+            run: 0,
         };
         for op in ops.iter() {
+            if starts_run(op) {
+                t.run += 1;
+            }
             t.op(op)?;
         }
         if !t.frames.is_empty() {
@@ -455,6 +461,42 @@ impl NativeModule {
         t.b.finalize(config);
         Ok(())
     }
+}
+
+/// Whether `op` starts a new run of straight-line code.
+fn starts_run(op: &Op) -> bool {
+    use we::Instruction as I;
+    matches!(op, Op::Wasm(I::Block(_) | I::Loop(_) | I::If(_) | I::Else | I::End))
+}
+
+/// The locals that each run of straight-line code writes before it reads them:
+/// a write dominates the reads after it in its run, so such a local needs no
+/// SSA variable. The SSA builder keeps a map over the blocks for each
+/// variable, which a function with many locals and blocks cannot afford.
+fn straight_locals(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+    use we::Instruction as I;
+    let mut straight = vec![false; params];
+    straight.resize(params + locals, true);
+    let mut last_run = vec![u32::MAX; params + locals];
+    let mut run = 0u32;
+    for op in ops {
+        if starts_run(op) {
+            run += 1;
+        }
+        let (l, read) = match op {
+            Op::Wasm(I::LocalGet(l)) => (*l as usize, true),
+            Op::Wasm(I::LocalSet(l) | I::LocalTee(l)) => (*l as usize, false),
+            _ => continue,
+        };
+        let Some(last) = last_run.get_mut(l) else { continue };
+        if *last != run {
+            *last = run;
+            if read {
+                straight[l] = false;
+            }
+        }
+    }
+    straight
 }
 
 struct Translator<'a> {
@@ -475,6 +517,10 @@ struct Translator<'a> {
     /// The last operation was a `nop`: an `if` that follows is unlikely.
     after_nop: bool,
     frefs: HashMap<FuncId, ir::FuncRef>,
+    /// The locals of [`straight_locals`], and their value with its run.
+    straight: Vec<bool>,
+    straight_vals: Vec<Option<(u32, Value)>>,
+    run: u32,
 }
 
 impl Translator<'_> {
@@ -792,14 +838,25 @@ impl Translator<'_> {
                 self.pop()?;
             }
             I::LocalGet(l) => {
-                let (var, _) = *self.vars.get(*l as usize).ok_or(INTERNAL)?;
-                let v = self.b.use_var(var);
+                let v = match self.straight.get(*l as usize) {
+                    Some(true) => match self.straight_vals[*l as usize] {
+                        Some((run, v)) if run == self.run => v,
+                        _ => return Err(INTERNAL),
+                    },
+                    _ => {
+                        let (var, _) = *self.vars.get(*l as usize).ok_or(INTERNAL)?;
+                        self.b.use_var(var)
+                    }
+                };
                 self.stack.push(v);
             }
             I::LocalSet(l) | I::LocalTee(l) => {
                 let (var, t) = *self.vars.get(*l as usize).ok_or(INTERNAL)?;
                 let v = self.pop_ty(t)?;
-                self.b.def_var(var, v);
+                match self.straight.get(*l as usize) {
+                    Some(true) => self.straight_vals[*l as usize] = Some((self.run, v)),
+                    _ => self.b.def_var(var, v),
+                }
                 if matches!(i, I::LocalTee(_)) {
                     self.stack.push(v);
                 }

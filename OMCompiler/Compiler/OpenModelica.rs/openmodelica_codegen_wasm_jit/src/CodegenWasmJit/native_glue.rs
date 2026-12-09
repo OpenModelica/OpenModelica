@@ -1505,8 +1505,23 @@ fn events(
     work.push(b.job(format!("{prefix}_function_ZeroCrossingsEquations"), Some(VTy::I32)));
 
     // `function_ZeroCrossings(data, threadData, gout)`.
+    let mut pieces = Vec::new();
+    if crossings.len() > c_events::ENTRIES_MAX {
+        let mut position = 0;
+        for (k, piece) in crossings.chunks(c_events::ENTRIES_MAX).enumerate() {
+            let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+            position = in_return_block(&mut ctx, |ctx| {
+                noted(c_events::emit_zero_crossing_values(ctx, piece, position))
+            })?;
+            let name = format!("function_ZeroCrossings_{k}");
+            work.push(pointer_job(ctx, &name, vec![VTy::Ptr; 3], None));
+            pieces.push(format!("{prefix}_{name}"));
+        }
+    }
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
-    in_return_block(&mut ctx, |ctx| noted(c_events::emit_zero_crossings(ctx, &crossings)))?;
+    in_return_block(&mut ctx, |ctx| {
+        noted(c_events::emit_zero_crossings(ctx, &crossings, &pieces))
+    })?;
     ctx.emit(I::I32Const(0));
     work.push(pointer_job(
         ctx,
@@ -1534,8 +1549,28 @@ fn events(
     work.push(b.job(format!("{prefix}_relationDescription"), Some(VTy::Ptr)));
 
     // `function_updateRelations(data, threadData, evalforZeroCross)`.
+    let mut pieces = Vec::new();
+    if relations.len() > c_events::ENTRIES_MAX {
+        for (k, piece) in relations.chunks(c_events::ENTRIES_MAX).enumerate() {
+            let first = k * c_events::ENTRIES_MAX;
+            let mut names = Vec::new();
+            for (context, kind) in [(CContext::ZeroCrossings, "zc"), (CContext::Other, "other")] {
+                let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 2);
+                in_return_block(&mut ctx, |ctx| {
+                    noted(c_events::emit_relations(ctx, piece, first, context))
+                })?;
+                let name = format!("function_updateRelations_{kind}{k}");
+                work.push(pointer_job(ctx, &name, vec![VTy::Ptr; 2], None));
+                names.push(format!("{prefix}_{name}"));
+            }
+            let [zero_crossings, other] = <[String; 2]>::try_from(names).ok()?;
+            pieces.push((zero_crossings, other));
+        }
+    }
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
-    in_return_block(&mut ctx, |ctx| noted(c_events::emit_update_relations(ctx, &relations)))?;
+    in_return_block(&mut ctx, |ctx| {
+        noted(c_events::emit_update_relations(ctx, &relations, &pieces))
+    })?;
     ctx.emit(I::I32Const(0));
     work.push(pointer_job(
         ctx,
