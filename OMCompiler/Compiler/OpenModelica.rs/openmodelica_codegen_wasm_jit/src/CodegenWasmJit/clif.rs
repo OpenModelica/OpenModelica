@@ -296,11 +296,37 @@ impl NativeModule {
         self.module.define_data(id, &data).map_err(|_| FAILED)
     }
 
-    /// Define the exported constant `name`: the addresses of constant data, each
-    /// `(bytes, alignment)`.
-    pub(crate) fn define_pointers(&mut self, name: &str, targets: &[(Vec<u8>, u64)]) -> Result<()> {
-        let targets: Vec<Target> = targets.iter().map(|(b, a)| Target::Bytes(b.clone(), *a)).collect();
-        self.define_targets(name, &targets)
+    /// Define the exported constant `name`: the addresses of `functions`, each
+    /// declared with its own signature, and NULL for `None`.
+    pub(crate) fn define_functions(&mut self, name: &str, functions: &[Option<std::sync::Arc<CFn>>]) -> Result<()> {
+        const FAILED: &str = "CodegenNative: cannot define a table of functions";
+        let mut data = DataDescription::new();
+        data.define(vec![0u8; 8 * functions.len().max(1)].into_boxed_slice());
+        data.set_align(8);
+        for (i, f) in functions.iter().enumerate() {
+            let Some(f) = f else { continue };
+            let id = match self.imports.get(f.name.as_ref()) {
+                Some(id) => *id,
+                None => {
+                    let mut sig = self.module.make_signature();
+                    sig.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+                    sig.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+                    let id = self
+                        .module
+                        .declare_function(&f.name, Linkage::Import, &sig)
+                        .map_err(|_| FAILED)?;
+                    self.imports.insert(f.name.to_string(), id);
+                    id
+                }
+            };
+            let fref = self.module.declare_func_in_data(id, &mut data);
+            data.write_function_addr(8 * i as u32, fref);
+        }
+        let id = self
+            .module
+            .declare_data(name, Linkage::Export, false, false)
+            .map_err(|_| FAILED)?;
+        self.module.define_data(id, &data).map_err(|_| FAILED)
     }
 
     /// Define the exported constant `name`: the addresses of constant data and

@@ -739,29 +739,6 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
     Ok(())
 }
 
-/// `initializeStaticDataNLS<index>_attributes(data, threadData, sysData)`: the
-/// attributes of a system of constant size in a model with resizable arrays,
-/// whose variables are at positions only known at runtime.
-pub(super) fn nls_attributes_job(
-    state: &State,
-    name: String,
-    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
-) -> Result<Work> {
-    let by_name = HashMap::default();
-    let mut literals = Literals::default();
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 3);
-    emit_nls_attributes(&mut ctx, crefs)?;
-    let (locals, ops) = ctx.finish_native();
-    Ok(Work::Function(Job {
-        name,
-        params: vec![VTy::Ptr; 3],
-        result: None,
-        locals,
-        ops,
-        agg: None,
-    }))
-}
-
 /// A function of `functionInput` (`what` 0 to 3 as `c_runtime::emit_inputs`)
 /// for inputs of which some are arrays of runtime size: the values of each
 /// input one after the other in `inputVars`, its size from the start values

@@ -2404,19 +2404,6 @@ pub(crate) fn real_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option<(b
     }
 }
 
-/// [`real_position`] of an Integer variable.
-pub(crate) fn integer_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option<(bool, u32)> {
-    let slot = sim.vars.get(&sim_var_key(sim, cref).ok()?)?;
-    if slot.heap || slot.negate != Neg::None || slot.wty != WTy::I32 {
-        return None;
-    }
-    match sim.c_data.as_ref()?.resolve(plain_off(slot.off).ok()?).ok()? {
-        (CRegion::IntegerVars, rel) => Some((false, rel / 4)),
-        (CRegion::IntegerParameter, rel) => Some((true, rel / 4)),
-        _ => None,
-    }
-}
-
 /// `div` or `mod` of the values in the locals `ta` and `tb`: the truncated
 /// quotient, or the remainder with the sign of the divisor.
 fn emit_div_mod_value(ctx: &mut FnCtx, name: &str, int: bool, ta: u32, tb: u32) {

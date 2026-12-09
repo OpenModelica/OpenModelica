@@ -1261,6 +1261,9 @@ pub(super) enum Work {
     Table(String, Vec<String>, usize),
     /// The constant with this name: the addresses of these constants.
     Pointers(String, Vec<Pointee>),
+    /// The constant with this name: the addresses of these functions, NULL for
+    /// `None`.
+    Functions(String, Vec<Option<Arc<CFn>>>),
     /// Data with this name and size that starts as zero.
     Zeroed(String, usize),
 }
@@ -1409,6 +1412,7 @@ impl Worker {
             ),
             Work::Table(name, functions, params) => (self.module.define_table(name, functions, *params), None),
             Work::Zeroed(name, size) => (self.module.define_zeroed(name, *size), None),
+            Work::Functions(name, functions) => (self.module.define_functions(name, functions), None),
             Work::Pointers(name, pointees) => {
                 let targets: Vec<clif::Target> = pointees
                     .iter()
