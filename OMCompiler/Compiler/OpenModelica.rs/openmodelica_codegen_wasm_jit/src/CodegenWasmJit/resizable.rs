@@ -14,6 +14,8 @@ pub(crate) struct SizeParams {
     pub(crate) keys: Vec<String>,
     int_params: HashMap<String, metamodelica::Ref<SimCodeVar::SimVar>>,
     visiting: HashSet<String>,
+    /// A size that cannot be resolved records no error.
+    quiet: bool,
 }
 
 impl SizeParams {
@@ -25,6 +27,21 @@ impl SizeParams {
         Ok(s)
     }
 
+    pub(crate) fn quiet(vars: &SimCodeVar::SimVars) -> Result<SizeParams> {
+        let mut s = SizeParams::new(vars)?;
+        s.quiet = true;
+        Ok(s)
+    }
+
+    /// The values of [`SizeParams::params`] from their start values.
+    pub(crate) fn start_values(&self) -> Vec<i64> {
+        let mut values = Vec::with_capacity(self.params.len());
+        for p in &self.params {
+            values.push(p.start.eval(&values));
+        }
+        values
+    }
+
     pub(crate) fn index_of(&self, key: &str) -> Option<u32> {
         self.by_key.get(key).copied()
     }
@@ -34,9 +51,11 @@ impl SizeParams {
             return Ok(Sz::param(i));
         }
         let Some(sv) = self.int_params.get(key).cloned() else {
-            record_error(format!(
-                "CodegenWasmJit: the array size `{key}` is not an Integer parameter"
-            ));
+            if !self.quiet {
+                record_error(format!(
+                    "CodegenWasmJit: the array size `{key}` is not an Integer parameter"
+                ));
+            }
             return Err("CodegenWasmJit: unsupported resizable array size");
         };
         if !self.visiting.insert(key.to_string()) {
@@ -44,6 +63,7 @@ impl SizeParams {
         }
         let start = match &sv.initialValue {
             Some(e) => self.sz_of_exp(e)?,
+            None if self.quiet => return Err("CodegenWasmJit: an array size parameter has no start value"),
             None => Sz::lit(0),
         };
         self.visiting.remove(key);
@@ -78,7 +98,7 @@ impl SizeParams {
                     O::SUB { .. } => a - b,
                     O::MUL { .. } => a * b,
                     O::DIV { .. } => a.div(b),
-                    _ => return unsupported(e),
+                    _ => return self.unsupported(e),
                 }
             }
             E::CALL { path, expLst, .. } => {
@@ -94,10 +114,10 @@ impl SizeParams {
                     ("min", [a, b]) => a.clone().min(b.clone()),
                     ("div", [a, b]) => a.clone().div(b.clone()),
                     ("integer", [a]) => a.clone(),
-                    _ => return unsupported(e),
+                    _ => return self.unsupported(e),
                 }
             }
-            _ => return unsupported(e),
+            _ => return self.unsupported(e),
         })
     }
 
@@ -129,15 +149,17 @@ impl SizeParams {
             }
         }
     }
-}
 
-fn unsupported(e: &DAE::Exp) -> Result<Sz> {
-    let s = openmodelica_frontend_dump::ExpressionBasics::printExpStr(metamodelica::Ref::new(e.clone()))
-        .unwrap_or_default();
-    record_error(format!(
-        "CodegenWasmJit: the array size `{s}` is not supported for resizable arrays"
-    ));
-    Err("CodegenWasmJit: unsupported resizable array size")
+    fn unsupported(&self, e: &DAE::Exp) -> Result<Sz> {
+        if !self.quiet {
+            let s = openmodelica_frontend_dump::ExpressionBasics::printExpStr(metamodelica::Ref::new(e.clone()))
+                .unwrap_or_default();
+            record_error(format!(
+                "CodegenWasmJit: the array size `{s}` is not supported for resizable arrays"
+            ));
+        }
+        Err("CodegenWasmJit: unsupported resizable array size")
+    }
 }
 
 /// Whether any variable's size is not a constant: the model was translated with

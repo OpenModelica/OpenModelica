@@ -1,0 +1,43 @@
+// name: resizableCvodeSparse
+// keywords: NewBackend resizable cvode jacobian sparsity
+// status: correct
+// cflags: --newBackend
+// suite: cSources
+// teardown_command: rm -f resizableCvodeSparse resizableCvodeSparse_* resizableCvodeSparse.log
+//
+// Without --resizableArrays the model is scalarized, but the arrays keep the
+// size N in their types. CVODE uses the sparse ODE Jacobian, as for a
+// constant size.
+
+loadString("
+model resizableCvodeSparse
+  parameter Integer N = 10 annotation(__OpenModelica_resizable = true);
+  Real x[N](each start = 1, each fixed = true);
+  Real y[N, 2](each start = 1, each fixed = true);
+  Boolean b = x[1] < 0.5;
+equation
+  for i in 1:N loop
+    der(x[i]) = -i * x[i];
+    der(y[i, 1]) = -y[i, 2];
+    der(y[i, 2]) = y[i, 1] - x[i];
+  end for;
+end resizableCvodeSparse;
+"); getErrorString();
+
+echo(false);
+r := simulate(resizableCvodeSparse, stopTime = 0.1, simflags = "-s=cvode -lv=LOG_SOLVER");
+echo(true);
+regexBool(r.messages, "CVODE Using sparse linear solver SUNLinSol_KLU");
+getErrorString();
+val(x[10], 0.1);
+val(y[10, 2], 0.1);
+
+// Result:
+// true
+// ""
+// true
+// true
+// ""
+// 0.36788677195827635
+// 1.0317582308954452
+// endResult

@@ -366,6 +366,37 @@ impl<'a> CrefShape<'a> {
     }
 }
 
+thread_local! {
+    static PARAM_SIZES: std::cell::RefCell<Option<SizeParams>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While alive, [`type_dims`] sizes a dimension given by Integer parameters
+/// from their start values, as a model that is not resizable is laid out.
+pub(super) struct ParamSizesScope;
+
+impl ParamSizesScope {
+    pub(super) fn new(vars: &SimCodeVar::SimVars) -> Result<ParamSizesScope> {
+        let sizes = SizeParams::quiet(vars)?;
+        PARAM_SIZES.with(|p| *p.borrow_mut() = Some(sizes));
+        Ok(ParamSizesScope)
+    }
+}
+
+impl Drop for ParamSizesScope {
+    fn drop(&mut self) {
+        PARAM_SIZES.with(|p| *p.borrow_mut() = None);
+    }
+}
+
+fn param_size(exp: &DAE::Exp) -> Option<usize> {
+    PARAM_SIZES.with(|p| {
+        let mut p = p.borrow_mut();
+        let sizes = p.as_mut()?;
+        let sz = sizes.sz_of_exp(exp).ok()?;
+        usize::try_from(sz.eval(&sizes.start_values())).ok()
+    })
+}
+
 pub(super) fn type_dims(ty: &DAE::Type) -> Option<Vec<usize>> {
     let mut out = Vec::new();
     let mut ty = ty;
@@ -373,6 +404,7 @@ pub(super) fn type_dims(ty: &DAE::Type) -> Option<Vec<usize>> {
         for d in lst(dims) {
             match &**d {
                 DAE::Dimension::DIM_INTEGER { integer } => out.push(usize::try_from(*integer).ok()?),
+                DAE::Dimension::DIM_EXP { exp } => out.push(param_size(exp)?),
                 _ => return None,
             }
         }
