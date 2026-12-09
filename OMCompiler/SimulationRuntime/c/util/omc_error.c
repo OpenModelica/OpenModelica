@@ -669,6 +669,14 @@ static inline jmp_buf* getBestJumpBuffer(threadData_t *threadData)
   }
 }
 
+/* The jump of throwStreamPrint, for an error whose message was already given:
+   one that another thread ran into on behalf of this one. */
+void omc_throw_again(threadData_t *threadData)
+{
+  threadData = omc_thread_data(threadData, NULL);
+  longjmp(*getBestJumpBuffer(threadData), 1);
+}
+
 /* omc_thread_data() that reports the message being thrown, formatted only when
    the lookup fails. */
 threadData_t* omc_thread_data_va(threadData_t *threadData, const char *format, va_list args)

@@ -920,9 +920,6 @@ int getInitialGuess(NONLINEAR_SYSTEM_DATA *nonlinsys, double time)
  */
 int updateInitialGuessDB(NONLINEAR_SYSTEM_DATA *nonlinsys, double time, EVAL_CONTEXT context)
 {
-  /* Variables */
-  VALUE* tmpNode;
-
   if ((nonlinsys->solved == NLS_SOLVED || nonlinsys->solved == NLS_SOLVED_LESS_ACCURACY)
       && (context == CONTEXT_ODE || context == CONTEXT_ALGEBRAIC || context == CONTEXT_EVENTS)
       && time >= nonlinsys->latestTimeSolved)
@@ -937,10 +934,8 @@ int updateInitialGuessDB(NONLINEAR_SYSTEM_DATA *nonlinsys, double time, EVAL_CON
     /* do not use solution of jacobian for next extrapolation */
     if (context == CONTEXT_ODE || context == CONTEXT_ALGEBRAIC || context == CONTEXT_EVENTS)
     {
-      tmpNode = createValueElement(nonlinsys->size, time, nonlinsys->nlsx);
-      addListElement(nonlinsys->oldValueList->valueList,
-                     tmpNode);
-      freeValue(tmpNode);
+      VALUE newValue = {.time = time, .size = nonlinsys->size, .values = nonlinsys->nlsx};
+      addListElement(nonlinsys->oldValueList->valueList, &newValue);
     }
   }
   else if (nonlinsys->solved == NLS_SOLVED_LESS_ACCURACY)
@@ -952,10 +947,8 @@ int updateInitialGuessDB(NONLINEAR_SYSTEM_DATA *nonlinsys, double time, EVAL_CON
     /* do not use solution of jacobian for next extrapolation */
     if (context == CONTEXT_ODE || context == CONTEXT_ALGEBRAIC || context == CONTEXT_EVENTS)
     {
-      tmpNode = createValueElement(nonlinsys->size, time, nonlinsys->nlsx);
-      addListElement(nonlinsys->oldValueList->valueList,
-                     tmpNode);
-      freeValue(tmpNode);
+      VALUE newValue = {.time = time, .size = nonlinsys->size, .values = nonlinsys->nlsx};
+      addListElement(nonlinsys->oldValueList->valueList, &newValue);
     }
   }
   return 0;

@@ -1645,6 +1645,7 @@ NLS_SOLVER_STATUS B_nlsKinsolSolve(DATA* data, threadData_t* threadData, NONLINE
   B_NLS_KINSOL_DATA *kinsolData = (B_NLS_KINSOL_DATA *)nlsData->solverData;
   int eqSystemNumber = nlsData->equationIndex;
   int indexes[2] = {1, eqSystemNumber};
+  kinsolData->userData->threadData = threadData;
 
   int flag;
   long nFEval;

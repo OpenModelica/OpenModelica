@@ -138,6 +138,7 @@ int wrapper_fvec_newton(int n, double* x, double* fvec, NLS_USERDATA* userData, 
 NLS_SOLVER_STATUS solveNewton(DATA *data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nlsData)
 {
   DATA_NEWTON* solverData = (DATA_NEWTON*)(nlsData->solverData);
+  solverData->userData->threadData = threadData;
 
   int eqSystemNumber = 0;
   int i;

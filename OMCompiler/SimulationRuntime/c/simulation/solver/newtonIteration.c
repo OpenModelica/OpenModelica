@@ -44,6 +44,7 @@ extern "C" {
 
 #include "nonlinearSystem.h"
 #include "newtonIteration.h"
+#include "linearSolverLapack.h"
 
 #include "external_input.h"
 
@@ -70,9 +71,6 @@ void printErrors(double delta_x, double delta_x_scaled, double delta_f, double e
 /* Extern function prototypes */
 
 extern double enorm_(int *n, double *x);
-extern int dgesv_(int *n, int *nrhs, doublereal *a, int *lda, int *ipiv, doublereal *b, int *ldb, int *info);
-extern void dgetrf_(int *m, int *n, doublereal *fjac, int *lda, int* iwork, int *info);
-extern void dgetrs_(char *trans, int *n, int *nrhs, doublereal *a, int *lda, int *ipiv, doublereal *b, int *ldb, int *info);
 
 /**
  * @brief Allocate NLS Newton data.
@@ -368,20 +366,19 @@ void printErrors(double delta_x, double delta_x_scaled, double delta_f, double e
  */
 int solveLinearSystem(int n, int* iwork, double* fvec, double *fjac, DATA_NEWTON* solverData)
 {
-  int i, nrsh=1, lapackinfo;
-  char trans = 'N';
+  int i, lapackinfo;
 
   /* if no factorization is given, calculate it */
   if (solverData->factorization == 0)
   {
     /* solve J*(x_{n+1} - x_n)=f */
-    dgetrf_(&n, &n, fjac, &n, iwork, &lapackinfo);
+    omc_dgetrf(n, fjac, n, iwork, &lapackinfo);
     solverData->factorization = 1;
-    dgetrs_(&trans, &n, &nrsh, fjac, &n, iwork, fvec, &n, &lapackinfo);
+    omc_dgetrs('N', n, 1, fjac, n, iwork, fvec, n, &lapackinfo);
   }
   else
   {
-    dgetrs_(&trans, &n, &nrsh, fjac, &n, iwork, fvec, &n, &lapackinfo);
+    omc_dgetrs('N', n, 1, fjac, n, iwork, fvec, n, &lapackinfo);
   }
 
   if(lapackinfo > 0)

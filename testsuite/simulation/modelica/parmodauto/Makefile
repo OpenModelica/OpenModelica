@@ -1,6 +1,8 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+ErrorInTask.mos \
+ResidualErrorInTask.mos \
 TaskGraphDependencies.mos \
 RecordDependencies.mos \
 MergeAcrossLevels.mos \

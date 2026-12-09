@@ -55,7 +55,34 @@ struct LIST
   allocListNodeDataFunc_t* allocListNodeData;   /* Function to allocate memory for LIST_NODE data. */
   freeListNodeDataFunc_t* freeListNodeData;     /* Function to free memory of LIST_NODE data. */
   copyListNodeDataFunc_t* copyListNodeData;     /* Function to copy memory of LIST_NODE data. */
+  modelica_boolean reuseNodes;                  /* Keep removed nodes for the next insertion, see listReuseNodes. */
+  LIST_NODE *spare;                             /* Removed nodes, with their data still allocated. */
 };
+
+/**
+ * @brief Node with a copy of data: a removed node if the list keeps them, else a new one.
+ *
+ * @param list    Pointer to list
+ * @param data    Pointer to data (copied)
+ * @return        Node, not yet part of the list
+ */
+static LIST_NODE *newNode(LIST *list, const void *data)
+{
+  LIST_NODE *node = list->spare;
+  if(node)
+  {
+    list->spare = node->next;
+  }
+  else
+  {
+    node = (LIST_NODE*)malloc(sizeof(LIST_NODE));
+    assertStreamPrint(NULL, 0 != node, "out of memory");
+    node->data = list->allocListNodeData(data);
+    assertStreamPrint(NULL, 0 != node->data, "out of memory");
+  }
+  list->copyListNodeData(node->data, data);
+  return node;
+}
 
 /**
  * @brief Allocates memory for a new empty list
@@ -83,8 +110,24 @@ LIST *allocList(allocListNodeDataFunc_t* allocListNodeData, freeListNodeDataFunc
   list->freeListNodeData = freeListNodeData;
   list->copyListNodeData = copyListNodeData;
   list->length = 0;
+  list->reuseNodes = 0;
+  list->spare = NULL;
 
   return list;
+}
+
+/**
+ * @brief Keep removed nodes and use them for the next insertions.
+ *
+ * Only for a list whose elements all need the same allocation: the data of a
+ * removed node is not allocated again for the element that takes its place.
+ *
+ * @param list    Pointer to list
+ */
+void listReuseNodes(LIST *list)
+{
+  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  list->reuseNodes = 1;
 }
 
 /**
@@ -97,6 +140,13 @@ void freeList(LIST *list)
   if(list)
   {
     listClear(list);
+    while(list->spare)
+    {
+      LIST_NODE *node = list->spare;
+      list->spare = node->next;
+      list->freeListNodeData(node->data);
+      free(node);
+    }
     free(list);
   }
 }
@@ -108,6 +158,12 @@ void freeList(LIST *list)
  */
 void freeNode(LIST *list, LIST_NODE *node)
 {
+  if(list->reuseNodes)
+  {
+    node->next = list->spare;
+    list->spare = node;
+    return;
+  }
   list->freeListNodeData(node->data);
   free(node);
 }
@@ -138,13 +194,7 @@ void listPushFront(LIST *list, const void *data)
   LIST_NODE *tmpNode = NULL;
   assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
 
-  tmpNode = (LIST_NODE*)malloc(sizeof(LIST_NODE));
-  assertStreamPrint(NULL, 0 != tmpNode, "out of memory");
-
-  tmpNode->data = list->allocListNodeData(data);
-  assertStreamPrint(NULL, 0 != tmpNode->data, "out of memory");
-
-  list->copyListNodeData(tmpNode->data, data);
+  tmpNode = newNode(list, data);
   tmpNode->next = list->first;
   ++(list->length);
 
@@ -182,13 +232,7 @@ void listPushBack(LIST *list, const void *data)
   LIST_NODE *tmpNode = NULL;
   assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
 
-  tmpNode = (LIST_NODE*)malloc(sizeof(LIST_NODE));
-  assertStreamPrint(NULL, 0 != tmpNode, "out of memory");
-
-  tmpNode->data = list->allocListNodeData(data);
-  assertStreamPrint(NULL, 0 != tmpNode->data, "out of memory");
-
-  list->copyListNodeData(tmpNode->data, data);
+  tmpNode = newNode(list, data);
   tmpNode->next = NULL;
   ++(list->length);
 
@@ -210,12 +254,7 @@ void listPushBack(LIST *list, const void *data)
  */
 void listInsert(LIST *list, LIST_NODE* prevNode, const void *data)
 {
-  LIST_NODE *tmpNode = (LIST_NODE*)malloc(sizeof(LIST_NODE));
-  assertStreamPrint(NULL, 0 != tmpNode, "out of memory");
-
-  tmpNode->data = list->allocListNodeData(data);
-  assertStreamPrint(NULL, 0 != tmpNode->data, "out of memory");
-  list->copyListNodeData(tmpNode->data, data);
+  LIST_NODE *tmpNode = newNode(list, data);
 
   tmpNode->next = prevNode->next;
   prevNode->next = tmpNode;

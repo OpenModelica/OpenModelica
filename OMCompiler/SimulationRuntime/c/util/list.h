@@ -52,6 +52,7 @@ extern "C" {
 
   LIST *allocList(allocListNodeDataFunc_t* allocListNodeFunc, freeListNodeDataFunc_t* freeListNodeFunc, copyListNodeDataFunc_t* copyListNodeDataFunc);
   void freeList(LIST *list);
+  void listReuseNodes(LIST *list);
   int listEmptyTest(LIST *list);
 
   void listPushFront(LIST *list, const void *data);
