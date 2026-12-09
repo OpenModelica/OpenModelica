@@ -94,21 +94,31 @@
  *                     numberOfEqns + 1 indexEqn, numberOfNonlinear columns
  *                     and numberOfNonlinear rows.
  *  18 INDICES         u32: what the other sections point into.
- *  19 NONLINEAR_SYSTEMS  {u32 equationIndex, string jacobian, u32 size, u32
- *                     start}: the nonlinear systems whose static data the
- *                     runtime takes from the file. jacobian names the Jacobian
- *                     of the sparsity and nonlinear patterns, or is "". One
- *                     that is only used by the system, e.g. without column
- *                     equations, is named $NLS<equationIndex of the system,
- *                     or of the strict set of dynamic tearing>. At
- *                     start in INDICES, a kind and an index per iteration
- *                     variable: 0 for the defaults, 1 and 2 for a Real
+ *  19 NONLINEAR_SYSTEMS  {u32 equationIndex, u32 position, string jacobian,
+ *                     u32 size, u32 flags, i32 jacobianIndex, u32
+ *                     matrixFormat, u32 numEquations, u32 equationsStart, u32
+ *                     valuesStart}: all nonlinear systems; position is the
+ *                     index in nonlinearSystemData. flags: 1 homotopy support,
+ *                     2 mixed system, 4 the iteration variables are in the
+ *                     file. jacobian names the Jacobian of the sparsity and
+ *                     nonlinear patterns, or is "". One that is only used by
+ *                     the system, e.g. without column equations, is named
+ *                     $NLS<equationIndex of the system, or of the strict set
+ *                     of dynamic tearing>. At equationsStart in INDICES the
+ *                     equations of the system. At valuesStart, with flag 4, a
+ *                     kind, an array index and an element per iteration
+ *                     variable: kind 0 for the defaults, 1 and 2 for a Real
  *                     variable and parameter, 3 and 4 for an Integer variable
- *                     and parameter.
- *  20 LINEAR_SYSTEMS  {u32 equationIndex, u32 numRuns, u32 start}: at start in
- *                     INDICES per run {position, first index (i32), length,
- *                     kind}: kind 0 for the defaults, 2 for parameters, else
- *                     variables.
+ *                     and parameter. The variable is element `element`
+ *                     (row-major) of the array variable `array index`.
+ *  20 LINEAR_SYSTEMS  {u32 equationIndex, u32 position, u32 size, u32 nnz,
+ *                     u32 matrixFormat, u32 method, i32 jacobianIndex, u32
+ *                     numRuns, u32 start}: all linear systems; position is
+ *                     the index in linearSystemData. At start in INDICES per
+ *                     run {position, array index, element, length, kind}:
+ *                     kind 0 for the defaults, 2 for parameters, else
+ *                     variables. The run is length variables from element
+ *                     `element` of the array variable `array index` on.
  *  21 ZERO_CROSSINGS  {string description, u32 numEquations, u32 start}, the
  *                     equations it occurs in at start in INDICES.
  *  22 RELATIONS       strings: the descriptions of the relations.
@@ -224,8 +234,11 @@ typedef struct omc_init_bin_jacobian {
 /* A nonlinear system (count iteration variables, jacobian) or a linear system
  * (count runs). The values are in the file, see omc_init_bin_value. */
 typedef struct omc_init_bin_system {
-  uint32_t equationIndex, count;
+  uint32_t equationIndex, position, size, nnz, matrixFormat, method, flags, numEquations;
+  int32_t jacobianIndex;
   const char *jacobian;
+  const unsigned char *equations;
+  uint32_t count; /* iteration variables with values, or runs */
   const unsigned char *values;
 } omc_init_bin_system;
 

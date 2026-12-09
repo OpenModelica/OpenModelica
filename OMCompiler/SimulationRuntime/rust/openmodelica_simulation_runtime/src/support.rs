@@ -1101,8 +1101,8 @@ pub extern "C" fn initializeStaticNLSData(
     let Some(nls) = find_system(&s.nonlinear_systems, sys.equationIndex, |n| n.equation_index) else {
         throw_no_static_data(s, threadData, sys.equationIndex);
     };
-    for (i, v) in nls.values.chunks_exact(2).enumerate() {
-        let (kind, index) = (v[0], v[1] as usize);
+    for (i, v) in nls.values.chunks_exact(3).enumerate() {
+        let (kind, index, element) = (v[0], v[1] as usize, v[2] as usize);
         let (nominal, sign, min, max) = match kind {
             1 | 2 => {
                 let k = if kind == 2 {
@@ -1110,7 +1110,8 @@ pub extern "C" fn initializeStaticNLSData(
                 } else {
                     VAR_KIND_VARIABLE
                 };
-                let r = |pick: fn(&REAL_ATTRIBUTE) -> &real_array, f| real_attribute(si, md, k, index, pick, f);
+                let scalar = real_scalar_index(si, k, index, element);
+                let r = |pick: fn(&REAL_ATTRIBUTE) -> &real_array, f| real_attribute(si, md, k, scalar, pick, f);
                 (
                     r(|a| &a.positiveNominal, 1.0),
                     Some(r(|a| &a.nominalSign, 1.0)),
@@ -1127,7 +1128,7 @@ pub extern "C" fn initializeStaticNLSData(
                 let a = unsafe { &(*vars.add(index)).attribute };
                 let get = |x: &integer_array, f: f64| match x.n_elements() {
                     0 => f,
-                    _ => x.elem_at::<modelica_integer>(0, 0) as f64,
+                    _ => x.elem_at::<modelica_integer>(element, 0) as f64,
                 };
                 (1.0, None, get(&a.min, -f64::MAX), get(&a.max, f64::MAX))
             }
@@ -1166,6 +1167,113 @@ pub extern "C" fn freeStaticNLSData(
     freeSparsePattern(core::mem::replace(&mut sys.sparsePattern, ptr::null_mut()));
 }
 
+/// The scalar index of element `element` of the Real variable or parameter
+/// `array_index`.
+fn real_scalar_index(si: &SIMULATION_INFO, kind: c_int, array_index: usize, element: usize) -> usize {
+    let first = if kind == VAR_KIND_PARAMETER {
+        si.realParamsIndex
+    } else {
+        si.realVarsIndex
+    };
+    unsafe { *first.add(array_index) + element }
+}
+
+/// The positions of the systems in the init file must cover all of them.
+fn check_positions(threadData: *mut threadData_t, what: &str, set: &[bool]) {
+    if let Some(i) = set.iter().position(|s| !s) {
+        crate::throw(
+            threadData,
+            &format!("The init file has no {what} system at position {i}."),
+        );
+    }
+}
+
+/// C's `nonlinearSystemsFromInitFile` (`arrayIndex.c`).
+pub fn nonlinear_systems_from_init_file(data: *mut DATA, threadData: *mut threadData_t) {
+    let (md, si, cb) = unsafe { (&*(*data).modelData, &*(*data).simulationInfo, &*(*data).callback) };
+    let n = md.nNonLinearSystems.max(0) as usize;
+    let mut set = vec![false; n];
+    let s = static_data();
+    if let Some(r) = s.nonlinear_systems.iter().find(|r| r.position as usize >= n) {
+        let msg = format!(
+            "The init file has nonlinear system {} at position {} of {n}.",
+            r.equation_index, r.position
+        );
+        drop(s);
+        crate::throw(threadData, &msg);
+    }
+    for r in &s.nonlinear_systems {
+        let p = r.position as usize;
+        let (f, sys) = unsafe {
+            (
+                &*cb.nonlinearSystemFunctions.add(p),
+                &mut *si.nonlinearSystemData.add(p),
+            )
+        };
+        sys.equationIndex = r.equation_index as modelica_integer;
+        sys.size = r.size as modelica_integer;
+        sys.matrixFormat = r.matrix_format as c_int;
+        sys.homotopySupport = (r.flags & 1 != 0) as modelica_boolean;
+        sys.mixedSystem = (r.flags & 2 != 0) as modelica_boolean;
+        sys.jacobianIndex = r.jacobian_index as modelica_integer;
+        sys.residualFunc = f.residualFunc;
+        sys.residualFuncConstraints = f.residualFuncConstraints;
+        sys.strictTearingFunctionCall = f.strictTearingFunctionCall;
+        sys.analyticalJacobianColumn = f.analyticalJacobianColumn;
+        sys.initialAnalyticalJacobian = f.initialAnalyticalJacobian;
+        sys.initializeStaticNLSData = f.initializeStaticNLSData.or(Some(initializeStaticNLSData));
+        sys.freeStaticNLSData = f.freeStaticNLSData.or(Some(freeStaticNLSData));
+        sys.getIterationVars = f.getIterationVars;
+        sys.checkConstraints = f.checkConstraints;
+        sys.updateSize = f.updateSize;
+        sys.torn_plus_residual_size = r.equations.len() as modelica_integer;
+        let eqs = unsafe { libc::malloc((r.equations.len() + 1) * core::mem::size_of::<c_int>()) } as *mut c_int;
+        for (k, &e) in r.equations.iter().enumerate() {
+            unsafe { *eqs.add(k) = e as c_int };
+        }
+        sys.eqn_simcode_indices = eqs;
+        set[p] = true;
+    }
+    drop(s);
+    check_positions(threadData, "nonlinear", &set);
+}
+
+/// C's `linearSystemsFromInitFile` (`arrayIndex.c`).
+pub fn linear_systems_from_init_file(data: *mut DATA, threadData: *mut threadData_t) {
+    let (md, si, cb) = unsafe { (&*(*data).modelData, &*(*data).simulationInfo, &*(*data).callback) };
+    let n = md.nLinearSystems.max(0) as usize;
+    let mut set = vec![false; n];
+    let s = static_data();
+    if let Some(r) = s.linear_systems.iter().find(|r| r.position as usize >= n) {
+        let msg = format!(
+            "The init file has linear system {} at position {} of {n}.",
+            r.equation_index, r.position
+        );
+        drop(s);
+        crate::throw(threadData, &msg);
+    }
+    for r in &s.linear_systems {
+        let p = r.position as usize;
+        let (f, sys) = unsafe { (&*cb.linearSystemFunctions.add(p), &mut *si.linearSystemData.add(p)) };
+        sys.equationIndex = r.equation_index as modelica_integer;
+        sys.size = r.size as modelica_integer;
+        sys.nnz = r.nnz as modelica_integer;
+        sys.matrixFormat = r.matrix_format as c_int;
+        sys.method = r.method as modelica_integer;
+        sys.jacobianIndex = r.jacobian_index as modelica_integer;
+        sys.setA = f.setA;
+        sys.setb = f.setb;
+        sys.residualFunc = f.residualFunc;
+        sys.analyticalJacobianColumn = f.analyticalJacobianColumn;
+        sys.initialAnalyticalJacobian = f.initialAnalyticalJacobian;
+        sys.strictTearingFunctionCall = f.strictTearingFunctionCall;
+        sys.checkConstraints = f.checkConstraints;
+        set[p] = true;
+    }
+    drop(s);
+    check_positions(threadData, "linear", &set);
+}
+
 /// C's `initializeStaticLSData` (`arrayIndex.c`).
 pub fn initialize_static_ls_data(
     data: *mut DATA,
@@ -1177,7 +1285,7 @@ pub fn initialize_static_ls_data(
     let Some(sys) = find_system(&s.linear_systems, ls.equationIndex, |l| l.equation_index) else {
         throw_no_static_data(s, threadData, ls.equationIndex);
     };
-    for &[pos, idx, len, kind] in &sys.runs {
+    for &[pos, idx, element, len, kind] in &sys.runs {
         let k = if kind == 2 {
             VAR_KIND_PARAMETER
         } else {
@@ -1188,7 +1296,7 @@ pub fn initialize_static_ls_data(
             let (nominal, min, max) = match kind {
                 0 => (1.0, -f64::MAX, f64::MAX),
                 _ => {
-                    let x = idx as usize + j;
+                    let x = real_scalar_index(si, k, idx as usize, element as usize + j);
                     (
                         real_attribute(si, md, k, x, |a| &a.positiveNominal, 1.0),
                         real_attribute(si, md, k, x, |a| &a.min, -f64::MAX),

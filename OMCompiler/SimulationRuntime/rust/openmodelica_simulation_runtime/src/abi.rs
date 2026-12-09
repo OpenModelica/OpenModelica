@@ -415,6 +415,43 @@ pub struct NONLINEAR_SYSTEM_DATA {
     pub updateSize: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
 }
 
+/// The functions of a nonlinear system in the generated code; the runtime takes
+/// the other fields from the init file.
+#[repr(C)]
+pub struct NONLINEAR_SYSTEM_FUNCTIONS {
+    pub residualFunc: residual_func_ptr,
+    pub residualFuncConstraints:
+        Option<unsafe extern "C" fn(*mut RESIDUAL_USERDATA, *const f64, *mut f64, *const c_int) -> c_int>,
+    pub analyticalJacobianColumn: jacobianColumn_func_ptr,
+    pub initialAnalyticalJacobian: initialAnalyticalJacobian_func_ptr,
+    pub initializeStaticNLSData: Option<
+        unsafe extern "C" fn(
+            *mut DATA,
+            *mut threadData_t,
+            *mut NONLINEAR_SYSTEM_DATA,
+            modelica_boolean,
+            modelica_boolean,
+        ),
+    >,
+    pub freeStaticNLSData: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, *mut NONLINEAR_SYSTEM_DATA)>,
+    pub strictTearingFunctionCall: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+    pub getIterationVars: Option<unsafe extern "C" fn(*mut DATA, *mut f64)>,
+    pub checkConstraints: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+    pub updateSize: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+}
+
+/// The functions of a linear system in the generated code.
+#[repr(C)]
+pub struct LINEAR_SYSTEM_FUNCTIONS {
+    pub setA: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, *mut LINEAR_SYSTEM_DATA)>,
+    pub setb: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, *mut LINEAR_SYSTEM_DATA)>,
+    pub analyticalJacobianColumn: jacobianColumn_func_ptr,
+    pub initialAnalyticalJacobian: initialAnalyticalJacobian_func_ptr,
+    pub residualFunc: residual_func_ptr,
+    pub strictTearingFunctionCall: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+    pub checkConstraints: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+}
+
 #[repr(C)]
 pub struct LINEAR_SYSTEM_DATA {
     pub setA: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t, *mut LINEAR_SYSTEM_DATA)>,
@@ -912,8 +949,8 @@ pub struct OpenModelicaGeneratedFunctionCallbacks {
     pub updateContinuousSystem: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t)>,
     pub callExternalObjectDestructors: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t)>,
 
-    pub initialNonLinearSystem: Option<unsafe extern "C" fn(c_int, *mut NONLINEAR_SYSTEM_DATA)>,
-    pub initialLinearSystem: Option<unsafe extern "C" fn(c_int, *mut LINEAR_SYSTEM_DATA)>,
+    pub nonlinearSystemFunctions: *const NONLINEAR_SYSTEM_FUNCTIONS,
+    pub linearSystemFunctions: *const LINEAR_SYSTEM_FUNCTIONS,
     pub initialMixedSystem: Option<unsafe extern "C" fn(c_int, *mut MIXED_SYSTEM_DATA)>,
     pub initializeStateSets: Option<unsafe extern "C" fn(c_int, *mut STATE_SET_DATA, *mut DATA)>,
     pub initializeDAEmodeData: Option<unsafe extern "C" fn(*mut DATA, *mut DAEMODE_DATA) -> c_int>,

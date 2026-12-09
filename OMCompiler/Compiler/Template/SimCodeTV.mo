@@ -1736,7 +1736,6 @@ package SimCodeCodegenUtil
 
   function nlsStaticDataInInitFile
     input list<DAE.ComponentRef> crefs;
-    input Option<SimCode.JacobianMatrix> jacobian;
     input SimCode.SimCode simCode;
     output Boolean b;
   end nlsStaticDataInInitFile;

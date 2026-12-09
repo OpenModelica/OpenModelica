@@ -199,17 +199,33 @@ pub struct NonlinearPattern {
 #[derive(Clone, Debug, Default)]
 pub struct NonlinearSystem {
     pub equation_index: u32,
+    /// The index in `nonlinearSystemData`.
+    pub position: u32,
     /// The Jacobian of the sparsity and nonlinear patterns, or "".
     pub jacobian: String,
-    /// A kind and an index per iteration variable, see omc_init_bin.h.
+    pub size: u32,
+    /// 1 homotopy support, 2 mixed system, 4 `values` are there.
+    pub flags: u32,
+    pub jacobian_index: i32,
+    pub matrix_format: u32,
+    pub equations: Vec<u32>,
+    /// A kind, an array index and an element per iteration variable, see
+    /// omc_init_bin.h.
     pub values: Vec<i32>,
 }
 
-/// A linear system: its runs {position, first index, length, kind}.
+/// A linear system: its runs {position, array index, element, length, kind}.
 #[derive(Clone, Debug, Default)]
 pub struct LinearSystem {
     pub equation_index: u32,
-    pub runs: Vec<[i32; 4]>,
+    /// The index in `linearSystemData`.
+    pub position: u32,
+    pub size: u32,
+    pub nnz: u32,
+    pub matrix_format: u32,
+    pub method: u32,
+    pub jacobian_index: i32,
+    pub runs: Vec<[i32; 5]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -572,24 +588,38 @@ impl InitFile {
             });
         }
         let mut nonlinear_systems = Vec::new();
-        for r in sec[NONLINEAR_SYSTEMS].data.chunks_exact(16) {
+        for r in sec[NONLINEAR_SYSTEMS].data.chunks_exact(40) {
+            let (size, flags) = (u32_at(r, 12), u32_at(r, 16));
+            let count = if flags & 4 != 0 { size as usize } else { 0 };
             nonlinear_systems.push(NonlinearSystem {
                 equation_index: u32_at(r, 0),
-                jacobian: s(u32_at(r, 4))?,
-                values: values(u32_at(r, 12) as usize, 2 * u32_at(r, 8) as usize)?
+                position: u32_at(r, 4),
+                jacobian: s(u32_at(r, 8))?,
+                size,
+                flags,
+                jacobian_index: u32_at(r, 20) as i32,
+                matrix_format: u32_at(r, 24),
+                equations: values(u32_at(r, 32) as usize, u32_at(r, 28) as usize)?,
+                values: values(u32_at(r, 36) as usize, 3 * count)?
                     .into_iter()
                     .map(|v| v as i32)
                     .collect(),
             });
         }
         let mut linear_systems = Vec::new();
-        for r in sec[LINEAR_SYSTEMS].data.chunks_exact(12) {
-            let runs = values(u32_at(r, 8) as usize, 4 * u32_at(r, 4) as usize)?;
+        for r in sec[LINEAR_SYSTEMS].data.chunks_exact(36) {
+            let runs = values(u32_at(r, 32) as usize, 5 * u32_at(r, 28) as usize)?;
             linear_systems.push(LinearSystem {
                 equation_index: u32_at(r, 0),
+                position: u32_at(r, 4),
+                size: u32_at(r, 8),
+                nnz: u32_at(r, 12),
+                matrix_format: u32_at(r, 16),
+                method: u32_at(r, 20),
+                jacobian_index: u32_at(r, 24) as i32,
                 runs: runs
-                    .chunks_exact(4)
-                    .map(|v| [v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32])
+                    .chunks_exact(5)
+                    .map(|v| [v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32, v[4] as i32])
                     .collect(),
             });
         }

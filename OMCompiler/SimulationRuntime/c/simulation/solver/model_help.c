@@ -1693,7 +1693,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
 #endif
   {
     data->simulationInfo->linearSystemData = (LINEAR_SYSTEM_DATA*) omc_alloc_interface.malloc_uncollectable(data->modelData->nLinearSystems*sizeof(LINEAR_SYSTEM_DATA));
-    data->callback->initialLinearSystem(data->modelData->nLinearSystems, data->simulationInfo->linearSystemData);
+    linearSystemsFromInitFile(data, threadData);
   }
 #endif
 
@@ -1704,7 +1704,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
 #endif
   {
     data->simulationInfo->nonlinearSystemData = (NONLINEAR_SYSTEM_DATA*) omc_alloc_interface.malloc_uncollectable(data->modelData->nNonLinearSystems*sizeof(NONLINEAR_SYSTEM_DATA));
-    data->callback->initialNonLinearSystem(data->modelData->nNonLinearSystems, data->simulationInfo->nonlinearSystemData);
+    nonlinearSystemsFromInitFile(data, threadData);
   }
 #endif
 
