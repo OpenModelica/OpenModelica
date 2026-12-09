@@ -520,8 +520,10 @@ private:
     const std::vector<std::unique_ptr<Plot>> &getPlots() const {return mPlots;}
     void addPlot(std::unique_ptr<Plot> pPlot) {mPlots.push_back(std::move(pPlot));}
     const QString &getCaption() const {return mCaption;}
+    bool isValid() const {return mValid;}
     QString toString() const;
   private:
+    bool mValid = true;
     QString mTitle;
     QString mIdentifier;
     QString mGroup;
@@ -536,6 +538,7 @@ private:
     void deserialize(const QJsonObject &jsonObject);
 
     const std::vector<std::unique_ptr<Figure>> &getFigures() const {return mFigures;}
+    bool hasInvalidFigures() const;
     const QString &getInfo() const {return mInfo;}
     const QString &getRevisions() const {return mRevisions;}
     const QString &getInfoHeader() const {return mInfoHeader;}
@@ -862,6 +865,7 @@ private:
     static QPair<QString, bool> getModifierValueFromInheritedType(Model *pModel, QStringList modifierNames);
     const Dimensions &getDimensions() const {return mDims;}
     bool isPublic() const;
+    bool isPublicInterface() const;
     bool isFinal() const;
     bool isInner() const;
     bool isOuter() const;

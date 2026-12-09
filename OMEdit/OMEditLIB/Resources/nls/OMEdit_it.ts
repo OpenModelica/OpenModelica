@@ -1487,6 +1487,10 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation>L&apos;istanza del modello per %1 non è disponibile; le modifiche alla documentazione non sono state salvate.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4707,6 +4711,14 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
     <message>
         <source>Folder</source>
         <translation>Cartella</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation type="unfinished">Sì</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">No</translation>
     </message>
     <message>
         <source>Reset</source>
@@ -8453,6 +8465,10 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
         <translation>L&apos;istanza del modello per %1 non è disponibile; la figura non è stata salvata.</translation>
     </message>
     <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save Figure in model %1</source>
         <translation>Salva figura nel modello %1</translation>
     </message>
@@ -8897,8 +8913,24 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Offusca l&apos;output</translation>
     </message>
     <message>
-        <source>Strip annotations</source>
-        <translation>Rimuovi le annotazioni</translation>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Strip comments</source>

@@ -115,7 +115,7 @@ String testCacheMounts(String runtestCache) {
 }
 
 String buildDepsImage(String name) {
-  return "docker.openmodelica.org/build-deps:${name}-2.0.0"
+  return "docker.openmodelica.org/build-deps:${name}-2.0.1"
 }
 
 // Not an `agent { docker { args } }`: those args are evaluated before a node is
@@ -727,8 +727,17 @@ String nightlyInstallDir(String name) { return "install/${name}" }
 // The aqt Qt kits are not in the images: the agents sync them to
 // /var/lib/jenkins/Qt (the maintenance job of apt-build), and the stages that
 // use a kit mount that directory read-only at /opt/Qt.
-String qtVersion() { return '6.11.2' }
+String qtVersion() { return '6.12.1' }
 String qtDir(String kit) { return "/opt/Qt/${qtVersion()}/${kit}" }
+
+// The Emscripten of the rust-emscripten image, which the wasm kit of
+// qtVersion() was built with (QT_EMCC_VERSION in its qconfig.pri). emcc empties
+// a cache that another version filled, so each version has its own.
+String emscriptenVersion() { return '5.0.5' }
+String emscriptenCacheArgs() {
+  return "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
+         "-e EM_CACHE=/cache/emscripten/${emscriptenVersion()} "
+}
 
 // The GUI stages configure against the macOS kit, the packaging stage deploys
 // its frameworks into the bundle.

@@ -5,8 +5,8 @@ use std::os::raw::{c_char, c_int};
 /// Default worker-thread stack size: 64 MiB - use env. var to change it.
 ///
 /// mmtorust lowers only *self* tail calls (its `#[tailcall]` pass) and the
-/// frames are large, so workloads like `DumpGraphviz.dump` over the whole
-/// compiler sources overflow the default 8 MiB main stack and Rust aborts (no
+/// frames are large, so deep recursion over big inputs such as the compiler
+/// sources overflows the default 8 MiB main stack and Rust aborts (no
 /// recovery). The frontend's own recursion guards assume the
 /// same headroom: `Inst` gives up at a depth of 256, which needs ~16 MiB here.
 /// The reservation is virtual address space only — Linux commits stack pages

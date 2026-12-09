@@ -2651,11 +2651,17 @@ external "builtin";
 annotation(preferredView="text");
 end saveModel;
 
+type AnnotationFilter = enumeration(
+  All "Keep all annotations",
+  Simulation "Keep only the annotations that can change translation or simulation",
+  None "Keep no annotations; the model can fail to link or give different results")
+  "Enumeration used by saveTotalModel, getTotalModel and saveTotalModelDebug to select the annotations to keep.";
+
 impure function saveTotalModel
   "Saves a model and dependencies to a single file."
   input String fileName;
   input TypeName className;
-  input Boolean stripAnnotations = false;
+  input AnnotationFilter keepAnnotations = AnnotationFilter.All;
   input Boolean stripComments = false;
   input Boolean obfuscate = false;
   output Boolean success;
@@ -2676,6 +2682,21 @@ only the ones used and of their packages only the constants used are saved. A cl
 that fails to instantiate is saved with what it refers to, so the saved model fails
 the same way. The <code>className_total</code> model extending
 <code>className</code> is not added for packages and functions.</p>
+<p><code>keepAnnotations</code> selects the annotations to save.
+<code>AnnotationFilter.Simulation</code> keeps only the annotations that can change
+how the model is translated, linked or simulated, e.g. <code>Library</code>,
+<code>Include</code>, <code>derivative</code>, <code>Inline</code>, <code>Evaluate</code>
+and <code>experiment</code>. It removes all other annotations, also those of other
+tools. <code>AnnotationFilter.None</code> removes all annotations, so a model with
+external functions can fail to link. <code>obfuscate = true</code> keeps at most the
+annotations of <code>AnnotationFilter.Simulation</code>.</p>
+<p>The files that the saved classes refer to with <code>modelica://</code> URIs are
+copied into the directory <code>name_Resources</code> beside the file
+<code>name.mo</code>, and the URIs are changed to refer to the copies. Only these
+files are copied: from the directories of external functions, the files that their
+<code>Include</code> annotations include and their libraries, for all platforms.
+An external function that uses a default directory gets the directory annotation.
+If the classes refer to no files, no directory is made.</p>
 <p>Please note that the resulting file is not a valid Modelica .mo file according
 to the specification and cannot be loaded in OMEdit - it can only be
 loaded with loadFile() or passing the file to the compiler on the command line.</p>
@@ -2686,7 +2707,7 @@ end saveTotalModel;
 impure function getTotalModel
   "Saves a model and dependencies to a single string."
   input TypeName className;
-  input Boolean stripAnnotations = false;
+  input AnnotationFilter keepAnnotations = AnnotationFilter.All;
   input Boolean stripComments = false;
   input Boolean obfuscate = false;
   output String result;
@@ -2707,6 +2728,14 @@ only the ones used and of their packages only the constants used are saved. A cl
 that fails to instantiate is saved with what it refers to, so the saved model fails
 the same way. The <code>className_total</code> model extending
 <code>className</code> is not added for packages and functions.</p>
+<p><code>keepAnnotations</code> selects the annotations to save.
+<code>AnnotationFilter.Simulation</code> keeps only the annotations that can change
+how the model is translated, linked or simulated, e.g. <code>Library</code>,
+<code>Include</code>, <code>derivative</code>, <code>Inline</code>, <code>Evaluate</code>
+and <code>experiment</code>. It removes all other annotations, also those of other
+tools. <code>AnnotationFilter.None</code> removes all annotations, so a model with
+external functions can fail to link. <code>obfuscate = true</code> keeps at most the
+annotations of <code>AnnotationFilter.Simulation</code>.</p>
 <p>Please note that the resulting file is not a valid Modelica .mo file according
 to the specification and cannot be loaded in OMEdit - it can only be
 loaded with loadFile() or passing the file to the compiler on the command line.</p>
@@ -2718,7 +2747,7 @@ impure function saveTotalModelDebug
   "Saves a model and dependencies to a single file using a heuristic."
   input String filename;
   input TypeName className;
-  input Boolean stripAnnotations = false;
+  input AnnotationFilter keepAnnotations = AnnotationFilter.All;
   input Boolean stripComments = false;
   input Boolean obfuscate = false;
   output Boolean success;

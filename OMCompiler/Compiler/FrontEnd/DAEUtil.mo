@@ -372,19 +372,6 @@ algorithm
   SOME(DAE.VAR_ATTR_REAL(max = SOME(outMax))) := inVariableAttributesOption;
 end getMaxAttrFail;
 
-public function setVariableAttributes "sets the attributes of a DAE.Element that is VAR"
-  input DAE.Element var;
-  input Option<DAE.VariableAttributes> varOpt;
-  output DAE.Element v = var;
-algorithm
-  v := match v
-    case DAE.VAR()
-      algorithm
-        v.variableAttributesOption := varOpt;
-      then v;
-  end match;
-end setVariableAttributes;
-
 public function setStateSelect "
   sets the stateselect attribute. If NONE(), assumes Real attributes."
   input Option<DAE.VariableAttributes> attr;
@@ -566,21 +553,6 @@ algorithm
     else e;
   end match;
 end setElementVarDirection;
-
-public function setElementVarBinding
-  "Sets the binding of a VAR DAE.Element."
-  input DAE.Element elt;
-  input Option<DAE.Exp> binding;
-  output DAE.Element e = elt;
-algorithm
-  e := match e
-    case DAE.VAR()
-      algorithm
-        e.binding := binding;
-      then e;
-    else e;
-  end match;
-end setElementVarBinding;
 
 public function setProtectedAttr "
   sets the start attribute. If NONE(), assumes Real attributes."
@@ -820,19 +792,6 @@ algorithm
     else false;
   end match;
 end isParamOrConstVarKind;
-
-public function isOuterVar
-  "Returns true if the element is an outer variable."
-  input DAE.Element element;
-  output Boolean isOuter;
-algorithm
-  isOuter := match element
-    case DAE.VAR(innerOuter = Absyn.OUTER()) then true;
-    // FIXME? adrpo: do we need this?
-    // case DAE.VAR(innerOuter = Absyn.INNER_OUTER()) then true;
-    else false;
-  end match;
-end isOuterVar;
 
 public function getOutputElements
   input list<DAE.Element> vl;
@@ -2000,20 +1959,6 @@ algorithm
       then
         ();
 
-    case DAE.FLAT_SM(dAElist = el)
-      algorithm
-        (new_el, arg) := traverseDAEElementList(el, func, arg);
-        if not referenceEq(el, new_el) then element.dAElist := new_el; end if;
-      then
-        ();
-
-    case DAE.SM_COMP(dAElist = el)
-      algorithm
-        (new_el, arg) := traverseDAEElementList(el, func, arg);
-        if not referenceEq(el, new_el) then element.dAElist := new_el; end if;
-      then
-        ();
-
     case DAE.COMMENT()
       then ();
     else
@@ -2670,10 +2615,7 @@ public function splitElements
   output list<DAE.Element> classAttributes = {};
   output list<DAE.Element> constraints = {};
   output list<DAE.Element> externalObjects = {};
-  output list<DAEDumpTypes.compWithSplitElements> stateMachineComps = {};
   output list<SCode.Comment> comments = {};
-protected
-  DAEDumpTypes.compWithSplitElements split_comp;
 algorithm
   for e in elements loop
     () := match e
@@ -2736,21 +2678,6 @@ algorithm
         algorithm externalObjects := e :: externalObjects; then ();
       case DAE.COMP()
         algorithm variables := listAppend(e.dAElist, variables); then ();
-      case DAE.FLAT_SM()
-        algorithm
-          split_comp := splitComponent(DAE.COMP(e.ident, e.dAElist,
-            DAE.emptyElementSource, SOME(SCode.COMMENT(NONE(), SOME("stateMachine")))));
-          stateMachineComps := split_comp :: stateMachineComps;
-        then
-          ();
-      case DAE.SM_COMP()
-        algorithm
-          split_comp := splitComponent(DAE.COMP(ComponentReference.crefStr(e.componentRef),
-            e.dAElist, DAE.emptyElementSource, SOME(SCode.COMMENT(NONE(), SOME("state")))));
-          stateMachineComps := split_comp :: stateMachineComps;
-        then
-          ();
-
       case DAE.COMMENT()
         algorithm comments := e.cmt :: comments; then ();
 
@@ -2770,7 +2697,6 @@ algorithm
   classAttributes := listReverse(classAttributes);
   constraints := listReverse(constraints);
   externalObjects := listReverse(externalObjects);
-  stateMachineComps := listReverse(stateMachineComps);
 end splitElements;
 
 public function splitComponent
@@ -2779,15 +2705,14 @@ public function splitComponent
   output DAEDumpTypes.compWithSplitElements splitComponent;
 protected
   list<DAE.Element> v, ie, ia, e, a, co, o, ca;
-  list<DAEDumpTypes.compWithSplitElements> sm;
 protected
   DAEDumpTypes.splitElements split_el;
 algorithm
   splitComponent := match component
     case DAE.COMP()
       algorithm
-        (v, ie, ia, e, a, co, o, ca, sm) := splitElements(component.dAElist);
-        split_el := DAEDumpTypes.SPLIT_ELEMENTS(v, ie, ia, e, a, co, o, ca, sm);
+        (v, ie, ia, e, a, co, o, ca) := splitElements(component.dAElist);
+        split_el := DAEDumpTypes.SPLIT_ELEMENTS(v, ie, ia, e, a, co, o, ca);
       then
         DAEDumpTypes.COMP_WITH_SPLIT(component.ident, split_el, component.comment);
   end match;
@@ -2853,31 +2778,6 @@ end isIfEquation;
 //
 //   end matchcontinue;
 // end simpleInlineDerEuler;
-
-public function transformationsBeforeBackend
-  input AvlTreePathFunction.Tree functions;
-  input DAE.DAElist inDAElist;
-  input StateMachineToDataFlowFunc stateMachineToDataFlow;
-  output DAE.DAElist outDAElist;
-  partial function StateMachineToDataFlowFunc
-    input AvlTreePathFunction.Tree functions;
-    input DAE.DAElist inDAElist;
-    output DAE.DAElist outDAElist;
-  end StateMachineToDataFlowFunc;
-protected
-  DAE.DAElist dAElist;
-  list<DAE.Element> elts;
-algorithm
-  // Transform Modelica state machines to flat data-flow equations
-  dAElist := stateMachineToDataFlow(functions, inDAElist);
-
-  // This is stupid, but `outDAElist := dAElist` causes crashes for some reason. GC bug?
-  DAE.DAE(elts) := dAElist;
-  outDAElist := DAE.DAE(elts);
-
-  // Don't even run the function to try and do this; it doesn't work very well
-  // outDAElist := transformDerInline(outDAElist);
-end transformationsBeforeBackend;
 
 public function addFunctionDefinition
 "adds a functionDefinition to a function. can be used to add function_der_mapper to a function"

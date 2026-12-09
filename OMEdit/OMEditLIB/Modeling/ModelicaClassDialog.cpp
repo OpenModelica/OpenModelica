@@ -1304,7 +1304,12 @@ SaveTotalFileDialog::SaveTotalFileDialog(LibraryTreeItem *pLibraryTreeItem, QWid
   setMinimumWidth(400);
   // checkboxes
   mpObfuscateOutputCheckBox = new QCheckBox(tr("Obfuscate output"));
-  mpStripAnnotationsCheckBox = new QCheckBox(tr("Strip annotations"));
+  mpKeepAnnotationsLabel = new Label(tr("Annotations:"));
+  mpKeepAnnotationsComboBox = new QComboBox;
+  mpKeepAnnotationsComboBox->addItem(tr("Keep all"), "All");
+  mpKeepAnnotationsComboBox->addItem(tr("Keep only those needed to simulate"), "Simulation");
+  mpKeepAnnotationsComboBox->addItem(tr("Remove all"), "None");
+  mpKeepAnnotationsComboBox->setToolTip(tr("Without annotations, a model with external functions can fail to link or the model can give different results."));
   mpStripCommentsCheckBox = new QCheckBox(tr("Strip comments"));
   mpUseSimplifiedHeuristic = new QCheckBox(tr("Use simplified heuristic"));
   mpUseSimplifiedHeuristic->setToolTip(tr("Use a simplified identifier-based heuristic that results in larger models but can succeed when the normal method fails."));
@@ -1319,11 +1324,12 @@ SaveTotalFileDialog::SaveTotalFileDialog(LibraryTreeItem *pLibraryTreeItem, QWid
   mpButtonBox->addButton(mpOkButton, QDialogButtonBox::ActionRole);
   mpButtonBox->addButton(mpCancelButton, QDialogButtonBox::ActionRole);
   QGridLayout *pMainGridLayout = new QGridLayout;
-  pMainGridLayout->addWidget(mpObfuscateOutputCheckBox, 0, 0);
-  pMainGridLayout->addWidget(mpStripAnnotationsCheckBox, 1, 0);
-  pMainGridLayout->addWidget(mpStripCommentsCheckBox, 2, 0);
-  pMainGridLayout->addWidget(mpUseSimplifiedHeuristic, 3, 0);
-  pMainGridLayout->addWidget(mpButtonBox, 4, 0, 1, 1, Qt::AlignRight);
+  pMainGridLayout->addWidget(mpObfuscateOutputCheckBox, 0, 0, 1, 2);
+  pMainGridLayout->addWidget(mpKeepAnnotationsLabel, 1, 0);
+  pMainGridLayout->addWidget(mpKeepAnnotationsComboBox, 1, 1);
+  pMainGridLayout->addWidget(mpStripCommentsCheckBox, 2, 0, 1, 2);
+  pMainGridLayout->addWidget(mpUseSimplifiedHeuristic, 3, 0, 1, 2);
+  pMainGridLayout->addWidget(mpButtonBox, 4, 0, 1, 2, Qt::AlignRight);
   setLayout(pMainGridLayout);
 }
 
@@ -1342,7 +1348,7 @@ void SaveTotalFileDialog::saveTotalModel()
   } else {
     // save the model through OMC
     MainWindow::instance()->getOMCProxy()->saveTotalModel(fileName, mpLibraryTreeItem->getNameStructure(),
-      mpStripAnnotationsCheckBox->isChecked(),
+      mpKeepAnnotationsComboBox->currentData().toString(),
       mpStripCommentsCheckBox->isChecked(),
       mpObfuscateOutputCheckBox->isChecked(),
       mpUseSimplifiedHeuristic->isChecked());

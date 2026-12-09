@@ -1,4 +1,4 @@
-//! `scripting_api_gen <ModelicaBuiltin.mo> <out OpenModelicaScriptingAPI.mo>`
+//! `scripting_api_gen <NFModelicaBuiltin.mo> <out OpenModelicaScriptingAPI.mo>`
 //!
 //! For every direct `external "builtin"` function of `OpenModelica.Scripting`
 //! whose inputs and outputs are all "simple" (Integer/Real/Boolean/String/
@@ -363,7 +363,7 @@ fn emit_func(f: &Func) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 3 {
-        eprintln!("usage: scripting_api_gen <ModelicaBuiltin.mo> <out OpenModelicaScriptingAPI.mo>");
+        eprintln!("usage: scripting_api_gen <NFModelicaBuiltin.mo> <out OpenModelicaScriptingAPI.mo>");
         std::process::exit(2);
     }
     let builtin_path = &args[1];

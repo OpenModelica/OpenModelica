@@ -90,22 +90,20 @@ void integer_array_create(integer_array *dest, modelica_integer *data,
 
 void simple_alloc_1d_integer_array(integer_array* dest, int n)
 {
-    simple_alloc_1d_base_array(dest, n, n ? integer_alloc(n) : NULL);
+    omc_array_alloc_1d(dest, n, sizeof(modelica_integer));
 }
 
 void simple_alloc_2d_integer_array(integer_array* dest, int r, int c)
 {
-    simple_alloc_2d_base_array(dest, r, c, integer_alloc(r * c));
+    omc_array_alloc_2d(dest, r, c, sizeof(modelica_integer));
 }
 
 void alloc_integer_array(integer_array* dest,int ndims,...)
 {
-    size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    omc_array_alloc_va(dest, ndims, sizeof(modelica_integer), ap);
     va_end(ap);
-    dest->data = integer_alloc(elements);
 }
 
 void alloc_integer_array_data(integer_array* a)
@@ -658,15 +656,7 @@ void cat_alloc_integer_array(int k, integer_array* dest, int n,
     for(i = k; i < elts[0]->ndims; i++) {
         n_sub *= elts[0]->dim_size[i];
     }
-    /* allocate dest structure */
-    dest->data = integer_alloc( n_super * new_k_dim_size * n_sub);
-    dest->ndims = elts[0]->ndims;
-    dest->dim_size = size_alloc(dest->ndims);
-    dest->owns_data = 1;
-    for(j = 0; j < dest->ndims; j++) {
-        dest->dim_size[j] = elts[0]->dim_size[j];
-    }
-    dest->dim_size[k-1] = new_k_dim_size;
+    omc_array_alloc_cat(dest, elts[0], k, new_k_dim_size, sizeof(modelica_integer));
     /* concatenation along k-th dimension */
     j = 0;
     for(i = 0; i < n_super; i++) {
@@ -714,8 +704,7 @@ void usub_integer_array(integer_array* a)
 void usub_alloc_integer_array(const integer_array a, integer_array* dest)
 {
     size_t nr_of_elements, i;
-    clone_integer_array_spec(&a,dest);
-    alloc_integer_array_data(dest);
+    omc_array_alloc_like(dest, &a, sizeof(modelica_integer));
 
     nr_of_elements = base_array_nr_of_elements(*dest);
     for(i = 0; i < nr_of_elements; ++i)
@@ -744,8 +733,7 @@ void add_integer_array(const integer_array * a, const integer_array * b, integer
 integer_array add_alloc_integer_array(const integer_array a, const integer_array  b)
 {
     integer_array dest;
-    clone_integer_array_spec(&a,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
     add_integer_array(&a,&b,&dest);
     return dest;
 }
@@ -787,8 +775,7 @@ void sub_integer_array_data_mem(const integer_array * a, const integer_array * b
 integer_array sub_alloc_integer_array(const integer_array a, const integer_array b)
 {
   integer_array dest;
-  clone_integer_array_spec(&a, &dest);
-  alloc_integer_array_data(&dest);
+  omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
   sub_integer_array(&a, &b, &dest);
   return dest;
 }
@@ -811,8 +798,7 @@ void mul_scalar_integer_array(modelica_integer a,const integer_array * b,integer
 integer_array mul_alloc_scalar_integer_array(modelica_integer a, const integer_array b)
 {
     integer_array dest;
-    clone_integer_array_spec(&b,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &b, sizeof(modelica_integer));
     mul_scalar_integer_array(a,&b,&dest);
     return dest;
 }
@@ -835,8 +821,7 @@ void mul_integer_array_scalar(const integer_array * a,modelica_integer b,integer
 integer_array mul_alloc_integer_array(const integer_array a, integer_array b)
 {
     integer_array dest;
-    clone_integer_array_spec(&a,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
     mul_integer_array(&a,&b,&dest);
     return dest;
 }
@@ -856,8 +841,7 @@ void mul_integer_array(const integer_array *a,const integer_array *b,integer_arr
 integer_array mul_alloc_integer_array_scalar(const integer_array a, modelica_integer b)
 {
     integer_array dest;
-    clone_integer_array_spec(&a,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
     mul_integer_array_scalar(&a,b,&dest);
     return dest;
 }
@@ -1000,8 +984,7 @@ void div_integer_array_scalar(const integer_array * a,modelica_integer b,integer
 integer_array div_alloc_integer_array_scalar(const integer_array a,modelica_integer b)
 {
     integer_array dest;
-    clone_integer_array_spec(&a,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
     div_integer_array_scalar(&a,b,&dest);
     return dest;
 }
@@ -1024,8 +1007,7 @@ void division_integer_array_scalar(threadData_t *threadData, const integer_array
 integer_array division_alloc_integer_array_scalar(threadData_t *threadData,const integer_array a,modelica_integer b, const char* division_str)
 {
     integer_array dest;
-    clone_integer_array_spec(&a,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
     division_integer_array_scalar(threadData,&a,b,&dest,division_str);
     return dest;
 }
@@ -1045,8 +1027,7 @@ void div_scalar_integer_array(modelica_integer a, const integer_array* b, intege
 integer_array div_alloc_scalar_integer_array(modelica_integer a, const integer_array b)
 {
     integer_array dest;
-    clone_integer_array_spec(&b,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &b, sizeof(modelica_integer));
     div_scalar_integer_array(a,&b,&dest);
     return dest;
 }
@@ -1066,8 +1047,7 @@ void pow_integer_array_scalar(const integer_array *a, modelica_integer b, intege
 integer_array pow_alloc_integer_array_scalar(const integer_array a, modelica_integer b)
 {
   integer_array dest;
-  clone_integer_array_spec(&a, &dest);
-  alloc_integer_array_data(&dest);
+  omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
   pow_integer_array_scalar(&a, b, &dest);
   return dest;
 }
@@ -1127,8 +1107,7 @@ void exp_integer_array(const integer_array * a, modelica_integer n, integer_arra
 integer_array exp_alloc_integer_array(const integer_array a,modelica_integer b)
 {
     integer_array dest;
-    clone_integer_array_spec(&a,&dest);
-    alloc_integer_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_integer));
     exp_integer_array(&a,b,&dest);
     return dest;
 }
@@ -1346,9 +1325,8 @@ void fill_alloc_integer_array(integer_array* dest, modelica_integer value, int n
     size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    elements = omc_array_alloc_va(dest, ndims, sizeof(modelica_integer), ap);
     va_end(ap);
-    dest->data = integer_alloc(elements);
 
     for(i = 0; i < elements; ++i) {
         integer_set(dest, i, value);
@@ -1530,8 +1508,7 @@ modelica_integer product_integer_array(const integer_array a)
 
 void symmetric_alloc_integer_array(const integer_array * a,integer_array* dest)
 {
-    clone_integer_array_spec(a,dest);
-    alloc_integer_array_data(dest);
+    omc_array_alloc_like(dest, a, sizeof(modelica_integer));
     symmetric_integer_array(a,dest);
 }
 
@@ -1618,8 +1595,7 @@ void pack_alloc_integer_array(integer_array *a, integer_array *dest)
     omc_assert_macro(sizeof(int) < sizeof(modelica_integer));
 
     /* Allocate a new array. */
-    clone_integer_array_spec(a, dest);
-    alloc_integer_array_data(dest);
+    omc_array_alloc_like(dest, a, sizeof(modelica_integer));
 
     /* Pretend that the new array is an int array and fill it with the values
      * from the given array. */

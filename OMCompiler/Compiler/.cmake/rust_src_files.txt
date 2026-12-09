@@ -112,6 +112,7 @@ openmodelica_animation/tests/DoublePendulum_visual.xml
 openmodelica_animation_wasm/Cargo.toml
 openmodelica_animation_wasm/src/lib.rs
 openmodelica_ast/Cargo.toml
+openmodelica_ast/link_encryption.rs
 openmodelica_ast/src/Absyn.rs
 openmodelica_ast/src/GlobalScript.rs
 openmodelica_ast/src/ParserExt.rs
@@ -702,6 +703,7 @@ openmodelica_util/src/Settings.rs
 openmodelica_util/src/StackOverflow.rs
 openmodelica_util/src/System.rs
 openmodelica_util/src/TaskGraphResults.rs
+openmodelica_util/src/TotalModelResourcesExt.rs
 openmodelica_util/src/Vector.rs
 openmodelica_util/src/ZeroMQ.rs
 openmodelica_util/src/dynload.rs

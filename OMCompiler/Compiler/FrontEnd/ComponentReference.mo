@@ -76,15 +76,6 @@ public
 /* generate a ComponentRef */
 /***************************************************/
 
-public function makeDummyCref
-"@author: adrpo
-  This function creates a dummy component reference"
-  output DAE.ComponentRef outCrefIdent;
-  annotation(__OpenModelica_EarlyInline = true);
-algorithm
-  outCrefIdent := dummyCref;
-end makeDummyCref;
-
 public function makeUntypedCrefIdent
   input DAE.Ident ident;
   output DAE.ComponentRef outCrefIdent;
@@ -1079,16 +1070,6 @@ public function crefPrefixStart "public function crefPrefixStart
 algorithm
   outCref := ComponentReferenceBasics.makeCrefQual(DAE.startNamePrefix, DAE.T_UNKNOWN_DEFAULT, {}, inCref);
 end crefPrefixStart;
-
-public function crefPrefixString
-  "Prefixes a cref with a string identifier, e.g.:
-    crefPrefixString(a, b.c) => a.b.c"
-  input String inString;
-  input DAE.ComponentRef inCref;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := ComponentReferenceBasics.makeCrefQual(inString, DAE.T_UNKNOWN_DEFAULT, {}, inCref);
-end crefPrefixString;
 
 public function prependStringCref
 "Prepend a string to a component reference.

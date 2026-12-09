@@ -978,6 +978,12 @@ void DocumentationWidget::saveDocumentation(LibraryTreeItem *pNextLibraryTreeIte
   }
   ModelInstance::Model *pModelInstance = pModelWidget->getModelInstance();
   const ModelInstance::DocumentationAnnotation *pDocumentationAnnotation = pModelInstance->getAnnotation()->getDocumentationAnnotation();
+  if (pDocumentationAnnotation && pDocumentationAnnotation->hasInvalidFigures()) {
+    QMessageBox::critical(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error),
+                          tr("The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. "
+                             "Correct or remove that figure first.").arg(pLibraryTreeItem->getNameStructure()), QMessageBox::Ok);
+    return;
+  }
 
   const QString currentText = mpHTMLSourceEditor->getPlainTextEdit()->toPlainText();
   const ModelInstance::DocumentationAnnotation emptyDocumentation;

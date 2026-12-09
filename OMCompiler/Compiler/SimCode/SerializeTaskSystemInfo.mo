@@ -904,15 +904,6 @@ algorithm
   File.write(file, "\"");
 end serializeCref;
 
-function serializeString
-  input File.File file;
-  input String string;
-algorithm
-  File.write(file, "\"");
-  File.writeEscape(file, string, escape=JSON);
-  File.write(file, "\"");
-end serializeString;
-
 function serializePath
   input File.File file;
   input Absyn.Path path;

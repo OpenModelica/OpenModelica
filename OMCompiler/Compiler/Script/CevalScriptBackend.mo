@@ -125,18 +125,19 @@ import SimCodeMain;
 import SimCodeFunction;
 import SimCodeFunctionUtil;
 import SimCodeUtil;
-import StateMachineFlatten;
 import SimulationResults;
 import StringUtil;
 import SymbolTable;
 import System;
 import TaskGraphResults;
 import TotalModelDebug;
+import TotalModelResources;
 import Tpl;
 import Types;
 import Uncertainties;
 import UnitConversion;
 import UnitParserExt;
+import UnorderedMap;
 import UnorderedSet;
 import Unzip;
 import Util;
@@ -1230,7 +1231,7 @@ algorithm
 
     case ("modelEquationsUC",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(outputFile),Values.BOOL(dumpExtractionSteps)})
       algorithm
-        (funcs, SOME(dae)) := runFrontEnd(className, relaxedFrontEnd = false, transform = true);
+        (funcs, SOME(dae)) := runFrontEnd(className, relaxedFrontEnd = false);
         ret_val := Uncertainties.modelEquationsUC(className, dae, funcs, outputFile, dumpExtractionSteps);
       then
         ret_val;
@@ -1910,11 +1911,11 @@ algorithm
         Values.BOOL(false);
 
     case ("getTotalModel",{Values.CODE(Absyn.C_TYPENAME(classpath)),
-                           Values.BOOL(b1), Values.BOOL(b2), Values.BOOL(b3)})
+                           Values.ENUM_LITERAL(index = i), Values.BOOL(b2), Values.BOOL(b3)})
       algorithm
         access := Interactive.checkAccessAnnotationAndEncryption(classpath, SymbolTable.getAbsyn());
         if access >= Access.all then
-          s1 := getTotalModel(classpath, b1, b2, b3);
+          s1 := getTotalModel(classpath, annotationFilter(i), b2, b3);
         else
           Error.addMessage(Error.SAVE_ENCRYPTED_CLASS_ERROR, {});
           s1 := "";
@@ -1923,15 +1924,15 @@ algorithm
         Values.STRING(s1);
 
     case ("getTotalModel",{Values.CODE(Absyn.C_TYPENAME(_)),
-                           Values.BOOL(_), Values.BOOL(_), Values.BOOL(_)})
+                           Values.ENUM_LITERAL(), Values.BOOL(_), Values.BOOL(_)})
       then Values.STRING("");
 
     case ("saveTotalModel",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(classpath)),
-                                    Values.BOOL(b1), Values.BOOL(b2), Values.BOOL(b3)})
+                                    Values.ENUM_LITERAL(index = i), Values.BOOL(b2), Values.BOOL(b3)})
       algorithm
         access := Interactive.checkAccessAnnotationAndEncryption(classpath, SymbolTable.getAbsyn());
         if access >= Access.all then
-          saveTotalModel(filename, classpath, b1, b2, b3);
+          saveTotalModel(filename, classpath, annotationFilter(i), b2, b3);
           b := true;
         else
           Error.addMessage(Error.SAVE_ENCRYPTED_CLASS_ERROR, {});
@@ -1941,15 +1942,15 @@ algorithm
         Values.BOOL(b);
 
     case ("saveTotalModel",{Values.STRING(_),Values.CODE(Absyn.C_TYPENAME(_)),
-                            Values.BOOL(_), Values.BOOL(_), Values.BOOL(_)})
+                            Values.ENUM_LITERAL(), Values.BOOL(_), Values.BOOL(_)})
       then Values.BOOL(false);
 
     case ("saveTotalModelDebug",{Values.STRING(filename),Values.CODE(Absyn.C_TYPENAME(classpath)),
-                                 Values.BOOL(b1), Values.BOOL(b2), Values.BOOL(b3)})
+                                 Values.ENUM_LITERAL(index = i), Values.BOOL(b2), Values.BOOL(b3)})
       algorithm
         access := Interactive.checkAccessAnnotationAndEncryption(classpath, SymbolTable.getAbsyn());
         if access >= Access.all then // i.e., Access.documentation
-          saveTotalModelDebug(filename, classpath, b1, b2, b3);
+          saveTotalModelDebug(filename, classpath, annotationFilter(i), b2, b3);
           b := true;
         else
           Error.addMessage(Error.SAVE_ENCRYPTED_CLASS_ERROR, {});
@@ -3447,7 +3448,6 @@ public function runFrontEnd
   input Absyn.Path className;
   input Boolean relaxedFrontEnd "Do not check for illegal simulation models, so we allow instantation of packages, etc";
   input Boolean dumpFlat = false;
-  input Boolean transform = false;
   output AvlTreePathFunction.Tree functions = AvlTreePathFunction.Tree.EMPTY();
   output Option<DAE.DAElist> odae = NONE();
   output String flatString = "";
@@ -3470,10 +3470,6 @@ algorithm
       print(Memory.profStatsStr(Memory.getProfStats(), head="GC stats after front-end:") + "\n");
     end if;
     ExecStat.execStat("FrontEnd - DAE generated");
-
-    if transform then
-      dae := DAEUtil.transformationsBeforeBackend(functions, dae, StateMachineFlatten.stateMachineToDataFlow);
-    end if;
 
     odae := SOME(dae);
   else
@@ -6693,7 +6689,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6733,7 +6729,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6774,7 +6770,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6813,7 +6809,7 @@ algorithm
         // load the rewrite rules
         RewriteRules.loadRules();
 
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true, transform = true);
+        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
         description := DAEUtil.daeDescription(dae);
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -8052,13 +8048,13 @@ end makeUsesArray;
 protected function saveTotalModel
   input String filename;
   input Absyn.Path classpath;
-  input Boolean stripAnnotations;
+  input SCodeUtil.AnnotationFilter keepAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
 protected
   String result, obfuscate_map;
 algorithm
-  (result, obfuscate_map) := getTotalModel(classpath, stripAnnotations, stripComments, obfuscate);
+  (result, obfuscate_map) := getTotalModel(classpath, keepAnnotations, stripComments, obfuscate, filename);
   if obfuscate then
     System.writeFile(StringUtil.stripFileExtension(filename) + "_mapping.json", obfuscate_map);
   end if;
@@ -8067,45 +8063,129 @@ end saveTotalModel;
 
 protected function getTotalModel
   input Absyn.Path classpath;
-  input Boolean stripAnnotations;
+  input SCodeUtil.AnnotationFilter keepAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
+  input String fileName = "" "The file to save the model in, to copy its resources beside it.";
   output String result;
-  output String obfuscate_map = "";
+  output String obfuscate_map;
 protected
   SCode.Program scodeP;
-  String str1,str2,str3;
   SCode.Element cls;
   SCode.Comment cmt;
-  Absyn.Path cls_path = classpath;
   Boolean extendable;
 algorithm
-  loadProgram(cls_path);
-  (scodeP, cls) := getTotalProgramNF(cls_path);
+  loadProgram(classpath);
+  (scodeP, cls) := getTotalProgramNF(classpath);
   SCode.CLASS(cmt = cmt) := cls;
   // A model can't extend a package or a function, those get no _total model.
   extendable := not (SCodeUtil.isPackage(cls) or SCodeUtil.isFunction(cls));
   scodeP := SCodeUtil.removeBuiltinsFromTopScope(scodeP);
+  (result, obfuscate_map) := totalModelString(scodeP, classpath, cmt, extendable,
+    keepAnnotations, stripComments, obfuscate, fileName);
+end getTotalModel;
 
-  if stripAnnotations or stripComments then
-    scodeP := SCodeUtil.stripCommentsFromProgram(scodeP, stripAnnotations, stripComments);
+protected function totalModelString
+  "Prints a total program, followed by a className_total model that extends
+   the class if extendable is true."
+  input SCode.Program program;
+  input Absyn.Path classPath;
+  input SCode.Comment comment;
+  input Boolean extendable;
+  input SCodeUtil.AnnotationFilter keepAnnotations;
+  input Boolean stripComments;
+  input Boolean obfuscate;
+  input String fileName "The file to save the model in, or empty to not copy its resources.";
+  output String result;
+  output String obfuscateMap = "";
+protected
+  SCode.Program prog = program;
+  SCode.Comment cmt = comment;
+  Absyn.Path cls_path = classPath;
+  String name, cmt_str, ann_str;
+  SourceInfo info;
+  TotalModelResources.Uses uses;
+  list<String> packages;
+  Obfuscate.Mapping names = UnorderedMap.new<String>(stringHashDjb2, stringEq);
+algorithm
+  if keepAnnotations == SCodeUtil.AnnotationFilter.NONE then
+    (name, info) := firstExternalAnnotation(prog);
+    if not stringEmpty(name) then
+      Error.addSourceMessage(Error.TOTAL_MODEL_EXTERNAL_ANNOTATIONS_REMOVED, {name}, info);
+    end if;
+  end if;
+
+  if keepAnnotations <> SCodeUtil.AnnotationFilter.ALL or stripComments then
+    prog := SCodeUtil.stripCommentsFromProgram(prog, keepAnnotations, stripComments);
+    cmt := SCodeUtil.stripCommentsFromComment(cmt, keepAnnotations, stripComments);
+  end if;
+
+  if not stringEmpty(fileName) then
+    (prog, uses) := TotalModelResources.addDirectoryAnnotations(prog, SymbolTable.getAbsyn());
+    packages := list(SCodeUtil.elementName(e) for e in prog);
   end if;
 
   if obfuscate then
-    (scodeP, cls_path, cmt, obfuscate_map) := Obfuscate.obfuscateProgram(scodeP, cls_path, cmt);
+    (prog, cls_path, cmt, obfuscateMap, names) := Obfuscate.obfuscateProgram(prog, cls_path, cmt);
   end if;
 
-  result := SCodeDump.programStr(scodeP,SCodeDump.defaultOptions);
+  if not stringEmpty(fileName) then
+    prog := TotalModelResources.copyResources(prog, fileName, uses, packages, names,
+      AbsynUtil.pathFirstIdent(classPath), SymbolTable.getAbsyn());
+  end if;
+
+  result := SCodeDump.programStr(prog, SCodeDump.defaultOptions);
 
   if extendable then
-    str1 := AbsynUtil.pathLastIdent(cls_path) + "_total";
-    str2 := if stripComments then "" else SCodeDump.printCommentStr(cmt);
-    str2 := if stringEq(str2,"") then "" else (" " + str2);
-    str3 := if stripAnnotations then "" else SCodeDump.printAnnotationStr(cmt,SCodeDump.defaultOptions);
-    str3 := if stringEq(str3,"") then "" else (str3 + ";\n");
-    result := result + "\nmodel " + str1 + str2 + "\n  extends " + AbsynUtil.pathString(cls_path) + ";\n" + str3 + "end " + str1 + ";\n";
+    name := AbsynUtil.pathLastIdent(cls_path) + "_total";
+    cmt_str := SCodeDump.printCommentStr(cmt);
+    cmt_str := if stringEmpty(cmt_str) then "" else " " + cmt_str;
+    ann_str := SCodeDump.printAnnotationStr(cmt, SCodeDump.defaultOptions);
+    ann_str := if stringEmpty(ann_str) then "" else ann_str + ";\n";
+    result := result + "\nmodel " + name + cmt_str + "\n  extends " + AbsynUtil.pathString(cls_path) + ";\n" + ann_str + "end " + name + ";\n";
   end if;
-end getTotalModel;
+end totalModelString;
+
+protected function firstExternalAnnotation
+  "Returns the name and location of the first external function with an
+   annotation. The name is empty if there is none."
+  input list<SCode.Element> elements;
+  input String scope = "";
+  output String name = "";
+  output SourceInfo info = Absyn.dummyInfo;
+protected
+  String cls_name;
+  SourceInfo cls_info;
+  list<SCode.Element> el;
+algorithm
+  for e in elements loop
+    (name, info) := match e
+      case SCode.CLASS(name = cls_name, info = cls_info, classDef = SCode.PARTS(externalDecl = SOME(SCode.EXTERNALDECL(annotation_ = SOME(_)))))
+        then (scope + cls_name, cls_info);
+      case SCode.CLASS(name = cls_name, classDef = SCode.PARTS(elementLst = el))
+        then firstExternalAnnotation(el, scope + cls_name + ".");
+      case SCode.CLASS(name = cls_name, classDef = SCode.CLASS_EXTENDS(composition = SCode.PARTS(elementLst = el)))
+        then firstExternalAnnotation(el, scope + cls_name + ".");
+      else ("", info);
+    end match;
+
+    if not stringEmpty(name) then
+      return;
+    end if;
+  end for;
+end firstExternalAnnotation;
+
+protected function annotationFilter
+  "Converts an OpenModelica.Scripting.AnnotationFilter literal, given by its index."
+  input Integer index;
+  output SCodeUtil.AnnotationFilter filter;
+algorithm
+  filter := match index
+    case 1 then SCodeUtil.AnnotationFilter.ALL;
+    case 2 then SCodeUtil.AnnotationFilter.SIMULATION;
+    else SCodeUtil.AnnotationFilter.NONE;
+  end match;
+end annotationFilter;
 
 protected function getTotalProgramNF
   "Returns the loaded program reduced to the given class and what it uses. The
@@ -8554,39 +8634,23 @@ end isUnusedElementPath;
 protected function saveTotalModelDebug
   input String filename;
   input Absyn.Path classPath;
-  input Boolean stripAnnotations;
+  input SCodeUtil.AnnotationFilter keepAnnotations;
   input Boolean stripComments;
   input Boolean obfuscate;
 protected
   SCode.Program prog;
-  String str, str1, str2, str3;
-  Absyn.Path cls_path = classPath;
+  String str;
   Option<SCode.Comment> ocmt;
   SCode.Comment cmt;
 algorithm
-  loadProgram(cls_path);
+  loadProgram(classPath);
   prog := SymbolTable.getSCode();
-  prog := TotalModelDebug.getTotalModel(prog, cls_path);
+  prog := TotalModelDebug.getTotalModel(prog, classPath);
   prog := SCodeUtil.removeBuiltinsFromTopScope(prog);
-  ocmt := SCodeUtil.getElementComment(InteractiveUtil.getPathedSCodeElementInProgram(cls_path, prog));
+  ocmt := SCodeUtil.getElementComment(InteractiveUtil.getPathedSCodeElementInProgram(classPath, prog));
   cmt := if isSome(ocmt) then Util.getOption(ocmt) else SCode.noComment;
-
-  if stripAnnotations or stripComments then
-    prog := SCodeUtil.stripCommentsFromProgram(prog, stripAnnotations, stripComments);
-  end if;
-
-  if obfuscate then
-    (prog, cls_path, cmt, _) := Obfuscate.obfuscateProgram(prog, cls_path, cmt);
-  end if;
-
-  str := SCodeDump.programStr(prog, SCodeDump.defaultOptions);
-  str1 := AbsynUtil.pathLastIdent(cls_path) + "_total";
-  str2 := if stripComments then "" else SCodeDump.printCommentStr(cmt);
-  str2 := if stringEq(str2,"") then "" else (" " + str2);
-  str3 := if stripAnnotations then "" else SCodeDump.printAnnotationStr(cmt,SCodeDump.defaultOptions);
-  str3 := if stringEq(str3,"") then "" else (str3 + ";\n");
-  str1 := "\nmodel " + str1 + str2 + "\n  extends " + AbsynUtil.pathString(cls_path) + ";\n" + str3 + "end " + str1 + ";\n";
-  System.writeFile(filename, str + str1);
+  str := totalModelString(prog, classPath, cmt, true, keepAnnotations, stripComments, obfuscate, filename);
+  System.writeFile(filename, str);
 end saveTotalModelDebug;
 
 protected function getDymolaStateAnnotation
@@ -9691,7 +9755,7 @@ algorithm
         dir := System.dirname(fileName);
         fileName := System.basename(fileName);
         v := ValuesMake.makeArray({Values.STRING(name),Values.STRING(dir)});
-        b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(dir,".");
+        b := stringEq(fileName,"NFModelicaBuiltin.mo") or stringEq(dir,".");
       then List.consOnTrue(not b,v,acc);
   end match;
 end makeLoadLibrariesEntryAbsyn;

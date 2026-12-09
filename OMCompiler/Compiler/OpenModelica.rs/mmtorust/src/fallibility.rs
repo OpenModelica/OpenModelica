@@ -197,7 +197,7 @@ pub fn builtin_fallibility(name: &str) -> Option<Fallibility> {
 
         // ── Modelica language built-ins ──────────────────────────────────────
         // Declared as `external "C" name(...)` in
-        // `OMCompiler/Compiler/FrontEnd/ModelicaBuiltin.mo` (and friends), but
+        // `OMCompiler/Compiler/NFFrontEnd/NFModelicaBuiltin.mo` (and friends), but
         // the compiler implements them directly (math intrinsics, array constructors,
         // signal operators). Classifying them here short-circuits the
         // [`crate::external_c_calls`] lookup so they don't need an entry in
@@ -1077,7 +1077,16 @@ impl Walk {
                     self.scan_exp(argValue);
                 }
             }
-            Absyn::FunctionArgs::FOR_ITER_FARG { exp, iterators, .. } => {
+            Absyn::FunctionArgs::FOR_ITER_FARG {
+                exp,
+                iterType,
+                iterators,
+            } => {
+                // Fails when the ranges have different lengths.
+                if matches!(iterType, Absyn::ReductionIterType::THREAD) && iterators.len() > 1 {
+                    self.has_fail = true;
+                    self.reasons.insert("threaded for");
+                }
                 self.scan_exp(exp);
                 for it in &**iterators {
                     let Absyn::ForIterator { range, guardExp, .. } = &**it;
@@ -1712,7 +1721,7 @@ pub fn analyze(hier: &InstanceHierarchy<'_>) -> FallibilityInfo {
     //   2. The MM-side bare name in [`builtin_fallibility`] — this is where
     //      Modelica language built-ins (`sin`, `cos`, `assert`, the array
     //      constructors, the signal operators, …) live. They are declared
-    //      with `external "C"` in `ModelicaBuiltin.mo` but the compiler
+    //      with `external "C"` in `NFModelicaBuiltin.mo` but the compiler
     //      implements them directly, so they have no registry entry.
     //   3. Neither table knows the symbol: `lookup_or_panic` reports the
     //      missing registry entry (unless `MMTORUST_LENIENT_EXTERNALS=1`).

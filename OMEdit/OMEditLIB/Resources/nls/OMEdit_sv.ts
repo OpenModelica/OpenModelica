@@ -1487,6 +1487,10 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation>Modellinstansen för %1 är inte tillgänglig; ändringarna i dokumentationen sparades inte.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4740,6 +4744,14 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
     <message>
         <source>Folder</source>
         <translation>Mapp</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation type="unfinished">Ja</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">Nej</translation>
     </message>
     <message>
         <source>Reset</source>
@@ -8454,6 +8466,10 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
         <translation>Modellinstansen för %1 är inte tillgänglig; figuren sparades inte.</translation>
     </message>
     <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save Figure in model %1</source>
         <translation>Spara figur i modellen %1</translation>
     </message>
@@ -8898,8 +8914,24 @@ Ange värdet 0 om du inte vill ha någon fördröjning.</translation>
         <translation>Fördunkla utdata</translation>
     </message>
     <message>
-        <source>Strip annotations</source>
-        <translation>Ta bort annoteringar</translation>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Strip comments</source>

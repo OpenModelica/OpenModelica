@@ -443,7 +443,7 @@ protected
       case Expression.CALL(call = Call.TYPED_CALL(fn = Function.FUNCTION(path = Absyn.IDENT(name = "edge")), arguments = args))
       algorithm
         (new_exp, old_exp) := preFromArgs(args, acc_previous, scalarized, "edge");
-      then Expression.LBINARY(old_exp, Operator.makeAnd(Expression.typeOf(old_exp)), Expression.logicNegate(new_exp));
+      then Expression.LBINARY(old_exp, Operator.makeAndCheckType(Expression.typeOf(old_exp)), Expression.logicNegateCheckType(new_exp));
 
       // the expression is change(d) -> d <> $PRE.d or change(not d) not d <> not $PRE.d
       // (not necessary to have the "not" but works and is most consistent with other cases)
@@ -482,7 +482,7 @@ protected
 
     new_exp := Expression.fromCref(pre_cref);
     if negated then
-      new_exp := Expression.logicNegate(new_exp);
+      new_exp := Expression.logicNegateCheckType(new_exp);
     end if;
   end preFromArgs;
 
@@ -826,7 +826,7 @@ protected
 
     // a*der(y) + b*x + d = 0
     ty := Expression.typeOf(lhs);
-    residual := Expression.MULTARY({lhs}, {rhs}, Operator.makeAdd(ty));
+    residual := Expression.MULTARY({lhs}, {rhs}, Operator.makeAddCheckType(ty));
     try
       a := SimplifyExp.simplify(Differentiate.differentiateExpression(residual, Differentiate.DifferentiationArguments.simpleCref(der_cref)));
       b := SimplifyExp.simplify(Differentiate.differentiateExpression(residual, Differentiate.DifferentiationArguments.simpleCref(alias)));
@@ -843,7 +843,7 @@ protected
 
     // k = -a/b, c = -d/b
     ty := Expression.typeOf(a);
-    mul := Operator.makeMul(ty);
+    mul := Operator.makeMulCheckType(ty);
     a := SimplifyExp.simplify(Expression.negate(Expression.MULTARY({a}, {b}, mul)));
     d := SimplifyExp.simplify(Expression.negate(Expression.MULTARY({d}, {b}, mul)));
     relation := SOME((der_cref, alias, if Expression.isOne(a) and Expression.isZero(d) then NONE() else SOME((a, d))));

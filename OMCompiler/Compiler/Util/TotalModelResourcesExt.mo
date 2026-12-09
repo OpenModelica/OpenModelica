@@ -33,39 +33,22 @@
  *
  */
 
-encapsulated package NFInstPrefix
-" file:        NFInstPrefix.mo
-  package:     NFInstPrefix
-  description: Prefix type and utilities for NFInst.
+encapsulated package TotalModelResourcesExt
+  "The file operations of TotalModelResources, in
+   OpenModelica.rs/openmodelica_util/src/TotalModelResourcesExt.rs."
 
+function copyUsedFiles
+  "Copies what external functions use from a directory: the files that the
+   Include annotations include, with the files those include, and the files of
+   the named libraries for all platforms, also from the directories where the
+   package manager built them."
+  input String directory;
+  input String destination;
+  input list<String> includes "The unescaped Include annotations.";
+  input list<String> libraries "The Library names.";
+  input list<String> binaryDirectories "Where the package manager built the libraries.";
+  external "C" TotalModelResourcesExt_copyUsedFiles(directory, destination, includes, libraries, binaryDirectories);
+end copyUsedFiles;
 
-"
-
-public import Absyn;
-public import DAE;
-
-public uniontype Prefix
-  record EMPTY_PREFIX
-    Option<Absyn.Path> classPath "The path of the class the prefix originates from.";
-  end EMPTY_PREFIX;
-
-  record PREFIX
-    String name;
-    DAE.Dimensions dims;
-    Prefix restPrefix;
-  end PREFIX;
-end Prefix;
-
-public constant Prefix emptyPrefix = EMPTY_PREFIX(NONE());
-public constant Prefix functionPrefix = EMPTY_PREFIX(NONE());
-
-public function restPrefix
-  "Discards the head of a prefix and returns the rest."
-  input Prefix inPrefix;
-  output Prefix outRestPrefix;
-algorithm
-  PREFIX(restPrefix = outRestPrefix) := inPrefix;
-end restPrefix;
-
-annotation(__OpenModelica_Interface="frontend_inst");
-end NFInstPrefix;
+annotation(__OpenModelica_Interface="util");
+end TotalModelResourcesExt;

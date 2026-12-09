@@ -993,7 +993,7 @@ public function markTimeVaryingEquations
   input BackendDAE.EqSystem syst;
   input BackendDAE.Shared shared;
   input BackendDAE.StrongComponents comps;
-  input list<BackendDAE.Variables> allVars "the orderedVars of all systems";
+  input BackendDAE.Variables allVars "the orderedVars of all systems";
   input output array<Integer> marks;
 protected
   array<Boolean> varying = arrayCreate(BackendVariable.varsSize(syst.orderedVars), false);
@@ -1035,7 +1035,7 @@ protected function isTimeVaryingExp
   input BackendDAE.Variables vars;
   input array<Boolean> varying;
   input BackendDAE.Shared shared;
-  input list<BackendDAE.Variables> allVars;
+  input BackendDAE.Variables allVars;
   output DAE.Exp outExp = exp;
   output Boolean cont;
   output Boolean outVarying = inVarying;
@@ -1069,7 +1069,7 @@ protected function isTimeVaryingCref
   input BackendDAE.Variables vars;
   input array<Boolean> varying;
   input BackendDAE.Shared shared;
-  input list<BackendDAE.Variables> allVars;
+  input BackendDAE.Variables allVars;
   output Boolean b = false;
 protected
   list<BackendDAE.Var> varLst;
@@ -1098,7 +1098,7 @@ algorithm
         b := List.any(varLst, BackendVariable.isVarOnTopLevelAndInput);
       else
         b := BackendVariable.containsCref(cr, shared.localKnownVars) or BackendVariable.containsCref(cr, shared.aliasVars) or
-             List.any(allVars, function BackendVariable.containsCref(cr = cr));
+             BackendVariable.containsCref(cr, allVars);
       end try;
     end try;
   end if;

@@ -357,12 +357,6 @@ function isExtObj
   output Boolean b = intMod(s, 8) == EXTOBJ;
 end isExtObj;
 
-function isNotMarked
-  input Integer s;
-  input array<Boolean> mark;
-  output Boolean b = not mark[s + 1];
-end isNotMarked;
-
 function simulationDefines
   "The variables the simulation calculates, without `when initial()`."
   input SimCode.SimCode simCode;

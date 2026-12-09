@@ -2933,11 +2933,11 @@ for de in inDiffExpl loop
   outExp := match(de, inCall)
     local
       DAE.Exp e,  eone, eArray;
-      list<list<DAE.Exp>> arrayArgs;
+      list<list<DAE.Subscript>> subsLst;
       list<DAE.Exp> expl, expLst, dexpLst;
       DAE.Type tp;
       DAE.Dimensions dims;
-      Boolean b;
+      Integer n, k;
       Absyn.Path path;
       DAE.CallAttributes attr;
 
@@ -2958,15 +2958,22 @@ for de in inDiffExpl loop
       end if;
     then e;
 
-    case (DAE.ARRAY(ty = tp,scalar = b,array = expl), _) algorithm
-      //print("createPartialDifferentiatedExp : i = " + intString(i) + "\n");
-      eArray := listGet(inDiffExplZero, i);
-      dexpLst := Expression.arrayElements(eArray);
-      arrayArgs := prepareArgumentsExplArray(expl, dexpLst, 1, {});
-      expLst := List.map2(arrayArgs, Expression.makeArray, tp, b);
-      arrayArgs := list(List.set(inDiffExplZero, i, exp) for exp in expLst);
-      arrayArgs := List.map1r(arrayArgs, listAppend, inOrginalExpl);
-      e := createPartialSum(arrayArgs, expl, inCall, outExp);
+    case (_, _)
+    guard(Types.isArray(Expression.typeof(de)))
+      algorithm
+      dims := Expression.arrayDimension(Expression.typeof(de));
+      subsLst := Expression.rangesToSubscripts(list(Expression.dimensionSizeSubscripts(Expression.dimensionSize(d)) for d in dims));
+      expl := ExpressionSimplify.simplifyList(list(Expression.applyExpSubscripts(de, subs) for subs in subsLst));
+      n := listLength(expl);
+      e := outExp;
+      k := 1;
+      for el in expl loop
+        if not Expression.isZero(el) then
+          eArray := Expression.listToArray(list(if j == k then DAE.RCONST(1.0) else DAE.RCONST(0.0) for j in 1:n), dims);
+          e := createPartialSum({listAppend(inOrginalExpl, List.set(inDiffExplZero, i, eArray))}, {el}, inCall, e);
+        end if;
+        k := k + 1;
+      end for;
     then e;
 
     else
@@ -3024,33 +3031,6 @@ algorithm
   end for;
 
 end createPartialSum;
-
-protected function prepareArgumentsExplArray
-  "Generate an expression with a sum partial derivatives"
-  input list<DAE.Exp> inWorkLst;
-  input list<DAE.Exp> inArgs;
-  input Integer inCurrentArg;
-  input list<list<DAE.Exp>> inAccum;
-  output list<list<DAE.Exp>> outExpLstLst;
-algorithm
-  outExpLstLst := match inWorkLst
-    local
-      list<DAE.Exp> rest, args;
-      DAE.Exp e, eone;
-      DAE.Type tp;
-      DAE.Dimensions dims;
-
-    case {}
-    then listReverse(inAccum);
-
-    case e::rest algorithm
-      tp := Expression.typeof(e);
-      dims := Expression.arrayDimension(tp);
-      (eone,_) := Expression.makeOneExpression(dims);
-      args := List.set(inArgs, inCurrentArg, eone);
-    then prepareArgumentsExplArray(rest, inArgs, inCurrentArg+1, args::inAccum);
-  end match;
-end prepareArgumentsExplArray;
 
 protected function differentiatePartialFunction "Author: wbraun"
   input DAE.Function inFunction;

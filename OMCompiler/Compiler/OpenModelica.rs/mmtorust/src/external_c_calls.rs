@@ -131,6 +131,9 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("FMIImpl__initializeFMIImport", Fallible);
         m.insert("FMIImpl__releaseFMIImport", Fallible);
 
+        // ── TotalModelResourcesExt.mo ──────────────────────────────────────
+        m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
+
         // ── Memory.mo ──────────────────────────────────────────────────────
         m.insert("Memory_collect", Infallible);
         m.insert("Memory_setMaxHeapSize", Infallible);
@@ -264,8 +267,8 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("OMSimulator_oms_stepUntil", Infallible);
         m.insert("OMSimulator_oms_terminate", Infallible);
 
-        // ── ModelicaBuiltin.mo runtime helpers ─────────────────────────────
-        // Declared as `external "C"` in ModelicaBuiltin.mo and implemented
+        // ── NFModelicaBuiltin.mo runtime helpers ───────────────────────────
+        // Declared as `external "C"` in NFModelicaBuiltin.mo and implemented
         // in Rust.
         m.insert("OpenModelicaInternal_stat", Fallible); // syscall, throws on EACCES etc.
         m.insert("OpenModelica_regex", Fallible); // throws on bad pattern

@@ -28,7 +28,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionBasics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplify.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplifyTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Graphviz.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inline.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBasics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MMath.mo
@@ -39,11 +38,8 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeUtil.mo
-    #${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeSimplify.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/StateMachineFlatten.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Types.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/TypesDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitAbsyn.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitParserExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Values.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ValuesDump.mo
@@ -136,7 +132,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrefSimVar.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrILst.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrIListArray.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrToExpOption.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableExpToIndex.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableStringToPath.mo
@@ -220,11 +215,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ZeroCrossings.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DumpGraphviz.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstPrefix.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitAbsynBuilder.mo
 
     # "NBackend Classes";
     ${CMAKE_CURRENT_SOURCE_DIR}/NBackEnd/Classes/NBackendDAE.mo
@@ -374,6 +364,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Conversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Obfuscate.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelDebug.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelResources.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ReverseLookup.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmCodegenUtil.mo
@@ -411,7 +402,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenXML.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphvizDump.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphMLDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/NFInstDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SimCodeDump.mo
     ${OMC_GENERATED_MO_DIR}/Template/VisualXMLTpl.mo
 
@@ -448,6 +438,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SBSet.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SimulationResults.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/TaskGraphResults.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Util/TotalModelResourcesExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnitConversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedMap.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedSet.mo

@@ -6114,6 +6114,18 @@ public
     end match;
   end logicNegate;
 
+  function logicNegateCheckType
+    "Returns 'not exp'"
+    input Expression exp;
+    output Expression outExp;
+  algorithm
+    outExp := match exp
+      case BOOLEAN() then BOOLEAN(not exp.value);
+      case LUNARY() then exp.exp;
+      else LUNARY(Operator.makeNotCheckType(typeOf(exp)), exp);
+    end match;
+  end logicNegateCheckType;
+
   function revertRange
     "reverts the direction of a range"
     input output Expression range;

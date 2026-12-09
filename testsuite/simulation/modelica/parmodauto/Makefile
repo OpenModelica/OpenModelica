@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+ConsecutiveBins.mos \
 TaskGraphDependencies.mos \
 RecordDependencies.mos \
 MergeAcrossLevels.mos \

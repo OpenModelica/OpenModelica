@@ -9,7 +9,7 @@ edition = "2024"
 # The omc binary links libOpenModelicaCompiler.so, whose `openmodelica_scripting_qt`
 # crate mmtorust generates from this .mo, so omc cannot write it. This tiny
 # standalone binary — like `susan` — depends only on the hand-written parser crate
-# (`openmodelica_ast`). It parses FrontEnd/ModelicaBuiltin.mo, walks the
+# (`openmodelica_ast`). It parses NFFrontEnd/NFModelicaBuiltin.mo, walks the
 # `OpenModelica.Scripting` package at the Absyn level and writes
 # OpenModelicaScriptingAPI.mo. mmtorust then turns that into scripting_api_qt.rs.
 [[bin]]

@@ -198,6 +198,10 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
     // using `roxmltree`.
     "TaskGraphResults",
+    // An `external "C"` body (the file operations of saving the resources of
+    // a total model); hand-written in
+    // `openmodelica_util/src/TotalModelResourcesExt.rs`.
+    "TotalModelResourcesExt",
     // All bodies are `external "C"` (the interactive `--interactive=zmq`
     // server socket used by OMEdit). Hand-written FFI against the system `libzmq.so.5` in
     // `openmodelica_util/src/ZeroMQ.rs`.
@@ -2206,8 +2210,8 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
     let qt_dir = std::env::var("OMC_SCRIPTING_API_QT_OUT").unwrap_or_else(|_| format!("{crate_root}/qt"));
 
     // Derive the builtin path from the package's own .mo location. The package
-    // lives at `<Compiler>/Script/OpenModelicaScriptingAPI.mo`; the builtins are
-    // siblings at `<Compiler>/{NFFrontEnd/NFModelicaBuiltin,FrontEnd/ModelicaBuiltin}.mo`.
+    // lives at `<Compiler>/Script/OpenModelicaScriptingAPI.mo`; the builtin is
+    // at `<Compiler>/NFFrontEnd/NFModelicaBuiltin.mo`.
     // Navigate up two directories (Script/ -> <Compiler>) rather than matching a
     // hardcoded "/Compiler/" path fragment, so it works whether the source list
     // uses absolute paths (the CMake build) or relative `../Script/...` paths
@@ -2217,18 +2221,10 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
     let compiler_dir = std::path::Path::new(&src_file).parent().and_then(|p| p.parent());
     let output_names = match compiler_dir {
         Some(dir) => {
-            // The NF builtin is the source of truth for the current (new-frontend)
-            // compiler; fall back to the old-frontend file if it is absent.
-            let candidates = [
-                dir.join("NFFrontEnd/NFModelicaBuiltin.mo"),
-                dir.join("FrontEnd/ModelicaBuiltin.mo"),
-            ];
-            let builtin = candidates
-                .iter()
-                .find(|p| p.exists())
-                .cloned()
-                .unwrap_or_else(|| candidates[0].clone());
-            let builtin = builtin.to_string_lossy().into_owned();
+            let builtin = dir
+                .join("NFFrontEnd/NFModelicaBuiltin.mo")
+                .to_string_lossy()
+                .into_owned();
             match std::fs::read_to_string(&builtin) {
                 Ok(code) => match openmodelica_ast::parser::parse(
                     &code,
@@ -13627,7 +13623,15 @@ fn emit_parteval<'a>(
     }
 
     let params_list = closure_params.join(", ");
-    let call_expr = format!("{func_str}({})", call_arg_exprs.join(", "));
+    // A function-typed local is captured by a clone, so that it can still be
+    // used after the closure is built, e.g. in the next iteration of a loop.
+    let callee = if callee_is_local {
+        captures.insert(0, format!("let __pe_f = {func_str}.clone();"));
+        "__pe_f".to_owned()
+    } else {
+        func_str.clone()
+    };
+    let call_expr = format!("{callee}({})", call_arg_exprs.join(", "));
     // The closure escapes into a function-pointer slot whose signature is
     // `... -> Result<T>`. When the inner function is *infallible* (its Rust
     // signature returns `T`), the closure body produces `T` and we have to
@@ -15270,7 +15274,7 @@ fn emit_builtin_call<'a>(
         "sign" if args.len() == 1 => {
             // Modelica `sign(v)` is `input Real v; output Integer` — the single
             // Real overload coerces an Integer actual to Real at the call site
-            // (ModelicaBuiltin.mo). The runtime `metamodelica::sign(Real) -> i32`
+            // (NFModelicaBuiltin.mo). The runtime `metamodelica::sign(Real) -> i32`
             // implements the Modelica semantics (`sign(0) == 0`, unlike
             // `f64::signum`). Coerce an i32 actual to Real to match the formal.
             let arg = args.first().map(|a| emit_builtin_call_arg_raw(func, 0, a, is_const, ctx, top_level)).unwrap_or_default();

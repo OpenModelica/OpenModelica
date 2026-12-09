@@ -1306,7 +1306,7 @@ fn call_ty(func: &str, args: &[TypedExp], top_level: &BTreeMap<String, NameNode<
         "atan2" if args.len() == 2 => Ty::F64,
         // `integer(Real)` truncates toward -inf, yielding an Integer.
         "integer" if args.len() == 1 => Ty::I32,
-        // `sign(v)` is `input Real v; output Integer` (ModelicaBuiltin.mo).
+        // `sign(v)` is `input Real v; output Integer` (NFModelicaBuiltin.mo).
         "sign" if args.len() == 1 => Ty::I32,
         // Scalar 2-arg `max(a, b)` / `min(a, b)` (emitted as `std::cmp::max`/
         // `min`) return the common type of their operands. Inferring this lets a

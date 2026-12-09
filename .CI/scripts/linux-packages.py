@@ -3,7 +3,7 @@
 
   linux-packages.py cli --tree T --out O --files F --describe D --triple X [--nightly]
   linux-packages.py gui --tree T --out O --files F --describe D --triple X \\
-                        --qt-version 6.11.2 [--published URL] [--nightly]
+                        --qt-version 6.12.1 [--published URL] [--nightly]
 
 cli packages the tree linux-deploy.sh made without Qt as openmodelica-<X.Y>
 and writes its paths to F. gui packages the tree deployed with Qt: the paths

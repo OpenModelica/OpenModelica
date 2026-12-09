@@ -438,19 +438,13 @@ fn test_option_equal_one_none() {
 #[test]
 fn test_apply_option_some() {
     let double: Arc<dyn Fn(i32) -> Result<i32>> = Arc::new(|x| Ok(x * 2));
-    assert_eq!(
-        U::applyOption(Some(5i32), &|a0| (double)(::std::clone::Clone::clone(a0))).unwrap(),
-        Some(10)
-    );
+    assert_eq!(U::applyOption(Some(5i32), &|a0| (double)(a0)).unwrap(), Some(10));
 }
 
 #[test]
 fn test_apply_option_none() {
     let double: Arc<dyn Fn(i32) -> Result<i32>> = Arc::new(|x| Ok(x * 2));
-    assert_eq!(
-        U::applyOption(None::<i32>, &|a0| (double)(::std::clone::Clone::clone(a0))).unwrap(),
-        None
-    );
+    assert_eq!(U::applyOption(None::<i32>, &|a0| (double)(a0)).unwrap(), None);
 }
 
 // ── applyOptionOrDefault ──────────────────────────────────────────────────────
