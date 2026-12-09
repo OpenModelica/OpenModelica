@@ -436,7 +436,7 @@ fn include_unit(
         structs: crate::CodegenWasmJitFunctions::c_records::include_structs(&sim_code.recordDecls)?,
         ..Default::default()
     };
-    let mut sigs = Vec::new();
+    let mut sigs: Vec<openmodelica_wasm_jit::sig::ExtCallSig> = Vec::new();
     let mut coded = Vec::new();
     let mut texts: Vec<String> = Vec::new();
     for f in lst(&sim_code.modelInfo.functions) {
@@ -454,6 +454,10 @@ fn include_unit(
         let Ok(sig) = crate::CodegenWasmJitFunctions::external_import_sig(f) else {
             continue;
         };
+        // Functions with the same external C function share its wrapper.
+        if sigs.iter().any(|s| s.name == sig.name) {
+            continue;
+        }
         if !(&**includes).into_iter().all(|inc| declares_only(inc)) {
             coded.push(sig.clone());
         }

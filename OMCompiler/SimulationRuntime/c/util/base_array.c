@@ -858,6 +858,23 @@ void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *d
     dest->owns_data = 0;
 }
 
+void omc_array_vector(threadData_t *threadData, const base_array_t *src, base_array_t *dest, size_t sze, const char *exp)
+{
+    int i, n = 0;
+    size_t len = base_array_nr_of_elements(*src);
+
+    for (i = 0; i < src->ndims; ++i) {
+        if (src->dim_size[i] > 1) {
+            n++;
+        }
+    }
+    if (n > 1) {
+        raiseStreamPrint(threadData, "Called vector with >1 dimensions with size >1: %s", exp);
+    }
+    simple_alloc_1d_base_array(dest, (int) len, generic_alloc((int) len, sze));
+    memcpy(dest->data, src->data, len * sze);
+}
+
 void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
 {
     int i;

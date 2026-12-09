@@ -685,6 +685,27 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(call("omc_matrix_alloc", &[A::P, A::P, A::P, A::P], None));
             Ok(dst)
         }
+        E::CALL { path, expLst, attr }
+            if attr.builtin && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "vector") =>
+        {
+            let [arg] = (&**expLst).into_iter().collect::<Vec<_>>()[..] else {
+                return Err(not_lowered("compile_array:vector"));
+            };
+            let elem = elem_of(&exp_sigty(arg)?)?;
+            if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+                return Err(not_lowered("compile_array:vector"));
+            }
+            let src = compile_array(ctx, arg)?;
+            let dst = array_slot(ctx)?;
+            release(ctx, dst);
+            ctx.emit_thread_data();
+            ctx.emit(we::Instruction::LocalGet(src));
+            ctx.emit(we::Instruction::LocalGet(dst));
+            ctx.emit(Op::CSize(elem_size(&elem)));
+            ctx.emit(Op::CStr(dumped_exp(arg)?.as_str().into()));
+            ctx.emit(call("omc_array_vector", &[A::P, A::P, A::P, A::P, A::P], None));
+            Ok(dst)
+        }
         // `<f>_alloc_<t>_array(&a, [&b,] &tmp)`.
         E::CALL { path, expLst, attr }
             if attr.builtin
@@ -2330,6 +2351,9 @@ fn compile_sim_record_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result
 pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
     use we::Instruction as I;
     let Some((elems, dims, elem)) = sim_elements(cref) else {
+        if slice_sim_assign(ctx, cref, rhs)? {
+            return Ok(true);
+        }
         return dyn_sim_assign(ctx, cref, rhs);
     };
     let contiguous = sim_contiguous(ctx, &elems, &elem)?;
@@ -2340,6 +2364,38 @@ pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::E
     ctx.emit(I::I32Eqz);
     ctx.emit(I::If(we::BlockType::Empty));
     store_sim_elements(ctx, src, &elems, &elem, &dims, contiguous)?;
+    ctx.emit(I::End);
+    Ok(true)
+}
+
+/// `cref := rhs` for a slice of a model array with subscripts that are not
+/// constant: `indexed_assign_<t>_array` into the whole array.
+fn slice_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
+    use we::Instruction as I;
+    let Some((_, subs)) = cref_leaf(cref) else {
+        return Ok(false);
+    };
+    if subs.is_empty() {
+        return Ok(false);
+    }
+    let whole = cref_with_leaf_subscripts(cref, Vec::new());
+    let Some((elems, dims, elem)) = sim_elements(&whole) else {
+        return Ok(false);
+    };
+    if !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
+        return Ok(false);
+    }
+    let contiguous = sim_contiguous(ctx, &elems, &elem)?;
+    let arr = compile_sim_array(ctx, &whole)?;
+    let src = compile_array(ctx, rhs)?;
+    ctx.emit_thread_data();
+    ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    indexed_assign(ctx, src, arr, &elem, subs)?;
+    if contiguous.is_none() {
+        store_sim_elements(ctx, arr, &elems, &elem, &dims, None)?;
+    }
     ctx.emit(I::End);
     Ok(true)
 }

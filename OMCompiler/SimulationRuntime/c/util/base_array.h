@@ -123,6 +123,8 @@ void indexed_assign_base_array_size_alloc(const base_array_t *source, base_array
    gets a copy of the ndims sizes in dims. */
 void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *dims);
 
+/* vector(src) of an array of scalars of sze bytes; exp is the expression. */
+void omc_array_vector(threadData_t *threadData, const base_array_t *src, base_array_t *dest, size_t sze, const char *exp);
 /* array_alloc_<type>_array for the n arrays in elts, whose elements have sze
    bytes: the array of them, without the variable arguments. */
 void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze);

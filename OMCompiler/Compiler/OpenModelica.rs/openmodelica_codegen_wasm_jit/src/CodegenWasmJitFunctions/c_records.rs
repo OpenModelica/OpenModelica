@@ -1009,10 +1009,14 @@ pub(crate) fn record_file(
                     literals,
                     &mut |ctx| {
                         ctx.thread_data = 0;
-                        for (v, (mname, ft, off)) in vars.iter().zip(&l.members) {
-                            let at = member_ptr(ctx, 1, *off);
-                            construct_member(ctx, v, ft, at)?;
-                            register_member(ctx, mname, ft, at);
+                        // A binding can also name a later member, as `ths->m` in C.
+                        let ats: Vec<u32> = l.members.iter().map(|(_, _, off)| member_ptr(ctx, 1, *off)).collect();
+                        for ((mname, ft, _), at) in l.members.iter().zip(&ats) {
+                            register_member(ctx, mname, ft, *at);
+                        }
+                        for (v, ((mname, ft, _), at)) in vars.iter().zip(l.members.iter().zip(&ats)) {
+                            construct_member(ctx, v, ft, *at)?;
+                            register_member(ctx, mname, ft, *at);
                         }
                         Ok(())
                     },

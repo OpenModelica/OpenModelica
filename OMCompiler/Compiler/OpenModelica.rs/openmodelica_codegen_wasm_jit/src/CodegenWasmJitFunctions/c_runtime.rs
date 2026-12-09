@@ -970,6 +970,18 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             emit_string_attribute(ctx, ident.as_str() == "$START", var)?;
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
+        // `pre(s)` of a String variable of a C model.
+        DAE::Exp::CALL { path, expLst, attr }
+            if ctx.native_fn.is_none()
+                && ctx.c_mode()
+                && attr.builtin
+                && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "pre")
+                && let [arg] = (&**expLst).into_iter().collect::<Vec<_>>()[..]
+                && let DAE::Exp::CREF { componentRef, .. } = &**arg =>
+        {
+            emit_string_attribute(ctx, false, componentRef)?;
+            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
         // A String variable of a C model.
         DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.c_mode() => {
             match sim_string_slot(ctx, componentRef)? {
