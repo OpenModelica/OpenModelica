@@ -107,7 +107,7 @@ import RuntimeSources;
 import SemanticVersion;
 import ParamDeps;
 import SerializeFmuInit;
-import SerializeInitXML;
+import SerializeInitBin;
 import SerializeModelInfo;
 import SerializeSparsityPattern;
 import SimCodeUtil;
@@ -613,7 +613,7 @@ algorithm
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
         codegenFuncs := {};
-        codegenFuncs := (function runToBoolean(func=function SerializeInitXML.simulationInitFileReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
+        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
           SerializeFmuInit.writeParamDeps(simCode.paramDeps, simCode.fileNamePrefix + "_paramdeps.bin");
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
@@ -652,7 +652,7 @@ algorithm
             generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
           end if;
         end for;
-        for str in {"_11mix.o\n","_functions.o\n","_info.json\n","_init.xml\n"} loop
+        for str in {"_11mix.o\n","_functions.o\n","_info.json\n","_init.bin\n"} loop
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
         end for;
         codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
@@ -754,18 +754,15 @@ algorithm
     then ();
 
     case "wasm-jit" algorithm
+      // CodegenWasmJit.translateModel reads it for -listVariables.
+      _ := SerializeInitBin.writeReturnBool(simCode, System.getUUIDStr());
       // translateModel records the lowering error and fails, so the message
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
       CodegenWasmJit.translateModel(simCode);
       writeExternalFunctionsFile(simCode);
-      // The wasm module carries its own metadata; *_init.xml is only read by
-      // OMEdit's variable browser and *_info.json only by its transformational
-      // debugger, so the latter is written only when debugging is asked for
-      // (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
-      if Flags.isSet(Flags.OMEDIT) then
-        guid := System.getUUIDStr();
-        SerializeInitXML.simulationInitFile(simCode, guid);
-      end if;
+      // The wasm module carries its own metadata; *_info.json is only read by
+      // the transformational debugger, so it is written only when debugging is
+      // asked for (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
       if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
         SerializeModelInfo.serialize(infoSimCode, true);
       elseif System.regularFileExists(simCode.fileNamePrefix + "_info.json") then
@@ -777,7 +774,7 @@ algorithm
     case "wasm" algorithm
       // Standalone WASI command module (merged model + runtime); run on the
       // desktop with wasmtime. The module carries its own metadata, so no
-      // _init.xml is needed for a CLI simulate. emitStandalone records the error
+      // _init.bin is needed for a CLI simulate. emitStandalone records the error
       // and fails if lowering fails, instead of emitting a silent empty module.
       CodegenWasmJit.emitStandalone(simCode);
     then ();
@@ -1194,7 +1191,7 @@ algorithm
           end for;
         end if;
 
-        SerializeFmuInit.write(simCode, resourcesDir + simCode.fileNamePrefix + "_init.bin");
+        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin");
         SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
 
         SerializeSparsityPattern.serialize(simCode);

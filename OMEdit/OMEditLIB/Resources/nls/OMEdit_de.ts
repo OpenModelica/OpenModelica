@@ -6380,10 +6380,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
         <translation>Programm</translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation>Modell-Init-Datei</translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation>Ergebnisdatei</translation>
     </message>
@@ -9176,6 +9172,10 @@ Der Wert 0 bedeutet keine Verzögerung.</translation>
         <translation>Animation starten</translation>
     </message>
     <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Output Format:</source>
         <translation>Ausgabeformat:</translation>
     </message>
@@ -9234,10 +9234,6 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
     <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation>Aktiviert den Neustart des Integrationsverfahrens nach einem Ereignis; verwendet von den Verfahren dassl und ida</translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>Gibt dem erzeugten Simulationscode eine neue Setup-XML-Datei vor.</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -10065,6 +10061,10 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
         <translation>Anzeigeeinheit</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>Interaktive Simulation
@@ -10075,6 +10075,10 @@ Port: %1</translation>
 %2: %3/%4</source>
         <translation>Simulationsergebnisdatei: %1
 %2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10089,14 +10093,6 @@ Variability: %4</source>
         <translation>Datei: %1/%2
 Variable: %3
 Variabilität: %4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation>%1 konnte nicht geparst werden: %2</translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation>Die Initialisierungsdatei %1 wurde nicht gefunden; der Variablenbrowser ist möglicherweise unvollständig.</translation>
     </message>
 </context>
 <context>

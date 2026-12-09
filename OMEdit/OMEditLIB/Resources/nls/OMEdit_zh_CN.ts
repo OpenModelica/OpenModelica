@@ -6338,10 +6338,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9129,10 +9125,6 @@ Can cause high overhead but values will not be missed.</source>
         <translation>在执行事件后激活积分方法的重新启动使用：dassl、ida</translation>
     </message>
     <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>为生成的仿真代码指定一个新的XML配置文件。</translation>
-    </message>
-    <message>
         <source>Initialization Method (Optional):</source>
         <translation>初始化方法（可选）：</translation>
     </message>
@@ -9275,6 +9267,10 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Launch Algorithmic Debugger</source>
         <translation>启动算法调试器</translation>
+    </message>
+    <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>File Name Prefix (Optional):</source>
@@ -9998,6 +9994,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation>显示单位</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>交互式仿真
@@ -10007,6 +10007,10 @@ Port: %1</source>
         <source>Simulation Result File: %1
 %2: %3/%4</source>
         <translation>仿真结构文件： %1\n%2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10021,14 +10025,6 @@ Variability: %4</source>
         <translation>文件：%1/%2
 变量：%3
 变形：%4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

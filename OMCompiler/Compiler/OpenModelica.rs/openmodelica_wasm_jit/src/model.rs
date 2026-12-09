@@ -15,7 +15,7 @@ pub type ModelCompileJob = std::thread::JoinHandle<Result<crate::sim_runtime::Mo
 pub type ModelCompileJob = Result<crate::sim_runtime::Module, String>;
 
 /// The prepared, ready-to-run artifact for one model: the in-memory replacement
-/// for the C target's `_init.xml` + `_info.json` + the built executable.
+/// for the C target's `_init.bin` + `_info.json` + the built executable.
 pub struct SimModel {
     pub wasm: Vec<u8>,
     pub layout: SimLayout,
@@ -665,7 +665,7 @@ pub struct EditableParam {
 }
 
 impl EditableParam {
-    /// C's per-class `_init.xml` readers on an `-override` value: `read_value_bool`
+    /// C's per-class `_init.bin` readers on an `-override` value: `read_value_bool`
     /// for a Boolean, else `read_value_real`/`_long`, whose `atof`/`atol` give 0 for junk.
     pub fn read_value(&self, s: &str) -> f64 {
         if self.is_bool {

@@ -6322,10 +6322,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9092,6 +9088,10 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Output Format:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9151,10 +9151,6 @@ Can cause high overhead but values will not be missed.</source>
     </message>
     <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9977,6 +9973,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation type="unfinished"></translation>
@@ -9984,6 +9984,10 @@ Port: %1</source>
     <message>
         <source>Simulation Result File: %1
 %2: %3/%4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9995,14 +9999,6 @@ Variability: %2</source>
         <source>File: %1/%2
 Variable: %3
 Variability: %4</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

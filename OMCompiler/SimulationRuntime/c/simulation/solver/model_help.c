@@ -1184,7 +1184,7 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
   modelData->stringParameterData = (STATIC_STRING_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersStringArray * sizeof(STATIC_STRING_DATA));
   assertStreamPrint(threadData, modelData->nParametersStringArray == 0 || modelData->stringParameterData != NULL, "Out of memory");
 
-  // Enumeration types, which only read_input_xml fills
+  // Enumeration types, which read_input fills
   for (long i = 0; i < modelData->nVariablesIntegerArray; i++) {
     modelData->integerVarsData[i].enumeration = NULL;
   }
@@ -1577,7 +1577,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   memset(data->localData, 0, SIZERINGBUFFER * sizeof(SIMULATION_DATA));
   lookupRingBuffer(data->simulationData, (void**) data->localData);
 
-  /* modelData vars, parameter and alias arrays are already allocated in read_input_xml */
+  /* modelData vars, parameter and alias arrays are already allocated in read_input */
 
   data->modelData->samplesInfo = (SAMPLE_INFO*) omc_alloc_interface.malloc_uncollectable(data->modelData->nSamples * sizeof(SAMPLE_INFO));
   data->simulationInfo->nextSampleEvent = data->simulationInfo->startTime;
@@ -1911,7 +1911,7 @@ void deInitializeDataStruc(DATA *data)
   /* Free model info xml data */
   modelInfoDeinit(&(data->modelData->modelDataXml));
 
-  /* GC_strdup'd from the init XML and the command line. */
+  /* GC_strdup'd from the init file and the command line. */
   omc_rc_release((void*) data->simulationInfo->solverMethod);
   omc_rc_release((void*) data->simulationInfo->outputFormat);
   omc_rc_release((void*) data->simulationInfo->variableFilter);

@@ -28,7 +28,7 @@ val(y, 1, "partialMatrixResidual_res.mat");
 // ""
 // true
 // ""
-// {"partialMatrixResidual", "partialMatrixResidual_init.xml"}
+// {"partialMatrixResidual", "partialMatrixResidual_init.bin"}
 // ""
 // 0
 // 0.1291257185892858

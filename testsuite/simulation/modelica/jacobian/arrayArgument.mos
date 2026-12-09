@@ -148,6 +148,6 @@ buildModel(ArrayArgJac.Derivative); getErrorString();
 // "[0.2214692778359321]"
 // true
 // ""
-// {"ArrayArgJac.Derivative", "ArrayArgJac.Derivative_init.xml"}
+// {"ArrayArgJac.Derivative", "ArrayArgJac.Derivative_init.bin"}
 // ""
 // endResult
