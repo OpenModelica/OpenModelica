@@ -3,12 +3,14 @@
 // status: correct
 // cflags: --newBackend
 
+// In the initial system the algebraic loop is removed by the alias module.
+
 loadString("model init_alias_simplify
-  Real p annotation(stateSelect = StateSelect.always);
-  Real T annotation(stateSelect = StateSelect.always);
-  Real X annotation(stateSelect = StateSelect.always);
-  Real dM_dt annotation(stateSelect = StateSelect.never);
-  Real dU_dt annotation(stateSelect = StateSelect.never);
+  Real p;
+  Real T;
+  Real X;
+  Real dM_dt;
+  Real dU_dt;
   Real h_out;
   Real w_out;
   Real w_in = 1;
@@ -27,7 +29,7 @@ initial equation
   der(X) = 0;
 end init_alias_simplify;"); getErrorString();
 
-setCommandLineOptions("-d=dumprepl"); getErrorString();
+setCommandLineOptions("-d=backenddaeinfo"); getErrorString();
 translateModel(init_alias_simplify); getErrorString();
 
 // Result:
@@ -35,129 +37,35 @@ translateModel(init_alias_simplify); getErrorString();
 // ""
 // true
 // ""
-// =====================================
-//   [dumprepl] Simulation Alias Sets:
-// =====================================
-//
-// Alias Set 1:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) w_in = 1.0; ($RES_BND_10)
-// 	###<No Set Equations>
-//
-// Alias Set 2:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) h_in = 1e5; ($RES_BND_11)
-// 	###<No Set Equations>
-//
-// Alias Set 3:
-// **************
-// 	<No Constant/Parameter Binding>
-// 	### Set Equations:
-// 	[SCAL] (1) w_out = 2.0*p; ($RES_SIM_3)
-//
-// Alias Set 4:
-// **************
-// 	<No Constant/Parameter Binding>
-// 	### Set Equations:
-// 	[SCAL] (1) h_out = 1.0 + 2.0*T; ($RES_SIM_6)
-//
-// [dumprepl] Constant Replacements:
-// ***********************************
-// 	w_in	 ==> 	1.0
-// 	h_in	 ==> 	1e5
-// [dumprepl] Nontrivial Alias Replacements:
-// *******************************************
-// 	p	 ==> 	0.5*w_out
-// 	T	 ==> 	0.5*((-1.0) + h_out)
-//
-// =====================================
-//   [dumprepl] Simulation Alias Sets:
-// =====================================
-//
-// Alias Set 1:
-// **************
-// 	<No Constant/Parameter Binding>
-// 	### Set Equations:
-// 	[SCAL] (1) dM_dt = 1.0 - w_out; ($RES_SIM_5)
-//
-// [dumprepl] Nontrivial Alias Replacements:
-// *******************************************
-// 	w_out	 ==> 	1.0 - dM_dt
-//
-// ==================================
-//   [dumprepl] Clocked Alias Sets:
-// ==================================
-//
-// <No Clocked Alias Sets>
-//
-//
-// ==================================
-//   [dumprepl] Initial Alias Sets:
-// ==================================
-//
-// Alias Set 1:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) -0.5*$DER.dM_dt = 0.0; ($RES_SIM_2)
-// 	###<No Set Equations>
-//
-// Alias Set 2:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) $DER.h_out = 0.0; ($RES_SIM_1)
-// 	###<No Set Equations>
-//
-// Alias Set 3:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) $DER.X = 0.0; ($RES_SIM_0)
-// 	###<No Set Equations>
-//
-// [dumprepl] Constant Replacements:
-// ***********************************
-// 	$DER.dM_dt	 ==> 	0.0
-// 	$DER.h_out	 ==> 	0.0
-// 	$DER.X	 ==> 	0.0
-//
-// ==================================
-//   [dumprepl] Initial Alias Sets:
-// ==================================
-//
-// Alias Set 1:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) 0.0 = -X; ($RES_SIM_7)
-// 	###<No Set Equations>
-//
-// Alias Set 2:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) dU_dt = 0.0; ($RES_SIM_8)
-// 	###<No Set Equations>
-//
-// Alias Set 3:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) dM_dt = 0.0; ($RES_SIM_9)
-// 	###<No Set Equations>
-//
-// [dumprepl] Constant Replacements:
-// ***********************************
-// 	X	 ==> 	-0.0
-// 	dU_dt	 ==> 	0.0
-// 	dM_dt	 ==> 	0.0
-//
-// ==================================
-//   [dumprepl] Initial Alias Sets:
-// ==================================
-//
-// Alias Set 1:
-// **************
-// 	Constant/Parameter Binding: [SCAL] (1) 0.0 = 1e5 - h_out; ($RES_SIM_4)
-// 	###<No Set Equations>
-//
-//
-// ==================================
-//   [dumprepl] Clocked Alias Sets:
-// ==================================
-//
-// <No Clocked Alias Sets>
-//
-//
 // true
-// ""
+// "Notification: Model statistics after passing the front-end and creating the data structures used by the back-end:
+//  * Number of equations: 9 (9)
+//  * Number of variables: 9 (9)
+// Notification: Partition statistics after passing the back-end:
+//  * Number of ODE partitions: ..................... 1
+//  * Number of algebraic partitions: ............... 0
+//  * Number of ODE event partitions: ............... 0
+//  * Number of algebraic event partitions: ......... 0
+//  * Number of clocked partitions: ................. 0
+//  * Number of initial partitions: ................. 1
+//  * Number of initial(lambda=0) partitions: ....... 0
+// Notification: Variable statistics after passing the back-end:
+//  * Number of states: ............................. 3 (3) ('-d=stateselection' for the list of states)
+//  * Number of discrete states: .................... 0 (0) ('-d=discreteinfo' or '-d=stateselection' for the list of discrete states)
+//  * Number of clocked states: ..................... 0 (0) ('-d=discreteinfo' or '-d=stateselection' for the list of clocked states)
+//  * Number of discrete variables: ................. 0 (0) ('-d=discreteinfo' for the list of discrete variables)
+//  * Number of algorithm local variables: .......... 0 (0) ('-d=discreteinfo' for the list of algorithm local variables)
+//  * Number of clocks: ............................. 0 (0) ('-d=discreteinfo' for the list of clocks variables)
+//  * Number of top-level inputs: ................... 0 (0) ('-d=discreteinfo' for the list of top level inputs)
+// Notification: [Simulation] Strong Component statistics after passing the back-end:
+//  * Number of single strong components: ........... 2 (scalar:2, array:0, record:0)
+//  * Number of multi strong components: ............ 0 (algorithm:0, when:0, if:0, tuple:0)
+//  * Number of for-loop strong components: ......... 0 (resizable: 0, generic: 0, entwined:0)
+//  * Number of algebraic-loop strong components: ... 1 (linear: 1, nonlinear:0)
+// Notification: [Initialization] Strong Component statistics after passing the back-end:
+//  * Number of single strong components: ........... 7 (scalar:7, array:0, record:0)
+//  * Number of multi strong components: ............ 0 (algorithm:0, when:0, if:0, tuple:0)
+//  * Number of for-loop strong components: ......... 0 (resizable: 0, generic: 0, entwined:0)
+//  * Number of algebraic-loop strong components: ... 0 (linear: 0, nonlinear:0)
+// "
 // endResult
