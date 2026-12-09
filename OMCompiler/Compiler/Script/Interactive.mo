@@ -84,7 +84,6 @@ import NFApi;
 import NFInteractive;
 import Parser;
 import Print;
-import Refactor;
 import SCodeUtil;
 import StackOverflow;
 import StringUtil;
@@ -2439,33 +2438,6 @@ algorithm
     case Absyn.COMPONENTITEM(component = Absyn.COMPONENT(name = id)) then id;
   end match;
 end getComponentitemName;
-
-public function refactorClass
-  input Absyn.Path classPath;
-  input Absyn.Program program;
-  output Values.Value result;
-protected
-  function impl
-    input Absyn.Path classPath;
-    input Absyn.Program program;
-    input Access accessLevel;
-    output Values.Value result;
-  protected
-    Absyn.Class cls;
-    Absyn.Program p;
-    String str;
-  algorithm
-    cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    cls := Refactor.refactorGraphicalAnnotation(program, cls);
-    p := ProgramUtil.updateProgram(Absyn.PROGRAM({cls}, Absyn.TOP()), program);
-    SymbolTable.setAbsyn(p);
-    str := Dump.unparseStr(Absyn.PROGRAM({cls}, Absyn.TOP()), false);
-    result := ValuesMake.makeString(str);
-  end impl;
-algorithm
-  result := InteractiveUtil.accessClass(classPath, program, impl,
-    evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
-end refactorClass;
 
 public function isPrimitive
 "Thisfunction takes a component reference and a program.
@@ -5295,28 +5267,6 @@ algorithm
     evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
 end getIconAnnotation;
 
-public function refactorIconAnnotation
-  input Absyn.Path classPath;
-  input Absyn.Program program;
-  output Values.Value result;
-protected
-  function impl
-    input Absyn.Path classPath;
-    input Absyn.Program program;
-    input Access accessLevel;
-    output Values.Value result;
-  protected
-    Absyn.Class cls;
-  algorithm
-    cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    cls := Refactor.refactorGraphicalAnnotation(program, cls);
-    result := getNamedAnnotationValue(classPath, program, "Icon");
-  end impl;
-algorithm
-  result := InteractiveUtil.accessClass(classPath, program, impl,
-    evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
-end refactorIconAnnotation;
-
 public function getDiagramAnnotation
 "This function takes a Path and a Program and returns a comma separated
   string of values for the icon annotation for the class named by the
@@ -5337,28 +5287,6 @@ algorithm
   result := InteractiveUtil.accessClass(classPath, program, impl,
     evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
 end getDiagramAnnotation;
-
-public function refactorDiagramAnnotation
-  input Absyn.Path classPath;
-  input Absyn.Program program;
-  output Values.Value result;
-protected
-  function impl
-    input Absyn.Path classPath;
-    input Absyn.Program program;
-    input Access accessLevel;
-    output Values.Value result;
-  protected
-    Absyn.Class cls;
-  algorithm
-    cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    cls := Refactor.refactorGraphicalAnnotation(program, cls);
-    result := getNamedAnnotationValue(classPath, program, "Diagram");
-  end impl;
-algorithm
-  result := InteractiveUtil.accessClass(classPath, program, impl,
-    evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
-end refactorDiagramAnnotation;
 
 public function getNamedAnnotation
   input Absyn.Path classPath;

@@ -2772,14 +2772,6 @@ end save;
 
 impure function saveTotalSCode = saveTotalModel "Alias for saveTotalModel";
 
-impure function translateGraphics
-  "Translates old graphical annotations to Modelica standard annotations."
-  input TypeName className;
-  output String result;
-external "builtin";
-annotation(preferredView="text");
-end translateGraphics;
-
 function codeToString
   "Converts a $Code expression to a string."
   input ExpressionOrModification className;
@@ -3413,17 +3405,6 @@ external "builtin";
 annotation(preferredView="text");
 end deleteClass;
 
-impure function refactorClass
-  "Updates old graphical annotations to Modelica standard ones in a class."
-  input TypeName className;
-  output String result;
-external "builtin";
-annotation(
-  Documentation(info="<html>
-</html>"),
-  preferredView="text");
-end refactorClass;
-
 impure function linearize
   "Creates a model with symbolic linearization matrices."
   extends Internal.simulationArguments;
@@ -3521,22 +3502,6 @@ impure function getDiagramAnnotation
 external "builtin";
 annotation(preferredView="text");
 end getDiagramAnnotation;
-
-impure function refactorIconAnnotation
-  "Updates an old Icon annotation to a Modelica standard one in the given class."
-  input TypeName className;
-  output Expression result;
-external "builtin";
-annotation(preferredView="text");
-end refactorIconAnnotation;
-
-impure function refactorDiagramAnnotation
-  "Updates an old Diagram annotation to a Modelica standard one in the given class."
-  input TypeName className;
-  output Expression result;
-external "builtin";
-annotation(preferredView="text");
-end refactorDiagramAnnotation;
 
 impure function getClassNames
   "Returns the list of class names defined in the class."
