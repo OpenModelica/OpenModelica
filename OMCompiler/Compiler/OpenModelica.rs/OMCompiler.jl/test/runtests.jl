@@ -55,6 +55,85 @@ const ROUTE_CASES::Vector{Pair{String, RouteCase}} = [
                         (0.0, 1.0), [("x", 1 / 3)]),
 ]
 
+#= Forms omc's flat model has and OMFrontend.jl's has not, or has in another shape: the lowering brings them to
+   OMJLIR's. =#
+const FORM_CASES::Vector{Pair{String, RouteCase}} = [
+  #= a structural parameter in a clock's constructor: omc keeps the reference, `Clock(factor, 1000)`. Ticks every 0.1 s. =#
+  "Tick" => RouteCase("""model Tick
+                           parameter Integer factor = 100 annotation(Evaluate = true);
+                           Real x(start = 0, fixed = true);
+                           Real xs;
+                         equation
+                           der(x) = 1;
+                           xs = sample(x, Clock(factor, 1000));
+                         end Tick;""",
+                      (0.0, 0.95), [("xs", 0.9)]),
+  #= a partial function application, `function line(k = 2)`: der(x) = 2 * (2 * time) =#
+  "Quad" => RouteCase("""package Quad
+                           partial function F input Real u; output Real y; end F;
+                           function line extends F; input Real k; algorithm y := k * u; end line;
+                           function twice input F f; input Real u; output Real y; algorithm y := f(f(u)); end twice;
+                           model M
+                             Real x(start = 0, fixed = true);
+                           equation
+                             der(x) = twice(function line(k = 2), time);
+                           end M;
+                         end Quad;""",
+                      (0.0, 1.0), [("x", 2.0)]),
+  #= an array among a tuple assignment's targets, its elements omc's variables: der(x) = 2 * time + 3 * time =#
+  "Pair" => RouteCase("""package Pair
+                           function split
+                             input Real u;
+                             output Real a[2];
+                             output Real s;
+                           algorithm
+                             a := {u, 2 * u};
+                             s := 3 * u;
+                           end split;
+                           model M
+                             Real a[2];
+                             Real s;
+                             Real x(start = 0, fixed = true);
+                           algorithm
+                             (a, s) := split(time);
+                           equation
+                             der(x) = a[2] + s;
+                           end M;
+                         end Pair;""",
+                      (0.0, 1.0), [("x", 2.5)]),
+  #= inStream of three connectors: omc's `$OMC$inStreamDiv` and `$OMC$PositiveMax`. s.h = (1 * 1 + 3 * 3) / (1 + 3) =#
+  "Mix" => RouteCase("""package Mix
+                          connector Port Real p; flow Real m; stream Real h; end Port;
+                          model Source
+                            parameter Real h0;
+                            parameter Real m0;
+                            Port port;
+                          equation
+                            port.m = -m0;
+                            port.h = h0;
+                          end Source;
+                          model Sink
+                            Port port;
+                            Real h;
+                          equation
+                            port.p = 1;
+                            port.h = 0;
+                            h = inStream(port.h);
+                          end Sink;
+                          model M
+                            Source a(h0 = 1, m0 = 1);
+                            Source b(h0 = 3, m0 = 3);
+                            Sink s;
+                            Real x(start = 0, fixed = true);
+                          equation
+                            connect(a.port, s.port);
+                            connect(b.port, s.port);
+                            der(x) = s.h;
+                          end M;
+                        end Mix;""",
+                     (0.0, 1.0), [("x", 2.5)]),
+]
+
 """
 Whether the translated model `name` has OMBackend's array code: only that code is exported as an `Executable`
 (OMBackend's error for the scalar code says so; another error of the export is one).
@@ -149,6 +228,18 @@ else
           local values::Vector{Float64} = OMBackend.variableValues(sol, variable)
           @test isapprox(values[end], expected; rtol = 1e-5, atol = 1e-8)
         end
+      end
+    end
+
+    @testset "omc's form $name, scalarize = $scalarize" for (name::String, case::RouteCase) in FORM_CASES,
+                                                             scalarize::Bool in (false, true)
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(startswith(case.source, "package") ? name * ".M" : "";
+                                                              string = case.source)
+      local sol = OMCompiler.simulate(fm; tspan = case.tspan, scalarize, reltol = 1e-8, abstol = 1e-10)
+      @test hasArrayCode(fm.name) == !scalarize
+      @test string(sol.retcode) == "Success"
+      for (variable::String, expected::Float64) in case.checks
+        @test isapprox(OMBackend.variableValues(sol, variable)[end], expected; rtol = 1e-5, atol = 1e-8)
       end
     end
 

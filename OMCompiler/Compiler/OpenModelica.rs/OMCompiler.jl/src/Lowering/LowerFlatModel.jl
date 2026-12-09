@@ -234,6 +234,33 @@ isTrue(e::Node)::Bool = ctor(e) === :BOOLEAN && e.value
 
 const INLINE_TYPES = (:NORM_INLINE, :BUILTIN_EARLY_INLINE, :EARLY_INLINE)
 
+"""
+A reference. `expand`: one to a whole array whose elements are the model's variables becomes the array of the
+elements (`expandedArrayCref`).
+"""
+function lowerCrefNode(e::Node, expand::Bool)::IR.Expression
+  #= A scalarized element keeps the array's type: see LowerFlatModel.lowerExp =#
+  local ty = lowerType(e.ty)
+  if ty isa IR.T_ARRAY && ctor(e.cref) === :CREF
+    local element = lowerType(apply("ComponentRef.getSubscriptedType", e.cref))
+    L.isScalarType(element) && (ty = element)
+  end
+  if expand && ty isa IR.T_ARRAY && ctor(e.cref) === :CREF
+    local expanded = expandedArrayCref(lowerCref(e.cref), ty)
+    expanded === nothing || return expanded
+  end
+  return lowerCrefExp(e.cref, ty)
+end
+
+"""
+The target of an assignment. In a tuple of targets a whole array stays one reference: OMBackend.jl assigns it from
+the call's output, and takes no array of element references there.
+"""
+function lowerTarget(e::Node)::IR.Expression
+  ctor(e) === :TUPLE || return lowerExp(e)
+  return IR.TUPLE(IR.Expression[ctor(x) === :CREF ? lowerCrefNode(x, false) : lowerExp(x) for x in e.elements], lowerType(e.ty))
+end
+
 function lowerExp(e::Node)::IR.Expression
   local c = ctor(e)
   if c === :INTEGER
@@ -249,17 +276,7 @@ function lowerExp(e::Node)::IR.Expression
   elseif c === :CLKCONST
     return IR.CLOCK(lowerClock(e.clk))
   elseif c === :CREF
-    #= A scalarized element keeps the array's type: see LowerFlatModel.lowerExp =#
-    local ty = lowerType(e.ty)
-    if ty isa IR.T_ARRAY && ctor(e.cref) === :CREF
-      local element = lowerType(apply("ComponentRef.getSubscriptedType", e.cref))
-      L.isScalarType(element) && (ty = element)
-    end
-    if ty isa IR.T_ARRAY && ctor(e.cref) === :CREF
-      local expanded = expandedArrayCref(lowerCref(e.cref), ty)
-      expanded === nothing || return expanded
-    end
-    return lowerCrefExp(e.cref, ty)
+    return lowerCrefNode(e, true)
   elseif c === :ARRAY
     return IR.ARRAY(lowerExps(e.elements), lowerType(e.ty))
   elseif c === :MATRIX
@@ -307,6 +324,16 @@ function lowerExp(e::Node)::IR.Expression
     return IR.RECORD_ELEMENT(lowerExp(e.recordExp), e.index, Symbol(e.fieldName), lowerType(e.ty))
   elseif c in (:BOX, :UNBOX, :MUTABLE)
     return lowerExp(e.exp)
+  elseif c === :PARTIAL_FUNCTION_APPLICATION
+    #= `e.ty` is the function type of the inputs not bound; the inputs as declared are the referenced function's =#
+    local fn = cachedFunction(e.fn.node)
+    fn === nothing && unsupported("a partial application of a function the frontend did not type", expString(e))
+    local inputs = Pair{Symbol, IR.ModelicaType}[Symbol(nodeName(n)) => lowerType(componentOf(n).ty) for n in fn.inputs]
+    return IR.PARTIAL_APPLICATION(Symbol(apply("Function.name", fn)), lowerExps(e.args), Symbol.(e.argNames), inputs,
+                                  lowerType(e.ty))
+  elseif c === :FILENAME
+    #= a String the frontend resolved to a file's path (`loadResource` of a literal URI) =#
+    return IR.STRING(e.filename)
   end
   unsupported("the expression form $c", expString(e))
 end
@@ -344,12 +371,21 @@ function elementwiseCall(name::Symbol, arg::IR.ARRAY, ty::IR.ModelicaType, attri
                                 IR.CALL(name, IR.Expression[e], elementTy, attributes) for e in arg.elements], ty)
 end
 
+const INSTREAM_DIV = Symbol("\$OMC\$inStreamDiv")
+const POSITIVE_MAX = Symbol("\$OMC\$PositiveMax")
+
 function lowerCall(call::Node)::IR.Expression
   local c = ctor(call)
   if c === :TYPED_CALL
     local a = call.attributes
     local attributes = IR.CallAttributes(a.builtin, a.isImpure, variant(a.inlineType) in INLINE_TYPES)
     local name = Symbol(apply("Function.name", call.fn))
+    #= omc's guard of an inStream quotient, `$OMC$inStreamDiv(quotient, fallback)`: the quotient, as omc's backends
+       take it (BackendDAEOptimize.simplifyInStreamWork2). The frontend has the fallback for a quotient `0/0` already. =#
+    name === INSTREAM_DIV && length(call.arguments) == 2 && return lowerExp(call.arguments[1])
+    #= omc's bound of a stream connection's flow, `$OMC$PositiveMax(flow, eps)`: `max(flow, eps)`, the general case
+       of omc's backend (the same function) =#
+    name === POSITIVE_MAX && (name = :max)
     local args = lowerExps(call.arguments)
     local ty = lowerType(call.ty)
     if a.builtin && name in ELEMENTWISE_BUILTINS && length(args) == 1 && args[1] isa IR.ARRAY
@@ -368,10 +404,39 @@ end
 lowerIterators(iters)::Vector{IR.Iterator} =
   IR.Iterator[IR.Iterator(Symbol(nodeName(node)), lowerExp(range)) for (node, range) in iters]
 
+"The binding expressions of the model's constants and structural parameters by name, while the model is lowered."
+const STRUCTURAL_BINDINGS = Ref{Union{Nothing, Dict{Symbol, Node}}}(nothing)
+
+function structuralBindings(fm::Node)::Dict{Symbol, Node}
+  local bindings = Dict{Symbol, Node}()
+  for v in fm.variables
+    v.attributes.variability.literal in (:CONSTANT, :STRUCTURAL_PARAMETER) || continue
+    local e = bindingExp(v.binding)
+    e === nothing || (bindings[lowerCref(v.name).name] = e)
+  end
+  return bindings
+end
+
+"""
+An argument of a rational clock's constructor. omc keeps a reference to a structural parameter there
+(`Clock(periodicClock.factor, 1000)`) where OMBackend.jl takes a literal: the reference is replaced by the
+parameter's binding, also through bindings that are such references themselves.
+"""
+function lowerClockArgument(e::Node)::IR.Expression
+  local bindings = STRUCTURAL_BINDINGS[]
+  for _ in 1:32
+    (bindings !== nothing && ctor(e) === :CREF && ctor(e.cref) === :CREF) || break
+    local binding = get(bindings, lowerCref(e.cref).name, nothing)
+    binding === nothing && break
+    e = binding
+  end
+  return lowerExp(e)
+end
+
 function lowerClock(k::Node)::IR.ClockKind
   local c = ctor(k)
   c === :INFERRED_CLOCK && return IR.INFERRED_CLOCK()
-  c === :RATIONAL_CLOCK && return IR.INTEGER_CLOCK(lowerExp(k.intervalCounter), lowerExp(k.resolution))
+  c === :RATIONAL_CLOCK && return IR.INTEGER_CLOCK(lowerClockArgument(k.intervalCounter), lowerClockArgument(k.resolution))
   c === :REAL_CLOCK && return IR.REAL_CLOCK(lowerExp(k.interval))
   c === :EVENT_CLOCK && return IR.BOOLEAN_CLOCK(lowerExp(k.condition), lowerExp(k.startInterval))
   c === :SOLVER_CLOCK && return IR.SOLVER_CLOCK(lowerExp(k.c), lowerExp(k.solverMethod))
@@ -388,7 +453,7 @@ function lowerStatement(s::Node)::IR.Statement
   local c = ctor(s)
   local source = lowerElementSource(s.source)
   if c === :ASSIGNMENT
-    return L.lowerAssignment(lowerExp(s.lhs), lowerExp(s.rhs), source)
+    return L.lowerAssignment(lowerTarget(s.lhs), lowerExp(s.rhs), source)
   elseif c === :IF
     local branches = IR.StatementBranch[]
     local elseBody = IR.Statement[]
@@ -505,7 +570,10 @@ function elementEquations(lhs::IR.Expression, rhs::IR.Expression, ty::IR.T_ARRAY
   local finish((e, subs)) = isempty(subs) ? e : IR.SUBSCRIPTED(e, subs, ty.elementType)
   local function expand(l, r, level)
     if level > length(ty.dimensions)
-      push!(out, IR.SCALAR_EQUATION(finish(l), finish(r), ty.elementType, source, L.ATTRIBUTES))
+      #= an element of an array of records (Complex) is a record equation, one row per field =#
+      local elty = ty.elementType
+      push!(out, elty isa IR.T_RECORD ? IR.RECORD_EQUATION(finish(l), finish(r), elty, L.recordSize(elty), source, L.ATTRIBUTES) :
+                                        IR.SCALAR_EQUATION(finish(l), finish(r), elty, source, L.ATTRIBUTES))
       return
     end
     local d = ty.dimensions[level]
@@ -694,13 +762,19 @@ function resolveNode(n::Node)::Node
   return n
 end
 
-"The name of the function a function class node holds in its cache; `nothing` if it holds none."
-function cachedFunctionName(node::Node)::Union{Nothing, Symbol}
+"The function a function class node holds in its cache; `nothing` if it holds none."
+function cachedFunction(node::Node)::Union{Nothing, Node}
   local n = resolveNode(node)
   ctor(n) === :CLASS_NODE || return nothing
   local cache = first(n.caches)
   (cache isa Node && ctor(cache) === :FUNCTION && !isempty(cache.funcs)) || return nothing
-  return Symbol(apply("Function.name", first(cache.funcs)))
+  return first(cache.funcs)
+end
+
+"The name of the function a function class node holds in its cache; `nothing` if it holds none."
+function cachedFunctionName(node::Node)::Union{Nothing, Symbol}
+  local fn = cachedFunction(node)
+  return fn === nothing ? nothing : Symbol(apply("Function.name", fn))
 end
 
 """
@@ -773,10 +847,12 @@ function lowerFlatModel(fm::Node, functions::Vector)::IR.Model
   empty!(COMPLEX_TYPES)
   try
     VARIABLE_NAMES[] = Set{Symbol}(lowerCref(v.name).name for v in fm.variables)
+    STRUCTURAL_BINDINGS[] = structuralBindings(fm)
     local (variables, system) = try
       (lowerVariables(fm), lowerSystem(fm))
     finally
       VARIABLE_NAMES[] = nothing
+      STRUCTURAL_BINDINGS[] = nothing
     end
     return IR.Model(apply("Path.toString", fm.name), variables, IR.Partition[system], IR.Partition[], IR.ClockKind[],
                     L.withInlineDerivatives(IR.ModelicaFunction[lowerFunction(f) for f in functions]),
