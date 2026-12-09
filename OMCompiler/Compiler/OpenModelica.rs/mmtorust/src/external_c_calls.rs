@@ -331,6 +331,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SimulationResults_filterSimulationResults", Fallible);
         m.insert("SimulationResults_plotFigure", Fallible);
         m.insert("SimulationResults_readDataset", Fallible);
+        m.insert("SimulationResults_readInitFile", Fallible);
         m.insert("SimulationResults_readSimulationResultSize", Fallible);
         m.insert("SimulationResults_readVariables", Fallible);
         m.insert("SimulationResults_val", Fallible);

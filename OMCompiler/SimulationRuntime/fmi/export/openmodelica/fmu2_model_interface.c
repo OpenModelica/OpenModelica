@@ -56,7 +56,7 @@
 #include "../simulation/solver/epsilon.h"
 #include "../simulation/solver/events.h"
 #include "../simulation/simulation_info_json.h"
-#include "../simulation/simulation_input_xml.h"
+#include "../simulation/simulation_input.h"
 #include "../simulation/solver/synchronous.h"
 #include "../simulation/options.h"
 #include "../util/simulation_options.h"

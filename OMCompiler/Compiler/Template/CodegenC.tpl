@@ -1548,26 +1548,18 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
     case "" then
       <<
       #if defined(OPENMODELICA_XML_FROM_FILE_AT_RUNTIME)
-      data->modelData->initXMLData = NULL;
       data->modelData->modelDataXml.infoXMLData = NULL;
       #else
       #if defined(_MSC_VER) /* handle joke compilers */
       {
       /* for MSVC we encode a string like char x[] = {'a', 'b', 'c', '\0'} */
       /* because the string constant limit is 65535 bytes */
-      static const char contents_init[] =
-        #include "<%fileNamePrefix%>_init.c"
-        ;
       static const char contents_info[] =
         #include "<%fileNamePrefix%>_info.c"
         ;
-        data->modelData->initXMLData = contents_init;
         data->modelData->modelDataXml.infoXMLData = contents_info;
       }
       #else /* handle real compilers */
-      data->modelData->initXMLData =
-      #include "<%fileNamePrefix%>_init.c"
-        ;
       data->modelData->modelDataXml.infoXMLData =
       #include "<%fileNamePrefix%>_info.c"
         ;
@@ -1579,7 +1571,6 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
       >>
     else
       <<
-      data->modelData->initXMLData = NULL;
       data->modelData->modelDataXml.infoXMLData = NULL;
       GC_asprintf(&data->modelData->modelDataXml.fileName, "%s/<%fileNamePrefix%>_info.json", data->modelData->resourcesDir);
       >>
@@ -1728,7 +1719,7 @@ end hasStructuralUpdate;
 template functionUpdateStructuralParameters(list<SimVar> intParamVars, list<SimVar> inputVars, Text modelNamePrefixStr)
  "The size parameters $DIM_k of derived dimensions of resizable arrays (N-1),
   the calculated size parameters (s.n = N), and the number of scalar inputs if an input is a resizable array.
-  The runtime calls it after reading the init.xml, before it computes the sizes
+  The runtime calls it after reading the init file, before it computes the sizes
   of the arrays and allocates them: only the start attributes of the parameters
   exist, possibly changed with -override, so they are what it reads and writes."
 ::=

@@ -55,7 +55,7 @@ val(p2[3], 1, "resizableLoopSeeds_res.mat");
 // Result:
 // true
 // ""
-// {"resizableLoopSeeds", "resizableLoopSeeds_init.xml"}
+// {"resizableLoopSeeds", "resizableLoopSeeds_init.bin"}
 // ""
 // 0
 // 0

@@ -1,0 +1,13 @@
+# Reads <prefix>_init.bin, the model variables omc writes (see
+# SimulationRuntime/c/util/omc_init_bin.h), for the Rust runtime and omc's
+# readInitFile.
+[package]
+name = "openmodelica_init_file"
+version = "0.1.0"
+edition = "2024"
+workspace = "../../../Compiler/OpenModelica.rs"
+
+[lib]
+name = "omc_init"
+
+[dependencies]

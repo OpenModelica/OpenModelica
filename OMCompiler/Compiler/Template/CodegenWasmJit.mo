@@ -75,6 +75,18 @@ algorithm
   status := 0;
 end runSimulation;
 
+function initFileJson
+  " The output of the simulation flag -listVariables for the init file
+    fileName, with the -override and -overrideFile flags of simflags.
+    Implemented in Rust. "
+  input String fileName;
+  input String simflags;
+  output String json;
+algorithm
+  Error.addInternalError("CodegenWasmJit.initFileJson: only implemented in the Rust omc build", sourceInfo());
+  fail();
+end initFileJson;
+
 function finishCompile
   " Force the model's wasm modules to finish JIT-compiling and resolve its
     external \"C\" implementations, building the Include C sources. Called from

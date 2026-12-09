@@ -55,7 +55,7 @@ pub(super) fn result_target(
 /// vs. state start values, applied at different points of initialization (see
 /// `run_initialization`), and the String parameters, whose value is bytes.
 ///
-/// C's `doOverride` also reports what it could not do, walking the `_init.xml`
+/// C's `doOverride` also reports what it could not do, walking the `_init.bin`
 /// quantities in class order. The result signals are that roster in that order,
 /// with the editable parameters as its `isValueChangeable` subset.
 pub(super) fn resolve_overrides(
@@ -105,8 +105,8 @@ pub(super) fn resolve_overrides(
     let mut starts = Vec::new();
     let mut strings = Vec::new();
     let mut used: Vec<&str> = Vec::new();
-    // C's `singleOverride` walks the `_init.xml` quantities in class order. The String
-    // parameters are not result signals, so they follow, as `_init.xml` has them.
+    // C's `singleOverride` walks the `_init.bin` quantities in class order. The String
+    // parameters are not result signals, so they follow, as `_init.bin` has them.
     let string_names = model
         .editable_params
         .iter()
@@ -149,7 +149,7 @@ pub(super) fn resolve_overrides(
             omclog::warning!(
                 omclog::STDOUT,
                 false,
-                "simulation_input_xml.c: override variable name not found in model: {name}\n",
+                "simulation_input.c: override variable name not found in model: {name}\n",
             );
         }
     }

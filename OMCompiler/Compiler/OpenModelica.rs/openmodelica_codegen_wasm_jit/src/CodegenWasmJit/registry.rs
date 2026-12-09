@@ -11,6 +11,12 @@ pub(super) fn sim_models() -> &'static Mutex<HashMap<String, Arc<SimModel>>> {
     MODELS.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
+/// The `_init.bin` data omc serialized in memory for each translated model.
+pub(super) fn init_files() -> &'static Mutex<HashMap<String, Arc<omc_init::InitFile>>> {
+    static FILES: OnceLock<Mutex<HashMap<String, Arc<omc_init::InitFile>>>> = OnceLock::new();
+    FILES.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
 /// A model kernel a wasm FMU can be built around. Only kernels an export can
 /// actually use are kept, so finding one is the whole test.
 pub(super) struct FmuKernel {

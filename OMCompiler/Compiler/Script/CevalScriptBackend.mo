@@ -2308,6 +2308,12 @@ algorithm
       then
         Values.META_FAIL();
 
+    case ("readInitFile",{Values.STRING(filename),Values.BOOL(false),_})
+      then Values.STRING(SimulationResults.readInitFile(Util.absoluteOrRelative(filename)));
+
+    case ("readInitFile",{Values.STRING(filename),Values.BOOL(true),Values.STRING(str)})
+      then Values.STRING(CodegenWasmJit.initFileJson(Util.absoluteOrRelative(filename), str));
+
     case ("readSimulationResultSize",{Values.STRING(filename)})
       algorithm
         filename := Util.absoluteOrRelative(filename);
@@ -6183,7 +6189,7 @@ algorithm
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
 
         System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
-        init_filename := filenameprefix + "_init.xml"; //a hack ? should be at one place somewhere
+        init_filename := filenameprefix + (if Config.simCodeTarget() == "Cpp" then "_init.xml" else "_init.bin");
 
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("buildModel: about to compile model " + filenameprefix + ", " + file_dir);
