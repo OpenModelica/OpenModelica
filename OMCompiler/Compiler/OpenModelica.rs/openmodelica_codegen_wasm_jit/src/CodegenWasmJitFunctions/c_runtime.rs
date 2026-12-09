@@ -942,8 +942,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         DAE::Exp::ASUB { exp, sub }
-            if ctx.native_fn.is_some()
-                && exp_sigty(exp).is_ok_and(|t| c_arrays::value_array(&t).is_some_and(|(e, _)| *e == SigTy::Str)) =>
+            if exp_sigty(exp).is_ok_and(|t| c_arrays::value_array(&t).is_some_and(|(e, _)| *e == SigTy::Str)) =>
         {
             c_arrays::string_asub(ctx, exp, sub)?;
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
@@ -985,6 +984,40 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 }
             }
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        }
+        // The macros of util/utility.h and simulation/omc_simulation_util.h.
+        DAE::Exp::CALL { path, expLst, attr }
+            if attr.builtin
+                && let Absyn::Path::IDENT { name } = &**path
+                && matches!(
+                    name.as_str(),
+                    "OpenModelica_uriToFilename" | "OpenModelica_fmuLoadResource"
+                ) =>
+        {
+            let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            let [uri] = args[..] else {
+                return Err(NOT_LOWERED);
+            };
+            let s = emit_string(ctx, uri)?;
+            ctx.emit_thread_data();
+            ctx.emit(I::LocalGet(s));
+            if name.as_str() == "OpenModelica_uriToFilename" {
+                ctx.emit(Op::CSize(0));
+                ctx.emit(runtime_call(
+                    "OpenModelica_uriToFilename_impl",
+                    &[VTy::Ptr; 3],
+                    Some(VTy::Ptr),
+                ));
+            } else {
+                ctx.emit(runtime_call(
+                    "OpenModelica_fmuLoadResource",
+                    &[VTy::Ptr; 2],
+                    Some(VTy::Ptr),
+                ));
+            }
+            ctx.emit(I::LocalSet(out));
+            release_string(ctx, s);
+            return Ok(out);
         }
         DAE::Exp::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;

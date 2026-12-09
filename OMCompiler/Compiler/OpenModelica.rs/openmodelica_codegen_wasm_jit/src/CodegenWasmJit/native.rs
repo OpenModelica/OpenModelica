@@ -27,7 +27,8 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     let sizes = resizable.then(crate::CodegenWasmJitFunctions::sizes::SizeScope::begin);
     let mut size_params = resizable.then(|| SizeParams::new(&mi.vars)).transpose()?;
     let (vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, size_params.as_mut())?;
-    let _array_dims = ArrayDimsScope::new(&array_runs);
+    let array_dims = ArrayDimsScope::new(&array_runs);
+    array_dims.add_elements(&vars);
     let counts = openmodelica_sim_meta::LayoutCounts {
         n_states: count(&vars.stateVars) as u32,
         n_real_alg: real_alg_vars(&vars).len() as u32,

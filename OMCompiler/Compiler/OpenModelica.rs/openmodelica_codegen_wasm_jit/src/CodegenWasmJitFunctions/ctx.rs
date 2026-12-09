@@ -1576,18 +1576,35 @@ impl<'a> FnCtx<'a> {
                 compile_bool_operand(self, cond)?;
                 self.emit(we::Instruction::If(we::BlockType::Empty));
             }
-            self.emit(we::Instruction::I32Const(sd.index));
-            emit_sim_time(self)?;
+            if self.c_mode() {
+                self.eq = sd.index;
+                self.emit(we::Instruction::LocalGet(0));
+                self.emit_thread_data();
+                self.emit(we::Instruction::I32Const(sd.index));
+            } else {
+                self.emit(we::Instruction::I32Const(sd.index));
+                emit_sim_time(self)?;
+            }
             for exp in [&sd.in0, &sd.in1, &sd.pos] {
                 let w = compile_exp(self, exp)?;
                 coerce(self, w, WTy::F64);
             }
             let w = compile_exp(self, &sd.dir)?;
             coerce(self, w, WTy::I32);
-            let mode = self.sim()?.rel_fresh_off;
-            let rel = self.emit_sim_base(mode)?;
-            self.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
-            self.emit(we::Instruction::Call(rt_index("rt_spatial_store")?));
+            if self.c_mode() {
+                const P: VTy = VTy::Ptr;
+                self.emit(Op::CCall(Arc::new(CFn::runtime(
+                    "storeSpatialDistribution",
+                    &[P, P, VTy::I32, VTy::F64, VTy::F64, VTy::F64, VTy::I32],
+                    None,
+                ))));
+                self.emit_error_check();
+            } else {
+                let mode = self.sim()?.rel_fresh_off;
+                let rel = self.emit_sim_base(mode)?;
+                self.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
+                self.emit(we::Instruction::Call(rt_index("rt_spatial_store")?));
+            }
             if sd.condition.is_some() {
                 self.emit(we::Instruction::End);
             }
@@ -1599,6 +1616,25 @@ impl<'a> FnCtx<'a> {
     /// and fill each from its `initialPoints`/`initialValues` parameter arrays (C's
     /// `allocSpatialDistribution` + `function_initSpatialDistribution`).
     pub(crate) fn emit_init_spatial(&mut self, n_spatial: u32, spatial: &[SimCode::SpatialDistribution]) -> Result<()> {
+        if self.c_mode() {
+            const P: VTy = VTy::Ptr;
+            for sd in spatial {
+                let points = c_arrays::compile_array(self, &sd.initPnts)?;
+                let values = c_arrays::compile_array(self, &sd.initVals)?;
+                self.emit(we::Instruction::LocalGet(0));
+                self.emit_thread_data();
+                self.emit(we::Instruction::I32Const(sd.index));
+                self.emit(we::Instruction::LocalGet(points));
+                self.emit(we::Instruction::LocalGet(values));
+                self.emit(we::Instruction::I32Const(sd.initSize));
+                self.emit(Op::CCall(Arc::new(CFn::runtime(
+                    "initSpatialDistribution",
+                    &[P, P, VTy::I32, P, P, VTy::I32],
+                    None,
+                ))));
+            }
+            return Ok(());
+        }
         self.emit(we::Instruction::I32Const(n_spatial as i32));
         self.emit(we::Instruction::Call(rt_index("rt_spatial_init")?));
         for sd in spatial {

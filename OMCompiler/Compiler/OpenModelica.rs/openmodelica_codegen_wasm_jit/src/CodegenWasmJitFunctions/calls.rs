@@ -32,6 +32,30 @@ pub(super) fn compile_spatial_distribution(ctx: &mut FnCtx, args: &List<metamode
     let DAE::Exp::ICONST { integer: index } = &**argv[0] else {
         return Err("CodegenWasmJit: `spatialDistribution` index must be an integer literal");
     };
+    if ctx.c_mode() {
+        // `spatialDistribution(data, threadData, index, x, positiveVelocity, &out1)`.
+        ctx.sim()?;
+        let out1 = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(Op::CScratch(8));
+        ctx.emit(I::LocalSet(out1));
+        ctx.emit(I::LocalGet(0));
+        ctx.emit_thread_data();
+        ctx.emit(I::I32Const(*index));
+        let w = compile_exp(ctx, argv[3])?;
+        coerce(ctx, w, WTy::F64);
+        let w = compile_exp(ctx, argv[4])?;
+        coerce(ctx, w, WTy::I32);
+        ctx.emit(I::LocalGet(out1));
+        const P: VTy = VTy::Ptr;
+        ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+            "spatialDistribution",
+            &[P, P, VTy::I32, VTy::F64, VTy::I32, P],
+            Some(VTy::F64),
+        ))));
+        ctx.emit(I::LocalGet(out1));
+        ctx.emit(I::F64Load(mem_arg(0, 3)));
+        return Ok(());
+    }
     let rel_fresh_off = ctx.sim()?.rel_fresh_off;
     ctx.emit(I::I32Const(*index));
     emit_sim_time(ctx)?;

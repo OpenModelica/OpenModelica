@@ -18,10 +18,44 @@ impl ArrayDimsScope {
     }
 }
 
+impl ArrayDimsScope {
+    /// Also the arrays whose elements are scalar variables, from the
+    /// `numArrayElement` that each element keeps.
+    pub(super) fn add_elements(&self, vars: &SimCodeVar::SimVars) {
+        ARRAY_DIMS.with(|d| {
+            let mut d = d.borrow_mut();
+            for list in super::resizable::all_var_lists(vars) {
+                for sv in lst(list) {
+                    let Some(dims) = lst(&sv.numArrayElement)
+                        .map(|s| s.trim().parse::<u32>().ok())
+                        .collect::<Option<Vec<u32>>>()
+                        .filter(|dims| !dims.is_empty())
+                    else {
+                        continue;
+                    };
+                    let Ok(base) = openmodelica_frontend_dump::ComponentReferenceBasics::crefStripLastSubs(&sv.name)
+                    else {
+                        continue;
+                    };
+                    if let Ok(key) = sim_cref_key(&base) {
+                        d.entry(key).or_insert(dims);
+                    }
+                }
+            }
+        });
+    }
+}
+
 impl Drop for ArrayDimsScope {
     fn drop(&mut self) {
         ARRAY_DIMS.with(|d| d.borrow_mut().clear());
     }
+}
+
+/// The dimensions of the array variable `cr`, if [`ArrayDimsScope`] has them.
+pub(crate) fn model_array_dims(cr: &DAE::ComponentRef) -> Option<Vec<u32>> {
+    let key = sim_cref_key(cr).ok()?;
+    ARRAY_DIMS.with(|d| d.borrow().get(&key).cloned())
 }
 
 /// The scalar unknowns of a nonlinear system: a whole array of constant size

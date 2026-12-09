@@ -210,6 +210,16 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                 load_fields(ctx, fields, rec, &out);
                 return Ok(out);
             }
+            // A record member of a struct record variable of the function.
+            if let E::CREF { componentRef, .. } = e
+                && ctx.native_fn.is_some()
+                && c_records::is_member(ctx, componentRef)
+            {
+                let (ptr, t, subs) = c_records::member_addr(ctx, componentRef)?;
+                if subs.is_empty() && flat_fields(&t).is_some() {
+                    return Ok(c_runtime::load_value(ctx, ptr, &t));
+                }
+            }
         }
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall => {
             let mangled = mangle(path)?;

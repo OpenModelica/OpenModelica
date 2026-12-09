@@ -555,7 +555,7 @@ pub(super) fn build_init_delay_fn(n_delays: u32) -> we::Function {
 
 /// The model's `spatialDistribution(...)` operators, lowest index first (the
 /// backend collects them in reverse).
-fn spatial_ops(sim_code: &SimCode::SimCode) -> Vec<SimCode::SpatialDistribution> {
+pub(super) fn spatial_ops(sim_code: &SimCode::SimCode) -> Vec<SimCode::SpatialDistribution> {
     let mut ops: Vec<SimCode::SpatialDistribution> = lst(&sim_code.spatialInfo.spatialDistributions).cloned().collect();
     ops.sort_by_key(|sd| sd.index);
     ops

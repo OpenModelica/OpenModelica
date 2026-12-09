@@ -522,7 +522,7 @@ pub(super) fn glue(
         },
     }
 
-    // `simulationFile_spd` of a model without `spatialDistribution`.
+    // `simulationFile_spd`.
     if sim_code.spatialInfo.spatialDistributions.is_empty() {
         for name in ["function_storeSpatialDistribution", "function_initSpatialDistribution"] {
             let mut b = Body::model();
@@ -530,6 +530,21 @@ pub(super) fn glue(
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
         files.push("_18spd.c");
+    } else {
+        match spatial_functions(sim_code, prefix, state, by_name, literals) {
+            Some(jobs) => {
+                work.extend(jobs);
+                files.push("_18spd.c");
+            }
+            None => {
+                let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
+                glue_declined(
+                    prefix,
+                    "_18spd.c",
+                    detail.as_deref().unwrap_or("spatialDistribution not lowered"),
+                );
+            }
+        }
     }
     (work, files)
 }
@@ -1206,6 +1221,50 @@ fn synchronous(
         ops,
         agg: None,
     }));
+    Some(work)
+}
+
+/// `function_storeSpatialDistribution`, which returns
+/// `OMC_ERROR_RAISED() ? -1 : 0`, and `function_initSpatialDistribution`.
+fn spatial_functions(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    by_name: &HashMap<String, FnInfo>,
+    literals: &mut Literals,
+) -> Option<Vec<Work>> {
+    let ops = super::aux_fns::spatial_ops(sim_code);
+    let mut work = Vec::new();
+    for (name, init) in [
+        ("function_storeSpatialDistribution", false),
+        ("function_initSpatialDistribution", true),
+    ] {
+        let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+        in_return_block(&mut ctx, |ctx| match init {
+            true => ctx.emit_init_spatial(0, &ops).ok(),
+            false => ctx.emit_store_spatial(&ops).ok(),
+        })?;
+        ctx.emit(I::I32Const(0));
+        if !init {
+            ctx.emit_thread_data();
+            ctx.emit(I::I32Load(mem_arg(
+                crate::CodegenWasmJitFunctions::c_data::ERROR_STATE,
+                2,
+            )));
+            ctx.emit(I::I32Eqz);
+            ctx.emit(I::I32Eqz);
+            ctx.emit(I::I32Sub);
+        }
+        let (locals, ops) = ctx.finish_native();
+        work.push(Work::Function(Job {
+            name: format!("{prefix}_{name}"),
+            params: vec![VTy::Ptr; 2],
+            result: Some(VTy::I32),
+            locals,
+            ops,
+            agg: None,
+        }));
+    }
     Some(work)
 }
 

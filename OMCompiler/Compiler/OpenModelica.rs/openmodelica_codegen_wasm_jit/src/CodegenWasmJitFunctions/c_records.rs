@@ -456,7 +456,16 @@ pub(super) fn compile_member(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Resul
     let (ptr, t, subs) = member_addr(ctx, cref)?;
     if subs.is_empty() {
         if !matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool) {
-            return Err(not_lowered("compile_member:345"));
+            let shown = openmodelica_frontend_dump::ComponentReferenceBasics::printComponentRefStr(
+                &metamodelica::Ref::new(cref.clone()),
+            );
+            note_decline(|| {
+                format!(
+                    "record member {} of type {t:?}",
+                    shown.map(|s| s.to_string()).unwrap_or_default()
+                )
+            });
+            return Err(NOT_LOWERED);
         }
         ctx.emit(we::Instruction::LocalGet(ptr));
         ctx.emit(c_runtime::scalar_load(t.vty(), 0));

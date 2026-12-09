@@ -758,6 +758,7 @@ pub(super) fn init_var(
     // the literal alive, so the local borrows it and every read retains as usual.
     if matches!(kind, DAE::VarKind::CONST)
         && !*bind_from_outside
+        && !ctx.c_mode()
         && let Some(val) = value
         && shared_lits::is_shared(val)
     {
