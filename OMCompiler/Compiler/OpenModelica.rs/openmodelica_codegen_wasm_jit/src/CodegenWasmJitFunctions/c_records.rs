@@ -79,7 +79,7 @@ pub(super) fn c_type(t: &SigTy) -> Result<String> {
         .join("_"))
 }
 
-fn trivial(t: &SigTy) -> Result<bool> {
+pub(super) fn trivial(t: &SigTy) -> Result<bool> {
     // `SimCodeFunctionUtil.isTrivialRecord`, which `setTrivialRecords` filled.
     let name: ArcStr = c_type(t)?.into();
     Ok(openmodelica_util::Globals::trivialRecords.with(|r| (&*r.borrow()).into_iter().any(|n| *n == name)))
@@ -209,19 +209,7 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
         let mut in_tys = vec![SigTy::Ptr];
         let mut strings = Vec::new();
         for (e, mt) in &outside {
-            if c_arrays::value_array(mt).is_some() {
-                let arr = c_arrays::compile_array(ctx, e)?;
-                ctx.emit(we::Instruction::LocalGet(arr));
-            } else if *mt == SigTy::Str {
-                let s = c_runtime::emit_string(ctx, e)?;
-                ctx.emit(we::Instruction::LocalGet(s));
-                strings.push(s);
-            } else if matches!(mt, SigTy::Real | SigTy::Int | SigTy::Bool) {
-                let w = compile_exp(ctx, e)?;
-                coerce(ctx, w, mt.wty());
-            } else {
-                return Err(not_lowered("init_var:outside binding"));
-            }
+            c_runtime::push_arg(ctx, e, mt, &mut strings)?;
             in_tys.push(mt.clone());
         }
         let sig = c_runtime::c_signature(format!("{}{suffix}_construct_p", c_type(&t)?), &in_tys, &[]);
@@ -457,9 +445,19 @@ pub(super) fn member_addr(
     let Some(rest) = rest else {
         return Ok((local, t, subs.clone()));
     };
-    if !subs.is_empty() || struct_record(&t).is_none() {
-        return Err(not_lowered("member_addr:299"));
-    }
+    let (local, t) = match c_arrays::struct_record_array(&t) {
+        // `<R>_array_get(d, 1, i).m` of an array input `d`.
+        Some((elem, rank)) if is_scalar_index(subs, rank) => {
+            let elem = elem.clone();
+            let idx = index_subscripts(subs, rank)?;
+            c_arrays::emit_element_addr(ctx, local, &elem, &idx)?;
+            let at = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(we::Instruction::LocalSet(at));
+            (at, elem)
+        }
+        _ if !subs.is_empty() || struct_record(&t).is_none() => return Err(not_lowered("member_addr:299")),
+        _ => (local, t),
+    };
     let mut base = local;
     let mut ty = t;
     let mut cur: &C = rest;
@@ -509,13 +507,14 @@ pub(super) fn member_addr(
     }
 }
 
-/// Whether `cref` names a member of a struct record variable of the function.
+/// Whether `cref` names a member of a struct record variable of the function,
+/// or of an element of an array input.
 pub(super) fn is_member(ctx: &FnCtx, cref: &DAE::ComponentRef) -> bool {
     match cref {
         DAE::ComponentRef::CREF_QUAL { ident, .. } => ctx
             .locals
             .get(ident.as_str())
-            .is_some_and(|(_, t)| struct_record(t).is_some()),
+            .is_some_and(|(_, t)| struct_record(t).is_some() || c_arrays::struct_record_array(t).is_some()),
         _ => false,
     }
 }
@@ -1213,8 +1212,10 @@ pub(crate) fn record_file(
                 let mut in_tys = vec![SigTy::Ptr];
                 for (v, (_, ft)) in vars.iter().zip(&members) {
                     if bound(v) {
-                        if !matches!(ft, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str)
-                            && c_arrays::value_array(ft).is_none()
+                        if !matches!(
+                            ft,
+                            SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str | SigTy::Record { .. }
+                        ) && c_arrays::value_array(ft).is_none()
                         {
                             return Err(not_lowered("record_file:bound member"));
                         }
@@ -1254,6 +1255,16 @@ pub(crate) fn record_file(
                                     ctx.emit(Op::CSize(c_arrays::elem_size(elem)));
                                     ctx.emit(call("omc_array_alloc_copy_p", &[A::P, A::P, A::P], None));
                                 }
+                                register_member(ctx, mname, ft, at);
+                                k += 1;
+                                continue;
+                            }
+                            // `<R>_construct(threadData, ths->m)`, then `<R>_copy(in_m, ths->m)`.
+                            if let SigTy::Record { .. } = ft {
+                                ctx.emit_thread_data();
+                                ctx.emit(we::Instruction::LocalGet(at));
+                                ctx.emit(call(format!("{}_construct_p", c_type(ft)?), &[A::P, A::P], None));
+                                copy_member(ctx, ft, k, at)?;
                                 register_member(ctx, mname, ft, at);
                                 k += 1;
                                 continue;

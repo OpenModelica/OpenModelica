@@ -382,7 +382,10 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
 }
 
 fn c_struct_of(t: &SigTy) -> Option<Arc<CAgg>> {
-    if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() {
+    if c_arrays::value_array(t).is_some()
+        || c_arrays::record_array(t).is_some()
+        || c_arrays::struct_record_array(t).is_some()
+    {
         return Some(c_arrays::base_array());
     }
     if let Some(f) = flat_fields(t) {
@@ -456,6 +459,11 @@ pub(crate) fn c_function(f: &SimCodeFunction::Function::Function) -> Option<(Str
 
 /// Whether native code passes a value of this type: a scalar or a record of
 /// scalars.
+/// [`c_value`], or an array that an input of a function only passes.
+pub(crate) fn c_param(t: &SigTy) -> bool {
+    c_value(t) || c_arrays::struct_record_array(t).is_some()
+}
+
 pub(crate) fn c_value(t: &SigTy) -> bool {
     matches!(t, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str)
         || flat_fields(t).is_some()
@@ -489,12 +497,49 @@ pub(crate) fn c_function_sig(
         Some(o) => var_sigtys(o).ok()?,
         None => Vec::new(),
     };
-    if !params.iter().chain(&results).all(c_value) {
+    if !params.iter().all(c_param) || !results.iter().all(c_value) {
         return None;
     }
     let mut c_name = String::from("omc_");
     underscore_path(name, &mut c_name);
     Some((mangle(name).ok()?, c_name, params, results))
+}
+
+/// Push argument `a` of a C call whose parameter has type `p`. A String goes
+/// to `strings` too, to be released after the call.
+pub(super) fn push_arg(ctx: &mut FnCtx, a: &DAE::Exp, p: &SigTy, strings: &mut Vec<u32>) -> Result<()> {
+    if *p == SigTy::Str {
+        let s = emit_string(ctx, a)?;
+        ctx.emit(we::Instruction::LocalGet(s));
+        strings.push(s);
+        return Ok(());
+    }
+    if matches!(p, SigTy::Func { .. }) {
+        let clo = c_closures::emit_value(ctx, a)?;
+        ctx.emit(we::Instruction::LocalGet(clo));
+        return Ok(());
+    }
+    if c_arrays::value_array(p).is_some()
+        || c_arrays::record_array(p).is_some()
+        || c_arrays::struct_record_array(p).is_some()
+    {
+        let arr = c_arrays::compile_array(ctx, a)?;
+        ctx.emit(we::Instruction::LocalGet(arr));
+        return Ok(());
+    }
+    if c_records::struct_record(p).is_some() {
+        let rec = c_records::compile_struct(ctx, a)?;
+        ctx.emit(we::Instruction::LocalGet(rec));
+        return Ok(());
+    }
+    match flat_fields(p) {
+        Some(fields) => emit_struct_arg(ctx, a, &fields.clone())?,
+        None => {
+            let w = compile_exp(ctx, a)?;
+            coerce(ctx, w, p.wty());
+        }
+    }
+    Ok(())
 }
 
 /// Store the record value `e` in a new C struct on the stack; push its address.
@@ -623,34 +668,7 @@ pub(super) fn emit_function_call_values(
     ctx.emit_thread_data();
     let mut strings = Vec::new();
     for (a, p) in argv.iter().zip(&f.params) {
-        if *p == SigTy::Str {
-            let s = emit_string(ctx, a)?;
-            ctx.emit(we::Instruction::LocalGet(s));
-            strings.push(s);
-            continue;
-        }
-        if matches!(p, SigTy::Func { .. }) {
-            let clo = c_closures::emit_value(ctx, a)?;
-            ctx.emit(we::Instruction::LocalGet(clo));
-            continue;
-        }
-        if c_arrays::value_array(p).is_some() || c_arrays::record_array(p).is_some() {
-            let arr = c_arrays::compile_array(ctx, a)?;
-            ctx.emit(we::Instruction::LocalGet(arr));
-            continue;
-        }
-        if c_records::struct_record(p).is_some() {
-            let rec = c_records::compile_struct(ctx, a)?;
-            ctx.emit(we::Instruction::LocalGet(rec));
-            continue;
-        }
-        match flat_fields(p) {
-            Some(fields) => emit_struct_arg(ctx, a, &fields.clone())?,
-            None => {
-                let w = compile_exp(ctx, a)?;
-                coerce(ctx, w, p.wty());
-            }
-        }
+        push_arg(ctx, a, p, &mut strings)?;
     }
     for (k, slot) in &slots {
         if *k > 0 {

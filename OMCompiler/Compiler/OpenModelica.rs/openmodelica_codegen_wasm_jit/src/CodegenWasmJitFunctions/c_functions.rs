@@ -200,7 +200,11 @@ pub(crate) fn compile_native_function(
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    if let Some((_, t)) = ins.iter().chain(&outs).find(|(_, t)| !c_runtime::c_value(t)) {
+    if let Some((_, t)) = ins
+        .iter()
+        .find(|(_, t)| !c_runtime::c_param(t))
+        .or_else(|| outs.iter().find(|(_, t)| !c_runtime::c_value(t)))
+    {
         note_type(t);
         return Err(NOT_LOWERED);
     }

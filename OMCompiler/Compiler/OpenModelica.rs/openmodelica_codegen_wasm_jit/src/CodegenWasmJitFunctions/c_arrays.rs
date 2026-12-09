@@ -118,6 +118,9 @@ pub(super) fn elem_size(elem: &SigTy) -> u32 {
     if let Some(fields) = flat_fields(elem) {
         return c_runtime::c_struct(fields).size;
     }
+    if let Some(l) = c_records::struct_record(elem) {
+        return l.size;
+    }
     match elem {
         SigTy::Real | SigTy::Str => 8,
         _ => 4,
@@ -201,6 +204,19 @@ pub(crate) fn slot_prologue(slots: &[CSlot]) -> Vec<Op> {
 pub(crate) fn release_slots(ctx: &mut FnCtx, slots: &[CSlot]) {
     for slot in slots {
         let Some(f) = &slot.release else { continue };
+        // `<R>_array_release`: `omc_record_array_release(&a, <R>_release_p,
+        // sizeof(<R>))`.
+        if let Some((elem, _)) = slot.record.as_ref().and_then(struct_record_array) {
+            ctx.emit(we::Instruction::LocalGet(slot.local));
+            ctx.emit(Op::CFnAddr(Arc::new(c_runtime::c_signature(
+                f.to_string(),
+                &[SigTy::Ptr],
+                &[],
+            ))));
+            ctx.emit(Op::CSize(elem_size(elem)));
+            ctx.emit(call("omc_record_array_release", &[A::P, A::P, A::P], None));
+            continue;
+        }
         if slot
             .record
             .as_ref()
@@ -525,7 +541,10 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             };
             match ctx.locals.get(ident.as_str()).cloned() {
                 Some((local, t))
-                    if subscriptLst.is_empty() && (value_array(&t).is_some() || record_array(&t).is_some()) =>
+                    if subscriptLst.is_empty()
+                        && (value_array(&t).is_some()
+                            || record_array(&t).is_some()
+                            || struct_record_array(&t).is_some()) =>
                 {
                     Ok(local)
                 }
@@ -1077,6 +1096,47 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ));
             Ok(dst)
         }
+        // The elements copied in and retained, as `<R>_array_get(a, 1, k) = r;
+        // <R>_retain(...)`.
+        E::ARRAY { ty, array, .. } if struct_record_array(&sig_ty(ty)?).is_some_and(|(_, rank)| rank == 1) => {
+            use we::Instruction as I;
+            let t = sig_ty(ty)?;
+            let (elem, _) = struct_record_array(&t).ok_or(NOT_LOWERED)?;
+            let elem = elem.clone();
+            let size = elem_size(&elem);
+            let items: Vec<&metamodelica::Ref<DAE::Exp>> = (&**array).into_iter().collect();
+            if ctx.native_fn.is_none() && ctx.c_return.is_none() {
+                return Err("CodegenNative: array outside a function or an equation not lowered");
+            }
+            let dst = ctx.alloc_temp(VTy::Ptr);
+            ctx.c_slots.push(match c_records::trivial(&elem)? {
+                true => CSlot::array(dst),
+                false => CSlot {
+                    local: dst,
+                    size: BASE_ARRAY_SIZE,
+                    release: Some(format!("{}_release_p", c_records::c_type(&elem)?).into()),
+                    record: Some(t.clone()),
+                },
+            });
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(I::I32Const(items.len() as i32));
+            ctx.emit(I::I32Const(items.len() as i32));
+            ctx.emit(Op::CSize(size));
+            ctx.emit(call("generic_alloc", &[A::I, A::P], Some(A::P)));
+            ctx.emit(call("simple_alloc_1d_base_array", &[A::P, A::I, A::P], None));
+            for (k, item) in items.iter().enumerate() {
+                let src = c_records::compile_struct(ctx, item)?;
+                let at = ctx.alloc_temp(VTy::Ptr);
+                ctx.emit(I::LocalGet(dst));
+                ctx.emit(Op::PtrLoad(DATA));
+                ctx.emit(I::I32Const(k as i32));
+                ctx.emit(Op::PtrIndex(size));
+                ctx.emit(I::LocalSet(at));
+                c_records::copy_bytes(ctx, src, at, size);
+                c_records::emit_rc(ctx, &elem, "retain", at)?;
+            }
+            Ok(dst)
+        }
         // `alloc_<R>_array` and the record values of the elements.
         E::ARRAY { ty, array, .. } if record_array(&sig_ty(ty)?).is_some_and(|(_, rank)| rank == 1) => {
             use we::Instruction as I;
@@ -1517,6 +1577,15 @@ pub(super) fn string_asub(
 pub(crate) fn record_array(t: &SigTy) -> Option<(&SigTy, u32)> {
     match t {
         SigTy::Array { elem, rank } if flat_fields(elem).is_some() => Some((elem, *rank)),
+        _ => None,
+    }
+}
+
+/// An array of records with arrays or Strings, which a function takes as an
+/// input and only reads.
+pub(crate) fn struct_record_array(t: &SigTy) -> Option<(&SigTy, u32)> {
+    match t {
+        SigTy::Array { elem, rank } if c_records::struct_record(elem).is_some() => Some((elem, *rank)),
         _ => None,
     }
 }
