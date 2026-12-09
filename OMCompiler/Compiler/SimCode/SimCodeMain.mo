@@ -109,7 +109,6 @@ import ParamDeps;
 import SerializeFmuInit;
 import SerializeInitBin;
 import SerializeModelInfo;
-import SerializeSparsityPattern;
 import SimCodeUtil;
 import SimCodeFunctionUtil;
 import SimCodeUtilShared;
@@ -659,7 +658,6 @@ algorithm
         codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
         codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
 
-        codegenFuncs := (function runToStr(func=function SerializeSparsityPattern.serialize(code=simCode))) :: codegenFuncs;
         codegenFuncs := (function runToStr(func=function SerializeModelInfo.serialize(code=infoSimCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
 
         if Flags.getConfigBool(Flags.PARMODAUTO) then
@@ -1193,16 +1191,6 @@ algorithm
 
         SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin");
         SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-
-        SerializeSparsityPattern.serialize(simCode);
-        for jac in simCode.jacobianMatrices loop
-          if not listEmpty(jac.sparsity) then
-            fileName := simCode.fileNamePrefix + "_Jac" + jac.matrixName + ".bin";
-            if not System.rename(fileName, resourcesDir + fileName) then
-              Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_Jac" + jac.matrixName + ".bin file", sourceInfo());
-            end if;
-          end if;
-        end for;
 
         SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
         // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used

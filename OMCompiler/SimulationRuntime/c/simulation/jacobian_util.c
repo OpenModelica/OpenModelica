@@ -29,6 +29,10 @@
  */
 
 #include "jacobian_util.h"
+#include "simulation_input.h"
+
+#include <string.h>
+
 #include "options.h"
 #include "../util/omc_file.h"
 #include "eval_dep.h"
@@ -1246,60 +1250,57 @@ void sortSparseColumns(SPARSE_PATTERN* sp, unsigned int nCols)
 }
 
 /**
- * @brief Opens sparsity pattern file
+ * @brief A copy of the sparsity pattern and coloring of a Jacobian.
  *
  * @param data        Runtime data struct.
  * @param threadData  Thread data for error handling.
- * @param filename    String for the filename.
- * @return FILE*      Pointer to sparsity pattern stream.
+ * @param name        The name of the Jacobian matrix.
+ * @return            The pattern, to free with freeSparsePattern.
  */
-FILE * openSparsePatternFile(DATA* data, threadData_t *threadData, const char* filename)
+SPARSE_PATTERN* omc_jacobian_sparsity(DATA* data, threadData_t *threadData, const char* name)
 {
-  FILE* pFile;
-  const char* fullPath = NULL;
+  const JACOBIAN_SPARSITY *j = findJacobianSparsity(data->modelData, name);
+  const SPARSE_PATTERN *p = j ? j->pattern : NULL;
+  SPARSE_PATTERN *copy;
+  if (!p) {
+    throwStreamPrint(threadData, "The init file has no sparsity pattern of the Jacobian %s.", name);
+  }
+  copy = allocSparsePattern(p->sizeCols, p->nnz, p->maxColors);
+  memcpy(copy->leadindex, p->leadindex, (p->sizeCols + 1) * sizeof(unsigned int));
+  memcpy(copy->index, p->index, p->nnz * sizeof(unsigned int));
+  memcpy(copy->colorCols, p->colorCols, p->sizeCols * sizeof(unsigned int));
+  return copy;
+}
 
-  if (omc_flag[FLAG_INPUT_PATH]) {
-    GC_asprintf(&fullPath, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], filename);
-  } else if (data->modelData->resourcesDir) {
-    GC_asprintf(&fullPath, "%s/%s", data->modelData->resourcesDir, filename);
-  } else {
-    GC_asprintf(&fullPath, "%s", filename);
+NONLINEAR_PATTERN* copyNonlinearPattern(const NONLINEAR_PATTERN *p)
+{
+  NONLINEAR_PATTERN *copy;
+  if (!p) {
+    return NULL;
   }
-  pFile = omc_fopen(fullPath, "rb");
-  if (pFile == NULL) {
-    char path[2048];
-    snprintf(path, sizeof(path), "%s", fullPath);
-    omc_rc_release((void*) fullPath);
-    throwStreamPrint(threadData, "Could not open sparsity pattern file %s.", path);
-  }
-  omc_rc_release((void*) fullPath);
-  return pFile;
+  copy = allocNonlinearPattern(p->numberOfVars, p->numberOfEqns, p->numberOfNonlinear);
+  memcpy(copy->indexVar, p->indexVar, (p->numberOfVars + 1) * sizeof(unsigned int));
+  memcpy(copy->indexEqn, p->indexEqn, (p->numberOfEqns + 1) * sizeof(unsigned int));
+  memcpy(copy->columns, p->columns, p->numberOfNonlinear * sizeof(unsigned int));
+  memcpy(copy->rows, p->rows, p->numberOfNonlinear * sizeof(unsigned int));
+  return copy;
 }
 
 /**
- * @brief Reads one color of sparsity pattern and sets colorCols.
- *
- * @param threadData    Used for error handling.
- * @param pFile         Pointer to file stream.
- * @param colorCols     Array of column coloring.
- * @param color         Current color index.
- * @param length        Number of columns in color `color`.
+ * @brief A nonlinear pattern of the given sizes, as generateStaticNonlinearData allocates it.
  */
-void readSparsePatternColor(threadData_t* threadData, FILE * pFile, unsigned int* colorCols, unsigned int color, unsigned int length, unsigned int maxIndex)
+NONLINEAR_PATTERN* allocNonlinearPattern(unsigned int numberOfVars, unsigned int numberOfEqns,
+                                         unsigned int numberOfNonlinear)
 {
-  unsigned int i, index;
-  size_t count;
-
-  for (i = 0; i < length; i++) {
-    count = omc_fread(&index, sizeof(unsigned int), 1, pFile, FALSE);
-    if (count != 1) {
-      throwStreamPrint(threadData, "Error while reading color %u of sparsity pattern.", color);
-    }
-    if (index < 0 || index >= maxIndex) {
-      throwStreamPrint(threadData, "Error while reading color %u of sparsity pattern. Index %d out of bounds", color, index);
-    }
-    colorCols[index] = color;
-  }
+  NONLINEAR_PATTERN *p = (NONLINEAR_PATTERN*) malloc(sizeof(NONLINEAR_PATTERN));
+  p->numberOfVars = numberOfVars;
+  p->numberOfEqns = numberOfEqns;
+  p->numberOfNonlinear = numberOfNonlinear;
+  p->indexVar = (unsigned int*) malloc((numberOfVars + 1) * sizeof(unsigned int));
+  p->indexEqn = (unsigned int*) malloc((numberOfEqns + 1) * sizeof(unsigned int));
+  p->columns = (unsigned int*) malloc(numberOfNonlinear * sizeof(unsigned int));
+  p->rows = (unsigned int*) malloc(numberOfNonlinear * sizeof(unsigned int));
+  return p;
 }
 
 /**

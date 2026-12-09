@@ -22,7 +22,13 @@ const TEXTS: usize = 13;
 const TEXT_TABLE: usize = 14;
 const ALIASES: usize = 15;
 const INPUTS: usize = 16;
-const NUM_SECTION_IDS: usize = 17;
+const JACOBIANS: usize = 17;
+const INDICES: usize = 18;
+const NONLINEAR_SYSTEMS: usize = 19;
+const LINEAR_SYSTEMS: usize = 20;
+const ZERO_CROSSINGS: usize = 21;
+const RELATIONS: usize = 22;
+const NUM_SECTION_IDS: usize = 23;
 
 pub const CLASS_TYPES: [&str; 15] = [
     "rSta", "rDer", "rAlg", "rPar", "rAli", "iAlg", "iPar", "iAli", "bAlg", "bPar", "bAli", "sAlg", "sPar", "sAli",
@@ -165,6 +171,54 @@ impl Variable {
     }
 }
 
+/// The sparsity pattern, coloring and nonlinear pattern that omc computed for
+/// a Jacobian.
+#[derive(Clone, Debug, Default)]
+pub struct Jacobian {
+    pub name: String,
+    /// The start of each column in `index`, one more than the columns.
+    pub leadindex: Vec<u32>,
+    /// The row indices.
+    pub index: Vec<u32>,
+    /// The color of each column, from 1.
+    pub color_cols: Vec<u32>,
+    pub num_colors: u32,
+    pub nonlinear: Option<NonlinearPattern>,
+}
+
+/// C's `NONLINEAR_PATTERN`.
+#[derive(Clone, Debug, Default)]
+pub struct NonlinearPattern {
+    pub index_var: Vec<u32>,
+    pub index_eqn: Vec<u32>,
+    pub columns: Vec<u32>,
+    pub rows: Vec<u32>,
+}
+
+/// A nonlinear system whose static data the runtime takes from the file.
+#[derive(Clone, Debug, Default)]
+pub struct NonlinearSystem {
+    pub equation_index: u32,
+    /// The Jacobian of the sparsity and nonlinear patterns, or "".
+    pub jacobian: String,
+    /// A kind and an index per iteration variable, see omc_init_bin.h.
+    pub values: Vec<i32>,
+}
+
+/// A linear system: its runs {position, first index, length, kind}.
+#[derive(Clone, Debug, Default)]
+pub struct LinearSystem {
+    pub equation_index: u32,
+    pub runs: Vec<[i32; 4]>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ZeroCrossing {
+    pub description: String,
+    /// The equations it occurs in.
+    pub equations: Vec<u32>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct InitFile {
     pub model: Model,
@@ -172,6 +226,11 @@ pub struct InitFile {
     pub enumerations: Vec<Enumeration>,
     /// Ordered by class type, as the runtime arrays.
     pub variables: Vec<Variable>,
+    pub jacobians: Vec<Jacobian>,
+    pub nonlinear_systems: Vec<NonlinearSystem>,
+    pub linear_systems: Vec<LinearSystem>,
+    pub zero_crossings: Vec<ZeroCrossing>,
+    pub relations: Vec<String>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -473,11 +532,89 @@ impl InitFile {
             omhome: s(u32_at(m, 24))?,
             counts,
         };
+        let pool = sec[INDICES].data;
+        let values = |from: usize, count: usize| -> Result<Vec<u32>, String> {
+            let bytes = pool
+                .get(4 * from..4 * (from + count))
+                .ok_or_else(|| "indices out of range".to_string())?;
+            Ok(bytes.chunks_exact(4).map(|b| u32_at(b, 0)).collect())
+        };
+        let mut jacobians = Vec::new();
+        for r in sec[JACOBIANS].data.chunks_exact(36) {
+            let name = s(u32_at(r, 0))?;
+            let (columns, nnz, start) = (u32_at(r, 4) as usize, u32_at(r, 8) as usize, u32_at(r, 16) as usize);
+            let (vars, eqns, nonlinear) = (u32_at(r, 20) as usize, u32_at(r, 24) as usize, u32_at(r, 28) as usize);
+            let at = u32_at(r, 32) as usize;
+            let nonlinear = match eqns {
+                0 => None,
+                _ => Some(NonlinearPattern {
+                    index_var: values(at, vars + 1)?,
+                    index_eqn: values(at + vars + 1, eqns + 1)?,
+                    columns: values(at + vars + eqns + 2, nonlinear)?,
+                    rows: values(at + vars + eqns + 2 + nonlinear, nonlinear)?,
+                }),
+            };
+            let (leadindex, index, color_cols) = match columns {
+                0 => Default::default(),
+                _ => (
+                    values(start, columns + 1)?,
+                    values(start + columns + 1, nnz)?,
+                    values(start + columns + 1 + nnz, columns)?,
+                ),
+            };
+            jacobians.push(Jacobian {
+                name,
+                leadindex,
+                index,
+                color_cols,
+                num_colors: u32_at(r, 12),
+                nonlinear,
+            });
+        }
+        let mut nonlinear_systems = Vec::new();
+        for r in sec[NONLINEAR_SYSTEMS].data.chunks_exact(16) {
+            nonlinear_systems.push(NonlinearSystem {
+                equation_index: u32_at(r, 0),
+                jacobian: s(u32_at(r, 4))?,
+                values: values(u32_at(r, 12) as usize, 2 * u32_at(r, 8) as usize)?
+                    .into_iter()
+                    .map(|v| v as i32)
+                    .collect(),
+            });
+        }
+        let mut linear_systems = Vec::new();
+        for r in sec[LINEAR_SYSTEMS].data.chunks_exact(12) {
+            let runs = values(u32_at(r, 8) as usize, 4 * u32_at(r, 4) as usize)?;
+            linear_systems.push(LinearSystem {
+                equation_index: u32_at(r, 0),
+                runs: runs
+                    .chunks_exact(4)
+                    .map(|v| [v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32])
+                    .collect(),
+            });
+        }
+        let mut zero_crossings = Vec::new();
+        for r in sec[ZERO_CROSSINGS].data.chunks_exact(12) {
+            zero_crossings.push(ZeroCrossing {
+                description: s(u32_at(r, 0))?,
+                equations: values(u32_at(r, 8) as usize, u32_at(r, 4) as usize)?,
+            });
+        }
+        let relations = sec[RELATIONS]
+            .data
+            .chunks_exact(4)
+            .map(|r| s(u32_at(r, 0)))
+            .collect::<Result<Vec<_>, String>>()?;
         Ok(InitFile {
             model,
             experiment,
             enumerations,
             variables,
+            jacobians,
+            nonlinear_systems,
+            linear_systems,
+            zero_crossings,
+            relations,
         })
     }
 

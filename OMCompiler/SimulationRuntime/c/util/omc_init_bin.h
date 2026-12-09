@@ -83,6 +83,35 @@
  *  15 ALIASES         i32 per alias variable, in order: the variable it stands
  *                     for, -1 for time.
  *  16 INPUTS          {u32 variable, u32 input index}.
+ *  17 JACOBIANS       {string name, u32 numColumns, u32 nnz, u32 numColors,
+ *                     u32 start, u32 numberOfVars, u32 numberOfEqns, u32
+ *                     numberOfNonlinear, u32 nonlinearStart}: the Jacobians
+ *                     whose sparsity pattern and coloring omc computed. At
+ *                     start in INDICES: numColumns + 1 starts of the columns
+ *                     in the row indices, nnz row indices, the color (from 1)
+ *                     of each column. At nonlinearStart, if numberOfEqns > 0,
+ *                     the nonlinear pattern: numberOfVars + 1 indexVar,
+ *                     numberOfEqns + 1 indexEqn, numberOfNonlinear columns
+ *                     and numberOfNonlinear rows.
+ *  18 INDICES         u32: what the other sections point into.
+ *  19 NONLINEAR_SYSTEMS  {u32 equationIndex, string jacobian, u32 size, u32
+ *                     start}: the nonlinear systems whose static data the
+ *                     runtime takes from the file. jacobian names the Jacobian
+ *                     of the sparsity and nonlinear patterns, or is "". One
+ *                     that is only used by the system, e.g. without column
+ *                     equations, is named $NLS<equationIndex of the system,
+ *                     or of the strict set of dynamic tearing>. At
+ *                     start in INDICES, a kind and an index per iteration
+ *                     variable: 0 for the defaults, 1 and 2 for a Real
+ *                     variable and parameter, 3 and 4 for an Integer variable
+ *                     and parameter.
+ *  20 LINEAR_SYSTEMS  {u32 equationIndex, u32 numRuns, u32 start}: at start in
+ *                     INDICES per run {position, first index (i32), length,
+ *                     kind}: kind 0 for the defaults, 2 for parameters, else
+ *                     variables.
+ *  21 ZERO_CROSSINGS  {string description, u32 numEquations, u32 start}, the
+ *                     equations it occurs in at start in INDICES.
+ *  22 RELATIONS       strings: the descriptions of the relations.
  *
  * One start value of an array variable is the value of all elements. An FMU
  * has the file without the alias and sensitivity variables, TEXTS, ALIASES,
@@ -184,6 +213,30 @@ typedef struct omc_init_bin_enumeration {
   uint32_t firstLiteral;
 } omc_init_bin_enumeration;
 
+typedef struct omc_init_bin_jacobian {
+  const char *name;
+  uint32_t numColumns, nnz, numColors;
+  uint32_t numberOfVars, numberOfEqns, numberOfNonlinear;
+  /* in the file, see omc_init_bin_sparsity and omc_init_bin_nonlinear */
+  const unsigned char *sparsity, *nonlinear;
+} omc_init_bin_jacobian;
+
+/* A nonlinear system (count iteration variables, jacobian) or a linear system
+ * (count runs). The values are in the file, see omc_init_bin_value. */
+typedef struct omc_init_bin_system {
+  uint32_t equationIndex, count;
+  const char *jacobian;
+  const unsigned char *values;
+} omc_init_bin_system;
+
+/* A zero crossing or a relation. The equations are in the file, see
+ * omc_init_bin_value. */
+typedef struct omc_init_bin_event {
+  const char *description;
+  uint32_t numEquations;
+  const unsigned char *equations;
+} omc_init_bin_event;
+
 typedef struct omc_init_bin {
   unsigned char *data;
   size_t size;
@@ -193,6 +246,12 @@ typedef struct omc_init_bin {
   omc_init_bin_enumeration *enumerations;
   size_t numVariables;
   omc_init_bin_variable *variables;
+  size_t numJacobians;
+  omc_init_bin_jacobian *jacobians;
+  size_t numNonlinearSystems, numLinearSystems;
+  omc_init_bin_system *nonlinearSystems, *linearSystems;
+  size_t numZeroCrossings, numRelations;
+  omc_init_bin_event *zeroCrossings, *relations;
   /* the first variable of each class type, and their number */
   size_t classStart[OMC_INIT_BIN_NUM_CLASS_TYPES];
   size_t classCount[OMC_INIT_BIN_NUM_CLASS_TYPES];
@@ -213,6 +272,16 @@ int64_t omc_init_bin_integer(const omc_init_bin *bin, size_t index);
 const char *omc_init_bin_string(const omc_init_bin *bin, size_t integerIndex);
 /* Literal k of the enumerations, see omc_init_bin_enumeration.firstLiteral. */
 const char *omc_init_bin_literal(const omc_init_bin *bin, size_t index);
+/* The column starts (numColumns + 1), row indices (nnz) and colors
+ * (numColumns) of a Jacobian. */
+void omc_init_bin_sparsity(const omc_init_bin_jacobian *jacobian, unsigned int *leadindex, unsigned int *index,
+                           unsigned int *colorCols);
+/* indexVar (numberOfVars + 1), indexEqn (numberOfEqns + 1), columns and rows
+ * (numberOfNonlinear each) of the nonlinear pattern of a Jacobian. */
+void omc_init_bin_nonlinear(const omc_init_bin_jacobian *jacobian, unsigned int *indexVar, unsigned int *indexEqn,
+                            unsigned int *columns, unsigned int *rows);
+/* Value k of the values or equations of a system or event. */
+int32_t omc_init_bin_value(const unsigned char *values, size_t k);
 
 #ifdef __cplusplus
 }

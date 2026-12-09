@@ -243,7 +243,7 @@ pub(crate) fn opt_jac(
     const_fn: &str,
 ) -> OptJac {
     // `sparsity` is positional per column; a column with no entry is structurally
-    // zero. C reads the same pattern out of the `_JacX.bin` file.
+    // zero. C reads the same pattern out of the `_init.bin` file.
     let mut rows_by_col: Vec<Vec<u32>> = vec![Vec::new(); cols as usize];
     for (i, (_, nz)) in lst(&jm.sparsity).enumerate() {
         if let Some(slot) = rows_by_col.get_mut(i) {

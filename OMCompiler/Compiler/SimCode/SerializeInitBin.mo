@@ -45,6 +45,7 @@ protected
 import Absyn;
 import AbsynUtil;
 import ComponentReferenceBasics;
+import BackendDAE;
 import BackendDAE.VarKind;
 import ClassInf;
 import DAE;
@@ -53,15 +54,18 @@ import DAEUtil;
 import Error;
 import Expression;
 import ExpressionBasics;
+import ExpressionDumpTpl;
 import File;
 import List;
 import Settings;
 import SimCode.{SimulationSettings,VarInfo};
 import SimCodeCodegenUtil;
 import SimCodeVar.{AliasVariable,Causality,SimVar};
+import Tpl;
 import Types;
 import TypesDump;
 import UnorderedMap;
+import UnorderedSet;
 import Util;
 import Vector;
 
@@ -82,7 +86,13 @@ constant Integer SECTION_TEXTS = 13;
 constant Integer SECTION_TEXT_TABLE = 14;
 constant Integer SECTION_ALIASES = 15;
 constant Integer SECTION_INPUTS = 16;
-constant Integer NUM_SECTIONS = 16;
+constant Integer SECTION_JACOBIANS = 17;
+constant Integer SECTION_INDICES = 18;
+constant Integer SECTION_NONLINEAR_SYSTEMS = 19;
+constant Integer SECTION_LINEAR_SYSTEMS = 20;
+constant Integer SECTION_ZERO_CROSSINGS = 21;
+constant Integer SECTION_RELATIONS = 22;
+constant Integer NUM_SECTIONS = 22;
 constant Integer MODEL_SIZE = 52;
 constant Integer EXPERIMENT_SIZE = 44;
 
@@ -144,6 +154,12 @@ uniontype Columns
     Vector<Integer> enumerations "three per enumeration";
     Vector<Integer> literals;
     UnorderedMap<DAE.ComponentRef, Integer> indexOfName;
+    Vector<Integer> jacobians "nine per Jacobian";
+    Vector<Integer> indices "what the following sections point into";
+    Vector<Integer> nonlinearSystems "four per system";
+    Vector<Integer> linearSystems "three per system";
+    Vector<Integer> zeroCrossings "three per zero crossing";
+    Vector<Integer> relations;
   end COLUMNS;
 end Columns;
 
@@ -161,6 +177,7 @@ protected
                  widths = arrayCreate(NUM_SECTIONS, 0);
   list<Integer> sections = {};
   Integer offset, positionWidth, narrowPositions, textWidth;
+  UnorderedSet<String> names;
   File.File file = File.File();
   SimulationSettings s;
 algorithm
@@ -174,7 +191,9 @@ algorithm
                Vector.new<Real>(), Vector.new<Integer>(),
                UnorderedMap.new<Integer>(textsHash, textsEq), Vector.new<Integer>(), Vector.new<Integer>(),
                Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(),
-               UnorderedMap.new<Integer>(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual));
+               UnorderedMap.new<Integer>(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual),
+               Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(),
+               Vector.new<Integer>(), Vector.new<Integer>());
   arrayUpdate(c.sizes, 1, 0);
   arrayUpdate(c.sizes, 2, 0);
   internString("", c);
@@ -183,6 +202,11 @@ algorithm
     enumerations(SimCodeCodegenUtil.getEnumerationTypes(simCode.modelInfo.vars), c);
   end if;
   variables(simCode.modelInfo.vars, fmu, c);
+  names := jacobians(simCode.jacobianMatrices, c);
+  nonlinearSystems(simCode.modelInfo.nonLinearSystems, simCode, names, c);
+  linearSystems(simCode.modelInfo.linearSystems, c);
+  zeroCrossings(simCode.zeroCrossings, c.zeroCrossings, true, c);
+  zeroCrossings(simCode.relations, c.relations, false, c);
   experiment := list(internString(str, c) for str in {s.method, s.outputFormat, s.variableFilter});
 
   positionWidth := if Vector.size(c.positionTable) < 5*65536 then 2 else 4;
@@ -202,6 +226,12 @@ algorithm
   sizes[SECTION_TEXT_TABLE] := 4*Vector.size(c.textTable);
   sizes[SECTION_REALS] := 8*Vector.size(c.reals);
   sizes[SECTION_INTEGERS] := 4*Vector.size(c.integers);
+  sizes[SECTION_JACOBIANS] := 4*Vector.size(c.jacobians);
+  sizes[SECTION_INDICES] := 4*Vector.size(c.indices);
+  sizes[SECTION_NONLINEAR_SYSTEMS] := 4*Vector.size(c.nonlinearSystems);
+  sizes[SECTION_LINEAR_SYSTEMS] := 4*Vector.size(c.linearSystems);
+  sizes[SECTION_ZERO_CROSSINGS] := 4*Vector.size(c.zeroCrossings);
+  sizes[SECTION_RELATIONS] := 4*Vector.size(c.relations);
   sizes[SECTION_NAMES] := c.sizes[2];
   sizes[SECTION_STRINGS] := c.sizes[1];
   widths[SECTION_MODEL] := MODEL_SIZE;
@@ -218,10 +248,17 @@ algorithm
   widths[SECTION_TEXT_TABLE] := 16;
   widths[SECTION_REALS] := 8;
   widths[SECTION_INTEGERS] := 4;
+  widths[SECTION_JACOBIANS] := 36;
+  widths[SECTION_INDICES] := 4;
+  widths[SECTION_NONLINEAR_SYSTEMS] := 16;
+  widths[SECTION_LINEAR_SYSTEMS] := 12;
+  widths[SECTION_ZERO_CROSSINGS] := 12;
+  widths[SECTION_RELATIONS] := 4;
   for i in {SECTION_MODEL, SECTION_EXPERIMENT, SECTION_ENUMERATIONS, SECTION_LITERALS, SECTION_KINDS,
             SECTION_POSITIONS, SECTION_TEXTS, SECTION_ALIASES, SECTION_INPUTS, SECTION_FILES,
-            SECTION_POSITION_TABLE, SECTION_TEXT_TABLE, SECTION_REALS, SECTION_INTEGERS, SECTION_NAMES,
-            SECTION_STRINGS} loop
+            SECTION_POSITION_TABLE, SECTION_TEXT_TABLE, SECTION_REALS, SECTION_INTEGERS, SECTION_JACOBIANS,
+            SECTION_INDICES, SECTION_NONLINEAR_SYSTEMS, SECTION_LINEAR_SYSTEMS, SECTION_ZERO_CROSSINGS,
+            SECTION_RELATIONS, SECTION_NAMES, SECTION_STRINGS} loop
     if sizes[i] > 0 then
       sections := i :: sections;
     end if;
@@ -340,8 +377,305 @@ algorithm
     case SECTION_FILES then c.files;
     case SECTION_TEXT_TABLE then c.textTable;
     case SECTION_INTEGERS then c.integers;
+    case SECTION_JACOBIANS then c.jacobians;
+    case SECTION_INDICES then c.indices;
+    case SECTION_NONLINEAR_SYSTEMS then c.nonlinearSystems;
+    case SECTION_LINEAR_SYSTEMS then c.linearSystems;
+    case SECTION_ZERO_CROSSINGS then c.zeroCrossings;
+    case SECTION_RELATIONS then c.relations;
   end match;
 end sectionIntegers;
+
+function jacobians
+  "The Jacobians of the old backend, see jacobian. The names of those with an
+   entry."
+  input list<SimCode.JacobianMatrix> matrices;
+  input Columns c;
+  output UnorderedSet<String> names = UnorderedSet.new(stringHashDjb2, stringEq);
+algorithm
+  for jac in matrices loop
+    if jacobian(jac, jac.matrixName, c) then
+      UnorderedSet.add(jac.matrixName, names);
+    end if;
+  end for;
+end jacobians;
+
+function jacobian
+  "A Jacobian of the old backend, which has its sparsity pattern and coloring
+   from omc: for each column the start of its rows, the row indices and the
+   color of each column (from 1); and its nonlinear pattern as
+   generateStaticNonlinearData builds it. Nothing if it has neither."
+  input SimCode.JacobianMatrix jac;
+  input String name;
+  input Columns c;
+  output Boolean written = false;
+protected
+  list<tuple<Integer, list<Integer>>> pattern;
+  list<list<Integer>> colors;
+  array<Integer> colorOf;
+  Integer start, nnz, color, nonlinearStart;
+algorithm
+  // A Jacobian of the new backend has its pattern in sparsityMatrix and its
+  // coloring computed at runtime.
+  if match jac.sparsityMatrix case SimCode.Sparsity.EMPTY() then false; else true; end match then
+    return;
+  end if;
+  (pattern, colors) := if jac.isAdjoint then (jac.sparsityT, jac.coloredRows) else (jac.sparsity, jac.coloredCols);
+  if listEmpty(pattern) and listEmpty(jac.nonlinear) then
+    return;
+  end if;
+  if jac.isAdjoint and listEmpty(colors) and not listEmpty(pattern) then
+    Error.addInternalError(getInstanceName() + ": no row coloring for the adjoint Jacobian " + name, sourceInfo());
+    fail();
+  end if;
+  start := Vector.size(c.indices);
+  nnz := 0;
+  color := 0;
+  if not listEmpty(pattern) then
+    nnz := lengthEntries(pattern);
+    pushCounts(pattern, c);
+    pushEntries(pattern, c);
+    colorOf := arrayCreate(listLength(pattern), 0);
+    for columns in colors loop
+      color := color + 1;
+      for column in columns loop
+        arrayUpdate(colorOf, column + 1, color);
+      end for;
+    end for;
+    Vector.appendArray(c.indices, colorOf);
+    if not jac.isAdjoint then
+      color := jac.maxColorCols;
+    end if;
+  end if;
+  nonlinearStart := Vector.size(c.indices);
+  if not listEmpty(jac.nonlinear) then
+    pushNonlinear(jac.nonlinear, jac.nonlinearT, c);
+  end if;
+  for v in {internString(name, c), listLength(pattern), nnz, color, start,
+            listLength(jac.nonlinearT), listLength(jac.nonlinear), lengthEntries(jac.nonlinear), nonlinearStart} loop
+    Vector.push(c.jacobians, v);
+  end for;
+  written := true;
+end jacobian;
+
+function pushCounts
+  "The starts of the entries of each element: 0, then the running sums."
+  input list<tuple<Integer, list<Integer>>> pattern;
+  input Columns c;
+protected
+  Integer n = 0;
+algorithm
+  Vector.push(c.indices, n);
+  for element in pattern loop
+    n := n + listLength(Util.tuple22(element));
+    Vector.push(c.indices, n);
+  end for;
+end pushCounts;
+
+function pushEntries
+  input list<tuple<Integer, list<Integer>>> pattern;
+  input Columns c;
+algorithm
+  for element in pattern loop
+    for i in Util.tuple22(element) loop
+      Vector.push(c.indices, i);
+    end for;
+  end for;
+end pushEntries;
+
+function pushNonlinear
+  "indexVar, indexEqn, columns and rows as generateStaticNonlinearData fills
+   them: both index vectors from the counts of nonlinearT, the columns from
+   nonlinearT, the rows from nonlinear; each as long as the runtime copies."
+  input list<tuple<Integer, list<Integer>>> nonlinear;
+  input list<tuple<Integer, list<Integer>>> nonlinearT;
+  input Columns c;
+protected
+  Integer start = Vector.size(c.indices), numVars = listLength(nonlinearT);
+  list<Integer> starts;
+algorithm
+  pushCounts(nonlinearT, c);
+  starts := list(Vector.getNoBounds(c.indices, start + k) for k in 1:numVars + 1);
+  pushPadded(starts, listLength(nonlinear) + 1, c);
+  pushPadded(List.flatten(list(Util.tuple22(element) for element in nonlinearT)), lengthEntries(nonlinear), c);
+  pushEntries(nonlinear, c);
+end pushNonlinear;
+
+function pushPadded
+  "The first n values, with zeros after the end of the list."
+  input list<Integer> values;
+  input Integer n;
+  input Columns c;
+protected
+  list<Integer> rest = values;
+  Integer v;
+algorithm
+  for k in 1:n loop
+    if listEmpty(rest) then
+      Vector.push(c.indices, 0);
+    else
+      v :: rest := rest;
+      Vector.push(c.indices, v);
+    end if;
+  end for;
+end pushPadded;
+
+function lengthEntries
+  input list<tuple<Integer, list<Integer>>> pattern;
+  output Integer n = 0;
+algorithm
+  for element in pattern loop
+    n := n + listLength(Util.tuple22(element));
+  end for;
+end lengthEntries;
+
+function nonlinearSystems
+  "The static data of the nonlinear systems that the runtime takes from the
+   init file (SimCodeCodegenUtil.nlsStaticDataInInitFile), with the systems
+   inside them."
+  input list<SimCode.SimEqSystem> eqs;
+  input SimCode.SimCode simCode;
+  input UnorderedSet<String> names;
+  input Columns c;
+algorithm
+  for eq in eqs loop
+    _ := match eq
+      case SimCode.SES_MIXED()
+        algorithm
+          nonlinearSystems({eq.cont}, simCode, names, c);
+        then ();
+      case SimCode.SES_NONLINEAR()
+        algorithm
+          nonlinearSystem(eq.nlSystem, eq.nlSystem.jacobianMatrix, eq.nlSystem.index, simCode, names, c);
+          // The casual set of dynamic tearing has the patterns of the strict set.
+          if isSome(eq.alternativeTearing) then
+            nonlinearSystem(Util.getOption(eq.alternativeTearing), eq.nlSystem.jacobianMatrix, eq.nlSystem.index,
+                            simCode, names, c);
+          end if;
+        then ();
+      else ();
+    end match;
+  end for;
+end nonlinearSystems;
+
+function nonlinearSystem
+  "{equation index, name of the Jacobian with the sparsity and nonlinear
+   patterns or \"\", number of iteration variables, start of their kinds and
+   indices}. A Jacobian without an entry of its own, e.g. one without column
+   equations, gets one named $NLS<index of the system it belongs to>."
+  input SimCode.NonlinearSystem nls;
+  input Option<SimCode.JacobianMatrix> patterns;
+  input Integer patternsIndex;
+  input SimCode.SimCode simCode;
+  input UnorderedSet<String> names;
+  input Columns c;
+protected
+  list<Integer> values;
+  String name;
+algorithm
+  nonlinearSystems(nls.eqs, simCode, names, c);
+  if SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, nls.jacobianMatrix, simCode) then
+    SOME(values) := SimCodeCodegenUtil.nlsStaticVariables(nls.crefs, simCode);
+    name := match patterns
+      local
+        SimCode.JacobianMatrix jm;
+      case SOME(jm) guard UnorderedSet.contains(jm.matrixName, names) then jm.matrixName;
+      case SOME(jm)
+        algorithm
+          name := "$NLS" + String(patternsIndex);
+          if not UnorderedSet.contains(name, names) then
+            if jacobian(jm, name, c) then
+              UnorderedSet.add(name, names);
+            end if;
+          end if;
+        then name;
+      else "";
+    end match;
+    for v in {nls.index, internString(name, c), listLength(nls.crefs), Vector.size(c.indices)} loop
+      Vector.push(c.nonlinearSystems, v);
+    end for;
+    for v in values loop
+      Vector.push(c.indices, v);
+    end for;
+  end if;
+end nonlinearSystem;
+
+function linearSystems
+  "{equation index, number of runs, start of the runs}: the runs of the
+   iteration variables of SimCodeCodegenUtil.simVarIndexRuns."
+  input list<SimCode.SimEqSystem> eqs;
+  input Columns c;
+algorithm
+  for eq in eqs loop
+    _ := match eq
+      case SimCode.SES_MIXED()
+        algorithm
+          linearSystems({eq.cont}, c);
+        then ();
+      case SimCode.SES_LINEAR()
+        algorithm
+          linearSystem(eq.lSystem, c);
+          if isSome(eq.alternativeTearing) then
+            linearSystem(Util.getOption(eq.alternativeTearing), c);
+          end if;
+        then ();
+      else ();
+    end match;
+  end for;
+end linearSystems;
+
+function linearSystem
+  input SimCode.LinearSystem ls;
+  input Columns c;
+protected
+  list<tuple<Integer, Integer, Integer, Integer, SimCodeVar.SimVar>> runs;
+  Integer pos, index, n, kind;
+algorithm
+  runs := SimCodeCodegenUtil.simVarIndexRuns(ls.vars);
+  for v in {ls.index, listLength(runs), Vector.size(c.indices)} loop
+    Vector.push(c.linearSystems, v);
+  end for;
+  for run in runs loop
+    (pos, index, n, kind, _) := run;
+    for v in {pos, index, n, kind} loop
+      Vector.push(c.indices, v);
+    end for;
+  end for;
+end linearSystem;
+
+function zeroCrossings
+  "The descriptions of the zero crossings or relations, one per iteration of
+   one in a for-loop; with equations, also {number of equations, start of the
+   equations} each."
+  input list<BackendDAE.ZeroCrossing> crossings;
+  input Vector<Integer> out;
+  input Boolean equations;
+  input Columns c;
+protected
+  String desc;
+  Integer n, start;
+algorithm
+  for zc in crossings loop
+    desc := Tpl.tplString2(ExpressionDumpTpl.dumpExp, zc.relation_, "");
+    n := match zc.iter
+      case SOME(iter) then BackendDAE.getSimIteratorSize(iter);
+      else 1;
+    end match;
+    start := Vector.size(c.indices);
+    if equations then
+      for i in zc.occurEquLst loop
+        Vector.push(c.indices, i);
+      end for;
+    end if;
+    for k in 1:n loop
+      Vector.push(out, internString(if isSome(zc.iter) then "[" + String(k) + "] " + desc else desc, c));
+      if equations then
+        Vector.push(out, listLength(zc.occurEquLst));
+        Vector.push(out, start);
+      end if;
+    end for;
+  end for;
+end zeroCrossings;
 
 function isU16
   input Integer i;

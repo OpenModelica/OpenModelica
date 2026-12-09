@@ -141,10 +141,6 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     "Settings",
     "StackOverflow",
     "BackendDAEEXT",
-    // Its `external "C"` bodies (`serializeJ`/`serializeC`) exist only as
-    // inline C snippets in the .mo's Include annotation; hand-written in
-    // `openmodelica_backend_tools/src/SerializeSparsityPattern.rs`.
-    "SerializeSparsityPattern",
     // All bodies are `external "C"` (result-file readers and comparison);
     // hand-written in `openmodelica_script_util/src/SimulationResults.rs`.
     "SimulationResults",

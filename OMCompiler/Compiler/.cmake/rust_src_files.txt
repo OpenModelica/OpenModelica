@@ -135,7 +135,6 @@ openmodelica_backend_opt/Cargo.toml
 openmodelica_backend_pipeline/Cargo.toml
 openmodelica_backend_tools/Cargo.toml
 openmodelica_backend_tools/src/CevalScriptOMSimulator_wasm.rs
-openmodelica_backend_tools/src/SerializeSparsityPattern.rs
 openmodelica_backend_types/Cargo.toml
 openmodelica_backend_util/Cargo.toml
 openmodelica_backend_util/src/BackendDAEEXT.rs

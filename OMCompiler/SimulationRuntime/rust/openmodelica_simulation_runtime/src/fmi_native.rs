@@ -474,6 +474,14 @@ fn setup(
             omc_fmu_init_free(init);
             return Err(msg);
         }
+        // As omc_fmu_init.c reads it: the file of an FMU has no GUID.
+        match omc_init::InitFile::read(&crate::model_data::init_file_path(md)) {
+            Ok(file) => crate::support::set_static_data(&file),
+            Err(e) => {
+                omc_fmu_init_free(init);
+                return Err(e);
+            }
+        }
         let fill = |start_only: c_int| omc_fmu_init_variables(init, (*data).modelData, start_only);
         omc_fmu_init_experiment(init, (*data).simulationInfo);
         crate::fmi::allocModelDataVars((*data).modelData, 0, td);

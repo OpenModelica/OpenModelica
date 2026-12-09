@@ -257,6 +257,11 @@ void omc_fmu_init_experiment(const OMC_FMU_INIT *init, SIMULATION_INFO *simulati
   simulationInfo->solverMethod = GC_strdup(init->solver ? init->solver : "");
 }
 
+const omc_init_bin* omc_fmu_init_bin(const OMC_FMU_INIT *init)
+{
+  return init->loaded ? &init->bin : NULL;
+}
+
 void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *md, int startOnly)
 {
   size_t first[NUM_ARRAYS], count[NUM_ARRAYS], i;

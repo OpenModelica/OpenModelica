@@ -591,14 +591,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("omc_is_string", Infallible);
         m.insert("omc_is_tuple", Infallible);
 
-        // ── SerializeSparsityPattern.mo writers ────────────────────────────
-        // Inline C snippets in the .mo's Include annotation;
-        // they throwStreamPrint on open/write failure. Hand-written as
-        // Result-returning functions in
-        // `openmodelica_backend/src/SerializeSparsityPattern.rs`.
-        m.insert("serializeC", Fallible);
-        m.insert("serializeJ", Fallible);
-
         m.insert("intMaxLit", Infallible);
         m.insert("realMaxLit", Infallible);
 

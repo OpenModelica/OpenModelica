@@ -190,9 +190,7 @@ pub fn initialize_linear_systems(data: *mut DATA, thread_data: *mut threadData_t
             ls.solverData[0] = Box::into_raw(scratch) as *mut c_void;
         }
 
-        if let Some(f) = ls.initializeStaticLSData {
-            unsafe { f(data, thread_data, ls, 1) };
-        }
+        crate::support::initialize_static_ls_data(data, thread_data, ls);
     }
     unsafe {
         omc_ls_inline = !(omclog::active(omclog::LS)

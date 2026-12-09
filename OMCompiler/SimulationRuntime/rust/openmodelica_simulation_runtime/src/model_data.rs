@@ -65,19 +65,26 @@ impl InitXml {
 /// C's `read_input`: the file `-f` names, else `<prefix>_init.bin` in
 /// `-inputPath`, the FMU's resources or the working directory.
 pub fn load_init(md: &MODEL_DATA) -> Result<InitXml, String> {
-    Ok(crate::init_bin::convert(read_init_file(md)?))
+    let file = read_init_file(md)?;
+    crate::support::set_static_data(&file);
+    Ok(crate::init_bin::convert(file))
 }
 
-pub fn read_init_file(md: &MODEL_DATA) -> Result<omc_init::InitFile, String> {
+/// The file `-f` names, else `<prefix>_init.bin` in `-inputPath`, the FMU's
+/// resources or the working directory.
+pub fn init_file_path(md: &MODEL_DATA) -> String {
     let prefix = cstr(md.modelFilePrefix);
     let flag =
         |ix: usize| unsafe { (crate::support::omc_flag[ix] != 0).then(|| cstr(crate::support::omc_flagValue[ix])) };
-    let path = flag(FLAG_F).unwrap_or_else(|| match flag(FLAG_INPUT_PATH) {
+    flag(FLAG_F).unwrap_or_else(|| match flag(FLAG_INPUT_PATH) {
         Some(dir) => format!("{dir}/{prefix}_init.bin"),
         None if !md.resourcesDir.is_null() => format!("{}/{prefix}_init.bin", cstr(md.resourcesDir)),
         None => format!("{prefix}_init.bin"),
-    });
-    let init = omc_init::InitFile::read(&path)?;
+    })
+}
+
+pub fn read_init_file(md: &MODEL_DATA) -> Result<omc_init::InitFile, String> {
+    let init = omc_init::InitFile::read(&init_file_path(md))?;
     let model_guid = cstr(md.modelGUID);
     if init.model.guid != model_guid {
         return Err(format!(

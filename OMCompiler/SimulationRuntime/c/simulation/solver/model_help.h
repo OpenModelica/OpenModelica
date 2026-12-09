@@ -111,6 +111,8 @@ void resetRelationsSettled(DATA *data);
 void copyStartValuestoInitValues(DATA *data);
 
 void printAllVars(DATA *data, int ringSegment, int stream);
+const char* zeroCrossingDescription(DATA *data, int i, int **out_EquationIndexes);
+const char* relationDescription(DATA *data, int i);
 void printRelations(DATA *data, int stream);
 void printZeroCrossings(DATA *data, int stream);
 int printCurrentStatesVector(int logLevel, double* states, DATA* data, double time);

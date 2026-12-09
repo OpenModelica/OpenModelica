@@ -33,7 +33,11 @@
 
 #include "arrayIndex.h"
 #include "../util/omc_error.h"
+#include "../util/integer_array.h"
+#include "jacobian_util.h"
+#include "simulation_input.h"
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -1117,3 +1121,95 @@ modelica_real getMaxFromScalarIdx(const SIMULATION_INFO *simulationInfo,
       throwStreamPrint(NULL, "getMaxFromScalarIdx only implemented for VAR_TYPE_REAL.");
   }
 }
+
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0 || defined(OMC_FMI_DAE_MODE) || \
+    !defined(OMC_NUM_LINEAR_SYSTEMS) || OMC_NUM_LINEAR_SYSTEMS>0
+static const SYSTEM_STATIC_DATA* systemStaticData(threadData_t *threadData, const SYSTEM_STATIC_DATA *systems,
+                                                  size_t n, int equationIndex)
+{
+  const SYSTEM_STATIC_DATA *sys = findSystemStaticData(systems, n, equationIndex);
+  if (!sys) {
+    throwStreamPrint(threadData, "The init file has no static data of the system %d.", equationIndex);
+  }
+  return sys;
+}
+#endif
+
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0 || defined(OMC_FMI_DAE_MODE)
+/**
+ * @brief The nominal, min and max of the iteration variables of a nonlinear
+ * system, and the patterns of its Jacobian, from the init file.
+ */
+void initializeStaticNLSData(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* sysData,
+                             modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  const SYSTEM_STATIC_DATA *sys = systemStaticData(threadData, s ? s->nonlinearSystems : NULL,
+                                                   s ? s->nNonlinearSystems : 0, (int) sysData->equationIndex);
+  const JACOBIAN_SPARSITY *jac = findJacobianSparsity(data->modelData, sys->jacobian);
+  unsigned int i;
+  for (i = 0; i < sys->count; i++) {
+    const int kind = sys->values[2 * i], index = sys->values[2 * i + 1];
+    if (kind == 1 || kind == 2) {
+      const enum var_kind k = kind == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
+      sysData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, k, index);
+      sysData->nominalSign[i] = getNominalSignFromScalarIdx(data->simulationInfo, data->modelData, k, index);
+      sysData->min[i] = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, k, index);
+      sysData->max[i] = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, k, index);
+    } else if (kind == 3 || kind == 4) {
+      const INTEGER_ATTRIBUTE *a = kind == 4 ? &data->modelData->integerParameterData[index].attribute
+                                             : &data->modelData->integerVarsData[index].attribute;
+      sysData->positiveNominal[i] = 1.0;
+      sysData->min[i] = integer_get(a->min, 0);
+      sysData->max[i] = integer_get(a->max, 0);
+    } else {
+      sysData->positiveNominal[i] = 1.0;
+      sysData->min[i] = -DBL_MAX;
+      sysData->max[i] = DBL_MAX;
+    }
+  }
+  if (initSparsePattern) {
+    sysData->sparsePattern = jac && jac->pattern ? omc_jacobian_sparsity(data, threadData, sys->jacobian) : NULL;
+  }
+  if (initNonlinearPattern && jac && jac->nonlinearPattern) {
+    sysData->nonlinearPattern = copyNonlinearPattern(jac->nonlinearPattern);
+  }
+}
+
+void freeStaticNLSData(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* sysData)
+{
+  freeSparsePattern(sysData->sparsePattern);
+  sysData->sparsePattern = NULL;
+}
+#endif
+
+#if !defined(OMC_NUM_LINEAR_SYSTEMS) || OMC_NUM_LINEAR_SYSTEMS>0
+/**
+ * @brief The nominal, min and max of the iteration variables of a linear
+ * system, from the init file.
+ */
+void initializeStaticLSData(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  const SYSTEM_STATIC_DATA *sys = systemStaticData(threadData, s ? s->linearSystems : NULL,
+                                                   s ? s->nLinearSystems : 0, (int) linearSystemData->equationIndex);
+  unsigned int r;
+  int k;
+  for (r = 0; r < sys->count; r++) {
+    const int *run = &sys->values[4 * r];
+    const enum var_kind kind = run[3] == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
+    for (k = 0; k < run[2]; k++) {
+      const int i = run[0] + k;
+      if (run[3] == 0) {
+        linearSystemData->positiveNominal[i] = 1.0;
+        linearSystemData->min[i] = -DBL_MAX;
+        linearSystemData->max[i] = DBL_MAX;
+      } else {
+        linearSystemData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, kind, run[1] + k);
+        linearSystemData->min[i] = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, run[1] + k);
+        linearSystemData->max[i] = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, run[1] + k);
+      }
+    }
+  }
+}
+#endif
