@@ -33,6 +33,7 @@
 
 #include "arrayIndex.h"
 #include "../util/omc_error.h"
+#include "../util/omc_strdup.h"
 #include "../util/integer_array.h"
 #include "jacobian_util.h"
 #include "simulation_input.h"
@@ -693,7 +694,7 @@ void computeAliasIndex(size_t *varsIndex,
  * @param ndims Number of dimensions.
  * @param dims  Size of each dimension.
  * @param k     Element in row-major order.
- * @return      `name[i,j,...]`, allocated with `strdup`.
+ * @return      `name[i,j,...]`, allocated with `malloc`.
  */
 char *omc_array_element_name(const char *name, int ndims, const modelica_integer *dims, size_t k)
 {
@@ -715,7 +716,7 @@ char *omc_array_element_name(const char *name, int ndims, const modelica_integer
   if (pos < (int) sizeof(buf)) {
     snprintf(buf + pos, sizeof(buf) - pos, "]");
   }
-  return strdup(buf);
+  return omc_strdup(buf);
 }
 
 void computeVarIndices(SIMULATION_INFO *simulationInfo,

@@ -875,7 +875,7 @@ static char* assertValuesText(const char *format, const double *values)
   return out;
 }
 
-void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, void *warning,
+void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, omc_any_function warning,
                             modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow,
                             modelica_boolean initial, double time, const char *format, int isInteger, double value)
 {
@@ -980,7 +980,7 @@ void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int in
 
 /* omc_assert(threadData, omc_dummyFileInfo, msg) of a function, or of an
  * equation `raise`, which is omc_assert_withEquationIndexes. */
-void omc_assert_message(threadData_t *threadData, void *raise, const int *equationIndexes, const char *msg)
+void omc_assert_message(threadData_t *threadData, omc_any_function raise, const int *equationIndexes, const char *msg)
 {
   if (raise) {
     ((void (*)(threadData_t*, FILE_INFO, const int*, const char*, ...)) raise)(threadData, omc_dummyFileInfo, equationIndexes, "%s", msg);
@@ -1036,7 +1036,7 @@ void omc_print(const char *s)
   fputs(s, stdout);
 }
 
-void omc_terminate_message(void *terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
+void omc_terminate_message(omc_any_function terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
                            int readonly, const char *msg)
 {
   FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
@@ -1044,7 +1044,7 @@ void omc_terminate_message(void *terminate, const char *file, int lineStart, int
 }
 
 void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
-                         int colEnd, int readonly, const int *equationIndexes, int flags, void *raise,
+                         int colEnd, int readonly, const int *equationIndexes, int flags, omc_any_function raise,
                          modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
                          double time, const char *cond, const char *valueFormat, const double *values,
                          const char *msg)

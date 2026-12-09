@@ -74,10 +74,13 @@ void omc_assert_function(threadData_t*,FILE_INFO info, const char *msg, ...);
  * omc_assert_withEquationIndexes or, for a warning,
  * omc_assert_warning_withEquationIndexes. valueFormat and values give the
  * values of the variables in the condition. */
+/* A function of any type: the raise, warning and terminate functions of the
+ * helpers below, which cast it back to its type. */
+typedef void (*omc_any_function)(void);
 /* The simulation arm of the code generator's assertCommonVar, for native code:
  * `format` has one conversion, %d when isInteger and else a double's. `warning`
  * is omc_assert_warning. */
-void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, void *warning,
+void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, omc_any_function warning,
                             modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow,
                             modelica_boolean initial, double time, const char *format, int isInteger, double value);
 void omc_invalid_root(threadData_t *threadData, const char *file, int line, double base, double exponent);
@@ -101,7 +104,7 @@ void omc_inferred_clock_warning(void);
 void omc_assert_state_sets(int nStateSets, int index);
 /* The ASUB of an array literal with an index out of bounds. */
 void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int index, int n);
-void omc_assert_message(threadData_t *threadData, void *raise, const int *equationIndexes, const char *msg);
+void omc_assert_message(threadData_t *threadData, omc_any_function raise, const int *equationIndexes, const char *msg);
 void omc_print(const char *s);
 void omc_inconsistent_initial_equation(double res, const char *exp);
 void omc_ls_solving_message(int index, double time);
@@ -112,10 +115,10 @@ void omc_start_message_integer(const char *name, int value);
 /* The message of a reinit: `format` has one conversion for a double. */
 void omc_reinit_message(const char *format, double value);
 /* `terminate` is omc_terminate. */
-void omc_terminate_message(void *terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
+void omc_terminate_message(omc_any_function terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
                            int readonly, const char *msg);
 void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
-                         int colEnd, int readonly, const int *equationIndexes, int flags, void *raise,
+                         int colEnd, int readonly, const int *equationIndexes, int flags, omc_any_function raise,
                          modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
                          double time, const char *cond, const char *valueFormat, const double *values,
                          const char *msg);
