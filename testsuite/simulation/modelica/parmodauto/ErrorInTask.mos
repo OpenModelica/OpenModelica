@@ -29,7 +29,7 @@ getErrorString();
 echo(false);
 
 setCommandLineOptions("--parmodauto --simCodeTarget=C");
-res := simulate(ErrorInTask, stopTime=1, simflags="-parmodNumThreads=4");
+res := simulate(ErrorInTask, stopTime=1, simflags="-parmodNumThreads=4 -parmodClustering=none");
 failed := res.resultFile == "";
 integratorFailed := regexBool(res.messages, "Integrator failed. [|] Simulation terminated at time 0.5864");
 err := getErrorString();
