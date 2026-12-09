@@ -319,7 +319,7 @@ void QwtLegendLabel::paintEvent( QPaintEvent* e )
         iconRect.setSize( m_data->icon.size() / devicePixelRatio );
         iconRect.moveCenter( QPoint( iconRect.center().x(), cr.center().y() ) );
 
-        painter.drawPixmap( iconRect, m_data->icon );
+        painter.drawPixmap( iconRect.topLeft(), m_data->icon );
     }
 
     painter.restore();
