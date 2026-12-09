@@ -47,7 +47,7 @@ simulate(underdetermined_init); getErrorString();
 //
 // Created Start Equations for balancing the Initialization (1):
 // ***************************************************************
-// 	[SCAL] (1) y = $START.y; ($RES_SIM_6)
+// 	[SCAL] (1) y = $START.y; ($RES_SIM_12)
 //
 // record SimulationResult
 //     resultFile = "underdetermined_init_res.mat",
