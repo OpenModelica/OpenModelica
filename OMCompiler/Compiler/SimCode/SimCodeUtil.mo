@@ -1882,7 +1882,7 @@ tuple<Integer /*uniqueEqIndex*/,
       list<tuple<Integer,Integer>> /*eqBackendSimCodeMapping*/,
       SimCode.BackendMapping  /*backendSimCodeMapping*/,
       Integer  /*sccOffset*/>;
-protected type CreateEquationsForSystemsArg = tuple<BackendDAE.Shared, Boolean, list<BackendDAE.Variables>>;
+protected type CreateEquationsForSystemsArg = tuple<BackendDAE.Shared, Boolean, Option<BackendDAE.Variables> /*all variables, to mark the time-varying equations*/>;
 
 protected function createEquationsForSystems "Some kind of comments would be very helpful!"
   input BackendDAE.EqSystems inSysts;
@@ -1916,7 +1916,12 @@ protected
   list<Integer> offsets = eqOffsets;
 algorithm
   try
-    arg := (shared, createAlgebraicEquations, list(s.orderedVars for s in inSysts));
+    // IDA perturbs the parameters to get the sensitivities; the HPCOM task graph keeps all blocks in the ODE system.
+    arg := (shared, createAlgebraicEquations,
+      if Flags.isSet(Flags.TIME_INVARIANT_BLOCKS) and not Flags.getConfigBool(Flags.CALCULATE_SENSITIVITIES) and
+         not (Flags.isSet(Flags.HPCOM) or Flags.isSet(Flags.MULTIRATE_PARTITION)) and
+         not BackendDAEUtil.isInitializationDAE(shared)
+      then SOME(BackendVariable.listVar1(BackendVariable.equationSystemsVarsLst(inSysts))) else NONE());
     zcVars := BackendDAEUtil.zeroCrossingVarIndices(inSysts, inAllZeroCrossings);
     if Config.simCodeTarget() == "C" or Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm" then
       SimCode.SPATIAL_DISTRIBUTION_INFO(spatialDistributions=spatialDistributions) := extractSpatialDistributionInfo(BackendDAE.DAE(inSysts, shared));
@@ -1972,7 +1977,7 @@ algorithm
       SimCode.BackendMapping backendMapping;
       BackendDAE.Shared shared;
       Boolean createAlgebraicEquations;
-      list<BackendDAE.Variables> allVars;
+      Option<BackendDAE.Variables> allVars;
     case BackendDAE.MATCHING(ass1=ass1, comps=comps)
       algorithm
         if Flags.isSet(Flags.BLT_MATRIX_DUMP) then
@@ -1991,15 +1996,13 @@ algorithm
         stateeqnsmark := BackendDAEUtil.markStateEquations(syst, stateeqnsmark, ass1);
         stateeqnsmark := BackendDAEUtil.markZeroCrossingEquations(syst, spatialVars, stateeqnsmark, ass1);
         zceqnsmarks := BackendDAEUtil.markZeroCrossingEquations(syst, zcVars, zceqnsmarks, ass1);
-        // IDA perturbs the parameters to get the sensitivities; the HPCOM task graph keeps all blocks in the ODE system.
-        if Flags.isSet(Flags.TIME_INVARIANT_BLOCKS) and not Flags.getConfigBool(Flags.CALCULATE_SENSITIVITIES) and
-           not (Flags.isSet(Flags.HPCOM) or Flags.isSet(Flags.MULTIRATE_PARTITION)) and
-           not BackendDAEUtil.isInitializationDAE(shared) then
-          varyingeqnsmarks := BackendDAEUtil.markTimeVaryingEquations(syst, shared, comps, allVars,
+        varyingeqnsmarks := match allVars
+          local
+            BackendDAE.Variables vars;
+          case SOME(vars) then BackendDAEUtil.markTimeVaryingEquations(syst, shared, comps, vars,
             arrayCreate(BackendDAEUtil.equationArraySizeDAE(syst), 0));
-        else
-          varyingeqnsmarks := arrayCreate(BackendDAEUtil.equationArraySizeDAE(syst), 1);
-        end if;
+          else arrayCreate(BackendDAEUtil.equationArraySizeDAE(syst), 1);
+        end match;
 
         (odeEquations1, algebraicEquations1, allEquations1, equationsForZeroCrossings1, timeInvariantEquations1,
          uniqueEqIndex, tempvars, eqSccMapping, eqBackendSimCodeMapping, backendMapping) :=
