@@ -150,12 +150,12 @@ fn compile_native_constructor(
             _ => {
                 let size = c_records::layout(t).map_or(c_arrays::BASE_ARRAY_SIZE, |l| l.size);
                 c_records::copy_bytes(&mut ctx, input, dst, size);
-                match c_arrays::value_array(t) {
-                    Some(_) => {
+                match c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() {
+                    true => {
                         ctx.emit(I::LocalGet(dst));
                         ctx.emit(c_arrays::call("omc_array_retain", &[c_arrays::A::P], None));
                     }
-                    None => c_records::emit_rc(&mut ctx, t, "retain", dst)?,
+                    false => c_records::emit_rc(&mut ctx, t, "retain", dst)?,
                 }
             }
         }

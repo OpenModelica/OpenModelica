@@ -1053,6 +1053,7 @@ pub(super) fn system_parts(
             | E::SES_ENTWINED_ASSIGN { .. }
             | E::SES_IFEQUATION { .. }
             | E::SES_ALGORITHM { .. }
+            | E::SES_INVERSE_ALGORITHM { .. }
             | E::SES_WHEN { .. }
             | E::SES_MIXED { .. }
             | E::SES_LINEAR {

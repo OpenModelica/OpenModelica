@@ -1764,9 +1764,13 @@ impl<'a> FnCtx<'a> {
         match op {
             W::ASSIGN { left, right, .. } => compile_assign(self, left, right),
             W::REINIT { stateVar, value, .. } => {
+                let ty = openmodelica_frontend_base::ComponentReference::crefTypeConsiderSubs(stateVar)
+                    .ok()
+                    .filter(|t| matches!(&**t, DAE::Type::T_ARRAY { .. }))
+                    .unwrap_or_else(crate::CodegenWasmJit::t_real);
                 let lhs = DAE::Exp::CREF {
                     componentRef: stateVar.clone(),
-                    ty: crate::CodegenWasmJit::t_real(),
+                    ty,
                 };
                 compile_assign(self, &lhs, value)?;
                 emit_reinit_note(self, stateVar)

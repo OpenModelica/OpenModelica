@@ -770,24 +770,24 @@ pub(super) fn compile_tsub(
     ix: i32,
 ) -> Result<Option<WTy>> {
     let scalar = |r: &SigTy| matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool);
-    let Some((local, r)) = tsub_output(ctx, path, args, attr, ix, scalar)? else {
+    let Some((locals, r)) = tsub_output(ctx, path, args, attr, ix, scalar)? else {
         return Ok(None);
     };
-    ctx.emit(we::Instruction::LocalGet(local));
+    ctx.emit(we::Instruction::LocalGet(locals[0]));
     Ok(Some(r.wty()))
 }
 
-/// Output `ix` of a call whose type `accept` takes, in a local; the String
-/// outputs that are dropped are released. `None` if the function is not
-/// native.
-fn tsub_output(
+/// Output `ix` of a call whose type `accept` takes, in locals (one per field
+/// of a flat record); the String outputs that are dropped are released.
+/// `None` if the function is not native.
+pub(super) fn tsub_output(
     ctx: &mut FnCtx,
     path: &Absyn::Path,
     args: &List<metamodelica::Ref<DAE::Exp>>,
     attr: &DAE::CallAttributes,
     ix: i32,
     accept: impl Fn(&SigTy) -> bool,
-) -> Result<Option<(u32, SigTy)>> {
+) -> Result<Option<(Vec<u32>, SigTy)>> {
     if attr.builtin || attr.isFunctionPointerCall {
         return Ok(None);
     }
@@ -811,7 +811,7 @@ fn tsub_output(
             release_string(ctx, o[0]);
         }
     }
-    Ok(Some((outs[k][0], r)))
+    Ok(Some((outs[k].clone(), r)))
 }
 
 /// An `if` whose condition almost never holds: the `nop` in front marks it, as
@@ -1071,7 +1071,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         DAE::Exp::TSUB { exp, ix, .. } if let DAE::Exp::CALL { path, expLst, attr } = &**exp => {
             let string = |r: &SigTy| *r == SigTy::Str;
             return match tsub_output(ctx, path, expLst, attr, *ix, string)? {
-                Some((local, _)) => Ok(local),
+                Some((locals, _)) => Ok(locals[0]),
                 None => Err(NOT_LOWERED),
             };
         }
@@ -1680,7 +1680,11 @@ pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Re
         return Err("CodegenWasmJit: reinit of this variable is not lowered for a C model");
     }
     ctx.emit(Op::CStr(format!("reinit {name} = %g").as_str().into()));
-    match compile_sim_cref_read(ctx, state)? {
+    // `cref(stateVar)` of an array is its first element.
+    let first =
+        openmodelica_frontend_base::ComponentReference::crefArrayGetFirstCref(&metamodelica::Ref::new(state.clone()))
+            .map_err(|_| "CodegenWasmJit: reinit of this variable is not lowered for a C model")?;
+    match compile_sim_cref_read(ctx, &first)? {
         Some(WTy::F64) => {}
         _ => return Err("CodegenWasmJit: reinit of a variable that is not a Real"),
     }

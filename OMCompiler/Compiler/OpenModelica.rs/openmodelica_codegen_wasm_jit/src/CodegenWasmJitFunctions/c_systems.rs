@@ -603,20 +603,22 @@ pub(crate) fn emit_ls_matrix(
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     ctx.eq = index;
-    for (n, (row, col, exp)) in entries.iter().enumerate() {
-        ctx.emit(I::I32Const(*row));
-        ctx.emit(I::I32Const(*col));
-        let w = compile_exp(ctx, exp)?;
-        coerce(ctx, w, WTy::F64);
-        ctx.emit(I::I32Const(n as i32));
-        ctx.emit(I::LocalGet(2));
-        ctx.emit(I::LocalGet(1));
-        ctx.emit(I::LocalGet(2));
-        ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setAElement) as u32));
-        const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
-        ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
-    }
-    Ok(())
+    in_return_block(ctx, |ctx| {
+        for (n, (row, col, exp)) in entries.iter().enumerate() {
+            ctx.emit(I::I32Const(*row));
+            ctx.emit(I::I32Const(*col));
+            let w = compile_exp(ctx, exp)?;
+            coerce(ctx, w, WTy::F64);
+            ctx.emit(I::I32Const(n as i32));
+            ctx.emit(I::LocalGet(2));
+            ctx.emit(I::LocalGet(1));
+            ctx.emit(I::LocalGet(2));
+            ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setAElement) as u32));
+            const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
+            ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
+        }
+        Ok(())
+    })
 }
 
 /// `setLinearVectorb`: `linearSystemData->setBElement(n, exp, ...)`.
@@ -624,17 +626,32 @@ pub(crate) fn emit_ls_vector(ctx: &mut FnCtx, index: i32, exps: &[metamodelica::
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     ctx.eq = index;
-    for (n, exp) in exps.iter().enumerate() {
-        ctx.emit(I::I32Const(n as i32));
-        let w = compile_exp(ctx, exp)?;
-        coerce(ctx, w, WTy::F64);
-        ctx.emit(I::LocalGet(2));
-        ctx.emit(I::LocalGet(1));
-        ctx.emit(I::LocalGet(2));
-        ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setBElement) as u32));
-        const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
-        ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
-    }
+    in_return_block(ctx, |ctx| {
+        for (n, exp) in exps.iter().enumerate() {
+            ctx.emit(I::I32Const(n as i32));
+            let w = compile_exp(ctx, exp)?;
+            coerce(ctx, w, WTy::F64);
+            ctx.emit(I::LocalGet(2));
+            ctx.emit(I::LocalGet(1));
+            ctx.emit(I::LocalGet(2));
+            ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setBElement) as u32));
+            const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
+            ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
+        }
+        Ok(())
+    })
+}
+
+/// `body` before C's `_return:`, where the arrays that it made are released.
+fn in_return_block(ctx: &mut FnCtx, body: impl FnOnce(&mut FnCtx) -> Result<()>) -> Result<()> {
+    let first = ctx.c_slots.len();
+    ctx.emit(we::Instruction::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    body(ctx)?;
+    ctx.emit(we::Instruction::End);
+    ctx.c_return = outer;
+    let slots = ctx.c_slots[first..].to_vec();
+    super::c_arrays::release_slots(ctx, &slots);
     Ok(())
 }
 

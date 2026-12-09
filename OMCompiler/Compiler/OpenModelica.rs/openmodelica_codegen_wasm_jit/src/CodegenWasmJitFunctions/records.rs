@@ -1222,6 +1222,12 @@ pub(super) fn emit_elem_addr(
 /// heap result is owned (+1), so it must be released, not merely dropped. Shared
 /// by `STMT_NORETCALL` and the `when`-body `NORETCALL` operator.
 pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<()> {
+    // A literal as a statement, which `algStmtNoretcall` makes no code for.
+    if matches!(exp, DAE::Exp::SHARED_LITERAL { .. })
+        || matches!(exp, DAE::Exp::ARRAY { array, .. } if array.is_empty())
+    {
+        return Ok(());
+    }
     if ctx.c_mode() && c_runtime::emit_noretcall(ctx, exp)? {
         return Ok(());
     }

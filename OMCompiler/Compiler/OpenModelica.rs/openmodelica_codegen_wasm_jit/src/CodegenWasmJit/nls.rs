@@ -26,13 +26,26 @@ impl ArrayDimsScope {
             let mut d = d.borrow_mut();
             for list in super::resizable::all_var_lists(vars) {
                 for sv in lst(list) {
-                    let Some(dims) = lst(&sv.numArrayElement)
+                    // `numArrayElement` also has the dimensions of the arrays
+                    // of the prefix: the last ones are the variable's.
+                    let mut node = &sv.name;
+                    while let DAE::ComponentRef::CREF_QUAL { componentRef, .. } = &**node {
+                        node = componentRef;
+                    }
+                    let DAE::ComponentRef::CREF_IDENT { subscriptLst, .. } = &**node else {
+                        continue;
+                    };
+                    let n = lst(subscriptLst).count();
+                    let Some(all) = lst(&sv.numArrayElement)
                         .map(|s| s.trim().parse::<u32>().ok())
                         .collect::<Option<Vec<u32>>>()
-                        .filter(|dims| !dims.is_empty())
                     else {
                         continue;
                     };
+                    if n == 0 || all.len() < n {
+                        continue;
+                    }
+                    let dims = all[all.len() - n..].to_vec();
                     let Ok(base) = openmodelica_frontend_dump::ComponentReferenceBasics::crefStripLastSubs(&sv.name)
                     else {
                         continue;

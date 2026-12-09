@@ -250,6 +250,18 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                 }
             }
         }
+        // `daeExpTsub` of a flat record output.
+        E::TSUB { exp, ix, .. }
+            if ctx.c_mode()
+                && let E::CALL { path, expLst, attr } = &**exp
+                && let Some((vals, _)) =
+                    c_runtime::tsub_output(ctx, path, expLst, attr, *ix, |r| flat_fields(r).is_some())? =>
+        {
+            if vals.len() != fields.len() {
+                return Err("CodegenNative: tuple subscript of this type not lowered");
+            }
+            return Ok(vals);
+        }
         E::IFEXP {
             expCond,
             expThen,
