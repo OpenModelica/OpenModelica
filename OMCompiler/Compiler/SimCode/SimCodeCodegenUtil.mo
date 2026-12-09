@@ -1328,40 +1328,93 @@ public function isWholeResizableArray
 end isWholeResizableArray;
 
 public function nlsStaticVariables
-  "The iteration variables of a nonlinear system as generateStaticInitialData
-   sets their nominal, min and max: a kind and an index each, the kind 0 for
-   the defaults, 1 and 2 for a Real variable and parameter, 3 and 4 for an
-   Integer variable and parameter. NONE() if the data is generated: for a whole
-   resizable array or an element of a non-scalarized array."
+  "The iteration variables of a nonlinear system as the runtime finds their
+   nominal, min and max: a kind, the index of the array variable and the
+   position of the element in it. The kind is 0 for the defaults, 1 and 2 for
+   a Real variable and parameter, 3 and 4 for an Integer variable and
+   parameter. NONE() if generated code must find them: for a whole resizable
+   array or an element whose position is not constant."
   input list<DAE.ComponentRef> crefs;
   input SimCode.SimCode simCode;
   output Option<list<Integer>> values;
 protected
   list<Integer> out = {};
-  SimCodeVar.SimVar var;
-  Integer kind, index;
+  Integer kind, index, element;
 algorithm
   for cr in crefs loop
     if isWholeResizableArray(cr, cref2simvar(cr, simCode)) then
       values := NONE();
       return;
     end if;
-    var := cref2simvar(ComponentReference.crefRemovePrePrefix(cr), simCode);
-    (kind, index) := match var
-      case SimCodeVar.SIMVAR(type_ = DAE.T_REAL())
-        then if var.index < 0 then (0, 0) else (if isParamVarKind(var.varKind) then 2 else 1, var.index);
-      case SimCodeVar.SIMVAR(type_ = DAE.T_INTEGER())
-        then if var.index < 0 then (-1, 0) else (if isParamVarKind(var.varKind) then 4 else 3, var.index);
-      else if simCode.scalarized then (0, 0) else (-1, 0);
-    end match;
+    (kind, index, element) := iterationVariable(ComponentReference.crefRemovePrePrefix(cr), simCode);
     if kind < 0 then
       values := NONE();
       return;
     end if;
-    out := index :: kind :: out;
+    out := element :: index :: kind :: out;
   end for;
   values := SOME(listReverse(out));
 end nlsStaticVariables;
+
+protected function iterationVariable
+  "See nlsStaticVariables; the kind -1 if generated code must find it."
+  input DAE.ComponentRef cr;
+  input SimCode.SimCode simCode;
+  output Integer kind = 0;
+  output Integer index = 0;
+  output Integer element = 0;
+protected
+  SimCodeVar.SimVar var;
+algorithm
+  if not simCode.scalarized and not listEmpty(ComponentReferenceBasics.crefSubs(cr)) then
+    (kind, index, element) := arrayElement(cr, simCode);
+    return;
+  end if;
+  var := cref2simvar(cr, simCode);
+  (kind, index) := match var
+    case SimCodeVar.SIMVAR(type_ = DAE.T_REAL())
+      then if var.index < 0 then (0, 0) else (if isParamVarKind(var.varKind) then 2 else 1, var.index);
+    case SimCodeVar.SIMVAR(type_ = DAE.T_INTEGER())
+      then if var.index < 0 then (-1, 0) else (if isParamVarKind(var.varKind) then 4 else 3, var.index);
+    else (0, 0);
+  end match;
+end iterationVariable;
+
+protected function arrayElement
+  "An element of an array of non-scalarized code as staticArrayElementData
+   finds it: the array variable and the row-major position of the element. The
+   defaults for other crefs, the kind -1 if a dimension is not constant."
+  input DAE.ComponentRef cr;
+  input SimCode.SimCode simCode;
+  output Integer kind = 0;
+  output Integer index = 0;
+  output Integer element = 0;
+protected
+  list<DAE.Subscript> subs;
+  list<DAE.Dimension> dims;
+  SimCodeVar.SimVar var;
+  DAE.Dimension dim;
+algorithm
+  subs := ComponentReferenceBasics.crefSubs(ComponentReference.crefArrayGetFirstCref(cr));
+  dims := ComponentReferenceBasics.crefDims(cr);
+  if listEmpty(subs) or listLength(dims) <> listLength(subs) or not ComponentReference.crefIsScalarWithAllConstSubs(cr) then
+    return;
+  end if;
+  var := cref2simvar(ComponentReference.crefStripSubs(cr), simCode);
+  if var.index < 0 or not Types.isReal(var.type_) then
+    return;
+  end if;
+  for sub in subs loop
+    dim :: dims := dims;
+    if element > 0 and not Expression.dimensionKnown(dim) then
+      kind := -1;
+      return;
+    end if;
+    element := (if element > 0 then element * Expression.dimensionSize(dim) else 0) + ExpressionBasics.subscriptInt(sub) - 1;
+  end for;
+  kind := if isParamVarKind(var.varKind) then 2 else 1;
+  index := var.index;
+end arrayElement;
 
 protected function isParamVarKind
   input BackendDAE.VarKind kind;
@@ -1374,18 +1427,12 @@ algorithm
 end isParamVarKind;
 
 public function nlsStaticDataInInitFile
-  "Whether the runtime takes the static data of the nonlinear system from the
-   init file, see nlsStaticVariables; a Jacobian of the new backend has its
-   sparsity pattern in generated code."
+  "Whether the runtime takes the nominal, min and max of the iteration
+   variables of the nonlinear system from the init file, see
+   nlsStaticVariables."
   input list<DAE.ComponentRef> crefs;
-  input Option<SimCode.JacobianMatrix> jacobian;
   input SimCode.SimCode simCode;
-  output Boolean b;
-algorithm
-  b := match jacobian
-    case SOME(SimCode.JAC_MATRIX(sparsityMatrix = SimCode.Sparsity.SPARSITY())) then false;
-    else isSome(nlsStaticVariables(crefs, simCode));
-  end match;
+  output Boolean b = isSome(nlsStaticVariables(crefs, simCode));
 end nlsStaticDataInInitFile;
 
 public function residualOffsetExp
@@ -2371,6 +2418,33 @@ algorithm
   end if;
   runs := listReverse(runs);
 end simVarIndexRuns;
+
+public function linearSystemRuns
+  "The iteration variables of a linear system as runs (position in the list,
+   array index, element, length, kind), see simVarIndexRuns. In code that is
+   not scalarized each variable is a run of its own, the defaults for one
+   whose position is not constant."
+  input list<SimCodeVar.SimVar> vars;
+  input SimCode.SimCode simCode;
+  output list<tuple<Integer, Integer, Integer, Integer, Integer>> runs = {};
+protected
+  Integer pos = 0, kind, index, element, n;
+algorithm
+  if simCode.scalarized then
+    for run in simVarIndexRuns(vars) loop
+      (pos, index, n, kind, _) := run;
+      runs := (pos, index, 0, n, kind) :: runs;
+    end for;
+    runs := listReverse(runs);
+    return;
+  end if;
+  for var in vars loop
+    (kind, index, element) := iterationVariable(var.name, simCode);
+    runs := (if kind == 1 or kind == 2 then (pos, index, element, 1, kind) else (pos, 0, 0, 1, 0)) :: runs;
+    pos := pos + 1;
+  end for;
+  runs := listReverse(runs);
+end linearSystemRuns;
 
 public function isCheckedDivisor
   "Whether the generated equations can divide by exp without a check: a Real

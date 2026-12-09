@@ -868,10 +868,20 @@ static SYSTEM_STATIC_DATA *copy_systems(const omc_init_bin_system *systems, size
   SYSTEM_STATIC_DATA *out = (SYSTEM_STATIC_DATA*) calloc(n + 1, sizeof(SYSTEM_STATIC_DATA));
   size_t i;
   for (i = 0; i < n; i++) {
-    out[i].equationIndex = (int) systems[i].equationIndex;
-    out[i].jacobian = omc_strdup(systems[i].jacobian ? systems[i].jacobian : "");
-    out[i].count = systems[i].count;
-    out[i].values = copy_values(systems[i].values, valuesPerCount * systems[i].count);
+    const omc_init_bin_system *sys = &systems[i];
+    out[i].equationIndex = (int) sys->equationIndex;
+    out[i].position = (int) sys->position;
+    out[i].size = (int) sys->size;
+    out[i].nnz = (int) sys->nnz;
+    out[i].matrixFormat = (int) sys->matrixFormat;
+    out[i].method = (int) sys->method;
+    out[i].jacobianIndex = sys->jacobianIndex;
+    out[i].flags = (int) sys->flags;
+    out[i].jacobian = omc_strdup(sys->jacobian ? sys->jacobian : "");
+    out[i].numEquations = sys->numEquations;
+    out[i].equations = copy_values(sys->equations, sys->numEquations);
+    out[i].count = sys->count;
+    out[i].values = copy_values(sys->values, valuesPerCount * sys->count);
   }
   return out;
 }
@@ -892,6 +902,7 @@ static void free_systems(SYSTEM_STATIC_DATA *systems, size_t n)
   size_t i;
   for (i = 0; i < n; i++) {
     free(systems[i].jacobian);
+    free(systems[i].equations);
     free(systems[i].values);
   }
   free(systems);
@@ -933,10 +944,10 @@ void readStaticModelData(MODEL_DATA* modelData, const omc_init_bin* bin)
   }
   qsort(s->jacobians, s->nJacobians, sizeof(JACOBIAN_SPARSITY), compare_jacobians);
   s->nNonlinearSystems = bin->numNonlinearSystems;
-  s->nonlinearSystems = copy_systems(bin->nonlinearSystems, bin->numNonlinearSystems, 2);
+  s->nonlinearSystems = copy_systems(bin->nonlinearSystems, bin->numNonlinearSystems, 3);
   qsort(s->nonlinearSystems, s->nNonlinearSystems, sizeof(SYSTEM_STATIC_DATA), compare_systems);
   s->nLinearSystems = bin->numLinearSystems;
-  s->linearSystems = copy_systems(bin->linearSystems, bin->numLinearSystems, 4);
+  s->linearSystems = copy_systems(bin->linearSystems, bin->numLinearSystems, 5);
   qsort(s->linearSystems, s->nLinearSystems, sizeof(SYSTEM_STATIC_DATA), compare_systems);
   s->nZeroCrossings = bin->numZeroCrossings;
   s->zeroCrossingDescriptions = (char**) calloc(bin->numZeroCrossings + 1, sizeof(char*));

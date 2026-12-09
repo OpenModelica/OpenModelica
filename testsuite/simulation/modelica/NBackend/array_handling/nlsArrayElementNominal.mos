@@ -1,9 +1,9 @@
 // name: nlsArrayElementNominal
 // keywords: NewBackend array nonlinear nominal
 // status: correct
-// suite: cSources
 //
-// Nominal, min and max of non-scalarized array elements in a nonlinear system.
+// Nominal, min and max of non-scalarized array elements and of a variable after
+// arrays in a nonlinear system.
 
 loadString("
 model nlsArrayElementNominal
@@ -16,13 +16,21 @@ model nlsArrayElementNominal
     y + 1e-3 * x ^ 2 = 1100 * k;
   end C;
   C c[3](k = {1, 2, 3});
+  Real z(start = 1, nominal = 7, min = -3, max = 3);
+  Real w(start = 0.5);
+equation
+  z ^ 3 + w = 1;
+  w + sin(z) = 0.3;
 end nlsArrayElementNominal;
 "); getErrorString();
 
 setCommandLineOptions("--newBackend --simCodeScalarize=false"); getErrorString();
-simulate(nlsArrayElementNominal, stopTime = 0); getErrorString();
-regexBool(readFile("nlsArrayElementNominal_02nls.c"), "sysData->positiveNominal\\[i\\] = getPositiveNominalFromScalarIdx\\(data->simulationInfo, data->modelData, VAR_KIND_VARIABLE, data->simulationInfo->realVarsIndex\\[[0-9]+\\] \\+ ");
-regexBool(readFile("nlsArrayElementNominal_02nls.c"), "sysData->positiveNominal\\[i\\] = 1.0;");
+echo(false);
+res := simulate(nlsArrayElementNominal, stopTime = 0, simflags = "-lv=LOG_NLS_V");
+echo(true);
+getErrorString();
+regexBool(res.messages, "c\\[2\\]\\.x  = +900[[:space:]]+nom = +1000[[:space:]]+min = +0[[:space:]]");
+regexBool(res.messages, " z  = +1[[:space:]]+nom = +7[[:space:]]+min = +-3[[:space:]]+max = +3");
 val(c.x[1], 0);
 val(c.y[3], 0);
 
@@ -31,16 +39,10 @@ val(c.y[3], 0);
 // ""
 // true
 // ""
-// record SimulationResult
-//     resultFile = "nlsArrayElementNominal_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'nlsArrayElementNominal', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
-//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
-// LOG_SUCCESS       | info    | The simulation finished successfully.
-// "
-// end SimulationResult;
+// true
 // ""
 // true
-// false
+// true
 // 1048.354006879009
 // 3299.999173553305
 // endResult

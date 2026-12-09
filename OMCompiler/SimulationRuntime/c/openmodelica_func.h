@@ -57,21 +57,10 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   /* Function for calling external object deconstructors */
   void (*callExternalObjectDestructors)(DATA *_data, threadData_t*);
 
-  /*! \fn initialNonLinearSystem
-  *
-  *  This function initialize nonlinear system structure.
-  *
-  *  \param [ref] [data]
-  */
-  void (*initialNonLinearSystem)(int nNonLinearSystems, NONLINEAR_SYSTEM_DATA *data);
-
-  /*! \fn initialLinearSystem
-  *
-  *  This function initialize nonlinear system structure.
-  *
-  *  \param [ref] [data]
-  */
-  void (*initialLinearSystem)(int nLinearSystems, LINEAR_SYSTEM_DATA *data);
+  /* The functions of the nonlinear and linear systems, by position; the
+   * runtime takes the other fields from the init file. */
+  const struct NONLINEAR_SYSTEM_FUNCTIONS *nonlinearSystemFunctions;
+  const struct LINEAR_SYSTEM_FUNCTIONS *linearSystemFunctions;
 
   /*! \fn initialNonLinearSystem
   *

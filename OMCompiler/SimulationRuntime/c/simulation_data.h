@@ -198,13 +198,23 @@ typedef struct JACOBIAN_SPARSITY
   NONLINEAR_PATTERN *nonlinearPattern; /* or NULL */
 } JACOBIAN_SPARSITY;
 
-/* The static data of a nonlinear system (the Jacobian of its patterns, a kind
- * and an index per iteration variable) or a linear system (four values per run
- * of iteration variables), see omc_init_bin.h */
+/* A nonlinear or linear system from the init file, see omc_init_bin.h. The
+ * values: a kind, an array index and an element per iteration variable of a
+ * nonlinear system (count of them, if the file has them), or five per run of
+ * the iteration variables of a linear system (count runs). */
 typedef struct SYSTEM_STATIC_DATA
 {
   int equationIndex;
+  int position;                       /* in nonlinearSystemData or linearSystemData */
+  int size;
+  int nnz;
+  int matrixFormat;
+  int method;
+  int jacobianIndex;
+  int flags;
   char *jacobian;
+  unsigned int numEquations;
+  int *equations;
   unsigned int count;
   int *values;
 } SYSTEM_STATIC_DATA;
@@ -526,6 +536,23 @@ typedef struct NONLINEAR_SYSTEM_DATA
    * called before the system is allocated; NULL if the size is fixed */
   int (*updateSize)(struct DATA*, threadData_t*);
 } NONLINEAR_SYSTEM_DATA;
+
+/* The functions of a nonlinear system in the generated code; the runtime takes
+ * the other fields from the init file. NULL initializeStaticNLSData and
+ * freeStaticNLSData are those of the runtime. */
+typedef struct NONLINEAR_SYSTEM_FUNCTIONS
+{
+  void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag);
+  int (*residualFuncConstraints)(RESIDUAL_USERDATA* userData, const double*, double*, const int*);
+  jacobianColumn_func_ptr analyticalJacobianColumn;
+  initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian;
+  void (*initializeStaticNLSData)(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern);
+  void (*freeStaticNLSData)(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys);
+  int (*strictTearingFunctionCall)(DATA* data, threadData_t *threadData);
+  void (*getIterationVars)(DATA* data, double* array);
+  int (*checkConstraints)(DATA* data, threadData_t *threadData);
+  int (*updateSize)(struct DATA*, threadData_t*);
+} NONLINEAR_SYSTEM_FUNCTIONS;
 #else
 typedef void* NONLINEAR_SYSTEM_DATA;
 #endif
@@ -585,6 +612,19 @@ typedef struct LINEAR_SYSTEM_DATA
   rtclock_t totalTimeClock;            /* time clock for the totalTime */
   double jacobianTime;                 /* save the time to calculate jacobians */
 } LINEAR_SYSTEM_DATA;
+
+/* The functions of a linear system in the generated code; the runtime takes
+ * the other fields from the init file. */
+typedef struct LINEAR_SYSTEM_FUNCTIONS
+{
+  void (*setA)(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+  void (*setb)(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+  jacobianColumn_func_ptr analyticalJacobianColumn;
+  initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian;
+  void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag);
+  int (*strictTearingFunctionCall)(DATA* data, threadData_t* threadData);
+  int (*checkConstraints)(DATA* data, threadData_t* threadData);
+} LINEAR_SYSTEM_FUNCTIONS;
 #else
 typedef void* LINEAR_SYSTEM_DATA;
 #endif
