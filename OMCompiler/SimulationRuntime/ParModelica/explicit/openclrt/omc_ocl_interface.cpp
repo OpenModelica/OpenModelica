@@ -60,8 +60,8 @@ size_t modelica_array_nr_of_elements(base_array_t *a){
 size_t device_array_nr_of_elements(device_array *a){
     int i;
     size_t nr_of_elements = 1;
-    for (i = 1; i <= a->info[0]; ++i) {
-        nr_of_elements *= a->info[i];
+    for (i = 0; i < a->ndims; ++i) {
+        nr_of_elements *= a->dim_size[i];
     }
     return nr_of_elements;
 }
@@ -80,15 +80,15 @@ int array_shape_eq(const base_array_t *a, const device_array *b)
 {
     int i;
 
-    if(a->ndims != b->info[0]) {
-        fprintf(stderr, "a->ndims != b->ndims, %d != " OMC_INT_FORMAT "\n", a->ndims, b->info[0]);
+    if(a->ndims != b->ndims) {
+        fprintf(stderr, "a->ndims != b->ndims, %d != %d\n", a->ndims, b->ndims);
         return 0;
     }
 
     for(i = 0; i < a->ndims; ++i) {
-        if(a->dim_size[i] != b->info[i+1]) {
+        if(a->dim_size[i] != b->dim_size[i]) {
             fprintf(stderr, "a->dim_size[%d] != b->dim_size[%d], %d != %d\n",
-                    i, i, (int) a->dim_size[i], (int) b->info[i+1]);
+                    i, i, (int) a->dim_size[i], (int) b->dim_size[i]);
             return 0;
         }
     }
@@ -100,15 +100,15 @@ int array_shape_eq(const device_array *a, const device_array *b)
 {
     int i;
 
-    if(a->info[0] != b->info[0]) {
-        fprintf(stderr, "a->ndims != b->ndims, " OMC_INT_FORMAT " != " OMC_INT_FORMAT "\n", a->info[0], b->info[0]);
+    if(a->ndims != b->ndims) {
+        fprintf(stderr, "a->ndims != b->ndims, %d != %d\n", a->ndims, b->ndims);
         return 0;
     }
 
-    for(i = 0; i < a->info[0]; ++i) {
-        if(a->info[i+1] != b->info[i+1]) {
+    for(i = 0; i < a->ndims; ++i) {
+        if(a->dim_size[i] != b->dim_size[i]) {
             fprintf(stderr, "a->dim_size[%d] != b->dim_size[%d], %d != %d\n",
-                    i, i, (int) a->info[i+1], (int) b->info[i+1]);
+                    i, i, (int) a->dim_size[i], (int) b->dim_size[i]);
             return 0;
         }
     }
@@ -135,62 +135,33 @@ size_t ocl_calc_base_index_va(base_array_t *source, int ndims, va_list ap){
 
 
 
-//functions for allocating device arrays. these should be the entry points to allocate
-//device arrays. the first one is a base array which only initializes the info of the array.
-//the rest allocate the space for the actual data
-size_t alloc_device_base_array(device_array *dest, int ndims, va_list ap){
-
+static void device_array_set_dims(device_array *dest, int ndims, const _index_t *dims){
     int i;
-
-    dest->info = (modelica_integer*)malloc((ndims + 1)*sizeof(modelica_integer));
-    dest->info[0] = ndims;
-
-    for (i = 1; i < ndims + 1; i++) {
-        dest->info[i] = va_arg(ap, modelica_integer);
+    dest->ndims = ndims;
+    dest->dim_size = size_alloc(ndims);
+    for (i = 0; i < ndims; ++i) {
+        dest->dim_size[i] = dims[i];
     }
-    va_end(ap);
-    return device_array_nr_of_elements(dest);
-
 }
 
-//entry point for allocating integer array on device
-void alloc_integer_array(device_integer_array *dest, int ndims, ...){
+void omc_device_array_alloc_dims(device_array *dest, int ndims, const _index_t *dims, size_t sze){
+    int i;
+    modelica_integer *info = (modelica_integer*) malloc((ndims + 1) * sizeof(modelica_integer));
 
-    size_t elements = 0;
-    va_list ap;
-    va_start(ap, ndims);
-    elements = alloc_device_base_array(dest,ndims,ap);
-    va_end(ap);
-    dest->data = ocl_device_alloc(elements*sizeof(modelica_integer));
-    dest->info_dev = ocl_device_alloc_init(dest->info,
-        (ndims+1)*sizeof(modelica_integer));
-
+    device_array_set_dims(dest, ndims, dims);
+    dest->data = ocl_device_alloc(device_array_nr_of_elements(dest) * sze);
+    info[0] = ndims;
+    for (i = 0; i < ndims; ++i) {
+        info[i + 1] = dims[i];
+    }
+    dest->info_dev = ocl_device_alloc_init(info, (ndims + 1) * sizeof(modelica_integer));
+    free(info);
 }
 
-//entry point for allocating real array on device
-void alloc_real_array(device_real_array *dest, int ndims, ...){
-
-    size_t elements = 0;
-    va_list ap;
-    va_start(ap, ndims);
-    elements = alloc_device_base_array(dest,ndims,ap);
-    va_end(ap);
-    dest->data = ocl_device_alloc(elements*sizeof(modelica_real));
-    dest->info_dev = ocl_device_alloc_init(dest->info,
-        (ndims+1)*sizeof(modelica_integer));
-
-}
-
-//entry point for allocating LOCAL real array on device
-void alloc_device_local_real_array(device_local_real_array *dest, int ndims, ...){
-    va_list ap;
-    va_start(ap, ndims);
-    alloc_device_base_array(dest,ndims,ap);
-    va_end(ap);
-    // dest->data = ocl_device_alloc(elements*sizeof(modelica_real));
-    // dest->info_dev = ocl_device_alloc_init(dest->info,
-        // (ndims+1)*sizeof(modelica_integer));
-
+void omc_device_local_array_alloc_dims(device_array *dest, int ndims, const _index_t *dims){
+    device_array_set_dims(dest, ndims, dims);
+    dest->data = NULL;
+    dest->info_dev = NULL;
 }
 
 
@@ -200,7 +171,7 @@ void free_device_array(device_array* dest){
     ocl_error_check(OCL_REALEASE_MEM_OBJECT, err);
     err = clReleaseMemObject(dest->info_dev);
     ocl_error_check(OCL_REALEASE_MEM_OBJECT, err);
-    free(dest->info);
+    omc_rc_release(dest->dim_size);
 }
 
 // This is just overloaded to allow the device arrays
@@ -277,10 +248,8 @@ void simple_array_copy_data(device_array dev_array1, device_array* dev_array_ptr
 void swap_and_release(device_array* lhs, device_array* rhs){
     clReleaseMemObject(lhs->data);
     clReleaseMemObject(lhs->info_dev);
-    free(lhs->info);
-    lhs->data = rhs->data;
-    lhs->info_dev = rhs->info_dev;
-    lhs->info = rhs->info;
+    omc_rc_release(lhs->dim_size);
+    *lhs = *rhs;
 }
 
 //simple assignment works fine for serial arrays.
@@ -363,12 +332,12 @@ modelica_integer* integer_array_element_addr_c99_3(integer_array* source,int ndi
 
 //array dimension size functions.
 modelica_integer size_of_dimension_real_array(device_real_array dev_arr, modelica_integer dim){
-    return dev_arr.info[dim];
+    return dev_arr.dim_size[dim - 1];
 }
 
 //array dimension size functions.
 modelica_integer size_of_dimension_integer_array(device_integer_array dev_arr, modelica_integer dim){
-    return dev_arr.info[dim];
+    return dev_arr.dim_size[dim - 1];
 }
 
 

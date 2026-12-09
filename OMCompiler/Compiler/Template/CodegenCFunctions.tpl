@@ -1603,7 +1603,7 @@ case var as VARIABLE(ty=T_ARRAY(__),parallelism=PARLOCAL(__)) then
   // Increment twice. Both data and info set in the function
   // let &parVarList += 'ocl_set_local_array_kernel_arg(<%KernelName%>, <%argNr%>, &<%varName%>); ++<%argNr%>; ++<%argNr%>; <%\n%>'
   let &parVarList += 'ocl_set_local_kernel_arg(<%KernelName%>, <%argNr%>, sizeof(modelica_<%expTypeShort(var.ty)%>) * device_array_nr_of_elements(&<%varName%>)); ++<%argNr%>; <%\n%>'
-  let &parVarList += 'ocl_set_local_kernel_arg(<%KernelName%>, <%argNr%>, sizeof(modelica_integer) * (<%varName%>.info[0]+1)*sizeof(modelica_integer)); ++<%argNr%>; <%\n%>'
+  let &parVarList += 'ocl_set_local_kernel_arg(<%KernelName%>, <%argNr%>, sizeof(modelica_integer) * (<%varName%>.ndims+1)*sizeof(modelica_integer)); ++<%argNr%>; <%\n%>'
   ""
 case var as VARIABLE(__) then
   let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
@@ -2068,7 +2068,7 @@ case var as VARIABLE(parallelism = PARGLOBAL(__)) then
 
   if instDims then
     let &varDecls += 'device_<%expTypeShort(var.ty)%>_array <%varName%>;<%\n%>'
-    let defaultAlloc = 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
+    let defaultAlloc = 'omc_device_array_alloc_dims(&<%varName%>, <%listLength(instDims)%>, (const _index_t[]){<%instDimsInit%>}, sizeof(modelica_<%expTypeShort(var.ty)%>));<%\n%>'
     let defaultValue = varAllocDefaultValue(var, contextFunction, varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
     let &varInits += defaultValue
 
@@ -2092,7 +2092,7 @@ case var as VARIABLE(parallelism = PARLOCAL(__)) then
   let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
   if instDims then
     let &varDecls += 'device_local_<%expTypeShort(var.ty)%>_array <%varName%>;<%\n%>'
-    let defaultAlloc = 'alloc_device_local_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
+    let defaultAlloc = 'omc_device_local_array_alloc_dims(&<%varName%>, <%listLength(instDims)%>, (const _index_t[]){<%instDimsInit%>});<%\n%>'
     let defaultValue = varAllocDefaultValue(var, contextFunction, varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
     let &varInits += defaultValue
 
@@ -2157,9 +2157,6 @@ template varOutput(Variable var)
   match var
   case FUNCTION_PTR(__) then
     'if (out<%funArgName(var)%>) { *out<%funArgName(var)%> = (modelica_fnptr)<%funArgName(var)%>; }<%\n%>'
-  case VARIABLE(ty=T_ARRAY(__), parallelism = PARGLOBAL(__)) then
-    // If the info (for parallel arrays) is NULL, the output is an array with unknown dimensions. Copy the array.
-    'if (out<%funArgName(var)%>) { if (out<%funArgName(var)%>->info == NULL) {copy_<%expTypeShort(var.ty)%>_array(<%funArgName(var)%>, out<%funArgName(var)%>);} else {<%expTypeShort(var.ty)%>_array_copy_data(<%funArgName(var)%>, *out<%funArgName(var)%>);} }<%\n%>'
   case VARIABLE(ty=T_ARRAY(__)) then
     // If the dim_size is NULL, the output is an array with unknown dimensions. Copy the array.
     'if (out<%funArgName(var)%>) { if (out<%funArgName(var)%>->dim_size == NULL) {copy_<%expTypeShort(var.ty)%>_array(<%funArgName(var)%>, out<%funArgName(var)%>);} else {<%expTypeShort(var.ty)%>_array_copy_data(<%funArgName(var)%>, *out<%funArgName(var)%>);} }<%\n%>'
@@ -2168,7 +2165,7 @@ template varOutput(Variable var)
     if instDims then
       <<
       if (out<%funArgName(var)%>) {
-        if (out<%funArgName(var)%>->info == NULL) {
+        if (out<%funArgName(var)%>->dim_size == NULL) {
           omc_assert(threadData, omc_dummyFileInfo, "Unknown size parallel array.");
         }
         else {
