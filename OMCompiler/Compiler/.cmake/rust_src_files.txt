@@ -703,6 +703,7 @@ openmodelica_util/src/Settings.rs
 openmodelica_util/src/StackOverflow.rs
 openmodelica_util/src/System.rs
 openmodelica_util/src/TaskGraphResults.rs
+openmodelica_util/src/TotalModelResourcesExt.rs
 openmodelica_util/src/Vector.rs
 openmodelica_util/src/ZeroMQ.rs
 openmodelica_util/src/dynload.rs

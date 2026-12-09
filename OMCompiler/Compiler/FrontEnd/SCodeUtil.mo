@@ -2553,6 +2553,7 @@ algorithm
     case "IncludeDirectory" then true;
     case "LibraryDirectory" then true;
     case "SourceDirectory" then true;
+    case "License" then true;
     case "DynamicLoad" then true;
     case "CName" then true;
     case "CStructTag" then true;
@@ -3092,6 +3093,176 @@ algorithm
 
   eq := func(eq);
 end mapEquations;
+
+function mapElementExps
+  "Applies a function to the expressions of an element: in its modifiers,
+   annotations, equations, algorithms and external declaration, and in the
+   elements of a class."
+  input output SCode.Element element;
+  input Func func;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info "The location of the element or modifier with the expression.";
+  end Func;
+algorithm
+  () := match element
+    case SCode.Element.CLASS()
+      algorithm
+        element.classDef := mapClassDefExps(element.classDef, func, element.info);
+        element.cmt := mapCommentExps(element.cmt, func, element.info);
+      then
+        ();
+
+    case SCode.Element.COMPONENT()
+      algorithm
+        element.modifications := mapModExps(element.modifications, func, element.info);
+        element.condition := Util.applyOption(element.condition, function func(info = element.info));
+        element.comment := mapCommentExps(element.comment, func, element.info);
+      then
+        ();
+
+    case SCode.Element.EXTENDS()
+      algorithm
+        element.modifications := mapModExps(element.modifications, func, element.info);
+        element.ann := mapAnnotationExps(element.ann, func, element.info);
+      then
+        ();
+
+    else ();
+  end match;
+end mapElementExps;
+
+function mapClassDefExps
+  input output SCode.ClassDef cdef;
+  input Func func;
+  input SourceInfo info;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info;
+  end Func;
+algorithm
+  () := match cdef
+    case SCode.ClassDef.PARTS()
+      algorithm
+        cdef.elementLst := list(mapElementExps(e, func) for e in cdef.elementLst);
+        cdef.normalEquationLst := list(mapEquations(e, function mapEquationExps(func = function func(info = info))) for e in cdef.normalEquationLst);
+        cdef.initialEquationLst := list(mapEquations(e, function mapEquationExps(func = function func(info = info))) for e in cdef.initialEquationLst);
+        cdef.normalAlgorithmLst := list(mapAlgorithmStatements(a, function mapStatementExps(func = function func(info = info))) for a in cdef.normalAlgorithmLst);
+        cdef.initialAlgorithmLst := list(mapAlgorithmStatements(a, function mapStatementExps(func = function func(info = info))) for a in cdef.initialAlgorithmLst);
+        cdef.externalDecl := mapExternalDeclExps(cdef.externalDecl, func, info);
+      then
+        ();
+
+    case SCode.ClassDef.CLASS_EXTENDS()
+      algorithm
+        cdef.modifications := mapModExps(cdef.modifications, func, info);
+        cdef.composition := mapClassDefExps(cdef.composition, func, info);
+      then
+        ();
+
+    case SCode.ClassDef.DERIVED()
+      algorithm
+        cdef.modifications := mapModExps(cdef.modifications, func, info);
+      then
+        ();
+
+    else ();
+  end match;
+end mapClassDefExps;
+
+function mapModExps
+  input output SCode.Mod mod;
+  input Func func;
+  input SourceInfo info;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info;
+  end Func;
+algorithm
+  () := match mod
+    case SCode.Mod.MOD()
+      algorithm
+        mod.subModLst := list(mapSubModExps(m, func, mod.info) for m in mod.subModLst);
+        mod.binding := Util.applyOption(mod.binding, function func(info = mod.info));
+      then
+        ();
+
+    case SCode.Mod.REDECL()
+      algorithm
+        mod.element := mapElementExps(mod.element, func);
+      then
+        ();
+
+    else ();
+  end match;
+end mapModExps;
+
+function mapSubModExps
+  input output SCode.SubMod submod;
+  input Func func;
+  input SourceInfo info;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info;
+  end Func;
+algorithm
+  submod.mod := mapModExps(submod.mod, func, info);
+end mapSubModExps;
+
+function mapCommentExps
+  input output SCode.Comment cmt;
+  input Func func;
+  input SourceInfo info;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info;
+  end Func;
+algorithm
+  cmt.annotation_ := mapAnnotationExps(cmt.annotation_, func, info);
+end mapCommentExps;
+
+function mapAnnotationExps
+  input output Option<SCode.Annotation> ann;
+  input Func func;
+  input SourceInfo info;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info;
+  end Func;
+protected
+  SCode.Mod mod;
+algorithm
+  if isSome(ann) then
+    SOME(SCode.ANNOTATION(modification = mod)) := ann;
+    ann := SOME(SCode.ANNOTATION(mapModExps(mod, func, info)));
+  end if;
+end mapAnnotationExps;
+
+function mapExternalDeclExps
+  input output Option<SCode.ExternalDecl> extDecl;
+  input Func func;
+  input SourceInfo info;
+
+  partial function Func
+    input output Absyn.Exp exp;
+    input SourceInfo info;
+  end Func;
+protected
+  SCode.ExternalDecl ext_decl;
+algorithm
+  if isSome(extDecl) then
+    SOME(ext_decl) := extDecl;
+    ext_decl.args := list(func(a, info) for a in ext_decl.args);
+    ext_decl.annotation_ := mapAnnotationExps(ext_decl.annotation_, func, info);
+    extDecl := SOME(ext_decl);
+  end if;
+end mapExternalDeclExps;
 
 function mapEquationExps
   input output SCode.Equation eq;

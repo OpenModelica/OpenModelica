@@ -2690,6 +2690,13 @@ and <code>experiment</code>. It removes all other annotations, also those of oth
 tools. <code>AnnotationFilter.None</code> removes all annotations, so a model with
 external functions can fail to link. <code>obfuscate = true</code> keeps at most the
 annotations of <code>AnnotationFilter.Simulation</code>.</p>
+<p>The files that the saved classes refer to with <code>modelica://</code> URIs are
+copied into the directory <code>name_Resources</code> beside the file
+<code>name.mo</code>, and the URIs are changed to refer to the copies. Only these
+files are copied: from the directories of external functions, the files that their
+<code>Include</code> annotations include and their libraries, for all platforms.
+An external function that uses a default directory gets the directory annotation.
+If the classes refer to no files, no directory is made.</p>
 <p>Please note that the resulting file is not a valid Modelica .mo file according
 to the specification and cannot be loaded in OMEdit - it can only be
 loaded with loadFile() or passing the file to the compiler on the command line.</p>

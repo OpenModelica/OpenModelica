@@ -189,6 +189,7 @@ saveTotalModel3.mos \
 saveTotalModel4.mos \
 saveTotalModel5.mos \
 saveTotalModel6.mos \
+saveTotalModel7.mos \
 setComponentComment.mos \
 setComponentModifierValue.mos \
 setElementAnnotation.mos \
