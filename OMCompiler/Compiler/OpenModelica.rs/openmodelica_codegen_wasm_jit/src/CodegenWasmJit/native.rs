@@ -15,7 +15,12 @@ thread_local! {
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
-pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, linearization: &str) -> Result<Native> {
+pub(super) fn compile(
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+    prefix: &str,
+    guid: &str,
+    linearization: &str,
+) -> Result<Native> {
     DEFERRED.with_borrow_mut(Vec::clear);
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined_files();
@@ -154,6 +159,7 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     };
 
     let mut state = State {
+        sim_code: sim_code.clone(),
         prefix: prefix.to_string(),
         file_prefix: sim_code.fileNamePrefix.to_string(),
         sim,
@@ -689,6 +695,7 @@ fn with_closures(mut jobs: Vec<Job>) -> Vec<Job> {
 
 /// The model [`compile`] lowers, for the glue.
 pub(super) struct State {
+    pub(super) sim_code: metamodelica::Ref<SimCode::SimCode>,
     prefix: String,
     file_prefix: String,
     pub(super) sim: SimCtx,
@@ -1347,7 +1354,6 @@ pub(super) fn compile_deferred() -> Result<(String, Vec<String>)> {
 pub(super) enum Pointee {
     /// A C string.
     Str(String),
-    Ints(Vec<i32>),
     /// The data of another symbol.
     Symbol(String),
 }
@@ -1360,7 +1366,6 @@ impl Pointee {
                 bytes.push(0);
                 (bytes, 1)
             }
-            Pointee::Ints(values) => (values.iter().flat_map(|v| v.to_ne_bytes()).collect(), 4),
             Pointee::Symbol(_) => (Vec::new(), 8),
         }
     }
