@@ -61,6 +61,7 @@ resizableOverrideDerived.mos \
 resizableFixedSize.mos \
 resizableAliasStart.mos \
 resizableStartSize.mos \
+resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
 resizableArrayJacobian.mos \
 resizableMergedJacobian.mos \
