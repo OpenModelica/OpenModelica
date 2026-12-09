@@ -1,0 +1,430 @@
+/*
+ * This file belongs to the OpenModelica Run-Time System
+ *
+ * Copyright (c) 1998-2026, Open Source Modelica Consortium (OSMC), c/o Linköpings
+ * universitet, Department of Computer and Information Science, SE-58183 Linköping, Sweden. All rights
+ * reserved.
+ *
+ * THIS PROGRAM IS PROVIDED UNDER THE TERMS OF THE BSD NEW LICENSE OR THE
+ * AGPL VERSION 3 LICENSE OR THE OSMC PUBLIC LICENSE (OSMC-PL) VERSION 1.8. ANY
+ * USE, REPRODUCTION OR DISTRIBUTION OF THIS PROGRAM CONSTITUTES RECIPIENT'S
+ * ACCEPTANCE OF THE BSD NEW LICENSE OR THE OSMC PUBLIC LICENSE OR THE AGPL
+ * VERSION 3, ACCORDING TO RECIPIENTS CHOICE.
+ *
+ * The OpenModelica software and the OSMC (Open Source Modelica Consortium) Public License
+ * (OSMC-PL) are obtained from OSMC, either from the above address, from the URLs:
+ * http://www.openmodelica.org or https://github.com/OpenModelica/ or
+ * http://www.ida.liu.se/projects/OpenModelica, and in the OpenModelica distribution. GNU
+ * AGPL version 3 is obtained from: https://www.gnu.org/licenses/licenses.html#GPL. The BSD NEW
+ * License is obtained from: http://www.opensource.org/licenses/BSD-3-Clause.
+ *
+ * This program is distributed WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE, EXCEPT AS EXPRESSLY
+ * SET FORTH IN THE BY RECIPIENT SELECTED SUBSIDIARY LICENSE CONDITIONS OF
+ * OSMC-PL.
+ *
+ */
+
+#include "omc_init_bin.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  SECTION_STRINGS = 1, SECTION_MODEL, SECTION_EXPERIMENT, SECTION_ENUMERATIONS, SECTION_LITERALS, SECTION_KINDS,
+  SECTION_NAMES, SECTION_FILES, SECTION_POSITIONS, SECTION_POSITION_TABLE, SECTION_REALS, SECTION_INTEGERS,
+  SECTION_TEXTS, SECTION_TEXT_TABLE, SECTION_ALIASES, SECTION_INPUTS, NUM_SECTIONS = SECTION_INPUTS
+};
+
+typedef struct section {
+  const unsigned char *data;
+  size_t size, width;
+} section;
+
+static uint16_t le16(const unsigned char *p) { return (uint16_t) (p[0] | (p[1] << 8)); }
+
+static uint32_t le32(const unsigned char *p)
+{
+  return (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24);
+}
+
+static uint64_t le64(const unsigned char *p) { return (uint64_t) le32(p) | ((uint64_t) le32(p + 4) << 32); }
+
+static int fail(omc_init_bin *bin, const char *format, ...)
+{
+  va_list ap;
+  va_start(ap, format);
+  vsnprintf(bin->error, sizeof(bin->error), format, ap);
+  va_end(ap);
+  return 1;
+}
+
+static int string(omc_init_bin *bin, const unsigned char *p, const char **str)
+{
+  uint32_t offset = le32(p);
+  if (offset >= bin->stringsSize) {
+    return fail(bin, "string offset %lu out of range", (unsigned long) offset);
+  }
+  *str = bin->strings + offset;
+  return 0;
+}
+
+static double f64(const unsigned char *p)
+{
+  uint64_t u = le64(p);
+  double d;
+  memcpy(&d, &u, sizeof(d));
+  return d;
+}
+
+/* Element k of a column of 2- or 4-byte unsigned integers. */
+static int column(omc_init_bin *bin, const section *s, size_t k, size_t *value)
+{
+  if (s->width == 2 && 2 * k + 2 <= s->size) {
+    *value = le16(s->data + 2 * k);
+  } else if (s->width == 4 && 4 * k + 4 <= s->size) {
+    *value = le32(s->data + 4 * k);
+  } else {
+    return fail(bin, "index %lu out of range", (unsigned long) k);
+  }
+  return 0;
+}
+
+static int read_model(omc_init_bin *bin, const unsigned char *p)
+{
+  omc_init_bin_model *m = &bin->model;
+  const char **strs[] = {&m->modelName, &m->modelIdentifier, &m->description, &m->guid,
+                         &m->generationTool, &m->generationDateAndTime, &m->omhome};
+  int32_t *counts[] = {&m->numberOfEventIndicators, &m->numberOfTimeEvents, &m->numberOfInputVariables,
+                       &m->numberOfOutputVariables, &m->numberOfExternalObjects, &m->numberOfFunctions};
+  size_t i;
+  for (i = 0; i < sizeof(strs)/sizeof(strs[0]); i++, p += 4) {
+    if (string(bin, p, strs[i])) return 1;
+  }
+  for (i = 0; i < sizeof(counts)/sizeof(counts[0]); i++, p += 4) {
+    *counts[i] = (int32_t) le32(p);
+  }
+  return 0;
+}
+
+static int read_experiment(omc_init_bin *bin, const unsigned char *p)
+{
+  omc_init_bin_experiment *e = &bin->experiment;
+  e->startTime = f64(p);
+  e->stopTime = f64(p + 8);
+  e->stepSize = f64(p + 16);
+  e->tolerance = f64(p + 24);
+  return string(bin, p + 32, &e->solver) || string(bin, p + 36, &e->outputFormat) || string(bin, p + 40, &e->variableFilter);
+}
+
+/* The next count values of a variable in REALS or INTEGERS. */
+static int take(omc_init_bin *bin, size_t count, size_t poolSize, size_t *next, omc_init_bin_values *v)
+{
+  if (count > poolSize - *next) {
+    return fail(bin, "values %lu..%lu out of range", (unsigned long) *next, (unsigned long) (*next + count));
+  }
+  v->count = (uint32_t) count;
+  v->index = (uint32_t) *next;
+  *next += count;
+  return 0;
+}
+
+/* The base type of the variables of each class type. */
+static const unsigned char classBaseType[OMC_INIT_BIN_NUM_CLASS_TYPES] = {
+  OMC_INIT_BIN_REAL, OMC_INIT_BIN_REAL, OMC_INIT_BIN_REAL, OMC_INIT_BIN_REAL, OMC_INIT_BIN_REAL,
+  OMC_INIT_BIN_INTEGER, OMC_INIT_BIN_INTEGER, OMC_INIT_BIN_INTEGER,
+  OMC_INIT_BIN_BOOLEAN, OMC_INIT_BIN_BOOLEAN, OMC_INIT_BIN_BOOLEAN,
+  OMC_INIT_BIN_STRING, OMC_INIT_BIN_STRING, OMC_INIT_BIN_STRING, OMC_INIT_BIN_REAL
+};
+
+static int fits_class(const omc_init_bin_variable *v)
+{
+  unsigned char base = classBaseType[v->classType];
+  return v->baseType == base || v->baseType == OMC_INIT_BIN_EXTERNAL_OBJECT ||
+         (base == OMC_INIT_BIN_INTEGER && v->baseType == OMC_INIT_BIN_ENUMERATION);
+}
+
+static int read_variables(omc_init_bin *bin, section *sections)
+{
+  const section *names = &sections[SECTION_NAMES], *texts = &sections[SECTION_TEXTS];
+  const section *table = &sections[SECTION_POSITION_TABLE], *aliases = &sections[SECTION_ALIASES];
+  const char *name = (const char *) names->data, *end = name + names->size;
+  size_t j, numFiles = sections[SECTION_FILES].size / 4, nextReal = 0, nextInteger = 0, numAliases = 0;
+  const unsigned char *in;
+  int wide = table->width == 20;
+
+  bin->numVariables = sections[SECTION_KINDS].size / 4;
+  bin->variables = (omc_init_bin_variable *) calloc(bin->numVariables + 1, sizeof(omc_init_bin_variable));
+  for (j = 0; j < bin->numVariables; j++) {
+    omc_init_bin_variable *v = &bin->variables[j];
+    uint32_t kind = le32(sections[SECTION_KINDS].data + 4 * j), given = kind >> 28, a;
+    omc_init_bin_values *attrs[] = {&v->start, &v->min, &v->max, &v->nominal};
+    size_t counts[4] = {1, 1, 1, 1}, p, file, poolSize, *next;
+    const unsigned char *pos;
+
+    v->classType = kind & 15;
+    v->baseType = kind >> 4 & 7;
+    v->variability = kind >> 7 & 3;
+    v->causality = kind >> 9 & 7;
+    v->alias = kind >> 12 & 3;
+    v->hideResult = kind >> 14 & 3;
+    v->flags = (uint16_t) (kind >> 16 & 0xfff);
+    if (v->classType >= OMC_INIT_BIN_NUM_CLASS_TYPES || v->baseType > OMC_INIT_BIN_EXTERNAL_OBJECT || !fits_class(v) ||
+        v->causality > OMC_INIT_BIN_CALCULATED_PARAMETER || v->alias > OMC_INIT_BIN_NEGATED_ALIAS ||
+        v->hideResult > OMC_INIT_BIN_HIDE_RESULT_TRUE) {
+      return fail(bin, "variable %lu: invalid kind", (unsigned long) j);
+    }
+    if (j > 0 && v->classType < bin->variables[j-1].classType) {
+      return fail(bin, "variable %lu is not ordered by class type", (unsigned long) j);
+    }
+    if (bin->classCount[v->classType]++ == 0) {
+      bin->classStart[v->classType] = j;
+    }
+    if (name >= end || !memchr(name, 0, end - name)) {
+      return fail(bin, "fewer names than variables");
+    }
+    v->name = name;
+    name += strlen(name) + 1;
+    v->valueReference = (int32_t) (1000 + j);
+    v->classIndex = (int32_t) (j - bin->classStart[v->classType]);
+    v->inputIndex = -1;
+    v->aliasTarget = -1;
+
+    if (column(bin, &sections[SECTION_POSITIONS], j, &p)) return 1;
+    if ((p + 1) * table->width > table->size || table->width == 0) {
+      return fail(bin, "variable %s: position out of range", v->name);
+    }
+    pos = table->data + p * table->width;
+    file = wide ? le32(pos) : le16(pos);
+    v->startLine = (int32_t) (wide ? le32(pos + 4) : le16(pos + 2));
+    v->startColumn = (int32_t) (wide ? le32(pos + 8) : le16(pos + 4));
+    v->endLine = (int32_t) (wide ? le32(pos + 12) : le16(pos + 6));
+    v->endColumn = (int32_t) (wide ? le32(pos + 16) : le16(pos + 8));
+    if (file >= numFiles || string(bin, sections[SECTION_FILES].data + 4 * file, &v->fileName)) {
+      return fail(bin, "variable %s: file out of range", v->name);
+    }
+
+    if (v->flags & OMC_INIT_BIN_ARRAY) {
+      if (nextInteger >= bin->numIntegers) {
+        return fail(bin, "variable %s: dimensions out of range", v->name);
+      }
+      v->numDimensions = (uint32_t) omc_init_bin_integer(bin, nextInteger++);
+      v->firstDimension = (uint32_t) nextInteger;
+      if ((uint64_t) nextInteger + 2 * (uint64_t) v->numDimensions > bin->numIntegers) {
+        return fail(bin, "variable %s: dimensions out of range", v->name);
+      }
+      nextInteger += 2 * v->numDimensions;
+      for (a = 0; a < 4; a++) {
+        if (given & 1u << a) {
+          if (nextInteger >= bin->numIntegers) {
+            return fail(bin, "variable %s: values out of range", v->name);
+          }
+          counts[a] = (size_t) omc_init_bin_integer(bin, nextInteger++);
+        }
+      }
+    }
+    poolSize = v->baseType == OMC_INIT_BIN_REAL ? bin->numReals : bin->numIntegers;
+    next = v->baseType == OMC_INIT_BIN_REAL ? &nextReal : &nextInteger;
+    for (a = 0; a < 4; a++) {
+      if ((given & 1u << a) && take(bin, counts[a], poolSize, next, attrs[a])) {
+        return 1;
+      }
+    }
+    if (v->baseType == OMC_INIT_BIN_STRING) {
+      for (a = 0; a < v->start.count; a++) {
+        if (!omc_init_bin_string(bin, v->start.index + a)) {
+          return fail(bin, "variable %s: start value out of range", v->name);
+        }
+      }
+    }
+
+    if (texts->size) {
+      size_t t;
+      const unsigned char *r;
+      if (column(bin, texts, j, &t)) return 1;
+      if (16 * (t + 1) > sections[SECTION_TEXT_TABLE].size) {
+        return fail(bin, "variable %s: text out of range", v->name);
+      }
+      r = sections[SECTION_TEXT_TABLE].data + 16 * t;
+      if (string(bin, r, &v->description) || string(bin, r + 4, &v->unit) || string(bin, r + 8, &v->displayUnit) ||
+          string(bin, r + 12, &v->declaredType)) {
+        return 1;
+      }
+    } else {
+      v->description = v->unit = v->displayUnit = v->declaredType = bin->strings;
+    }
+    v->aliasVariable = bin->strings;
+    if (v->alias != OMC_INIT_BIN_NO_ALIAS) {
+      if (4 * (numAliases + 1) > aliases->size) {
+        return fail(bin, "the alias variable %s has no target", v->name);
+      }
+      v->aliasTarget = (int32_t) le32(aliases->data + 4 * numAliases++);
+      if (v->aliasTarget < -1 || v->aliasTarget >= (int32_t) j) {
+        return fail(bin, "the alias variable %s has no target", v->name);
+      }
+      v->aliasVariable = v->aliasTarget < 0 ? "time" : bin->variables[v->aliasTarget].name;
+    }
+  }
+  for (in = sections[SECTION_INPUTS].data; in + 8 <= sections[SECTION_INPUTS].data + sections[SECTION_INPUTS].size; in += 8) {
+    if (le32(in) < bin->numVariables) {
+      bin->variables[le32(in)].inputIndex = (int32_t) le32(in + 4);
+    }
+  }
+  return 0;
+}
+
+static int parse(omc_init_bin *bin)
+{
+  section sections[NUM_SECTIONS + 1];
+  const unsigned char *d = bin->data;
+  uint32_t numSections, i;
+  size_t j;
+  omc_init_bin_model *m = &bin->model;
+
+  memset(sections, 0, sizeof(sections));
+  if (bin->size < 8 || memcmp(d, "OMCI", 4)) {
+    return fail(bin, "not an init.bin file");
+  }
+  if (le16(d + 4) != OMC_INIT_BIN_VERSION) {
+    return fail(bin, "unsupported version %u, expected %d", (unsigned) le16(d + 4), OMC_INIT_BIN_VERSION);
+  }
+  numSections = le16(d + 6);
+  if (8 + 12 * (uint64_t) numSections > bin->size) {
+    return fail(bin, "truncated section table");
+  }
+  for (i = 0; i < numSections; i++) {
+    const unsigned char *e = d + 8 + 12 * i;
+    uint32_t id = le16(e), offset = le32(e + 4), size = le32(e + 8);
+    if (offset > bin->size || size > bin->size - offset) {
+      return fail(bin, "section %lu out of range", (unsigned long) id);
+    }
+    if (id >= 1 && id <= NUM_SECTIONS) {
+      sections[id].data = d + offset;
+      sections[id].size = size;
+      sections[id].width = le16(e + 2);
+    }
+  }
+  if (sections[SECTION_MODEL].size < 52 || sections[SECTION_EXPERIMENT].size < 44) {
+    return fail(bin, "expected one model and one experiment record");
+  }
+
+  bin->strings = (const char *) sections[SECTION_STRINGS].data;
+  bin->stringsSize = sections[SECTION_STRINGS].size;
+  if (bin->stringsSize == 0 || bin->strings[bin->stringsSize - 1] != '\0') {
+    return fail(bin, "the strings are not NUL-terminated");
+  }
+  if (sections[SECTION_INTEGERS].size && sections[SECTION_INTEGERS].width != 4) {
+    return fail(bin, "integers of %lu bytes", (unsigned long) sections[SECTION_INTEGERS].width);
+  }
+  bin->reals = sections[SECTION_REALS].data;
+  bin->numReals = sections[SECTION_REALS].size / 8;
+  bin->integers = sections[SECTION_INTEGERS].data;
+  bin->numIntegers = sections[SECTION_INTEGERS].size / 4;
+  bin->literals = sections[SECTION_LITERALS].data;
+  bin->numLiterals = sections[SECTION_LITERALS].size / 4;
+
+  if (read_model(bin, sections[SECTION_MODEL].data) || read_experiment(bin, sections[SECTION_EXPERIMENT].data)) {
+    return 1;
+  }
+
+  bin->numEnumerations = sections[SECTION_ENUMERATIONS].size / 12;
+  bin->enumerations = (omc_init_bin_enumeration *) calloc(bin->numEnumerations + 1, sizeof(omc_init_bin_enumeration));
+  for (j = 0; j < bin->numEnumerations; j++) {
+    const unsigned char *p = sections[SECTION_ENUMERATIONS].data + 12 * j;
+    omc_init_bin_enumeration *e = &bin->enumerations[j];
+    if (string(bin, p, &e->name)) return 1;
+    e->numLiterals = le32(p + 4);
+    e->firstLiteral = le32(p + 8);
+    for (i = 0; i < e->numLiterals; i++) {
+      if (!omc_init_bin_literal(bin, e->firstLiteral + i)) {
+        return fail(bin, "enumeration %s: literal out of range", e->name);
+      }
+    }
+  }
+
+  if (read_variables(bin, sections)) {
+    return 1;
+  }
+  m->numberOfContinuousStates = (int32_t) bin->classCount[OMC_INIT_BIN_REAL_STATE];
+  m->numberOfRealAlgebraicVariables = (int32_t) bin->classCount[OMC_INIT_BIN_REAL_ALGEBRAIC];
+  m->numberOfRealAlgebraicAliasVariables = (int32_t) bin->classCount[OMC_INIT_BIN_REAL_ALIAS];
+  m->numberOfRealParameters = (int32_t) bin->classCount[OMC_INIT_BIN_REAL_PARAMETER];
+  m->numberOfIntegerAlgebraicVariables = (int32_t) bin->classCount[OMC_INIT_BIN_INTEGER_ALGEBRAIC];
+  m->numberOfIntegerAliasVariables = (int32_t) bin->classCount[OMC_INIT_BIN_INTEGER_ALIAS];
+  m->numberOfIntegerParameters = (int32_t) bin->classCount[OMC_INIT_BIN_INTEGER_PARAMETER];
+  m->numberOfBooleanAlgebraicVariables = (int32_t) bin->classCount[OMC_INIT_BIN_BOOLEAN_ALGEBRAIC];
+  m->numberOfBooleanAliasVariables = (int32_t) bin->classCount[OMC_INIT_BIN_BOOLEAN_ALIAS];
+  m->numberOfBooleanParameters = (int32_t) bin->classCount[OMC_INIT_BIN_BOOLEAN_PARAMETER];
+  m->numberOfStringAlgebraicVariables = (int32_t) bin->classCount[OMC_INIT_BIN_STRING_ALGEBRAIC];
+  m->numberOfStringAliasVariables = (int32_t) bin->classCount[OMC_INIT_BIN_STRING_ALIAS];
+  m->numberOfStringParameters = (int32_t) bin->classCount[OMC_INIT_BIN_STRING_PARAMETER];
+  return 0;
+}
+
+int omc_init_bin_load_file(omc_init_bin *bin, const char *fileName)
+{
+  FILE *f;
+  long size;
+  memset(bin, 0, sizeof(*bin));
+  f = fopen(fileName, "rb");
+  if (!f) {
+    return fail(bin, "could not open %s", fileName);
+  }
+  if (fseek(f, 0, SEEK_END) || (size = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) {
+    fclose(f);
+    return fail(bin, "could not read %s", fileName);
+  }
+  bin->data = (unsigned char *) malloc(size ? size : 1);
+  if (!bin->data || fread(bin->data, 1, size, f) != (size_t) size) {
+    fclose(f);
+    return fail(bin, "could not read %s", fileName);
+  }
+  fclose(f);
+  bin->size = (size_t) size;
+  if (parse(bin)) {
+    char reason[sizeof(bin->error)];
+    memcpy(reason, bin->error, sizeof(reason));
+    return fail(bin, "%s: %s", fileName, reason);
+  }
+  return 0;
+}
+
+void omc_init_bin_free(omc_init_bin *bin)
+{
+  free(bin->data);
+  free(bin->enumerations);
+  free(bin->variables);
+  memset(bin, 0, sizeof(*bin));
+}
+
+double omc_init_bin_real(const omc_init_bin *bin, size_t index)
+{
+  return f64(bin->reals + 8 * index);
+}
+
+int64_t omc_init_bin_integer(const omc_init_bin *bin, size_t index)
+{
+  return (int32_t) le32(bin->integers + 4 * index);
+}
+
+const char *omc_init_bin_string(const omc_init_bin *bin, size_t integerIndex)
+{
+  int64_t offset;
+  if (integerIndex >= bin->numIntegers) {
+    return NULL;
+  }
+  offset = omc_init_bin_integer(bin, integerIndex);
+  return offset >= 0 && (uint64_t) offset < bin->stringsSize ? bin->strings + offset : NULL;
+}
+
+const char *omc_init_bin_literal(const omc_init_bin *bin, size_t index)
+{
+  uint32_t offset;
+  if (index >= bin->numLiterals) {
+    return NULL;
+  }
+  offset = le32(bin->literals + 4 * index);
+  return offset < bin->stringsSize ? bin->strings + offset : NULL;
+}

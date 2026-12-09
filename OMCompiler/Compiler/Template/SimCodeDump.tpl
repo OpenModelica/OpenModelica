@@ -54,19 +54,7 @@ template dumpVarsShort(list<SimVar> vars)
   >>
 end dumpVarsShort;
 
-template dumpAlias(AliasVariable alias)
-::=
-  match alias
-  case ALIAS(__) then '<alias><%Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(varName))%></alias>'
-  case NEGATEDALIAS(__) then ' <alias negated="true"><%Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(varName))%></alias>'
-end dumpAlias;
-
-template printExpStrEscaped(Exp exp)
-::=
-  escapeModelicaStringToXmlString(ExpressionDumpTpl.dumpExp(exp,"\""))
-end printExpStrEscaped;
-
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end SimCodeDump;
 
 // vim: filetype=susan sw=2 sts=2

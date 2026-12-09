@@ -187,9 +187,30 @@ elseif(OM_OMEDIT_INSTALL_RUNTIME_DLLS AND MSVC AND CMAKE_CROSSCOMPILING)
     install(DIRECTORY "${_qt_root}/qml/" DESTINATION "${CMAKE_INSTALL_BINDIR}/qml")
   endif()
 
+  # The locales OMEdit itself is translated to.
+  set(_om_locales en)
+  file(GLOB _om_nls "${CMAKE_CURRENT_SOURCE_DIR}/../OMEditLIB/Resources/nls/OMEdit_*.ts")
+  foreach(_ts IN LISTS _om_nls)
+    get_filename_component(_ts "${_ts}" NAME_WE)
+    string(REPLACE "OMEdit_" "" _ts "${_ts}")
+    list(APPEND _om_locales "${_ts}")
+  endforeach()
+
+  # Qt's own translations, under bin/translations where qt.conf puts
+  # QLibraryInfo::TranslationsPath. qt_<locale>.qm is a catalog that loads
+  # qtbase_<locale>.qm and qtmultimedia_<locale>.qm, and fails without them.
+  foreach(_loc IN LISTS _om_locales)
+    foreach(_mod qt qtbase qtmultimedia)
+      set(_qm "${_qt_root}/translations/${_mod}_${_loc}.qm")
+      if(EXISTS "${_qm}")
+        install(FILES "${_qm}" DESTINATION "${CMAKE_INSTALL_BINDIR}/translations")
+      endif()
+    endforeach()
+  endforeach()
+
   # Chromium's runtime assets, under bin/ where OMEditApplication points
   # QTWEBENGINE_RESOURCES_PATH and QTWEBENGINE_LOCALES_PATH. Minus the 11 MB
-  # DevTools pak, and only the locales OMEdit itself is translated to (830 kB each).
+  # DevTools pak, and only the locales OMEdit is translated to (830 kB each).
   if(DEFINED _qtx_root)
     if(EXISTS "${_qtx_root}/resources")
       install(DIRECTORY "${_qtx_root}/resources/"
@@ -198,12 +219,9 @@ elseif(OM_OMEDIT_INSTALL_RUNTIME_DLLS AND MSVC AND CMAKE_CROSSCOMPILING)
               PATTERN "qtwebengine_devtools_resources.pak" EXCLUDE)
     endif()
     set(_om_webengine_locales en-US)
-    file(GLOB _om_nls "${CMAKE_CURRENT_SOURCE_DIR}/../OMEditLIB/Resources/nls/OMEdit_*.qm")
-    foreach(_qm IN LISTS _om_nls)
-      get_filename_component(_qm "${_qm}" NAME_WE)
-      string(REPLACE "OMEdit_" "" _qm "${_qm}")
-      string(REPLACE "_" "-" _qm "${_qm}")
-      list(APPEND _om_webengine_locales "${_qm}")
+    foreach(_loc IN LISTS _om_locales)
+      string(REPLACE "_" "-" _loc "${_loc}")
+      list(APPEND _om_webengine_locales "${_loc}")
     endforeach()
     foreach(_loc IN LISTS _om_webengine_locales)
       set(_pak "${_qtx_root}/translations/qtwebengine_locales/${_loc}.pak")

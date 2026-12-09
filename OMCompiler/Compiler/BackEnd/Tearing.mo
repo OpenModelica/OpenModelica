@@ -5022,26 +5022,6 @@ algorithm
          end match;
 end isTornsystem;
 
-protected function recursiveTearingHelper
-"
- collect expression
-"
-  input DAE.Exp rhs1;
-  input array<DAE.Exp> tear_exp;
-  input Integer m;
-  output DAE.Exp sumRhs = Expression.makeConstZeroE(rhs1);
-protected
-  Integer k;
-  DAE.Exp e, rhs = rhs1;
-algorithm
-  for k in 1:m loop
-    (e, rhs) := ExpressionSolve.collectX(rhs, arrayGet(tear_exp, k));
-    sumRhs := Expression.expAdd(e, sumRhs);
-  end for;
-  sumRhs := Expression.expAdd(rhs, sumRhs);
-  (sumRhs,_) := ExpressionSimplify.simplify(sumRhs);
-end recursiveTearingHelper;
-
 protected function recursiveTearingReplace
   input DAE.Exp inExp;
   input DAE.ComponentRef inSourceExp;
@@ -5713,5 +5693,5 @@ algorithm
 end simpleMatching;
 
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end Tearing;

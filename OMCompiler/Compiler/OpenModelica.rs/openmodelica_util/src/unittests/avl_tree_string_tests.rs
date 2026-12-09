@@ -333,35 +333,6 @@ fn test_fold_collects_keys_in_order() -> Result<()> {
     Ok(())
 }
 
-// ── forEach ───────────────────────────────────────────────────────────────────
-
-#[test]
-fn test_foreach_visits_all_in_order() -> Result<()> {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    let t = tree_of(&[("c", 30), ("a", 10), ("b", 20)], conflict_fail())?;
-    let visited: Rc<RefCell<Vec<(String, i32)>>> = Rc::new(RefCell::new(vec![]));
-    let visited_clone = visited.clone();
-    T::forEach(&t, &move |k: &ArcStr, v| {
-        visited_clone.borrow_mut().push((k.to_string(), v));
-        Ok(())
-    })?;
-    assert_eq!(
-        *visited.borrow(),
-        vec![("a".into(), 10), ("b".into(), 20), ("c".into(), 30)]
-    );
-    Ok(())
-}
-
-#[test]
-fn test_foreach_empty_tree() -> Result<()> {
-    T::forEach(&T::new(), &|_k, _v| {
-        panic!("forEach on empty tree should not call func");
-    })?;
-    Ok(())
-}
-
 // ── map ───────────────────────────────────────────────────────────────────────
 
 #[test]
@@ -454,23 +425,6 @@ fn test_intersection_always_fails() -> Result<()> {
         result.is_err(),
         "AvlTreeString::intersection is not implemented and always returns an error"
     );
-    Ok(())
-}
-
-// ── printNodeStr / printTreeStr ───────────────────────────────────────────────
-
-#[test]
-fn test_print_node_str_leaf() -> Result<()> {
-    let t = tree_of(&[("key", 7)], conflict_fail())?;
-    let s = T::printNodeStr(&t)?;
-    assert_eq!(s, literal!("(key, 7)"));
-    Ok(())
-}
-
-#[test]
-fn test_print_tree_str_empty() -> Result<()> {
-    let s = T::printTreeStr(&T::new())?;
-    assert_eq!(s, literal!("EMPTY()"));
     Ok(())
 }
 

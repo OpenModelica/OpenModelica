@@ -37,6 +37,7 @@
 #include <iostream>
 #include <set>
 #include <sstream>
+#include <string>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -78,6 +79,32 @@ bool has_intersection(InputIterator1 first1, InputIterator1 last1, InputIterator
     }
 
     return false;
+}
+
+template <typename SetType>
+bool sets_intersect(const SetType& set1, const SetType& set2) {
+    const SetType& probe = set1.size() <= set2.size() ? set1 : set2;
+    const SetType& other = set1.size() <= set2.size() ? set2 : set1;
+    for (typename SetType::const_iterator iter = probe.begin(); iter != probe.end(); ++iter) {
+        if (other.count(*iter))
+            return true;
+    }
+
+    return false;
+}
+
+/*! Adds the records and arrays the variable `name` is a part of to `wholes`:
+    `r` and `r.a` for `r.a[1]`, `der(x)` for `der(x[1])`. */
+template <typename SetType>
+void insert_enclosing_variables(const std::string& name, SetType& wholes) {
+    const bool        is_der = name.compare(0, 4, "der(") == 0 && name.back() == ')';
+    const std::string var = is_der ? name.substr(4, name.size() - 5) : name;
+
+    for (std::string::size_type pos = var.find_first_of(".["); pos != std::string::npos;
+         pos = var.find_first_of(".[", pos + 1)) {
+        const std::string whole = var.substr(0, pos);
+        wholes.insert(is_der ? "der(" + whole + ")" : whole);
+    }
 }
 
 /* Slow. Use has_intersection instead. */

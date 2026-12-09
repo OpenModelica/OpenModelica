@@ -80,10 +80,8 @@ template dumpCompStream(DAEDumpTypes.splitElements elems)
       let ial_str = dumpInitialAlgorithmSection(ia)
       let eq_str =  dumpEquationSection(e)
       let al_str = dumpAlgorithmSection(a)
-      let sm_str = (sm |> flatSM => dumpStateMachineSection(flatSM) ;separator="\n")
       <<
       <%var_str%>
-      <%sm_str%>
       <%ieq_str%>
       <%ial_str%>
       <%eq_str%>
@@ -226,14 +224,6 @@ match binding
   case DAE.UNBOUND() then ''
   case DAE.EQBOUND(__) then ' = <%dumpExp(exp)%>'
 end dumpRecordConstructorBinding;
-
-template dumpRecordVarBinding(Binding binding)
-::=
-match binding
-  case UNBOUND(__) then ''
-  case EQBOUND(__) then ' = <%dumpExp(exp)%>'
-  case VALBOUND(__) then 'value bound***** check what to display'
-end dumpRecordVarBinding;
 
 template dumpFunctionBody(list<Element> dAElist)
 ::=
@@ -1074,30 +1064,6 @@ match stmt
 end dumpReinitStatement;
 
 /*****************************************************************************
- *     SECTION: STATE MACHINES                                           *
- *****************************************************************************/
-template dumpStateMachineSection(DAEDumpTypes.compWithSplitElements fixedDae)
-::=
-match fixedDae case COMP_WITH_SPLIT(__) then
-  /* Whether we have a DAE.FLAT_SM (stateMachine) or DAE.STATE_SM (state) is encoded in the comment.
-     That is a bit hackish */
-  let kind = match comment case SOME(co) then dumpStateMachineComment(co)
-  <<
-  <%kind%> <%name%>
-    <%dumpCompStream(spltElems)%>
-  end <%name%>;<%\n%>
-  >>
-end dumpStateMachineSection;
-
-template dumpStateMachineComment(SCode.Comment cmt)
-::=
-match cmt case COMMENT(__) then
-    let kind_str = match comment case SOME(co) then co
-    '<%kind_str%>'
-end dumpStateMachineComment;
-
-
-/*****************************************************************************
  *     SECTION: EXPRESSIONS                                                  *
  *****************************************************************************/
 template dumpExp(DAE.Exp exp)
@@ -1135,10 +1101,6 @@ end dumpComment;
 template dumpCommentStr(Option<String> comment)
 ::= match comment case SOME(cmt) then '<%\ %>"<%System.escapedString(cmt,false)%>"'
 end dumpCommentStr;
-
-template dumpAnnotationOpt(Option<SCode.Annotation> annotation)
-::= match annotation case SOME(ann) then dumpAnnotation(ann)
-end dumpAnnotationOpt;
 
 template dumpAnnotation(SCode.Annotation annotation)
 ::=

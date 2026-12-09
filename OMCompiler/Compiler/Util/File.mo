@@ -107,25 +107,11 @@ end writeEscape;
 
 type Whence = enumeration(Set "SEEK_SET 0=start of file",Current "SEEK_CUR 0=current byte",End "SEEK_END 0=end of file");
 
-function seek
-  input File file;
-  input Integer offset;
-  input Whence whence = Whence.Set;
-  output Boolean success;
-external "C" success = om_file_seek(file,offset,whence);
-end seek;
-
 function tell
   input File file;
   output Integer pos;
 external "C" pos = om_file_tell(file);
 end tell;
-
-function getFilename
-  input Option<Integer> file;
-  output String fileName2;
-external "C" fileName2 = om_file_get_filename(file);
-end getFilename;
 
 function noReference "Returns NULL (an opaque pointer; not actually Option<Integer>)"
   output Option<Integer> reference;

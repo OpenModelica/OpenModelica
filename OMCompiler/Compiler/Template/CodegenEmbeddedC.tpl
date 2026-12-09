@@ -740,17 +740,6 @@ template callExternalObjectConstructors(ExtObjInfo extObjInfo)
   end match
 end callExternalObjectConstructors;
 
-template callExternalObjectDestructors(ExtObjInfo extObjInfo)
-  "Generates function in simulation file."
-::=
-  match extObjInfo
-  case EXTOBJINFO(__) then
-    (vars |> var as SIMVAR(varKind=ext as EXTOBJ(__)) =>
-      'omc_<%underscorePath(ext.fullClassName)%>_destructor(threadData,<%cref(var.name)%>);'
-      ;separator="\n")
-  end match
-end callExternalObjectDestructors;
-
 annotation(__OpenModelica_Interface="codegen");
 end CodegenEmbeddedC;
 

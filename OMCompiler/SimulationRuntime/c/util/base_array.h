@@ -50,6 +50,26 @@ void simple_alloc_2d_base_array(base_array_t *dest, int r, int c, void *data);
 /* Allocate array */
 size_t alloc_base_array(base_array_t *dest, int ndims, va_list ap);
 
+/* An owned array of elements of sze bytes, with its sizes in the same block
+   as the elements. */
+void omc_array_alloc_dims(base_array_t *dest, int ndims, const _index_t *dims, size_t sze);
+void omc_array_alloc_1d(base_array_t *dest, _index_t n, size_t sze);
+void omc_array_alloc_2d(base_array_t *dest, _index_t r, _index_t c, size_t sze);
+/* The shape of source. */
+void omc_array_alloc_like(base_array_t *dest, const base_array_t *source, size_t sze);
+/* The shape of source, with size_k as the size of dimension k (1-based). */
+void omc_array_alloc_cat(base_array_t *dest, const base_array_t *source, int k, _index_t size_k, size_t sze);
+/* ndims sizes from ap; returns the number of elements. */
+size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap);
+
+/* The shape that index_alloc_base_array_size computes. */
+void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze);
+
+/* Up to 8 indices in buf, else a counted block. The immortal count of buf
+   makes omc_rc_release_inline a no-op on it. */
+typedef struct { mmc_uint_t rc; _index_t d[8]; } omc_index_buf_t;
+_index_t* omc_index_alloc(omc_index_buf_t *buf, int n);
+
 /* Number of elements in array. */
 _index_t base_array_nr_of_elements(const base_array_t a);
 

@@ -30,9 +30,12 @@ LIBDIR=$TREE/lib/$TRIPLE/omc
 QTOUT=$LIBDIR/qt
 
 # Host-provided, never bundled: the glibc family and the C++ runtime (every
-# supported target has them at or above what a 22.04 build asks for), and the
-# GL dispatch/driver stack, which has to match the machine's graphics driver.
-SYSTEM_LIBS='^(ld-linux.*|libc|libm|libdl|libpthread|librt|libresolv|libnsl|libutil|libcrypt|libmvec|libstdc\+\+|libgcc_s|libGL|libGLX|libGLdispatch|libOpenGL|libEGL|libdrm|libgbm)\.so.*$'
+# supported target has them at or above what the build host asks for), the
+# GL dispatch/driver stack, which has to match the machine's graphics driver,
+# and the base libraries that both halves of the tree need: the CLI half and Qt
+# come from different build hosts, and a process loads only one library of a
+# name, so a bundled copy would be the older one for the other half.
+SYSTEM_LIBS='^(ld-linux.*|libc|libm|libdl|libpthread|librt|libresolv|libnsl|libutil|libcrypt|libmvec|libstdc\+\+|libgcc_s|libGL|libGLX|libGLdispatch|libOpenGL|libEGL|libdrm|libgbm|libz|libexpat)\.so.*$'
 
 is_system() { [[ $(basename "$1") =~ $SYSTEM_LIBS ]]; }
 
@@ -81,7 +84,7 @@ done
 # OMEdit dies before it can even report that it has no display.
 for so in libxcb-cursor.so.0; do
   src=""
-  for dir in "/usr/lib/$TRIPLE" "/lib/$TRIPLE"; do
+  for dir in "/usr/lib/$TRIPLE" "/lib/$TRIPLE" /usr/lib64 /lib64; do
     [ -e "$dir/$so" ] && { src=$dir/$so; break; }
   done
   if [ -n "$src" ]; then
@@ -100,9 +103,9 @@ mkdir -p "$QTOUT/translations"
   cp -a "$QT/translations/qtwebengine_locales" "$QTOUT/translations/"
 fi
 
-# The target's multiarch directories on the build host, and the tree's own
-# library directories outside qt/.
-HOST_DIRS=("/usr/lib/$TRIPLE" "/lib/$TRIPLE" "/usr/lib" "/lib")
+# The target's library directories on the build host (lib64 on EL, which has
+# no multiarch), and the tree's own library directories outside qt/.
+HOST_DIRS=("/usr/lib/$TRIPLE" "/lib/$TRIPLE" /usr/lib64 /lib64 /usr/lib /lib)
 TREE_DIRS=()
 while read -r d; do TREE_DIRS+=("$d"); done < <(find "$TREE/lib" -type d \
   -not -path "$QTOUT" -not -path "$QTOUT/*" 2>/dev/null)

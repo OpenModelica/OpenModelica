@@ -55,7 +55,6 @@ protected
 import AdjacencyMatrix;
 import Array;
 import BackendDAEUtil;
-import BackendDAEOptimize;
 import BackendDump;
 import ClockIndexes;
 import Debug;
@@ -71,6 +70,7 @@ import SimCodeVar;
 import System;
 import Util;
 import SimCodeCodegenUtil;
+import SymbolicJacobian;
 
 public function createSimCode "
   Entry point to create SimCode from BackendDAE."
@@ -136,7 +136,8 @@ algorithm
       //-----
       (simCode,(lastEqMappingIdx,equationSccMapping)) :=
           SimCodeUtil.createSimCode( inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions,
-                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args );
+                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args,
+                                     SymbolicJacobian.createFMIModelDerivativesForInitialization );
 
       //get simCode-backendDAE mappings
       //----------------------------
@@ -181,16 +182,13 @@ algorithm
       // DO HPCOM PARALLELIZATION
       true :=  Flags.isSet(Flags.HPCOM);
 
-      //Initial System
-      //--------------
-      //createAndExportInitialSystemTaskGraph(inInitDAE, filenamePrefix);
-
       //Setup
       //-----
       System.realtimeTick(ClockIndexes.RT_CLOCK_EXECSTAT_HPCOM_MODULES);
       (simCode,(lastEqMappingIdx,equationSccMapping)) :=
           SimCodeUtil.createSimCode( inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions,
-                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args );
+                                     externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args,
+                                     SymbolicJacobian.createFMIModelDerivativesForInitialization );
 
       //get simCode-backendDAE mappings
       //----------------------------
@@ -376,31 +374,6 @@ algorithm
   end matchcontinue;
 end createSimCode;
 
-protected function createAndExportInitialSystemTaskGraph "author: marcusw
-  Create the task graph for the initial system and write it to graphML."
-  input Option<BackendDAE.BackendDAE> iInitDae;
-  input String iFileNamePrefix;
-protected
-  BackendDAE.BackendDAE initDAE;
-  HpcOmTaskGraph.TaskGraph tmpTaskGraph;
-  HpcOmTaskGraph.TaskGraphMeta tmpTaskGraphMeta;
-  String fileName;
-  array<list<Integer>> sccSimEqMapping;
-  array<tuple<Integer,Integer,Real>> schedulerInfo;
-algorithm
-  () := match iInitDae
-    case SOME(initDAE)
-      algorithm
-        (tmpTaskGraph, tmpTaskGraphMeta) := HpcOmTaskGraph.createTaskGraph(initDAE);
-        fileName := ("taskGraph"+iFileNamePrefix+"_init.graphml");
-        schedulerInfo := arrayCreate(arrayLength(tmpTaskGraph), (-1,-1,-1.0));
-        sccSimEqMapping := arrayCreate(arrayLength(tmpTaskGraph), {});
-        HpcOmTaskGraph.dumpAsGraphMLSccLevel(tmpTaskGraph, tmpTaskGraphMeta, fileName, "", {}, {}, sccSimEqMapping ,schedulerInfo, HpcOmTaskGraph.GRAPHDUMPOPTIONS(false,false,true,true));
-      then ();
-    else ();
-  end match;
-end createAndExportInitialSystemTaskGraph;
-
 protected function setNumProc "author: Waurich TUD 2013-11
   Sets the number of processors. its upper limit is the number of processsors provided by the system.
   If no n-flag is set, a ideal number is suggested but the simulation fails."
@@ -476,8 +449,6 @@ protected
    contractedTasks := arrayCreate(arrayLength(taskGraph1),0);
 */
 
-   // contract nodes schedule specific
-   //(taskGraph1,taskGraphT,taskGraphMeta1) := applyGRSForScheduler(taskGraph1, taskGraphT, taskGraphMeta1, contractedTasks); //not working at the moment
    // build new taskGraph
    (oTaskGraph,oTaskGraphMeta) := GRS_newGraph(taskGraph1,taskGraphMeta1,contractedTasks);
    //(oTaskGraph,oTaskGraphMeta) := (taskGraph1,taskGraphMeta1);
@@ -511,144 +482,6 @@ algorithm
     else (iTaskGraph, iTaskGraphT, iTaskGraphMeta);
   end match;
 end applyGRS1;
-
-protected function applyGRSForScheduler "author:mwalther 2014-12
-  applies graph rewriting rules that are specific for the scheduler."
-  input HpcOmTaskGraph.TaskGraph iTaskGraph;
-  input HpcOmTaskGraph.TaskGraph iTaskGraphT;
-  input HpcOmTaskGraph.TaskGraphMeta iTaskGraphMeta;
-  input array<Integer> iContractedTasks; // is updated on the fly
-  output HpcOmTaskGraph.TaskGraph oTaskGraph;
-  output HpcOmTaskGraph.TaskGraph oTaskGraphT;
-  output HpcOmTaskGraph.TaskGraphMeta oTaskGraphMeta;
-protected
-  String flagValue;
-  list<list<Integer>> levelNodes, contractedNodes;
-  HpcOmTaskGraph.TaskGraph tmpTaskGraph, tmpTaskGraphT;
-  HpcOmTaskGraph.TaskGraphMeta tmpTaskGraphMeta;
-algorithm
-  (oTaskGraph,oTaskGraphT,oTaskGraphMeta) := matchcontinue iContractedTasks
-    case _
-      algorithm
-        flagValue := Flags.getConfigString(Flags.HPCOM_SCHEDULER);
-        true := stringEq(flagValue, "levelfix");
-        levelNodes := HpcOmTaskGraph.getLevelNodes(iTaskGraph);
-        contractedNodes := applyGRSForLevelFixScheduler(iTaskGraphMeta, iContractedTasks, levelNodes, {});
-        //print("applyGRSForScheduler: number of merged-node groups=" + intString(listLength(contractedNodes)) + "\n");
-        (tmpTaskGraph,tmpTaskGraphT,tmpTaskGraphMeta,_) := HpcOmTaskGraph.contractNodesInGraph(contractedNodes,iTaskGraph,iTaskGraphT,iTaskGraphMeta,iContractedTasks);
-      then (tmpTaskGraph,tmpTaskGraphT,tmpTaskGraphMeta);
-    else (iTaskGraph, iTaskGraphT, iTaskGraphMeta);
-  end matchcontinue;
-end applyGRSForScheduler;
-
-public function applyGRSForLevelFixScheduler "author:mwalther 2014-12
-  merges all tasks of one and the same level together, if the execution costs are below 2000 cycles"
-  input HpcOmTaskGraph.TaskGraphMeta iTaskGraphMeta;
-  input array<Integer> iContractedTasks; //previously contracted nodes
-  input list<list<Integer>> iLevelNodes; //all nodes of all levels
-  input list<list<Integer>> iContractedLevelfixTasks;
-  output list<list<Integer>> oContractedLevelfixTasks;
-protected
-  list<list<Integer>> rest;
-  list<Integer> head, sortedHead;
-  array<Integer> sortedHeadArray;
-  list<list<Integer>> tmpContractedLevelfixTasks;
-  array<tuple<Integer, Real>> exeCosts;
-  Real bigTaskExecTime;
-  array<list<Integer>> inComps;
-algorithm
-  oContractedLevelfixTasks := match(iTaskGraphMeta, iLevelNodes)
-    case(HpcOmTaskGraph.TASKGRAPHMETA(exeCosts=exeCosts,inComps=inComps), head::rest)
-      algorithm
-        sortedHead := List.sort(head, function HpcOmTaskGraph.compareTasksByExecTime(iExeCosts=exeCosts,iTaskComps=inComps,iDescending=false));
-        //print("applyGRSForLevelFixScheduler - Handling level with sorted nodes: " + stringDelimitList(List.map(sortedHead, intString), ",") + "\n");
-        sortedHeadArray := listArray(sortedHead);
-
-        if(intGt(arrayLength(sortedHeadArray), 0)) then
-          bigTaskExecTime := HpcOmTaskGraph.getExeCostReqCycles(arrayGet(sortedHeadArray, arrayLength(sortedHeadArray)), iTaskGraphMeta);
-        else
-          bigTaskExecTime := 0.0;
-        end if;
-
-        tmpContractedLevelfixTasks := applyGRSForLevelFixSchedulerLevel(iTaskGraphMeta, iContractedTasks, 500, sortedHeadArray, 1, (arrayLength(sortedHeadArray), {}, bigTaskExecTime), iContractedLevelfixTasks);
-        tmpContractedLevelfixTasks := applyGRSForLevelFixScheduler(iTaskGraphMeta, iContractedTasks, rest, tmpContractedLevelfixTasks);
-      then tmpContractedLevelfixTasks;
-    else iContractedLevelfixTasks;
-  end match;
-end applyGRSForLevelFixScheduler;
-
-public function applyGRSForLevelFixSchedulerLevel "author:mwalther 2014-12
-  merges small and big nodes of the same level into one, until they reach a critical size"
-  input HpcOmTaskGraph.TaskGraphMeta iTaskGraphMeta;
-  input array<Integer> iContractedTasks;
-  input Integer iCriticalSize;
-  input array<Integer> iSortedLevelTasks; //tasks of the current level
-  input Integer iCurrentSmallTask; //array-idx of iSortedLevelTasks pointing to the smallest task that is not already merged
-  input tuple<Integer, list<Integer>, Real> iCurrentBigTask;  //<array-idx of iSortedLevelTasks pointing to the biggest task that is not already merged, list of tasks that should be merged with the big task, executionCostSum>
-  input list<list<Integer>> iContractedLevelfixTasks;
-  output list<list<Integer>> oContractedLevelfixTasks;
-protected
-  list<list<Integer>> tmpContractedTasks;
-  list<Integer> bigTaskChilds;
-  Real mergedGroupExecTime;
-  Integer bigTaskIdx;
-algorithm
-  oContractedLevelfixTasks := matchcontinue(iCurrentBigTask, iContractedLevelfixTasks)
-    case((bigTaskIdx, bigTaskChilds, mergedGroupExecTime), tmpContractedTasks)
-      algorithm
-        true := intLe(bigTaskIdx, iCurrentSmallTask); // the index of the big task is smaller or equal to the small task index
-        //print("applyGRSForLevelFixSchedulerLevel: terminating recursion with list " + stringDelimitList(List.map(bigTaskChilds, intString), ",") + "\n");
-        if not listEmpty(bigTaskChilds) then
-          //print("applyGRSForLevelFixSchedulerLevel: appending node to merged group\n");
-          tmpContractedTasks := (arrayGet(iSortedLevelTasks,bigTaskIdx)::bigTaskChilds)::tmpContractedTasks; //append the merged tasks list to result list
-        end if;
-      then tmpContractedTasks;
-    case((bigTaskIdx, bigTaskChilds, mergedGroupExecTime), _)
-      algorithm
-        true := HpcOmTaskGraph.isNodeContracted(bigTaskIdx, iContractedTasks);
-        //print("applyGRSForLevelFixSchedulerLevel: skipping big node " + intString(arrayGet(iSortedLevelTasks ,bigTaskIdx)) + " because it is already contracted\n");
-        if(intGt(bigTaskIdx, 1)) then
-          mergedGroupExecTime := HpcOmTaskGraph.getExeCostReqCycles(arrayGet(iSortedLevelTasks, bigTaskIdx-1), iTaskGraphMeta);
-        else
-          mergedGroupExecTime := 0.0;
-        end if;
-        //Big node is already contracted - skip it
-        tmpContractedTasks := applyGRSForLevelFixSchedulerLevel(iTaskGraphMeta, iContractedTasks, iCriticalSize, iSortedLevelTasks, iCurrentSmallTask, (bigTaskIdx-1, {}, mergedGroupExecTime), iContractedLevelfixTasks);
-      then tmpContractedTasks;
-    case((bigTaskIdx, bigTaskChilds, mergedGroupExecTime), _)
-      algorithm
-        true := HpcOmTaskGraph.isNodeContracted(iCurrentSmallTask, iContractedTasks);
-        //Small node is already contracted - skip it
-        //print("applyGRSForLevelFixSchedulerLevel: skipping small node " + intString(arrayGet(iSortedLevelTasks ,iCurrentSmallTask)) + " because it is already contracted\n");
-        tmpContractedTasks := applyGRSForLevelFixSchedulerLevel(iTaskGraphMeta, iContractedTasks, iCriticalSize, iSortedLevelTasks, iCurrentSmallTask+1, (bigTaskIdx, bigTaskChilds, mergedGroupExecTime), iContractedLevelfixTasks);
-      then tmpContractedTasks;
-    case((bigTaskIdx, bigTaskChilds, mergedGroupExecTime), tmpContractedTasks)
-      algorithm
-        //print("applyGRSForLevelFixSchedulerLevel:In with current group size: " + realString(mergedGroupExecTime) + "\n");
-        mergedGroupExecTime := mergedGroupExecTime + HpcOmTaskGraph.getExeCostReqCycles(arrayGet(iSortedLevelTasks, iCurrentSmallTask), iTaskGraphMeta);
-        if(realGe(mergedGroupExecTime, iCriticalSize)) then
-          if not listEmpty(bigTaskChilds) then
-            //print("appending node to merged group\n");
-            tmpContractedTasks := (arrayGet(iSortedLevelTasks, bigTaskIdx)::bigTaskChilds)::tmpContractedTasks; //append the merged tasks list to result list
-          end if;
-
-          if(intGt(bigTaskIdx, 1)) then
-            mergedGroupExecTime := HpcOmTaskGraph.getExeCostReqCycles(arrayGet(iSortedLevelTasks, bigTaskIdx-1), iTaskGraphMeta);
-          else
-            mergedGroupExecTime := 0.0;
-          end if;
-          // big task is already large enough, no merging required
-          tmpContractedTasks := applyGRSForLevelFixSchedulerLevel(iTaskGraphMeta, iContractedTasks, iCriticalSize, iSortedLevelTasks, iCurrentSmallTask, (bigTaskIdx-1, {}, mergedGroupExecTime), tmpContractedTasks);
-        else
-          //print("applyGRSForLevelFixSchedulerLevel: merging small node " + intString(arrayGet(iSortedLevelTasks ,iCurrentSmallTask)) + " with big task " + intString(arrayGet(iSortedLevelTasks ,bigTaskIdx)) + "\n");
-          //print("applyGRSForLevelFixSchedulerLevel: current group size: " + realString(mergedGroupExecTime) + "\n");
-          //merge small and big task into one
-          tmpContractedTasks := applyGRSForLevelFixSchedulerLevel(iTaskGraphMeta, iContractedTasks, iCriticalSize, iSortedLevelTasks, iCurrentSmallTask+1, (bigTaskIdx, arrayGet(iSortedLevelTasks, iCurrentSmallTask)::bigTaskChilds, mergedGroupExecTime), tmpContractedTasks);
-        end if;
-      then tmpContractedTasks;
-    else iContractedLevelfixTasks;
-  end matchcontinue;
-end applyGRSForLevelFixSchedulerLevel;
 
 protected function GRS_newGraph "author: Waurich TUD 2014-11
   Build a new task graph and update the inComps for the merged nodes."
@@ -1083,7 +916,7 @@ algorithm
      then ();
    case(comp::comps, exeCost::restCosts, eqSys::_)
      algorithm
-       {compInfo} := BackendDAEOptimize.countOperationstraverseComps({comp}, eqSys, shared,{});
+       {compInfo} := BackendDAEUtil.countOperationstraverseComps({comp}, eqSys, shared,{});
        (_,estimate) := HpcOmTaskGraph.calculateCosts(compInfo);
          BackendDump.dumpCompInfo(compInfo);
          print("task"+intString(compIdx)+"-> measured: "+intString(realInt(exeCost))+" and estimated: "+intString(realInt(estimate))+"\n\n");
@@ -1093,5 +926,5 @@ algorithm
   end matchcontinue;
 end outputTimeBenchmark2;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end HpcOmSimCodeMain;

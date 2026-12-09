@@ -58,8 +58,10 @@ resizableOverride.mos \
 resizableSizeDimension.mos \
 resizableDiffIteratorArray.mos \
 resizableOverrideDerived.mos \
+resizableFixedSize.mos \
 resizableAliasStart.mos \
 resizableStartSize.mos \
+resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
 resizableArrayJacobian.mos \
 resizableMergedJacobian.mos \
@@ -81,6 +83,7 @@ literalConnects.mos \
 resizableSparseLoop.mos \
 resizableInputs.mos \
 resizableJacobianOffsets.mos \
+resizableInPlaceArrayOps.mos \
 resizableAlgebraicLoops.mos \
 resizableUnexpandedLoops.mos \
 resizableLoopIdentity.mos \

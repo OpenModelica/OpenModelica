@@ -238,8 +238,8 @@ constant DebugFlag SHOW_STATEMENT = DEBUG_FLAG(28, "showStatement", EXTERNAL(), 
   "Shows the statement that is currently being evaluated when evaluating a script.");
 constant DebugFlag DUMP = DEBUG_FLAG(29, "dump", EXTERNAL(), false,
   "Dumps the absyn representation of a program.");
-constant DebugFlag DUMP_GRAPHVIZ = DEBUG_FLAG(30, "graphviz", EXTERNAL(), false,
-  "Dumps the absyn representation of a program in graphviz format.");
+constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(30, "forceScalarize", EXTERNAL(), false,
+  "Forces scalarization to be done when it would normally be automatically disabled.");
 constant DebugFlag EXEC_STAT = DEBUG_FLAG(31, "execstat", EXTERNAL(), false,
   "Prints out execution statistics for the compiler.");
 constant DebugFlag TRANSFORMS_BEFORE_DUMP = DEBUG_FLAG(32, "transformsbeforedump", INTERNAL(), false,
@@ -476,8 +476,8 @@ constant DebugFlag PARALLEL_CODEGEN = DEBUG_FLAG(147, "parallelCodegen", EXTERNA
   "Enables code generation in parallel (disable this if compiling a model causes you to run out of RAM).");
 constant DebugFlag SERIALIZED_SIZE = DEBUG_FLAG(148, "reportSerializedSize", EXTERNAL(), false,
   "Reports serialized sizes of various data structures used in the compiler.");
-constant DebugFlag BACKEND_KEEP_ENV_GRAPH = DEBUG_FLAG(149, "backendKeepEnv", EXTERNAL(), true,
-  "When enabled, the environment is kept when entering the backend, which enables CevalFunction (function interpretation) to work. This module not essential for the backend to function in most cases, but can improve simulation performance by evaluating functions. The drawback to keeping the environment graph in memory is that it is huge (~80% of the total memory in use when returning the frontend DAE).");
+constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(149, "debugAdjoint", EXTERNAL(), false,
+  "Dumps debug output for the adjoint differentiation process in the new backend.");
 constant DebugFlag DUMPBACKENDINLINE = DEBUG_FLAG(150, "dumpBackendInline", EXTERNAL(), false,
   "Dumps debug output while inline function.");
 constant DebugFlag DUMPBACKENDINLINE_VERBOSE = DEBUG_FLAG(151, "dumpBackendInlineVerbose", EXTERNAL(), false,
@@ -568,10 +568,6 @@ constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(),
   "Dumps information about resizable paremeter handling.");
 constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
   "Dumps information about equation solving.");
-constant DebugFlag FORCE_SCALARIZE = DEBUG_FLAG(195, "forceScalarize", EXTERNAL(), false,
-  "Forces scalarization to be done when it would normally be automatically disabled.");
-constant DebugFlag DEBUG_ADJOINT = DEBUG_FLAG(196, "debugAdjoint", EXTERNAL(), false,
-  "Dumps debug output for the adjoint differentiation process in the new backend.");
 
 public
 // CONFIGURATION FLAGS
@@ -771,7 +767,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
   "Sets the post optimization modules to use in the back end. See --help=optmodules for more info.");
 constant ConfigFlag SIMCODE_TARGET = CONFIG_FLAG(17, "simCodeTarget",
   NONE(), EXTERNAL(), STRING_FLAG("C"),
-  SOME(STRING_OPTION({"None", "C", "C+Rust", "Cpp", "ExperimentalEmbeddedC", "ESP32", "XML", "MidC", "wasm-jit", "wasm"})),
+  SOME(STRING_OPTION({"None", "C", "C+Rust", "Cpp", "ExperimentalEmbeddedC", "ESP32", "XML", "wasm-jit", "wasm"})),
   "Sets the target language for the code generation.");
 constant ConfigFlag ORDER_CONNECTIONS = CONFIG_FLAG(18, "orderConnections",
   NONE(), EXTERNAL(), BOOL_FLAG(true), NONE(),
@@ -881,7 +877,7 @@ constant ConfigFlag HPCOM_CODE = CONFIG_FLAG(46, "hpcomCode",
   "Sets the code-type produced by hpcom (openmp | pthreads | pthreads_spin | tbb | mpi). Default: openmp.");
 constant ConfigFlag REWRITE_RULES_FILE = CONFIG_FLAG(47, "rewriteRulesFile", NONE(), EXTERNAL(),
   STRING_FLAG(""), NONE(),
-  "Activates user given rewrite rules for Absyn expressions. The rules are read from the given file and are of the form rewrite(fromExp, toExp);");
+  "Activates user given rewrite rules for backend expressions. The rules are read from the given file and are of the form rewriteBackEnd(fromExp, toExp);");
 constant ConfigFlag REPLACE_HOMOTOPY = CONFIG_FLAG(48, "replaceHomotopy",
   NONE(), EXTERNAL(), STRING_FLAG("none"),
   SOME(STRING_DESC_OPTION({
@@ -1512,14 +1508,6 @@ function isConfigFlagSet
 algorithm
   isMember := listMember(hasMember, Flags.getConfigStringList(inFlag));
 end isConfigFlagSet;
-
-public function getConfigName
-  "Returns name of configuration flag"
-  input ConfigFlag inFlag;
-  output String name;
-algorithm
-  CONFIG_FLAG(name = name) := inFlag;
-end getConfigName;
 
 public function getConfigValue
   "Returns the value of a configuration flag."

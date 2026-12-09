@@ -873,13 +873,6 @@ template dumpAnnotation(SCode.Annotation annotation, SCodeDumpOptions options)
      if modifStr then '<%\ %>annotation<%modifStr%>'
 end dumpAnnotation;
 
-template dumpAnnotationElement(SCode.Annotation annotation, SCodeDumpOptions options)
-::=
-  let annstr = '<%dumpAnnotation(annotation, options)%>'
-  if annstr then
-    '<%\ %><%annstr%>;'
-end dumpAnnotationElement;
-
 template dumpExternalDeclOpt(Option<SCode.ExternalDecl> externalDecl, SCodeDumpOptions options)
 ::= match externalDecl case SOME(extdecl) then dumpExternalDecl(extdecl, options)
 end dumpExternalDeclOpt;

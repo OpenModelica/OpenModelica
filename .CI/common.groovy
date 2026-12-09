@@ -115,7 +115,7 @@ String testCacheMounts(String runtestCache) {
 }
 
 String buildDepsImage(String name) {
-  return "docker.openmodelica.org/build-deps:${name}-2.0.0"
+  return "docker.openmodelica.org/build-deps:${name}-2.0.1"
 }
 
 // Not an `agent { docker { args } }`: those args are evaluated before a node is
@@ -400,6 +400,14 @@ List cheapReleaseProfile() {
           'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16']
 }
 
+// The wasm blobs of the openmodelica_wasm_jit build script (runtimes, FMI
+// adapters, FMU loaders), kept in the sccache bucket between builds. The
+// nightly builds them from scratch.
+List wasmBlobCache() {
+  def ws = sh(script: 'pwd', returnStdout: true).trim()
+  return ["OMC_WASM_BLOB_CACHE=${ws}/.CI/scripts/wasm-blob-cache.sh"]
+}
+
 // The configure of a Rust omc that installs into build/ for the tests.
 // RUST_OMC_THREADS=4 parallelises the rustc front-end on the (near-serial)
 // generated-crate chain. Linking uses mold (RUST_OMC_MOLD defaults ON); the
@@ -428,13 +436,12 @@ void buildRustOMC() {
   String d = "${env.WORKSPACE}/${nightlySharedDir()}"
   sh "rm -rf ${d} && mkdir -p ${d}"
   configureRustOMC(['-DRUST_OMC_SCRIPTING_API=ON',
-                    '-DRUST_OMC_OMGENDOC=ON',
                     '-DRUST_OMC_TIMINGS=ON',
                     "-DRUST_OMC_FMU_NATIVE_TARGETS=${fmuNativeTargets()}",
                     "-DRUST_OMC_MACOS_SDK=${fmuMacosSdk()}",
                     "-DRUST_OMC_WASM_RUNTIME_OUT=${env.WORKSPACE}/runtime.wasm",
                     "-DRUST_OMC_WASM_ARTIFACTS_OUT=${d}/wasm"])
-  withSccache(cheapReleaseProfile()) {
+  withSccache(cheapReleaseProfile() + wasmBlobCache()) {
     // install builds the whole tree (incl. rust_omc + the cdylib) and installs in
     // one pass. Don't also pass rust_omc as a goal: recursive sub-makes would re-run
     // the always-run cdylib custom target a second time (a redundant cargo pass).
@@ -496,7 +503,7 @@ void buildRustOMC() {
 void buildRustOMCForTests(List extraFlags = []) {
   standardSetup()
   configureRustOMC(extraFlags)
-  withSccache(cheapReleaseProfile()) {
+  withSccache(cheapReleaseProfile() + wasmBlobCache()) {
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
   }
   sh "build/bin/omc --version"
@@ -632,7 +639,8 @@ void buildRustWeb(List inputs) {
 // always: an -O0 OMEdit link does not run in the browser (see rust_omc.cmake).
 void buildRustWebQt(List inputs) {
   withOmeditCloudConfig { cloudConfigFlag ->
-    configureWeb(inputs, "-DRUST_OMC_WEB_QT_STANDALONE=ON -DOMEDIT_WASM_OPTIMIZE=ON ${cloudConfigFlag}")
+    configureWeb(inputs, "-DRUST_OMC_WEB_QT_STANDALONE=ON -DOMEDIT_WASM_OPTIMIZE=ON ${cloudConfigFlag} " +
+                         "-DOMSHELL_QT_WASM_PREFIX=${qtDir('wasm_singlethread')} -DQT_HOST_PATH=${qtLinuxPrefix()}")
     withEmSccache {
       sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_omshell_qt_web rust_omnotebook_qt_web rust_omedit_qt_web"
     }
@@ -716,14 +724,27 @@ String nightlySharedDir() { return 'nightly-shared' }
 // gets one merged tree by unstashing both.
 String nightlyInstallDir(String name) { return "install/${name}" }
 
-// The macOS Qt kit in the rust-qt-mac image: the GUI stages configure against it,
-// the packaging stage deploys its frameworks into the bundle.
-String qtMacPrefix() { return '/opt/Qt/6.11.2/macos' }
+// The aqt Qt kits are not in the images: the agents sync them to
+// /var/lib/jenkins/Qt (the maintenance job of apt-build), and the stages that
+// use a kit mount that directory read-only at /opt/Qt.
+String qtVersion() { return '6.12.1' }
+String qtDir(String kit) { return "/opt/Qt/${qtVersion()}/${kit}" }
 
-// The Linux Qt kit in the ubuntu-22.04 image. Same 6.11.2 the other platforms
-// ship, rather than 22.04's packaged 6.2.4, so the three clients are one version.
-String qtLinuxVersion() { return '6.11.2' }
-String qtLinuxPrefix() { return "/opt/Qt/${qtLinuxVersion()}/gcc_64" }
+// The Emscripten of the rust-emscripten image, which the wasm kit of
+// qtVersion() was built with (QT_EMCC_VERSION in its qconfig.pri). emcc empties
+// a cache that another version filled, so each version has its own.
+String emscriptenVersion() { return '5.0.5' }
+String emscriptenCacheArgs() {
+  return "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
+         "-e EM_CACHE=/cache/emscripten/${emscriptenVersion()} "
+}
+
+// The GUI stages configure against the macOS kit, the packaging stage deploys
+// its frameworks into the bundle.
+String qtMacPrefix() { return qtDir('macos') }
+
+// Not 22.04's packaged Qt 6.2.4: the three platforms ship the same Qt.
+String qtLinuxPrefix() { return qtDir('gcc_64') }
 
 // One nightly cross target:
 //   triple    the rustc target triple (RUST_OMC_TARGET, and cargo's subdirectory)
@@ -735,8 +756,11 @@ String qtLinuxPrefix() { return "/opt/Qt/${qtLinuxVersion()}/gcc_64" }
 //   cdylib    the file name cargo gives libOpenModelicaCompiler for it
 //   multiarch the Linux targets' <triple> under lib/; absent elsewhere
 //   arch      the Linux targets' archive-name architecture
-//   checked   the Linux tarballs are tried on another distribution before they
-//             are uploaded (checkRustNightlyLinux)
+//   floor     the Linux targets' newest glibc and libstdc++ symbol versions the
+//             CLI tree may need: those of the oldest distribution it is for
+//   guiFloor  the same for the tree with the GUI clients and Qt
+//   compat    linux-glibc-compat.h and .c pin the symbols of the GUI build that
+//             are above guiFloor
 Map nightlyTarget(String name) {
   String rs = 'OMCompiler/Compiler/OpenModelica.rs/.cmake'
   // Fortran is off for both: flang compiles for either target but links for
@@ -746,7 +770,7 @@ Map nightlyTarget(String name) {
                     '-DOM_OMC_ENABLE_OPTIMIZATION=OFF']
   // Qt's one macOS desktop kit is universal, so both targets share it.
   List qtMac = ["-DCMAKE_PREFIX_PATH=${qtMacPrefix()}",
-                '-DQT_HOST_PATH=/opt/Qt/6.11.2/gcc_64']
+                "-DQT_HOST_PATH=${qtLinuxPrefix()}"]
   Map all = [
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
@@ -754,8 +778,8 @@ Map nightlyTarget(String name) {
       // OpenBLAS and PThreads4W are fetched/built by windows-deps.cmake,
       // which the top-level CMakeLists includes when cross-compiling to Windows.
       configure: noFortran + ['-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
-      qt: ['-DCMAKE_PREFIX_PATH=/opt/Qt/6.11.2/msvc2022_64',
-           '-DQT_HOST_PATH=/opt/Qt/6.11.2/gcc_64'],
+      qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
+           "-DQT_HOST_PATH=${qtLinuxPrefix()}"],
       sccache: true,
       cdylib: 'OpenModelicaCompiler.dll',
     ],
@@ -782,10 +806,10 @@ Map nightlyTarget(String name) {
       sccache: false,
       cdylib: 'libOpenModelicaCompiler.dylib',
     ],
-    // The only native target. It builds on 22.04 rather than the 26.04 image
-    // the other stages use because the distribution's glibc floor is its build
-    // host's, and Qt's own binaries stop at 2.34 -- so 22.04 (2.35) is as low as
-    // anything linking Qt can go, and cross-compiling would buy nothing.
+    // The only native target. A distribution needs the glibc and libstdc++ of
+    // its build host, so the CLI builds on EL 8 and the GUI on 22.04. The few
+    // symbols of the GUI build that 22.04 has in newer versions than EL 9, the
+    // oldest distribution that runs Qt's own binaries, are pinned (compat).
     'linux64': [
       triple: '',
       toolchain: '',
@@ -796,10 +820,12 @@ Map nightlyTarget(String name) {
       cdylib: 'libOpenModelicaCompiler.so',
       arch: 'x86_64',
       multiarch: 'x86_64-linux-gnu',
-      checked: true,
+      floor: [GLIBC: '2.28', GLIBCXX: '3.4.25', CXXABI: '1.3.11'],
+      guiFloor: [GLIBC: '2.34', GLIBCXX: '3.4.29', CXXABI: '1.3.13'],
+      compat: true,
     ],
     // Cross-compiled on the same 22.04 floor with the distribution's own GNU
-    // cross toolchain (the qt-aarch64-linux add-on), which has a real gfortran,
+    // cross toolchain (the rust-nightly-aarch64 add-on), which has a real gfortran,
     // so Fortran stays in. Qt publishes no ARM64 Linux kit below GLIBC_2.38 and
     // linux-deploy.sh cannot bundle the distribution's own layout, so this
     // target is CLI-only: qt: [] makes the GUI stage error out.
@@ -812,6 +838,7 @@ Map nightlyTarget(String name) {
       cdylib: 'libOpenModelicaCompiler.so',
       arch: 'aarch64',
       multiarch: 'aarch64-linux-gnu',
+      floor: [GLIBC: '2.35', GLIBCXX: '3.4.30', CXXABI: '1.3.13'],
     ],
   ]
   Map t = all[name]
@@ -916,8 +943,8 @@ List nightlyCommonFlags(Map t) {
 
 // A cross build cannot run what it produced, so check the file format instead --
 // a host binary left in bin/ by a misconfigured stage would otherwise ship. On
-// the Linux targets the glibc floor is checked on top, because it is what can
-// regress there: the whole point of building on 22.04 is to stay at 2.35.
+// the Linux targets the floor is checked on top, because it is what can regress
+// there.
 void nightlyCheckArtifacts(Map t) {
   String exe = t.triple.contains('windows') ? '.exe' : ''
   sh """#!/bin/bash
@@ -936,21 +963,19 @@ void nightlyCheckArtifacts(Map t) {
     esac
   """
   if (t.multiarch) {
-    nightlyCheckGlibcFloor(nightlyInstallDir(t.name), nightlyGlibcFloor())
+    nightlyCheckFloor(nightlyInstallDir(t.name), t.floor)
   }
 }
 
-// The glibc version the Linux distribution is allowed to demand. 22.04's own,
-// one above the 2.34 the Qt binaries need.
-String nightlyGlibcFloor() { return '2.35' }
-
-// Every versioned glibc reference in a tree, against that floor. A stage that
-// silently moved to a newer image would otherwise ship a distribution that dies
-// with "version `GLIBC_2.39' not found" on the machines it is built for.
+// Every versioned glibc and libstdc++ reference in a tree, against a floor of
+// nightlyTarget. A stage that silently moved to a newer image would otherwise
+// ship a distribution that dies with "version `GLIBC_2.39' not found" on the
+// machines it is built for.
 // Only over real ELF: bin/OMSimulator is a Python wrapper and the wasi sysroot's
 // .so are linker scripts, and a reader exiting non-zero on one of those takes
 // the pipeline down under `pipefail`. readelf also reads a foreign architecture.
-void nightlyCheckGlibcFloor(String tree, String floor) {
+void nightlyCheckFloor(String tree, Map floor) {
+  String checks = floor.collect { k, v -> "check ${k} ${v}" }.join('\n')
   sh """#!/bin/bash
     set -euo pipefail
     elfs=()
@@ -963,18 +988,45 @@ void nightlyCheckGlibcFloor(String tree, String floor) {
       echo "ERROR: no ELF files under ${tree}" >&2
       exit 1
     fi
-    max=\$(readelf -V "\${elfs[@]}" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV | tail -1)
-    echo "highest glibc reference in \${#elfs[@]} ELF files under ${tree}: \${max:-none}"
-    if [ -z "\$max" ]; then
+    versions=\$(readelf -V "\${elfs[@]}" | grep -o -E '(GLIBC|GLIBCXX|CXXABI)_[0-9][0-9.]*' | sort -u)
+    if ! grep -q '^GLIBC_' <<<"\$versions"; then
       echo "ERROR: no glibc reference at all; the scan cannot have worked" >&2
       exit 1
     fi
-    highest=\$(printf '%s\\n' "\${max#GLIBC_}" ${floor} | sort -V | tail -1)
-    if [ "\$highest" != ${floor} ]; then
-      echo "ERROR: needs glibc \${max#GLIBC_}, above the ${floor} floor" >&2
-      exit 1
-    fi
+    fail=0
+    check() {
+      local max
+      max=\$(grep "^\$1_" <<<"\$versions" | sort -V | tail -1 || true)
+      echo "highest \$1 reference in \${#elfs[@]} ELF files under ${tree}: \${max:-none}"
+      if [ -n "\$max" ] && [ "\$(printf '%s\\n' "\${max#\$1_}" "\$2" | sort -V | tail -1)" != "\$2" ]; then
+        echo "ERROR: needs \$max, above the \$1_\$2 floor:" >&2
+        for f in "\${elfs[@]}"; do
+          if readelf -V "\$f" | grep -w -F "\$max" >/dev/null; then
+            echo "  \$f" >&2
+          fi
+        done
+        fail=1
+      fi
+    }
+    ${checks}
+    exit \$fail
   """
+}
+
+// The environment that pins the symbols above the GUI floor of t (t.compat): C and
+// C++ include linux-glibc-compat.h, and every Rust library and program links
+// the wrappers of linux-glibc-compat.c, which rust_omc.cmake keeps among the
+// host rustflags it sets itself.
+List nightlyCompatEnv(Map t) {
+  if (!t.compat) {
+    return []
+  }
+  String src = "${env.WORKSPACE}/.CI/scripts/linux-glibc-compat"
+  String obj = "${env.WORKSPACE}/nightly-compat/linux-glibc-compat.o"
+  sh "mkdir -p ${env.WORKSPACE}/nightly-compat && cc -O2 -fPIC -c ${src}.c -o ${obj}"
+  String h = "${src}.h"
+  return ["CFLAGS=-include ${h}", "CXXFLAGS=-include ${h}",
+          "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-Clink-arg=${obj}"]
 }
 
 // Stage 2: omc and the simulation runtime for one target, GUI clients off.
@@ -1041,9 +1093,11 @@ void buildRustTargetGUI(Map t, String cdylib, String buildDir) {
                ['-DOM_ENABLE_GUI_CLIENTS=ON',
                 "-DRUST_OMC_PREBUILT_CDYLIB=${cdylib}",
                 "-DRUST_OMC_PREBUILT_SCRIPTING_API_QT_DIR=${d}/scripting-api-qt"]
-  sh "cmake -S . -B ${buildDir} ${flags.join(' ')}"
-  withSccache {
-    sh "cmake --build ${buildDir} --parallel ${numPhysicalCPU()} --target install"
+  withEnv(nightlyCompatEnv(t)) {
+    sh "cmake -S . -B ${buildDir} ${flags.join(' ')}"
+    withSccache {
+      sh "cmake --build ${buildDir} --parallel ${numPhysicalCPU()} --target install"
+    }
   }
 }
 
@@ -1063,8 +1117,12 @@ void signRustNightlyWindowsBinaries() {
   for (s in stashes) {
     unstash s
   }
-  withCredentials([string(credentialsId: 'osmc-token-password', variable: 'TOKEN_PW')]) {
-    powershell ".\\.CI\\scripts\\windows-sign.ps1 ${nightlySignDir()}"
+  // A binary that did not change keeps last night's signature, and the zips its
+  // bytes. Not for the installers, which change every night.
+  withEnv(['SIGN_CACHE=C:\\dev\\sign\\cache']) {
+    withCredentials([string(credentialsId: 'osmc-token-password', variable: 'TOKEN_PW')]) {
+      powershell ".\\.CI\\scripts\\windows-sign.ps1 ${nightlySignDir()}"
+    }
   }
   stash name: 'nightly-signed-windows', includes: "${nightlySignDir()}/**"
 }
@@ -1157,7 +1215,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   if (linux) {
     sh "python3 .CI/installer/add-wsl-runtime.py ${nightlyInstallDir('win64')} ${linux}"
   }
-  zipRustNightlyWindows("OpenModelica-CLI-${nightlyTag()}-x86_64-windows.zip")
+  zipRustNightlyWindows('win64', 'OpenModelica-CLI')
   if (!guiStashes) {
     return
   }
@@ -1166,7 +1224,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   addNightlyUsersGuide(nightlyInstallDir('win64'))
-  zipRustNightlyWindows("OpenModelica-${nightlyTag()}-x86_64-windows.zip")
+  zipRustNightlyWindows('win64-gui', 'OpenModelica')
 }
 
 // Stage 6, the installer and the MSI of the full Windows distribution
@@ -1232,37 +1290,116 @@ String restoreNightlyWslRuntime() {
   }
 }
 
-void zipRustNightlyWindows(String zip) {
-  sh "rm -f ${zip} && (cd ${nightlyInstallDir('win64')} && zip -q -r -9 -y ${env.WORKSPACE}/${zip} .)"
-  sh "ls -l ${zip}"
-  uploadRustNightlyBuild('windows', [zip])
+void zipRustNightlyWindows(String name, String prefix) {
+  stashRustNightlyZip(name, nightlyZipsDir('windows'), zipRustNightly(nightlyInstallDir('win64'), prefix, 'x86_64-windows'))
+}
+
+// openmodelicaup (https://github.com/OpenModelica/openmodelicaup) keeps an
+// install in sync with the zips of the nightly, and writes their manifests.
+String openmodelicaupVersion() { return '0.3.0' }
+
+String openmodelicaup() {
+  String exe = ".openmodelicaup/${openmodelicaupVersion()}/openmodelicaup"
+  sh """
+    if ! test -x ${exe}; then
+      mkdir -p \$(dirname ${exe})
+      curl -fsSL -o ${exe}.tmp https://github.com/OpenModelica/openmodelicaup/releases/download/v${openmodelicaupVersion()}/openmodelicaup-x86_64-linux
+      chmod +x ${exe}.tmp && mv ${exe}.tmp ${exe}
+    fi
+  """
+  return exe
+}
+
+String nightlyDescribe() {
+  return env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
+}
+
+// The files of a zip of the nightly, e.g. of prefix OpenModelica-CLI and
+// platform x86_64-linux: the zip, named after the version, so that a client
+// never reads the manifest of one build and the zip of another; the usual name
+// of the zip, for those who download it; the manifest for openmodelicaup; the
+// zips of all the versions.
+Map nightlyZip(String prefix, String platform) {
+  return [zip: "${prefix}-${nightlyDescribe()}-${platform}.zip",
+          link: "${prefix}-${nightlyTag()}-${platform}.zip",
+          manifest: "${prefix}-${nightlyTag()}-${platform}.zip.manifest.json",
+          versions: "${prefix}-v*-${platform}.zip"]
+}
+
+Map zipRustNightly(String tree, String prefix, String platform) {
+  Map z = nightlyZip(prefix, platform)
+  sh "rm -f ${z.versions} && (cd ${tree} && zip -q -r -9 -y ${env.WORKSPACE}/${z.zip} .)"
+  sh "${openmodelicaup()} manifest ${z.zip} --build-version ${nightlyDescribe()} -o ${z.manifest} && ls -l ${z.zip} ${z.manifest}"
+  return z
+}
+
+// The directory under omc/builds/ of the zips of a platform; the other files of
+// the build are in <platform>/<nightlyDir()>/.
+String nightlyZipsDir(String platform) { return "${platform}/openmodelicaup" }
+
+// Stashes a zip of zipRustNightly as nightly-zip-<name>, with the directory
+// under omc/builds/ that it goes to, for the checks and for
+// publishRustNightlyZips. Elsewhere than on master and the maintenance
+// branches it is uploaded at once.
+void stashRustNightlyZip(String name, String platform, Map z) {
+  writeFile file: "nightly-zip-${name}.txt", text: "${platform} ${z.zip} ${z.link} ${z.manifest} ${z.versions}"
+  stash name: "nightly-zip-${name}", includes: "${z.zip},${z.manifest},nightly-zip-${name}.txt"
+  if (!nightlyDir()) {
+    uploadRustNightly(z.zip)
+    uploadRustNightly(z.manifest)
+  }
+}
+
+// Stage 7, on the build server itself, after every other stage passed: puts
+// the zips of stashRustNightlyZip into omc/builds/<platform>/<nightlyDir()>/.
+// All of them are unstashed first. Then for each, the zip, a hard link of it
+// under the usual name and the manifest go into place, each through a rename.
+// The zips of the two newest versions stay, as a client may still be reading
+// the previous manifest. A build of the same version again replaces its zip;
+// a client in the middle of reading it fails the SHA-256 check and gets the
+// new one at its next update.
+void publishRustNightlyZips(List names) {
+  dir('nightly-zips') {
+    deleteDir()
+    for (n in names) {
+      unstash "nightly-zip-${n}"
+    }
+    for (n in names) {
+      List f = readFile("nightly-zip-${n}.txt").trim().tokenize(' ')
+      Map z = [zip: f[1], link: f[2], manifest: f[3], versions: f[4]]
+      String path = "${buildServerRoot()}/omc/builds/${f[0]}/${nightlyDir()}"
+      sh """
+        set -e
+        mkdir -p ${path}
+        cp ${z.zip} ${path}/.${z.zip}.tmp && mv -f ${path}/.${z.zip}.tmp ${path}/${z.zip}
+        ln -f ${path}/${z.zip} ${path}/.${z.link}.tmp && mv -f ${path}/.${z.link}.tmp ${path}/${z.link}
+        cp ${z.manifest} ${path}/.${z.manifest}.tmp && mv -f ${path}/.${z.manifest}.tmp ${path}/${z.manifest}
+        ls -t ${path}/${z.versions} | tail -n +3 | xargs -r rm -f
+      """
+    }
+    deleteDir()
+  }
 }
 
 // Stage 5, Linux: the same two-distribution split as Windows, for one target,
-// as tarballs and as .deb and .rpm packages (.CI/scripts/linux-packages.py).
-// An empty guiStashes leaves the CLI distribution as the only one, which is what
-// linux-aarch64 ships.
-void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
+// as zips and as .deb and .rpm packages (.CI/scripts/linux-packages.py).
+// This is the CLI distribution, which linux-aarch64 ships alone;
+// packageRustNightlyLinuxGUI adds the GUI to the tree it deploys.
+void packageRustNightlyLinux(String name, List omcStashes) {
   Map t = nightlyTarget(name)
   standardSetup()
   for (s in omcStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir(name)], 'shared')
-  String describe = env.OM_DESCRIBE ?: sh(script: 'git describe --match "v*.*" --always', returnStdout: true).trim()
   String pkgs = nightlyLinuxPackagesDir(name)
-  String args = "--tree ${nightlyInstallDir(name)} --out ${pkgs} --files cli-files-${name}.txt " +
-                "--describe ${describe} --triple ${t.multiarch}"
   sh "rm -rf ${pkgs}"
   // No Qt prefix: the CLI tree has no GUI clients, but it still needs its own
-  // libraries bundled -- omc pulls in libgfortran and libcurl-gnutls, neither of
-  // which a target is required to have.
-  if (nightlyTag() == 'latest') {
-    args += ' --nightly'
-  }
-  List tgzs = ["OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz"]
-  tarRustNightlyLinux(t, tgzs[0], '')
-  sh ".CI/scripts/linux-packages.py cli ${args}"
+  // libraries bundled -- omc pulls in libgfortran, which a target is not
+  // required to have.
+  deployRustNightlyLinux(t, '', t.floor)
+  Map zip = zipRustNightly(nightlyInstallDir(name), 'OpenModelica-CLI', "${t.arch}-linux")
+  sh ".CI/scripts/linux-packages.py cli ${nightlyLinuxPackagesArgs(t, pkgs)}"
   // What --target=wsl of the Windows distribution builds against.
   if (name == 'linux64') {
     String tree = nightlyInstallDir(name)
@@ -1275,24 +1412,43 @@ void packageRustNightlyLinux(String name, List omcStashes, List guiStashes) {
     """
     stash name: 'nightly-wsl-runtime', includes: "${wsl}/**"
   }
-  if (guiStashes) {
-    for (s in guiStashes) {
-      unstash s
-    }
-    applyNightlySignatures([nightlyInstallDir(name)], 'shared')
-    addNightlyUsersGuide(nightlyInstallDir(t.name))
-    tgzs << "OpenModelica-${nightlyTag()}-${t.arch}-linux.tar.gz"
-    tarRustNightlyLinux(t, tgzs[1], qtLinuxPrefix())
-    sh ".CI/scripts/linux-packages.py gui ${args} --qt-version ${qtLinuxVersion()} --published ${nightlyLinuxPackagesUrl()}"
+  if (t.guiFloor) {
+    stash name: "nightly-cli-${name}", includes: "${nightlyInstallDir(name)}/**,cli-files-${name}.txt"
   }
   sh "ls -l ${pkgs}"
   stash name: "nightly-packages-${name}", includes: "${pkgs}/**"
-  // A checked target's tarballs are uploaded by checkRustNightlyLinux, once it has passed.
-  if (t.checked) {
-    stash name: "nightly-tarballs-${name}", includes: tgzs.join(',')
-  } else {
-    uploadRustNightlyBuild('linux', tgzs)
+  stashRustNightlyZip(name, nightlyZipsDir('linux'), zip)
+}
+
+// Stage 5, Linux, on the image of the GUI stage, after packageRustNightlyLinux:
+// the GUI clients and Qt, with the libraries of this image, on top of the
+// deployed CLI tree. The files the GUI stage built again stay those of the CLI
+// package.
+void packageRustNightlyLinuxGUI(String name, List guiStashes) {
+  Map t = nightlyTarget(name)
+  standardSetup()
+  String tree = nightlyInstallDir(name)
+  for (s in guiStashes) {
+    unstash s
   }
+  sh "rm -rf nightly-gui-tree && mv ${tree} nightly-gui-tree"
+  unstash "nightly-cli-${name}"
+  sh "cp -a -n nightly-gui-tree/. ${tree}/ && rm -rf nightly-gui-tree"
+  applyNightlySignatures([tree], 'shared')
+  addNightlyUsersGuide(tree)
+  String pkgs = nightlyLinuxPackagesDir("${name}-gui")
+  sh "rm -rf ${pkgs}"
+  deployRustNightlyLinux(t, qtLinuxPrefix(), t.guiFloor)
+  Map zip = zipRustNightly(tree, 'OpenModelica', "${t.arch}-linux")
+  sh ".CI/scripts/linux-packages.py gui ${nightlyLinuxPackagesArgs(t, pkgs)} --qt-version ${qtVersion()} --published ${nightlyLinuxPackagesUrl()}"
+  sh "ls -l ${pkgs}"
+  stash name: "nightly-packages-${name}-gui", includes: "${pkgs}/**"
+  stashRustNightlyZip("${name}-gui", nightlyZipsDir('linux'), zip)
+}
+
+String nightlyLinuxPackagesArgs(Map t, String out) {
+  return "--tree ${nightlyInstallDir(t.name)} --out ${out} --files cli-files-${t.name}.txt " +
+         "--describe ${nightlyDescribe()} --triple ${t.multiarch}" + (nightlyTag() == 'latest' ? ' --nightly' : '')
 }
 
 String nightlyLinuxPackagesDir(String name) { return "linux-packages-${name}" }
@@ -1323,55 +1479,64 @@ void publishRustNightlyLinuxPackages(List names) {
   uploadToBuildServer(nightlyRpmRepo(), files.findAll { it.endsWith('.rpm') }, true)
 }
 
-void tarRustNightlyLinux(Map t, String tgz, String qtPrefix) {
+void deployRustNightlyLinux(Map t, String qtPrefix, Map floor) {
   String tree = nightlyInstallDir(t.name)
-  // Self-contain the tree before it is archived: the Qt kit lives in /opt on the
+  // Self-contain the tree before it is zipped: the Qt kit lives in /opt on the
   // agent and nowhere on a user's machine, and several of the libraries omc
   // links are not standard on a target either.
   sh "TRIPLE=${t.multiarch} .CI/scripts/linux-deploy.sh ${tree} ${qtPrefix}"
-  nightlyCheckGlibcFloor(tree, nightlyGlibcFloor())
-  sh "rm -f ${tgz} && tar -C ${tree} -czf ${tgz} ."
-  sh "ls -l ${tgz}"
+  nightlyCheckFloor(tree, floor)
 }
 
-// Stage 6: the CLI tarball and the .deb packages on a bare distribution newer
+// Stage 6: the CLI zip and the .deb packages on a bare distribution newer
 // than the one they were built on, with only the C toolchain a user is told to
 // install. The build agents have every -dev package, so a build-host path on a
 // generated link line only fails here. Runs as root for apt-get, so nothing is
-// written into the workspace. Both tarballs are uploaded only if the check
-// passes.
-void checkRustNightlyLinux(String name) {
+// written into the workspace. gui adds the packages of
+// packageRustNightlyLinuxGUI.
+void checkRustNightlyLinux(String name, boolean gui) {
   Map t = nightlyTarget(name)
-  unstash "nightly-tarballs-${name}"
-  unstash "nightly-packages-${name}"
+  List dirs = unstashNightlyLinuxPackages(name, gui)
+  String zip = nightlyZip('OpenModelica-CLI', "${t.arch}-linux").zip
+  unstash "nightly-zip-${name}"
   sh """#!/bin/bash
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends clang make cmake ca-certificates >/dev/null
+    apt-get install -y -qq --no-install-recommends clang make cmake ca-certificates unzip >/dev/null
     tree=\$(mktemp -d)
-    tar -C "\$tree" -xzf OpenModelica-CLI-${nightlyTag()}-${t.arch}-linux.tar.gz
+    unzip -q ${zip} -d "\$tree"
     .CI/scripts/linux-tarball-check.sh "\$tree"
-    .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
+    .CI/scripts/linux-packages-check.sh ${dirs.join(' ')}
   """
-  uploadRustNightlyBuild('linux', findFiles(glob: "OpenModelica-*${t.arch}-linux.tar.gz").collect { it.name })
 }
 
-// Stage 6, the .rpm packages: the same check on a bare Fedora.
-void checkRustNightlyLinuxRpm(String name) {
-  unstash "nightly-packages-${name}"
+// Stage 6, the .rpm packages: the same check on a bare Fedora or EL. gui is
+// false on a distribution older than the GUI's floor.
+void checkRustNightlyLinuxRpm(String name, boolean gui) {
+  List dirs = unstashNightlyLinuxPackages(name, gui)
   sh """#!/bin/bash
     set -euo pipefail
     # dnf skips a Recommends that needs an upgrade of an installed package.
     dnf install -y -q cmake >/dev/null
-    .CI/scripts/linux-packages-check.sh ${nightlyLinuxPackagesDir(name)}
+    .CI/scripts/linux-packages-check.sh ${dirs.join(' ')}
   """
 }
 
+List unstashNightlyLinuxPackages(String name, boolean gui) {
+  List names = gui ? [name, "${name}-gui"] : [name]
+  for (n in names) {
+    unstash "nightly-packages-${n}"
+  }
+  return names.collect { nightlyLinuxPackagesDir(it) }
+}
+
 // Stage 5, macOS: lipo the two per-architecture install trees into one universal
-// tree (.CI/scripts/mac-universal.sh). That tree ships as the CLI tar.gz; with
-// the GUI stages unstashed on top it is lipo'd again, folded into OMEdit.app and
-// shipped as a .dmg (the unix tree inside the bundle only runs from there).
+// tree (.CI/scripts/mac-universal.sh). That tree ships as the CLI zip; with
+// the GUI stages unstashed on top it is lipo'd again, folded into an .app per
+// GUI client and shipped as a .dmg (the unix tree inside the bundle only runs
+// from there). The zip for openmodelicaup has OMEdit.app only: the other
+// clients are hard links of it, which a zip cannot store.
 void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   standardSetup()
   for (s in omcStashes) {
@@ -1381,10 +1546,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String cli = 'install/mac-universal-cli'
   macUniversalTree(cli)
-  String tgz = "OpenModelica-CLI-${nightlyTag()}-macos-universal.tar.gz"
-  sh "rm -f ${tgz} && tar -C ${cli} -czf ${tgz} ."
-  sh "ls -l ${tgz}"
-  uploadRustNightlyBuild('mac/binaries', [tgz])
+  stashRustNightlyZip('mac-universal', 'mac/binaries', zipRustNightly(cli, 'OpenModelica-CLI', 'macos-universal'))
   if (!guiStashes) {
     return
   }
@@ -1395,10 +1557,12 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   String out = 'install/mac-universal'
   macUniversalTree(out)
   addNightlyUsersGuide(out)
-  sh ".CI/scripts/mac-app-bundle.sh ${out} install/OMEdit.app ${qtMacPrefix()}"
+  sh "rm -rf install/mac-apps && .CI/scripts/mac-app-bundle.sh ${out} install/mac-apps ${qtMacPrefix()}"
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
-  sh ".CI/scripts/mac-dmg.sh install/OMEdit.app ${dmg} OpenModelica"
+  sh ".CI/scripts/mac-dmg.sh install/mac-apps ${dmg} OpenModelica"
   uploadRustNightlyBuild('mac/binaries', [dmg])
+  sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/mac-apps/OMEdit.app install/mac-app/"
+  stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal'))
 }
 
 void macUniversalTree(String out) {
@@ -1476,7 +1640,7 @@ void packageRustNightlySource() {
     rm -rf ${downloads}
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \
       -DOM_ENABLE_GUI_CLIENTS=ON \
-      -DCMAKE_PREFIX_PATH=/opt/Qt/6.11.2/gcc_64 -DOM_DOWNLOADS_DIR=\$PWD/${downloads}
+      -DCMAKE_PREFIX_PATH=${qtLinuxPrefix()} -DOM_DOWNLOADS_DIR=\$PWD/${downloads}
     rm -rf build_cmake
   """
   String doc = 'install/source-doc'
@@ -1829,10 +1993,10 @@ private boolean isPublishedBranch() {
 
 // A branch pushed by accident would publish the User's Guide under its name.
 void checkBranch() {
-  if (isPR() || isPublishedBranch() || env.BRANCH_NAME == 'omlib-staging') {
+  if (isPR() || isPublishedBranch()) {
     return
   }
-  error "Branch ${env.BRANCH_NAME} is not master, maintenance/*, a tag or omlib-staging. Open a pull request instead."
+  error "Branch ${env.BRANCH_NAME} is not master, maintenance/* or a tag. Open a pull request instead."
 }
 
 /**
@@ -2138,6 +2302,9 @@ void generateUsersGuide() {
     # libraries, otherwise it tries to write to //.openmodelica and fails to
     # load Modelica (same as the compliance stage).
     export HOME=$PWD/libraries
+    # The front page says when the guide was generated (docutils' date
+    # directive), not the start of the year of the nightly.
+    unset SOURCE_DATE_EPOCH
     test ! -d $PWD/build/lib/omlibrary
     cp -a libraries/.openmodelica/libraries $PWD/build/lib/omlibrary
     # The guide is generated by running the OpenModelica in build/, so it is
@@ -2209,17 +2376,6 @@ void uploadDoc() {
 void publishUsersGuide(String name) {
   sh "rm -rf ${name} OpenModelicaUsersGuide && tar xJf OpenModelicaUsersGuide-${name}.html.tar.xz && mv OpenModelicaUsersGuide ${name}"
   sshPublisher(publishers: [sshPublisherDesc(configName: 'OpenModelicaUsersGuide', transfers: [sshTransfer(sourceFiles: "OpenModelicaUsersGuide-${name}*,${name}/**")])])
-}
-
-// Merge the Qt pages into the main web tree (both unstash to the same path).
-void pushToMaster() {
-  standardSetup()
-  githubNotify status: 'SUCCESS', description: 'The staged library changes are working', context: 'continuous-integration/jenkins/pr-merge'
-  githubNotify status: 'SUCCESS', description: 'Skipping CLA checks on omlib-staging', context: 'license/CLA'
-  sshagent (credentials: ['Hudson-SSH-Key']) {
-    sh 'ssh-keyscan github.com >> ~/.ssh/known_hosts'
-    sh 'git push git@github.com:OpenModelica/OpenModelica.git omlib-staging:master || (echo "Trying to update the repository if that is the problem" ; git pull --rebase && git push --force  git@github.com:OpenModelica/OpenModelica.git omlib-staging:omlib-staging && false)'
-  }
 }
 
 return this

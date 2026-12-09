@@ -69,6 +69,7 @@ QString Helper::imageFileTypes = "SVG (*.svg);;PNG image (*.png);;Windows BMP im
 QString Helper::bitmapFileTypes = "Image Files (*.png *.bmp *.jpg *.jpeg);;PNG image (*.png);;Windows BMP image (*.bmp);;JPEG (*.jpg *.jpeg)";
 QString Helper::fmuFileTypes = "FMU Files (*.fmu)";
 QString Helper::xmlFileTypes = "XML Files (*.xml)";
+QString Helper::initFileTypes = "Init Files (*_init.bin)";
 QString Helper::infoXmlFileTypes = "OM Info Files (*_info.json)";
 QString Helper::matFileTypes = "MAT Files (*.mat)";
 QString Helper::csvFileTypes = "CSV Files (*.csv)";
@@ -159,6 +160,8 @@ QString Helper::folder;
 QString Helper::browse;
 QString Helper::ok;
 QString Helper::cancel;
+QString Helper::yes;
+QString Helper::no;
 QString Helper::reset;
 QString Helper::close;
 QString Helper::error;
@@ -463,6 +466,8 @@ void Helper::initHelperVariables()
   Helper::browse = tr("Browse...");
   Helper::ok = tr("OK");
   Helper::cancel = tr("Cancel");
+  Helper::yes = tr("Yes");
+  Helper::no = tr("No");
   Helper::reset = tr("Reset");
   Helper::close = tr("Close");
   Helper::error = tr("Error");

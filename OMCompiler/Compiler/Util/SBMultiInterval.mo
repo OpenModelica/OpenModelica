@@ -61,17 +61,6 @@ public
     outMI := MULTI_INTERVAL(arrayCopy(mi.intervals), mi.ndim);
   end copy;
 
-  function fromList
-    input list<SBInterval> ints;
-    output SBMultiInterval outMI;
-  algorithm
-    if List.any(ints, SBInterval.isEmpty) then
-      outMI := newEmpty();
-    else
-      outMI := MULTI_INTERVAL(listArray(ints), listLength(ints));
-    end if;
-  end fromList;
-
   function fromArray
     input array<SBInterval> ints;
     output SBMultiInterval outMI;
@@ -89,18 +78,6 @@ public
   algorithm
     empty := arrayEmpty(mi.intervals);
   end isEmpty;
-
-  function contains
-    input array<Integer> vals;
-    input SBMultiInterval mi;
-    output Boolean res;
-  algorithm
-    if arrayLength(vals) <> mi.ndim then
-      res := false;
-    else
-      res := Array.isEqualOnTrue(vals, mi.intervals, SBInterval.contains);
-    end if;
-  end contains;
 
   function intersection
     input SBMultiInterval mi1;
@@ -202,26 +179,6 @@ public
       count := count + 1;
     end for;
   end complement;
-
-  function crossProd
-    input SBMultiInterval mi1;
-    input SBMultiInterval mi2;
-    output SBMultiInterval res;
-  protected
-    array<SBInterval> ints;
-  algorithm
-    ints := Array.join(mi1.intervals, mi2.intervals);
-    res := MULTI_INTERVAL(ints, arrayLength(ints));
-  end crossProd;
-
-  function cardinality
-    input SBMultiInterval mi;
-    output Integer card = 0;
-  algorithm
-    for i in 1:mi.ndim loop
-      card := card + SBInterval.cardinality(mi.intervals[i]);
-    end for;
-  end cardinality;
 
   function intervals
     input SBMultiInterval mi;

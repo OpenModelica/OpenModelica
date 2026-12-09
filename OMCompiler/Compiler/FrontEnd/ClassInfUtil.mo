@@ -59,7 +59,6 @@ protected import Debug;
 protected import Error;
 protected import Flags;
 protected import Print;
-protected import SCodeDump;
 protected import SCodeUtil;
 
 public function printStateStr "- Printing
@@ -100,113 +99,6 @@ algorithm
     else "#printStateStr failed#";
   end match;
 end printStateStr;
-
-public function printState
-  input ClassInf.State inState;
-algorithm
-  ():=
-  match inState
-    local Absyn.Path p;
-
-    case ClassInf.UNKNOWN(path = p)
-      algorithm
-        Print.printBuf("UNKNOWN ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.OPTIMIZATION(path = p)
-      algorithm
-        Print.printBuf("OPTIMIZATION ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.MODEL(path = p)
-      algorithm
-        Print.printBuf("MODEL ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.RECORD(path = p)
-      algorithm
-        Print.printBuf("RECORD ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.BLOCK(path = p)
-      algorithm
-        Print.printBuf("BLOCK ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.CONNECTOR(path = p)
-      algorithm
-        Print.printBuf("CONNECTOR ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.TYPE(path = p)
-      algorithm
-        Print.printBuf("TYPE ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.PACKAGE(path = p)
-      algorithm
-        Print.printBuf("PACKAGE ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.FUNCTION(path = p, isImpure = true)
-      algorithm
-        Print.printBuf("IMPURE FUNCTION ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.FUNCTION(path = p)
-      algorithm
-        Print.printBuf("FUNCTION ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.TYPE_INTEGER(path = p)
-      algorithm
-        Print.printBuf("TYPE_INTEGER ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.TYPE_REAL(path = p)
-      algorithm
-        Print.printBuf("TYPE_REAL ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.TYPE_STRING(path = p)
-      algorithm
-        Print.printBuf("TYPE_STRING ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.TYPE_BOOL(path = p)
-      algorithm
-        Print.printBuf("TYPE_BOOL ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    // BTH
-    case ClassInf.TYPE_CLOCK(path = p)
-      algorithm
-        Print.printBuf("TYPE_CLOCK ");
-        Print.printBuf(AbsynUtil.pathString(p));
-      then
-        ();
-    case ClassInf.HAS_RESTRICTIONS(path = p)
-      algorithm
-        Print.printBuf("HAS_RESTRICTIONS ");
-        Print.printBuf(AbsynUtil.pathString(p));
-        Print.printBuf(printStateStr(inState));
-      then ();
-  end match;
-end printState;
 
 public function getStateName "Returns the classname of the state."
   input ClassInf.State inState;
@@ -452,95 +344,6 @@ algorithm
   end match;
 end valid;
 
-public function assertValid "This function has the same semantical meaning as the function
-  `valid\'.  However, it prints an error message when it fails."
-  input ClassInf.State inState;
-  input SCode.Restriction inRestriction;
-  input SourceInfo info;
-algorithm
-  () := matchcontinue (inState, inRestriction)
-    local
-      ClassInf.State st;
-      SCode.Restriction re;
-      String str1,str2,str3;
-    case (st, re)
-      algorithm
-        valid(st, re);
-      then
-        ();
-    case (st, re)
-      algorithm
-        str1 := AbsynUtil.pathString(getStateName(st));
-        str2 := printStateStr(st);
-        str3 := SCodeDump.restrictionStringPP(re);
-        Error.addSourceMessage(Error.RESTRICTION_VIOLATION, {str1,str2,str3}, info);
-      then
-        fail();
-  end matchcontinue;
-end assertValid;
-
-public function assertTrans "This function has the same semantical meaning as the function
-  `trans\'.  However, it prints an error message when it fails."
-  input ClassInf.State inState;
-  input ClassInf.Event event;
-  input SourceInfo info;
-  output ClassInf.State outState;
-algorithm
-  outState := matchcontinue inState
-    local
-      ClassInf.State st;
-      String str1,str2,str3;
-    case st
-      then trans(st, event);
-    case st
-      algorithm
-        str1 := AbsynUtil.pathString(getStateName(st));
-        str2 := printStateStr(st);
-        str3 := printEventStr(event);
-        Error.addSourceMessage(Error.TRANS_VIOLATION, {str1,str2,str3}, info);
-      then
-        fail();
-  end matchcontinue;
-end assertTrans;
-
-public function matchingState "
-  Finds a State in the list that matches the state given as first argument.
-  NOTE: Currently not used anywhere.
-"
-  input ClassInf.State inState;
-  input list<ClassInf.State> inStateLst;
-  output Boolean outBoolean;
-algorithm
-  outBoolean:=
-  match (inState,inStateLst)
-    local
-      list<ClassInf.State> rest;
-      Boolean res;
-    case (_,{}) then false;
-    case (ClassInf.UNKNOWN(),(ClassInf.UNKNOWN() :: _)) then true;
-    case (ClassInf.MODEL(),(ClassInf.MODEL() :: _)) then true;
-    case (ClassInf.RECORD(),(ClassInf.RECORD() :: _)) then true;
-    case (ClassInf.BLOCK(),(ClassInf.BLOCK() :: _)) then true;
-    case (ClassInf.CONNECTOR(),(ClassInf.CONNECTOR() :: _)) then true;
-    case (ClassInf.TYPE(),(ClassInf.TYPE() :: _)) then true;
-    case (ClassInf.PACKAGE(),(ClassInf.PACKAGE() :: _)) then true;
-    case (ClassInf.FUNCTION(),(ClassInf.FUNCTION() :: _)) then true;
-    case (ClassInf.ENUMERATION(),(ClassInf.ENUMERATION() :: _)) then true;
-    case (ClassInf.TYPE_INTEGER(),(ClassInf.TYPE_INTEGER() :: _)) then true;
-    case (ClassInf.TYPE_REAL(),(ClassInf.TYPE_REAL() :: _)) then true;
-    case (ClassInf.TYPE_STRING(),(ClassInf.TYPE_STRING() :: _)) then true;
-    case (ClassInf.TYPE_BOOL(),(ClassInf.TYPE_BOOL() :: _)) then true;
-    // BTH
-    case (ClassInf.TYPE_CLOCK(),(ClassInf.TYPE_CLOCK() :: _)) then true;
-    case (ClassInf.TYPE_ENUM(),(ClassInf.TYPE_ENUM() :: _)) then true;
-    case (_,(_ :: rest))
-      algorithm
-        res := matchingState(inState, rest);
-      then
-        res;
-  end match;
-end matchingState;
-
 public function isFunction
 "returns true if state is FUNCTION."
   input ClassInf.State inState;
@@ -551,17 +354,6 @@ algorithm
     else false;
   end match;
 end isFunction;
-
-public function isFunctionOrRecord "Fails for states that are not FUNCTION or RECORD."
-  input ClassInf.State inState;
-  output Boolean b;
-algorithm
-  b := match inState
-    case ClassInf.FUNCTION() then true;
-    case ClassInf.RECORD() then true;
-    else false;
-  end match;
-end isFunctionOrRecord;
 
 public function isConnector "
   Fails for states that are not CONNECTOR.
@@ -595,17 +387,6 @@ public function isBasicTypeComponentName
 algorithm
   res := listMember(name,basicTypeMods);
 end isBasicTypeComponentName;
-
-public function isTypeOrRecord
-  input ClassInf.State inState;
-  output Boolean outIsTypeOrRecord;
-algorithm
-  outIsTypeOrRecord := match inState
-    case ClassInf.TYPE() then true;
-    case ClassInf.RECORD() then true;
-    else false;
-  end match;
-end isTypeOrRecord;
 
 public function isRecord
   input ClassInf.State inState;

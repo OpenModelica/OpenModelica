@@ -53,7 +53,6 @@ public import AbsynUtil;
 public import SCode;
 
 protected
-import BackendInterface;
 import Config;
 import Debug;
 import Error;
@@ -86,7 +85,6 @@ algorithm
 
     case _
       algorithm
-        BackendInterface.initInstHashTable();
         // adrpo: TODO! FIXME! disable function caching for now as some tests fail.
         // setGlobalRoot(Ceval.cevalHashIndex, Ceval.emptyCevalHashTable());
         Absyn.PROGRAM(classes=inClasses) := inProgram;
@@ -207,60 +205,6 @@ algorithm
       then fail();
   end match;
 end translateOperatorDef;
-
-public function getOperatorGivenName
-  input SCode.Element inOperatorFunction;
-  output Absyn.Path outName;
-algorithm
-  outName := match inOperatorFunction
-    local
-      SCode.Ident name;
-    case SCode.CLASS(name,_,_,_,SCode.R_FUNCTION(SCode.FR_OPERATOR_FUNCTION()),_,_,_)
-    then Absyn.IDENT(name);
-
-  end match;
-end getOperatorGivenName;
-
-public function getOperatorQualName
-  input SCode.Element inOperatorFunction;
-  input SCode.Ident operName;
-  output SCode.Path outName;
-algorithm
-  outName := match (inOperatorFunction,operName)
-    local
-      SCode.Ident name,opname;
-    case (SCode.CLASS(name,_,_,_,SCode.R_FUNCTION(_),_,_,_),opname)
-    then AbsynUtil.joinPaths(Absyn.IDENT(opname), Absyn.IDENT(name));
-
-  end match;
-end getOperatorQualName;
-
-
-public function getListofQualOperatorFuncsfromOperator
-  input SCode.Element inOperator;
-  output list<SCode.Path> outNames;
-algorithm
-  outNames := match inOperator
-    local
-      list<SCode.Element> els;
-      SCode.Ident opername;
-      list<SCode.Path> names;
-
-      //If operator get the list of functions in it.
-    case SCode.CLASS(opername,_,_,_, SCode.R_OPERATOR() ,SCode.PARTS(elementLst = els),_,_)
-      algorithm
-        names := List.map1(els,getOperatorQualName,opername);
-      then
-        names;
-
-      //If operator function return its name
-    case SCode.CLASS(opername,_,_,_, SCode.R_FUNCTION(SCode.FR_OPERATOR_FUNCTION()),_,_,_)
-      algorithm
-        names := {Absyn.IDENT(opername)};
-      then
-        names;
-  end match;
-end getListofQualOperatorFuncsfromOperator;
 
 public function translateRestriction
 "Convert a class restriction."
@@ -1492,33 +1436,6 @@ algorithm
   end match;
 end translateCommentList;
 
-protected function translateCommentSeparate
-"turns an Absyn.Comment into an SCode.Annotation + string"
-  input Option<Absyn.Comment> inComment;
-  output Option<SCode.Annotation> outAnn;
-  output Option<String> outStr;
-algorithm
-  (outAnn,outStr) := match inComment
-    local Absyn.Annotation absann;
-      Option<SCode.Annotation> ann;
-      String str;
-
-    case NONE() then (NONE(),NONE());
-    case SOME(Absyn.COMMENT(NONE(),NONE())) then (NONE(),NONE());
-    case SOME(Absyn.COMMENT(NONE(),SOME(str))) then (NONE(),SOME(str));
-    case SOME(Absyn.COMMENT(SOME(absann),NONE()))
-      algorithm
-        ann := translateAnnotation(absann);
-      then
-        (ann,NONE());
-    case SOME(Absyn.COMMENT(SOME(absann),SOME(str)))
-      algorithm
-        ann := translateAnnotation(absann);
-      then
-        (ann,SOME(str));
-  end match;
-end translateCommentSeparate;
-
 protected function translateEquation
   input Absyn.Equation inEquation;
   input SCode.Comment inComment;
@@ -1641,28 +1558,7 @@ algorithm
   end if;
 end translateIterator;
 
-protected function translateElementAddinfo
-"function: translateElementAddinfo"
-  input SCode.Element elem;
-  input SourceInfo nfo;
-  output SCode.Element oelem;
-algorithm
-  oelem := match elem
-    local
-      SCode.Ident a1;
-      SCode.Attributes a6;
-      Absyn.TypeSpec a7;
-      SCode.Mod a8;
-      SCode.Comment a10;
-      Option<Absyn.Exp> a11;
-      SCode.Prefixes p;
-
-    case SCode.COMPONENT(a1,p,a6,a7,a8,a10,a11,_)
-      then SCode.COMPONENT(a1,p,a6,a7,a8,a10,a11,nfo);
-
-    else elem;
-  end match;
-end translateElementAddinfo;
+protected
 
 /* Modification management */
 public function translateMod

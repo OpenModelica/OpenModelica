@@ -143,15 +143,15 @@ rustup target add x86_64-pc-windows-msvc
 Only the GUI clients (OMEdit, OMPlot, OMShell, OMNotebook) need Qt. You need two Qt kits
 of the same version: the Windows kit (`msvc2022_64`), and the Linux kit (`gcc_64`), which
 supplies the tools that run during the build (moc, uic, rcc, lrelease). The CI uses
-Qt 6.11.2 and installs it with aqtinstall. The released aqtinstall 3.3.0 does not find the
-Qt 6.11 Windows kits, so install it from git, as the Dockerfile does:
+Qt 6.12.1 and installs it with aqtinstall. The released aqtinstall 3.3.0 does not find the
+Windows kits and Qt WebEngine of Qt 6.12, so install it from git, as the CI does:
 
 ```bash
 python3 -m venv ~/aqt-venv
-~/aqt-venv/bin/pip install "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@16db45a70b5905ad596941b223469bc86a56901e"
+~/aqt-venv/bin/pip install "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
 modules="qt5compat qtwebchannel qtwebengine qtwebsockets qtpositioning qthttpserver qtquick3d qtquicktimeline qtshadertools"
-~/aqt-venv/bin/aqt install-qt linux desktop 6.11.2 linux_gcc_64 -m $modules -O ~/Qt
-~/aqt-venv/bin/aqt install-qt windows desktop 6.11.2 win64_msvc2022_64 -m $modules -O ~/Qt
+~/aqt-venv/bin/aqt install-qt linux desktop 6.12.1 linux_gcc_64 -m $modules -O ~/Qt
+~/aqt-venv/bin/aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m $modules -O ~/Qt
 ```
 
 ## 3 Compile OpenModelica for Windows
@@ -207,8 +207,8 @@ To build the GUI clients too, configure with these options instead of
 
 ```bash
   -DOM_ENABLE_GUI_CLIENTS=ON \
-  -DCMAKE_PREFIX_PATH=$HOME/Qt/6.11.2/msvc2022_64 \
-  -DQT_HOST_PATH=$HOME/Qt/6.11.2/gcc_64
+  -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.1/msvc2022_64 \
+  -DQT_HOST_PATH=$HOME/Qt/6.12.1/gcc_64
 ```
 
 If the build directory was first configured without the GUI clients, also add

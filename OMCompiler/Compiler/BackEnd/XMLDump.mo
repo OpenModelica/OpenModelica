@@ -96,7 +96,6 @@ protected import BackendEquation;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import Config;
-protected import DAEDumpTypes;
 protected import DAEUtil;
 protected import Debug;
 protected import ElementSource;
@@ -729,139 +728,6 @@ algorithm
 end dumpComponents2;
 
 
-protected function dumpCrefIdxLstArr "
-This function prints a list from a list
-of array of CrefIndex elements in
-a XML format. See dumpCrefIdxLst for details.
-"
-  input array<list<BackendDAE.CrefIndex>> crefIdxLstArr;
-  input String Content;
-  input Integer inInteger;
-algorithm
-  ():=
-  matchcontinue inInteger
-    local String error_msg;
-    case _ guard listEmpty(crefIdxLstArr[inInteger])
-      then ();
-    case _
-      algorithm
-        dumpCrefIdxLst(crefIdxLstArr[inInteger],Content);
-      then ();
-    case _
-      algorithm
-        error_msg := "in XMLDump.dumpCrefIdxLstArr - failed for var number:";
-        error_msg := error_msg + intString(inInteger);
-        Error.addMessage(Error.INTERNAL_ERROR, {error_msg});
-      then fail();
-  end matchcontinue;
-end dumpCrefIdxLstArr;
-
-
-protected function dumpCrefIdxLst "
-This function prints a list of CrefIndex elements
-in a XML format. It also takes as input a String
-for having information about the Content of the elements.
-The output is like:
-<Content>
-  ...//CrefIdxList
-<Content>
-See dumpCrefIdxLst2 for details.
-"
-  input list<BackendDAE.CrefIndex> crefIdxLst;
-  input String Content;
-algorithm
-  () := match crefIdxLst
-   local    case {}
-      then ();
-    else
-      algorithm
-        dumpStrOpenTag(Content);
-        dumpCrefIdxLst2(crefIdxLst);
-        dumpStrCloseTag(Content);
-      then();
-  end match;
-end dumpCrefIdxLst;
-
-
-protected function dumpCrefIdxLst2 "
-This function prints a list of CrefIndex adding
-information of the index of the element in the list
-and using an XML format like:
-<ELEMENT ID=...>CrefIndex</ELEMENT>
-"
-  input list<BackendDAE.CrefIndex> crefIdxLst;
-algorithm
-  ():=
-  match crefIdxLst
-      local
-        list<BackendDAE.CrefIndex> crefIndexList;
-        Integer index_c;
-        DAE.ComponentRef cref_c;
-        String cref;
-      case {}  then ();
-      case (BackendDAE.CREFINDEX(cref=cref_c,index=index_c)) :: crefIndexList
-      algorithm
-        cref:=ComponentReference.crefStr(cref_c);
-        dumpStrOpenTagAttr(ELEMENT,ID,intString(index_c));
-        Print.printBuf(cref);
-        dumpStrCloseTag(ELEMENT);
-        dumpCrefIdxLst2(crefIndexList);
-      then ();
-  end match;
-end dumpCrefIdxLst2;
-
-
-protected function dumpDAEInstDims "
-This function prints a DAE.InstDims (a list of DAE.Subscript)
-using an XML format. The input variables are the list of
-DAE.Subscript and a String that store information about the
-content of the list. The output could be something like:
-<Content>
-  ...//List of Subscript XML elements
-</Content>
-"
-  input DAE.InstDims arry_Dim;
-  input String Content;
-algorithm
-    () := match arry_Dim
-   local    case {}
-      then ();
-    else
-      algorithm
-        dumpStrOpenTag(Content);
-        dumpDAEInstDims2(arry_Dim);
-        dumpStrCloseTag(Content);
-      then();
-  end match;
-end dumpDAEInstDims;
-
-
-protected function dumpDAEInstDims2 "
-Help function to dumpDAEInstDims. This function here
-makes the real job of printing the list of DAE.Subscripts.
-The output is something like:
-<Subsript>FirstSubscriptOfTheList</Subscript>
-...
-<Subsript>LastSubscriptOfTheList</Subscript>
-See dump Subscript for details.
-"
-  input DAE.InstDims arry_Dim;
-algorithm
-  ():= match arry_Dim
-    local
-      list<DAE.Dimension> lDim;
-      DAE.Dimension dim;
-  case {} then ();
-  case dim :: lDim
-    algorithm
-      dumpStrOpenTag(DIMENSION);
-      dumpDimension(dim);
-      dumpStrCloseTag(DIMENSION);
-      dumpDAEInstDims2(lDim);
-    then();
-  end match;
-end dumpDAEInstDims2;
-
 public function dumpDAEXML "dumps the DAE as xml representation of the current transformation state"
   input BackendDAE.BackendDAE inDAE;
   output BackendDAE.BackendDAE outDAE = inDAE;
@@ -969,7 +835,7 @@ algorithm
                  _,
                  vars_externalObject as BackendDAE.VARIABLES(crefIndices=crefIdxLstArr_externalObject),
                  vars_aliasVars as BackendDAE.VARIABLES(crefIndices=crefIdxLstArr_aliasVars),
-                 ieqns,_,constrs,_,_,_,funcs,eventInfo,
+                 ieqns,_,constrs,_,funcs,eventInfo,
                  extObjCls,_,_,_)),addOrInMatrix,addSolInfo,addMML,dumpRes,false)
       algorithm
 
@@ -1013,7 +879,7 @@ algorithm
                  _,
                  vars_externalObject as BackendDAE.VARIABLES(crefIndices=crefIdxLstArr_externalObject),
                  vars_aliasVars as BackendDAE.VARIABLES(crefIndices=crefIdxLstArr_aliasVars),
-                 ieqns,_,constrs,_,_,_,funcs,eventInfo,
+                 ieqns,_,constrs,_,funcs,eventInfo,
                  extObjCls,_,_,_,_)),addOrInMatrix,addSolInfo,addMML,dumpRes,true)
       algorithm
 
@@ -2569,31 +2435,6 @@ algorithm
   end match;
 end dumpOptExp;
 
-protected function dumpOptInteger "
-This function print to a new line the content of
-a Optional<Integer> in a XML element like:
-<Content index = intString(e)/>.
-"
-  input Option<Integer> inOption;
-  input String Content;
-  input Boolean addMathMLCode;
-algorithm
-  ():=
-  match inOption
-    local
-      Integer i;
-
-    case NONE() then ();
-
-    case SOME(i)
-      algorithm
-        dumpStrOpenTagAttr(Content,INDEX,intString(i));
-        dumpStrCloseTag(Content);
-      then ();
-
-  end match;
-end dumpOptInteger;
-
 protected function dumpOptionDAEStateSelect "
 This function is used to print in a new line
 an element corresponding to the StateSelection
@@ -2933,40 +2774,6 @@ algorithm
   end match;
 end dumpStrVoidTag;
 
-protected function dumpDimension "
-This function print an DAE.Dimension eventually
-using the ExpressionBasics.printExpStr function.
-"
-  input DAE.Dimension inDimension;
-algorithm
-  ():=
-  match inDimension
-    local DAE.Exp e1;
-      Integer i;
-    case DAE.DIM_INTEGER(i)
-      algorithm
-        Print.printBuf(intString(i));
-      then
-        ();
-    case DAE.DIM_ENUM(_,_,_)
-      algorithm
-        Print.printBuf("Dim Enum");
-      then
-        ();
-    case DAE.DIM_EXP(e1)
-      algorithm
-        Print.printBuf(printExpStr(e1));
-      then
-        ();
-    case DAE.DIM_UNKNOWN()
-      algorithm
-        Print.printBuf(":");
-      then
-        ();
-  end match;
-end dumpDimension;
-
-
 protected function dumpTypeStr "
 This function output the Type of a variable, it could be:
  - Integer
@@ -3088,42 +2895,6 @@ algorithm
         ();
   end match;
 end printIndexAndDerName;
-
-protected function dumpVarsAdditionalInfo "
-This function dumps the additional info that a
-variable could contain in a XML format.
-The output is very simple and is like:
-<ADDITIONAL_INFO>
-  <CfresList>
-    ...
-  </CrefList>
-  <StringList>
-    ...
-  </StringList>
-</ADDITIONAL_INFO>
-"
-
-  input array<list<BackendDAE.CrefIndex>> crefIdxLstArr;
-  input Integer i;
-algorithm
-    () := matchcontinue i
-    local String error_msg;
-    case _ guard listEmpty(crefIdxLstArr[1])
-      then ();
-    case _
-      algorithm
-        dumpStrOpenTag(ADDITIONAL_INFO);
-        dumpCrefIdxLstArr(crefIdxLstArr,HASH_TB_CREFS_LIST,i);
-        dumpStrCloseTag(ADDITIONAL_INFO);
-      then ();
-    else
-      algorithm
-        error_msg := "in XMLDump.dumpVarsAdditionalInfo - Unknown info";
-        Error.addMessage(Error.INTERNAL_ERROR, {error_msg});
-      then ();
-  end matchcontinue;
-end dumpVarsAdditionalInfo;
-
 
 protected function dumpVars "
 This function prints a list of Var in a XML format. If the
@@ -3267,109 +3038,6 @@ algorithm
   end match;
 end dumpVars2;
 
-
-protected function dumpVarsAdds2 "
-This function is one of the two help function to the
-dumpVar method. The two help functions differ from
-the number of the output. This function is used for
-printing the content of a variable with AdditionalInfo.
-See dumpVariable for more details on the XML output.
-"
-  input list<BackendDAE.Var> inVarLst;
-  input array<list<BackendDAE.CrefIndex>> crefIdxLstArr;
-  input Integer inInteger;
-  input Boolean addMMLCode;
-algorithm
-  () := match (inVarLst, inInteger)
-    local
-      Integer varno;
-      BackendDAE.Var v;
-      DAE.ComponentRef cr;
-      BackendDAE.VarKind kind;
-      DAE.VarDirection dir;
-      Option<DAE.Exp> e;
-      list<Absyn.Path> paths;
-      Option<DAE.VariableAttributes> dae_var_attr;
-      Option<SCode.Comment> comment;
-      DAE.ConnectorType ct;
-      list<BackendDAE.Var> xs;
-      BackendDAE.Type var_type;
-      Integer var_1;
-      DAE.ElementSource source;
-      String error_msg;
-
-    case ({}, _) then ();
-
-    case (((v as BackendDAE.VAR(varName = cr,
-                            varKind = kind,
-                            varDirection = dir,
-                            varType = var_type,
-                            bindExp = e,
-                            source = source,
-                            values = dae_var_attr,
-                            comment = comment,
-                            connectorType = ct)) :: xs), varno)
-      algorithm
-        dumpVariable(intString(varno),ComponentReferenceBasics.printComponentRefStr(cr),dumpKind(kind),dumpDirectionStr(dir),dumpTypeStr(var_type),
-                        getIndex(kind),getDerName(kind),boolString(BackendVariable.varFixed(v)),dumpFlowStr(ct),dumpStreamStr(ct),
-                        DAEDumpTypes.dumpCommentAnnotationStr(comment));
-        dumpBindExpression(e,addMMLCode);
-        //The command below adds information to the XML about the dimension of the
-        //containing vector, in the casse the variable is an element of a vector.
-        //dumpDAEInstDims(arry_Dim,"ArrayDims");
-        paths := ElementSource.getElementSourceTypes(source);
-        dumpAbsynPathLst(paths,stringAppend(CLASSES,NAMES_));
-        dumpDAEVariableAttributes(dae_var_attr,VAR_ATTRIBUTES_VALUES,addMMLCode);
-        dumpVarsAdditionalInfo(crefIdxLstArr,varno);
-        dumpStrCloseTag(VARIABLE);
-        var_1 := varno+1;
-        dumpVarsAdds2(xs,crefIdxLstArr,var_1,addMMLCode);
-      then ();
-
-    case (_::xs, varno)
-      algorithm
-        error_msg := "in XMLDump.dumpVarsAdds2 - Unknown var: ";
-        error_msg := error_msg + intString(varno);
-        Error.addMessage(Error.INTERNAL_ERROR, {error_msg});
-        var_1 := varno+1;
-        dumpVarsAdds2(xs,crefIdxLstArr,var_1,addMMLCode);
-      then
-        ();
-
-  end match;
-end dumpVarsAdds2;
-
-protected function dumpWhenOperators "
-This function prints the list of WhenOperators
-elements in a XML format. It takes also as input
-a string in order to know what is the content of
-the zero crossing list. The output is:
-<WhenOperators DIMENSION=...>
-...
-</WhenOperators>
-"
-  input list<BackendDAE.WhenOperator> inWhenOperators;
-  input String inContent;
-  input Boolean addMathMLCode;
-algorithm
-  ():=
-  match inWhenOperators
-    local
-      Integer len;
-      list<BackendDAE.WhenOperator> lst;
-
-    case {} then ();
-
-    case lst
-      algorithm
-        len := listLength(lst);
-        dumpStrOpenTagAttr(inContent, DIMENSION, intString(len));
-        dumpWhenOperatorLst(lst, addMathMLCode);
-        dumpStrCloseTag(inContent);
-      then ();
-
-  end match;
-end dumpWhenOperators;
 
 protected function dumpWhenOperatorLst "
 This function prints the content of a when clause

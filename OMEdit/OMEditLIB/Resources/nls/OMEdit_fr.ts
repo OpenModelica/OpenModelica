@@ -1486,6 +1486,10 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4713,6 +4717,14 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">Oui</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">Non</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>Réinitialiser</translation>
     </message>
@@ -6340,10 +6352,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <name>LoadCompiledModelDialog</name>
     <message>
         <source>Executable</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Model init file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8410,6 +8418,10 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save Figure in model %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8855,7 +8867,23 @@ Définissez la valeur sur 0 si vous ne souhaitez aucun délai.</translation>
         <translation>Obscurcir la sortie</translation>
     </message>
     <message>
-        <source>Strip annotations</source>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9102,6 +9130,10 @@ Définissez la valeur sur 0 si vous ne souhaitez aucun délai.</translation>
         <translation>Lancer Animation</translation>
     </message>
     <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Output Format:</source>
         <translation>Format de Sortie:</translation>
     </message>
@@ -9159,10 +9191,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>Spécifie un nouveau fichier XML d&apos;installation pour le code de simulation généré.</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9990,6 +10018,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation type="unfinished"></translation>
@@ -10001,6 +10033,10 @@ Port: %1</source>
 %2: %3/%4</translation>
     </message>
     <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Variable: %1
 Variability: %2</source>
         <translation type="unfinished"></translation>
@@ -10009,14 +10045,6 @@ Variability: %2</source>
         <source>File: %1/%2
 Variable: %3
 Variability: %4</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

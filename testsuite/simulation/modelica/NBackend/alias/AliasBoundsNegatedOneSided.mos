@@ -18,7 +18,8 @@ end AliasBoundsNegatedOneSided;
 setCommandLineOptions("--newBackend"); getErrorString();
 simulate(AliasBoundsNegatedOneSided, stopTime = 1); getErrorString();
 writeFile("bounds.log", "");
-system("awk '/name = \"y\"/{f=1} f && /alias =/{print} f && /<Real/{print; exit}' AliasBoundsNegatedOneSided_init.xml", "bounds.log"); readFile("bounds.log");
+writeFile("init.txt", readInitFile("AliasBoundsNegatedOneSided_init.bin"));
+system("awk '$2 == \"y\"' init.txt", "bounds.log"); readFile("bounds.log");
 // Result:
 // true
 // ""
@@ -33,8 +34,8 @@ system("awk '/name = \"y\"/{f=1} f && /alias =/{print} f && /<Real/{print; exit}
 // end SimulationResult;
 // ""
 // true
+// true
 // 0
-// "    alias = \"noAlias\"
-//     <Real fixed=\"false\" useNominal=\"false\" max=\"-0.5\" />
+// "rAlg y Real continuous hideResult=false max=-0.5
 // "
 // endResult

@@ -104,22 +104,6 @@ fn test_get_absent_key_returns_none() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn test_get_or_fail_present_key() -> Result<()> {
-    let s = set_of(&["key"])?;
-    let result = US::getOrFail(literal!("key"), s)?;
-    assert_eq!(result, literal!("key"));
-    Ok(())
-}
-
-#[test]
-fn test_get_or_fail_absent_key_fails() -> Result<()> {
-    let s = set_of(&["key"])?;
-    let result = US::getOrFail(literal!("missing"), s);
-    assert!(result.is_err());
-    Ok(())
-}
-
 // ── duplicate add ─────────────────────────────────────────────────────────────
 
 #[test]
@@ -430,28 +414,4 @@ fn test_any_empty_set_returns_false() {
     })
     .unwrap();
     assert!(!result);
-}
-
-#[test]
-fn test_none_when_no_element_matches() -> Result<()> {
-    let s = set_of(&["a", "b"])?;
-    let result = US::none(s, &|__b0: &_| {
-        let k: ArcStr = ::std::clone::Clone::clone(__b0);
-        Ok(k.starts_with("z"))
-    })
-    .unwrap();
-    assert!(result);
-    Ok(())
-}
-
-#[test]
-fn test_none_false_when_one_matches() -> Result<()> {
-    let s = set_of(&["a", "z_key"])?;
-    let result = US::none(s, &|__b0: &_| {
-        let k: ArcStr = ::std::clone::Clone::clone(__b0);
-        Ok(k.starts_with("z"))
-    })
-    .unwrap();
-    assert!(!result);
-    Ok(())
 }

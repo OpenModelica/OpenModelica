@@ -210,6 +210,21 @@ public
       end match;
     end setHideResult;
 
+    function setFixedSize
+      input output BackendInfo binfo;
+    algorithm
+      binfo := match binfo
+        local
+          Annotations anno;
+        case BACKEND_INFO(annotations = anno as ANNOTATIONS()) algorithm
+          anno.resizable := false;
+          anno.fixedSize := true;
+          binfo.annotations := anno;
+        then binfo;
+        else binfo;
+      end match;
+    end setFixedSize;
+
     function scalarize
       input BackendInfo binfo;
       input Integer length;
@@ -1777,6 +1792,7 @@ public
       note: doesn't include __OpenModelica_tearingSelect, this is considered a first class attribute"
       Boolean hideResult;
       Boolean resizable;
+      Boolean fixedSize "a resizable parameter that keeps its value, it cannot be changed after translation";
       Boolean optimizable;
       Option<OptimizerExpression> optimizerExpression;
     end ANNOTATIONS;
@@ -1784,6 +1800,7 @@ public
     function create
       input SCode.Comment comment;
       input Attributes attributes;
+      input ComponentRef name;
       output Annotations annotations = EMPTY_ANNOTATIONS;
     protected
       SCode.Mod mod;
@@ -1792,6 +1809,8 @@ public
       // set if it was set globally
       if attributes.isResizable then
         annotations.resizable := true;
+        annotations.fixedSize := Util.getOptionOrDefault(SCodeUtil.getEvaluateAnnotation(comment), false)
+          or InstNode.isDeclaredConstant(ComponentRef.node(name));
       end if;
 
       () := match comment
@@ -1842,7 +1861,7 @@ public
   // TODO: how to use Initial or Final state? - better state-pair Real x_0 = x (initialState = true);  -> binding only for initial time / optimizer?
   type OptimizerExpression = enumeration(MAYER, LAGRANGE, PATH_CONSTRAINT, INITIAL_CONSTRAINT, FINAL_CONSTRAINT, INITIAL_TIME, FINAL_TIME);
 
-  constant Annotations EMPTY_ANNOTATIONS = ANNOTATIONS(false, false, false, NONE());
+  constant Annotations EMPTY_ANNOTATIONS = ANNOTATIONS(false, false, false, false, NONE());
 
   annotation(__OpenModelica_Interface="nf_frontend");
 end NFBackendExtension;

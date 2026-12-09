@@ -122,6 +122,19 @@ pub fn readDataset(
     Ok(make_array(rows))
 }
 
+pub fn readInitFile(filename: ArcStr) -> Result<ArcStr> {
+    let file = openmodelica_wasi::fs::read(filename.as_str())
+        .map_err(|e| format!("cannot read {filename}: {e}"))
+        .and_then(|bytes| omc_init::InitFile::parse(&bytes).map_err(|e| format!("{filename}: {e}")));
+    match file {
+        Ok(f) => Ok(ArcStr::from(f.to_text())),
+        Err(e) => {
+            reporting(|m| m.error("Failed to read the init file: %s", &[&e]))?;
+            Err("readInitFile")
+        }
+    }
+}
+
 pub fn readSimulationResultSize(mut filename: ArcStr) -> Result<i32> {
     reporting(|m| scripting::read_size(m, &filename))
 }

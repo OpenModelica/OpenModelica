@@ -1,0 +1,66 @@
+// name: GetModelInstanceAnnotation16
+// keywords:
+// status: correct
+//
+// Checks that string literals in annotations are unescaped in the JSON.
+//
+
+loadString("
+  model M
+  annotation(
+    Documentation(info = \"<html>\\r\\n<p>\\\"a\\\" b\\\\c</p>\\n</html>\",
+      figures = {Figure(title = \"F\", plots = {Plot(curves = {Curve(y = x, legend = \"l\\\"m\\\"\")})})}));
+  end M;
+");
+
+getModelInstance(M, prettyPrint = true);
+
+// Result:
+// true
+// "{
+//   \"name\": \"M\",
+//   \"restriction\": \"model\",
+//   \"annotation\": {
+//     \"Documentation\": {
+//       \"info\": \"<html>\\r\\n<p>\\\"a\\\" b\\\\c</p>\\n</html>\",
+//       \"figures\": [
+//         {
+//           \"$error\": \"[<interactive>:5:7-5:98:writable] Error: Variable x not found in scope M.\\n\",
+//           \"value\": {
+//             \"$kind\": \"call\",
+//             \"name\": \"Figure\",
+//             \"namedArgs\": {
+//               \"title\": \"F\",
+//               \"plots\": [
+//                 {
+//                   \"$kind\": \"call\",
+//                   \"name\": \"Plot\",
+//                   \"namedArgs\": {
+//                     \"curves\": [
+//                       {
+//                         \"$kind\": \"call\",
+//                         \"name\": \"Curve\",
+//                         \"namedArgs\": {
+//                           \"y\": \"x\",
+//                           \"legend\": \"l\\\"m\\\"\"
+//                         }
+//                       }
+//                     ]
+//                   }
+//                 }
+//               ]
+//             }
+//           }
+//         }
+//       ]
+//     }
+//   },
+//   \"source\": {
+//     \"filename\": \"<interactive>\",
+//     \"lineStart\": 2,
+//     \"columnStart\": 3,
+//     \"lineEnd\": 6,
+//     \"columnEnd\": 8
+//   }
+// }"
+// endResult

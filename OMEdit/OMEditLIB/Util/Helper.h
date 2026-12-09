@@ -72,6 +72,7 @@ public:
   static QString bitmapFileTypes;
   static QString fmuFileTypes;
   static QString xmlFileTypes;
+  static QString initFileTypes;
   static QString infoXmlFileTypes;
   static QString matFileTypes;
   static QString csvFileTypes;
@@ -163,6 +164,8 @@ public:
   static QString browse;
   static QString ok;
   static QString cancel;
+  static QString yes;
+  static QString no;
   static QString reset;
   static QString close;
   static QString error;

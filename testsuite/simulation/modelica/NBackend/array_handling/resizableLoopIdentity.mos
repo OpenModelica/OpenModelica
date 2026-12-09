@@ -43,12 +43,12 @@ abs(val(w, 1, "resizableLoopIdentity_7.mat") - val(w, 1, "resizableLoopIdentity_
 // Result:
 // true
 // ""
-// {"resizableLoopIdentity", "resizableLoopIdentity_init.xml"}
+// {"resizableLoopIdentity", "resizableLoopIdentity_init.bin"}
 // ""
 // 0
 // true
 // ""
-// {"resizableLoopIdentity_ref", "resizableLoopIdentity_ref_init.xml"}
+// {"resizableLoopIdentity_ref", "resizableLoopIdentity_ref_init.bin"}
 // ""
 // 0
 // true

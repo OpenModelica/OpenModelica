@@ -90,6 +90,8 @@ sensitivities w.r.t. **every state**.
 
 .. omc-reset ::
 
+.. _omsens:
+
 Single and Multi-parameter sensitivities with OMSens
 ----------------------------------------------------
 

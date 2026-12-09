@@ -54,11 +54,13 @@ import AvlTreePathFunction;
 import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDAEFunc;
+import BackendDAEPipeline;
 import BackendDump;
 import BackendEquation;
 import BackendVariable;
 import CheckModel;
 import ComponentReference;
+import ComponentReferenceBasics;
 import Config;
 import DAE;
 import Error;
@@ -74,6 +76,7 @@ import Initialization;
 import List;
 import Matching;
 import StackOverflow;
+import UnorderedSet;
 import Util;
 
 public function getEqSystemDAEmode "Run the equation system pipeline."
@@ -99,8 +102,8 @@ algorithm
   numCheckpoints:=ErrorExt.getNumCheckpoints();
   try
     StackOverflow.clearStacktraceMessages();
-    preOptModules := BackendDAEUtil.getPreOptModules(strPreOptModules);
-    postOptModules := BackendDAEUtil.getPostOptModules(match strPostOptModules case NONE() then SOME(getPostOptModulesDAEString()); else strPostOptModules; end match);
+    preOptModules := BackendDAEPipeline.getPreOptModules(strPreOptModules);
+    postOptModules := BackendDAEPipeline.getPostOptModules(match strPostOptModules case NONE() then SOME(getPostOptModulesDAEString()); else strPostOptModules; end match);
     matchingAlgorithm := BackendDAEUtil.getMatchingAlgorithm(strmatchingAlgorithm);
     FlagsUtil.setConfigString(Flags.INDEX_REDUCTION_METHOD, "dummyDerivatives");
     daeHandler := BackendDAEUtil.getIndexReductionMethod(strdaeHandler);
@@ -108,7 +111,7 @@ algorithm
     if Flags.isSet(Flags.DUMP_DAE_LOW) then
       BackendDump.dumpBackendDAE(inDAE, "dumpdaelow");
       if Flags.isSet(Flags.ADDITIONAL_GRAPHVIZ_DUMP) then
-        BackendDump.graphvizAdjacencyMatrix(inDAE, "dumpdaelow");
+        BackendDAEPipeline.graphvizAdjacencyMatrix(inDAE, "dumpdaelow");
       end if;
     end if;
 
@@ -126,7 +129,7 @@ algorithm
 
     if Flags.isSet(Flags.EVAL_OUTPUT_ONLY) then
       oldSize := BackendDAEUtil.daeSize(dae);
-      dae := BackendDAEOptimize.evaluateOutputsOnly(dae);
+      dae := BackendDAEPipeline.evaluateOutputsOnly(dae);
       execStat("evaluateOutputsOnly (n=" + intString(oldSize) + " -> n=" + intString(BackendDAEUtil.daeSize(dae)) + ")");
     end if;
 
@@ -148,6 +151,7 @@ algorithm
     // post-optimization phase
     // use preOpt instead
     simDAE := BackendDAEUtil.postOptimizeDAE(simDAE, postOptModules, matchingAlgorithm, daeHandler);
+    outInitDAE := addCSEEquations(outInitDAE, simDAE);
 
     // sort the globalKnownVars
     simDAE := BackendDAEUtil.sortGlobalKnownVarsInDAE(simDAE);
@@ -177,6 +181,72 @@ protected function getPostOptModulesDAEString
 algorithm
   strpostOptModules := Config.getPostOptModulesDAE();
 end getPostOptModulesDAEString;
+
+protected function addCSEEquations
+  "IDA starts from the initial solution, but the initial system is built before
+   wrapFunctionCalls creates the $cse variables. Adds the equations of the $cse
+   variables that are algebraic DAE variables, and of the variables these
+   equations use that the initial system does not have, to the initial system."
+  input BackendDAE.BackendDAE inInitDAE;
+  input BackendDAE.BackendDAE inDAE "the DAE-mode system";
+  output BackendDAE.BackendDAE outInitDAE = inInitDAE;
+protected
+  BackendDAE.Variables modelVars;
+  list<BackendDAE.Var> vars = {}, eqnVars;
+  list<BackendDAE.Equation> eqns = {};
+  list<DAE.ComponentRef> crefs = {};
+  BackendDAE.Equation cseEqn;
+  Boolean found;
+algorithm
+  if listEmpty(inDAE.shared.daeModeData.algStateCSEEqns) then
+    return;
+  end if;
+
+  SOME(modelVars) := inDAE.shared.daeModeData.modelVars;
+  for eqn in inDAE.shared.daeModeData.algStateCSEEqns loop
+    try
+      eqnVars := List.flatten(list(BackendVariable.getVar(cr, modelVars) for cr in outputCrefs(eqn)));
+      found := true;
+    else
+      found := false;
+    end try;
+    if found then
+      (cseEqn, eqnVars) := Initialization.withoutInitialOutputs(eqn, eqnVars, inInitDAE);
+      eqns := cseEqn :: eqns;
+      vars := List.append_reverse(eqnVars, vars);
+      crefs := List.append_reverse(BackendEquation.equationCrefs(cseEqn), crefs);
+    end if;
+  end for;
+  for syst in inDAE.eqs loop
+    (vars, eqns) := Initialization.simulationOnlyEquations(syst, crefs, inInitDAE, vars, eqns);
+  end for;
+  outInitDAE := Initialization.appendEquations(inInitDAE, vars, eqns);
+end addCSEEquations;
+
+protected function outputCrefs
+  "Returns the crefs on the left side of eqn if it is a cref or a tuple of
+   crefs, otherwise {}."
+  input BackendDAE.Equation eqn;
+  output list<DAE.ComponentRef> crefs = {};
+protected
+  list<DAE.Exp> lhs;
+algorithm
+  lhs := match eqn
+    case BackendDAE.EQUATION() then {eqn.exp};
+    case BackendDAE.ARRAY_EQUATION() then {eqn.left};
+    case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhs)) then lhs;
+    case BackendDAE.COMPLEX_EQUATION() then {eqn.left};
+    else {};
+  end match;
+  for e in lhs loop
+    if not Expression.isCref(e) then
+      crefs := {};
+      return;
+    elseif not Expression.isWild(e) then
+      crefs := Expression.expCref(e) :: crefs;
+    end if;
+  end for;
+end outputCrefs;
 
 
 // =============================================================================
@@ -236,7 +306,7 @@ algorithm
   // for every equation create corresponding residiual variable(s)
   travArgs := BackendDAEUtil.traverseEqSystemStrongComponents(syst, traverserStrongComponents, travArgs);
   if exec then execStat("DAEmode: created residual equations for system size :  " + intString(BackendDAEUtil.systemSize(syst)) + ": " );  end if;
-  globalDAEData := travArgs.globalDAEData;
+  globalDAEData := algStateCSEEquations(syst, travArgs.globalDAEData);
 
   // add systemVars to modelVars
   if isSome(globalDAEData.modelVars) then
@@ -260,6 +330,41 @@ algorithm
   if debug then BackendDump.dumpBackendDAEModeData(globalDAEData); end if;
 
 end createDAEmodeEqSystem;
+
+function algStateCSEEquations
+  "Adds the equations $cse = call of syst that define algebraic DAE variables
+   to algStateCSEEqns."
+  input BackendDAE.EqSystem syst;
+  input output BackendDAE.BackendDAEModeData data;
+protected
+  UnorderedSet<DAE.ComponentRef> cseVars = UnorderedSet.new(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+  list<BackendDAE.Var> vars;
+algorithm
+  for v in data.algStateVars loop
+    if BackendVariable.isCSEVar(v) then
+      UnorderedSet.add(v.varName, cseVars);
+    end if;
+  end for;
+  if UnorderedSet.isEmpty(cseVars) then
+    return;
+  end if;
+
+  for eqn in BackendEquation.equationList(syst.orderedEqs) loop
+    for cr in outputCrefs(eqn) loop
+      if BackendVariable.isCSECref(cr) then
+        try
+          (vars, _) := BackendVariable.getVar(cr, syst.orderedVars);
+        else
+          vars := {};
+        end try;
+        if List.any(list(v.varName for v in vars), function UnorderedSet.contains(set = cseVars)) then
+          data.algStateCSEEqns := eqn :: data.algStateCSEEqns;
+          break;
+        end if;
+      end if;
+    end for;
+  end for;
+end algStateCSEEquations;
 
 function traverserStrongComponents
 "This function prepares an equation system for
@@ -601,22 +706,5 @@ algorithm
   globalDAEData.stateVars := listAppend(List.filterOnTrue(inVars, BackendVariable.isStateVar), globalDAEData.stateVars);
 end addVarsGlobalData;
 
-function setNonStateVarAlgState
-  input output list<BackendDAE.Var> varList;
-algorithm
-  for v in varList loop
-    v := match v
-      local
-      case BackendDAE.VAR(varKind=BackendDAE.STATE()) then v;
-      case BackendDAE.VAR(varKind=BackendDAE.VARIABLE())
-        algorithm
-          v := BackendVariable.setVarKind(v, BackendDAE.ALG_STATE());
-        then v;
-      else fail();
-    end match;
-  end for;
-  varList := listReverse(varList);
-end setNonStateVarAlgState;
-
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end DAEMode;

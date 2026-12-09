@@ -158,6 +158,7 @@ pub(super) fn build_sim_model(
     let resizable = has_symbolic_dims(&mi.vars)
         && !openmodelica_util::Flags::getConfigBool(openmodelica_util::Flags::SIM_CODE_SCALARIZE.clone())?;
     let size_scope = resizable.then(crate::CodegenWasmJitFunctions::sizes::SizeScope::begin);
+    let _param_sizes = (!resizable).then(|| ParamSizesScope::new(&mi.vars)).transpose()?;
     let mut size_params = if resizable {
         Some(SizeParams::new(&mi.vars)?)
     } else {
@@ -1811,7 +1812,7 @@ pub(super) fn build_sim_model(
         idx
     };
     // The optimizer's per-real-variable attributes (C reads them out of the
-    // `_init.xml`): constants here, parameter-dependent ones through `attr_targets`.
+    // `_init.bin`): constants here, parameter-dependent ones through `attr_targets`.
     let opt_attrs = match layout.n_opt_attr {
         0 => optimization::AttrDefaults {
             reals: Vec::new(),

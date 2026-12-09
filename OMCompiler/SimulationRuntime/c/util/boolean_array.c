@@ -90,22 +90,20 @@ void boolean_array_create(boolean_array *dest, modelica_boolean *data,
 
 void simple_alloc_1d_boolean_array(boolean_array* dest, int n)
 {
-    simple_alloc_1d_base_array(dest, n, boolean_alloc(n));
+    omc_array_alloc_1d(dest, n, sizeof(modelica_boolean));
 }
 
 void simple_alloc_2d_boolean_array(boolean_array* dest, int r, int c)
 {
-    simple_alloc_2d_base_array(dest, r, c, boolean_alloc(r * c));
+    omc_array_alloc_2d(dest, r, c, sizeof(modelica_boolean));
 }
 
 void alloc_boolean_array(boolean_array *dest, int ndims, ...)
 {
-    size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    omc_array_alloc_va(dest, ndims, sizeof(modelica_boolean), ap);
     va_end(ap);
-    dest->data = boolean_alloc(elements);
 }
 
 void alloc_boolean_array_data(boolean_array* a)
@@ -121,10 +119,9 @@ void and_boolean_array(const boolean_array *source1, const boolean_array *source
     assert(base_array_ok(source2));
     assert(base_array_shape_eq(source1, source2));
 
-    clone_base_array_spec(source1, dest);
+    omc_array_alloc_like(dest, source1, sizeof(modelica_boolean));
     // assert(base_array_ok(dest));
     // assert(base_array_shape_eq(source1, dest));
-    alloc_boolean_array_data(dest);
 
 
     nr_of_elements = base_array_nr_of_elements(*source1);
@@ -142,10 +139,9 @@ void or_boolean_array(const boolean_array *source1, const boolean_array *source2
     assert(base_array_ok(source2));
     assert(base_array_shape_eq(source1, source2));
 
-    clone_base_array_spec(source1, dest);
+    omc_array_alloc_like(dest, source1, sizeof(modelica_boolean));
     // assert(base_array_ok(dest));
     // assert(base_array_shape_eq(source1, dest));
-    alloc_boolean_array_data(dest);
 
 
     nr_of_elements = base_array_nr_of_elements(*source1);
@@ -161,8 +157,7 @@ void not_boolean_array(const boolean_array source, boolean_array *dest)
 
     assert(base_array_ok(&source));
 
-    clone_base_array_spec(&source, dest);
-    alloc_boolean_array_data(dest);
+    omc_array_alloc_like(dest, &source, sizeof(modelica_boolean));
 
 
     nr_of_elements = base_array_nr_of_elements(source);
@@ -350,6 +345,7 @@ void index_boolean_array(const boolean_array* source,
     _index_t* idx_vec1;
     _index_t* idx_vec2;
     _index_t* idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_vec2_buf, idx_size_buf;
     int j;
     int i;
 
@@ -369,9 +365,9 @@ void index_boolean_array(const boolean_array* source,
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims);  /*indices in the source array*/
-    idx_vec2 = size_alloc(dest->ndims); /* indices in the destination array*/
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims);  /*indices in the source array*/
+    idx_vec2 = omc_index_alloc(&idx_vec2_buf, dest->ndims); /* indices in the destination array*/
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for(i = 0; i < source->ndims; ++i) {
         idx_vec1[i] = 0;
@@ -420,8 +416,7 @@ void index_alloc_boolean_array(const boolean_array* source,
                                const index_spec_t* source_spec,
                                boolean_array* dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_boolean_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_boolean));
     index_boolean_array(source, source_spec, dest);
 }
 
@@ -476,7 +471,8 @@ void array_boolean_array(boolean_array* dest,int n,boolean_array first,...)
     int i,j,c;
     va_list ap;
 
-    boolean_array *elts=(boolean_array*)malloc(sizeof(boolean_array) * n);
+    boolean_array elts_local[8];
+    boolean_array *elts = n <= 8 ? elts_local : (boolean_array *)malloc(sizeof(boolean_array) * n);
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
@@ -495,7 +491,9 @@ void array_boolean_array(boolean_array* dest,int n,boolean_array first,...)
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 void array_alloc_boolean_array(boolean_array* dest, int n,
@@ -504,7 +502,8 @@ void array_alloc_boolean_array(boolean_array* dest, int n,
     int i,j,c;
     va_list ap;
 
-    boolean_array *elts = (boolean_array*)malloc(sizeof(boolean_array) * n);
+    boolean_array elts_local[8];
+    boolean_array *elts = n <= 8 ? elts_local : (boolean_array *)malloc(sizeof(boolean_array) * n);
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
@@ -535,7 +534,9 @@ void array_alloc_boolean_array(boolean_array* dest, int n,
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* array_alloc_scalar_boolean_array
@@ -568,7 +569,8 @@ void cat_boolean_array(int k, boolean_array* dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const boolean_array **elts = (const boolean_array**)malloc(sizeof(boolean_array *) * n);
+    const boolean_array *elts_local[8];
+    const boolean_array **elts = n <= 8 ? elts_local : (const boolean_array **)malloc(sizeof(boolean_array *) * n);
 
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -614,7 +616,9 @@ void cat_boolean_array(int k, boolean_array* dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* function: cat_alloc_boolean_array
@@ -630,7 +634,8 @@ void cat_alloc_boolean_array(int k, boolean_array* dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const boolean_array **elts = (const boolean_array**)malloc(sizeof(boolean_array *) * n);
+    const boolean_array *elts_local[8];
+    const boolean_array **elts = n <= 8 ? elts_local : (const boolean_array **)malloc(sizeof(boolean_array *) * n);
 
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -663,15 +668,7 @@ void cat_alloc_boolean_array(int k, boolean_array* dest, int n,
     for(i = k; i < elts[0]->ndims; i++) {
         n_sub *= elts[0]->dim_size[i];
     }
-    /* allocate dest structure */
-    dest->data = boolean_alloc( n_super * new_k_dim_size * n_sub);
-    dest->ndims = elts[0]->ndims;
-    dest->dim_size = size_alloc(dest->ndims);
-    dest->owns_data = 1;
-    for(j = 0; j < dest->ndims; j++) {
-        dest->dim_size[j] = elts[0]->dim_size[j];
-    }
-    dest->dim_size[k-1] = new_k_dim_size;
+    omc_array_alloc_cat(dest, elts[0], k, new_k_dim_size, sizeof(modelica_boolean));
     /* concatenation along k-th dimension */
     j = 0;
     for(i = 0; i < n_super; i++) {
@@ -684,7 +681,9 @@ void cat_alloc_boolean_array(int k, boolean_array* dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* function: promote_alloc_boolean_array
@@ -911,9 +910,8 @@ void fill_alloc_boolean_array(boolean_array* dest, modelica_boolean value, int n
     size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    elements = omc_array_alloc_va(dest, ndims, sizeof(modelica_boolean), ap);
     va_end(ap);
-    dest->data = boolean_alloc(elements);
 
     for(i = 0; i < elements; ++i) {
         boolean_set(dest, i, value);

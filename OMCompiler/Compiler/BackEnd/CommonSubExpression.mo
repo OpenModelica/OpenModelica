@@ -67,10 +67,8 @@ import Global;
 import HashSet;
 import HashTableExpToExp;
 import HashTableExpToIndex;
-import HpcOmTaskGraph;
 import List;
 import ResolveLoops;
-import StringUtil;
 import Types;
 import TypesDump;
 import UnorderedSet;
@@ -264,26 +262,6 @@ algorithm
     outGlobalKnownVarHT := BaseHashSet.add(BackendVariable.varCref(inVar), inGlobalKnownVarHT);
   end if;
 end VarToGlobalKnownVarHT;
-
-protected function findCallsInGlobalKnownVars
-"This function traverses the globalKnownVars and looks for function calls. The calls are stored in the HT/expArray"
-  input BackendDAE.Var inVar;
-  input tuple<HashTableExpToIndex.HashTable, ExpandableArray<CSE_Equation>, Integer, Integer, AvlTreePathFunction.Tree> inTuple;
-  output BackendDAE.Var outVar = inVar;
-  output tuple<HashTableExpToIndex.HashTable, ExpandableArray<CSE_Equation>, Integer, Integer, AvlTreePathFunction.Tree> outTuple = inTuple;
-protected
-  DAE.Exp exp;
-  BackendDAE.Equation eq;
-algorithm
-  // To-Do: Move inputs to localKnownVars
-  if not BackendVariable.isInput(inVar) and not (BackendVariable.isParam(inVar) and not BackendVariable.varFixed(inVar)) and isSome(inVar.bindExp) then
-    SOME(exp):= inVar.bindExp;
-    if isCall(exp) then
-      eq := BackendEquation.generateEquation(DAE.CREF(inVar.varName, inVar.varType), exp);
-      (_, outTuple) := wrapFunctionCalls_analysis(eq, inTuple);
-    end if;
-  end if;
-end findCallsInGlobalKnownVars;
 
 protected function wrapFunctionCalls_substitution
 "Third phase of the WFC algorithm: The found function calls in the equation system which are stored in the HT are replaced by its cse-variables."
@@ -531,7 +509,7 @@ algorithm
               add := false;
             end if;
             if debug then print("\ndebug 6 - Is this cref a CSE cref?: " + ExpressionBasics.printExpStr(Expression.crefExp(cr)) + "\n"); end if;
-            if isCSECref(cr) then
+            if BackendVariable.isCSECref(cr) then
               if debug then print("\ndebug 7 - yes it is a CSE cref. Add to orderedVars!\n"); end if;
               orderedVars := BackendVariable.addVar(var, orderedVars);
             end if;
@@ -541,7 +519,7 @@ algorithm
           else
             if debug then print("\ndebug 9 - The variable is a globalKnownVar.\n"); end if;
 
-            if not isCSECref(cr) then
+            if not BackendVariable.isCSECref(cr) then
               if debug then print("\ndebug 10 - The globalKnownVar is no CSE cref, so copy attributes and delete it from orderedVars if it is in that list.\n"); end if;
               (delVars, orderedVars) := BackendVariable.deleteVarIfExistsAndReturn(cr, orderedVars);
               if listEmpty(delVars) then
@@ -1176,7 +1154,7 @@ algorithm
         globalKnownVarHT := addConstantCseVarsToGlobalKnownVarHT(l, globalKnownVarHT);
 
         // Delete var from ordered vars if no cse-cref
-        if not isCSECref(var.varName) then
+        if not BackendVariable.isCSECref(var.varName) then
           (_, orderedVars) := BackendVariable.deleteVarIfExistsAndReturn(var.varName, orderedVars);
         end if;
       else
@@ -1188,16 +1166,6 @@ algorithm
 
   (globalKnownVarHT, globalKnownVars, orderedVars, result) := isEquationRedundant_flatten2(ll, rr, globalKnownVarHT, globalKnownVars, orderedVars);
 end isEquationRedundant_flatten2;
-
-protected function isCall
-  input DAE.Exp inExp;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inExp
-    case DAE.CALL() then true;
-    else false;
-  end match;
-end isCall;
 
 protected function isCallAndCref
   input DAE.Exp inExp;
@@ -1565,7 +1533,7 @@ algorithm
 */
     case DAE.CREF(componentRef=DAE.WILD()) then inAccumVarLst;
 
-    case DAE.CREF(componentRef=cr, ty = DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(_))) guard isCSECref(cr) algorithm
+    case DAE.CREF(componentRef=cr, ty = DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(_))) guard BackendVariable.isCSECref(cr) algorithm
       // use the correct type when creating var. The cref might have subs.
       crefs := ComponentReference.expandCref(cr, true /*the way it is now we won't get records here. but if we do somehow expand them*/);
 
@@ -1580,7 +1548,7 @@ algorithm
       end for;
     then outVarLst;
 
-    case DAE.CREF(componentRef=cr) guard(isCSECref(cr) and Expression.isArrayType(Expression.typeof(inExp))) algorithm
+    case DAE.CREF(componentRef=cr) guard(BackendVariable.isCSECref(cr) and Expression.isArrayType(Expression.typeof(inExp))) algorithm
       // use the correct type when creating var. The cref might have subs.
       crefs := ComponentReference.expandCref(cr, true);
 
@@ -1594,7 +1562,7 @@ algorithm
       //expLst = list(DAE.CREF(cr_, ComponentReference.crefType(cr_)) for cr_ in crefs);
     then outVarLst;
 
-    case DAE.CREF(componentRef=cr) guard isCSECref(cr) algorithm
+    case DAE.CREF(componentRef=cr) guard BackendVariable.isCSECref(cr) algorithm
       // use the correct type when creating var. The cref might have subs.
       var := BackendVariable.createCSEVar(cr, Expression.typeof(inExp));
     then var::inAccumVarLst;
@@ -1697,27 +1665,13 @@ algorithm
   end match;
 end createVarsForExp;
 
-public function isCSECref
-"Returns true if the cref is prefixed with '$cse'"
-  input DAE.ComponentRef cr;
-  output Boolean b;
-algorithm
-  b := match cr
-    local
-      String s;
-    case DAE.CREF_IDENT(ident=s)  then StringUtil.startsWith(s, "$cse");
-    case DAE.CREF_QUAL(ident=s)   then StringUtil.startsWith(s, "$cse");
-    else false;
-  end match;
-end isCSECref;
-
 public function isCSEExp
 "Returns true if the exp is prefixed with '$cse'"
   input DAE.Exp inExp;
   output Boolean b;
 algorithm
   b := match inExp
-    case DAE.CREF() then isCSECref(inExp.componentRef);
+    case DAE.CREF() then BackendVariable.isCSECref(inExp.componentRef);
     else false;
   end match;
 end isCSEExp;
@@ -2516,23 +2470,6 @@ algorithm
   end match;
 end getTopLevelFactors;
 
-protected function printCSE"prints a CSE tuple string.
-author:Waurich TUD 2014-11"
-  input CommonSubExp cse;
-  output String s;
-algorithm
-  s := match cse
-local
-  Integer sharedVar;
-  list<Integer> eqIdcs;
-  list<Integer> sharedVars;
-  list<Integer> aliasVars;
-    case ASSIGNMENT_CSE(eqIdcs=eqIdcs, sharedVars=sharedVars, aliasVars=aliasVars)
-  then "ASSIGN_CSE: eqs{"+stringDelimitList(List.map(eqIdcs, intString), ", ")+"}"+"   sharedVars{"+stringDelimitList(List.map(sharedVars, intString), ", ")+"}"+"   aliasVars{"+stringDelimitList(List.map(aliasVars, intString), ", ")+"}";
-     case SHORTCUT_CSE(eqIdcs, sharedVar)
-  then "SHORTCUT_CSE: eqs{"+stringDelimitList(List.map(eqIdcs, intString), ", ")+"}"+"   sharedVar{"+intString(sharedVar)+"}";
-    end match;
-end printCSE;
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 
 end CommonSubExpression;

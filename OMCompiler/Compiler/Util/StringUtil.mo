@@ -131,58 +131,6 @@ algorithm
   end for;
 end rfindChar;
 
-public function findCharNot
-  "Searches for a character not matching the given character in the given
-   string, returning the index of the character if found. If not found returns
-   NO_POS. The start and end position determines the section of the string to
-   search in, and if not specified they are set to the start and end of the
-   string."
-  input String inString;
-  input Integer inChar;
-  input Integer inStartPos = 1;
-  input Integer inEndPos = 0;
-  output Integer outIndex = NO_POS;
-protected
-  constant Integer len = stringLength(inString);
-  Integer start_pos, end_pos;
-algorithm
-  start_pos := max(inStartPos, 1);
-  end_pos := if inEndPos > 0 then min(inEndPos, len) else len;
-
-  for i in start_pos:end_pos loop
-    if stringGetNoBoundsChecking(inString, i) <> inChar then
-      outIndex := i;
-      break;
-    end if;
-  end for;
-end findCharNot;
-
-public function rfindCharNot
-  "Searches backwards for a character not matching the given character in the
-   given string, returning the index of the character if found. If not found
-   returns NO_POS. The start and end position determines the section of the
-   string to search in, and if not specified they are set to the start and end
-   of the string."
-  input String inString;
-  input Integer inChar;
-  input Integer inStartPos = 0;
-  input Integer inEndPos = 1;
-  output Integer outIndex = NO_POS;
-protected
-  constant Integer len = stringLength(inString);
-  Integer start_pos, end_pos;
-algorithm
-  start_pos := if inStartPos > 0 then min(inStartPos, len) else len;
-  end_pos := max(inEndPos, 1);
-
-  for i in start_pos:-1:end_pos loop
-    if stringGetNoBoundsChecking(inString, i) <> inChar then
-      outIndex := i;
-      break;
-    end if;
-  end for;
-end rfindCharNot;
-
 public function isAlpha
   "Returns true if the given character represented by it's ASCII decimal number
    is an alphabetic character."
@@ -321,41 +269,6 @@ function quote
   annotation(__OpenModelica_EarlyInline = true);
 end quote;
 
-function equalIgnoreSpace
-  input String s1;
-  input String s2;
-  output Boolean b;
-protected
-  Integer j=1;
-algorithm
-  b := true;
-  for i in 1:stringLength(s1) loop
-    if MetaModelica.Dangerous.stringGetNoBoundsChecking(s1, i) <> stringCharInt(" ") then
-      b := false;
-      for j2 in j:stringLength(s2) loop
-        if MetaModelica.Dangerous.stringGetNoBoundsChecking(s2, j2) <> stringCharInt(" ") then
-          if MetaModelica.Dangerous.stringGetNoBoundsChecking(s2, j2) <>
-             MetaModelica.Dangerous.stringGetNoBoundsChecking(s1, i) then
-            return;
-          end if;
-          j := j2+1;
-          b := true;
-          break;
-        end if;
-      end for;
-      if not b then
-        return;
-      end if;
-    end if;
-  end for;
-  for j2 in j:stringLength(s2) loop
-    if MetaModelica.Dangerous.stringGetNoBoundsChecking(s2, j2) <> stringCharInt(" ") then
-      b := false;
-      return;
-    end if;
-  end for;
-end equalIgnoreSpace;
-
 function bytesToReadableUnit
   input Real bytes;
   input Integer significantDigits=4;
@@ -402,19 +315,6 @@ function endsWithNewline
 algorithm
   b := CHAR_NEWLINE == MetaModelica.Dangerous.stringGetNoBoundsChecking(str, stringLength(str));
 end endsWithNewline;
-
-function convertCharNonAsciiToHex "Converts a single character string to a hex representation if it is not valid unicode"
-  input output String s;
-protected
-  Integer i;
-  constant array<String> hex = MetaModelica.Dangerous.listArrayLiteral({"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"});
-algorithm
-  i := stringCharInt(s);
-  if i < 128 then
-    return;
-  end if;
-  s := "0x" + arrayGet(hex, intDiv(i, 16)+1) + arrayGet(hex, intMod(i, 16)+1);
-end convertCharNonAsciiToHex;
 
 function stripBOM
   input output String s;

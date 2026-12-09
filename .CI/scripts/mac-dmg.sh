@@ -1,18 +1,19 @@
 #!/bin/bash
-# Wrap a macOS .app in a compressed .dmg from Linux, where there is no hdiutil:
-# `xorrisofs -hfsplus` writes the HFS+ filesystem, libdmg-hfsplus' `dmg`
-# compresses it. Both are in the rust-qt-mac build-deps image.
+# Wrap the macOS .app bundles of a directory in a compressed .dmg from Linux,
+# where there is no hdiutil: `xorrisofs -hfsplus` writes the HFS+ filesystem,
+# libdmg-hfsplus' `dmg` compresses it. Both are in the rust build-deps image.
+# xorrisofs writes the data of hard-linked files once.
 #
-#   mac-dmg.sh <app> <out.dmg> [volume-name]
+#   mac-dmg.sh <dir> <out.dmg> [volume-name]
 
 set -eu
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-  echo "usage: $0 <app> <out.dmg> [volume-name]" >&2
+  echo "usage: $0 <dir> <out.dmg> [volume-name]" >&2
   exit 2
 fi
 
-app=$1
+dir=$1
 out=$2
 vol=${3:-OpenModelica}
 
@@ -25,8 +26,8 @@ for tool in "$XORRISOFS" "$DMG"; do
   fi
 done
 
-if [ ! -d "$app" ]; then
-  echo "ERROR: '$app' is not an .app directory" >&2
+if ! ls -d "$dir"/*.app > /dev/null 2>&1; then
+  echo "ERROR: no .app in '$dir'" >&2
   exit 1
 fi
 
@@ -36,8 +37,13 @@ trap 'rm -rf "$stage" "$iso"' EXIT
 rm -rf "$stage"
 mkdir -p "$stage"
 
-# Hardlinks where the filesystem allows: the bundle is over a gigabyte.
-cp -al "$app" "$stage/" 2> /dev/null || cp -a "$app" "$stage/"
+# One cp for all bundles keeps the hard links between them. Linking the stage
+# too, where the filesystem allows: a bundle is over a gigabyte.
+if ! cp -al "$dir"/*.app "$stage/" 2> /dev/null; then
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  cp -a "$dir"/*.app "$stage/"
+fi
 ln -s /Applications "$stage/Applications"  # drag-to-install
 
 "$XORRISOFS" -hfsplus -V "$vol" -D -l -no-pad -r -dir-mode 0755 -o "$iso" "$stage"

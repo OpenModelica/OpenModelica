@@ -1,0 +1,138 @@
+// name: testDAEModeCSEInit
+// keywords: daeMode, wrapFunctionCalls, initialization, #18696
+// status: correct
+// teardown_command: rm -rf CseInit* output.log
+//
+// wrapFunctionCalls creates $cse variables after the initial system is built.
+// The $cse variables that are algebraic DAE variables must get their values
+// from the initial system, else IDA starts with 0 and divides by zero.
+
+loadString("
+package CseInit
+  model Explicit
+    parameter Real h_min = 1;
+    Real x(start = 1, fixed = true);
+    Real h_1, h_2, U;
+  equation
+    h_1 = 10 + x;
+    h_2 = 20 + x;
+    U = 1/(1/max(h_1, h_min) + 1/max(h_2, h_min));
+    der(x) = -U*x;
+  end Explicit;
+
+  model Loop
+    parameter Real h_min = 1;
+    Real x(start = 1, fixed = true);
+    Real h_1, h_2, U;
+  equation
+    h_1 = 10 + x + 0.01*U^2;
+    h_2 = 20 + x;
+    U = 1/(1/max(h_1, h_min) + 1/max(h_2, h_min));
+    der(x) = -U*x;
+  end Loop;
+
+  model LoopAux
+    parameter Real h_min = 1;
+    Real x(start = 1, fixed = true);
+    Real h_1, h_2, U;
+  equation
+    h_1 = 10 + x + 0.01*U^2;
+    h_2 = 20 + x;
+    U = 1/(1/max(h_1*exp(x), h_min) + 1/max(h_2, h_min));
+    der(x) = -U*x;
+  end LoopAux;
+
+  function f
+    input Real x;
+    output Real y1;
+    output Real y2;
+  algorithm
+    y1 := exp(x);
+    y2 := 2*x;
+    annotation(Inline = false);
+  end f;
+
+  model LoopTuple
+    parameter Real h_min = 1;
+    Real x(start = 1, fixed = true);
+    Real h_1, h_2, U, b;
+  equation
+    (, b) = f(x);
+    h_1 = 10 + x + 0.01*U^2;
+    h_2 = 20 + x + b;
+    U = 1/(1/max(h_1*f(x), h_min) + 1/max(h_2, h_min));
+    der(x) = -U*x;
+  end LoopTuple;
+end CseInit;
+"); getErrorString();
+
+setCommandLineOptions("--daeMode"); getErrorString();
+simulate(CseInit.Loop, stopTime = 1); getErrorString();
+val(U, 0.0);
+val(x, 1.0);
+simulate(CseInit.LoopAux, stopTime = 1); getErrorString();
+val(U, 0.0);
+val(x, 1.0);
+simulate(CseInit.LoopTuple, stopTime = 1); getErrorString();
+val(U, 0.0);
+val(x, 1.0);
+
+setCommandLineOptions("--causalizeDaeMode=false"); getErrorString();
+simulate(CseInit.Explicit, stopTime = 1); getErrorString();
+val(U, 0.0);
+val(x, 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "CseInit.Loop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'CseInit.Loop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: There are nonlinear iteration variables with default zero start attribute found in NLSJac0. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// 7.4539490516987374
+// 9.548988356136234e-4
+// record SimulationResult
+//     resultFile = "CseInit.LoopAux_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'CseInit.LoopAux', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: There are nonlinear iteration variables with default zero start attribute found in NLSJac1. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// 13.059353616729275
+// 5.61502907205033e-4
+// record SimulationResult
+//     resultFile = "CseInit.LoopTuple_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'CseInit.LoopTuple', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 13.903766528045516
+// 5.430446733129449e-4
+// true
+// ""
+// record SimulationResult
+//     resultFile = "CseInit.Explicit_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'CseInit.Explicit', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 7.21875
+// 0.0011754311838835978
+// endResult

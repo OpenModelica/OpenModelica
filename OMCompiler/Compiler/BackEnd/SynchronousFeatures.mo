@@ -48,7 +48,6 @@ public import DAE;
 
 protected
 
-import BackendDAEOptimize;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;
@@ -90,7 +89,7 @@ algorithm
 
     // TODO: Improve support for partitioned systems of equations
     else algorithm
-      BackendDAE.DAE({syst}, shared) := BackendDAEOptimize.collapseIndependentBlocks(inDAE);
+      BackendDAE.DAE({syst}, shared) := BackendDAEUtil.collapseIndependentBlocks(inDAE);
     then clockPartitioning1(syst, shared);
   end match;
 end clockPartitioning;
@@ -136,7 +135,7 @@ algorithm
   shared := inDAE.shared;
 
   if not listEmpty(systs) then
-    BackendDAE.DAE({syst}, shared) := BackendDAEOptimize.collapseIndependentBlocks(BackendDAE.DAE(systs, shared));
+    BackendDAE.DAE({syst}, shared) := BackendDAEUtil.collapseIndependentBlocks(BackendDAE.DAE(systs, shared));
     (systs, clockedSysts1, unpartRemEqs) := baseClockPartitioning(syst, shared);
     assert(listEmpty(clockedSysts1), "Get clocked system in SynchronousFeatures.addContVarsEqs");
     shared.removedEqs := BackendEquation.addList(unpartRemEqs, shared.removedEqs);
@@ -431,15 +430,6 @@ algorithm
     else inExp;
   end match;
 end shiftDerVars;
-
-protected function substituteFiniteDifference1 "helper to substituteFiniteDifference"
-  input DAE.Exp inExp;
-  input list<DAE.ComponentRef> inDerVars;
-  output DAE.Exp outExp;
-  output list<DAE.ComponentRef> outDerVars;
-algorithm
-  (outExp, outDerVars) := Expression.traverseExpBottomUp(inExp, substituteFiniteDifference, inDerVars);
-end substituteFiniteDifference1;
 
 protected function substituteFiniteDifference
 "Convert continous-time to clocked expression by replacing
@@ -978,36 +968,6 @@ algorithm
       then subClk;
   end match;
 end setSubClockFactor;
-
-protected function getSubClockFactor
-"gets the factor of a sub clock
-author: vwaurich 2017-06"
-  input BackendDAE.SubClock subClk;
-  output MMath.Rational factor;
-algorithm
-  factor := match subClk
-  local
-    case BackendDAE.SUBCLOCK(factor,_,_)
-      then factor;
-    else
-      then MMath.RAT1;
-  end match;
-end getSubClockFactor;
-
-protected function getSubClockShift
-"gets the shift value of a sub clock
-author: vwaurich 2017-06"
-  input BackendDAE.SubClock subClk;
-  output MMath.Rational shift;
-algorithm
-  shift := match subClk
-  local
-    case BackendDAE.SUBCLOCK(_,shift,_)
-      then shift;
-    else
-      then MMath.RAT0;
-  end match;
-end getSubClockShift;
 
 protected function getSubClockSolverOpt
 "gets the solver method option of a sub clock
@@ -1700,42 +1660,6 @@ algorithm
   end match;
 end isInferedBaseClock;
 
-protected function setFactor
-  input MMath.Rational oldVal;
-  input MMath.Rational newVal;
-  output MMath.Rational outVal;
-algorithm
-  outVal := match (oldVal, newVal)
-    case (MMath.RATIONAL(1, 1), _) then newVal;
-    case (_, MMath.RATIONAL(1, 1)) then oldVal;
-    else
-      algorithm
-        if not MMath.equals(oldVal, newVal) then
-          Error.addMessage(Error.SUBCLOCK_CONFLICT, {"factor", MMath.rationalString(oldVal), MMath.rationalString(newVal)});
-          fail();
-        end if;
-     then newVal;
-  end match;
-end setFactor;
-
-protected function setShift
-  input MMath.Rational oldVal;
-  input MMath.Rational newVal;
-  output MMath.Rational outVal;
-algorithm
-  outVal := match (oldVal, newVal)
-    case (MMath.RATIONAL(0, _), _) then newVal;
-    case (_, MMath.RATIONAL(0, _)) then oldVal;
-    else
-      algorithm
-        if not MMath.equals(oldVal, newVal) then
-          Error.addMessage(Error.SUBCLOCK_CONFLICT, {"shift", MMath.rationalString(oldVal), MMath.rationalString(newVal)});
-          fail();
-        end if;
-     then newVal;
-  end match;
-end setShift;
-
 protected function collectSubclkInfoExp
   input DAE.Exp inExp;
   input tuple< list<BackendDAE.Equation>, list<BackendDAE.Var>, array<Option<Boolean>>, SourceInfo,
@@ -1771,33 +1695,6 @@ algorithm
   arrayUpdate(clksCnt, partitionIdx, clkCnt);
   outTpl := (newEqs, newVars, contPartitions, source, clksCnt, partitionIdx, partitions, vars, mT);
 end collectSubclkInfoExp;
-
-protected function createSubClockVar
-  input Integer inPartitionIdx;
-  input Integer inClkCnt;
-  input Absyn.Path inPath;
-  input list<DAE.Exp> inExpLst;
-  input DAE.CallAttributes inAttr;
-  input array<Integer> inPartitions;
-  input BackendDAE.Variables inVars;
-  input BackendDAE.AdjacencyMatrix mT;
-  output BackendDAE.Var outVar;
-  output BackendDAE.Equation outEq;
-protected
-  DAE.ComponentRef cr;
-  list<Integer> varIxs;
-  Integer i;
-  DAE.Exp e, subclk;
-algorithm
-  DAE.CREF(componentRef = cr) := listHead(inExpLst);
-  (_, varIxs) := BackendVariable.getVar(cr, inVars);
-  i := listHead(varIxs);
-  i := listHead(arrayGet(mT, i)) "Equation idx, containing var";
-  i := arrayGet(inPartitions, i) "Partitions, from which var get";
-  subclk := DAE.CREF(getSubClkName(i, 1), DAE.T_CLOCK_DEFAULT);
-  e := DAE.CALL(inPath, subclk::listRest(inExpLst), inAttr);
-  (outVar, outEq) := createSubClock(inPartitionIdx, inClkCnt, e);
-end createSubClockVar;
 
 protected function setContClockedPartition
   input Boolean inIsContClockedPartition;
@@ -1943,40 +1840,6 @@ algorithm
       (DAE.CALL(inPath, inExpLst, inAttr), inNewEqs, inNewVars, inClkCnt);
   end match;
 end collectSubclkInfoCall;
-
-protected function createSubClockVarFactor
-  input Integer inPartitionIdx;
-  input Integer inClkCnt;
-  input Absyn.Path inPath;
-  input list<DAE.Exp> inExpLst;
-  input DAE.CallAttributes inAttr;
-  input array<Integer> inPartitions;
-  input BackendDAE.Variables inVars;
-  input BackendDAE.AdjacencyMatrix mT;
-  input list<BackendDAE.Equation> inNewEqs;
-  input list<BackendDAE.Var> inNewVars;
-  output DAE.Exp outExp;
-  output list<BackendDAE.Equation> outNewEqs = inNewEqs;
-  output list<BackendDAE.Var> outNewVars = inNewVars;
-  output Integer outClkCnt = inClkCnt;
-algorithm
-  outExp := substGetPartition(listHead(inExpLst));
-  //To do this, the eqPartMap has to exclude the subPartition interfaces. Anyway, its not used anymore
-  /*
-  (outExp, outNewEqs, outNewVars, outClkCnt) := match listGet(inExpLst, 2)
-    local
-      BackendDAE.Var var;
-      BackendDAE.Equation eq;
-    case DAE.ICONST(0)
-      then (e, inNewEqs, inNewVars, inClkCnt);
-    else
-      algorithm
-        (var, eq) = createSubClockVar(inPartitionIdx, inClkCnt, inPath, inExpLst, inAttr, inPartitions, inVars, mT);
-      then
-        (e, eq::inNewEqs, var::inNewVars, inClkCnt + 1);
-    end match;
-   */
-end createSubClockVarFactor;
 
 protected function substGetPartition
   input DAE.Exp inExp;
@@ -2636,17 +2499,6 @@ algorithm
                                    else partitionType;
 end detectEqPartition;
 
-protected function printPartitionType
-  input Option<Boolean> isClockedPartition;
-  output String out;
-algorithm
-  out := match isClockedPartition
-    case SOME(false) then "CONT_PARTITION";
-    case SOME(true) then "CLOCKED_PARTITION";
-    else "UNSPECIFIED_PARTITION";
-  end match;
-end printPartitionType;
-
 protected function detectEqPartitionExp
   input DAE.Exp inExp;
   input tuple<Option<Boolean>, list<tuple<DAE.ComponentRef, Boolean>>, SourceInfo> inTpl;
@@ -2808,45 +2660,6 @@ algorithm
     on := if partitionIndependentBlocksWork(i, true, on + 1, m, mT, rm, rmT, eqPartMap, varPartMap, rixs, vars, rvars) then on + 1 else on;
   end for;
 end partitionIndependentBlocks0;
-
-protected function partitionIndependentBlocks
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mT;
-  input array<Integer> eqPartMap; //partitions
-  input array<Integer> varPartMap; //usedVars, usedRemovedVars
-  output Integer on = 0;
-algorithm
-  for eq in arrayLength(m):-1:1 loop
-      print("check eq "+intString(eq)+"\n");
-      if not intEq(arrayGet(eqPartMap,eq),-2) then //marked with -2 means that it is a sub partition interface
-        on := if partitionIndependentBlocks2(eq, on+1, m, mT, eqPartMap, varPartMap) then on+1 else on;
-      end if;
-  end for;
-end partitionIndependentBlocks;
-
-
-protected function partitionIndependentBlocks2
-  input Integer eqIdx;
-  input Integer partIdx;
-  input BackendDAE.AdjacencyMatrix m;
-  input BackendDAE.AdjacencyMatrixT mT;
-  input array<Integer> eqPartMap;
-  input array<Integer> varPartMap;
-  output Boolean ochange;
-algorithm
-  ochange := arrayGet(eqPartMap, eqIdx) == -1;
-  if ochange then
-    arrayUpdate(eqPartMap, eqIdx, partIdx);
-    for var in arrayGet(m, eqIdx) loop
-      if not intGt(arrayGet(varPartMap, intAbs(var)),0) then
-        arrayUpdate(varPartMap, intAbs(var), partIdx);
-        for newEq in arrayGet(mT, intAbs(var)) loop
-          partitionIndependentBlocks2(intAbs(newEq), partIdx, m, mT, eqPartMap, varPartMap);
-        end for;
-      end if;
-    end for;
-  end if;
-end partitionIndependentBlocks2;
 
 protected function partitionIndependentBlocksMasked
   input BackendDAE.AdjacencyMatrix m;
@@ -3109,20 +2922,5 @@ algorithm
   end match;
 end subClkEqual;
 
-protected function subClockTreeString
-  input array<tuple<BackendDAE.SubClock, Integer>> treeIn;
-  output String sOut="";
-protected
- tuple<BackendDAE.SubClock, Integer> tpl;
- BackendDAE.SubClock subClock;
- Integer i,idx=1;
-algorithm
-  for tpl in treeIn loop
-    (subClock,i) := tpl;
-    sOut := intString(idx)+": ["+intString(i)+"]:  "+BackendDump.subClockString(subClock)+"\n"+sOut;
-    idx:=idx+1;
-  end for;
-end subClockTreeString;
-
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end SynchronousFeatures;

@@ -190,7 +190,7 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // All bodies are `external "C"` (hardcoded op/comm cost estimates plus
     // readers for the `*_prof.xml` / `*_prof.json` profiling files written by
     // the simulation runtime); hand-written in
-    // `openmodelica_backend/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
+    // `openmodelica_hpcom/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
     // `serde_json`.
     "HpcOmBenchmarkExt",
     // All bodies are `external "C"` (structural comparison of hpcom task
@@ -198,6 +198,10 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
     // using `roxmltree`.
     "TaskGraphResults",
+    // An `external "C"` body (the file operations of saving the resources of
+    // a total model); hand-written in
+    // `openmodelica_util/src/TotalModelResourcesExt.rs`.
+    "TotalModelResourcesExt",
     // All bodies are `external "C"` (the interactive `--interactive=zmq`
     // server socket used by OMEdit). Hand-written FFI against the system `libzmq.so.5` in
     // `openmodelica_util/src/ZeroMQ.rs`.
@@ -260,8 +264,8 @@ struct GenCtx {
     /// contains a uniontype `InnerOuter`). Consulted by [`Self::shorten`] to
     /// avoid mis-qualifying a bare reference to such a member as a top-level
     /// package — there may be an unrelated top-level package of the same name
-    /// (e.g. `FrontEnd/InnerOuter.mo`) which would otherwise be pulled in via
-    /// `implicit_modules` and shadow the wildcard-imported type.
+    /// which would otherwise be pulled in via `implicit_modules` and shadow the
+    /// wildcard-imported type.
     wildcard_members: BTreeMap<String, String>,
     /// Simple names of direct children of the file's top-level node (other
     /// uniontypes / packages / functions defined inside the same `.mo` file).
@@ -2206,8 +2210,8 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
     let qt_dir = std::env::var("OMC_SCRIPTING_API_QT_OUT").unwrap_or_else(|_| format!("{crate_root}/qt"));
 
     // Derive the builtin path from the package's own .mo location. The package
-    // lives at `<Compiler>/Script/OpenModelicaScriptingAPI.mo`; the builtins are
-    // siblings at `<Compiler>/{NFFrontEnd/NFModelicaBuiltin,FrontEnd/ModelicaBuiltin}.mo`.
+    // lives at `<Compiler>/Script/OpenModelicaScriptingAPI.mo`; the builtin is
+    // at `<Compiler>/NFFrontEnd/NFModelicaBuiltin.mo`.
     // Navigate up two directories (Script/ -> <Compiler>) rather than matching a
     // hardcoded "/Compiler/" path fragment, so it works whether the source list
     // uses absolute paths (the CMake build) or relative `../Script/...` paths
@@ -2217,18 +2221,10 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
     let compiler_dir = std::path::Path::new(&src_file).parent().and_then(|p| p.parent());
     let output_names = match compiler_dir {
         Some(dir) => {
-            // The NF builtin is the source of truth for the current (new-frontend)
-            // compiler; fall back to the old-frontend file if it is absent.
-            let candidates = [
-                dir.join("NFFrontEnd/NFModelicaBuiltin.mo"),
-                dir.join("FrontEnd/ModelicaBuiltin.mo"),
-            ];
-            let builtin = candidates
-                .iter()
-                .find(|p| p.exists())
-                .cloned()
-                .unwrap_or_else(|| candidates[0].clone());
-            let builtin = builtin.to_string_lossy().into_owned();
+            let builtin = dir
+                .join("NFFrontEnd/NFModelicaBuiltin.mo")
+                .to_string_lossy()
+                .into_owned();
             match std::fs::read_to_string(&builtin) {
                 Ok(code) => match openmodelica_ast::parser::parse(
                     &code,
@@ -3463,10 +3459,8 @@ fn emit_package_body<'a>(
             MM::ClassMember::ClassDef(cdm) => {
                 let cn = cdm.class_def.name.as_str();
                 // MetaModelica allows the same class name to appear twice in
-                // a package via `redeclare package X` (e.g. LexerJSON
-                // declares `replaceable package LexTable` once at the top
-                // and redeclares it later with the actual table). The
-                // hierarchy collapses these into a single entry, so we must
+                // a package via `redeclare package X`. The hierarchy
+                // collapses these into a single entry, so we must
                 // only emit the dispatch once — preferring the *last*
                 // occurrence's surrounding comments, mirroring how the
                 // hierarchy resolves the override.
@@ -13629,7 +13623,15 @@ fn emit_parteval<'a>(
     }
 
     let params_list = closure_params.join(", ");
-    let call_expr = format!("{func_str}({})", call_arg_exprs.join(", "));
+    // A function-typed local is captured by a clone, so that it can still be
+    // used after the closure is built, e.g. in the next iteration of a loop.
+    let callee = if callee_is_local {
+        captures.insert(0, format!("let __pe_f = {func_str}.clone();"));
+        "__pe_f".to_owned()
+    } else {
+        func_str.clone()
+    };
+    let call_expr = format!("{callee}({})", call_arg_exprs.join(", "));
     // The closure escapes into a function-pointer slot whose signature is
     // `... -> Result<T>`. When the inner function is *infallible* (its Rust
     // signature returns `T`), the closure body produces `T` and we have to
@@ -13974,8 +13976,7 @@ fn emit_reduction<'a>(
         }
         "min" | "max" => {
             // An empty `min`/`max` reduction is NOT an error in MetaModelica: it
-            // yields the element type's identity element (the value `v` returned
-            // by `reductionInfo` in FrontEnd/Static.mo). `min` over an empty
+            // yields the element type's identity element. `min` over an empty
             // collection is the type's maximum, `max` its minimum, so that
             // combining the identity with any element leaves the element
             // unchanged. Using `unwrap_or(identity)` keeps the computed min/max
@@ -14869,19 +14870,17 @@ fn emit_builtin_call<'a>(
         // a type that the surrounding context doesn't pin.
         //
         // The index argument is emitted as-is. We deliberately do *not*
-        // constant-fold a `constant Integer` cref like `Global.instHashIndex`
+        // constant-fold a `constant Integer` cref like `Global.builtinIndex`
         // to its literal value: the generated Rust module already exposes
-        // these as `pub const` items, and emitting `Global::instHashIndex`
+        // these as `pub const` items, and emitting `Global::builtinIndex`
         // keeps the call site in sync with future edits to Global.mo. (The
         // C bootstrap folds them, but here the const item is right there in
         // the same crate.)
         //
         // TODO(per-index typed slots): the longer-term design is to resolve
         // each *known* index to its own typed `LazyLock`/thread-local (e.g.
-        // `Global.instHashIndex` → a dedicated
-        // `LazyLock<RefCell<InstHashTable::HashTable>>` initialised from
-        // `InstHashTable::emptyInstHashTable()`). That requires a
-        // whole-program pre-pass to gather (idx_const_qname, value_type)
+        // `Global.builtinIndex` → a dedicated typed thread-local). That
+        // requires a whole-program pre-pass to gather (idx_const_qname, value_type)
         // pairs across files and resolve type-variable indirection.
         "setGlobalRoot" if args.len() == 2 => {
             // Fast path: if the index argument resolves to a named `constant Integer`
@@ -15275,7 +15274,7 @@ fn emit_builtin_call<'a>(
         "sign" if args.len() == 1 => {
             // Modelica `sign(v)` is `input Real v; output Integer` — the single
             // Real overload coerces an Integer actual to Real at the call site
-            // (ModelicaBuiltin.mo). The runtime `metamodelica::sign(Real) -> i32`
+            // (NFModelicaBuiltin.mo). The runtime `metamodelica::sign(Real) -> i32`
             // implements the Modelica semantics (`sign(0) == 0`, unlike
             // `f64::signum`). Coerce an i32 actual to Real to match the formal.
             let arg = args.first().map(|a| emit_builtin_call_arg_raw(func, 0, a, is_const, ctx, top_level)).unwrap_or_default();
@@ -16148,12 +16147,7 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
     // downstream crate's Globals.rs to avoid circular dependencies.
     let crate_override: Option<&str> = match grc.const_name.as_str() {
         // openmodelica_frontend — types from Absyn, SCode, FCore, etc.
-        "instHashIndex"
-        | "builtinIndex"
-        | "builtinGraphIndex"
-        | "operatorOverloadingCache"
-        | "backendCevalInterface"
-        | "adjacencyIfCondCache" => Some("openmodelica_frontend"),
+        "builtinIndex" | "backendCevalInterface" | "adjacencyIfCondCache" => Some("openmodelica_frontend"),
         // openmodelica_frontend_base — inlineHashTable holds a
         // VarTransform.VariableReplacements value; VarTransform/Inline live in
         // the frontend base crate, so the thread_local is declared there.
@@ -22968,7 +22962,11 @@ fn try_emit_reference_eq<'a>(
             };
             Some(format!("referenceEq({}, {})", pointee(lhs), pointee(rhs)))
         }
-        Ty::Generic(name, _) if is_cell_ctor(name) => Some(format!("{name}::referenceEq(&({lhs}), &({rhs}))")),
+        // The module that compares a cell field need not import the cell package.
+        Ty::Generic(name, _) if is_cell_ctor(name) => {
+            let path = ctx.dotted_to_rust_path(name);
+            Some(format!("{path}::referenceEq(&({lhs}), &({rhs}))"))
+        }
         Ty::Option(inner) => {
             // The match borrows the operands, so `__refeq_l`/`__refeq_r` are
             // `&T` payload references; recurse with `*__refeq_l` as the value
@@ -23600,8 +23598,8 @@ fn emit_pat_assign<'a>(
             // records, primitives), the bindings remain owned moves.
             //
             // We must also recurse through Tuple types: a let-let pattern
-            // `(STRING{r#str=key}, tokens) := parse_string(..)` has
-            // scrut_ty = (Ref<JSON>, List<Token>), where the outer tuple
+            // `(STRING{r#str=key}, rest) := f(..)` has
+            // scrut_ty = (Ref<JSON>, List<T>), where the outer tuple
             // itself isn't Arc-wrapped but the first element is. Without
             // borrowing the whole tuple, the inner Constructor pattern would
             // still trigger Arc deref_patterns and fail to move non-Copy
@@ -30913,7 +30911,7 @@ fn fmt_ty(ty: &Ty, ctx: &mut GenCtx) -> String {
             // `ModName::TypeName`. Apply `::TypeName` doubling unless we are currently
             // emitting inside that mod (current_path ends with the simple name).
             // Top-level-file unittypes have a single-component qname (e.g. "List");
-            // nested ones have a dotted qname (e.g. "LexerJSON.Token").
+            // nested ones have a dotted qname (e.g. "NFPrefixes.Variability").
             let first = name.split('.').next().unwrap_or(name);
             let last = name.rsplit('.').next().unwrap_or(name);
             let shortened = ctx.shorten(name);

@@ -439,15 +439,14 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-wasm')
+              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
               label 'linux'
               // EM_CACHE on a persistent volume so the Qt-wasm sysroot (libc/libc++
               // and the ASYNCIFY/memory-growth variants) is built once, not per run.
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
-                   "-e EM_CACHE=/cache/emscripten " +
+                   common.emscriptenCacheArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
@@ -470,14 +469,14 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-wasm')
+              image common.buildDepsImage('ubuntu-26.04-rust-emscripten')
               label 'linux&&!slow'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
-                   "--mount type=volume,source=emscripten-cache,target=/cache/emscripten " +
-                   "-e EM_CACHE=/cache/emscripten " +
+                   common.emscriptenCacheArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -724,11 +723,12 @@ pipeline {
           agent {
             docker {
               alwaysPull true
-              image common.buildDepsImage('ubuntu-26.04-rust-qt-win-x86_64')
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
@@ -838,26 +838,6 @@ pipeline {
     }
     stage('publish') {
       parallel {
-        stage('push-to-master') {
-          agent {
-            node {
-              label 'linux'
-              customWorkspace 'ws/OpenModelica'
-            }
-          }
-          when {
-            beforeAgent true
-            branch 'omlib-staging'
-            expression { return currentBuild.currentResult == 'SUCCESS' }
-          }
-          options {
-            retry(count: 2, conditions: [nonresumable()])
-          }
-          steps {
-            script { common.checkoutSCM() }
-            script { common.pushToMaster() }
-          }
-        }
         stage('update-website-bibliography') {
           // www.openmodelica.org generates its bibliography pages from
           // doc/bibliography/openmodelica.bib on master when it is built

@@ -57,6 +57,8 @@
 #include <QDockWidget>
 #include <QMessageBox>
 #include <QMenu>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QToolBar>
 #include <algorithm>
@@ -693,55 +695,165 @@ static QMap<QString, QString> readOverrideFile(const QString &fileName)
 }
 
 /*!
- * \brief VariablesTreeModel::parseInitXml
- * Parses the model_init.xml file and returns the scalar variables information.
- * \param xmlReader
- * \param simulationOptions
- * \param variablesList
+ * \brief jsonText
+ * A start value of -listVariables as text; the elements of an array separated by spaces.
  */
-void VariablesTreeModel::parseInitXml(QXmlStreamReader &xmlReader, SimulationOptions simulationOptions, QStringList* variablesList)
+static QString jsonText(const QJsonValue &value, bool integer)
 {
-  // if the variables list is empty then add the xml scalar variables to the list
+  switch (value.type()) {
+    case QJsonValue::Bool:
+      return value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    case QJsonValue::Double: {
+      if (integer) {
+        return QString::number(static_cast<qint64>(value.toDouble()));
+      }
+      // As omc writes a Real: 2.0, not 2.
+      QString text = QString::number(value.toDouble(), 'g', QLocale::FloatingPointShortest);
+      if (!text.contains(QRegularExpression("[.eni]"))) {
+        text.append(".0");
+      }
+      return text;
+    }
+    case QJsonValue::String:
+      return value.toString();
+    case QJsonValue::Array: {
+      QStringList elements;
+      for (const QJsonValue &element : value.toArray()) {
+        elements.append(jsonText(element, integer));
+      }
+      return elements.join(' ');
+    }
+    default:
+      return QString();
+  }
+}
+
+/*!
+ * \brief VariablesTreeModel::listVariables
+ * Asks the simulation executable for the variables of the model, with the
+ * start values of the run's -override flags. The wasm-jit target has no
+ * executable; omc reads its init file.
+ * \param executable - the simulation executable, or for wasm-jit the model's file name prefix.
+ * \param simulationOptions
+ * \param error - the reason if the variables could not be read.
+ * \return the output of -listVariables.
+ */
+QJsonObject VariablesTreeModel::listVariables(const QString &executable, const SimulationOptions &simulationOptions, QString *error)
+{
+  QStringList flags;
+  for (const QString &flag : simulationOptions.getSimulationFlags()) {
+    if (flag.startsWith(QStringLiteral("-override=")) || flag.startsWith(QStringLiteral("-overrideFile="))) {
+      flags.append(flag);
+    }
+  }
+  QByteArray output;
+  if (simulationOptions.getTargetLanguage().compare(QStringLiteral("wasm-jit")) == 0) {
+    // omc splits simflags on whitespace outside quotes.
+    for (QString &flag : flags) {
+      if (flag.contains(QRegularExpression("\\s"))) {
+        flag = QString("'%1'").arg(flag);
+      }
+    }
+    OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
+    pOMCProxy->sendCommand(QString("readInitFile(\"%1_init.bin\", json = true, simflags = \"%2\")")
+                           .arg(QFileInfo(executable).fileName(), flags.join(' ').replace('"', "\\\"")));
+    output = StringHandler::unparse(pOMCProxy->getResult()).toUtf8();
+  } else {
+    flags.prepend(QStringLiteral("-listVariables"));
+#if QT_CONFIG(process)
+    QString program = executable;
+    QStringList args = flags;
+    QProcess process;
+    process.setWorkingDirectory(QFileInfo(executable).absolutePath());
+    bool wsl = false;
+#if defined(_WIN32)
+    wsl = OptionsDialog::instance()->getSimulationPage()->getTargetBuildComboBox()->currentData().toString() == "wsl";
+    if (wsl) {
+      // As SimulationOutputWidget::runSimulationExecutable runs the Linux executable.
+      args = QStringList() << "--cd" << QDir::toNativeSeparators(QString(Helper::OpenModelicaHome) + "/share/omc/scripts")
+                           << "--exec" << "sh" << "wsl-run.sh"
+                           << QDir::toNativeSeparators(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory())
+                           << executable << flags;
+      program = "wsl.exe";
+    } else {
+      QString environmentWarning;
+      QProcessEnvironment processEnvironment = StringHandler::modelicaSimulationProcessEnvironment(program + ".bat", &environmentWarning);
+      program.append(".exe");
+      process.setProcessEnvironment(processEnvironment);
+    }
+#endif
+    if (!wsl && !QFileInfo::exists(program)) {
+      *error = GUIMessages::getMessage(GUIMessages::FILE_NOT_FOUND).arg(program);
+      return QJsonObject();
+    }
+    process.start(program, args);
+    if (!process.waitForFinished(60000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+      *error = QString("%1 %2: %3%4").arg(program, args.join(' '), process.errorString(), QString::fromUtf8(process.readAllStandardOutput()));
+      process.kill();
+      return QJsonObject();
+    }
+    output = process.readAllStandardOutput();
+#else
+    *error = tr("Cannot run %1").arg(executable);
+    return QJsonObject();
+#endif
+  }
+  QJsonParseError parseError;
+  const QJsonDocument document = QJsonDocument::fromJson(output, &parseError);
+  if (!document.isObject()) {
+    *error = QString("%1: %2").arg(parseError.errorString(), QString::fromUtf8(output.left(1000)));
+    return QJsonObject();
+  }
+  return document.object();
+}
+
+/*!
+ * \brief VariablesTreeModel::readVariables
+ * Reads the variables of -listVariables.
+ * \param variables - the output of -listVariables.
+ * \param simulationOptions
+ * \param variablesList - the variables are appended to it if it is empty.
+ */
+void VariablesTreeModel::readVariables(const QJsonObject &variables, SimulationOptions simulationOptions, QStringList *variablesList)
+{
+  // if the variables list is empty then add the scalar variables to the list
   bool addVariablesToList = variablesList->isEmpty();
   bool protectedVariables = simulationOptions.getProtectedVariables();
   bool ignoreHideResult = simulationOptions.getIgnoreHideResult();
-  /* We'll parse the XML until we reach end of it.*/
-  while (!xmlReader.atEnd() && !xmlReader.hasError()) {
-    /* Read next element.*/
-    QXmlStreamReader::TokenType token = xmlReader.readNext();
-    /* If token is just StartDocument, we'll go to next.*/
-    if (token == QXmlStreamReader::StartDocument) {
-      continue;
-    }
-    /* If token is StartElement, we'll see if we can read it.*/
-    if (token == QXmlStreamReader::StartElement) {
-      /* If it's named ScalarVariable or ArrayVariable, we'll dig the information from there.
-       * ArrayVariable is written instead of the scalarized elements when --simCodeScalarize=false.
-       * Its elements are taken from the result file, see insertVariablesItems.
-       */
-      const bool isArrayVariable = xmlReader.name() == QStringLiteral("ArrayVariable");
-      if (isArrayVariable || xmlReader.name() == QStringLiteral("ScalarVariable")) {
-        ScalarVariable scalarVariable = VariablesTreeModel::parseScalarVariable(xmlReader);
-        /* Skip variables,
-         *   1. If ignoreHideResult is not set and hideResult is true.
-         *   2. If emit protected flag is false and variable is protected OR if variable belongs to an encrytped model.
-         *      If hideResult is false for protected variable then we show it.
-         */
-        if ((ignoreHideResult || !scalarVariable.hideResultIsTrue)
-            && ((protectedVariables && !scalarVariable.isEncrypted) || (!scalarVariable.isProtected || (!ignoreHideResult && scalarVariable.hideResultIsFalse)))) {
-          if (isArrayVariable) {
-            mArrayVariablesHash.insert(removeSubscripts(scalarVariable.name), scalarVariable);
-            continue;
-          }
-          mScalarVariablesHash.insert(scalarVariable.name, scalarVariable);
-          if (addVariablesToList) {
-            variablesList->append(scalarVariable.name);
-          }
-        }
+  for (const QJsonValue &value : variables.value(QStringLiteral("variables")).toArray()) {
+    const QJsonObject variable = value.toObject();
+    const QJsonValue hideResult = variable.value(QStringLiteral("hideResult"));
+    ScalarVariable scalarVariable;
+    scalarVariable.name = variable.value(QStringLiteral("name")).toString();
+    scalarVariable.description = variable.value(QStringLiteral("description")).toString();
+    scalarVariable.isValueChangeable = variable.value(QStringLiteral("isValueChangeable")).toBool();
+    scalarVariable.variability = variable.value(QStringLiteral("variability")).toString();
+    scalarVariable.hideResultIsTrue = hideResult.isBool() && hideResult.toBool();
+    scalarVariable.hideResultIsFalse = hideResult.isBool() && !hideResult.toBool();
+    scalarVariable.isProtected = variable.value(QStringLiteral("isProtected")).toBool();
+    scalarVariable.isEncrypted = variable.value(QStringLiteral("isEncrypted")).toBool();
+    scalarVariable.type = variable.value(QStringLiteral("type")).toString();
+    scalarVariable.start = jsonText(variable.value(QStringLiteral("start")), scalarVariable.type != QLatin1String("Real"));
+    scalarVariable.unit = variable.value(QStringLiteral("unit")).toString();
+    scalarVariable.displayUnit = variable.value(QStringLiteral("displayUnit")).toString();
+    /* Skip variables,
+     *   1. If ignoreHideResult is not set and hideResult is true.
+     *   2. If emit protected flag is false and variable is protected OR if variable belongs to an encrytped model.
+     *      If hideResult is false for protected variable then we show it.
+     */
+    if ((ignoreHideResult || !scalarVariable.hideResultIsTrue)
+        && ((protectedVariables && !scalarVariable.isEncrypted) || (!scalarVariable.isProtected || (!ignoreHideResult && scalarVariable.hideResultIsFalse)))) {
+      // The elements of an array variable are taken from the result file, see insertVariablesItems.
+      if (variable.contains(QStringLiteral("dimensions"))) {
+        mArrayVariablesHash.insert(removeSubscripts(scalarVariable.name), scalarVariable);
+        continue;
+      }
+      mScalarVariablesHash.insert(scalarVariable.name, scalarVariable);
+      if (addVariablesToList) {
+        variablesList->append(scalarVariable.name);
       }
     }
   }
-  xmlReader.clear();
 }
 
 /*!
@@ -867,58 +979,24 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
   }
   // set the newly inserted VariablesTreeItem active
   mpActiveVariablesTreeItem = pTopVariablesTreeItem;
-  /* open the model_init.xml file for reading */
+  /* read the variables from the simulation executable */
   mScalarVariablesHash.clear();
   mArrayVariablesHash.clear();
-  QString initFileName, infoFileName;
-  if (simulationOptions.isValid()) {
-    initFileName = QString("%1_init.xml").arg(simulationOptions.getOutputFileName());
-    infoFileName = QString("%1_info.json").arg(simulationOptions.getOutputFileName());
-  } else {
-    initFileName = QString("%1_init.xml").arg(text);
-    infoFileName = QString("%1_info.json").arg(text);
-  }
-  bool readingVariablesFromInitFile = false;
-#if defined(__EMSCRIPTEN__)
-  // _init.xml lives in omc's cwd (the working directory) in the worker VFS; read it
-  // from there (QFile can't reach the worker store).
-  extern QByteArray omcWorkerReadFile(const char *path);
-  QByteArray initData = omcWorkerReadFile(QString("%1/%2").arg(filePath, initFileName).toUtf8().constData());
-  if (!initData.isEmpty()) {
-    QXmlStreamReader initXmlReader(initData);
-    readingVariablesFromInitFile = variablesList.isEmpty();
-    parseInitXml(initXmlReader, simulationOptions, &variablesList);
-    if (initXmlReader.hasError()) {
-      MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Failed to parse %1: %2").arg(initFileName, initXmlReader.errorString()),
+  const QString infoFileName = QString("%1_info.json").arg(simulationOptions.isValid() ? simulationOptions.getOutputFileName() : text);
+  bool readingVariablesFromModel = false;
+  // Only a model that OMEdit simulated or loaded is run, not a program next to an opened result file.
+  if (simulationOptions.isValid() && !simulationOptions.isInteractiveSimulation()) {
+    QString error;
+    const QString executable = QString("%1/%2").arg(simulationOptions.getWorkingDirectory(), simulationOptions.getOutputFileName());
+    const QJsonObject variables = listVariables(executable, simulationOptions, &error);
+    if (error.isEmpty()) {
+      readingVariablesFromModel = variablesList.isEmpty();
+      readVariables(variables, simulationOptions, &variablesList);
+    } else if (variablesList.isEmpty()) {
+      MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Failed to get the variables of the model; the Variable Browser may be incomplete: %1").arg(error),
                                                             Helper::scriptingKind, Helper::errorLevel));
     }
-  } else if (!simulationOptions.isInteractiveSimulation() && variablesList.isEmpty()) {
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("The initialization file %1 was not found; the Variable Browser may be incomplete.").arg(initFileName),
-                                                          Helper::scriptingKind, Helper::errorLevel));
   }
-#else
-  QFile initFile(QString("%1%2%3").arg(filePath, QDir::separator(), initFileName));
-  if (initFile.exists()) {
-    if (initFile.open(QIODevice::ReadOnly)) {
-      QByteArray data = initFile.readAll();
-      initFile.close();
-      QXmlStreamReader initXmlReader(data);
-      readingVariablesFromInitFile = variablesList.isEmpty();
-      parseInitXml(initXmlReader, simulationOptions, &variablesList);
-      if (initXmlReader.hasError()) {
-        MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Failed to parse %1: %2").arg(initFile.fileName(), initXmlReader.errorString()),
-                                                              Helper::scriptingKind, Helper::errorLevel));
-      }
-    } else {
-      MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::ERROR_OPENING_FILE).arg(initFile.fileName())
-                                                            .arg(initFile.errorString()), Helper::scriptingKind, Helper::errorLevel));
-    }
-  } else if (!simulationOptions.isInteractiveSimulation() && variablesList.isEmpty()) {
-    // No init file and no variable list given: the Variable Browser will be empty.
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("The initialization file %1 was not found; the Variable Browser may be incomplete.").arg(initFile.fileName()),
-                                                          Helper::scriptingKind, Helper::errorLevel));
-  }
-#endif
   QStringList simulationFlags = simulationOptions.getSimulationFlags();
   const QMap<QString, QString> overrides = readOverrideFile(takeOverrideFile(&simulationFlags));
   for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it) {
@@ -980,7 +1058,7 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
   variablesList.removeOne("time");
   /* Fixes issue #7551
    * Add the $cpuTime variable to the list if cpu time flag is set.
-   * We read the variables from model_init.xml file that doesn't contain $cpuTime variable but is present in model_res.mat file.
+   * The variables of the model (-listVariables) do not contain $cpuTime, which is in model_res.mat file.
    */
   if (simulationOptions.isValid() && simulationOptions.getCPUTime()) {
     variablesList.append("$cpuTime");
@@ -990,7 +1068,7 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
    * But don't make them checkable so user can't plot them.
    */
   QSet<QString> variableSetFromResultFile;
-  if (readingVariablesFromInitFile && !simulationOptions.isInteractiveSimulation()) {
+  if (readingVariablesFromModel && !simulationOptions.isInteractiveSimulation()) {
     QStringList lst = MainWindow::instance()->getOMCProxy()->readSimulationResultVars(QString("%1%2%3").arg(filePath, QDir::separator(), fileName));
     /* QStringList::contains() does a linear search → O(n).
      * QSet::contains() does a hash lookup → O(1).
@@ -1122,7 +1200,7 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
       variableData << infoFileName;
       /* existsInResultFile */
       bool variableExistsInResultFile = true;
-      if (readingVariablesFromInitFile && !variableSetFromResultFile.contains(variableToFind)) {
+      if (readingVariablesFromModel && !variableSetFromResultFile.contains(variableToFind)) {
         variableExistsInResultFile = false;
       }
       variableData << variableExistsInResultFile;
@@ -1245,68 +1323,6 @@ void VariablesTreeModel::insertVariablesItems(VariableNode *pParentVariableNode,
 }
 
 /*!
- * \brief VariablesTreeModel::parseScalarVariable
- * Parses the scalar variable.
- * Helper function for VariablesTreeModel::parseInitXml
- * \param xmlReader
- * \return
- */
-ScalarVariable VariablesTreeModel::parseScalarVariable(QXmlStreamReader &xmlReader)
-{
-  ScalarVariable scalarVariable;
-  /* Let's check that we're really getting a ScalarVariable or ArrayVariable. */
-  if (xmlReader.tokenType() != QXmlStreamReader::StartElement) {
-    return scalarVariable;
-  }
-  const QString elementName = xmlReader.name().toString();
-  /* Let's get the attributes for ScalarVariable */
-  QXmlStreamAttributes attributes = xmlReader.attributes();
-  /* Read the ScalarVariable attributes. */
-  // Single pass over attributes — avoids repeated linear scans via attributes.value()
-  for (const QXmlStreamAttribute &attr : xmlReader.attributes()) {
-    const QStringView name = attr.name();
-    const QStringView value = attr.value();
-    if (name == QLatin1String("name")) {
-      scalarVariable.name = value.toString();
-    } else if (name == QLatin1String("description")) {
-      scalarVariable.description = value.toString();
-    } else if (name == QLatin1String("isValueChangeable")) {
-      scalarVariable.isValueChangeable = (value == QLatin1String("true"));
-    } else if (name == QLatin1String("variability")) {
-      scalarVariable.variability = value.toString();
-    } else if (name == QLatin1String("hideResult")) {
-      scalarVariable.hideResultIsTrue  = (value == QLatin1String("true"));
-      scalarVariable.hideResultIsFalse = (value == QLatin1String("false"));
-    } else if (name == QLatin1String("isProtected")) {
-      scalarVariable.isProtected = (value == QLatin1String("true"));
-    } else if (name == QLatin1String("isEncrypted")) {
-      scalarVariable.isEncrypted = (value == QLatin1String("true"));
-    }
-  }
-  /* Read the next element i.e Real, Integer, Boolean etc. */
-  xmlReader.readNext();
-  while (!(xmlReader.tokenType() == QXmlStreamReader::EndElement && xmlReader.name() == elementName) && !xmlReader.atEnd()) {
-    /* Skip the Dimension elements of an ArrayVariable. */
-    if (xmlReader.tokenType() == QXmlStreamReader::StartElement && xmlReader.name() != QStringLiteral("Dimension")) {
-      scalarVariable.type = xmlReader.name().toString();
-      for (const QXmlStreamAttribute &attr : xmlReader.attributes()) {
-        const QStringView name = attr.name();
-        const QStringView value = attr.value();
-        if (name == QLatin1String("start")) {
-          scalarVariable.start = value.toString();
-        } else if (name == QLatin1String("unit")) {
-          scalarVariable.unit = value.toString();
-        } else if (name == QLatin1String("displayUnit")) {
-          scalarVariable.displayUnit = value.toString();
-        }
-      }
-    }
-    xmlReader.readNext();
-  }
-  return scalarVariable;
-}
-
-/*!
  * \brief VariablesTreeModel::removeSubscripts
  * Removes all subscripts from a variable name, e.g., der(a[1].x[2,3]) becomes der(a.x).
  * Subscripts inside quoted identifiers are kept.
@@ -1394,7 +1410,7 @@ void VariablesTreeModel::getVariableInformation(ResultFileReader *pMatReader, QS
     }
     *description = scalarVariable.description;
   }
-  /* The result file's units win; the init.xml fills in what it lacks. A .mat
+  /* The result file's units win; the model's attributes fill in what it lacks. A .mat
    * written before display units were stored has only the unit.
    */
   QString fileUnit, fileDisplayUnit;
@@ -1928,7 +1944,7 @@ void VariablesWidget::updateVariablesTreeHelper(QMdiSubWindow *pSubWindow)
  * Reads the values that the user changed.
  * \param pVariablesTreeItem
  * \param outputFileName
- * \param variables
+ * \param values - variable name -> value
  */
 void VariablesWidget::readChangedVariables(VariablesTreeItem *pVariablesTreeItem, const QString &outputFileName, QMap<QString, QString> *variables)
 {
@@ -2003,7 +2019,6 @@ void VariablesWidget::reSimulate(SimulationOptions simulationOptions, VariablesT
  * \brief VariablesWidget::writeOverrideFile
  * Writes the changed values and those of the previous -overrideFile to model_override.txt,
  * and replaces the -overrideFile flag of the simulation options with it.
- * The model_init.xml file stays as the model was built.
  * \param pVariablesTreeItem
  * \param pSimulationOptions
  */

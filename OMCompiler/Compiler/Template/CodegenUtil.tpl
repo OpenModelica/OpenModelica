@@ -303,17 +303,6 @@ template variabilityString(BackendDAE.VarKind varKind)
   end match
 end variabilityString;
 
-template getAliasVar(AliasVariable aliasvar)
- "Returns the alias Attribute of ScalarVariable."
-::=
-  match aliasvar
-    case NOALIAS(__) then '"noAlias"'
-    case ALIAS(__) then '"alias" aliasVariable="<%crefStrNoUnderscore(varName)%>"'
-    case NEGATEDALIAS(__) then '"negatedAlias" aliasVariable="<%crefStrNoUnderscore(varName)%>"'
-    else '"noAlias"'
-end getAliasVar;
-
-
 /*********************************************************************
  *********************************************************************
  *                       Paths
@@ -346,18 +335,6 @@ let() = Tpl.addSourceTemplateError(errMessage, srcInfo)
 #error "<% Error.infoStr(srcInfo) %> <% errMessage %>"<%\n%>
 >>
 end error;
-
-//for completeness; although the error() template above is preferable
-template errorMsg(String errMessage)
-"Example template error reporting template
- that is reporting only the error message without the usage of source infotmation."
-::=
-let() = Tpl.addTemplateError(errMessage)
-<<
-
-#error "<% errMessage %>"<%\n%>
->>
-end errorMsg;
 
 /* public */ template extFunctionName(String name, String language) "used in Compiler/Template/CodegenFMU.tpl"
 ::=

@@ -91,7 +91,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.TYPES,
   Flags.SHOW_STATEMENT,
   Flags.DUMP,
-  Flags.DUMP_GRAPHVIZ,
+  Flags.FORCE_SCALARIZE,
   Flags.EXEC_STAT,
   Flags.TRANSFORMS_BEFORE_DUMP,
   Flags.DAE_DUMP_GRAPHV,
@@ -210,7 +210,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.TOTAL_TEARING_DUMPVERBOSE,
   Flags.PARALLEL_CODEGEN,
   Flags.SERIALIZED_SIZE,
-  Flags.BACKEND_KEEP_ENV_GRAPH,
+  Flags.DEBUG_ADJOINT,
   Flags.DUMPBACKENDINLINE,
   Flags.DUMPBACKENDINLINE_VERBOSE,
   Flags.BLT_MATRIX_DUMP,
@@ -255,9 +255,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.VECTORIZE_BINDINGS,
   Flags.DUMP_EVENTS,
   Flags.DUMP_RESIZABLE,
-  Flags.DUMP_SOLVE,
-  Flags.FORCE_SCALARIZE,
-  Flags.DEBUG_ADJOINT
+  Flags.DUMP_SOLVE
 };
 
 protected
@@ -583,14 +581,6 @@ algorithm
   (debug_flags, outOldValue) := updateDebugFlagArray(debug_flags, inValue, inFlag);
   saveFlags(Flags.FLAGS(debug_flags, config_flags));
 end set;
-
-public function enableDebug
-  "Enables a debug flag."
-  input Flags.DebugFlag inFlag;
-  output Boolean outOldValue;
-algorithm
-  outOldValue := set(inFlag, true);
-end enableDebug;
 
 public function disableDebug
   "Disables a debug flag."
@@ -1566,7 +1556,7 @@ algorithm
   Print.printBuf("                            * Model.c           The model C code.\n");
   Print.printBuf("                            * Model_functions.c The model functions C code.\n");
   Print.printBuf("                            * Model.makefile    The makefile to compile the model.\n");
-  Print.printBuf("                            * Model_init.xml    The initial values.\n");
+  Print.printBuf("                            * Model_init.bin    The variables and start values.\n");
   //Print.printBuf("\tomc Model.mof            will produce flattened Model on standard output\n");
   Print.printBuf("  omc Script.mos           will run the commands from Script.mos.\n");
   Print.printBuf("  omc Model.mo Modelica    will first load the Modelica library and then produce\n                            flattened Model on standard output.\n");
@@ -1920,21 +1910,6 @@ algorithm
       end match;
   end match;
 end printFlagValidOptionsDesc;
-
-protected function sphinxMathMode
-  input String s;
-  output String o = s;
-protected
-  Integer i;
-  list<String> strs;
-  String s1,s2,s3;
-algorithm
-  (i,strs) := System.regex(o, "^(.*)[$]([^$]*)[$](.*)$", 4, extended=true);
-  if i==4 then
-    _::s1::s2::s3::_ := strs;
-    o := s1 + " :math:`" + s2 + "` " + s3;
-  end if;
-end sphinxMathMode;
 
 protected function removeSphinxMathMode
   input String s;

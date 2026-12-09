@@ -44,7 +44,6 @@ encapsulated package GraphML
 protected import List;
 protected import GraphMLDumpTpl;
 protected import Tpl;
-protected import Util;
 
 //TODO: Use HashTable for nodes to prevent duplicates
 
@@ -468,28 +467,6 @@ algorithm
   oGraphInfo := GRAPHINFO(graphs,graphCount,nodes,nodeCount,edges,edgeCount,attributes,graphNodeKey,graphEdgeKey);
 end addGraphAttributeValue;
 
-// -------------------------
-// Helper
-// -------------------------
-public function getMainGraph "author: marcusw
-  This function will return the top-level graph (usually with index 1) if there is one in the graphInfo-structure.
-  Otherwise it will return NONE()."
-  input GraphInfo iGraphInfo;
-  output Option<tuple<Integer,Graph>> oGraph;
-protected
-  list<Graph> graphs;
-  Graph firstGraph;
-algorithm
-  oGraph := match iGraphInfo
-    case GRAPHINFO(graphCount=0)
-      then NONE();
-    case GRAPHINFO(graphs=graphs)
-      algorithm
-        firstGraph := listHead(graphs);
-      then SOME((1,firstGraph));
-  end match;
-end getMainGraph;
-
 public function getAttributeByNameAndTarget
   input String iAttributeName;
   input AttributeTarget iAttributeTarget;
@@ -600,39 +577,6 @@ algorithm
   attributesArr := List.listArrayReverse(attributes);
   oGraphInfo := GRAPHINFOARR(graphsArr,nodesArr,edges,attributesArr,graphNodeKey,graphEdgeKey);
 end convertToGraphInfoArr;
-
-// -------------------------
-// debug prints
-// -------------------------
-public function printGraphInfo
-  input GraphInfo iGraphInfo;
-protected
-    list<Graph> graphs;
-    Integer graphCount; //number of graphs in the graphs list
-    list<Node> nodes;
-    Integer nodeCount; //number of nodes in the nodes list
-    //number of edges in the edge list
-    list<Attribute> attributes;
-    String graphNodeKey;
-    String graphEdgeKey;
-algorithm
-  GRAPHINFO(graphs=graphs,graphCount=graphCount,nodes=nodes,nodeCount=nodeCount,attributes=attributes,graphNodeKey=graphNodeKey,graphEdgeKey=graphEdgeKey) := iGraphInfo;
-  List.map_0(nodes,printNode);
-  print("nodeCount: "+intString(nodeCount)+"\n");
-  print("graphCount: "+intString(graphCount)+"\n");
-end printGraphInfo;
-
-protected function printNode
-  input Node node;
-protected
-    String id,atts;
-    Option<String> optDesc;
-    list<tuple<Integer,String>> attValues; //values of custom attributes (see GRAPH definition). <attributeIndex,attributeValue>
-algorithm
-  NODE(id=id,optDesc=optDesc,attValues=attValues) := node;
-  atts := stringDelimitList(List.map(attValues,Util.tuple22)," | ");
-  print("node: "+id+" desc: "+Util.getOption(optDesc)+"\n\tatts: "+atts+"\n");
-end printNode;
 
 annotation(__OpenModelica_Interface="codegen_graphml");
 end GraphML;

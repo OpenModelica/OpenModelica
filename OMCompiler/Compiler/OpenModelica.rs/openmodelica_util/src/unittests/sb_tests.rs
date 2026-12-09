@@ -80,26 +80,6 @@ fn sbinterval_new_negative_lo_is_empty() {
 }
 
 // ---------------------------------------------------------------------------
-// newUnit / newFull
-// ---------------------------------------------------------------------------
-
-#[test]
-fn sbinterval_new_unit_has_lo_1_step_1_hi_1() {
-    let i = SBInterval::newUnit();
-    assert_eq!(SBInterval::lowerBound(&i), 1);
-    assert_eq!(SBInterval::stepValue(&i), 1);
-    assert_eq!(SBInterval::upperBound(&i), 1);
-}
-
-#[test]
-fn sbinterval_new_full_is_not_empty_and_starts_at_1() {
-    let i = SBInterval::newFull();
-    assert!(!SBInterval::isEmpty(&i), "newFull() must not be empty");
-    assert_eq!(SBInterval::lowerBound(&i), 1);
-    assert_eq!(SBInterval::stepValue(&i), 1);
-}
-
-// ---------------------------------------------------------------------------
 // hi normalisation
 // ---------------------------------------------------------------------------
 
@@ -124,48 +104,6 @@ fn sbinterval_new_hi_already_aligned_unchanged() {
 }
 
 // ---------------------------------------------------------------------------
-// contains
-// ---------------------------------------------------------------------------
-
-#[test]
-fn sbinterval_contains_lo_is_true() {
-    let i = SBInterval::new(1, 2, 7); // [1,3,5,7]
-    assert!(SBInterval::contains(1, &i), "lo must be contained");
-}
-
-#[test]
-fn sbinterval_contains_hi_is_true() {
-    let i = SBInterval::new(1, 2, 7); // [1,3,5,7]
-    assert!(SBInterval::contains(7, &i), "hi must be contained");
-}
-
-#[test]
-fn sbinterval_contains_mid_step_point_is_true() {
-    let i = SBInterval::new(1, 2, 7); // [1,3,5,7]
-    assert!(SBInterval::contains(3, &i), "3 is in [1:2:7]");
-    assert!(SBInterval::contains(5, &i), "5 is in [1:2:7]");
-}
-
-#[test]
-fn sbinterval_contains_off_step_point_is_false() {
-    let i = SBInterval::new(1, 2, 7); // [1,3,5,7]
-    assert!(!SBInterval::contains(2, &i), "2 is not in [1:2:7]");
-    assert!(!SBInterval::contains(4, &i), "4 is not in [1:2:7]");
-}
-
-#[test]
-fn sbinterval_contains_above_hi_is_false() {
-    let i = SBInterval::new(1, 2, 7);
-    assert!(!SBInterval::contains(9, &i), "9 is above hi");
-}
-
-#[test]
-fn sbinterval_contains_empty_interval_is_always_false() {
-    let i = SBInterval::newEmpty();
-    assert!(!SBInterval::contains(1, &i), "empty interval contains nothing");
-}
-
-// ---------------------------------------------------------------------------
 // size vs cardinality
 // ---------------------------------------------------------------------------
 
@@ -181,36 +119,6 @@ fn sbinterval_size_unit_step_is_element_count() {
 fn sbinterval_size_step_two() {
     let i = SBInterval::new(1, 2, 7);
     assert_eq!(SBInterval::size(&i).unwrap(), 4, "size([1:2:7]) should be 4");
-}
-
-/// Bug: cardinality([1:1:3]) returns floor((3-1)/1) = 2, not 3.
-/// The MetaModelica source defines cardinality as realInt(intReal(hi-lo)/intReal(step)),
-/// which is `size - 1`.  This is one fewer than the number of elements.
-/// The discrepancy between `size` and `cardinality` is intentional in the source
-/// but may be surprising to callers expecting an element count.
-#[test]
-fn sbinterval_cardinality_is_size_minus_one() {
-    let i = SBInterval::new(1, 1, 3);
-    let card = SBInterval::cardinality(&i).unwrap();
-    let sz = SBInterval::size(&i).unwrap();
-    assert_eq!(
-        card,
-        sz - 1,
-        "cardinality should equal size-1 by the MetaModelica formula; card={}, size={}",
-        card,
-        sz
-    );
-}
-
-/// cardinality([1:2:7]) = floor((7-1)/2) = 3.
-#[test]
-fn sbinterval_cardinality_step_two() {
-    let i = SBInterval::new(1, 2, 7);
-    assert_eq!(
-        SBInterval::cardinality(&i).unwrap(),
-        3,
-        "cardinality([1:2:7]) should be 3"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -252,7 +160,7 @@ fn sbinterval_to_string_format() {
 
 #[test]
 fn sbinterval_to_string_unit_interval() {
-    let i = SBInterval::newUnit();
+    let i = SBInterval::new(1, 1, 1);
     let s = SBInterval::toString(&i);
     assert_eq!(s, "[1:1:1]");
 }
@@ -328,7 +236,7 @@ fn sbinterval_intersection_misaligned_step_is_empty() {
 
 /// Helper: create a 1D SBMultiInterval from a single SBInterval.
 fn mi1d(lo: i32, step: i32, hi: i32) -> metamodelica::Ref<SBMultiInterval::SBMultiInterval> {
-    SBMultiInterval::fromList(metamodelica::list![SBInterval::new(lo, step, hi)]).unwrap()
+    SBMultiInterval::fromArray(metamodelica::arrayFromVec(vec![SBInterval::new(lo, step, hi)])).unwrap()
 }
 
 /// Helper: create a 2D SBMultiInterval.
@@ -340,10 +248,10 @@ fn mi2d(
     s2: i32,
     hi2: i32,
 ) -> metamodelica::Ref<SBMultiInterval::SBMultiInterval> {
-    SBMultiInterval::fromList(metamodelica::list![
+    SBMultiInterval::fromArray(metamodelica::arrayFromVec(vec![
         SBInterval::new(lo1, s1, hi1),
-        SBInterval::new(lo2, s2, hi2)
-    ])
+        SBInterval::new(lo2, s2, hi2),
+    ]))
     .unwrap()
 }
 
@@ -359,16 +267,6 @@ fn sbmultiinterval_from_list_1d_is_not_empty() {
     assert!(!SBMultiInterval::isEmpty(&mi));
 }
 
-/// fromList with an empty interval component should produce an empty MI.
-#[test]
-fn sbmultiinterval_from_list_containing_empty_interval_is_empty() {
-    let mi = SBMultiInterval::fromList(metamodelica::list![SBInterval::new(1, 1, 3), SBInterval::newEmpty()]).unwrap();
-    assert!(
-        SBMultiInterval::isEmpty(&mi),
-        "MI with an empty interval component should itself be empty"
-    );
-}
-
 #[test]
 fn sbmultiinterval_ndim_1d() {
     let mi = mi1d(1, 1, 5);
@@ -379,27 +277,6 @@ fn sbmultiinterval_ndim_1d() {
 fn sbmultiinterval_ndim_2d() {
     let mi = mi2d(1, 1, 3, 2, 1, 5);
     assert_eq!(mi.ndim, 2);
-}
-
-#[test]
-fn sbmultiinterval_contains_1d() {
-    let mi = mi1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![3]);
-    assert!(SBMultiInterval::contains(vals, &mi).unwrap());
-}
-
-#[test]
-fn sbmultiinterval_contains_1d_out_of_range_false() {
-    let mi = mi1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![7]);
-    assert!(!SBMultiInterval::contains(vals, &mi).unwrap());
-}
-
-#[test]
-fn sbmultiinterval_contains_wrong_ndim_is_false() {
-    let mi = mi2d(1, 1, 3, 1, 1, 3);
-    let vals = metamodelica::arrayFromVec(vec![1]); // 1D value for 2D MI
-    assert!(!SBMultiInterval::contains(vals, &mi).unwrap());
 }
 
 #[test]
@@ -425,40 +302,6 @@ fn sbmultiinterval_intersection_different_ndim_is_empty() -> Result<()> {
         SBMultiInterval::isEmpty(&res),
         "intersection of different-dim MIs should be empty"
     );
-    Ok(())
-}
-
-#[test]
-fn sbmultiinterval_cardinality_1d_unit_step() {
-    // cardinality([1:1:3]) = SBInterval::cardinality = floor((3-1)/1) = 2
-    let mi = mi1d(1, 1, 3);
-    assert_eq!(SBMultiInterval::cardinality(&mi).unwrap(), 2);
-}
-
-/// Bug: SBMultiInterval::cardinality *sums* per-dimension SBInterval cardinalities
-/// rather than taking their product.  For a 2D MI the mathematical cardinality
-/// (number of lattice points) should be the product of per-dimension sizes,
-/// but the implementation returns the sum of (size-1) for each dimension.
-/// E.g. [1:1:3]×[1:1:5] → cardinality = 2+4 = 6, not 3×5 = 15.
-#[test]
-fn sbmultiinterval_cardinality_2d_sums_not_product() {
-    let mi = mi2d(1, 1, 3, 1, 1, 5);
-    let card = SBMultiInterval::cardinality(&mi).unwrap();
-    // Implementation sums: SBInterval::cardinality([1:1:3])=2,
-    //                      SBInterval::cardinality([1:1:5])=4 → 6
-    assert_eq!(
-        card, 6,
-        "cardinality adds per-dimension values (sum), not their product; got {}",
-        card
-    );
-}
-
-#[test]
-fn sbmultiinterval_cross_prod_increases_ndim() -> Result<()> {
-    let mi1 = mi1d(1, 1, 3);
-    let mi2 = mi1d(2, 2, 8);
-    let res = SBMultiInterval::crossProd(&mi1, &mi2)?;
-    assert_eq!(res.ndim, 2, "crossProd of two 1D MIs should give a 2D MI");
     Ok(())
 }
 
@@ -505,20 +348,6 @@ fn sbatomicset_ndim_matches_underlying_mi() {
 }
 
 #[test]
-fn sbatomicset_contains_in_range() {
-    let s = aset1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![3]);
-    assert!(SBAtomicSet::contains(vals, &s).unwrap());
-}
-
-#[test]
-fn sbatomicset_contains_out_of_range_false() {
-    let s = aset1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![7]);
-    assert!(!SBAtomicSet::contains(vals, &s).unwrap());
-}
-
-#[test]
 fn sbatomicset_intersection_overlapping() -> Result<()> {
     let s1 = aset1d(1, 1, 5);
     let s2 = aset1d(3, 1, 7);
@@ -539,24 +368,6 @@ fn sbatomicset_intersection_non_overlapping_is_empty() -> Result<()> {
     let res = SBAtomicSet::intersection(&s1, &s2)?;
     assert!(SBAtomicSet::isEmpty(&res));
     Ok(())
-}
-
-/// The cardinality accumulator: SBAtomicSet::cardinality(set, 0) should return
-/// SBMultiInterval::cardinality of the underlying multi-interval.
-#[test]
-fn sbatomicset_cardinality_accumulates_from_zero() {
-    let s = aset1d(1, 1, 5);
-    let card = SBAtomicSet::cardinality(&s, 0).unwrap();
-    // SBInterval::cardinality([1:1:5]) = floor((5-1)/1) = 4
-    assert_eq!(card, 4, "cardinality([1:1:5]) starting from 0 should be 4");
-}
-
-#[test]
-fn sbatomicset_cardinality_adds_to_given_accumulator() {
-    let s = aset1d(1, 1, 5);
-    let card = SBAtomicSet::cardinality(&s, 10).unwrap();
-    // 10 + 4 = 14
-    assert_eq!(card, 14, "cardinality should add to the given accumulator");
 }
 
 #[test]
@@ -623,7 +434,7 @@ fn raw_interval(lo: i32, step: i32, hi: i32) -> metamodelica::Ref<SBInterval::SB
 
 /// Helper: build a 1D SBMultiInterval directly.
 fn raw_mi1d(lo: i32, step: i32, hi: i32) -> metamodelica::Ref<SBMultiInterval::SBMultiInterval> {
-    SBMultiInterval::fromList(metamodelica::list![raw_interval(lo, step, hi)]).unwrap()
+    SBMultiInterval::fromArray(metamodelica::arrayFromVec(vec![raw_interval(lo, step, hi)])).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -644,42 +455,6 @@ fn partb_sbinterval_step_zero_is_empty() {
     assert!(SBInterval::isEmpty(&i));
 }
 
-/// contains: lo itself is always contained.
-#[test]
-fn partb_sbinterval_contains_lo() {
-    let i = raw_interval(1, 2, 7); // {1,3,5,7}
-    assert!(SBInterval::contains(1, &i));
-}
-
-/// contains: hi is contained.
-#[test]
-fn partb_sbinterval_contains_hi() {
-    let i = raw_interval(1, 2, 7);
-    assert!(SBInterval::contains(7, &i));
-}
-
-/// contains: a mid-point on the grid.
-#[test]
-fn partb_sbinterval_contains_midpoint() {
-    let i = raw_interval(1, 2, 7); // {1,3,5,7}
-    assert!(SBInterval::contains(5, &i));
-}
-
-/// contains: a value between grid points is not contained.
-#[test]
-fn partb_sbinterval_does_not_contain_between_gridpoints() {
-    let i = raw_interval(1, 2, 7); // {1,3,5,7}
-    assert!(!SBInterval::contains(2, &i));
-    assert!(!SBInterval::contains(4, &i));
-}
-
-/// contains: above hi is not contained.
-#[test]
-fn partb_sbinterval_does_not_contain_above_hi() {
-    let i = raw_interval(1, 2, 7);
-    assert!(!SBInterval::contains(9, &i));
-}
-
 /// size: (hi - lo) / step + 1.
 #[test]
 fn partb_sbinterval_size_unit_step() {
@@ -691,22 +466,6 @@ fn partb_sbinterval_size_unit_step() {
 fn partb_sbinterval_size_step_two() {
     let i = raw_interval(1, 2, 7); // {1,3,5,7} → 4 elements
     assert_eq!(SBInterval::size(&i).unwrap(), 4);
-}
-
-/// cardinality = floor((hi-lo)/step) = size - 1.
-/// Bug: this is one fewer than the number of elements in the interval.
-#[test]
-fn partb_sbinterval_cardinality_is_size_minus_one() {
-    let i = raw_interval(1, 1, 3);
-    let sz = SBInterval::size(&i).unwrap();
-    let card = SBInterval::cardinality(&i).unwrap();
-    assert_eq!(
-        card,
-        sz - 1,
-        "cardinality = floor((hi-lo)/step) = size-1; sz={}, card={}",
-        sz,
-        card
-    );
 }
 
 /// isEqual: same fields → true.
@@ -775,40 +534,6 @@ fn partb_sbmi_from_list_not_empty() {
     assert!(!SBMultiInterval::isEmpty(&mi));
 }
 
-/// contains: in-range value.
-#[test]
-fn partb_sbmi_contains_in_range() {
-    let mi = raw_mi1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![3]);
-    assert!(SBMultiInterval::contains(vals, &mi).unwrap());
-}
-
-/// contains: out-of-range value.
-#[test]
-fn partb_sbmi_contains_out_of_range() {
-    let mi = raw_mi1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![7]);
-    assert!(!SBMultiInterval::contains(vals, &mi).unwrap());
-}
-
-/// cardinality for 1D [1:1:3] = SBInterval::cardinality = 2.
-#[test]
-fn partb_sbmi_cardinality_1d() {
-    let mi = raw_mi1d(1, 1, 3);
-    assert_eq!(SBMultiInterval::cardinality(&mi).unwrap(), 2);
-}
-
-/// Bug: SBMultiInterval::cardinality sums per-dimension SBInterval::cardinality
-/// values instead of multiplying them.  For 2D [1:1:3]×[1:1:5] the result is
-/// 2+4=6, not the lattice cardinality 3×5=15.
-#[test]
-fn partb_sbmi_cardinality_2d_sums_not_product() {
-    let mi = SBMultiInterval::fromList(metamodelica::list![raw_interval(1, 1, 3), raw_interval(1, 1, 5)]).unwrap();
-    let card = SBMultiInterval::cardinality(&mi).unwrap();
-    // 2 + 4 = 6  (sums)
-    assert_eq!(card, 6, "cardinality sums per-dim values; expected 6, got {}", card);
-}
-
 /// intersection of two 1D MIs: [1:1:5] ∩ [3:1:7] = [3:1:5].
 ///
 /// Historical note: this test (and the non-overlapping variant in the
@@ -871,14 +596,6 @@ fn partb_sbas_ndim_1d() {
     assert_eq!(SBAtomicSet::ndim(&s), 1);
 }
 
-/// contains: in-range value.
-#[test]
-fn partb_sbas_contains_in_range() {
-    let s = raw_aset1d(1, 1, 5);
-    let vals = metamodelica::arrayFromVec(vec![3]);
-    assert!(SBAtomicSet::contains(vals, &s).unwrap());
-}
-
 /// isEqual: same set → true.
 #[test]
 fn partb_sbas_is_equal_same() {
@@ -903,21 +620,6 @@ fn partb_sbas_to_string_format() {
     assert!(r.starts_with('{'), "should start with '{{': {:?}", r);
     assert!(r.ends_with('}'), "should end with '}}': {:?}", r);
     assert!(r.contains("[1:1:3]"), "should contain interval string: {:?}", r);
-}
-
-/// cardinality with accumulator 0: returns SBMultiInterval cardinality.
-#[test]
-fn partb_sbas_cardinality_from_zero() {
-    let s = raw_aset1d(1, 1, 5);
-    // SBInterval::cardinality([1:1:5]) = floor((5-1)/1) = 4
-    assert_eq!(SBAtomicSet::cardinality(&s, 0).unwrap(), 4);
-}
-
-/// cardinality adds to the supplied accumulator.
-#[test]
-fn partb_sbas_cardinality_accumulates() {
-    let s = raw_aset1d(1, 1, 5);
-    assert_eq!(SBAtomicSet::cardinality(&s, 10).unwrap(), 14); // 10 + 4 = 14
 }
 
 /// copy produces an equal but independent value.

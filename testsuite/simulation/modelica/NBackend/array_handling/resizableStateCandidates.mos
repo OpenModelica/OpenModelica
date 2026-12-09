@@ -40,7 +40,7 @@ val(p[2], 1, "resizableStateCandidates_res.mat");
 // Result:
 // true
 // ""
-// {"resizableStateCandidates", "resizableStateCandidates_init.xml"}
+// {"resizableStateCandidates", "resizableStateCandidates_init.bin"}
 // ""
 // 0
 // 189580.72562808963

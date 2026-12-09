@@ -1,0 +1,56 @@
+// name: Annotations1
+// keywords: annotation
+// status: correct
+//
+//
+//
+
+loadString("
+  model M
+    annotation(experiment(StopTime = 2.0));
+  end M;
+");
+getErrorString();
+
+loadString("
+  model M
+    annotation(experiment.StopTime = 2.0);
+  end M;
+");
+getErrorString();
+
+loadString("
+  model M
+    annotation(experiment(redeclare Real StopTime = 2.0));
+  end M;
+");
+getErrorString();
+
+loadString("
+  model M
+    annotation(__OpenModelica.someValue = 5);
+  end M;
+");
+getErrorString();
+
+loadString("
+  model M
+    annotation(__OpenModelica(redeclare Real someValue = 3.0));
+  end M;
+");
+getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:3:16-3:35:writable] Error: Qualified names may not be used inside annotations.
+// "
+// false
+// "[<interactive>:3:27-3:27:writable] Error: Missing token: ')'
+// "
+// true
+// ""
+// true
+// ""
+// endResult

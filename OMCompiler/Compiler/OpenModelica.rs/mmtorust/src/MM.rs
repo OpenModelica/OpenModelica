@@ -329,6 +329,10 @@ pub fn strip_retired(classes: &mut [Class]) -> std::collections::BTreeSet<String
 fn interface_to_crate(interface: &str) -> Option<String> {
     match interface {
         "backend" => Some("openmodelica_backend".to_owned()),
+        "backend_opt" => Some("openmodelica_backend_opt".to_owned()),
+        "backend_pipeline" => Some("openmodelica_backend_pipeline".to_owned()),
+        "hpcom" => Some("openmodelica_hpcom".to_owned()),
+        "simcode" => Some("openmodelica_simcode".to_owned()),
         "backend_tools" => Some("openmodelica_backend_tools".to_owned()),
         "backend_types" => Some("openmodelica_backend_types".to_owned()),
         "simcode_types" => Some("openmodelica_simcode_types".to_owned()),

@@ -1487,6 +1487,10 @@ Välj de modeller för vilka du vill kasta de lokala översättningsflaggorna oc
         <translation>Modellinstansen för %1 är inte tillgänglig; ändringarna i dokumentationen sparades inte.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4742,6 +4746,14 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
         <translation>Mapp</translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">Ja</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">Nej</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>Återställ</translation>
     </message>
@@ -6366,10 +6378,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     <message>
         <source>Executable</source>
         <translation>Körbar fil</translation>
-    </message>
-    <message>
-        <source>Model init file</source>
-        <translation>Modellens init-fil</translation>
     </message>
     <message>
         <source>Result file</source>
@@ -8454,6 +8462,10 @@ Ange vilken Python-tolk som har omuq installerat i Verktyg &gt; Alternativ &gt; 
         <translation>Modellinstansen för %1 är inte tillgänglig; figuren sparades inte.</translation>
     </message>
     <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save Figure in model %1</source>
         <translation>Spara figur i modellen %1</translation>
     </message>
@@ -8898,8 +8910,24 @@ Ange värdet 0 om du inte vill ha någon fördröjning.</translation>
         <translation>Fördunkla utdata</translation>
     </message>
     <message>
-        <source>Strip annotations</source>
-        <translation>Ta bort annoteringar</translation>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Strip comments</source>
@@ -9160,10 +9188,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Aktiverar omstart av integreringsmetoden efter en händelse, används av metoderna: dassl, ida</translation>
     </message>
     <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>Ange en ny XML-fil med initialvärden för den genererade simuleringskoden.</translation>
-    </message>
-    <message>
         <source>Initialization Method (Optional):</source>
         <translation>Initieringsmetod (frivillig):</translation>
     </message>
@@ -9306,6 +9330,10 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Launch Algorithmic Debugger</source>
         <translation>Starta algoritmisk debugger</translation>
+    </message>
+    <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>File Name Prefix (Optional):</source>
@@ -10033,6 +10061,10 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Visningsenhet</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>Interaktiv simulering
@@ -10043,6 +10075,10 @@ Port: %1</translation>
 %2: %3/%4</source>
         <translation>Resultatfil för simulering: %1
 %2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10057,14 +10093,6 @@ Variability: %4</source>
         <translation>Fil: %1/%2
 Variabel: %3
 Variabilitet: %4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation>Kunde inte tolka %1: %2</translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation>Initieringsfilen %1 hittades inte; fönstret Variabler kan vara ofullständigt.</translation>
     </message>
 </context>
 <context>

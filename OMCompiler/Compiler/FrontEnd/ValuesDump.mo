@@ -410,15 +410,6 @@ algorithm
   end match;
 end valListString;
 
-public function printVal "This function prints a value."
-  input Values.Value v;
-protected
-  String s;
-algorithm
-  s := valString(v);
-  Print.printBuf(s);
-end printVal;
-
 public function printValStr "
 more correct naming then valString"
   input Values.Value v;

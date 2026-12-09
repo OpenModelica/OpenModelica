@@ -2,6 +2,7 @@ TEST=../../rtest -v
 
 TESTFILES=\
 IntegerLiterals32.mo \
+Annotations1.mos \
 Assign1.mo \
 Assign2.mo \
 Assign3.mo \

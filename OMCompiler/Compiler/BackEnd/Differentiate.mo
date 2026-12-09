@@ -77,13 +77,14 @@ protected import ExpressionSimplify;
 protected import Flags;
 protected import Inline;
 protected import List;
+protected import Pointer;
 protected import MetaModelica.Dangerous.listReverseInPlace;
 protected import SCode;
 protected import StringUtil;
 protected import TypesDump;
 protected import Types;
 protected import Util;
-protected import SymbolicJacobian.DAE_CJ;
+protected import SymbolicJacobianUtil.DAE_CJ;
 
 constant Integer defaultMaxIter = 20;
 
@@ -1112,24 +1113,6 @@ algorithm
   end for;
 end isUnreadAssignment;
 
-protected function isDiscreteAssignStatment
-  input DAE.Statement inStmt;
-  output Boolean out;
-algorithm
-  out := match inStmt
-   local
-     DAE.Type tp;
-    case DAE.STMT_ASSIGN(type_= tp)
-    then Types.isDiscreteType(tp);
-    case DAE.STMT_ASSIGN_ARR(type_= tp)
-    then Types.isDiscreteType(tp);
-    case DAE.STMT_TUPLE_ASSIGN(type_= tp)
-    then Types.isDiscreteType(tp);
-    else false;
-  end match;
-end isDiscreteAssignStatment;
-
-
 protected function makeDerivedAssignment
   "An assignment to the derivative of a cref with a variable index, which is an
    if-expression, becomes an if-statement. The index has a known value in each
@@ -1630,18 +1613,6 @@ algorithm
   outSubs := list(List.replaceAt(DAE.INDEX(v), pos, inSubs) for v in values);
 end expandFirstVariableIndexSubs;
 
-public function isSeedCref
-"Returns true if the last cref part is prefixed with 'Seed', i.e. x.y.z.SeedLSJac0"
-  input DAE.ComponentRef cr;
-  output Boolean b;
-algorithm
-  b := match cr
-    case DAE.CREF_IDENT() then StringUtil.startsWith(cr.ident, "Seed");
-    case DAE.CREF_QUAL()  then isSeedCref(cr.componentRef);
-    else false;
-  end match;
-end isSeedCref;
-
 protected function differentiateCalls
 "
 function: differentiateCalls
@@ -1713,7 +1684,7 @@ algorithm
     // (cj aka alpha, provided by the dae mode integrator)
     case (DAE.CALL(path = Absyn.IDENT(name = "der"),expLst = {e}), _, BackendDAE.DIFFINPUTDATA(matrixName=SOME(matrixName)), BackendDAE.GENERIC_GRADIENT(true))
       algorithm
-        cj := DAE.CREF_IDENT(SymbolicJacobian.DAE_CJ, DAE.T_REAL_DEFAULT, {});
+        cj := DAE.CREF_IDENT(SymbolicJacobianUtil.DAE_CJ, DAE.T_REAL_DEFAULT, {});
         cr := Expression.expCref(e);
         tp := Expression.typeof(e);
         cr := createSeedCrefName(cr, matrixName);
@@ -2962,11 +2933,11 @@ for de in inDiffExpl loop
   outExp := match(de, inCall)
     local
       DAE.Exp e,  eone, eArray;
-      list<list<DAE.Exp>> arrayArgs;
+      list<list<DAE.Subscript>> subsLst;
       list<DAE.Exp> expl, expLst, dexpLst;
       DAE.Type tp;
       DAE.Dimensions dims;
-      Boolean b;
+      Integer n, k;
       Absyn.Path path;
       DAE.CallAttributes attr;
 
@@ -2987,15 +2958,22 @@ for de in inDiffExpl loop
       end if;
     then e;
 
-    case (DAE.ARRAY(ty = tp,scalar = b,array = expl), _) algorithm
-      //print("createPartialDifferentiatedExp : i = " + intString(i) + "\n");
-      eArray := listGet(inDiffExplZero, i);
-      dexpLst := Expression.arrayElements(eArray);
-      arrayArgs := prepareArgumentsExplArray(expl, dexpLst, 1, {});
-      expLst := List.map2(arrayArgs, Expression.makeArray, tp, b);
-      arrayArgs := list(List.set(inDiffExplZero, i, exp) for exp in expLst);
-      arrayArgs := List.map1r(arrayArgs, listAppend, inOrginalExpl);
-      e := createPartialSum(arrayArgs, expl, inCall, outExp);
+    case (_, _)
+    guard(Types.isArray(Expression.typeof(de)))
+      algorithm
+      dims := Expression.arrayDimension(Expression.typeof(de));
+      subsLst := Expression.rangesToSubscripts(list(Expression.dimensionSizeSubscripts(Expression.dimensionSize(d)) for d in dims));
+      expl := ExpressionSimplify.simplifyList(list(Expression.applyExpSubscripts(de, subs) for subs in subsLst));
+      n := listLength(expl);
+      e := outExp;
+      k := 1;
+      for el in expl loop
+        if not Expression.isZero(el) then
+          eArray := Expression.listToArray(list(if j == k then DAE.RCONST(1.0) else DAE.RCONST(0.0) for j in 1:n), dims);
+          e := createPartialSum({listAppend(inOrginalExpl, List.set(inDiffExplZero, i, eArray))}, {el}, inCall, e);
+        end if;
+        k := k + 1;
+      end for;
     then e;
 
     else
@@ -3053,33 +3031,6 @@ algorithm
   end for;
 
 end createPartialSum;
-
-protected function prepareArgumentsExplArray
-  "Generate an expression with a sum partial derivatives"
-  input list<DAE.Exp> inWorkLst;
-  input list<DAE.Exp> inArgs;
-  input Integer inCurrentArg;
-  input list<list<DAE.Exp>> inAccum;
-  output list<list<DAE.Exp>> outExpLstLst;
-algorithm
-  outExpLstLst := match inWorkLst
-    local
-      list<DAE.Exp> rest, args;
-      DAE.Exp e, eone;
-      DAE.Type tp;
-      DAE.Dimensions dims;
-
-    case {}
-    then listReverse(inAccum);
-
-    case e::rest algorithm
-      tp := Expression.typeof(e);
-      dims := Expression.arrayDimension(tp);
-      (eone,_) := Expression.makeOneExpression(dims);
-      args := List.set(inArgs, inCurrentArg, eone);
-    then prepareArgumentsExplArray(rest, inArgs, inCurrentArg+1, args::inAccum);
-  end match;
-end prepareArgumentsExplArray;
 
 protected function differentiatePartialFunction "Author: wbraun"
   input DAE.Function inFunction;
@@ -3180,7 +3131,8 @@ algorithm
 
       isImpure := DAEUtil.getFunctionImpureAttribute(func);
       dinl := DAEUtil.getFunctionInlineType(func);
-      dfunc := DAE.FUNCTION(dpath, {DAE.FUNCTION_DEF(funcbodyDer)}, dtp, visibility, false, isImpure, dinl, {}, DAE.emptyElementSource, NONE());
+      dfunc := DAE.FUNCTION(dpath, {DAE.FUNCTION_DEF(funcbodyDer)}, dtp, visibility, false, isImpure, dinl, {}, DAE.emptyElementSource, NONE(),
+        Pointer.create(DAE.SideEffects.UNKNOWN));
     then (dfunc, functions);
 
     else
@@ -3728,21 +3680,6 @@ algorithm
   end if;
   outDiffData.dependenentVars := SOME(depVars);
 end addDependentVars;
-
-protected function addAllVars
-  input list<BackendDAE.Var> inVarsLst;
-  input BackendDAE.DifferentiateInputData inDiffData;
-  output BackendDAE.DifferentiateInputData outDiffData = inDiffData;
-protected
-  BackendDAE.Variables allVars;
-algorithm
-  if isSome(outDiffData.allVars) then
-    allVars := BackendVariable.addVars(inVarsLst, Util.getOption(outDiffData.allVars));
-  else
-    allVars := BackendVariable.listVar(inVarsLst);
-  end if;
-  outDiffData.allVars := SOME(allVars);
-end addAllVars;
 
 protected function reductionIteratorVar
   "Returns a discrete reduction iterator as a variable. Fails for other iterators."

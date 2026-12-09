@@ -1,0 +1,158 @@
+// name: saveTotalModel6
+// keywords: saveTotalModel getTotalModel keepAnnotations #18732
+// status: correct
+//
+// keepAnnotations selects the annotations of a total model. Simulation keeps
+// only the annotations that can change translation or simulation, and removes
+// the others, also those of other tools. obfuscate keeps the same ones.
+
+loadString("
+package P
+  function f
+    input Real x;
+    output Real y;
+  external \"C\" y = sin(x) annotation(Library = \"m\", Include = \"#include <math.h>\");
+    annotation(derivative = f_der, __Acme_secret = 3);
+  end f;
+
+  function f_der
+    input Real x;
+    input Real dx;
+    output Real dy = cos(x)*dx;
+  end f_der;
+
+  model M \"A model\"
+    parameter Real p = 1 annotation(Evaluate = true, __Acme_secret = 1);
+    Real x(start = 1) annotation(HideResult = false);
+  equation
+    der(x) = -p*f(x);
+    annotation(experiment(StopTime = 2), __Acme_secret = 2, __OpenModelica_commandLineOptions = \"-d=dummy\");
+  end M;
+  annotation(version = \"1.0\");
+end P;
+"); getErrorString();
+
+getTotalModel(P.M); getErrorString();
+getTotalModel(P.M, keepAnnotations = OpenModelica.Scripting.AnnotationFilter.Simulation); getErrorString();
+getTotalModel(P.M, keepAnnotations = OpenModelica.Scripting.AnnotationFilter.None); getErrorString();
+getTotalModel(P.M, obfuscate = true); getErrorString();
+
+// Result:
+// true
+// ""
+// "package P
+//   function f
+//     input Real x;
+//     output Real y;
+//     external \"C\" y = sin(x) annotation(Library = \"m\", Include = \"#include <math.h>\");
+//     annotation(derivative = f_der, __Acme_secret = 3);
+//   end f;
+//
+//   function f_der
+//     input Real x;
+//     input Real dx;
+//     output Real dy = cos(x)*dx;
+//   end f_der;
+//
+//   model M \"A model\"
+//     parameter Real p = 1 annotation(Evaluate = true, __Acme_secret = 1);
+//     Real x(start = 1) annotation(HideResult = false);
+//   equation
+//     der(x) = -p*f(x);
+//     annotation(experiment(StopTime = 2), __Acme_secret = 2, __OpenModelica_commandLineOptions = \"-d=dummy\");
+//   end M;
+//   annotation(version = \"1.0\");
+// end P;
+//
+// model M_total  \"A model\"
+//   extends P.M;
+//  annotation(experiment(StopTime = 2), __Acme_secret = 2, __OpenModelica_commandLineOptions = \"-d=dummy\");
+// end M_total;
+// "
+// ""
+// "package P
+//   function f
+//     input Real x;
+//     output Real y;
+//     external \"C\" y = sin(x) annotation(Library = \"m\", Include = \"#include <math.h>\");
+//     annotation(derivative = f_der);
+//   end f;
+//
+//   function f_der
+//     input Real x;
+//     input Real dx;
+//     output Real dy = cos(x)*dx;
+//   end f_der;
+//
+//   model M \"A model\"
+//     parameter Real p = 1 annotation(Evaluate = true);
+//     Real x(start = 1) annotation(HideResult = false);
+//   equation
+//     der(x) = -p*f(x);
+//     annotation(experiment(StopTime = 2), __OpenModelica_commandLineOptions = \"-d=dummy\");
+//   end M;
+// end P;
+//
+// model M_total  \"A model\"
+//   extends P.M;
+//  annotation(experiment(StopTime = 2), __OpenModelica_commandLineOptions = \"-d=dummy\");
+// end M_total;
+// "
+// ""
+// "package P
+//   function f
+//     input Real x;
+//     output Real y;
+//     external \"C\" y = sin(x);
+//   end f;
+//
+//   function f_der
+//     input Real x;
+//     input Real dx;
+//     output Real dy = cos(x)*dx;
+//   end f_der;
+//
+//   model M \"A model\"
+//     parameter Real p = 1;
+//     Real x(start = 1);
+//   equation
+//     der(x) = -p*f(x);
+//   end M;
+// end P;
+//
+// model M_total  \"A model\"
+//   extends P.M;
+// end M_total;
+// "
+// "[<interactive>:3:3-8:8:writable] Warning: The annotations of external functions, e.g. P.f, are removed. The saved model can fail to link. Use keepAnnotations = AnnotationFilter.Simulation to keep them.
+// "
+// "package n0
+//   function n1
+//     input Real n2;
+//     output Real n3;
+//     external \"C\" n3 = sin(n2) annotation(Library = \"m\", Include = \"#include <math.h>\");
+//     annotation(derivative = n4);
+//   end n1;
+//
+//   function n4
+//     input Real n2;
+//     input Real n5;
+//     output Real n6 = cos(n2)*n5;
+//   end n4;
+//
+//   model n7
+//     parameter Real n8 = 1 annotation(Evaluate = true);
+//     Real n2(start = 1) annotation(HideResult = false);
+//   equation
+//     der(n2) = -n8*n1(n2);
+//     annotation(experiment(StopTime = 2), __OpenModelica_commandLineOptions = \"-d=dummy\");
+//   end n7;
+// end n0;
+//
+// model n7_total
+//   extends n0.n7;
+//  annotation(experiment(StopTime = 2), __OpenModelica_commandLineOptions = \"-d=dummy\");
+// end n7_total;
+// "
+// ""
+// endResult

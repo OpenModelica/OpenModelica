@@ -79,17 +79,6 @@ algorithm
   end for;
 end addDaeFunction;
 
-public function addDaeExtFunction "add the external functions present in the element list to the function tree (normal functions are skipped)"
-  input list<DAE.Function> functions;
-  input output Tree functionTree;
-algorithm
-  for f in functions loop
-    if isExtFunction(f) then
-      functionTree := add(functionTree, functionName(f), SOME(f));
-    end if;
-  end for;
-end addDaeExtFunction;
-
 protected function functionName "returns the name of a FUNCTION or RECORD_CONSTRUCTOR"
   input DAE.Function elt;
   output Absyn.Path name;

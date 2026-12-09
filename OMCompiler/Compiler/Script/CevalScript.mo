@@ -60,7 +60,6 @@ import Ceval;
 import CevalScriptOMSimulator;
 import DAE;
 import ErrorTypes;
-import FCore;
 import Interactive;
 import Interactive.Access;
 import SimCode;
@@ -75,8 +74,6 @@ import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
 import ClassLoader;
-import CodegenCFunctions;
-import CodegenMidToC;
 import CodegenWasmJitFunctions;
 import Config;
 import DAEUtil;
@@ -108,14 +105,11 @@ import SemanticVersion;
 import Settings;
 import SimCodeFunction;
 import SimCodeFunctionUtil;
-import DAEToMid;
-import MidCode;
 import StackOverflow;
 import JSON;
 import StringUtil;
 import SymbolTable;
 import System;
-import Tpl;
 import Types;
 import Unzip;
 import Util;
@@ -287,7 +281,7 @@ algorithm
         algorithm
           // If the class comes from the interactive env or builtin files, ignore it.
           skip := stringEq(cl.info.fileName,"<interactive>")
-                  or stringEq(System.basename(cl.info.fileName), "ModelicaBuiltin.mo");
+                  or stringEq(System.basename(cl.info.fileName), "NFModelicaBuiltin.mo");
 
           if not skip then
             optClassInfo := UnorderedMap.get(cl.name, classInfoMap);
@@ -2010,37 +2004,32 @@ end isExternalObjectExtends;
 
 public function cevalCallFunction "This function evaluates CALL expressions, i.e. function calls.
   They are evaluated with the function interpreter."
-  input FCore.Cache inCache;
+  input AvlTreePathFunction.Tree functions;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
   input Absyn.Msg inMsg;
   input Integer numIter;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := matchcontinue (inCache, inExp, inValuesValueLst, inMsg)
+  outValue := matchcontinue (inExp, inValuesValueLst, inMsg)
     local
       Values.Value newval;
       Absyn.Path funcpath;
       list<DAE.Exp> expl;
       list<Values.Value> vallst, pubVallst, proVallst;
       Absyn.Msg msg;
-      FCore.Cache cache;
       Absyn.Path complexName;
       list<DAE.Var> pubVarLst, proVarLst, varLst;
       list<String> pubVarNames, proVarNames, varNames;
       DAE.Type ty;
 
     // External functions that are "known" should be evaluated without compilation, e.g. all math functions
-    case (cache, (DAE.CALL(path = funcpath)), vallst, msg)
-      algorithm
-        (cache,newval) := Ceval.cevalKnownExternalFuncs(cache, funcpath, vallst, msg);
-      then
-        (cache,newval);
+    case (DAE.CALL(path = funcpath), vallst, msg)
+      then Ceval.cevalKnownExternalFuncs(functions, funcpath, vallst, msg);
 
     // Record constructors
-    case(cache, (DAE.CALL(path = funcpath,attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(complexName), varLst=varLst)))), pubVallst, msg)
+    case (DAE.CALL(path = funcpath,attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(complexName), varLst=varLst))), pubVallst, msg)
       algorithm
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("CALL: record constructor: func: " + AbsynUtil.pathString(funcpath) + " type path: " + AbsynUtil.pathString(complexName));
@@ -2048,28 +2037,28 @@ algorithm
         true := AbsynUtil.pathEqual(funcpath,complexName);
         (pubVarLst,proVarLst) := List.splitOnTrue(varLst,Types.isPublicVar);
         expl := List.map1(proVarLst, Types.getBindingExp, funcpath);
-        (cache,proVallst) := Ceval.cevalList(cache, Ceval.noVariables(), expl, impl, msg, numIter);
+        proVallst := Ceval.cevalList(Ceval.noVariables(functions), expl, impl, msg, numIter);
         pubVarNames := List.map(pubVarLst,Expression.varName);
         proVarNames := List.map(proVarLst,Expression.varName);
         varNames := listAppend(pubVarNames, proVarNames);
         vallst := listAppend(pubVallst, proVallst);
         // fprintln(Flags.DYN_LOAD, "CALL: record constructor: [success] func: " + AbsynUtil.pathString(funcpath));
       then
-        (cache,Values.RECORD(funcpath,vallst,varNames,-1));
+        Values.RECORD(funcpath,vallst,varNames,-1);
 
     // evaluate functions, but not the constructors of external objects
-    case (cache, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(ty = ty, builtin = false)), _, msg)
+    case (DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(ty = ty, builtin = false)), _, _)
       guard not isExternalObjectConstructor(funcpath, ty)
       algorithm
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("CALL: try to evaluate function: " + AbsynUtil.pathString(funcpath));
         end if;
 
-        (cache, newval) := cevalCallFunctionEvaluate(inCache,inExp,inValuesValueLst,impl,inMsg);
+        newval := cevalCallFunctionEvaluate(functions,inExp,inValuesValueLst,impl,inMsg);
 
         // Debug.fprintln(Flags.DYN_LOAD, "CALL: constant evaluation success: " + AbsynUtil.pathString(funcpath));
       then
-        (cache, newval);
+        newval;
 
     else fail();
 
@@ -2081,12 +2070,11 @@ protected
 function cevalCallFunctionEvaluate
 "This function evaluates CALL expressions, i.e. function calls.
   They are evaluated with the function interpreter."
-  input FCore.Cache inCache;
+  input AvlTreePathFunction.Tree functions;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
   input Absyn.Msg inMsg;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 protected
   Integer numCheckpoints;
@@ -2097,54 +2085,50 @@ algorithm
     numCheckpoints:=ErrorExt.getNumCheckpoints();
     try
       StackOverflow.clearStacktraceMessages();
-      (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inExp,inValuesValueLst,impl,inMsg);
+      outValue := cevalCallFunctionEvaluate2(functions,inExp,inValuesValueLst,impl,inMsg);
     else
       setGlobalRoot(Global.stackoverFlowIndex, NONE());
       ErrorExt.rollbackNumCheckpoints(ErrorExt.getNumCheckpoints()-numCheckpoints);
       Error.addInternalError(StackOverflow.errorPrefix() + " when evaluating function call: "+ExpressionBasics.printExpStr(inExp)+"...\n"+stringDelimitList(StackOverflow.readableStacktraceMessages(), "\n"), match inMsg local SourceInfo info; case Absyn.MSG(info) then info; else sourceInfo(); end match);
       /* Do not fail or we can loop too much */
       StackOverflow.clearStacktraceMessages();
-      outCache := inCache;
       outValue := Values.META_FAIL();
     end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
     setGlobalRoot(Global.stackoverFlowIndex, NONE());
   else
-    (outCache,outValue) := cevalCallFunctionEvaluate2(inCache,inExp,inValuesValueLst,impl,inMsg);
+    outValue := cevalCallFunctionEvaluate2(functions,inExp,inValuesValueLst,impl,inMsg);
   end if;
 end cevalCallFunctionEvaluate;
 
 function cevalCallFunctionEvaluate2
 "This function evaluates CALL expressions, i.e. function calls.
   They are evaluated with the function interpreter."
-  input FCore.Cache inCache;
+  input AvlTreePathFunction.Tree functions;
   input DAE.Exp inExp;
   input list<Values.Value> inValuesValueLst;
   input Boolean impl;
   input Absyn.Msg inMsg;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache,outValue) := matchcontinue (inCache, inExp, inValuesValueLst, inMsg)
+  outValue := matchcontinue (inExp, inValuesValueLst, inMsg)
     local
       Values.Value newval;
       Absyn.Path funcpath;
       list<Values.Value> vallst;
-      Absyn.Msg msg;
-      FCore.Cache cache;
       DAE.Function func;
 
     // try function interpretation
-    case (cache, DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(builtin = false)), vallst, msg)
+    case (DAE.CALL(path = funcpath, attr = DAE.CALL_ATTR(builtin = false)), vallst, _)
       algorithm
         true := Flags.isSet(Flags.EVAL_FUNC);
-        func := FCore.getCachedInstFunc(cache, funcpath);
+        SOME(func) := AvlTreePathFunction.get(functions, funcpath);
         isCevaluableFunction(func);
-        (cache, newval) := CevalFunction.evaluate(cache, func, vallst);
+        newval := CevalFunction.evaluate(functions, func, vallst);
         // bcall1(Flags.isSet(Flags.DYN_LOAD), print, "[dynload]: constant evaluation SUCCESS: " + AbsynUtil.pathString(funcpath) + "\n");
       then
-        (cache, newval);
+        newval;
 
-    case (_, (DAE.CALL(path = funcpath)), _, _)
+    case (DAE.CALL(path = funcpath), _, _)
       algorithm
         if Flags.isSet(Flags.DYN_LOAD) then
           print("[dynload]: FAILED to constant evaluate function: " + AbsynUtil.pathString(funcpath) + "\n");
@@ -2231,16 +2215,6 @@ algorithm
   end match;
 end isCevaluableFunction2;
 
-protected function dependencyString
-  input tuple<String,list<String>> deps;
-  output String str;
-protected
-  list<String> strs;
-algorithm
-  (str,strs) := deps;
-  str := str + " (" + intString(listLength(strs)) + "): " + stringDelimitList(strs, ",");
-end dependencyString;
-
 protected function reloadClass
   input String filename;
   input String encoding;
@@ -2251,108 +2225,6 @@ algorithm
   newp := ProgramUtil.updateProgram(newp, SymbolTable.getAbsyn());
   SymbolTable.setAbsyn(newp);
 end reloadClass;
-
-public function translateFunctions "
-  Entry point to translate Modelica/MetaModelica functions to C functions.
-  Called from other places in the compiler."
-  input Absyn.Program program;
-  input String name;
-  input list<DAE.Function> idaeElements;
-  input list<String> inIncludes;
-protected
-  list<SimCodeFunction.Function> fns;
-  list<String> includes, libs, libPaths, includeDirs;
-  SimCodeFunction.MakefileParams makefileParams;
-  SimCodeFunction.FunctionCode fnCode;
-  list<SimCodeFunction.RecordDeclaration> extraRecordDecls;
-  list<DAE.Exp> literals;
-  list<DAE.Function> daeElements;
-  Tpl.Text midCode;
-  list<MidCode.Function> midfuncs;
-algorithm
-  setGlobalRoot(Global.optionSimCode, NONE());
-  (daeElements,literals) := SimCodeFunctionUtil.findLiterals(idaeElements);
-  (fns, extraRecordDecls, includes, includeDirs, libs, libPaths) := SimCodeFunctionUtil.elaborateFunctions(program, daeElements, literals, inIncludes);
-  makefileParams := SimCodeFunctionUtil.createMakefileParams(includeDirs, libs, libPaths, true);
-  // remove OpenModelica.threadData.ThreadData
-  fns := removeThreadDataFunction(fns, {});
-  extraRecordDecls := removeThreadDataRecord(extraRecordDecls, {});
-  fnCode := SimCodeFunction.FUNCTIONCODE(name, NONE(), fns, literals, includes, makefileParams, extraRecordDecls);
-  SimCodeFunctionUtil.setTrivialRecords(extraRecordDecls);
-
-  if Config.simCodeTarget() == "MidC" then
-    Tpl.tplString(CodegenCFunctions.translateFunctionHeaderFiles, fnCode);
-    midfuncs := DAEToMid.DAEFunctionsToMid(fns);
-    midCode := Tpl.tplCallWithFailError(CodegenMidToC.genProgram, MidCode.PROGRAM(name, midfuncs));
-    Tpl.textFileConvertLines(midCode, name + ".c");
-  else
-    Tpl.tplString(CodegenCFunctions.translateFunctions, fnCode);
-  end if;
-end translateFunctions;
-
-protected function removeThreadDataRecord
-"remove OpenModelica.threadData.ThreadData
- as is already defined in openmodelica.h"
-  input list<SimCodeFunction.RecordDeclaration> inRecs;
-  input list<SimCodeFunction.RecordDeclaration> inAcc;
-  output list<SimCodeFunction.RecordDeclaration> outRecs;
-algorithm
-  outRecs := match inRecs
-    local
-      list<SimCodeFunction.RecordDeclaration> acc, rest;
-      SimCodeFunction.RecordDeclaration r;
-
-    case {} then listReverse(inAcc);
-
-    case SimCodeFunction.RECORD_DECL_FULL(name = "OpenModelica_threadData_ThreadData")::rest
-     algorithm
-       acc := removeThreadDataRecord(rest, inAcc);
-     then
-       acc;
-
-    case SimCodeFunction.RECORD_DECL_DEF(path = Absyn.QUALIFIED("OpenModelica",Absyn.QUALIFIED("threadData",Absyn.IDENT("ThreadData"))))::rest
-     algorithm
-       acc := removeThreadDataRecord(rest, inAcc);
-     then
-       acc;
-
-    case r::rest
-     algorithm
-       acc := removeThreadDataRecord(rest, r::inAcc);
-     then
-       acc;
-
-  end match;
-end removeThreadDataRecord;
-
-protected function removeThreadDataFunction
-"remove OpenModelica.threadData.ThreadData
- as is already defined in openmodelica.h"
-  input list<SimCodeFunction.Function> inFuncs;
-  input list<SimCodeFunction.Function> inAcc;
-  output list<SimCodeFunction.Function> outFuncs;
-algorithm
-  outFuncs := match inFuncs
-    local
-      list<SimCodeFunction.Function> acc, rest;
-      SimCodeFunction.Function f;
-
-    case {} then listReverse(inAcc);
-
-    case SimCodeFunction.RECORD_CONSTRUCTOR(name = Absyn.FULLYQUALIFIED(Absyn.QUALIFIED("OpenModelica",Absyn.QUALIFIED("threadData",Absyn.IDENT("ThreadData")))))::rest
-     algorithm
-       acc := removeThreadDataFunction(rest, inAcc);
-     then
-       acc;
-
-    case f::rest
-     algorithm
-       acc := removeThreadDataFunction(rest, f::inAcc);
-     then
-       acc;
-
-  end match;
-end removeThreadDataFunction;
 
 protected function unZipEncryptedPackageAndCheckFile
   input String inWorkdir;
@@ -2529,6 +2401,7 @@ protected
   Boolean recursive, qualified, sort, builtin, protects, constants;
   Absyn.Program p;
   list<Absyn.Path> paths;
+  list<String> cls_names;
 algorithm
   {Values.CODE(Absyn.C_TYPENAME(path)),
    Values.BOOL(recursive),
@@ -2546,20 +2419,20 @@ algorithm
 
   if AbsynUtil.pathEqual(path, Absyn.IDENT("AllLoadedClasses")) then
     if recursive then
-      (_, paths) := ProgramUtil.getClassNamesRecursive(NONE(), p, protects, constants, {});
-      paths := listReverseInPlace(paths);
+      paths := ProgramUtil.getClassNamesRecursive(NONE(), p, protects, constants);
     else
       paths := Interactive.getTopClassnames(p);
     end if;
   else
     if recursive then
-      (_, paths) := ProgramUtil.getClassNamesRecursive(SOME(path), p, protects, constants, {});
-      paths := listReverseInPlace(paths);
+      paths := ProgramUtil.getClassNamesRecursive(SOME(path), p, protects, constants);
     else
-      paths := Interactive.getClassnamesInPath(path, p, protects, constants);
+      cls_names := ProgramUtil.getClassNamesInPath(path, p, protects, constants);
 
       if qualified then
-        paths := list(AbsynUtil.joinPaths(path, p) for p in paths);
+        paths := list(AbsynUtil.suffixPath(path, c) for c in cls_names);
+      else
+        paths := list(Absyn.Path.IDENT(c) for c in cls_names);
       end if;
     end if;
   end if;

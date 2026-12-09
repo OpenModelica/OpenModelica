@@ -52,6 +52,17 @@ The top-level directory name, or the single *.mo* file containing the entire
 package, should be named exactly as the package (e.g. *Modelica*),
 possibly followed by a space and by the version number (e.g. *Modelica 4.1.0*).
 
+Modelica is case-sensitive, also in the names of files and directories.
+If the name of a file or directory differs from the name of the class in it
+only in case, OpenModelica loads the class anyway, but gives a warning such as
+
+.. code-block:: none
+
+  Warning: Expected the package to have name HVAC, but got Hvac. Proceeding since only the case of the names are different.
+
+Other tools may not find the class, so rename the file or the class until the
+names are the same.
+
 Modifiers for arrays
 --------------------
 
@@ -280,6 +291,70 @@ and should be fixed by putting the variable *z* in the protected section:
     z := 2;
     y := x+z;
   end f;
+
+Integers and enumerations
+-------------------------
+
+According to `Section 4.8.5 <https://specification.modelica.org/maint/3.6/class-predefined-types-and-declarations.html#enumeration-types>`_
+of the language specification, an enumeration type is not an Integer type.
+Some tools accept code that compares an enumeration value with an Integer, e.g.
+
+.. code-block:: modelica
+
+  type E = enumeration(one, two);
+  E e = E.one;
+  Boolean b = e == 1;
+
+OpenModelica does not accept it:
+
+.. code-block:: none
+
+  Error: Cannot resolve type of expression e == 1. The operands have types enumeration E(one, two), Integer.
+
+Compare with an enumeration literal, *e == E.one*, or convert the enumeration
+value explicitly, *Integer(e) == 1*. The conversion functions *Integer(e)* and
+*E(i)* are described in
+`Section 4.8.5.2 <https://specification.modelica.org/maint/3.6/class-predefined-types-and-declarations.html#conversion-of-enumeration-to-string-or-integer>`_
+and
+`Section 4.8.5.3 <https://specification.modelica.org/maint/3.6/class-predefined-types-and-declarations.html#conversion-of-integer-to-enumeration>`_.
+
+For the same reason, an Integer connector cannot be connected to an
+enumeration connector:
+
+.. code-block:: none
+
+  Error: The connectors in connect(ci, ce) are not type compatible.
+
+Change the type of one of the connectors, or use an equation with one of the
+conversion functions instead of the connection.
+
+Missing inner declarations
+--------------------------
+
+An *outer* element refers to the matching *inner* element of an enclosing
+instance, see
+`Section 5.4 <https://specification.modelica.org/maint/3.6/scoping-name-lookup-and-flattening.html#inner-declarations-instance-hierarchy-name-lookup>`_
+of the language specification. If a model has no matching *inner* element,
+OpenModelica adds one at the top of the model, with the default values of its
+class, and gives a warning, e.g. for a *Modelica.Mechanics.MultiBody* model
+without a *World* component:
+
+.. code-block:: none
+
+  Warning: An inner declaration for outer component world could not be found and was automatically generated.
+  Notification: The diagnostics message for the missing inner is: No "world" component is defined. A default world
+  component with the default gravity field will be used
+  (g=9.81 in negative y-axis). If this is not desired,
+  drag Modelica.Mechanics.MultiBody.World into the top level of your model.
+
+The default values are not always what the model needs, and a class without
+default values for its parameters gives an incomplete model. Add the *inner*
+declarations to the simulation models yourself.
+
+The *inner* element must have the same name as the *outer* element. The
+components of *Modelica.Mechanics.MultiBody* refer to *outer World world*, so a
+declaration *inner World world1* does not match them: OpenModelica gives the
+same warning and adds a second world named *world*.
 
 Subscripting of expressions
 ---------------------------

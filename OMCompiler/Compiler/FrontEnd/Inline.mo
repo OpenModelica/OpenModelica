@@ -73,6 +73,7 @@ import Expression;
 import ExpressionSimplify;
 import Flags;
 import List;
+import Pointer;
 import SCodeUtil;
 import Types;
 import TypesDump;
@@ -840,14 +841,13 @@ algorithm
         false := valueEq(DAE.BUILTIN_EARLY_INLINE(), inlineType);
       then (exp,assrtLst);
 
-    // remove empty calls entirely if it is not impure
+    // remove empty calls entirely if they cannot have side effects
     case DAE.CALL(p,_,DAE.CALL_ATTR(ty=ty))
       algorithm
         // no return value?
         0 := Types.getDimensionProduct(ty);
-        // is impure?
         func := getFunction(p,fns);
-        false := DAEUtil.getFunctionImpureAttribute(func);
+        false := mayHaveSideEffects(func, fns);
         newExp := Expression.makeArray({}, ty, true);
       then (newExp, assrtLst);
 
@@ -1013,16 +1013,6 @@ algorithm
     else false;
   end match;
 end hasGenerateEventsAnnotation;
-
-protected function dumpArgmap
-  input tuple<DAE.ComponentRef, DAE.Exp> inTpl;
-protected
-  DAE.ComponentRef cr;
-  DAE.Exp exp;
-algorithm
-  (cr,exp) := inTpl;
-  print(ComponentReferenceBasics.printComponentRefStr(cr) + " -> " + ExpressionBasics.printExpStr(exp) + "\n");
-end dumpArgmap;
 
 public function forceInlineCall
 "replaces an inline call with the expression from the function"
@@ -1535,6 +1525,163 @@ algorithm
   end matchcontinue;
 end getFunction;
 
+protected function mayHaveSideEffects
+  "Returns true if a call of the function can do more than return its outputs:
+   if it is impure or external, or if it can call assert or terminate, also
+   through other functions."
+  input DAE.Function func;
+  input Functiontuple fns;
+  output Boolean res;
+protected
+  Boolean cyclic;
+  Pointer<DAE.SideEffects> side_effects;
+algorithm
+  (res, cyclic) := analyseSideEffects(func, fns);
+
+  // All the functions that this function reaches have been analysed now.
+  if cyclic and not res then
+    () := match func
+      case DAE.FUNCTION(sideEffects = side_effects)
+        algorithm
+          Pointer.update(side_effects, DAE.SideEffects.ABSENT);
+        then
+          ();
+      else ();
+    end match;
+  end if;
+end mayHaveSideEffects;
+
+protected function analyseSideEffects
+  input DAE.Function func;
+  input Functiontuple fns;
+  output Boolean res;
+  output Boolean cyclic "The result assumes that the functions still being
+    analysed have no side effects, so a result without side effects is not final.";
+protected
+  Pointer<DAE.SideEffects> side_effects;
+  list<DAE.Element> body;
+algorithm
+  (res, cyclic) := match func
+    case DAE.FUNCTION(sideEffects = side_effects)
+      algorithm
+        (res, cyclic) := match Pointer.access(side_effects)
+          case DAE.SideEffects.ABSENT then (false, false);
+          case DAE.SideEffects.POSSIBLE then (true, false);
+          case DAE.SideEffects.PENDING then (false, true);
+          else
+            algorithm
+              Pointer.update(side_effects, DAE.SideEffects.PENDING);
+
+              try
+                (res, cyclic) := match func
+                  case DAE.FUNCTION(isImpure = false, functions = DAE.FUNCTION_DEF(body = body) :: _)
+                    then bodySideEffects(body, fns);
+                  else (true, false);
+                end match;
+              else
+                (res, cyclic) := (true, false);
+              end try;
+
+              Pointer.update(side_effects, if res then DAE.SideEffects.POSSIBLE
+                elseif cyclic then DAE.SideEffects.UNKNOWN else DAE.SideEffects.ABSENT);
+            then
+              (res, cyclic);
+        end match;
+      then
+        (res, cyclic);
+
+    case DAE.RECORD_CONSTRUCTOR() then (false, false);
+    else (true, false);
+  end match;
+end analyseSideEffects;
+
+protected function bodySideEffects
+  input list<DAE.Element> body;
+  input Functiontuple fns;
+  output Boolean res = false;
+  output Boolean cyclic = false;
+protected
+  list<DAE.Statement> stmts;
+  DAE.Exp e;
+  tuple<Boolean, Boolean> result = (false, false);
+algorithm
+  for el in body loop
+    () := match el
+      case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS(stmts))
+        algorithm
+          (_, result) := DAEUtil.traverseDAEStmts(stmts, function stmtSideEffects(fns = fns), result);
+        then
+          ();
+
+      case DAE.VAR(binding = SOME(e))
+        algorithm
+          (_, result) := Expression.traverseExpBottomUp(e, function callSideEffects(fns = fns), result);
+        then
+          ();
+
+      else ();
+    end match;
+
+    (res, cyclic) := result;
+
+    if res then
+      return;
+    end if;
+  end for;
+end bodySideEffects;
+
+protected function stmtSideEffects
+  input output DAE.Exp exp;
+  input DAE.Statement stmt;
+  input output tuple<Boolean, Boolean> result "(side effects, cyclic)";
+  input Functiontuple fns;
+algorithm
+  if not Util.tuple21(result) then
+    if DAEUtil.isStmtAssert(stmt) or DAEUtil.isStmtTerminate(stmt) then
+      result := (true, false);
+    else
+      (_, result) := Expression.traverseExpBottomUp(exp, function callSideEffects(fns = fns), result);
+    end if;
+  end if;
+end stmtSideEffects;
+
+protected function callSideEffects
+  input output DAE.Exp exp;
+  input output tuple<Boolean, Boolean> result "(side effects, cyclic)";
+  input Functiontuple fns;
+protected
+  Absyn.Path p;
+  Boolean res, cyclic;
+algorithm
+  if not Util.tuple21(result) then
+    () := match exp
+      case DAE.CALL(attr = DAE.CALL_ATTR(builtin = true)) then ();
+
+      case DAE.CALL(attr = DAE.CALL_ATTR(isFunctionPointerCall = true))
+        algorithm
+          result := (true, false);
+        then
+          ();
+
+      case DAE.CALL(path = p)
+        algorithm
+          try
+            (res, cyclic) := analyseSideEffects(getFunction(p, fns), fns);
+          else
+            (res, cyclic) := (true, false);
+          end try;
+
+          if res or cyclic then
+            result := (res, cyclic or Util.tuple22(result));
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end if;
+end callSideEffects;
+
 protected function replaceArgsInExp
   "Replaces the function inputs in exp by the call's arguments, failing if
    that is not possible."
@@ -1733,35 +1880,6 @@ algorithm
   fail();
 
 end getExpFromArgMap;
-
-public function printInlineTypeStr
-"Print what kind of inline we have"
-  input DAE.InlineType it;
-  output String str;
-algorithm
-  str := match it
-    case DAE.NO_INLINE() then "No inline";
-    case DAE.AFTER_INDEX_RED_INLINE() then "Inline after index reduction";
-    case DAE.EARLY_INLINE() then "Inline as soon as possible";
-    case DAE.BUILTIN_EARLY_INLINE() then "Inline as soon as possible, even if inlining is globally disabled";
-    case DAE.NORM_INLINE() then "Inline before index reduction";
-    case DAE.DEFAULT_INLINE() then "Inline if necessary";
-  end match;
-end printInlineTypeStr;
-
-public function simplifyAndInlineEquationExp "
-  Takes a residual or equality equation, then
-  simplifies, inlines and simplifies again
-"
-  input DAE.EquationExp inExp;
-  input Functiontuple fns;
-  input DAE.ElementSource inSource;
-  output DAE.EquationExp exp;
-  output DAE.ElementSource source;
-algorithm
-  (exp,source) := ExpressionSimplify.simplifyAddSymbolicOperation(inExp,inSource);
-  (exp,source) := inlineEquationExp(exp,function inlineCall(fns=fns),source);
-end simplifyAndInlineEquationExp;
 
 public function simplifyAndForceInlineEquationExp "
   Takes a residual or equality equation, then

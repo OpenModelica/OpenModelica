@@ -105,21 +105,6 @@ algorithm
   outSubscript := DAE.INDEX(DAE.ICONST(inInteger));
 end intSubscript;
 
-public function intSubscripts
-  "Converts a list of integers into index subscripts."
-  input list<Integer> inIntegers;
-  output list<DAE.Subscript> outSubscripts;
-algorithm
-  outSubscripts := List.map(inIntegers, intSubscript);
-end intSubscripts;
-
-public function dimensionIsZero
-  input DAE.Dimension inDimension;
-  output Boolean outIsZero;
-algorithm
-  outIsZero := 0 == dimensionSize(inDimension);
-end dimensionIsZero;
-
 public function unelabExp
 "Transform an DAE.Exp into Absyn.Expression.
   Note: This function currently only works for
@@ -301,40 +286,6 @@ algorithm
   end matchcontinue;
 end unelabExp;
 
-public function unelabDimension
-"Transform an DAE.Dimension into Absyn.Subscript, if possible"
-  input DAE.Dimension inDim;
-  output Absyn.Subscript outDim;
-algorithm
-  outDim := match inDim
-    local
-      Integer i;
-      Absyn.Path p;
-      Absyn.ComponentRef c;
-      DAE.Exp e;
-      Absyn.Exp ae;
-
-    case DAE.DIM_INTEGER(i) then Absyn.SUBSCRIPT(Absyn.INTEGER(i));
-
-    case DAE.DIM_BOOLEAN() then Absyn.SUBSCRIPT(Absyn.CREF(Absyn.CREF_IDENT("Boolean", {})));
-
-    case DAE.DIM_ENUM(enumTypeName = p)
-      algorithm
-        c := AbsynUtil.pathToCref(p);
-      then
-        Absyn.SUBSCRIPT(Absyn.CREF(c));
-
-    case DAE.DIM_EXP(e)
-      algorithm
-        ae := unelabExp(e);
-      then
-        Absyn.SUBSCRIPT(ae);
-
-    case DAE.DIM_UNKNOWN() then Absyn.NOSUB();
-
-  end match;
-end unelabDimension;
-
 protected function unleabZeroExpFromType
   input DAE.Type ty;
   output Absyn.Exp outExp;
@@ -425,46 +376,6 @@ algorithm
   end match;
 end unelabOperator;
 
-public function stringifyCrefs
-"This function takes an expression and transforms all component
-  reference  names contained in the expression to a simpler form.
-  For instance DAE.CREF_QUAL(a,{}, DAE.CREF_IDENT(b,{})) becomes
-  DAE.CREF_IDENT(a.b,{})
-
-  NOTE: This function should not be used in OMC, since the OMC backend no longer
-        uses stringified components. It is still used by MathCore though."
-  input DAE.Exp inExp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := traverseExpDummy(inExp, traversingstringifyCrefFinder);
-end stringifyCrefs;
-
-public function traversingstringifyCrefFinder "
-helper for stringifyCrefs"
-  input DAE.Exp inExp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match inExp
-    local
-      ComponentRef cr,crs;
-      Type ty;
-
-    case DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_VAR())
-      then inExp;
-
-    case DAE.CREF(ty = DAE.T_FUNCTION_REFERENCE_FUNC())
-      then inExp;
-
-    case DAE.CREF(cr,ty)
-      algorithm
-        crs := ComponentReference.stringifyComponentRef(cr);
-      then makeCrefExp(crs,ty);
-
-    else inExp;
-
-  end match;
-end traversingstringifyCrefFinder;
-
 public function realToIntIfPossible
 "converts to ICONST if possible. If it does
  not fit, a RCONST is returned instead."
@@ -500,23 +411,6 @@ algorithm
 
   end match;
 end liftArrayR;
-
-public function dimensionSizeConstantExp
-  "Converts (extracts) a dimension to an expression.
-  This function will fail if dimension is unknown or an expression (in case the dimension is from a different scope).
-  If you want to(kind of) handle unknown dims use dimensionSizeExpHandleUnkown."
-  input DAE.Dimension dim;
-  output DAE.Exp exp;
-algorithm
-  exp := match dim
-    local
-      Integer i;
-
-    case DAE.DIM_INTEGER(integer = i) then DAE.ICONST(i);
-    case DAE.DIM_ENUM(size = i) then DAE.ICONST(i);
-    case DAE.DIM_BOOLEAN() then DAE.ICONST(2);
-  end match;
-end dimensionSizeConstantExp;
 
 public function dimensionSizeExp
   "Converts (extracts) a dimension to an expression.
@@ -562,21 +456,7 @@ algorithm
   dim := DAE.DIM_INTEGER(value);
 end intDimension;
 
-public function dimensionSubscript
-  "Converts an array dimension to a subscript."
-  input DAE.Dimension dim;
-  output DAE.Subscript sub;
-algorithm
-  sub := match dim
-    local
-      Integer i;
-
-    case DAE.DIM_INTEGER(integer = i) then DAE.INDEX(DAE.ICONST(i));
-    case DAE.DIM_ENUM(size = i) then DAE.INDEX(DAE.ICONST(i));
-    case DAE.DIM_BOOLEAN() then DAE.INDEX(DAE.ICONST(2));
-    case DAE.DIM_UNKNOWN() then DAE.WHOLEDIM();
-  end match;
-end dimensionSubscript;
+public
 
 /***************************************************/
 /* Change  */
@@ -646,13 +526,6 @@ algorithm
   end match;
 end negate;
 
-public function negateReal
-  input DAE.Exp inReal;
-  output DAE.Exp outNegatedReal;
-algorithm
-  outNegatedReal := DAE.UNARY(DAE.UMINUS(DAE.T_REAL_DEFAULT), inReal);
-end negateReal;
-
 public function expand "expands products
 For example
 a *(b+c) => a*b + a*c"
@@ -683,48 +556,6 @@ public function expDer
 algorithm
   outExp := DAE.CALL(Absyn.IDENT("der"),{inExp},DAE.callAttrBuiltinReal);
 end expDer;
-
-public function expAbs
-"author: PA
-  Makes the expression absolute. i.e. non-negative."
-  input DAE.Exp inExp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match inExp
-    local
-      Integer i2,i;
-      Real r2,r;
-      DAE.Exp e_1,e,e1_1,e2_1,e1,e2;
-      Operator op;
-
-    case DAE.ICONST(integer = i)
-      algorithm
-        i2 := intAbs(i);
-      then
-        DAE.ICONST(i2);
-
-    case DAE.RCONST(real = r)
-      algorithm
-        r2 := realAbs(r);
-      then
-        DAE.RCONST(r2);
-
-    case DAE.UNARY(operator = DAE.UMINUS(),exp = e)
-      algorithm
-        e_1 := expAbs(e);
-      then
-        e_1;
-
-    case DAE.BINARY(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        e1_1 := expAbs(e1);
-        e2_1 := expAbs(e2);
-      then
-        DAE.BINARY(e1_1,op,e2_1);
-
-    else inExp;
-  end match;
-end expAbs;
 
 public function stripNoEvent
 "Function that strips all noEvent() calls in an expression"
@@ -839,64 +670,6 @@ algorithm
         DAE.UNARY(op1,e_1);
   end match;
 end expStripLastSubs;
-
-public function expStripLastIdent
-"Strips the last identifier of a cref Exp"
-  input DAE.Exp inExp;
-  output DAE.Exp outExp;
-algorithm
-  outExp:=
-  match inExp
-    local
-      ComponentRef cr,cr_1;
-      Type ty;
-      Operator op1;
-      DAE.Exp e,e_1;
-      Boolean b;
-
-    case DAE.CREF(componentRef=cr)
-      algorithm
-        cr_1 := ComponentReference.crefStripLastIdent(cr);
-        ty := ComponentReference.crefLastType(cr_1);
-        e := makeCrefExp(cr_1, ty);
-      then
-        e;
-
-    case DAE.UNARY(exp=e)
-      algorithm
-        e_1 := expStripLastIdent(e);
-        ty := typeof(e_1);
-        b := DAEUtil.expTypeArray(ty);
-        op1 := if b then DAE.UMINUS_ARR(ty) else DAE.UMINUS(ty);
-      then
-        DAE.UNARY(op1,e_1);
-  end match;
-end expStripLastIdent;
-
-public function prependSubscriptExp
-"Prepends a subscript to a CREF expression
- For instance a.b[1,2] with subscript 'i' becomes a.b[i,1,2]."
-  input DAE.Exp exp;
-  input DAE.Subscript subscr;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match exp
-    local
-      Type t;
-      ComponentRef cr, cr1, cr2;
-      list<DAE.Subscript> subs;
-      DAE.Exp e;
-
-    case DAE.CREF(cr,t)
-      algorithm
-        cr1 := ComponentReferenceBasics.crefStripLastSubs(cr);
-        subs := ComponentReference.crefLastSubs(cr);
-        cr2 := ComponentReference.subscriptCref(cr1,subscr::subs);
-        e := makeCrefExp(cr2, t);
-    then
-      e;
-  end match;
-end prependSubscriptExp;
 
 public function applyExpSubscripts
 "@mahge
@@ -1082,88 +855,6 @@ public function unliftArrayIgnoreFirst
 algorithm
   outType := unliftArray(inType);
 end unliftArrayIgnoreFirst;
-
-public function unliftExp
-  input DAE.Exp inExp;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match inExp
-    local
-      Type ty;
-      DAE.ComponentRef cr;
-      Boolean s;
-      list<DAE.Exp> a;
-      Integer i;
-      list<list<DAE.Exp>> mat;
-      DAE.Exp expCref;
-
-    case DAE.CREF(componentRef = cr, ty = ty)
-      algorithm
-        ty := unliftArray(ty);
-        expCref := makeCrefExp(cr, ty);
-      then
-        expCref;
-
-    case DAE.ARRAY(ty = ty, scalar = s, array = a)
-      algorithm
-        ty := unliftArray(ty);
-      then
-        DAE.ARRAY(ty, s, a);
-
-    case DAE.MATRIX(ty = ty, integer = i, matrix = mat)
-      algorithm
-        ty := unliftArray(ty);
-      then
-        DAE.MATRIX(ty, i, mat);
-
-    else inExp;
-
-  end match;
-end unliftExp;
-
-public function liftExp
-  input DAE.Exp inExp;
-  input DAE.Dimension inDimension;
-  output DAE.Exp outExp;
-algorithm
-  outExp := DAE.ARRAY(Types.liftArray(typeof(inExp), inDimension),
-    false, List.fill(inExp, dimensionSize(inDimension)));
-end liftExp;
-
-public function liftExpList
-  input DAE.Exp inExp;
-  input list<DAE.Dimension> inDimensions;
-  output DAE.Exp outExp = inExp;
-algorithm
-  for dim in listReverse(inDimensions) loop
-    outExp := liftExp(outExp, dim);
-  end for;
-end liftExpList;
-
-public function liftArrayRight "
-This function adds an array dimension to a type on the right side, i.e.
-liftArrayRigth(Real[2,3],SOME(4)) => Real[2,3,4].
-This function has the same functionality as Types.liftArrayType but for DAE.Type.'"
-  input DAE.Type inType;
-  input DAE.Dimension inDimension;
-  output DAE.Type outType;
-algorithm
-  outType := match(inType,inDimension)
-    local
-      Type ty_1,ty;
-      DAE.Dimensions dims;
-      DAE.Dimension dim;
-
-    case (DAE.T_ARRAY(ty,dims),dim)
-      algorithm
-        ty_1 := liftArrayRight(ty, dim);
-      then
-        DAE.T_ARRAY(ty_1,dims);
-
-    else DAE.T_ARRAY(inType,{inDimension});
-
-  end match;
-end liftArrayRight;
 
 public function liftArrayLeft "
 author: PA
@@ -1683,38 +1374,6 @@ algorithm
   end match;
 end expCrefNegCref;
 
-public function expCrefTuple
-"Returns the componentref if the expression in inTuple is a CREF."
-  input tuple<DAE.Exp, Boolean> inTuple;
-  output DAE.ComponentRef outComponentRef;
-algorithm
-  outComponentRef:=
-  match inTuple
-    local ComponentRef cr;
-    case (DAE.CREF(componentRef = cr),_) then cr;
-  end match;
-end expCrefTuple;
-
-public function expCrefInclIfExpFactors
-"Returns the componentref if DAE.Exp is a CREF, or the factors of CREF if expression is an if expression.
-  This is used in e.g. the tearing algorithm to detect potential division by zero in
-  expressions like 1/(if b then 1.0 else x) which could lead to division by zero if b is false and x is 0; "
-  input DAE.Exp inExp;
-  output list<DAE.ComponentRef> outComponentRefs;
-algorithm
-  outComponentRefs:=
-  match inExp
-    local ComponentRef cr; DAE.Exp tb,fb;
-      list<DAE.Exp> f;
-      list<DAE.ComponentRef> crefs;
-    case DAE.CREF(componentRef = cr) then {cr};
-    case DAE.IFEXP(_,tb,fb) algorithm
-      f := List.select(listAppend(factors(tb),factors(fb)),isCref);
-      crefs := List.map(f,expCref);
-    then crefs;
-  end match;
-end expCrefInclIfExpFactors;
-
 public function getArrayContents "returns the list of expressions in the array"
   input DAE.Exp e;
   output list<DAE.Exp> es;
@@ -1917,21 +1576,6 @@ algorithm
   end match;
 end get2dArrayOrMatrixContent;
 
-// stefan
-public function unboxExpType
-"takes a type, and if it is boxed, unbox it
-  otherwise return the given type"
-  input DAE.Type inType;
-  output DAE.Type outType;
-algorithm
-  outType := match inType
-    local
-      Type ty;
-    case DAE.T_METABOXED(ty = ty) then ty;
-    else inType;
-  end match;
-end unboxExpType;
-
 public function unboxExp
 "takes an expression and unboxes it if it is boxed"
   input DAE.Exp ie;
@@ -1969,19 +1613,6 @@ algorithm
     case DAE.WHOLE_NONEXP(exp = e) then e;
   end match;
 end getSubscriptExp;
-
-public function subscriptNonExpandedExp
-"Returns the expression in a subscript representing non-expanded array.
-  If the subscript is not WHOLE_NONEXP the function fails."
-  input DAE.Subscript inSubscript;
-  output DAE.Exp outExp;
-algorithm
-  outExp:=
-  match inSubscript
-    local DAE.Exp e;
-    case DAE.WHOLE_NONEXP(exp = e) then e;
-  end match;
-end subscriptNonExpandedExp;
 
 public function subscriptIsFirst
   "Returns true if the given subscript is the first index for a dimension, i.e.
@@ -2024,30 +1655,6 @@ algorithm
   end matchcontinue;
 end nthArrayExp;
 
-public function expLastSubs
-"Return the last subscripts of a Exp"
-  input DAE.Exp inExp;
-  output list<DAE.Subscript> outSubscriptLst;
-algorithm
-  outSubscriptLst:=
-  match inExp
-    local
-      ComponentRef cr;
-      list<DAE.Subscript> subs;
-      DAE.Exp e;
-
-    case DAE.CREF(componentRef=cr)
-      algorithm
-        subs := ComponentReference.crefLastSubs(cr);
-      then subs;
-
-    case DAE.UNARY(exp=e)
-      algorithm
-        subs := expLastSubs(e);
-      then subs;
-  end match;
-end expLastSubs;
-
 public function expDimensions
   "Tries to return the dimensions from an expression, typically an array."
   input DAE.Exp inExp;
@@ -2079,62 +1686,6 @@ algorithm
     else {};
   end match;
 end arrayDimension;
-
-public function arrayTypeDimensions
-"Return the array dimensions of a type."
-  input DAE.Type tp;
-  output DAE.Dimensions dims;
-algorithm
-  dims := match tp
-    case DAE.T_ARRAY(dims = dims) then dims;
-  end match;
-end arrayTypeDimensions;
-
-public function subscriptDimensions
-  "Converts a list of subscript to a list of dimensions."
-  input list<DAE.Subscript> inSubscripts;
-  output DAE.Dimensions outDimensions;
-algorithm
-  outDimensions := List.map(inSubscripts, subscriptDimension);
-end subscriptDimensions;
-
-public function subscriptDimension
-  "Converts a subscript to a dimension by interpreting the subscript as a
-   dimension."
-  input DAE.Subscript inSubscript;
-  output DAE.Dimension outDimension;
-algorithm
-  outDimension := match inSubscript
-    local
-      Integer x;
-      DAE.Exp e;
-      String sub_str;
-
-    case DAE.INDEX(exp = DAE.ICONST(x)) then DAE.DIM_INTEGER(x);
-    case DAE.INDEX(exp = e) then DAE.DIM_EXP(e);
-    case DAE.WHOLEDIM() then DAE.DIM_UNKNOWN();
-
-    // Special cases for non-expanded arrays
-    case DAE.WHOLE_NONEXP(exp = DAE.ICONST(x))
-      guard not Config.splitArrays()
-      then
-        DAE.DIM_INTEGER(x);
-
-    case DAE.WHOLE_NONEXP(exp=e)
-      guard not Config.splitArrays()
-      then
-        DAE.DIM_EXP(e);
-
-    else
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        sub_str := ExpressionDump.subscriptString(inSubscript);
-        Debug.traceln("- Expression.subscriptDimension failed on " + sub_str);
-      then
-        fail();
-
-  end match;
-end subscriptDimension;
 
 public function arrayEltType
 " Returns the element type of an array expression."
@@ -2751,76 +2302,6 @@ algorithm
   end match;
 end typeofOp;
 
-public function getRelations
-"Retrieve all function sub expressions in an expression."
-  input DAE.Exp inExp;
-  output list<DAE.Exp> outExpLst;
-algorithm
-  outExpLst := match inExp
-    local
-      DAE.Exp e,e1,e2,cond,tb,fb;
-      list<DAE.Exp> rellst1,rellst2,rellst,rellst3,rellst4,xs;
-      Type t;
-      Boolean sc;
-
-    case e as DAE.RELATION() then {e};
-
-    case DAE.LBINARY(exp1 = e1,exp2 = e2)
-      algorithm
-        rellst1 := getRelations(e1);
-        rellst2 := getRelations(e2);
-        rellst := listAppend(rellst1, rellst2);
-      then
-        rellst;
-
-    case DAE.LUNARY(exp = e)
-      algorithm
-        rellst := getRelations(e);
-      then
-        rellst;
-
-    case DAE.BINARY(exp1 = e1,exp2 = e2)
-      algorithm
-        rellst1 := getRelations(e1);
-        rellst2 := getRelations(e2);
-        rellst := listAppend(rellst1, rellst2);
-      then
-        rellst;
-
-    case DAE.IFEXP(expCond = cond,expThen = tb,expElse = fb)
-      algorithm
-        rellst1 := getRelations(cond);
-        rellst2 := getRelations(tb);
-        rellst3 := getRelations(fb);
-        rellst4 := listAppend(rellst1, rellst2);
-        rellst := listAppend(rellst3, rellst4);
-      then
-        rellst;
-
-    case DAE.ARRAY(array = {e})
-      algorithm
-        rellst := getRelations(e);
-      then
-        rellst;
-
-    case DAE.ARRAY(ty = t,scalar = sc,array = (e :: xs))
-      algorithm
-        rellst1 := getRelations(DAE.ARRAY(t,sc,xs));
-        rellst2 := getRelations(e);
-        rellst := listAppend(rellst1, rellst2);
-      then
-        rellst;
-
-    case DAE.UNARY(exp = e)
-      algorithm
-        rellst := getRelations(e);
-      then
-        rellst;
-
-    else {};
-  end match;
-end getRelations;
-
 public function getAllCrefs "author: lochel
   This function extracts all crefs from the input expression, except 'time'."
   input DAE.Exp inExp;
@@ -3241,35 +2722,6 @@ algorithm
   end match;
 end terms2;
 
-public function quotient
-"author: PA
-  Returns the quotient of an expression.
-  For instance e = p/q returns (p,q) for numerator p and denominator q."
-  input DAE.Exp inExp;
-  output DAE.Exp num;
-  output DAE.Exp denom;
-algorithm
-  (num,denom):=
-  matchcontinue inExp
-    local
-      DAE.Exp e1,e2,p,q;
-      Type tp;
-    case DAE.BINARY(exp1 = e1,operator = DAE.DIV(),exp2 = e2) then (e1,e2);  /* (numerator,denominator) */
-    case DAE.BINARY(exp1 = e1,operator = DAE.MUL(),exp2 = e2)
-      algorithm
-        (p,q) := quotient(e1);
-        tp := typeof(p);
-      then
-        (DAE.BINARY(e2,DAE.MUL(tp),p),q);
-    case DAE.BINARY(exp1 = e1,operator = DAE.MUL(),exp2 = e2)
-      algorithm
-        (p,q) := quotient(e2);
-        tp := typeof(p);
-      then
-        (DAE.BINARY(e1,DAE.MUL(tp),p),q);
-  end matchcontinue;
-end quotient;
-
 public function factors
 "Returns the factors of the expression if any as a list of expressions"
   input DAE.Exp inExp;
@@ -3514,85 +2966,6 @@ end for;
 end expandFactorsWork2;
 
 
-public function getTermsContainingX
-"Retrieves all terms of an expression containing a variable,
-  given as second argument (in the form of an Exp)"
-  input DAE.Exp inExp1;
-  input DAE.Exp inExp2;
-  output DAE.Exp outExp1;
-  output DAE.Exp outExp2;
-algorithm
-  (outExp1,outExp2) := matchcontinue (inExp1,inExp2)
-    local
-      DAE.Exp xt1,nonxt1,xt2,nonxt2,xt,nonxt,e1,e2,cr,e,zero;
-      Type ty;
-      Boolean res;
-    case (DAE.BINARY(exp1 = e1,operator = DAE.ADD(ty = ty),exp2 = e2),(cr as DAE.CREF()))
-      algorithm
-        (xt1,nonxt1) := getTermsContainingX(e1, cr);
-        (xt2,nonxt2) := getTermsContainingX(e2, cr);
-        xt := DAE.BINARY(xt1,DAE.ADD(ty),xt2);
-        nonxt := DAE.BINARY(nonxt1,DAE.ADD(ty),nonxt2);
-      then
-        (xt,nonxt);
-    case (DAE.BINARY(exp1 = e1,operator = DAE.SUB(ty = ty),exp2 = e2),(cr as DAE.CREF()))
-      algorithm
-        (xt1,nonxt1) := getTermsContainingX(e1, cr);
-        (xt2,nonxt2) := getTermsContainingX(e2, cr);
-        xt := DAE.BINARY(xt1,DAE.SUB(ty),xt2);
-        nonxt := DAE.BINARY(nonxt1,DAE.SUB(ty),nonxt2);
-      then
-        (xt,nonxt);
-    case (DAE.UNARY(operator = DAE.UMINUS(ty = ty),exp = e),(cr as DAE.CREF()))
-      algorithm
-        (xt1,nonxt1) := getTermsContainingX(e, cr);
-        xt := DAE.UNARY(DAE.UMINUS(ty),xt1);
-        nonxt := DAE.UNARY(DAE.UMINUS(ty),nonxt1);
-      then
-        (xt,nonxt);
-    case (DAE.BINARY(exp1 = e1,operator = DAE.ADD_ARR(ty = ty),exp2 = e2),(cr as DAE.CREF()))
-      algorithm
-        (xt1,nonxt1) := getTermsContainingX(e1, cr);
-        (xt2,nonxt2) := getTermsContainingX(e2, cr);
-        xt := DAE.BINARY(xt1,DAE.ADD_ARR(ty),xt2);
-        nonxt := DAE.BINARY(nonxt1,DAE.ADD_ARR(ty),nonxt2);
-      then
-        (xt,nonxt);
-    case (DAE.BINARY(exp1 = e1,operator = DAE.SUB_ARR(ty = ty),exp2 = e2),(cr as DAE.CREF()))
-      algorithm
-        (xt1,nonxt1) := getTermsContainingX(e1, cr);
-        (xt2,nonxt2) := getTermsContainingX(e2, cr);
-        xt := DAE.BINARY(xt1,DAE.SUB_ARR(ty),xt2);
-        nonxt := DAE.BINARY(nonxt1,DAE.SUB_ARR(ty),nonxt2);
-      then
-        (xt,nonxt);
-    case (DAE.UNARY(operator = DAE.UMINUS_ARR(ty = ty),exp = e),(cr as DAE.CREF()))
-      algorithm
-        (xt1,nonxt1) := getTermsContainingX(e, cr);
-        xt := DAE.UNARY(DAE.UMINUS_ARR(ty),xt1);
-        nonxt := DAE.UNARY(DAE.UMINUS_ARR(ty),nonxt1);
-      then
-        (xt,nonxt);
-    case (e,(cr as DAE.CREF(ty = ty)))
-      algorithm
-        res := expContains(e, cr);
-        (zero,_) := makeZeroExpression(arrayDimension(ty));
-        xt := if res then e else zero;
-        nonxt := if res then zero else e;
-      then
-        (xt,nonxt);
-    else
-      algorithm
-        /*Print.printBuf("Expression.getTerms_containingX failed: ");
-        ExpressionDump.printExp(e);
-        Print.printBuf("\nsolving for: ");
-        ExpressionDump.printExp(cr);
-        Print.printBuf("\n");*/
-      then
-        fail();
-  end matchcontinue;
-end getTermsContainingX;
-
 public function flattenArrayExpToList "returns all non-array expressions of an array expression as a long list
 E.g. {[1,2;3,4],[4,5;6,7]} => {1,2,3,4,4,5,6,7}"
   input DAE.Exp e;
@@ -3831,25 +3204,6 @@ algorithm outCrefExp := match inVar
  end match;
 end generateCrefsExpFromExpVar;
 
-public function generateCrefsFromExpVar "
-Author: Frenkel TUD 2010-05"
-  input DAE.Var inVar;
-  input DAE.ComponentRef inCrefPrefix;
-  output DAE.ComponentRef outCref;
-algorithm outCref := match inVar
-  local
-    String name;
-    DAE.Type ty;
-    DAE.ComponentRef cr;
-
-  case DAE.TYPES_VAR(name=name,ty=ty)
-  algorithm
-    cr := ComponentReference.crefPrependIdent(inCrefPrefix,name,{},ty);
-  then
-    cr;
- end match;
-end generateCrefsFromExpVar;
-
 public function generateCrefsExpFromExp
   input DAE.Exp inExp;
   input DAE.ComponentRef inCrefPrefix;
@@ -3999,15 +3353,6 @@ public function makeRealArray
 algorithm
   outExp := makeScalarArray(expl,DAE.T_REAL_DEFAULT);
 end makeRealArray;
-
-public function makeRealAdd
-"Construct an add node of the two expressions of type REAL."
-  input DAE.Exp inExp1;
-  input DAE.Exp inExp2;
-  output DAE.Exp outExp;
-algorithm
-  outExp := DAE.BINARY(inExp1, DAE.ADD(DAE.T_REAL_DEFAULT), inExp2);
-end makeRealAdd;
 
 public function expAdd
 "author: PA
@@ -4488,15 +3833,6 @@ algorithm
 end expOptMinScalar;
 
 
-public function makeProductVector "takes and expression e1 and a list of expressisions {v1,v2,...,vn} and returns
-{e1*v1,e1*v2,...,e1*vn}"
-  input DAE.Exp e1;
-  input list<DAE.Exp> v;
-  output list<DAE.Exp> res;
-algorithm
-  res := List.map1(v,makeProduct,e1);
-end makeProductVector;
-
 public function makeScalarProduct
 "calculate a scalr product <v,w>"
   input array<DAE.Exp> v;
@@ -4695,31 +4031,6 @@ algorithm
   end match;
 end makeDiv;
 
-public function makeDivVector "takes and expression e1 and a list of expressisions {v1,v2,...,vn} and returns
-{v1/e1,v2/e1,...,vn/e1}"
-  input list<DAE.Exp> v;
-  input DAE.Exp e1;
-  output list<DAE.Exp> res;
-algorithm
-  res := List.map1(v,makeDiv,e1);
-end makeDivVector;
-
-public function makeAsubAddIndex "creates an ASUB given an expression and an index"
-  input DAE.Exp e;
-  input Integer indx;
-  output DAE.Exp outExp = e;
-algorithm
-  outExp := match outExp
-    case DAE.ASUB()
-      algorithm
-        outExp.sub := listAppend(outExp.sub, {DAE.INDEX(DAE.ICONST(indx))});
-      then
-        outExp;
-
-    else makeASUB(e, {DAE.ICONST(indx)});
-  end match;
-end makeAsubAddIndex;
-
 public function makeIntegerExp
 "Creates an integer constant expression given the integer input."
   input Integer i;
@@ -4793,27 +4104,6 @@ algorithm
   const := makeConstZero(tp);
 end makeConstZeroE;
 
-
-public function makeListOfZeros
-  input Integer inDimension;
-  output list<DAE.Exp> outList = {};
-algorithm
-  if (inDimension > 0) then
-    for i in 1:inDimension loop
-      outList := DAE.RCONST(0.0) :: outList;
-    end for;
-  end if;
-end makeListOfZeros;
-
-public function makeRealArrayOfZeros
-  input Integer inDimension;
-  output DAE.Exp outExp;
-protected
-  list<DAE.Exp> l;
-algorithm
-  l := makeListOfZeros(inDimension);
-  outExp := makeRealArray(l);
-end makeRealArrayOfZeros;
 
 public function createZeroExpression
   input DAE.Type inType;
@@ -5103,39 +4393,6 @@ public function makeVar "Creates a Var given a name and Type"
 algorithm
   v := DAE.TYPES_VAR(name, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false, NONE());
 end makeVar;
-
-public function dimensionsAdd
-  "Adds two dimensions."
-  input DAE.Dimension dim1;
-  input DAE.Dimension dim2;
-  output DAE.Dimension res;
-algorithm
-  try
-    res := intDimension(dimensionSize(dim1) + dimensionSize(dim2));
-  else
-    res := DAE.DIM_UNKNOWN();
-  end try;
-end dimensionsAdd;
-
-public function concatArrayType
-  "Concatenates two array types, so that the resulting type is correct."
-  input DAE.Type arrayType1;
-  input DAE.Type arrayType2;
-  output DAE.Type concatType;
-algorithm
-  concatType := match(arrayType1, arrayType2)
-    local
-      DAE.Type et;
-      DAE.Dimension dim1, dim2;
-      DAE.Dimensions dims1;
-
-    case (DAE.T_ARRAY(ty = et, dims = dim1 :: dims1), DAE.T_ARRAY(dims = dim2 :: _))
-      algorithm
-        dim1 := dimensionsAdd(dim1, dim2);
-      then
-        DAE.T_ARRAY(et, dim1 :: dims1);
-  end match;
-end concatArrayType;
 
 public function replaceExpTpl
   "Help function to e.g. detectImplicitDiscreteAlgsStatemensFor"
@@ -6680,30 +5937,6 @@ algorithm
   end match;
 end getLhsCrefsFromStatement;
 
-public function expHasInitial "
- returns true if the expression contains any initial() call"
-  input DAE.Exp exp;
-  output Boolean found;
-algorithm
-  (_,found) := traverseExpTopDown(exp, traversingexpHasInitial, false);
-end expHasInitial;
-
-public function traversingexpHasInitial
-  input output DAE.Exp exp;
-  output Boolean cont;
-  input output Boolean found;
-algorithm
-  if found then
-    cont := false;
-    return;
-  end if;
-  (cont,found) := match exp
-    case DAE.CALL(path= Absyn.IDENT("initial"))
-      then (false,true);
-    else (true,found);
-  end match;
-end traversingexpHasInitial;
-
 public function expHasCrefs "
 @author: adrpo 2011-04-29
  returns true if the expression contains crefs"
@@ -6907,56 +6140,6 @@ algorithm
 
   end match;
 end traversingexpHasDer;
-
-public function expHasPre "
- Returns true if the expression contains the operator pre"
-  input DAE.Exp inExp;
-  output Boolean hasPre;
-algorithm
-  (_, hasPre) := traverseExpTopDown(inExp, traversingexpHasPre, false);
-end expHasPre;
-
-protected function traversingexpHasPre "
-Returns true if the exp is pre(..)"
-  input DAE.Exp inExp;
-  input Boolean inHasIt;
-  output DAE.Exp outExp;
-  output Boolean cont;
-  output Boolean outHasIt;
-algorithm
-  (outExp,cont,outHasIt) := match(inExp,inHasIt)
-    local
-      Boolean b;
-    case (DAE.CALL(path= Absyn.IDENT("pre")), false)
-      then (inExp,false,true);
-    case (_,b) then (inExp, not b, inHasIt);
-  end match;
-end traversingexpHasPre;
-
-public function expHasPrevious "
-Returns true if the expression contains the operator previous"
-  input DAE.Exp inExp;
-  output Boolean hasPre;
-algorithm
-  (_, hasPre) := traverseExpTopDown(inExp, traversingexpHasPrevious, false);
-end expHasPrevious;
-
-protected function traversingexpHasPrevious "
-Returns true if the exp is pre(..)"
-  input DAE.Exp inExp;
-  input Boolean inHasIt;
-  output DAE.Exp outExp;
-  output Boolean cont;
-  output Boolean outHasIt;
-algorithm
-  (outExp,cont,outHasIt) := match(inExp,inHasIt)
-    local
-      Boolean b;
-    case (DAE.CALL(path= Absyn.IDENT("previous")), false)
-      then (inExp,false,true);
-    case (_,b) then (inExp, not b, inHasIt);
-  end match;
-end traversingexpHasPrevious;
 
 
 public function expHasCrefNoPreorDer "
@@ -7208,41 +6391,6 @@ algorithm
 
   end match;
 end traversingCrefFinder;
-
-public function extractDivExpFromExp "
-Author: Frenkel TUD 2010-02, Extracts all Division DAE.Exp from an Expression."
-  input DAE.Exp inExp;
-  output list<DAE.Exp> outExps;
-algorithm
-  (_,outExps) := traverseExpBottomUp(inExp, traversingDivExpFinder, {});
-end extractDivExpFromExp;
-
-protected function traversingDivExpFinder "
-Author: Frenkel TUD 2010-02
-Returns a list containing, all division DAE.Exp in an Expression."
-  input DAE.Exp e;
-  input list<DAE.Exp> exps;
-  output DAE.Exp outExp;
-  output list<DAE.Exp> acc;
-algorithm
-  (outExp,acc) := match e
-  local
-      DAE.Exp e2;
-    case DAE.BINARY(operator = DAE.DIV(_),exp2 = e2)
-      then (e, e2::exps);
-
-    case DAE.BINARY(operator = DAE.DIV_ARR(_),exp2 = e2)
-      then (e, e2::exps);
-
-    case DAE.BINARY(operator = DAE.DIV_ARRAY_SCALAR(_),exp2 = e2)
-      then (e, e2::exps);
-
-    case DAE.BINARY(operator = DAE.DIV_SCALAR_ARRAY(_),exp2 = e2)
-      then (e, e2::exps);
-
-    else (e,exps);
-  end match;
-end traversingDivExpFinder;
 
 public function traverseExpListBidir<ArgT>
   "Traverses a list of expressions, calling traverseExpBidir on each
@@ -7906,28 +7054,6 @@ end traverseExpTopDownSubs;
 /***************************************************/
 /* Compare and Check DAE.Exp */
 /***************************************************/
-
-public function operatorDivOrMul "returns true if operator is division or multiplication"
-  input DAE.Operator op;
-  output Boolean res;
-algorithm
-  res := match op
-    case DAE.MUL(_) then true;
-    case DAE.DIV(_) then true;
-    else false;
-  end match;
-end operatorDivOrMul;
-
-public function isRange
-"Returns true if expression is a range expression."
-  input DAE.Exp inExp;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inExp
-    case DAE.RANGE() then true;
-    else false;
-  end match;
-end isRange;
 
 public function isReduction
   input DAE.Exp inExp;
@@ -8763,18 +7889,6 @@ algorithm
   end match;
 end isSub;
 
-public function isAddOrSubBinary "returns true if BINARY is a+b or a-b"
-  input DAE.Exp iExp;
-  output Boolean res;
-protected
-  DAE.Operator op;
-algorithm
-  res := match iExp
-         case DAE.BINARY(_,op,_) then isAddOrSub(op);
-         else false;
-         end match;
-end isAddOrSubBinary;
-
 public function isMulOrDiv "returns true if operator is MUL or DIV"
   input DAE.Operator op;
   output Boolean res = isMul(op) or isDiv(op);
@@ -8814,18 +7928,6 @@ algorithm
          end match;
 end isDivBinary;
 
-
-public function isMulorDivBinary "returns true if BINARY is a/b or a*b"
-  input DAE.Exp iExp;
-  output Boolean res;
-protected
-  DAE.Operator op;
-algorithm
-  res := match iExp
-         case DAE.BINARY(_,op,_) then isMulOrDiv(op);
-         else false;
-         end match;
-end isMulorDivBinary;
 
 public function isPow "returns true if operator is POW"
   input DAE.Operator op;
@@ -8908,45 +8010,6 @@ algorithm
   end matchcontinue;
 end equalTypesComplexVars;
 
-public function typeBuiltin
-"Returns true if type is one of the builtin types."
-  input DAE.Type inType;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inType
-    case DAE.T_INTEGER() then true;
-    case DAE.T_REAL() then true;
-    case DAE.T_STRING() then true;
-    case DAE.T_BOOL() then true;
-    // BTH
-    case DAE.T_CLOCK() then true;
-    else false;
-  end match;
-end typeBuiltin;
-
-public function isWholeDim ""
-  input DAE.Subscript s;
-  output Boolean b;
-algorithm
-  b := match s
-    case DAE.WHOLEDIM() then true;
-    else false;
-  end match;
-end isWholeDim;
-
-public function isInt ""
-  input DAE.Type it;
-  output Boolean re;
-algorithm
-  re := match it
-    local
-      Type t1;
-    case DAE.T_INTEGER() then true;
-    case DAE.T_ARRAY(ty=t1) then isInt(t1);
-    else false;
-  end match;
-end isInt;
-
 public function isReal ""
   input DAE.Type it;
   output Boolean re;
@@ -8959,13 +8022,6 @@ algorithm
   else false;
   end match;
 end isReal;
-
-public function isExpReal ""
-  input DAE.Exp e;
-  output Boolean re;
-algorithm
-  re := isReal(typeof(e));
-end isExpReal;
 
 public function isConstZeroLength
   "Return true if expression has zero-dimension"
@@ -9046,18 +8102,6 @@ algorithm
        else false;
        end match;
 end isGreatereqOrLesseq;
-
-public function isLesseqOrLess
-  input DAE.Operator op;
-  output Boolean b;
-algorithm
-  b := match op
-       case DAE.LESS() then true;
-       case DAE.LESSEQ() then true;
-       else false;
-       end match;
-end isLesseqOrLess;
-
 
 public function containVectorFunctioncall
 "Returns true if expression or subexpression is a
@@ -9322,25 +8366,6 @@ algorithm
   end match;
 end containFunctioncall;
 
-public function expIntOrder "Function: expIntOrder
-This function takes a list of Exp, assumes they are all ICONST
-and checks wheter the ICONST are in order."
-  input Integer expectedValue;
-  input list<DAE.Exp> integers;
-  output Boolean ob;
-algorithm
-  ob := match(expectedValue,integers)
-    local
-      list<DAE.Exp> expl;
-      Integer x1,x2;
-    case(_,{}) then true;
-    case(x1, DAE.ICONST(x2)::expl) guard intEq(x1, x2)
-      then
-        expIntOrder(x1+1,expl);
-    else false;
-  end match;
-end expIntOrder;
-
 public function isArray "returns true if expression is an array.
 "
   input DAE.Exp inExp;
@@ -9379,17 +8404,6 @@ algorithm
     else false;
   end match;
 end isVector;
-
-public function isUnary
-  "Returns true if expression is an unary."
-  input DAE.Exp inExp;
-  output Boolean outB;
-algorithm
-  outB:= match inExp
-    case DAE.UNARY() then true;
-    else false;
-  end match;
-end isUnary;
 
 public function isBinary
   "Returns true if expression is an binary."
@@ -9460,15 +8474,6 @@ algorithm
   end match;
 end isTSUB;
 
-public function isPureCall
-  "Returns true if the given expression is a pure function call,
-   otherwise false."
-  input DAE.Exp inExp;
-  output Boolean outIsPureCall;
-algorithm
-  outIsPureCall := isCall(inExp) and not isImpure(inExp);
-end isPureCall;
-
 public function isImpureCall
   "Returns true if the given expression is a pure function call,
    otherwise false."
@@ -9497,53 +8502,6 @@ algorithm
     else false;
   end match;
 end isRecordCall;
-
-public function isNotCref
-  "Returns true if the given expression is a not component reference,
-   otherwise false."
-  input DAE.Exp inExp;
-  output Boolean outIsCref;
-algorithm
-  outIsCref := match inExp
-    case DAE.CREF() then false;
-    else true;
-  end match;
-end isNotCref;
-
-public function isCrefArray
-  "Checks whether a cref is an array or not.
-"
-  input DAE.Exp inExp;
-  output Boolean outIsArray;
-algorithm
-  outIsArray := match inExp
-    case DAE.CREF(ty = DAE.T_ARRAY()) then true;
-    else false;
-  end match;
-end isCrefArray;
-
-public function isCrefScalar
-  "Checks whether an expression is a scalar cref or not."
-  input DAE.Exp inExp;
-  output Boolean isScalar;
-algorithm
-  isScalar := matchcontinue inExp
-    local
-      ComponentRef cr;
-      Boolean b;
-
-    case DAE.CREF(ty = DAE.T_ARRAY())
-      algorithm
-        cr := expCref(inExp);
-        b := ComponentReference.crefHasScalarSubscripts(cr);
-      then
-        b;
-
-    case DAE.CREF() then true;
-
-    else false;
-  end matchcontinue;
-end isCrefScalar;
 
 public function isTuple
   "Returns true if the given expression is a tuple,
@@ -9628,267 +8586,6 @@ algorithm
     else false;
   end match;
 end isIntegerOrReal;
-
-public function expStructuralEqual
-"Returns true if the two expressions are structural equal. This means
-  only the componentreference can be different"
-  input DAE.Exp inExp1;
-  input DAE.Exp inExp2;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match (inExp1,inExp2)
-    local
-      Integer i1,i2;
-      String s1,s2;
-      Boolean b,b1,b2,res;
-      DAE.Exp e11,e12,e21,e22,e1,e2,e13,e23;
-      Operator op1,op2;
-      Absyn.Path path1,path2;
-      list<DAE.Exp> expl1,expl2;
-      list<list<Exp>> explstlst1,explstlst2;
-      Type tp1,tp2;
-      Real r1,r2;
-      Absyn.Path enum1, enum2;
-      list<DAE.Exp> ae1,ae2;
-      list<DAE.Subscript> subs1, subs2;
-
-    case (DAE.ICONST(integer = i1),DAE.ICONST(integer = i2)) then (i1 == i2);
-    case (DAE.UNARY(DAE.UMINUS(_),DAE.ICONST(integer = i1)),DAE.ICONST(integer = i2))
-      algorithm
-        i1 := - i1;
-      then (i1 == i2);
-    case (DAE.ICONST(integer = i1),DAE.UNARY(DAE.UMINUS(_),DAE.ICONST(integer = i2)))
-      algorithm
-        i2 := - i2;
-      then (i1 == i2);
-    case (DAE.RCONST(real = r1),DAE.RCONST(real = r2)) then (r1 == r2);
-    case (DAE.UNARY(DAE.UMINUS(_),DAE.RCONST(real = r1)),DAE.RCONST(real = r2))
-      algorithm
-        r1 := - r1;
-      then (r1 == r2);
-    case (DAE.RCONST(real = r1),DAE.UNARY(DAE.UMINUS(_),DAE.RCONST(real = r2)))
-      algorithm
-        r2 := - r2;
-      then (r1 == r2);
-    case (DAE.SCONST(string = s1),DAE.SCONST(string = s2)) then stringEq(s1, s2);
-    case (DAE.BCONST(bool = b1),DAE.BCONST(bool = b2)) then boolEq(b1, b2);
-    case (DAE.ENUM_LITERAL(name = enum1), DAE.ENUM_LITERAL(name = enum2)) then AbsynUtil.pathEqual(enum1, enum2);
-    case (DAE.CREF(),DAE.CREF()) then true;
-
-    // binary ops
-    case (DAE.BINARY(exp1 = e11,operator = op1,exp2 = e12),DAE.BINARY(exp1 = e21,operator = op2,exp2 = e22))
-      algorithm
-        b := operatorEqual(op1, op2);
-        b := if b then expStructuralEqual(e11, e21) else b;
-        b := if b then expStructuralEqual(e12, e22) else b;
-      then
-        b;
-
-    // logical binary ops
-    case (DAE.LBINARY(exp1 = e11,operator = op1,exp2 = e12),
-          DAE.LBINARY(exp1 = e21,operator = op2,exp2 = e22))
-      algorithm
-        b := operatorEqual(op1, op2);
-        b := if b then expStructuralEqual(e11, e21) else b;
-        b := if b then expStructuralEqual(e12, e22) else b;
-      then
-        b;
-
-    // unary ops
-    case (DAE.UNARY(operator = op1,exp = e1),DAE.UNARY(operator = op2,exp = e2))
-      algorithm
-        b := operatorEqual(op1, op2);
-        b := if b then expStructuralEqual(e1, e2) else b;
-      then
-        b;
-
-    // logical unary ops
-    case (DAE.LUNARY(operator = op1,exp = e1),DAE.LUNARY(operator = op2,exp = e2))
-      algorithm
-        b := operatorEqual(op1, op2);
-        b := if b then expStructuralEqual(e1, e2) else b;
-      then
-        b;
-
-    // relational ops
-    case (DAE.RELATION(exp1 = e11,operator = op1,exp2 = e12),DAE.RELATION(exp1 = e21,operator = op2,exp2 = e22))
-      algorithm
-        b := operatorEqual(op1, op2);
-        b := if b then expStructuralEqual(e11, e21) else b;
-        b := if b then expStructuralEqual(e12, e22) else b;
-      then
-        b;
-
-    // if expressions
-    case (DAE.IFEXP(expCond = e11,expThen = e12,expElse = e13),DAE.IFEXP(expCond = e21,expThen = e22,expElse = e23))
-      algorithm
-        b := expStructuralEqual(e11, e21);
-        b := if b then expStructuralEqual(e12, e22) else b;
-        b := if b then expStructuralEqual(e13, e23) else b;
-      then
-        b;
-
-    // function calls
-    case (DAE.CALL(path = path1,expLst = expl1),DAE.CALL(path = path2,expLst = expl2))
-      algorithm
-        b := AbsynUtil.pathEqual(path1, path2);
-        b := if b then expStructuralEqualList(expl1, expl2) else b;
-      then
-        b;
-    case (DAE.RECORD(path = path1,exps = expl1),DAE.RECORD(path = path2,exps = expl2))
-      algorithm
-        b := AbsynUtil.pathEqual(path1, path2);
-        b := if b then expStructuralEqualList(expl1, expl2) else b;
-      then
-        b;
-    // partially evaluated functions
-    case (DAE.PARTEVALFUNCTION(path = path1,expList = expl1),DAE.PARTEVALFUNCTION(path = path2,expList = expl2))
-      algorithm
-        b := AbsynUtil.pathEqual(path1, path2);
-        b := if b then expStructuralEqualList(expl1, expl2) else b;
-      then
-        b;
-
-    // arrays
-    case (DAE.ARRAY(ty = tp1,array = expl1),DAE.ARRAY(ty = tp2,array = expl2))
-      algorithm
-        b := valueEq(tp1, tp2);
-        b := if b then expStructuralEqualList(expl1, expl2) else b;
-      then
-        b;
-
-    // matrix
-    case (DAE.MATRIX(matrix = explstlst1), DAE.MATRIX(matrix = explstlst2))
-      then
-        expStructuralEqualListLst(explstlst1,explstlst2);
-
-    // ranges [start:stop]
-    case (DAE.RANGE(start = e11,step = NONE(),stop = e13),
-          DAE.RANGE(start = e21,step = NONE(),stop = e23))
-      algorithm
-        b := expStructuralEqual(e11, e21);
-        b := if b then expStructuralEqual(e13, e23) else b;
-      then
-        b;
-
-    // ranges [start:step:stop]
-    case (DAE.RANGE(start = e11,step = SOME(e12),stop = e13),
-          DAE.RANGE(start = e21,step = SOME(e22),stop = e23))
-      algorithm
-        b := expStructuralEqual(e11, e21);
-        b := if b then expStructuralEqual(e12, e22) else b;
-        b := if b then expStructuralEqual(e13, e23) else b;
-      then
-        b;
-
-    // tuples
-    case (DAE.TUPLE(PR = expl1),DAE.TUPLE(PR = expl2))
-      then expStructuralEqualList(expl1, expl2);
-
-    // casting
-    case (DAE.CAST(ty = tp1,exp = e1),DAE.CAST(ty = tp2,exp = e2))
-      algorithm
-        b := valueEq(tp1, tp2);
-        b := if b then expStructuralEqual(e1, e2) else b;
-      then
-        b;
-
-    // array subscripts
-    case (DAE.ASUB(exp = e1,sub = subs1),DAE.ASUB(sub = subs2))
-      algorithm
-        ae1 := list(Expression.getSubscriptExp(sub) for sub in subs1);
-        ae2 := list(Expression.getSubscriptExp(sub) for sub in subs2);
-        b := expStructuralEqual(e1, e1);
-        b := if b then expStructuralEqualList(ae1, ae2) else b;
-      then
-        b;
-
-    // size(a)
-    case (DAE.SIZE(exp = e1,sz = NONE()),DAE.SIZE(exp = e2,sz = NONE()))
-      then expStructuralEqual(e1, e2);
-
-    // size(a, dim)
-    case (DAE.SIZE(exp = e1,sz = SOME(e11)),DAE.SIZE(exp = e2,sz = SOME(e22)))
-      algorithm
-        b := expStructuralEqual(e1, e2);
-        b := if b then expStructuralEqual(e11, e22) else b;
-      then
-        b;
-
-
-    case (DAE.REDUCTION(),DAE.REDUCTION())
-      algorithm
-        // Reductions contain too much information to compare equality in a sane manner
-        res := valueEq(inExp1,inExp2);
-      then
-        res;
-
-    // end id
-    /*// everything else failed, try structural equality
-    case (e1,e2)
-      algorithm
-        equality(e1 = e2);
-      then true;
-    case (e1,e2)
-      algorithm
-        failure(equality(e1 = e2));
-      then false;
-    */
-    // not equal
-    case (DAE.METARECORDCALL(path = path1,args = expl1),DAE.METARECORDCALL(path = path2,args = expl2))
-      algorithm
-        b := AbsynUtil.pathEqual(path1, path2);
-        b := if b then expStructuralEqualList(expl1, expl2) else b;
-      then
-        b;
-
-    case (DAE.BOX(e1),DAE.BOX(e2))
-      then expStructuralEqual(e1, e2);
-
-    case (DAE.UNBOX(exp=e1),DAE.UNBOX(exp=e2))
-      then expStructuralEqual(e1, e2);
-
-    case (DAE.SHARED_LITERAL(index=i1),DAE.SHARED_LITERAL(index=i2)) then intEq(i1,i2);
-
-    else false;
-  end match;
-end expStructuralEqual;
-
-public function expStructuralEqualList
-"Returns true if the two lists of expressions are structural equal."
-  input list<DAE.Exp> inExp1;
-  input list<DAE.Exp> inExp2;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match (inExp1,inExp2)
-    local
-      DAE.Exp e1,e2;
-      list<DAE.Exp> es1,es2;
-    case ({},{}) then true;
-    case (e1::es1,e2::es2) guard expStructuralEqual(e1,e2)
-      then
-        expStructuralEqualList(es1, es2);
-    else false;
-  end match;
-end expStructuralEqualList;
-
-protected function expStructuralEqualListLst
-"Returns true if the two lists of lists of expressions are structural equal."
-  input list<list<DAE.Exp>> inExp1;
-  input list<list<DAE.Exp>> inExp2;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match (inExp1,inExp2)
-    local
-      list<DAE.Exp> e1,e2;
-      list<list<DAE.Exp>> es1,es2;
-    case ({},{}) then true;
-    case (e1::es1,e2::es2) guard expStructuralEqualList(e1,e2)
-      then
-        expStructuralEqualListLst(es1, es2);
-    else false;
-  end match;
-end expStructuralEqualListLst;
 
 public function expContainsList
   input list<DAE.Exp> expl;
@@ -10012,29 +8709,6 @@ algorithm
   end match;
 end isExpCref;
 
-public function isExpCrefOrIfExp
-"Returns true if expression is a componentRef or an if expression"
-  input DAE.Exp e;
-  output Boolean res;
-algorithm
-  res := match e
-    case DAE.CREF(_,_) then true;
-    case DAE.IFEXP(_,_,_) then true;
-    else false;
-  end match;
-end isExpCrefOrIfExp;
-
-public function isExpIfExp
-"Returns true if expression is an if expression"
-  input DAE.Exp e;
-  output Boolean res;
-algorithm
-  res := match e
-    case DAE.IFEXP() then true;
-    else false;
-  end match;
-end isExpIfExp;
-
 public function operatorEqual
 "Helper function to expEqual."
   input DAE.Operator inOperator1;
@@ -10060,20 +8734,6 @@ algorithm
   end match;
 end arrayContainZeroDimension;
 
-public function arrayContainWholeDimension
-  "Checks if a list of dimensions contain a wholedim, i.e. NONE."
-  input DAE.Dimensions inDim;
-  output Boolean wholedim;
-algorithm
-  wholedim := match inDim
-    local
-      DAE.Dimensions rest_dims;
-    case DAE.DIM_UNKNOWN() :: _ then true;
-    case _ :: rest_dims then arrayContainWholeDimension(rest_dims);
-    else false;
-  end match;
-end arrayContainWholeDimension;
-
 public function isArrayType
 "Returns true if inType is an T_ARRAY"
   input DAE.Type inType;
@@ -10095,32 +8755,6 @@ algorithm
     else false;
   end match;
 end isRecordType;
-
-public function isNotComplex "returns true if the exp is 1-dimensional"
-  input DAE.Exp e;
-  output Boolean b;
-algorithm
-  b := match e
-    local
-      Boolean b2;
-      DAE.Exp e2;
-    case DAE.CALL()
-      then
-        false;
-    case DAE.RECORD()
-      then
-        false;
-    case DAE.ARRAY()
-      then
-        false;
-    case DAE.CAST(exp=e2)
-      algorithm
-        b2 := isNotComplex(e2);
-      then b2;
-    else
-      true;
-  end match;
-end isNotComplex;
 
 public function isRealType
  "Return true if the type is Real."
@@ -10173,57 +8807,6 @@ algorithm
   end match;
 end dimsEqual;
 
-public function dimsEqualAllowZero
-"Returns whether two dimensions are equal or not.
- 0 == anydim is allowed"
-  input DAE.Dimensions dims1;
-  input DAE.Dimensions dims2;
-  output Boolean res;
-algorithm
-  res := match(dims1, dims2)
-    local
-      DAE.Dimension d1, d2;
-      DAE.Dimensions dl1, dl2;
-
-    case ({}, {}) then true;
-    case (d1::dl1, d2::dl2) guard dimensionsEqualAllowZero(d1, d2)
-      then
-        dimsEqualAllowZero(dl1, dl2);
-    else false;
-  end match;
-end dimsEqualAllowZero;
-
-public function dimensionsEqualAllowZero
-"Returns whether two dimensions are equal or not.
- 0 == anyDim is allowed"
-  input DAE.Dimension dim1;
-  input DAE.Dimension dim2;
-  output Boolean res;
-algorithm
-  res := match(dim1, dim2)
-    local
-      Boolean b;
-      Integer d1, d2;
-
-    case (DAE.DIM_UNKNOWN(), _) then true;
-    case (_, DAE.DIM_UNKNOWN()) then true;
-    case (DAE.DIM_EXP(), _) then true;
-    case (_, DAE.DIM_EXP()) then true;
-
-    else
-      algorithm
-        d1 := dimensionSize(dim1);
-        d2 := dimensionSize(dim2);
-        b := boolOr(
-              intEq(d1, d2),
-              boolOr(
-                boolAnd(intEq(d1,0), intNe(d2,0)),
-                boolAnd(intEq(d2,0), intNe(d1,0))));
-      then
-        b;
-  end match;
-end dimensionsEqualAllowZero;
-
 public function dimensionsKnownAndEqual
   "Checks that two dimensions are specified and equal."
   input DAE.Dimension dim1;
@@ -10273,38 +8856,6 @@ algorithm
   end match;
 end dimensionKnown;
 
-public function dimensionKnownAndNonZero
-  "Checks whether a dimensions is known or not."
-  input DAE.Dimension dim;
-  output Boolean known;
-algorithm
-  known := match dim
-    case DAE.DIM_EXP(exp = DAE.ICONST(0)) then false;
-    case DAE.DIM_INTEGER(0) then false;
-    else dimensionKnown(dim);
-  end match;
-end dimensionKnownAndNonZero;
-
-public function dimensionsKnownAndNonZero
-  "Checks whether all dimensions are known or not."
-  input list<DAE.Dimension> dims;
-  output Boolean allKnown;
-algorithm
-  allKnown := List.all(dims, dimensionKnownAndNonZero);
-end dimensionsKnownAndNonZero;
-
-public function dimensionUnknownOrExp
-  "Checks whether a dimensions is known or not."
-  input DAE.Dimension dim;
-  output Boolean known;
-algorithm
-  known := match dim
-    case DAE.DIM_UNKNOWN() then true;
-    case DAE.DIM_EXP() then true;
-    else false;
-  end match;
-end dimensionUnknownOrExp;
-
 public function dimensionUnknown
   input DAE.Dimension inDimension;
   output Boolean outUnknown;
@@ -10344,20 +8895,6 @@ algorithm
     if not areConstant then return; end if;
   end for;
 end subscriptConstants;
-
-public function isValidSubscript
-  "Checks if an expression is a valid subscript, i.e. an integer or enumeration
-  literal."
-  input DAE.Exp inSub;
-  output Boolean isValid;
-algorithm
-  isValid := match inSub
-    case DAE.ICONST() then true;
-    case DAE.ENUM_LITERAL() then true;
-    case DAE.BCONST() then true;
-    else false;
-  end match;
-end isValidSubscript;
 
 public function subscriptContain "This function checks whether sub2 contains sub1 or not(DAE.WHOLEDIM())"
   input list<DAE.Subscript> issl1;
@@ -10644,23 +9181,6 @@ algorithm
   end match;
 end traverseReductionIterators;
 
-public function simpleCrefName
-  input DAE.Exp exp;
-  output String name;
-algorithm
-  DAE.CREF(componentRef=DAE.CREF_IDENT(ident=name,subscriptLst={})) := exp;
-end simpleCrefName;
-
-public function isTailCall
-  input DAE.Exp exp;
-  output Boolean isTail;
-algorithm
-  isTail := match exp
-    case DAE.CALL(attr=DAE.CALL_ATTR(tailCall=DAE.TAIL())) then true;
-    else false;
-  end match;
-end isTailCall;
-
 public function complexityTraverse
   input DAE.Exp exp;
   input Integer complexity;
@@ -10937,21 +9457,6 @@ algorithm
   end match;
 end isNotWild;
 
-public function dimensionsToExps "Takes a list of dimensions and select the expressions dimensions, returning a list of expressions"
-  input list<DAE.Dimension> dims;
-  output list<DAE.Exp> exps = {};
-algorithm
-  for d in dims loop
-    exps := match d
-      local
-        DAE.Exp exp;
-      case DAE.DIM_EXP(exp) then exp::exps;
-      else exps;
-    end match;
-  end for;
-  exps := listReverse(exps);
-end dimensionsToExps;
-
 public function splitRecord
   "Splits a record into its elements. Works for crefs, records constructor calls, and casts of the same"
   input DAE.Exp inExp;
@@ -11013,176 +9518,6 @@ algorithm
     else ({inExp},false);
   end match;
 end splitArray;
-
-public function equationExpEqual
-  input DAE.EquationExp exp1;
-  input DAE.EquationExp exp2;
-  output Boolean b;
-algorithm
-  b := match (exp1,exp2)
-    local
-      DAE.Exp e1,e2,e3,e4;
-    case (DAE.PARTIAL_EQUATION(e1),DAE.PARTIAL_EQUATION(e2)) then ExpressionBasics.expEqual(e1,e2);
-    case (DAE.RESIDUAL_EXP(e1),DAE.RESIDUAL_EXP(e2)) then ExpressionBasics.expEqual(e1,e2);
-    case (DAE.EQUALITY_EXPS(e1,e2),DAE.EQUALITY_EXPS(e3,e4)) then ExpressionBasics.expEqual(e1,e3) and ExpressionBasics.expEqual(e2,e4);
-    else false;
-  end match;
-end equationExpEqual;
-
-public function promoteExp
-  "This function corresponds to the promote function described in the Modelica
-   spec. It takes an expression, the type of the expression and a number of
-   dimensions, and adds dimensions of size 1 to the right of the expression
-   until the expression has as many dimensions as given. It also returns the
-   type of the promoted expression. E.g.:
-
-     promoteExp({1, 2, 3}, Integer[3], 3) =>
-        ({{{1}}, {{2}}, {{3}}}, Integer[3,1,1])
-
-   The reason why this function takes a type instead of using the type of the
-   expression is because it's used by Static.promoteExp, which already knows the
-   type."
-  input DAE.Exp inExp;
-  input DAE.Type inType;
-  input Integer inDims;
-  output DAE.Exp outExp;
-  output DAE.Type outType;
-algorithm
-  (outExp, outType) := matchcontinue inDims
-    local
-      Integer dims_to_add;
-      DAE.Type ty, res_ty;
-      DAE.Exp exp;
-      list<DAE.Type> tys;
-      list<DAE.Dimension> dims, added_dims;
-      Boolean is_array_ty;
-
-    case _
-      algorithm
-        // Figure out how many dimensions we need to add.
-        dims_to_add := inDims - Types.numberOfDimensions(inType);
-        // If the expression already has at least as many dimensions as we want,
-        // fail and return the unchanged expression.
-        true := dims_to_add > 0;
-
-        // Construct all the types we will need here, to avoid having to
-        // construct new types for all the subexpressions created.
-
-        // Add as many dimensions of size 1 as needed.
-        added_dims := List.fill(DAE.DIM_INTEGER(1), dims_to_add);
-        // Append the dimensions from the type and the added dimensions.
-        dims := listAppend(TypesDump.getDimensions(inType), added_dims);
-        // Construct the result type.
-        ty := Types.arrayElementType(inType);
-        res_ty := Types.liftArrayListDims(ty, dims);
-        // Construct the expression types.
-        ty := Types.simplifyType(ty);
-        tys := makePromotedTypes(dims, ty, {});
-
-        // Use the constructed types to promote the expression.
-        is_array_ty := Types.isArray(inType);
-        exp := promoteExp2(inExp, is_array_ty, inDims, tys);
-      then
-        (exp, res_ty);
-
-    else (inExp, inType);
-
-  end matchcontinue;
-end promoteExp;
-
-protected function makePromotedTypes
-  "Creates a lift of types given a list of dimensions and an element type. The
-   types are created by removing the head of the dimension list one by one and
-   creating types from the remaining dimensions. E.g.:
-
-     makePromotedTypes({[2], [3], [1]}, Real) =>
-        {Real[2,3,1], Real[3,1], Real[1]}
-   "
-  input list<DAE.Dimension> inDimensions;
-  input DAE.Type inElementType;
-  input list<DAE.Type> inAccumTypes;
-  output list<DAE.Type> outAccumTypes;
-algorithm
-  outAccumTypes := match inDimensions
-    local
-      list<DAE.Dimension> rest_dims;
-      DAE.Type ty;
-
-    case _ :: rest_dims
-      algorithm
-        ty := DAE.T_ARRAY(inElementType, inDimensions);
-      then
-        makePromotedTypes(rest_dims, inElementType, ty :: inAccumTypes);
-
-    case {} then listReverse(inAccumTypes);
-
-  end match;
-end makePromotedTypes;
-
-protected function promoteExp2
-  "Helper function to promoteExp."
-  input DAE.Exp inExp;
-  input Boolean inIsArray;
-  input Integer inDims;
-  input list<DAE.Type> inTypes;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match(inExp, inIsArray, inTypes)
-    local
-      DAE.Type ty;
-      list<DAE.Exp> expl;
-      list<DAE.Type> rest_ty;
-
-    // No types left, we're done!
-    case (_, _, {}) then inExp;
-
-    // An array, promote each element in the array.
-    case (DAE.ARRAY(_, _, expl), _, ty :: rest_ty)
-      algorithm
-        expl := List.map3(expl, promoteExp2, false, inDims, rest_ty);
-      then
-        DAE.ARRAY(ty, false, expl);
-
-    // An expression with array type, but which is not an array expression. Such
-    // an expression can't be promoted here, so we create a promote call instead.
-    case (_, true, ty :: _)
-      then makePureBuiltinCall("promote", {inExp, DAE.ICONST(inDims)}, ty);
-
-    // Any other expression, call promoteExp3.
-    else promoteExp3(inExp, inTypes);
-
-  end match;
-end promoteExp2;
-
-protected function promoteExp3
-  "Helper function to promoteExp2. Promotes a scalar expression as many times as
-   the number of types given."
-  input DAE.Exp inExp;
-  input list<DAE.Type> inTypes;
-  output DAE.Exp outExp;
-algorithm
-  outExp := match inTypes
-    local
-      DAE.Type ty;
-      list<DAE.Type> rest_ty;
-      DAE.Exp exp;
-
-    // No types left, were' done!
-    case {} then inExp;
-
-    // Only one type left, create a scalar array with it.
-    case {ty} then makeArray({inExp}, ty, true);
-
-    // Several types left. Promote the expression using the rest of the types,
-    // and then create an non-scalar array of the expression with the first type.
-    case ty :: rest_ty
-      algorithm
-        exp := promoteExp3(inExp, rest_ty);
-      then
-        makeArray({exp}, ty, false);
-
-  end match;
-end promoteExp3;
 
 public function matrixToArray
   input DAE.Exp inMatrix;
@@ -11246,17 +9581,6 @@ algorithm
   end match;
 end transposeArray;
 
-public function getCrefFromCrefOrAsub
-  "Get the cref from an expression that might be ASUB. If so, return the base CREF (this function does *not* always return a CREF with the same type as the full expression)."
-  input DAE.Exp exp;
-  output DAE.ComponentRef cr;
-algorithm
-  cr := match exp
-    case DAE.CREF(componentRef=cr) then cr;
-    case DAE.ASUB(exp=DAE.CREF(componentRef=cr)) then cr;
-  end match;
-end getCrefFromCrefOrAsub;
-
 public function arrayElements
   "Returns the array elements of an expression."
   input DAE.Exp inExp;
@@ -11287,14 +9611,6 @@ algorithm
 
   end match;
 end arrayElements;
-
-public function arrayContent
-  "Returns the contents of an array expression, i.e. a list of expressions."
-  input DAE.Exp inExp;
-  output list<DAE.Exp> outContent;
-algorithm
-  DAE.ARRAY(array = outContent) := inExp;
-end arrayContent;
 
 public function fromAbsynExp
 "@author: adrpo
@@ -11717,16 +10033,6 @@ algorithm
     else (inExp,inTpl);
   end match;
 end renameExpCrefIdent;
-
-public function emptyToWild
-  input DAE.Exp exp;
-  output DAE.Exp outExp;
-protected
-  DAE.Type ty;
-algorithm
-  ty := typeof(exp);
-  outExp := if Types.isZeroLengthArray(ty) then DAE.CREF(DAE.WILD(),ty) else exp;
-end emptyToWild;
 
 public function makeVectorCall
   input DAE.Exp exp;
@@ -12408,18 +10714,6 @@ algorithm
   outExp := ExpressionSimplify.simplify1(outExp);
 end typeCast;
 
-public function typeCastElements
-  input DAE.Exp inExp;
-  input DAE.Type inType;
-  output DAE.Exp outExp;
-protected
-  DAE.Type ty;
-algorithm
-  ty := typeof(inExp);
-  ty := Types.setArrayElementType(ty, inType);
-  outExp := typeCast(inExp, ty);
-end typeCastElements;
-
 public function expandRange
   "Expands a range expression into its elements:
     expandRange(1:4) => {1, 2, 3, 4}"
@@ -12545,39 +10839,6 @@ algorithm
   outContinue := not outContainsCall;
 end containsAnyCall_traverser;
 
-public function containsCallTo
-  "Returns true if the given expression contains any function calls,
-   otherwise false."
-  input DAE.Exp inExp;
-  input Absyn.Path path;
-  output Boolean outContainsCall;
-algorithm
-  (_, (_,outContainsCall)) := traverseExpTopDown(inExp, containsCallTo_traverser, (path,false));
-end containsCallTo;
-
-protected function containsCallTo_traverser
-  input DAE.Exp inExp;
-  input tuple<Absyn.Path,Boolean> inTpl;
-  output DAE.Exp outExp = inExp;
-  output Boolean outContinue = false;
-  output tuple<Absyn.Path,Boolean> outTpl = inTpl;
-protected
-  Boolean containsCall;
-  Absyn.Path path;
-algorithm
-  (path,containsCall) := outTpl;
-  if containsCall then
-    return;
-  end if;
-  outContinue := match inExp
-    case DAE.CALL() then AbsynUtil.pathEqual(path,inExp.path);
-    else true;
-  end match;
-  if not outContinue then
-    outTpl := (path,false);
-  end if;
-end containsCallTo_traverser;
-
 public function rangeSize
   "Tries to figure out the size of a range expression. Either return the size or
    fails."
@@ -12610,34 +10871,6 @@ algorithm
   end match;
 end rangeSize;
 
-public function isInvariantExpNoTraverse "For use with traverseExp"
-  input output DAE.Exp e;
-  input output Boolean b;
-algorithm
-  if not b then
-    return;
-  end if;
-  b := match e
-    case DAE.ICONST() then true;
-    case DAE.RCONST() then true;
-    case DAE.SCONST() then true;
-    case DAE.BCONST() then true;
-    case DAE.ENUM_LITERAL() then true;
-    case DAE.BINARY() then true;
-    case DAE.UNARY() then true;
-    case DAE.LBINARY() then true;
-    case DAE.LUNARY() then true;
-    case DAE.RELATION() then true;
-    case DAE.IFEXP() then true;
-    case DAE.CALL(path=Absyn.FULLYQUALIFIED()) then true;
-    case DAE.PARTEVALFUNCTION(path=Absyn.FULLYQUALIFIED()) then true;
-    case DAE.ARRAY() then true;
-    case DAE.MATRIX() then true;
-    case DAE.RANGE() then true;
-    else false;
-  end match;
-end isInvariantExpNoTraverse;
-
 public function findCallIsInlineAfterIndexReduction
   input output DAE.Exp e;
   output Boolean cont;
@@ -12651,24 +10884,6 @@ algorithm
   end if;
   cont := not res;
 end findCallIsInlineAfterIndexReduction;
-
-public function tupleHead
-  input DAE.Exp exp;
-  input DAE.Properties prop;
-  output DAE.Exp outExp;
-  output DAE.Properties outProp;
-algorithm
-  (outExp, outProp) := match (exp, prop)
-    local
-      DAE.Type ty;
-
-    case (DAE.Exp.TUPLE(_ :: _), DAE.Properties.PROP_TUPLE())
-      then (listHead(exp.PR), Types.propTupleFirstProp(prop));
-    case (_, DAE.Properties.PROP_TUPLE(type_ = DAE.T_TUPLE(types = ty :: _)))
-      then (DAE.Exp.TSUB(exp, 1, ty), Types.propTupleFirstProp(prop));
-    else (exp, prop);
-  end match;
-end tupleHead;
 
 public function isSimpleLiteralValue "A value that requires nothing special during code generation. String literals are special and not included."
   input DAE.Exp exp;

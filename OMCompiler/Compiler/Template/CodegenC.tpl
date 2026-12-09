@@ -1548,26 +1548,18 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
     case "" then
       <<
       #if defined(OPENMODELICA_XML_FROM_FILE_AT_RUNTIME)
-      data->modelData->initXMLData = NULL;
       data->modelData->modelDataXml.infoXMLData = NULL;
       #else
       #if defined(_MSC_VER) /* handle joke compilers */
       {
       /* for MSVC we encode a string like char x[] = {'a', 'b', 'c', '\0'} */
       /* because the string constant limit is 65535 bytes */
-      static const char contents_init[] =
-        #include "<%fileNamePrefix%>_init.c"
-        ;
       static const char contents_info[] =
         #include "<%fileNamePrefix%>_info.c"
         ;
-        data->modelData->initXMLData = contents_init;
         data->modelData->modelDataXml.infoXMLData = contents_info;
       }
       #else /* handle real compilers */
-      data->modelData->initXMLData =
-      #include "<%fileNamePrefix%>_init.c"
-        ;
       data->modelData->modelDataXml.infoXMLData =
       #include "<%fileNamePrefix%>_info.c"
         ;
@@ -1579,7 +1571,6 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
       >>
     else
       <<
-      data->modelData->initXMLData = NULL;
       data->modelData->modelDataXml.infoXMLData = NULL;
       GC_asprintf(&data->modelData->modelDataXml.fileName, "%s/<%fileNamePrefix%>_info.json", data->modelData->resourcesDir);
       >>
@@ -1728,7 +1719,7 @@ end hasStructuralUpdate;
 template functionUpdateStructuralParameters(list<SimVar> intParamVars, list<SimVar> inputVars, Text modelNamePrefixStr)
  "The size parameters $DIM_k of derived dimensions of resizable arrays (N-1),
   the calculated size parameters (s.n = N), and the number of scalar inputs if an input is a resizable array.
-  The runtime calls it after reading the init.xml, before it computes the sizes
+  The runtime calls it after reading the init file, before it computes the sizes
   of the arrays and allocates them: only the start attributes of the parameters
   exist, possibly changed with -override, so they are what it reads and writes."
 ::=
@@ -1798,44 +1789,6 @@ template fmiAliasIndexTableRef(SimCode simCode, Text modelNamePrefixStr, String 
 ::=
   if boolAnd(SimCodeCodegenUtil.isFMUSimCode(simCode), intGt(n, 0)) then symbolName(modelNamePrefixStr,'fmi<%ty%>AliasIndexes') else "NULL"
 end fmiAliasIndexTableRef;
-
-template functionSimProfDef(SimEqSystem eq, Integer value, Text &reverseProf)
-  "Generates function in simulation file."
-::=
-  match eq
-  case SES_MIXED(__) then
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%index%>;<%\n%>'
-    <<
-    #define SIM_PROF_EQ_<%index%> <%value%><%\n%>
-    >>
-  // no dynamic tearing
-  case SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing=NONE()) then
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%ls.index%>;<%\n%>'
-    <<
-    #define SIM_PROF_EQ_<%ls.index%> <%value%><%\n%>
-    >>
-  case SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing=NONE()) then
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%nls.index%>;<%\n%>'
-    <<
-    #define SIM_PROF_EQ_<%nls.index%> <%value%><%\n%>
-    >>
-  // dynamic tearing
-  case SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing = SOME(at as LINEARSYSTEM(__))) then
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%ls.index%>;<%\n%>'
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%at.index%>;<%\n%>'
-    <<
-    #define SIM_PROF_EQ_<%ls.index%> <%value%><%\n%>
-    #define SIM_PROF_EQ_<%at.index%> <%value%><%\n%>
-    >>
-  case SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing = SOME(at as NONLINEARSYSTEM(__))) then
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%nls.index%>;<%\n%>'
-    let &reverseProf += 'data->modelData->equationInfo_reverse_prof_index[<%value%>] = <%at.index%>;<%\n%>'
-    <<
-    #define SIM_PROF_EQ_<%nls.index%> <%value%><%\n%>
-    #define SIM_PROF_EQ_<%at.index%> <%value%><%\n%>
-    >>
-  end match
-end functionSimProfDef;
 
 template variableDefinitions(ModelInfo modelInfo, list<BackendDAE.TimeEvent> timeEvents)
   "Generates global data in simulation file."
@@ -1974,23 +1927,6 @@ let &sub = buffer ""
   end match
 end globalDataVarDefine;
 
-template globalDataAliasVarArray(String _type, String _name, list<SimVar> items)
-  "Generates array with variable names in global data section."
-::=
-  match items
-  case {} then
-    <<
-      <%_type%> <%_name%>[1] = {{0,0,-1}};
-    >>
-  case items then
-    <<
-      <%_type%> <%_name%>[<%listLength(items)%>] = {
-        <%items |> var as SIMVAR(__) => '{<%aliasVarNameType(aliasvar)%>,<%index%>}'; separator=",\n"%>
-      };
-    >>
-  end match
-end globalDataAliasVarArray;
-
 template symJacDefinition(list<JacobianMatrix> JacobianMatrices, String modelNamePrefix) "template variableDefinitionsJacobians
   Generates defines for jacobian vars."
 ::=
@@ -2018,26 +1954,6 @@ template symJacDefinition(list<JacobianMatrix> JacobianMatrices, String modelNam
   #endif
   >>
 end symJacDefinition;
-
-template aliasVarNameType(AliasVariable var)
-  "Generates type of alias."
-::=
-let &sub = buffer ""
-  match var
-  case NOALIAS() then
-    <<
-    0,0
-    >>
-  case ALIAS(__) then
-    <<
-    &<%cref(varName, &sub)%>,0
-    >>
-  case NEGATEDALIAS(__) then
-    <<
-    &<%cref(varName, &sub)%>,1
-    >>
-  end match
-end aliasVarNameType;
 
 template functionCallExternalObjectDestructors(ExtObjInfo extObjInfo, String modelNamePrefix)
   "Generates function in simulation file."
@@ -7118,32 +7034,6 @@ template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, C
   else ''
 end resizableColFillBase;
 
-template seedSizeAssignments(ComponentRef seed, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
-::=
-match context
-  case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
-    match simVarFromHT(crefStripSubs(seed), jacHT)
-    case v as SIMVAR(varKind=BackendDAE.JAC_VAR())
-    case v as SIMVAR(varKind=BackendDAE.JAC_TMP_VAR())
-    case v as SIMVAR(varKind=BackendDAE.SEED_VAR()) then
-      let dims = (List.zip(crefDims(seed), crefSubs(seed)) |> (dim, sub) hasindex i0 => dimensionSizeAssignment(dim, sub, v.index, i0, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator="*")
-      let &preExp += 'number_of_entries += <%if stringEq(dims, '') then '1' else dims%>;<%\n%> /*<%jacSparsityIndex(crefStripSubs(seed), context)%>*/' // ToDo: multiply size of iterator here
-      <<
-
-      >>
-    else 'NOT FOUND'
-end seedSizeAssignments;
-
-template dimensionSizeAssignment(Dimension dim, DAE.Subscript sub, Integer var_index, Integer dim_index, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
-::=
-  let tmp_name = 's<%var_index%>_<%dim_index%>'
-  let dim_exp = dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  let &varDecls += 'size_t <%tmp_name%> = <%dim_exp%>;<%\n%>'
-  match sub
-    case INDEX() then '1'
-    else tmp_name
-end dimensionSizeAssignment;
-
 template initialAnalyticJacobians(list<JacobianColumn> jacobianColumn, list<SimVar> seedVars, String matrixname, SparsityPattern sparsepattern, list<list<Integer>> colorList, Integer maxColor, String modelNamePrefix, String fileNamePrefix, Boolean isAdjoint, Boolean isBidirectional, Integer adjointJacobianIndex, String adjointMatrixName)
 "template initialAnalyticJacobians
   This template generates source code for functions that initialize the sparse-pattern for a single jacobian.
@@ -7380,94 +7270,6 @@ template readSPColors(list<list<Integer>> colorList, String arrayName, String ma
   <%colorArray%>
   >>
 end readSPColors;
-
-template equation_arrayFormat(SimEqSystem eq, String name, Context context, Integer arrayIndex, Text &eqArray, Text &eqfuncs, String modelNamePrefix, Boolean init)
- "Generates an equation.
-  This template should not be used for a SES_RESIDUAL.
-  Residual equations are handled differently."
-::=
-  match eq
-  case SES_ALGORITHM(statements={}) then ""
-  else
-  (
-  let ix = equationIndex(eq) /*System.tmpTickIndex(10)*/
-  let &tmp = buffer ""
-  let &varD = buffer ""
-  let &varDFrees = buffer ""
-  let &tempeqns = buffer ""
-  let &OMC_DISABLE_OPT = buffer ""
-  let() = System.tmpTickResetIndex(0,1) /* Boxed array indices */
-  let disc = match context
-  case SIMULATION_CONTEXT(genDiscrete=true) then 1
-  else 0
-  let x = match eq
-  case e as SES_SIMPLE_ASSIGN(__)
-  case e as SES_SIMPLE_ASSIGN_CONSTRAINTS(__)
-    then equationSimpleAssign(e, context, &varD, &varDFrees, &tempeqns)
-  case e as SES_ARRAY_CALL_ASSIGN(__)
-    then equationArrayCallAssign(e, context, &varD, &varDFrees, &tempeqns)
-  case e as SES_RESIZABLE_ASSIGN(__)
-    then equationGenericAssign(e, context, &varD, &varDFrees, &tempeqns, modelNamePrefix)
-  case e as SES_GENERIC_ASSIGN(__)
-    then equationGenericAssign(e, context, &varD, &varDFrees, &tempeqns, modelNamePrefix)
-  case e as SES_ENTWINED_ASSIGN(__)
-    then equationEntwinedAssign(e, context, &varD, &varDFrees, &tempeqns, modelNamePrefix)
-  case e as SES_IFEQUATION(__)
-    then equationIfEquationAssign(e, context, &varD, &varDFrees, &tempeqns, modelNamePrefix, init)
-  case e as SES_ALGORITHM(__)
-  case e as SES_INVERSE_ALGORITHM(__)
-    then equationAlgorithm(e, context, &varD, &varDFrees, &tempeqns)
-  case e as SES_LINEAR(__)
-    then
-    let &OMC_DISABLE_OPT += 'OMC_DISABLE_OPT<%\n%>'
-    equationLinear(e, context, &varD, &varDFrees)
-  // no dynamic tearing
-  case e as SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing=NONE()) then
-    let &tempeqns += (nls.eqs |> eq => 'void <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA*,threadData_t*);' ; separator = "\n")
-  equationNonlinear(e, context, modelNamePrefix, init)
-  // dynamic tearing
-  case e as SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing = SOME(at as NONLINEARSYSTEM(__))) then
-    let &tempeqns += (nls.eqs |> eq => 'void <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA*,threadData_t*);' ; separator = "\n")
-    let &tempeqns += '<%\n%>'
-    let &tempeqns += (at.eqs |> eq => 'void <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA*,threadData_t*);' ; separator = "\n")
-  equationNonlinear(e, context, modelNamePrefix, init)
-  case e as SES_WHEN(__)
-    then equationWhen(e, context, &varD, &varDFrees, &tempeqns)
-  case e as SES_RESIDUAL(__)
-    then "NOT IMPLEMENTED EQUATION SES_RESIDUAL"
-  case e as SES_FOR_RESIDUAL(__)
-    then "NOT IMPLEMENTED EQUATION SES_FOR_RESIDUAL"
-  case e as SES_GENERIC_RESIDUAL(__)
-    then "NOT IMPLEMENTED EQUATION SES_GENERIC_RESIDUAL"
-  case e as SES_MIXED(__)
-    then equationMixed(e, context, &eqfuncs, modelNamePrefix, init)
-  else
-    error(sourceInfo(), "NOT IMPLEMENTED EQUATION equation_")
-
-  let &eqArray += '<%symbolName(modelNamePrefix,"eqFunction")%>_<%ix%>, <%\n%>'
-  let &varD += addRootsTempArray()
-  let &eqfuncs +=
-  <<
-
-  <%tempeqns%>
-  /*
-   <%dumpEqs(fill(eq,1))%>
-   */
-  <%OMC_DISABLE_OPT%>void <%symbolName(modelNamePrefix,"eqFunction")%>_<%ix%>(DATA *data, threadData_t *threadData)
-  {
-    const int equationIndexes[2] = {1,<%ix%>};
-    <%&varD%>
-    <%equation_withProfile(ix, x)%>
-    _return: OMC_LABEL_UNUSED ;
-    <%varDFrees%>
-  }
-  >>
-  <<
-  // <%symbolName(modelNamePrefix,"eqFunction")%>_<%ix%>(data, threadData);
-  function<%name%>_systems[<%arrayIndex%>](data, threadData);
-  >>
-  )
-end equation_arrayFormat;
 
 template equation_impl(Integer base_idx, Integer sub_idx, SimEqSystem eq, Context context, String modelNamePrefix, Boolean init)
  "Generates an equation.
@@ -7905,6 +7707,8 @@ template equationArrayCallAssign(SimEqSystem eq, Context context,
 <%match eq
 
 case eqn as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
+  let inPlace = arrayAssignInPlace(lhs, exp, context, &varDecls, &varFrees, &auxFunction)
+  if inPlace then inPlace else
   let &preExp = buffer ""
   let expPart = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
   if boolAnd(crefSubIsScalar(lhs.componentRef), isStartCref(lhs.componentRef)) then
@@ -7948,6 +7752,91 @@ case eqn as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
 <%endModelicaLine()%>
 >>
 end equationArrayCallAssign;
+
+template arrayAssignInPlace(Exp lhs, Exp rhs, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "An array equation with a Real array operation as right-hand side, which
+  writes the result into the variable instead of into a new array that is
+  then copied. Empty for other array equations."
+::=
+  match context
+  case SIMULATION_CONTEXT(__) then
+    match lhs
+    case CREF(componentRef = cr) then
+      match expTypeFromExpShort(rhs)
+      case "real" then
+        if boolAnd(crefSubIsScalar(cr), boolNot(isStartCref(cr))) then
+          if isInPlaceArrayOp(rhs) then
+            let &preExp = buffer ""
+            let dest = daeExpCrefLhs(lhs, context, &preExp, &varDecls, &varFrees, &auxFunction, false)
+            let stmt = arrayOpInto(rhs, lhs, dest, context, &preExp, &varDecls, &varFrees, &auxFunction)
+            <<
+            <%preExp%>
+            if (!OMC_ERROR_RAISED()) <%stmt%>
+            >>
+end arrayAssignInPlace;
+
+template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "The statement that writes the Real array operation exp into dest, the array
+  of destExp. The code of the operands goes to preExp. The first array operand
+  that is an operation too is written into dest first."
+::=
+  let expStr = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))
+  match exp
+  case b as BINARY(__) then
+    (match b.operator
+    case ADD_ARR(__)
+    case SUB_ARR(__)
+    case MUL_ARR(__)
+    case DIV_ARR(__) then
+      let fn = match b.operator case ADD_ARR(__) then "add" case SUB_ARR(__) then "sub" case MUL_ARR(__) then "mul" else "div"
+      let a1 = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let a2 = if isInPlaceArrayOp(b.exp1)
+        then arrayOperand(b.exp2, false, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        else arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      '<%fn%>_real_array(&<%a1%>, &<%a2%>, &<%dest%>);'
+    case MUL_ARRAY_SCALAR(__)
+    case ADD_ARRAY_SCALAR(__) then
+      let fn = match b.operator case MUL_ARRAY_SCALAR(__) then "mul" else "add"
+      if isArrayType(typeof(b.exp1)) then
+        let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        '<%fn%>_real_array_scalar(&<%a%>, <%daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)%>, &<%dest%>);'
+      else
+        let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        '<%fn%>_real_array_scalar(&<%a%>, <%sc%>, &<%dest%>);'
+    case SUB_SCALAR_ARRAY(__) then
+      let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      'sub_scalar_real_array(<%sc%>, &<%a%>, &<%dest%>);'
+    case DIV_ARRAY_SCALAR(__) then
+      let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let sc = daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(b.exp2,"\""))
+      'division_real_array_scalar_sim(threadData, &<%a%>, <%sc%>, &<%dest%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial());'
+    case DIV_SCALAR_ARRAY(__) then
+      let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      'div_scalar_real_array(<%sc%>, &<%a%>, &<%dest%>);')
+  case UNARY(exp = e) then
+    let a = arrayOperand(e, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let copy = if isInPlaceArrayOp(e) then "" else 'real_array_copy_data(<%a%>, <%dest%>);<%\n%>'
+    '<%copy%>usub_real_array(&<%dest%>);'
+end arrayOpInto;
+
+template arrayOperand(Exp exp, Boolean intoDest, Exp destExp, Text dest, Text expStr, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "An array operand of an operation that is written into dest: dest itself if
+  intoDest and exp is an operation that arrayOpInto writes into dest first,
+  else the array of exp, which must have the size of dest."
+::=
+  if boolAnd(intoDest, isInPlaceArrayOp(exp)) then
+    let stmt = arrayOpInto(exp, destExp, dest, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &preExp += 'if (!OMC_ERROR_RAISED()) <%stmt%><%\n%>'
+    dest
+  else
+    let a = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &preExp += if sameArraySize(destExp, exp) then "" else 'check_base_array_same_size(threadData, <%dest%>, <%a%>, "<%expStr%>");<%\n%>'
+    a
+end arrayOperand;
 
 template equationResidualAt(Exp exp, Text &varDecls, Text &varFrees, Text &auxFunction, Integer eq_index, Text res_index)
  "like equationResidual with the position in the residual vector as expression"
@@ -8821,15 +8710,6 @@ else
   error(sourceInfo(), 'Target <%target%> is not handled!')
 end simulationMakefile;
 
-template crefM(ComponentRef cr)
- "Generates Modelica equivalent name for component reference."
-::=
-  match cr
-  case CREF_IDENT(ident = "xloc") then CodegenUtil.crefStr(cr)
-  case CREF_IDENT(ident = "time") then "time"
-  else "P" + crefToMStr(cr)
-end crefM;
-
 template simEqAttrIsDiscreteKind(SimEqSystem eq)
 ::=
   match eq
@@ -9095,72 +8975,6 @@ template optimizationComponents1(ClassAttributes classAttribute, SimCode simCode
       >>
     else error(sourceInfo(), 'Unknown Constraint List')
 end optimizationComponents1;
-
-template functionXXX_systemPartial(list<SimEqSystem> derivativEquations, String name, Integer n, String modelNamePrefixStr, ModelInfo modelInfo)
-::=
-    let code =  match modelInfo
-    case MODELINFO(vars=SIMVARS(derivativeVars=ders)) then
-    (ders |> SIMVAR(__) hasindex i0 => equationNames_Partial(SimCodeCodegenUtil.computeDependencies(derivativEquations,name),modelNamePrefixStr,i0,CodegenUtil.crefStr(name)) ; separator="\n")
-<<
-static void <%modelNamePrefixStr%>_function<%name%><%n%>(DATA *data, threadData_t *threadData, int i)
-{
-  switch (i) {
-  <%code%>
-  }
-}
->>
-end functionXXX_systemPartial;
-
-
-template functionXXX_systemsPartial(list<list<SimEqSystem>> eqs, String name, Text &loop, Text &varDecls, Text &varFrees, String modelNamePrefixStr, ModelInfo modelInfo)
-::=
-  let funcs = (eqs |> eq hasindex i0 fromindex 0 => functionXXX_systemPartial(eq,name,i0,modelNamePrefixStr,modelInfo) ; separator="\n")
-  match listLength(eqs)
-  case 0 then //empty case
-    let &loop +=
-        <<
-        /* no <%name%> systems */
-        >>
-    ""
-  case 1 then //1 function
-    let &loop +=
-        <<
-        <%modelNamePrefixStr%>_function<%name%>0(data, threadData,i);
-        >>
-    funcs //just the one function
-  case nFuncs then //2 and more
-    let funcNames = eqs |> e hasindex i0 fromindex 0 => 'function<%name%>_system<%i0%>' ; separator=",\n"
-    let &varDecls += 'int id;<%\n%>'
-
-    let &loop +=
-      /* Text for the loop body that calls the equations */
-      <<
-      for(id=0; id<<%nFuncs%>; id++) {
-        function<%name%>_systems[id](data, threadData);
-      }
-      >>
-    /* Text before the function head */
-    <<
-    <%funcs%>
-    static void (*function<%name%>_systems[<%nFuncs%>])(DATA *data, threadData_t *threadData) = {
-      <%funcNames%>
-    };
-    >>
-end functionXXX_systemsPartial;
-
-template equationNames_Partial(list<SimEqSystem> eqs, String modelNamePrefixStr, Integer i0, String cref_der)
- "Generates an equation.
-  This template should not be used for a SES_RESIDUAL.
-  Residual equations are handled differently."
-::=
-  let odeEqs = eqs |> eq => equationNames_(eq,contextSimulationNonDiscrete,modelNamePrefixStr); separator="\n"
-  <<
-  case <%i0%>:
-    // Assigning <%cref_der%>
-    <%odeEqs%>
-    break;
-  >>
-end equationNames_Partial;
 
 template genericCallBodies(list<SimGenericCall> genericCalls, Context context)
  "Generates the body for a set of generic calls."

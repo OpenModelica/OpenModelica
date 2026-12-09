@@ -364,7 +364,6 @@ in [cmake/packaging/components.cmake](cmake/packaging/components.cmake):
 | `omshell` / `omshellterminal` | `openmodelica-omshell…` | The Qt and the readline shell |
 | `omnotebook` | `openmodelica-omnotebook` | OMNotebook and DrModelica |
 | `omsens` | `openmodelica-omsens` | The OMSens sensitivity-analysis plugin for OMEdit |
-| `omoptim` | `openmodelica-omoptim` | The legacy optimization GUI (off by default) |
 
 Only the components this build actually configured are packed, so a build with
 `-DOM_ENABLE_GUI_CLIENTS=OFF` produces no `omedit` package. Components belonging to the

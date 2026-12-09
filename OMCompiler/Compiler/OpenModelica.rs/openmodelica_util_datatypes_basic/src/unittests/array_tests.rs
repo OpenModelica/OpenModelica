@@ -290,21 +290,6 @@ fn test_filter_none() {
     assert_eq!(*result.borrow(), vec![1, 3, 5]);
 }
 
-// findFirstOnTrue returns Option<T>, not Result
-#[test]
-fn test_find_first_on_true_found() {
-    let a = arr(vec![1, 3, 5, 7, 2]);
-    let result = Array::findFirstOnTrue(a, &|a0| is_greater_than_5(::std::clone::Clone::clone(a0))).unwrap();
-    assert_eq!(result, Some(7));
-}
-
-#[test]
-fn test_find_first_on_true_not_found() {
-    let a = arr(vec![1, 2, 3]);
-    let result = Array::findFirstOnTrue(a, &|a0| is_greater_than_5(::std::clone::Clone::clone(a0))).unwrap();
-    assert_eq!(result, None);
-}
-
 // findFirstOnTrueWithIdx returns (Option<T>, i32), not Result
 #[test]
 fn test_find_first_on_true_with_idx_found() {
@@ -370,7 +355,7 @@ fn test_get_index_first() -> Result<()> {
 #[test]
 fn test_get_member_on_true() -> Result<()> {
     let a = arr(vec![1, 2, 3]);
-    let (val, idx) = Array::getMemberOnTrue(2, a.clone(), &|v, e| Ok(*v == e))?;
+    let (val, idx) = Array::getMemberOnTrue(2, a.clone(), &|v, e| Ok(*v == *e))?;
     assert_eq!(val, 2);
     assert_eq!(idx, 2);
     Ok(())
@@ -398,15 +383,6 @@ fn test_heap_sort_empty() -> Result<()> {
     let a: metamodelica::Array<i32> = arrayFromVec(vec![]);
     let result = Array::heapSort(a)?;
     assert!(result.borrow().is_empty());
-    Ok(())
-}
-
-#[test]
-fn test_insert_list() -> Result<()> {
-    let a = arr(vec![0, 0, 0, 0, 0]);
-    let lst = list![1i32, 2, 3];
-    let result = Array::insertList(a, &lst, 2)?;
-    assert_eq!(*result.borrow(), vec![0, 1, 2, 3, 0]);
     Ok(())
 }
 
@@ -470,33 +446,6 @@ fn test_is_less_equal() {
         ))
         .unwrap()
     );
-}
-
-#[test]
-fn test_join() -> Result<()> {
-    let a = arr(vec![1, 2]);
-    let b = arr(vec![3, 4]);
-    let result = Array::join(a, b)?;
-    assert_eq!(*result.borrow(), vec![1, 2, 3, 4]);
-    Ok(())
-}
-
-#[test]
-fn test_join_empty_first() -> Result<()> {
-    let a: metamodelica::Array<i32> = arrayFromVec(vec![]);
-    let b = arr(vec![1, 2]);
-    let result = Array::join(a, b)?;
-    assert_eq!(*result.borrow(), vec![1, 2]);
-    Ok(())
-}
-
-#[test]
-fn test_join_empty_second() -> Result<()> {
-    let a = arr(vec![1, 2]);
-    let b: metamodelica::Array<i32> = arrayFromVec(vec![]);
-    let result = Array::join(a, b)?;
-    assert_eq!(*result.borrow(), vec![1, 2]);
-    Ok(())
 }
 
 // map returns Array<TO>, not Result
@@ -596,23 +545,6 @@ fn test_reduce() -> Result<()> {
     let a = arr(vec![1, 2, 3, 4]);
     let result = Array::reduce(a, &add)?;
     assert_eq!(result, 10);
-    Ok(())
-}
-
-// remove is fail-able because Array.mo asserts `true := index <= len and index >= 1`.
-#[test]
-fn test_remove() -> Result<()> {
-    let a = arr(vec![1, 2, 3, 4]);
-    let result = Array::remove(a, 2)?;
-    assert_eq!(*result.borrow(), vec![1, 3, 4]);
-    Ok(())
-}
-
-#[test]
-fn test_remove_single_element() -> Result<()> {
-    let a = arr(vec![1]);
-    let result = Array::remove(a, 1)?;
-    assert!(result.borrow().is_empty());
     Ok(())
 }
 

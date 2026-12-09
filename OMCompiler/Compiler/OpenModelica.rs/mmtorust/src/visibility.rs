@@ -77,6 +77,14 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     // openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs → which discrete
     // variables the event iteration compares.
     "SimCodeCodegenUtil.isCommonSubexpression",
+    // openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/{errors,closures}.rs
+    // → operator priorities for parentheses, function reference names.
+    "ExpressionBasics.priority",
+    "ComponentReference.crefToPath",
+    // openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/external_calls.rs
+    // → call attributes of the builtin abs/div/mod operators.
+    "DAE.callAttrBuiltinInteger",
+    "DAE.callAttrBuiltinReal",
     // openmodelica_gendoc/src/{icons,main}.rs → the documentation generator
     // instantiates a library once and renders each class' icon from the model
     // instance, then drops the top scope.

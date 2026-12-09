@@ -71,7 +71,7 @@ struct Func {
 /// The generated `OpenModelicaScriptingAPI.mo` wrapper renames outputs to
 /// `res1`, `res2`, … so the names OMEdit relies on (e.g.
 /// `convertUnits_res.scaleFactor`) survive only in the original definition in
-/// `ModelicaBuiltin.mo`/`NFModelicaBuiltin.mo`. We parse that separately (it is
+/// `NFModelicaBuiltin.mo`. We parse that separately (it is
 /// not part of the compiler sources mmtorust translates) and walk the
 /// `OpenModelica` subtree.
 ///

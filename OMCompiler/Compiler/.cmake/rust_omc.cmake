@@ -100,10 +100,28 @@ endforeach()
 # artifacts are pure overhead for a from-scratch CI build and bloat the cache).
 # It only changes the *defaults* of RUST_OMC_PROFILE / RUST_OMC_INCREMENTAL, so
 # either can still be overridden explicitly on the command line.
-option(RUST_OMC_CI "CI build of the Rust omc: default to the release profile with cargo incremental compilation disabled." OFF)
+# It also fails on a Cargo.lock that does not match its manifests: the builds
+# update only the working copy's, and the source tarball vendors with --locked.
+option(RUST_OMC_CI "CI build of the Rust omc: default to the release profile with cargo incremental compilation disabled, and check Cargo.lock." OFF)
 if(RUST_OMC_CI)
   set(_rust_omc_profile_default "release")
   set(_rust_omc_incremental_default OFF)
+  get_filename_component(_rust_simrt_src ${RUST_SIMRT_SRC_DIR} ABSOLUTE)
+  file(GLOB _rust_locks
+       ${RUST_OMC_SRC_DIR}/Cargo.lock ${RUST_OMC_SRC_DIR}/*/Cargo.lock
+       ${_rust_simrt_src}/Cargo.lock ${_rust_simrt_src}/*/Cargo.lock)
+  foreach(_lock ${_rust_locks})
+    get_filename_component(_dir ${_lock} DIRECTORY)
+    # The compiler workspace loads only with the placeholders above.
+    if(_dir STREQUAL RUST_OMC_SRC_DIR)
+      set(_dir ${RUST_OMC_DIR})
+    endif()
+    execute_process(COMMAND ${CARGO_EXECUTABLE} metadata --locked --format-version 1
+                    WORKING_DIRECTORY ${_dir} OUTPUT_QUIET RESULT_VARIABLE _rc)
+    if(_rc)
+      message(FATAL_ERROR "rust_omc: ${_lock} does not match the Cargo.toml files, or cargo failed (see above). `cargo metadata` in ${_dir} writes the updated file.")
+    endif()
+  endforeach()
 else()
   set(_rust_omc_profile_default "debug")
   set(_rust_omc_incremental_default ON)
@@ -154,6 +172,9 @@ else()
   if(CMAKE_HOST_WIN32)
     set(RUST_OMC_EXE_SUFFIX ".exe")
     set(RUST_OMC_CDYLIB_NAME "OpenModelicaCompiler.dll")
+  elseif(CMAKE_HOST_APPLE)
+    set(RUST_OMC_EXE_SUFFIX "")
+    set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.dylib")
   else()
     set(RUST_OMC_EXE_SUFFIX "")
     set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.so")
@@ -275,6 +296,10 @@ if(_rust_host_rustflags)
     string(TOUPPER "${CMAKE_MATCH_1}" _rust_host_env)
     string(REPLACE "-" "_" _rust_host_env "${_rust_host_env}")
     string(REPLACE ";" " " _rust_host_rustflags "${_rust_host_rustflags}")
+    # On top of those the environment has, which this would replace.
+    if(DEFINED ENV{CARGO_TARGET_${_rust_host_env}_RUSTFLAGS})
+      string(PREPEND _rust_host_rustflags "$ENV{CARGO_TARGET_${_rust_host_env}_RUSTFLAGS} ")
+    endif()
     list(APPEND CARGO_ENV "CARGO_TARGET_${_rust_host_env}_RUSTFLAGS=${_rust_host_rustflags}")
   endif()
 endif()
@@ -391,10 +416,16 @@ else()
 endif()
 
 # Write the wasm32-wasip1 toolchain file for CMake to use when cross-compiling.
+# Keep the host's distro flags out of the wasm build: x86-64-only options
+# break clang --target=wasm32-wasip1.
 set(_wasi_toolchain ${CMAKE_CURRENT_BINARY_DIR}/wasi-toolchain.cmake)
 file(WRITE ${_wasi_toolchain}
   "set(CMAKE_SYSTEM_NAME WASI)\n"
   "set(CMAKE_SYSTEM_PROCESSOR wasm32)\n"
+  "unset(ENV{CFLAGS})\n"
+  "unset(ENV{CPPFLAGS})\n"
+  "unset(ENV{CXXFLAGS})\n"
+  "unset(ENV{LDFLAGS})\n"
   "set(CMAKE_C_COMPILER clang)\n"
   "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
   # For projects that enable CXX too (SuiteSparse): the host clang++ of a
@@ -405,6 +436,11 @@ file(WRITE ${_wasi_toolchain}
   "set(CMAKE_AR \"${LLVM_AR_EXECUTABLE}\")\n"
   "set(CMAKE_RANLIB \"${LLVM_RANLIB_EXECUTABLE}\")\n"
   "set(CMAKE_C_FLAGS_INIT \"-O2\")\n"
+  "set(CMAKE_CXX_FLAGS_INIT \"\")\n"
+  "set(CMAKE_EXE_LINKER_FLAGS_INIT \"\")\n"
+  "set(CMAKE_SHARED_LINKER_FLAGS_INIT \"\")\n"
+  "set(CMAKE_MODULE_LINKER_FLAGS_INIT \"\")\n"
+  "set(CMAKE_STATIC_LINKER_FLAGS_INIT \"\")\n"
   "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
   "set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n")
 set(_wasi_libc_src ${CMAKE_BINARY_DIR}/rust-wasi-libc-src/wasi-libc-wasi-sdk-32)
@@ -448,6 +484,13 @@ ExternalProject_Add(rust_wasi_pic_sysroot
     -DCMAKE_LINK_DEPENDS_USE_LINKER=OFF
     -DBUILTINS_LIB=${_wasi_builtins}
     "-DSED=${SED_EXECUTABLE}"
+    # Pin flags explicitly too: some CMake seeds them from the environment anyway.
+    -DCMAKE_C_FLAGS=-O2
+    -DCMAKE_CXX_FLAGS=
+    -DCMAKE_EXE_LINKER_FLAGS=
+    -DCMAKE_SHARED_LINKER_FLAGS=
+    -DCMAKE_MODULE_LINKER_FLAGS=
+    -DCMAKE_STATIC_LINKER_FLAGS=
   BUILD_ALWAYS ON
   BUILD_COMMAND ${CMAKE_COMMAND} --build ${_wasi_libc_ep_build} --parallel
   # _if_different, not copy_directory: the latter rewrites every file's mtime
@@ -498,11 +541,18 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
   # relocations away in a non-PIC link, so the wasip1 runtime that links these
   # statically gets a byte-identical module -- while an FMU's `--experimental-pic
   # --shared` SUNDIALS side module can only be linked from PIC objects at all.
-  set(_sundials_cflags "-O2 -fPIC -I${_suitesparse_sources}/AMD/Include -I${_suitesparse_sources}/COLAMD/Include -I${_suitesparse_sources}/BTF/Include -I${_suitesparse_sources}/SuiteSparse_config")
+  #
+  # `-ffile-prefix-map`: the `__FILE__` of SUNDIALS' and Lis' error messages ends
+  # up in the wasm blobs, which the blob store shares between checkouts.
+  set(_sundials_cflags "-O2 -fPIC -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -I${_suitesparse_sources}/AMD/Include -I${_suitesparse_sources}/COLAMD/Include -I${_suitesparse_sources}/BTF/Include -I${_suitesparse_sources}/SuiteSparse_config")
   set(_sundials_toolchain ${CMAKE_CURRENT_BINARY_DIR}/sundials-wasi-toolchain.cmake)
   file(WRITE ${_sundials_toolchain}
     "set(CMAKE_SYSTEM_NAME WASI)\n"
     "set(CMAKE_SYSTEM_PROCESSOR wasm32)\n"
+    "unset(ENV{CFLAGS})\n"
+    "unset(ENV{CPPFLAGS})\n"
+    "unset(ENV{CXXFLAGS})\n"
+    "unset(ENV{LDFLAGS})\n"
     "set(CMAKE_C_COMPILER clang)\n"
     "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
     "set(CMAKE_CXX_COMPILER clang++)\n"
@@ -511,6 +561,11 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
     "set(CMAKE_AR \"${LLVM_AR_EXECUTABLE}\")\n"
     "set(CMAKE_RANLIB \"${LLVM_RANLIB_EXECUTABLE}\")\n"
     "set(CMAKE_C_FLAGS_INIT \"${_sundials_cflags}\")\n"
+    "set(CMAKE_CXX_FLAGS_INIT \"${_sundials_cflags}\")\n"
+    "set(CMAKE_EXE_LINKER_FLAGS_INIT \"\")\n"
+    "set(CMAKE_SHARED_LINKER_FLAGS_INIT \"\")\n"
+    "set(CMAKE_MODULE_LINKER_FLAGS_INIT \"\")\n"
+    "set(CMAKE_STATIC_LINKER_FLAGS_INIT \"\")\n"
     "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
     "set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n")
 
@@ -523,6 +578,11 @@ elseif(RUST_OMC_ENABLE_SUNDIALS)
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=${_sundials_cflags}
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       -DBUILD_SHARED_LIBS=OFF
       -DSUITESPARSE_ENABLE_PROJECTS=suitesparse_config|amd|colamd|btf|klu
       -DSUITESPARSE_USE_FORTRAN=OFF
@@ -597,6 +657,11 @@ target_include_directories(lis PRIVATE
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       -DBUILD_SHARED_LIBS=OFF
     BUILD_COMMAND ${CMAKE_COMMAND} --build ${_lis_ep_build} --parallel
     INSTALL_COMMAND ""
@@ -644,6 +709,11 @@ target_include_directories(primme PRIVATE
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       -DBUILD_SHARED_LIBS=OFF
     BUILD_COMMAND ${CMAKE_COMMAND} --build ${_primme_ep_build} --parallel
     INSTALL_COMMAND ""
@@ -661,6 +731,11 @@ target_include_directories(primme PRIVATE
     CMAKE_ARGS
       -DCMAKE_TOOLCHAIN_FILE=${_sundials_toolchain}
       -DCMAKE_C_FLAGS=${_sundials_cflags}
+      -DCMAKE_CXX_FLAGS=
+      -DCMAKE_EXE_LINKER_FLAGS=
+      -DCMAKE_SHARED_LINKER_FLAGS=
+      -DCMAKE_MODULE_LINKER_FLAGS=
+      -DCMAKE_STATIC_LINKER_FLAGS=
       # Keep in sync with 3rdParty/CMakeLists.txt.
       -DBUILD_STATIC_LIBS=ON
       -DBUILD_SHARED_LIBS=OFF
@@ -851,6 +926,25 @@ endif()
 
 if(TARGET rust_ipopt_native_collect)
   list(APPEND CARGO_ENV "OMC_IPOPT_NATIVE_DIR=${RUST_IPOPT_NATIVE_DIR}")
+endif()
+
+# OMEncryption's interface for loading encrypted packages, with the SEMLA tool
+# library and its OpenSSL (the `encryption` feature). OMEncryption is configured
+# before OMCompiler.
+if(OM_ENABLE_ENCRYPTION AND NOT OM_OMC_WASM)
+  set(RUST_ENCRYPTION_NATIVE_DIR ${CMAKE_BINARY_DIR}/rust-encryption-native)
+  add_custom_target(rust_encryption_native_collect
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${RUST_ENCRYPTION_NATIVE_DIR}/lib
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:parse_encryption> $<TARGET_FILE:tool>
+      $<TARGET_PROPERTY:ssl,IMPORTED_LOCATION> $<TARGET_PROPERTY:crypto,IMPORTED_LOCATION>
+      ${RUST_ENCRYPTION_NATIVE_DIR}/lib/
+    COMMENT "Rust: collecting the OMEncryption archives -> ${RUST_ENCRYPTION_NATIVE_DIR}/lib/"
+    VERBATIM)
+  add_dependencies(rust_encryption_native_collect parse_encryption tool)
+  if(TARGET openssl)
+    add_dependencies(rust_encryption_native_collect openssl)
+  endif()
+  list(APPEND CARGO_ENV "OMC_ENCRYPTION_NATIVE_DIR=${RUST_ENCRYPTION_NATIVE_DIR}")
 endif()
 
 # The two ends of the wasm blob hand-off (see RUST_OMC_PREBUILT_WASM_DIR): the
@@ -1178,14 +1272,14 @@ function(omc_rust_setup_codegen)
   # mmtorust-generated *from this .mo*. The standalone `scripting_api_gen` tool
   # depends only on the hand-written parser crate (openmodelica_ast, not
   # generated), so it builds and runs with no prior codegen. It parses the
-  # OpenModelica.Scripting package out of FrontEnd/ModelicaBuiltin.mo and emits
+  # OpenModelica.Scripting package out of NFFrontEnd/NFModelicaBuiltin.mo and emits
   # the .mo directly (no Tpl, no Lookup). The Qt .cpp/.h are emitted later by
   # mmtorust (emit_scripting_api_qt).
   #
-  # DEPENDS on ModelicaBuiltin.mo so the API is regenerated whenever the builtin
+  # DEPENDS on NFModelicaBuiltin.mo so the API is regenerated whenever the builtin
   # OpenModelica.Scripting package changes, and on the generator's own source.
   set(SCRIPTING_API_MO ${CMAKE_CURRENT_SOURCE_DIR}/Script/OpenModelicaScriptingAPI.mo)
-  set(MODELICA_BUILTIN_MO ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ModelicaBuiltin.mo)
+  set(MODELICA_BUILTIN_MO ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFModelicaBuiltin.mo)
   add_custom_command(
     OUTPUT ${SCRIPTING_API_MO}
     WORKING_DIRECTORY ${RUST_OMC_DIR}
@@ -1194,7 +1288,7 @@ function(omc_rust_setup_codegen)
     COMMAND ${RUST_TARGET_DIR}/release/scripting_api_gen${RUST_HOST_EXE_SUFFIX} ${MODELICA_BUILTIN_MO} ${SCRIPTING_API_MO}
     DEPENDS ${MODELICA_BUILTIN_MO}
             ${RUST_OMC_DIR}/openmodelica_scripting_api_gen/src/main.rs
-    COMMENT "Rust: generating OpenModelicaScriptingAPI.mo from ModelicaBuiltin.mo (no omc)"
+    COMMENT "Rust: generating OpenModelicaScriptingAPI.mo from NFModelicaBuiltin.mo (no omc)"
     VERBATIM)
   add_custom_target(rust_scripting_api DEPENDS ${SCRIPTING_API_MO})
   add_dependencies(rust_scripting_api rust_src_sync)
@@ -1350,6 +1444,9 @@ function(omc_rust_setup_codegen)
   if(RUST_OMC_SCRIPTING_API)
     list(APPEND _rust_omc_features scripting_api)
   endif()
+  if(TARGET rust_encryption_native_collect)
+    list(APPEND _rust_omc_features encryption)
+  endif()
   # Run the wasm-jit simulations on wasmer rather than wasmtime: the web target's
   # own host code (`sim_runtime_wasmer.rs`, the ModelicaExternalC side module),
   # which is otherwise reachable only from a browser.
@@ -1417,6 +1514,9 @@ function(omc_rust_setup_codegen)
   endif()
   if(TARGET rust_ipopt_native_collect)
     add_dependencies(rust_libopenmodelica rust_ipopt_native_collect)
+  endif()
+  if(TARGET rust_encryption_native_collect)
+    add_dependencies(rust_libopenmodelica rust_encryption_native_collect)
   endif()
 
   if(RUST_OMC_TARGET_LINUX)
@@ -1640,7 +1740,6 @@ function(omc_rust_setup_codegen)
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_2_x.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/AnnotationsBuiltin_3_x.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFModelicaBuiltin.mo
-        ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ModelicaBuiltin.mo
         ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/PDEModelicaBuiltin.mo)
   install(FILES ${_omc_builtin_mo} DESTINATION lib/omc COMPONENT omc)
 
@@ -1882,7 +1981,7 @@ else()
 endif()
 
 function(omc_rust_omshell_qt_web_page)
-  set(OMSHELL_QT_WASM_PREFIX "/opt/Qt/6.11.2/wasm_singlethread"
+  set(OMSHELL_QT_WASM_PREFIX "/opt/Qt/6.12.1/wasm_singlethread"
       CACHE PATH "Qt-for-WebAssembly install prefix used to build the Qt OMShell web page.")
   set(_tc ${OMSHELL_QT_WASM_PREFIX}/lib/cmake/Qt6/qt.toolchain.cmake)
   if(NOT EXISTS ${_tc})
@@ -1931,7 +2030,7 @@ endfunction()
 # message when absent. Reads omc_rust_setup_wasm's _web_dir and file-scope
 # RUST_OMC_DIR.
 function(omc_rust_omnotebook_qt_web_page)
-  set(OMSHELL_QT_WASM_PREFIX "/opt/Qt/6.11.2/wasm_singlethread"
+  set(OMSHELL_QT_WASM_PREFIX "/opt/Qt/6.12.1/wasm_singlethread"
       CACHE PATH "Qt-for-WebAssembly install prefix used to build the Qt OMShell web page.")
   set(_tc ${OMSHELL_QT_WASM_PREFIX}/lib/cmake/Qt6/qt.toolchain.cmake)
   if(NOT EXISTS ${_tc})
@@ -1983,7 +2082,7 @@ endfunction()
 # Qt OMEdit web page: same shape as the OMShell/OMNotebook pages, pointed at the
 # build-tree OpenModelicaScriptingAPIQt sources (OMC_SCRIPTING_API_QT_DIR).
 function(omc_rust_omedit_qt_web_page)
-  set(OMSHELL_QT_WASM_PREFIX "/opt/Qt/6.11.2/wasm_singlethread"
+  set(OMSHELL_QT_WASM_PREFIX "/opt/Qt/6.12.1/wasm_singlethread"
       CACHE PATH "Qt-for-WebAssembly install prefix used to build the Qt OMShell web page.")
   set(_tc ${OMSHELL_QT_WASM_PREFIX}/lib/cmake/Qt6/qt.toolchain.cmake)
   if(NOT EXISTS ${_tc})

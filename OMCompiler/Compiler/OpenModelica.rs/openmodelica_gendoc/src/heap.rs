@@ -97,9 +97,13 @@ mod imp {
 
 #[cfg(not(feature = "jemalloc"))]
 mod imp {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::sync::OnceLock;
+
     unsafe extern "C" {
         fn malloc_trim(pad: usize) -> i32;
-        fn mallinfo2() -> MallInfo2;
+        fn mallinfo() -> MallInfo;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     }
 
     #[repr(C)]
@@ -116,14 +120,44 @@ mod imp {
         keepcost: usize,
     }
 
+    #[repr(C)]
+    struct MallInfo {
+        arena: c_int,
+        ordblks: c_int,
+        smblks: c_int,
+        hblks: c_int,
+        hblkhd: c_int,
+        usmblks: c_int,
+        fsmblks: c_int,
+        uordblks: c_int,
+        fordblks: c_int,
+        keepcost: c_int,
+    }
+
+    /// Bytes in use and bytes of the arenas. `mallinfo2` is glibc 2.33 and
+    /// later; before it there is only `mallinfo`, whose counters wrap at 4 GiB.
+    fn usage() -> (u64, u64) {
+        static MALLINFO2: OnceLock<usize> = OnceLock::new();
+        // A null handle is RTLD_DEFAULT.
+        let f = *MALLINFO2.get_or_init(|| unsafe { dlsym(std::ptr::null_mut(), c"mallinfo2".as_ptr()) } as usize);
+        if f != 0 {
+            let mallinfo2: unsafe extern "C" fn() -> MallInfo2 = unsafe { std::mem::transmute(f) };
+            let info = unsafe { mallinfo2() };
+            ((info.uordblks + info.hblkhd) as u64, info.arena as u64)
+        } else {
+            let info = unsafe { mallinfo() };
+            let n = |v: c_int| u64::from(v as u32);
+            (n(info.uordblks) + n(info.hblkhd), n(info.arena))
+        }
+    }
+
     pub fn live() -> u64 {
-        let info = unsafe { mallinfo2() };
-        (info.uordblks + info.hblkhd) as u64
+        usage().0
     }
 
     pub fn stats() -> (u64, u64, u64, u64) {
-        let info = unsafe { mallinfo2() };
-        ((info.uordblks + info.hblkhd) as u64, live(), info.arena as u64, 0)
+        let (used, arena) = usage();
+        (used, used, arena, 0)
     }
 
     /// `mallinfo2` walks every free chunk in every arena, and there is no

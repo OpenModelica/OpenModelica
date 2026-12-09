@@ -45,7 +45,7 @@ protected
   import SCode;
 
   // NF imports
-  import NFBackendExtension.{BackendInfo, VariableAttributes, VariableKind};
+  import NFBackendExtension.{Annotations, BackendInfo, VariableAttributes, VariableKind};
   import Binding = NFBinding;
   import Call = NFCall;
   import ComponentRef = NFComponentRef;
@@ -824,6 +824,11 @@ public
       (start, isValueChangeable, causality) := match var
         local
           Expression bindingExp;
+
+        // 0. resizable parameter that keeps its value
+        case Variable.VARIABLE(binding = Binding.TYPED_BINDING(bindingExp = bindingExp),
+          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER(), annotations = Annotations.ANNOTATIONS(fixedSize = true)))
+        then (SOME(bindingExp), false, Causality.CALCULATED_PARAMETER);
 
         // 1. parameter with constant binding -> start value is updated to the binding value. Value can be changed after sim
         case Variable.VARIABLE(binding = Binding.TYPED_BINDING(variability = NFPrefixes.Variability.CONSTANT, bindingExp = bindingExp),

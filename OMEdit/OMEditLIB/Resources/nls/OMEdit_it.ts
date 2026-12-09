@@ -1487,6 +1487,10 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation>L&apos;istanza del modello per %1 non è disponibile; le modifiche alla documentazione non sono state salvate.</translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4709,6 +4713,14 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
         <translation>Cartella</translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">Sì</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">No</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>Ripristina</translation>
     </message>
@@ -6365,10 +6377,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     <message>
         <source>Executable</source>
         <translation>Eseguibile</translation>
-    </message>
-    <message>
-        <source>Model init file</source>
-        <translation>File di inizializzazione del modello</translation>
     </message>
     <message>
         <source>Result file</source>
@@ -8453,6 +8461,10 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
         <translation>L&apos;istanza del modello per %1 non è disponibile; la figura non è stata salvata.</translation>
     </message>
     <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save Figure in model %1</source>
         <translation>Salva figura nel modello %1</translation>
     </message>
@@ -8897,8 +8909,24 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Offusca l&apos;output</translation>
     </message>
     <message>
-        <source>Strip annotations</source>
-        <translation>Rimuovi le annotazioni</translation>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Strip comments</source>
@@ -9143,6 +9171,10 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Avvia animazione</translation>
     </message>
     <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Output Format:</source>
         <translation>Formato di output:</translation>
     </message>
@@ -9201,10 +9233,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation>Attiva il riavvio del metodo di integrazione dopo un evento, usato dai metodi: dassl, ida</translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>Specifica un nuovo file XML di setup per il codice di simulazione generato.</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -10032,6 +10060,10 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
         <translation>Unità di visualizzazione</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>Simulazione interattiva
@@ -10042,6 +10074,10 @@ Porta: %1</translation>
 %2: %3/%4</source>
         <translation>File dei risultati della simulazione: %1
 %2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10056,14 +10092,6 @@ Variability: %4</source>
         <translation>File: %1/%2
 Variabile: %3
 Variabilità: %4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation>Impossibile analizzare %1: %2</translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation>Il file di inizializzazione %1 non è stato trovato; la finestra Variabili potrebbe essere incompleta.</translation>
     </message>
 </context>
 <context>

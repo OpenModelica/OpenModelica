@@ -59,11 +59,6 @@ package builtin
     output Boolean nb;
   end boolNot;
 
-  function stringEmpty
-    input String s;
-    output Boolean b;
-  end stringEmpty;
-
   uniontype SourceInfo
     record SOURCEINFO
       String fileName;

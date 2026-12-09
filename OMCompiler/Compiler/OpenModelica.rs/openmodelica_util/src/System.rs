@@ -50,7 +50,6 @@ struct SysState {
     // Per-thread cardinality / connector flags consulted by the front end.
     has_expandable: bool,
     has_overconstrained: bool,
-    partial_instantiation: bool,
     has_stream: bool,
     uses_cardinality: bool,
     has_inner_outer: bool,
@@ -69,16 +68,6 @@ struct SysState {
     // `openmodelica_wasi::monotonic_nanos` so the host and the WASI guest
     // (`clock_time_get` MONOTONIC) share one monotonic source.
     rt: HashMap<i32, RtSlot>,
-
-    // Free-running timer with a stack (start/stop/reset). Mirrors the
-    // The timer behind `getTimerElapsedTime`.
-    timer_running: Option<u64>,
-    timer_accum: f64,
-    timer_last_interval: f64,
-    timer_stack: i32,
-
-    // Misc settings.
-    classnames_for_simulation: String,
 
     // Internal RNG state for realRand/intRand. Linear-congruential,
     // per thread.
@@ -137,15 +126,6 @@ pub fn trimChar(inString1: ArcStr, inString2: ArcStr) -> Result<ArcStr> {
     Ok(ArcStr::from(inString1.trim_matches(c)))
 }
 
-pub fn strcmp(inString1: ArcStr, inString2: ArcStr) -> i32 {
-    use std::cmp::Ordering::*;
-    match inString1.as_str().cmp(inString2.as_str()) {
-        Less => -1,
-        Equal => 0,
-        Greater => 1,
-    }
-}
-
 pub fn strcmp_offset(string1: ArcStr, offset1: i32, length1: i32, string2: ArcStr, offset2: i32, length2: i32) -> i32 {
     let s1 = string1.as_bytes();
     let s2 = string2.as_bytes();
@@ -167,13 +147,6 @@ pub fn stringFind(r#str: ArcStr, searchStr: ArcStr) -> Result<i32> {
         _ => r#str.find(searchStr.as_str()),
     };
     Ok(found.map(|i| i as i32).unwrap_or(-1))
-}
-
-pub fn stringFindString(r#str: ArcStr, searchStr: ArcStr) -> ArcStr {
-    match r#str.find(searchStr.as_str()) {
-        Some(i) => ArcStr::from(&r#str[i..]),
-        None => literal!(""),
-    }
 }
 
 /// POSIX `regex(3)` wrapper, a port of `OpenModelica_regexImpl`
@@ -622,26 +595,6 @@ fn c_stream_stdio(fd: u32) -> Option<std::process::Stdio> {
     h.try_clone_to_owned().ok().map(Into::into)
 }
 
-pub fn popen(command: ArcStr) -> (ArcStr, i32) {
-    // Windows has no popen.
-    #[cfg(windows)]
-    {
-        let _ = command;
-        return (literal!("Windows does not have popen"), 1);
-    }
-    #[cfg(not(windows))]
-    {
-        use std::process::Command;
-        match Command::new("/bin/sh").arg("-c").arg(command.as_str()).output() {
-            Ok(o) => {
-                let out = String::from_utf8_lossy(&o.stdout).into_owned();
-                (ArcStr::from(out), o.status.code().unwrap_or(-1))
-            }
-            Err(_) => (literal!(""), -1),
-        }
-    }
-}
-
 /// `numThreads` workers pulling off a shared index, exit codes collected in
 /// input order (C's `systemCallWorkerThread`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -839,10 +792,6 @@ pub fn plotCallBack(
     }
 }
 
-pub fn loadModelCallBackDefined() -> bool {
-    LOAD_CB.lock().unwrap().is_some()
-}
-
 pub fn loadModelCallBack(modelName: ArcStr) {
     let reg = match LOAD_CB.lock().unwrap().as_ref() {
         Some(r) => (r.class_ptr, r.cb),
@@ -987,10 +936,6 @@ pub fn regularFileReadable(inString: ArcStr) -> bool {
     openmodelica_wasi::fs::is_readable(inString.as_str())
 }
 
-pub fn regularFileWritable(inString: ArcStr) -> bool {
-    openmodelica_wasi::fs::is_writable(inString.as_str())
-}
-
 pub fn removeFile(fileName: ArcStr) -> i32 {
     // 0 on success, -1 if the file was absent / could not be removed.
     match openmodelica_wasi::fs::remove_file(fileName.as_str()) {
@@ -1124,26 +1069,6 @@ fn remove_directory_item(path: &str) -> bool {
     }
 }
 
-// ───────────────────────────────── classnames-for-simulation cache ────────────
-
-pub fn getClassnamesForSimulation() -> ArcStr {
-    ArcStr::from(with(|s| s.classnames_for_simulation.clone()))
-}
-pub fn setClassnamesForSimulation(inString: ArcStr) {
-    with(|s| s.classnames_for_simulation = inString.to_string());
-}
-
-pub fn getVariableValue(
-    _timeStamp: metamodelica::Real,
-    _timeValues: List<metamodelica::Real>,
-    _varValues: List<metamodelica::Real>,
-) -> Result<metamodelica::Real> {
-    // Linear interpolation of a varValues sample at timeStamp; the C
-    // runtime walks the parallel `timeValues` list looking for the
-    // surrounding samples. Defer until a caller needs it.
-    todo!("System.getVariableValue: time-series interpolation not yet ported")
-}
-
 pub fn getFileModificationTime(fileName: ArcStr) -> Option<metamodelica::Real> {
     // The store keeps no timestamps and reports epoch (0) for present files, so
     // callers get Some for present files and None for missing ones.
@@ -1151,10 +1076,6 @@ pub fn getFileModificationTime(fileName: ArcStr) -> Option<metamodelica::Real> {
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| metamodelica::OrderedFloat(d.as_secs_f64()))
-}
-
-pub fn getCurrentTime() -> metamodelica::Real {
-    time()
 }
 
 pub fn getCurrentDateTime() -> (i32, i32, i32, i32, i32, i32) {
@@ -1215,7 +1136,6 @@ flag_pair!(
     getHasOverconstrainedConnectors,
     has_overconstrained
 );
-flag_pair!(setPartialInstantiation, getPartialInstantiation, partial_instantiation);
 flag_pair!(setHasStreamConnectors, getHasStreamConnectors, has_stream);
 flag_pair!(setUsesCardinality, getUsesCardinality, uses_cardinality);
 flag_pair!(
@@ -1389,50 +1309,6 @@ pub fn realtimeAccumulated(clockIndex: i32) -> Result<metamodelica::Real> {
 
 pub fn realtimeNtick(clockIndex: i32) -> Result<i32> {
     with(|s| Ok(rt_slot_mut(s, clockIndex).ntick))
-}
-
-// ───────────────────────────────── single-instance timer ─────────────────────
-
-pub fn resetTimer() {
-    with(|s| {
-        s.timer_running = None;
-        s.timer_accum = 0.0;
-        s.timer_last_interval = 0.0;
-        s.timer_stack = 0;
-    });
-}
-pub fn startTimer() {
-    with(|s| {
-        if s.timer_running.is_none() {
-            s.timer_running = Some(openmodelica_wasi::monotonic_nanos());
-        }
-        s.timer_stack += 1;
-    });
-}
-pub fn stopTimer() {
-    with(|s| {
-        if let Some(t0) = s.timer_running.take() {
-            let elapsed = openmodelica_wasi::monotonic_nanos().saturating_sub(t0) as f64 / 1.0e9;
-            s.timer_last_interval = elapsed;
-            s.timer_accum += elapsed;
-        }
-        s.timer_stack = (s.timer_stack - 1).max(0);
-    });
-}
-pub fn getTimerIntervalTime() -> metamodelica::Real {
-    metamodelica::OrderedFloat(with(|s| s.timer_last_interval))
-}
-pub fn getTimerCummulatedTime() -> metamodelica::Real {
-    metamodelica::OrderedFloat(with(|s| s.timer_accum))
-}
-pub fn getTimerElapsedTime() -> metamodelica::Real {
-    metamodelica::OrderedFloat(with(|s| match s.timer_running {
-        Some(t0) => s.timer_accum + openmodelica_wasi::monotonic_nanos().saturating_sub(t0) as f64 / 1.0e9,
-        None => s.timer_accum,
-    }))
-}
-pub fn getTimerStackIndex() -> i32 {
-    with(|s| s.timer_stack)
 }
 
 // ───────────────────────────────── UUID / path helpers ────────────────────────
@@ -2313,19 +2189,6 @@ pub fn getTerminalWidth() -> i32 {
         .unwrap_or(80)
 }
 
-pub fn fileIsNewerThan(file1: ArcStr, file2: ArcStr) -> Result<bool> {
-    if openmodelica_wasi::fs::IN_MEMORY {
-        // The store has no timestamps; treat file1 as newer when present so
-        // freshness-gated work re-runs.
-        let _ = &file2;
-        Ok(openmodelica_wasi::fs::is_file(file1.as_str()))
-    } else {
-        let t1 = openmodelica_wasi::fs::modified(file1.as_str()).map_err(|_| "stat {file1}")?;
-        let t2 = openmodelica_wasi::fs::modified(file2.as_str()).map_err(|_| "stat {file2}")?;
-        Ok(t1 > t2)
-    }
-}
-
 pub fn fileContentsEqual(file1: ArcStr, file2: ArcStr) -> bool {
     match (
         openmodelica_wasi::fs::read(file1.as_str()),
@@ -2458,15 +2321,6 @@ pub fn exit(status: i32) -> Result<()> {
         hook();
     }
     std::process::exit(status);
-}
-
-pub fn threadWorkFailed() {
-    // With no thread pool to bail out of, the closest equivalent of
-    // `pthread_exit(EXIT_FAILURE)` is a panic — but the
-    // .mo callers always wrap this in a guarded try, so the panic will
-    // be observed as a failed task by the orchestrator once
-    // `launchParallelTasks` is implemented.
-    panic!("System.threadWorkFailed: worker thread aborted by user code");
 }
 
 pub fn isCancelled() -> bool {
@@ -2669,65 +2523,6 @@ pub fn alarm(seconds: i32) -> i32 {
     0
 }
 
-pub fn covertTextFileToCLiteral(textFile: ArcStr, outFile: ArcStr, target: ArcStr) -> bool {
-    let Ok(bytes) = openmodelica_wasi::fs::read(textFile.as_str()) else {
-        return false;
-    };
-    let mut out: Vec<u8> = Vec::with_capacity(2 * bytes.len() + 2);
-    if target.as_str() == "msvc" {
-        // MSVC caps a string literal at 64k; emit a char array instead,
-        // broken every BUFSIZ input bytes like C does.
-        out.extend_from_slice(b"{\n");
-        for chunk in bytes.chunks(8192) {
-            for &b in chunk {
-                out.push(b'\'');
-                match b {
-                    b'\n' => out.extend_from_slice(b"\\n"),
-                    b'\r' => out.extend_from_slice(b"\\r"),
-                    b'\\' => out.extend_from_slice(b"\\\\"),
-                    b'"' => out.extend_from_slice(b"\\\""),
-                    b'\'' => out.extend_from_slice(b"\\'"),
-                    b => out.push(b),
-                }
-                out.extend_from_slice(b"',");
-            }
-            out.push(b'\n');
-        }
-        // C's do/while emits it once even for an empty file.
-        if bytes.is_empty() {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(b"'\\0'\n}");
-    } else {
-        out.push(b'"');
-        for &b in &bytes {
-            match b {
-                b'\n' => out.extend_from_slice(b"\\n"),
-                b'\r' => out.extend_from_slice(b"\\r"),
-                b'\\' => out.extend_from_slice(b"\\\\"),
-                b'"' => out.extend_from_slice(b"\\\""),
-                b => out.push(b),
-            }
-        }
-        out.push(b'"');
-    }
-    if let Err(e) = openmodelica_wasi::fs::write(outFile.as_str(), &out) {
-        let _ = crate::Error::addMessage(
-            openmodelica_error::ErrorTypes::Message {
-                id: 85,
-                ty: openmodelica_error::ErrorTypes::MessageType::SCRIPTING,
-                severity: openmodelica_error::ErrorTypes::Severity::ERROR,
-                message: literal!(
-                    "SystemImpl__covertTextFileToCLiteral failed: %s. Maybe the total file name is too long."
-                ),
-            },
-            metamodelica::list![ArcStr::from(e.to_string())],
-        );
-        return false;
-    }
-    true
-}
-
 pub fn dladdr<T: ?Sized>(_symbol: &T) -> (ArcStr, ArcStr, ArcStr) {
     // C: dladdr(3) on the MM closure's entry pointer, used purely as
     // best-effort diagnostics for Error.TEMPLATE_ERROR_FUNC ("Template
@@ -2880,14 +2675,6 @@ pub fn fputs(r#str: ArcStr, streamType: StreamType) -> i32 {
         StreamType::STDERR => metamodelica::host_eprint(&r#str),
     };
     if ok { 0 } else { -1 }
-}
-
-pub fn waitForInput() {
-    // Block until a single byte arrives on stdin — used as a debugger
-    // synchronisation point (attach valgrind, then press enter).
-    let mut buf = [0u8; 1];
-    use std::io::Read as _;
-    let _ = std::io::stdin().read(&mut buf);
 }
 
 #[cfg(test)]

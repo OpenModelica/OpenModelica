@@ -61,12 +61,11 @@ echo(true);
 getErrorString();
 val(p, 0);
 
-// The targets that write an _init.xml.
-writeFile("BackendFunctionEvaluation_init.xml", "", append = true);
+// The targets that write an _init.bin.
 echo(false);
-xml := readFile("BackendFunctionEvaluation_init.xml");
+init := if regularFileExists("BackendFunctionEvaluation_init.bin") then readInitFile("BackendFunctionEvaluation_init.bin") else "";
 echo(true);
-xml == "" or regexBool(xml, "name = \"p\"[^<]*<Real start=\"156.90929742682567\"");
+init == "" or regexBool(init, "\nrPar p Real [^\n]* start=156.90929742682567");
 
 // Result:
 // true
@@ -76,7 +75,6 @@ xml == "" or regexBool(xml, "name = \"p\"[^<]*<Real start=\"156.90929742682567\"
 // true
 // ""
 // 156.90929742682567
-// true
 // true
 // true
 // endResult

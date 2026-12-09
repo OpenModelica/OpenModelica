@@ -1828,14 +1828,6 @@ template getLockNameByDepTask(Task depTask)
   end match
 end getLockNameByDepTask;
 
-template initializeLockByDepTask(Task depTask, String lockPrefix, String iType)
-::=
-  let lockName = getLockNameByDepTask(depTask)
-  <<
-  <%initializeLockByLockName(lockName, lockPrefix, iType)%>
-  >>
-end initializeLockByDepTask;
-
 template initializeLockByLockName(String lockName, String lockPrefix, String iType)
 ::=
   match iType
@@ -1864,14 +1856,6 @@ template initializeBarrierByName(String lockName, String lockPrefix, Integer num
       >>
   end match
 end initializeBarrierByName;
-
-template createLockByDepTask(Task depTask, String lockPrefix, String iType)
-::=
-  let lockName = getLockNameByDepTask(depTask)
-  <<
-  <%createLockByLockName(lockName, lockPrefix, iType)%>
-  >>
-end createLockByDepTask;
 
 template createLockByLockName(String lockName, String lockPrefix, String iType)
 ::=
@@ -1902,14 +1886,6 @@ template createBarrierByName(String lockName, String lockPrefix, Integer numOfTh
   end match
 end createBarrierByName;
 
-template destroyLockByDepTask(Task depTask, String lockPrefix, String iType)
-::=
-  let lockName = getLockNameByDepTask(depTask)
-  <<
-  <%destroyLockByLockName(lockName, lockPrefix, iType)%>
-  >>
-end destroyLockByDepTask;
-
 template destroyLockByLockName(String lockName, String lockPrefix, String iType)
 ::=
   match iType
@@ -1939,26 +1915,6 @@ template assignLockByDepTask(Task depTask, String lockPrefix, String iType)
       >>
   end match
 end assignLockByDepTask;
-
-template printCommunicationInfoVariables(CommunicationInfo commInfo)
-::=
-  ""
-  /*
-  match(commInfo)
-    case(COMMUNICATION_INFO(__)) then
-      let floatVarsStr = floatVars |> v => '<%CodegenCpp.MemberVariableDefine2(v, "", false, true)%>' ;separator="\n"
-      let intVarsStr = intVars |> v => '<%CodegenCpp.MemberVariableDefine2(v, "", false, true)%>' ;separator="\n"
-      let boolVarsStr = boolVars |> v => '<%CodegenCpp.MemberVariableDefine2(v, "", false, true)%>' ;separator="\n"
-      <<
-      <%floatVarsStr%>
-      >>
-    else
-      <<
-      //unsupported communcation info
-      >>
-  end match
-  */
-end printCommunicationInfoVariables;
 
 template assignLockByLockName(String lockName, String lockPrefix, String iType)
 ::=

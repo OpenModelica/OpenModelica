@@ -41,7 +41,6 @@ encapsulated uniontype SymbolTable
 "
 
 import Absyn;
-import FCore;
 import InteractiveTypes;
 import SCode;
 import Values;
@@ -56,7 +55,6 @@ import Error;
 import Global;
 import List;
 import AbsynToSCode;
-import BackendInterface;
 import System;
 import SCodeUtil;
 import UnorderedMap;
@@ -402,7 +400,6 @@ algorithm
     UnorderedMap.tryAdd(SCodeUtil.elementName(e), e, base_elements);
   end for;
 
-  BackendInterface.initInstHashTable();
   applyConnectorFlags(baseFlags);
   for cls in ast.classes loop
     elem := match UnorderedMap.get(cls.name, base_classes)
@@ -622,7 +619,7 @@ algorithm
     // Assigning array slice => update the old variable's value.
     case (true, InteractiveTypes.IVAR(id, val, ty), DAE.CREF_IDENT(subscriptLst = subs))
       algorithm
-        (_, val) := CevalFunction.assignVector(inValue, val, subs, FCore.emptyCache(), Ceval.noVariables());
+        val := CevalFunction.assignVector(inValue, val, subs, Ceval.noVariables());
       then
         InteractiveTypes.IVAR(id, val, ty);
 
@@ -676,7 +673,7 @@ algorithm
         algorithm
           dir := System.dirname(fileName);
           fileName := System.basename(fileName);
-          b := stringEq(fileName,"ModelicaBuiltin.mo") or stringEq(dir,".");
+          b := stringEq(fileName,"NFModelicaBuiltin.mo") or stringEq(dir,".");
           if not b then
             if AvlTreeStringString.hasKey(tree, name) then
               infos := list(cl.info for cl in classes);

@@ -2267,9 +2267,21 @@ fn component_declaration(input: &mut TokenInput) -> ModalResult<ComponentItem> {
 }
 
 fn modification(input: &mut TokenInput) -> ModalResult<Modification> {
-    let cm = opt(class_modification)
-        .parse_next(input)?
-        .unwrap_or_else(|| metamodelica::nil());
+    modification_impl(input, false)
+}
+
+fn modification_in_annotation(input: &mut TokenInput) -> ModalResult<Modification> {
+    modification_impl(input, true)
+}
+
+fn modification_impl(input: &mut TokenInput, in_annotation: bool) -> ModalResult<Modification> {
+    let cm = opt(if in_annotation {
+        annotation_modification
+    } else {
+        class_modification
+    })
+    .parse_next(input)?
+    .unwrap_or_else(|| metamodelica::nil());
     // ANTLR anchors the EQMOD info at the `=`/`:=` token
     // (`PARSER_INFO($eq)`), not at the start of the whole modification.
     let eq_start = *input;
@@ -2320,7 +2332,11 @@ fn modification_expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
 }
 
 fn class_modification(input: &mut TokenInput) -> ModalResult<List<metamodelica::Ref<ElementArg>>> {
-    class_modification_impl(input, false)
+    class_modification_impl(input, false, false)
+}
+
+fn annotation_modification(input: &mut TokenInput) -> ModalResult<List<metamodelica::Ref<ElementArg>>> {
+    class_modification_impl(input, false, true)
 }
 
 /// `class_or_inheritance_modification` (Modelica.g): like
@@ -2328,22 +2344,27 @@ fn class_modification(input: &mut TokenInput) -> ModalResult<List<metamodelica::
 /// inheritance modifications (`extends A(break x)`). Only extends clauses
 /// accept these (`argument_list[1]` in the ANTLR grammar).
 fn class_or_inheritance_modification(input: &mut TokenInput) -> ModalResult<List<metamodelica::Ref<ElementArg>>> {
-    class_modification_impl(input, true)
+    class_modification_impl(input, true, false)
 }
 
 fn class_modification_impl(
     input: &mut TokenInput,
     can_have_break: bool,
+    in_annotation: bool,
 ) -> ModalResult<List<metamodelica::Ref<ElementArg>>> {
     t(TK::LParen).parse_next(input)?;
-    let arguments = opt(|i: &mut TokenInput| argument_list(i, can_have_break))
+    let arguments = opt(|i: &mut TokenInput| argument_list(i, can_have_break, in_annotation))
         .parse_next(input)?
         .unwrap_or_else(|| metamodelica::nil());
     expect_rparen(input)?;
     Ok(arguments)
 }
 
-fn argument_list(input: &mut TokenInput, can_have_break: bool) -> ModalResult<List<metamodelica::Ref<ElementArg>>> {
+fn argument_list(
+    input: &mut TokenInput,
+    can_have_break: bool,
+    in_annotation: bool,
+) -> ModalResult<List<metamodelica::Ref<ElementArg>>> {
     // Mirror the ANTLR3 `argument_list` rule's comment handling: a line/block
     // comment that precedes an argument is preserved as an
     // `Absyn.ELEMENTARGCOMMENT` spliced into the list right before that
@@ -2364,7 +2385,7 @@ fn argument_list(input: &mut TokenInput, can_have_break: bool) -> ModalResult<Li
     };
 
     push_comments_before(&mut out, input);
-    match argument_or_break(input, can_have_break) {
+    match argument_or_break(input, can_have_break, in_annotation) {
         Ok(a) => out.push(metamodelica::Ref::new(a)),
         // No (further) argument: an empty `()` reaches here via `opt`. Restore
         // the comment cursor so the drained comments are reclaimed by the
@@ -2379,7 +2400,11 @@ fn argument_list(input: &mut TokenInput, can_have_break: bool) -> ModalResult<Li
             break;
         }
         push_comments_before(&mut out, input);
-        out.push(metamodelica::Ref::new(argument_or_break(input, can_have_break)?));
+        out.push(metamodelica::Ref::new(argument_or_break(
+            input,
+            can_have_break,
+            in_annotation,
+        )?));
     }
     // Comments between the last argument and the closing `)`.
     push_comments_before(&mut out, input);
@@ -2391,11 +2416,11 @@ fn argument_list(input: &mut TokenInput, can_have_break: bool) -> ModalResult<Li
     Ok(res)
 }
 
-fn argument_or_break(input: &mut TokenInput, can_have_break: bool) -> ModalResult<ElementArg> {
+fn argument_or_break(input: &mut TokenInput, can_have_break: bool, in_annotation: bool) -> ModalResult<ElementArg> {
     if can_have_break && matches!(peek_kind(input), Some(TK::Break)) {
         inheritance_modification(input)
     } else {
-        argument(input)
+        argument(input, in_annotation)
     }
 }
 
@@ -2427,16 +2452,19 @@ fn inheritance_modification(input: &mut TokenInput) -> ModalResult<ElementArg> {
     })
 }
 
-fn argument(input: &mut TokenInput) -> ModalResult<ElementArg> {
-    if matches!(peek_kind(input), Some(TK::Redeclare))
+fn argument(input: &mut TokenInput, in_annotation: bool) -> ModalResult<ElementArg> {
+    if !in_annotation
+        && matches!(peek_kind(input), Some(TK::Redeclare))
         && let Some(r) = opt(element_redeclaration).parse_next(input)?
     {
         return Ok(r);
     }
     let eachPrefix_ = eat(input, TK::Each);
     let finalPrefix_ = eat(input, TK::Final);
-    let mut res = if matches!(peek_kind(input), Some(TK::Replaceable)) {
+    let mut res = if !in_annotation && matches!(peek_kind(input), Some(TK::Replaceable)) {
         alt((element_replaceable, element_modification)).parse_next(input)?
+    } else if in_annotation {
+        annotation_element_modification(input)?
     } else {
         element_modification(input)?
     };
@@ -2554,8 +2582,42 @@ fn element_redeclaration(input: &mut TokenInput) -> ModalResult<ElementArg> {
 }
 
 fn element_modification(input: &mut TokenInput) -> ModalResult<ElementArg> {
+    element_modification_impl(input, false)
+}
+
+fn annotation_element_modification(input: &mut TokenInput) -> ModalResult<ElementArg> {
+    element_modification_impl(input, true)
+}
+
+fn element_modification_impl(input: &mut TokenInput, mut in_annotation: bool) -> ModalResult<ElementArg> {
     let start = *input;
     let path = name_path(input)?;
+    if in_annotation {
+        let (is_special, is_qualified) = match path {
+            Path::IDENT { ref name } => (name.starts_with("__") || name == "choices", false),
+            Path::QUALIFIED { ref name, .. } => (name.starts_with("__"), true),
+            _ => (false, false),
+        };
+        if is_special {
+            // The semantic restrictions for annotations don't apply to vendor-specific annotations
+            // or choices annotations.
+            in_annotation = false;
+        } else if is_qualified {
+            let (l2, c2) = match input.first() {
+                Some(t) => (t.line, t.col.saturating_sub(1)),
+                None => (start[0].line, start[0].col),
+            };
+            add_syntax_message(
+                SyntaxSeverity::Error,
+                "Qualified names may not be used inside annotations.".to_owned(),
+                start[0].line,
+                start[0].col,
+                l2,
+                c2,
+            );
+            return Err(ErrMode::Cut(ContextError::new()));
+        }
+    }
     if eat(input, TK::LBracket) {
         // `element_modification` in Modelica.g records this diagnostic and
         // lets ANTLR's recovery resynchronize. We abort instead — the
@@ -2572,7 +2634,12 @@ fn element_modification(input: &mut TokenInput) -> ModalResult<ElementArg> {
         );
         return Err(ErrMode::Cut(ContextError::new()));
     }
-    let modification = opt(modification).parse_next(input)?;
+    let modification = opt(if in_annotation {
+        modification_in_annotation
+    } else {
+        modification
+    })
+    .parse_next(input)?;
     let comment = string_comment(input)?;
     Ok(Absyn::ElementArg::MODIFICATION {
         eachPrefix: Each::NON_EACH {},
@@ -2601,7 +2668,7 @@ fn element_replaceable(input: &mut TokenInput) -> ModalResult<ElementArg> {
 fn annotation(input: &mut TokenInput) -> ModalResult<Annotation> {
     t(TK::Annotation).parse_next(input)?;
     Ok(Absyn::Annotation {
-        elementArgs: cut_err(class_modification)
+        elementArgs: cut_err(annotation_modification)
             .context(StrContext::Label("annotation body"))
             .parse_next(input)?,
     })
@@ -4372,7 +4439,7 @@ fn code_expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
             // modification* `()` (elabCodeType maps C_MODIFICATION to
             // C_EXPRESSION_OR_MODIFICATION, which the
             // `input ExpressionOrModification m = $Code(());` defaults in
-            // ModelicaBuiltin.mo rely on), and `$Code((x))` is the
+            // NFModelicaBuiltin.mo rely on), and `$Code((x))` is the
             // one-element modification list `(x)`. Only `$Code(((x)))`
             // and non-parenthesised contents reach the expression branch
             // — that is what the grammar's "Allow Code((<expr>))"
@@ -6000,14 +6067,10 @@ end P;\n\
     fn parse_builtin_files_metamodelica_grammar() {
         // FBuiltin.getInitialFunctions parses these with the MetaModelica
         // grammar at startup; a parse failure there breaks every session.
-        for f in ["ModelicaBuiltin.mo", "NFModelicaBuiltin.mo"] {
-            let path = format!("/projects/OpenModelica/build/lib/omc/{f}");
-            let Ok(src) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if let Err(e) = parse(&src, f, f, Grammar::MetaModelica, false, 0.0) {
-                panic!("{f} failed to parse under MetaModelica grammar: {e}");
-            }
+        let f = "NFModelicaBuiltin.mo";
+        let src = include_str!("../../../../NFFrontEnd/NFModelicaBuiltin.mo");
+        if let Err(e) = parse(src, f, f, Grammar::MetaModelica, false, 0.0) {
+            panic!("{f} failed to parse under MetaModelica grammar: {e}");
         }
     }
 

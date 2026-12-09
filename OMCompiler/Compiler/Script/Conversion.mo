@@ -921,15 +921,6 @@ protected
     print("\n");
   end dumpRule;
 
-  function convertProgram
-    "Converts an Absyn.Program."
-    input output Absyn.Program program;
-    input ConversionRules rules;
-    input Env env;
-  algorithm
-    program.classes := list(convertClass(c, rules, env, {}) for c in program.classes);
-  end convertProgram;
-
   function convertClass
     "Converts an Absyn.Class."
     input output Absyn.Class cls;

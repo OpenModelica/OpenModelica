@@ -51,7 +51,7 @@ val(b.p[3], 0, "resizableEmptyInitSlice_res.mat");
 // Result:
 // true
 // ""
-// {"resizableEmptyInitSlice", "resizableEmptyInitSlice_init.xml"}
+// {"resizableEmptyInitSlice", "resizableEmptyInitSlice_init.bin"}
 // ""
 // 0
 // 196666.66666666666

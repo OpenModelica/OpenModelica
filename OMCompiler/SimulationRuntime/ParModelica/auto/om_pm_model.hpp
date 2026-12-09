@@ -68,8 +68,12 @@ public:
     long index;
     std::set<std::string> lhs;
     std::set<std::string> rhs;
+    /*! The records and arrays the variables in lhs and rhs are a part of. */
+    std::set<std::string> lhs_wholes;
+    std::set<std::string> rhs_wholes;
     std::string type;
 
+    void update_wholes();
     bool depends_on(const TaskNode&) const;
 
     void execute();

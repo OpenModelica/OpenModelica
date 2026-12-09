@@ -593,8 +593,8 @@ pub fn parse(
     languageStandardInt: i32,
     strict: bool,
     runningTestsuite: bool,
-    _libraryPath: ArcStr,
-    _lveInstance: Option<i32>,
+    libraryPath: ArcStr,
+    lveInstance: Option<i32>,
 ) -> Result<Absyn::Program> {
     // Loader cancel chokepoint: loadModel/loadFile/installPackage parse each file
     // through here, so a per-file check makes the whole parse phase cancellable.
@@ -605,6 +605,10 @@ pub fn parse(
         &format!("parsing {filename}"),
     );
     let grammar = select_grammar(acceptedGram, languageStandardInt);
+    parser::set_language_standard(languageStandardInt, strict);
+    if filename.ends_with(".moc") {
+        return parse_encrypted(&filename, &infoFilename, grammar, &libraryPath, lveInstance);
+    }
     // Like parseFile in Parser/parse.c: classes parsed from a file the user
     // cannot write to are flagged read-only in their SOURCEINFO, so the
     // interactive API refuses to modify them.
@@ -627,7 +631,6 @@ pub fn parse(
     }
     let (src, orig_bytes) =
         read_source_file(filename.as_str()).map_err(|_| "ParserExt::parse: cannot read {filename}")?;
-    parser::set_language_standard(languageStandardInt, strict);
     // Outside string literals the grammar allows nothing but ASCII, so only
     // the literals are transcoded from `encoding`.
     parser::set_non_utf8_source_bytes(orig_bytes);
@@ -788,23 +791,161 @@ pub fn stringEq(
 }
 
 // ---------------------------------------------------------------------
-// Library Vendor Executable (LVE) hooks.  These wrap a proprietary
-// shared library used by some commercial libraries to validate license
-// tokens; OpenModelica's open-source builds disable the feature by
-// returning "not started".  Mirror that behaviour here so unrelated
-// flows still type-check without dragging in dlopen plumbing.
+// Library Vendor Executable (LVE) of an encrypted package. OMEncryption starts
+// the LVE and reads the decrypted files from it. Without the `encryption`
+// feature, encrypted packages cannot be loaded.
 // ---------------------------------------------------------------------
 
-pub fn startLibraryVendorExecutable(_lvePath: ArcStr) -> (bool, Option<i32>) {
-    (false, None)
+pub fn startLibraryVendorExecutable(lvePath: ArcStr) -> (bool, Option<i32>) {
+    let lve = lve::start(lvePath.as_str());
+    (lve.is_some(), lve)
 }
 
-pub fn checkLVEToolLicense(_lveInstance: Option<i32>, _packageName: ArcStr) -> bool {
-    false
+pub fn checkLVEToolLicense(lveInstance: Option<i32>, packageName: ArcStr) -> bool {
+    lveInstance.is_some_and(|lve| lve::license(lve, packageName.as_str()))
 }
 
-pub fn checkLVEToolFeature(_lveInstance: Option<i32>, _feature: ArcStr) -> bool {
-    false
+pub fn checkLVEToolFeature(lveInstance: Option<i32>, feature: ArcStr) -> bool {
+    lveInstance.is_some_and(|lve| lve::feature(lve, feature.as_str()))
 }
 
-pub fn stopLibraryVendorExecutable(_lveInstance: Option<i32>) {}
+pub fn stopLibraryVendorExecutable(lveInstance: Option<i32>) {
+    if let Some(lve) = lveInstance {
+        lve::stop(lve);
+    }
+}
+
+/// Parses an encrypted `.moc` file from the text the LVE decrypts.
+fn parse_encrypted(
+    filename: &str,
+    info_filename: &str,
+    grammar: Grammar,
+    library_path: &str,
+    lve: Option<i32>,
+) -> Result<Absyn::Program> {
+    if !cfg!(encryption) {
+        use openmodelica_error::ErrorTypes::{MessageType, Severity};
+        openmodelica_error::ErrorExt::addSourceMessage(
+            -1,
+            MessageType::SCRIPTING,
+            Severity::ERROR,
+            0,
+            0,
+            0,
+            0,
+            false,
+            ArcStr::new(),
+            ArcStr::from("Cannot load the encrypted package. OpenModelica is not compiled with encryption support."),
+            metamodelica::nil(),
+        );
+        return Err("error");
+    }
+    let src = lve
+        .and_then(|lve| lve::read_file(lve, library_path, filename))
+        .ok_or("error")?;
+    // Not through the parse cache, which would store the decrypted classes on disk.
+    run_parse(&src, filename, info_filename, grammar, false, file_timestamp(filename))
+}
+
+#[cfg(not(encryption))]
+mod lve {
+    pub fn start(_path: &str) -> Option<i32> {
+        None
+    }
+    pub fn license(_lve: i32, _package: &str) -> bool {
+        false
+    }
+    pub fn feature(_lve: i32, _feature: &str) -> bool {
+        false
+    }
+    pub fn read_file(_lve: i32, _library_path: &str, _filename: &str) -> Option<String> {
+        None
+    }
+    pub fn stop(_lve: i32) {}
+}
+
+/// The interface of OMEncryption
+#[cfg(encryption)]
+mod lve {
+    use std::collections::BTreeMap;
+    use std::ffi::{CStr, CString, c_char, c_int, c_void};
+    use std::sync::Mutex;
+
+    unsafe extern "C" {
+        fn omc_encryption_start(path: *const c_char, lve: *mut *mut c_void) -> c_int;
+        fn omc_encryption_read_file(lve: *mut c_void, file: *const c_char, library_path: *const c_char) -> *mut c_char;
+        fn omc_encryption_free(contents: *mut c_char);
+        fn omc_encryption_check_license(lve: *mut c_void, package: *const c_char) -> c_int;
+        fn omc_encryption_check_feature(lve: *mut c_void, feature: *const c_char) -> c_int;
+        fn omc_encryption_stop(lve: *mut c_void);
+    }
+
+    struct Lve(*mut c_void);
+    // The LVE talks over pipes; the mutex below keeps the requests in sequence.
+    unsafe impl Send for Lve {}
+
+    static LVES: Mutex<(i32, BTreeMap<i32, Lve>)> = Mutex::new((0, BTreeMap::new()));
+
+    /// Calls `f` with the LVE of `handle`, unless it is stopped.
+    fn with_lve<T>(handle: i32, default: T, f: impl FnOnce(*mut c_void) -> T) -> T {
+        match LVES.lock().unwrap().1.get(&handle) {
+            Some(Lve(lve)) => f(*lve),
+            None => default,
+        }
+    }
+
+    pub fn start(path: &str) -> Option<i32> {
+        let path = CString::new(path).ok()?;
+        let mut lve = std::ptr::null_mut();
+        if unsafe { omc_encryption_start(path.as_ptr(), &mut lve) } == 0 {
+            return None;
+        }
+        let mut lves = LVES.lock().unwrap();
+        lves.0 += 1;
+        let handle = lves.0;
+        lves.1.insert(handle, Lve(lve));
+        Some(handle)
+    }
+
+    pub fn license(handle: i32, package: &str) -> bool {
+        let Ok(package) = CString::new(package) else {
+            return false;
+        };
+        with_lve(
+            handle,
+            false,
+            |lve| unsafe { omc_encryption_check_license(lve, package.as_ptr()) } != 0,
+        )
+    }
+
+    pub fn feature(handle: i32, feature: &str) -> bool {
+        let Ok(feature) = CString::new(feature) else {
+            return false;
+        };
+        with_lve(
+            handle,
+            false,
+            |lve| unsafe { omc_encryption_check_feature(lve, feature.as_ptr()) } != 0,
+        )
+    }
+
+    pub fn read_file(handle: i32, library_path: &str, filename: &str) -> Option<String> {
+        let library_path = CString::new(library_path).ok()?;
+        let filename = CString::new(filename).ok()?;
+        with_lve(handle, None, |lve| {
+            let contents = unsafe { omc_encryption_read_file(lve, filename.as_ptr(), library_path.as_ptr()) };
+            if contents.is_null() {
+                return None;
+            }
+            let text = unsafe { CStr::from_ptr(contents) }.to_string_lossy().into_owned();
+            unsafe { omc_encryption_free(contents) };
+            Some(text)
+        })
+    }
+
+    pub fn stop(handle: i32) {
+        if let Some(Lve(lve)) = LVES.lock().unwrap().1.remove(&handle) {
+            unsafe { omc_encryption_stop(lve) };
+        }
+    }
+}

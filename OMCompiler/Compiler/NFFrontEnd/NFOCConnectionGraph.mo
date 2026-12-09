@@ -98,7 +98,6 @@ import NFInstNode.InstNode;
   import NFInstNode;
 import Operator = NFOperator;
 import NFOperator.Op;
-import DAE.Connect;
 import Expression = NFExpression;
 import Type = NFType;
 import MetaModelica.Dangerous.listReverseInPlace;

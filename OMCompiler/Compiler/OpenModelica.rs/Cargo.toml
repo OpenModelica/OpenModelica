@@ -38,6 +38,10 @@ members = [
   "openmodelica_frontend",
   "openmodelica_frontend_base",
   "openmodelica_backend",
+  "openmodelica_backend_opt",
+  "openmodelica_simcode",
+  "openmodelica_hpcom",
+  "openmodelica_backend_pipeline",
   "openmodelica_backend_tools",
   "openmodelica_backend_types",
   "openmodelica_simcode_types",
@@ -106,6 +110,7 @@ members = [
   "../../SimulationRuntime/rust/openmodelica_mat_writer",
   "../../SimulationRuntime/rust/openmodelica_arrow_writer",
   "../../SimulationRuntime/rust/openmodelica_hdf5_result",
+  "../../SimulationRuntime/rust/openmodelica_init_file",
   "../../SimulationRuntime/rust/openmodelica_nls",
   "../../SimulationRuntime/rust/openmodelica_plt_writer",
   "../../SimulationRuntime/rust/openmodelica_regex",
@@ -216,6 +221,7 @@ openmodelica_animation = { path = "openmodelica_animation" }
 openmodelica_mat_writer = { path = "../../SimulationRuntime/rust/openmodelica_mat_writer" }
 openmodelica_arrow_writer = { path = "../../SimulationRuntime/rust/openmodelica_arrow_writer" }
 openmodelica_hdf5_result = { path = "../../SimulationRuntime/rust/openmodelica_hdf5_result" }
+openmodelica_init_file = { path = "../../SimulationRuntime/rust/openmodelica_init_file" }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
 arrow-ipc = { version = "60", default-features = false }
@@ -226,6 +232,10 @@ openmodelica_result_plot = { path = "../../SimulationRuntime/rust/openmodelica_r
 openmodelica_plt_writer = { path = "../../SimulationRuntime/rust/openmodelica_plt_writer" }
 openmodelica_sim_meta = { path = "../../SimulationRuntime/rust/openmodelica_sim_meta", features = ["vfs"] }
 openmodelica_backend = { path = "openmodelica_backend" }
+openmodelica_backend_opt = { path = "openmodelica_backend_opt" }
+openmodelica_simcode = { path = "openmodelica_simcode" }
+openmodelica_hpcom = { path = "openmodelica_hpcom" }
+openmodelica_backend_pipeline = { path = "openmodelica_backend_pipeline" }
 openmodelica_backend_tools = { path = "openmodelica_backend_tools" }
 openmodelica_backend_types = { path = "openmodelica_backend_types" }
 openmodelica_simcode_types = { path = "openmodelica_simcode_types" }

@@ -47,6 +47,7 @@
 
 #include <QRectF>
 #include <QtMath>
+#include <algorithm>
 #include <QVariant>
 #include <QStringBuilder>
 #include <QDebug>
@@ -796,6 +797,7 @@ namespace ModelInstance
    */
   void Figure::deserialize(const QJsonValue &jsonValue)
   {
+    mValid = !jsonValue.toObject().contains("$error");
     const QJsonArray elements = getRecordElements(jsonValue);
     if (elements.size() > 0) {
       mTitle = elements.at(0).toString();
@@ -886,6 +888,15 @@ namespace ModelInstance
         mFigures.push_back(std::move(figure));
       }
     }
+  }
+
+  /*!
+   * \brief DocumentationAnnotation::hasInvalidFigures
+   * Returns true if a figure could not be read. Such a figure cannot be written back, so the annotation must not be saved.
+   */
+  bool DocumentationAnnotation::hasInvalidFigures() const
+  {
+    return std::any_of(mFigures.cbegin(), mFigures.cend(), [](const std::unique_ptr<Figure> &figure) {return !figure->isValid();});
   }
 
   /*!
@@ -2771,6 +2782,17 @@ namespace ModelInstance
   bool Element::isPublic() const
   {
     return mpPrefixes ? mpPrefixes.get()->isPublic() : true;
+  }
+
+  /*!
+   * \brief Element::isPublicInterface
+   * Returns true if the element is a public parameter, constant, input, output or connector.
+   * Access.icon and Access.documentation give access only to these elements. See Protection of Classes in the Modelica specification.
+   * \return
+   */
+  bool Element::isPublicInterface() const
+  {
+    return isPublic() && (isConnector() || isParameter() || getVariability().compare(QStringLiteral("constant")) == 0 || !getDirection().isEmpty());
   }
 
   bool Element::isFinal() const

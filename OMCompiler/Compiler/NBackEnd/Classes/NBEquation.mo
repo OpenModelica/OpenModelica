@@ -887,7 +887,7 @@ public
             sub_exp := Expression.MULTARY(
               arguments = {sub_exp, Expression.INTEGER(1)},
               inv_arguments = {},
-              operator = Operator.makeAdd(Expression.typeOf(sub_exp)));
+              operator = Operator.makeAddCheckType(Expression.typeOf(sub_exp)));
           end if;
 
           sub_exp := SimplifyExp.simplifyDump(sub_exp, true, getInstanceName());
@@ -2561,7 +2561,7 @@ public
           Class cls;
 
         case SCALAR_EQUATION() algorithm
-          operator := Operator.makeAdd(Expression.typeOf(eqn.lhs));
+          operator := Operator.makeAddCheckType(Expression.typeOf(eqn.lhs));
         then Expression.MULTARY({eqn.rhs}, {eqn.lhs}, operator);
 
         case ARRAY_EQUATION()  algorithm
@@ -2582,7 +2582,7 @@ public
               fail();
             end if;
           end for;
-          operator := Operator.makeAdd(Expression.typeOf(eqn.lhs));
+          operator := Operator.makeAddCheckType(Expression.typeOf(eqn.lhs));
         then Expression.MULTARY({eqn.rhs}, {eqn.lhs}, operator);
 
         // returns innermost residual!
@@ -4587,7 +4587,11 @@ public
       input Boolean invert;
     algorithm
       if invert then
-        condition := Expression.logicNegate(condition);
+        if Type.isClock(Expression.typeOf(condition)) then
+          condition := Expression.END();  // FIXME what to do with clocks?
+        else
+          condition := Expression.logicNegateCheckType(condition);
+        end if;
       end if;
       if not Expression.isEmpty(acc_condition) then
         condition := Expression.LBINARY(acc_condition, Operator.makeAnd(Type.BOOLEAN()), condition);

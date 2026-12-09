@@ -61,11 +61,9 @@ import ElementSource;
 import Error;
 import Expression;
 import ExpressionBasics;
-import ExpressionSimplify;
 import Flags;
 import Graph;
 import List;
-import Mod;
 import SCode;
 import SCodeUtil;
 import StringUtil;
@@ -76,17 +74,6 @@ import Config;
 import System;
 
 public
-
-public function elementVars
-"Used by templates to get a list of variables from a valueblock."
-  input list<DAE.Element> ild;
-  output list<SimCodeFunction.Variable> vars;
-protected
-  list<DAE.Element> ld;
-algorithm
-  ld := List.filterOnTrue(ild, isVarQ);
-  vars := List.map(ld, daeInOutSimVar);
-end elementVars;
 
 public function crefSubIsScalar
 "Used by templates to determine if a component reference's subscripts are
@@ -156,31 +143,6 @@ algorithm
   end if;
 end crefIsScalar;
 
-public function buildCrefExpFromAsub
-"Used by templates to convert an ASUB expression to a component reference
- with subscripts."
-  input DAE.Exp cref;
-  input list<DAE.Exp> subs;
-  output DAE.Exp cRefOut;
-algorithm
-  cRefOut := match(cref, subs)
-    local
-      DAE.Exp crefExp;
-      DAE.Type ty;
-      DAE.ComponentRef crNew;
-      list<DAE.Subscript> indexes;
-
-    case (_, {}) then cref;
-    case (DAE.CREF(componentRef=crNew, ty=ty), _)
-      algorithm
-        indexes := List.map(subs, Expression.makeIndexSubscript);
-        crNew := ComponentReference.subscriptCref(crNew, indexes);
-        crefExp := Expression.makeCrefExp(crNew, ty);
-      then
-        crefExp;
-  end match;
-end buildCrefExpFromAsub;
-
 public function buildCrefExpFromSubs
 "Used by templates to convert an ASUB expression to a component reference
  with subscripts."
@@ -224,16 +186,6 @@ public function incrementInt
 algorithm
   outInt := inInt + increment;
 end incrementInt;
-
-public function decrementInt
-"Used by templates to create new integers that are increments of another."
-  input Integer inInt;
-  input Integer decrement;
-  output Integer outInt;
-algorithm
-  outInt := inInt - decrement;
-end decrementInt;
-
 
 public function protectedVars
     input list<SimCodeVar.SimVar> InSimVars;
@@ -321,178 +273,6 @@ algorithm
 
   end match;
 end splitRecordAssignmentToMemberAssignments;
-
-public function derComponentRef
-"Used by templates to derrive a cref in a der(cref) expression.
- Particularly, this function is called for the C# code generator,
- while for C/C++, it is solved by prefixing the cref with '$P$DER' in daeExpCall() template.
- The prefixing technique is not usable for C#, because there is no macroprocessor in C#.
- TODO: all der(cref) expressions should be eliminated before the expressions enter templates
-       to pull this logic (and this function) out of templates."
-  input DAE.ComponentRef inCref;
-  output DAE.ComponentRef derCref;
-algorithm
-  derCref := ComponentReference.crefPrefixDer(inCref);
-end derComponentRef;
-
-public function hackArrayReverseToCref
-"This is a hack transformation of an expanded array back to its cref.
-It is used in daeExpArray() (for C# yet) to optimize the generated code.
-TODO: This function should not exist!
-Rather the array should not be let expanded when SimCode is entering templates.
-"
-  input DAE.Exp inExp;
-  input SimCodeFunction.Context context;
-  output DAE.Exp outExp;
-algorithm
-  outExp := matchcontinue inExp
-    local
-      list<DAE.Exp> aRest;
-      DAE.ComponentRef cr;
-      DAE.Type aty;
-      DAE.Exp crefExp;
-
-    case DAE.ARRAY(ty=aty, scalar=true, array =(DAE.CREF(componentRef=cr) ::aRest))
-      algorithm
-        failure(SimCodeFunction.FUNCTION_CONTEXT():=context); // only in the function context
-        { DAE.INDEX(DAE.ICONST(1)) } := ComponentReference.crefLastSubs(cr);
-        cr := ComponentReferenceBasics.crefStripLastSubs(cr);
-        true := isArrayExpansion(aRest, cr, 2);
-        crefExp := Expression.makeCrefExp(cr, aty);
-      then
-        crefExp;
-
-    else inExp;
-
-  end matchcontinue;
-end hackArrayReverseToCref;
-
-protected function isArrayExpansion
-"Helper funtion to hackArrayReverseToCref."
-  input list<DAE.Exp> inArrayElems;
-  input DAE.ComponentRef inCref;
-  input Integer index;
-  output Boolean isExpanded;
-algorithm
-  isExpanded := matchcontinue inArrayElems
-    local
-      list<DAE.Exp> aRest;
-      Integer i;
-      DAE.ComponentRef cr;
-    case {} then true;
-    case DAE.CREF(componentRef=cr) :: aRest
-      algorithm
-        { DAE.INDEX(DAE.ICONST(i)) } := ComponentReference.crefLastSubs(cr);
-        true := (i == index);
-        cr := ComponentReferenceBasics.crefStripLastSubs(cr);
-        true := ComponentReferenceBasics.crefEqualNoStringCompare(inCref, cr);
-      then isArrayExpansion(aRest, inCref, index+1);
-    else false;
-  end matchcontinue;
-end isArrayExpansion;
-
-public function hackMatrixReverseToCref
-"This is a hack transformation of an expanded matrix back to its cref.
-It is used in daeExpMatrix() (for C# yet) to optimize the generated code.
-TODO: This function should not exist!
-Rather the matrix should not be let expanded when SimCode is entering templates
-"
-  input DAE.Exp inExp;
-  input SimCodeFunction.Context context;
-  output DAE.Exp outExp;
-algorithm
-  outExp := matchcontinue inExp
-    local
-      DAE.ComponentRef cr;
-      DAE.Type aty;
-      list<list<DAE.Exp>> rows;
-      DAE.Exp crefExp;
-
-    case DAE.MATRIX(ty=aty, matrix = rows as (((DAE.CREF(componentRef=cr))::_)::_) )
-      algorithm
-        failure(SimCodeFunction.FUNCTION_CONTEXT():=context);
-        { DAE.INDEX(DAE.ICONST(1)), DAE.INDEX(DAE.ICONST(1)) } := ComponentReference.crefLastSubs(cr);
-        cr := ComponentReferenceBasics.crefStripLastSubs(cr);
-        true := isMatrixExpansion(rows, cr, 1, 1);
-        crefExp := Expression.makeCrefExp(cr, aty);
-      then
-        crefExp;
-
-    else inExp;
-
-  end matchcontinue;
-end hackMatrixReverseToCref;
-
-protected function isMatrixExpansion
-"Helper funtion to hackMatrixReverseToCref."
-  input list<list<DAE.Exp>> rows;
-  input DAE.ComponentRef inCref;
-  input Integer rowIndex;
-  input Integer colIndex;
-  output Boolean isExpanded;
-algorithm
-  isExpanded := matchcontinue rows
-    local
-      list<list<DAE.Exp>> restRows;
-      list<DAE.Exp> restElems;
-      Integer r, c;
-      DAE.ComponentRef cr;
-    case {} then true;
-    case {} :: restRows then isMatrixExpansion(restRows, inCref, rowIndex+1, 1);
-    case (DAE.CREF(componentRef=cr) :: restElems) :: restRows
-      algorithm
-        { DAE.INDEX(DAE.ICONST(r)), DAE.INDEX(DAE.ICONST(c)) } := ComponentReference.crefLastSubs(cr);
-        true := (r == rowIndex) and (c == colIndex);
-        cr := ComponentReferenceBasics.crefStripLastSubs(cr);
-        true := ComponentReferenceBasics.crefEqualNoStringCompare(inCref, cr);
-      then isMatrixExpansion(restElems :: restRows, inCref, rowIndex, colIndex+1);
-    else false;
-  end matchcontinue;
-end isMatrixExpansion;
-
-public function hackGetFirstExternalFunctionLib
-"This is a hack to get the original library name given to an external function.
-TODO: redesign OMC and Modelica specification so they are not so C/C++ centric."
-  input list<String> libs;
-  output String outFirstLib;
-algorithm
-  outFirstLib := matchcontinue libs
-    local
-      String lib;
-
-    case _
-      algorithm
-        lib := List.last(libs);
-        lib := System.stringReplace(lib, "-l", "");
-      then
-        lib;
-
-    else "NO_LIB";
-
-  end matchcontinue;
-end hackGetFirstExternalFunctionLib;
-
-public function createAssertforSqrt
-   input DAE.Exp inExp;
-   output DAE.Exp outExp;
-algorithm
-  outExp :=
-  match inExp
-    case _
-      algorithm
-        // Simplify things like abs(exp) >= 0 to exp
-        (outExp, _) := ExpressionSimplify.simplify(DAE.RELATION(inExp, DAE.GREATEREQ(DAE.T_REAL_DEFAULT), DAE.RCONST(0.0), -1, NONE()));
-      then outExp;
-  end match;
-end createAssertforSqrt;
-
-public function createDAEString
-   input String inString;
-   output DAE.Exp outExp;
-   annotation(__OpenModelica_EarlyInline = true);
-algorithm
-  outExp := DAE.SCONST(inString);
-end createDAEString;
 
 /* end of TypeView published functions */
 
@@ -1047,6 +827,7 @@ algorithm
         vars := sortVarDecls(List.filterOnTrue(daeElts, isVarQ));
         varDecls := List.map(vars, daeInOutSimVar);
         bodyStmts := listAppend(elaborateStatement(e) for e guard DAEUtil.isAlgorithm(e) in daeElts);
+        varDecls := list(constantLiteralLocal(v, outVars, bodyStmts) for v in varDecls);
         info := ElementSource.getElementSourceFileInfo(source);
       then
         (SimCodeFunction.FUNCTION(fpath, outVars, funArgs, varDecls, bodyStmts, visibility, info), includes, includeDirs, libs,libPaths);
@@ -1148,6 +929,95 @@ algorithm
         fail();
   end matchcontinue;
 end elaborateFunction;
+
+protected function constantLiteralLocal
+  "An array bound to a shared literal that is not an output and that no
+   statement assigns becomes a constant, so the code generators can use the
+   literal instead of a copy."
+  input SimCodeFunction.Variable var;
+  input list<SimCodeFunction.Variable> outVars;
+  input list<DAE.Statement> body;
+  output SimCodeFunction.Variable outVar = var;
+algorithm
+  _ := match var
+    case SimCodeFunction.VARIABLE(value = SOME(DAE.SHARED_LITERAL()), bind_from_outside = false)
+      guard not listEmpty(var.instDims) or Types.isArray(var.ty)
+      algorithm
+        for v in outVars loop
+          _ := match v
+            case SimCodeFunction.VARIABLE() guard ComponentReferenceBasics.crefEqual(v.name, var.name)
+              algorithm return; then ();
+            else ();
+          end match;
+        end for;
+        if not statementsAssign(body, ComponentReferenceBasics.crefFirstIdent(var.name)) then
+          outVar := SimCodeFunction.VARIABLE(var.name, var.ty, var.value, var.instDims, var.parallelism, DAE.CONST(), var.bind_from_outside);
+        end if;
+      then ();
+    else ();
+  end match;
+end constantLiteralLocal;
+
+protected function statementsAssign
+  "Whether the statements may assign the variable named ident; true for a
+   statement it does not know."
+  input list<DAE.Statement> stmts;
+  input String ident;
+  output Boolean b = false;
+algorithm
+  for s in stmts loop
+    b := match s
+      case DAE.STMT_ASSIGN() then expNames(s.exp1, ident);
+      case DAE.STMT_TUPLE_ASSIGN() then List.exist1(s.expExpLst, expNames, ident);
+      case DAE.STMT_ASSIGN_ARR() then expNames(s.lhs, ident);
+      case DAE.STMT_IF() then statementsAssign(s.statementLst, ident) or elseAssigns(s.else_, ident);
+      case DAE.STMT_FOR() then statementsAssign(s.statementLst, ident);
+      case DAE.STMT_PARFOR() then statementsAssign(s.statementLst, ident);
+      case DAE.STMT_WHILE() then statementsAssign(s.statementLst, ident);
+      case DAE.STMT_WHEN()
+        then statementsAssign(s.statementLst, ident) or
+             (match s.elseWhen local DAE.Statement w; case SOME(w) then statementsAssign({w}, ident); else false; end match);
+      case DAE.STMT_REINIT() then expNames(s.var, ident);
+      case DAE.STMT_ARRAY_INIT() then stringEq(s.name, ident);
+      case DAE.STMT_ASSERT() then false;
+      case DAE.STMT_TERMINATE() then false;
+      case DAE.STMT_NORETCALL() then false;
+      case DAE.STMT_RETURN() then false;
+      case DAE.STMT_BREAK() then false;
+      case DAE.STMT_CONTINUE() then false;
+      else true;
+    end match;
+    if b then
+      return;
+    end if;
+  end for;
+end statementsAssign;
+
+protected function elseAssigns
+  input DAE.Else e;
+  input String ident;
+  output Boolean b;
+algorithm
+  b := match e
+    case DAE.ELSEIF() then statementsAssign(e.statementLst, ident) or elseAssigns(e.else_, ident);
+    case DAE.ELSE() then statementsAssign(e.statementLst, ident);
+    else false;
+  end match;
+end elseAssigns;
+
+protected function expNames
+  "Whether a cref in exp starts with ident."
+  input DAE.Exp exp;
+  input String ident;
+  output Boolean b = false;
+algorithm
+  for cr in Expression.extractCrefsFromExpDerPreStart(exp, false) loop
+    if stringEq(ComponentReferenceBasics.crefFirstIdent(cr), ident) then
+      b := true;
+      return;
+    end if;
+  end for;
+end expNames;
 
 protected function typesSimFunctionArg
 "Generates code from a function argument."
@@ -1941,19 +1811,6 @@ algorithm
   end match;
 end isDirectionNotInputNotOutput;
 
-protected function filterNg "Sets the number of zero crossings to zero if events are disabled."
-  input Integer ng;
-  output Integer outInteger;
-algorithm
-  outInteger := if useZerocrossing() then ng else 0;
-end filterNg;
-
-protected function useZerocrossing
-  output Boolean res;
-algorithm
-  res := Flags.isSet(Flags.EVENTS);
-end useZerocrossing;
-
 protected function collectRecDeclsFromType
 "Helper function to generateStructsForRecords."
   input DAE.Type inRecordType;
@@ -2050,29 +1907,6 @@ algorithm
   vars := listReverse(vars);
 end addMissingDefaults;
 
-protected function typesVarNoBinding
-  input DAE.Var inTypesVar;
-  output SimCodeFunction.Variable outVar;
-algorithm
-  outVar := match inTypesVar
-    local
-      String name;
-      DAE.Type ty;
-      DAE.ComponentRef cref_;
-      DAE.Attributes attr;
-      SCode.Parallelism scPrl;
-      DAE.VarParallelism prl;
-
-    case DAE.TYPES_VAR(name=name, attributes = attr, ty=ty)
-      algorithm
-        ty := Types.simplifyType(ty);
-        cref_ := ComponentReferenceBasics.makeCrefIdent(name, ty, {});
-        DAE.ATTR(parallelism = scPrl) := attr;
-        prl := scodeParallelismToDAEParallelism(scPrl);
-      then SimCodeFunction.VARIABLE(cref_, ty, NONE(), {}, prl,DAE.VARIABLE(), false);
-  end match;
-end typesVarNoBinding;
-
 protected function typesVar
   input DAE.Var inTypesVar;
   output SimCodeFunction.Variable outVar;
@@ -2153,24 +1987,6 @@ algorithm
     case SCode.NON_PARALLEL() then DAE.NON_PARALLEL();
   end match;
 end scodeParallelismToDAEParallelism;
-
-protected function variableName
-  input SimCodeFunction.Variable v;
-  output String s;
-algorithm
-  s := match v
-    case SimCodeFunction.VARIABLE(name=DAE.CREF_IDENT(ident=s)) then s;
-    case SimCodeFunction.FUNCTION_PTR(name=s) then s;
-  end match;
-end variableName;
-
-protected function compareVariable
-  input SimCodeFunction.Variable v1;
-  input SimCodeFunction.Variable v2;
-  output Boolean b;
-algorithm
-  b := stringCompare(variableName(v1),variableName(v2)) > 0;
-end compareVariable;
 
 protected function collectRecDeclsFromTypesVars
 "Helper function to collectRecDeclsFromElems."
@@ -2392,7 +2208,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(str))) :=
-          Mod.getUnelabedSubMod(inMod, "IncludeDirectory");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "IncludeDirectory");
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         istr := "\"-I"+str+"\"";
       then if System.directoryExists(str) then {istr} else {};
@@ -2480,7 +2296,7 @@ algorithm
         str := matchcontinue inMod
           case _
             algorithm
-              SCode.MOD(binding = SOME(Absyn.STRING(str))) := Mod.getUnelabedSubMod(inMod, "LibraryDirectory");
+              SCode.MOD(binding = SOME(Absyn.STRING(str))) := SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "LibraryDirectory");
             then str;
           else "modelica://" + AbsynUtil.pathFirstIdent(path) + "/Resources/Library";
         end matchcontinue;
@@ -2621,7 +2437,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(str))) :=
-          Mod.getUnelabedSubMod(inMod, "LibraryDirectory");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "LibraryDirectory");
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         platform1 := System.openModelicaPlatform();
         platform2 := System.openModelicaPlatformAlternative();
@@ -2897,42 +2713,42 @@ algorithm
     case "wasm"
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInWasmFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case "wasm"
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInWasmFormat(exp);
       then
         (libs,names);
     case "msvc"
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInMSVCFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case "msvc"
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInMSVCFormat(exp);
       then
         (libs,names);
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.ARRAY(arr))) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libsList, namesList) := List.map_2(arr, getLibraryStringInGccFormat);
       then
         (List.flatten(libsList), List.flatten(namesList));
     case _
       algorithm
         SCode.MOD(binding = SOME(exp)) :=
-          Mod.getUnelabedSubMod(inMod, "Library");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Library");
         (libs,names) := getLibraryStringInGccFormat(exp);
       then
         (libs,names);
@@ -2952,7 +2768,7 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME(Absyn.STRING(inc)), info = SOURCEINFO(fileName=fileName,lineNumberStart=lineNumberStart)) :=
-          Mod.getUnelabedSubMod(inMod, "Include");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "Include");
         str := "#line "+intString(lineNumberStart)+" \""+fileName+"\"";
         inc_1 := System.unescapedString(inc);
         includes := if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then {str,inc_1} else {inc_1};
@@ -2971,49 +2787,12 @@ algorithm
     case _
       algorithm
         SCode.MOD(binding = SOME((Absyn.BOOL(b)))) :=
-          Mod.getUnelabedSubMod(inMod, "DynamicLoad");
+          SCodeUtil.lookupAnnotation(SCode.ANNOTATION(inMod), "DynamicLoad");
       then
         b;
     else false;
   end matchcontinue;
 end generateExtFunctionDynamicLoad;
-
-public function getImplicitRecordConstructors
-  "If a record instance is sent to a function we need to generate code for the
-  record constructor even if it's not explicitly called, because the constructor
-  is used by the generated code. This function checks the arguments of a
-  function for these implicit record constructor calls and returns a list of all
-  record constructors that are used."
-  input list<DAE.Exp> inExpLst;
-  output list<DAE.Exp> outExpLst;
-algorithm
-  outExpLst := matchcontinue inExpLst
-    local
-      DAE.ComponentRef cref;
-      Absyn.Path record_path;
-      list<DAE.Exp> rest_expr;
-      DAE.Exp record_cref;
-    case {} then {};
-      // A record component reference.
-    case DAE.CREF(
-      componentRef = cref,
-      ty = (DAE.T_COMPLEX(
-        complexClassType = ClassInf.RECORD(path = record_path)))) :: rest_expr
-      algorithm
-        // Make sure it has no subscripts, i.e. it's a component reference for
-        // an entire record instance.
-        {} := ComponentReference.crefLastSubs(cref);
-        // Build a DAE.CREF from the record path.
-        cref := ComponentReference.pathToCref(record_path);
-        record_cref := Expression.crefExp(cref);
-        rest_expr := getImplicitRecordConstructors(rest_expr);
-      then record_cref :: rest_expr;
-    case _ :: rest_expr
-      algorithm
-        rest_expr := getImplicitRecordConstructors(rest_expr);
-      then rest_expr;
-  end matchcontinue;
-end getImplicitRecordConstructors;
 
 protected function aliasRecordDeclarations
   input SimCodeFunction.RecordDeclaration inDecl;
@@ -3165,13 +2944,6 @@ end toolchainValue;
 public
 
 
-public function varIndex
-  input SimCodeVar.SimVar var;
-  output Integer index;
-algorithm
-  SimCodeVar.SIMVAR(index=index) := var;
-end varIndex;
-
 public function isParallelFunctionContext
   input SimCodeFunction.Context context;
   output Boolean outBool;
@@ -3198,20 +2970,6 @@ algorithm
     else intString(i);
   end match;
 end twodigit;
-
-public function generateSubPalceholders
-  input DAE.ComponentRef cr;
-  output String outdef;
-protected
-  list<DAE.Dimension> dims;
-  Integer nrdims;
-  list<String> idxstrlst;
-algorithm
-  dims := ComponentReferenceBasics.crefDims(cr);
-  nrdims := listLength(dims);
-  idxstrlst := List.map(List.intRange(nrdims),intString);
-  outdef := stringDelimitList(List.threadMap(List.fill("i_", nrdims), idxstrlst, stringAppend), ",");
-end generateSubPalceholders;
 
 
 /* This functions are used to get/append cref prefixes in function contexts.The cref prefix is appended

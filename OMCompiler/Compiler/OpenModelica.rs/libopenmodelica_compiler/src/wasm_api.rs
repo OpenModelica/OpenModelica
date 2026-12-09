@@ -489,7 +489,7 @@ pub fn omc_abi(request: &str) -> String {
 //
 // After a `simulate(...)`, the wasm-jit runtime keeps the finished run's signals
 // in memory. These read them straight out — the web simulator plots from these
-// instead of parsing a `.mat`/`_init.xml`. Index order matches between
+// instead of parsing a `.mat`/`_init.bin`. Index order matches between
 // [`omc_sim_series`] and [`omc_sim_column`].
 
 /// Metadata for the last run's signals (excluding `time`): an array of

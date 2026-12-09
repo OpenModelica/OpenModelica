@@ -115,19 +115,18 @@ some directories feed several crates:
 
 | `OMCompiler/Compiler/...`   | Crate(s) (`openmodelica_` prefix omitted)                                                                                                      |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FrontEnd/`                 | `frontend` (Inst, Lookup, Static, Ceval, ...), `frontend_dump` (Dump, SCodeUtil, AbsynUtil, ...), `frontend_base` (Expression, ComponentReference, Types, ...), `frontend_types` (DAE, SCode, Values, ClassInf), `frontend_inst`, `loader`, `dump_extra`, `script_util` |
+| `FrontEnd/`                 | `frontend` (Ceval, CevalFunction, Builtin, ...), `frontend_dump` (Dump, SCodeUtil, AbsynUtil, ...), `frontend_base` (Expression, ComponentReference, Types, ...), `frontend_types` (DAE, SCode, Values, ClassInf), `frontend_inst`, `loader`, `dump_extra`, `script_util` |
 | `FrontEnd/Absyn.mo`, `FrontEnd/ParserExt.mo`, `Script/GlobalScript.mo` | `openmodelica_ast` (interface `parser`), together with the hand-written Modelica parser. Generated, but kept in git because mmtorust itself depends on it |
-| `FFrontEnd/`                | `frontend` (FGraph, FNode, FCore, ...)                                                                                                     |
+| `FFrontEnd/`                | `frontend` (FBuiltin)                                                                                                                      |
 | `NFFrontEnd/`               | `nf_frontend` (all `NF*` modules); `NFApi.mo` → `nf_api`                                                                                      |
-| `BackEnd/`                  | `backend` (BackendDAE*, Matching, Tearing, Initialization, ...), `backend_types` (BackendDAE, ZeroCrossings), `backend_util`, `backend_tools`   |
+| `BackEnd/`                  | `backend` (BackendDAE*, Matching, IndexReduction, Differentiate, ...), `backend_opt` (BackendDAEOptimize, Tearing, RemoveSimpleEquations, ...), `hpcom` (HpcOm*), `backend_pipeline` (BackendDAEPipeline, SymbolicJacobian, Initialization, ...), `backend_types` (BackendDAE, ZeroCrossings), `backend_util`, `backend_tools` |
 | `NBackEnd/`, `NSimCode/`    | `nbackend`                                                                                                                                   |
-| `SimCode/`                  | `simcode_types` (SimCode, SimCodeVar, ...), `simcode_util`, `codegen_util`, `backend` (SimCodeUtil), `backend_main` (SimCodeMain)             |
+| `SimCode/`                  | `simcode_types` (SimCode, SimCodeVar, ...), `simcode_util`, `codegen_util`, `simcode` (SimCodeUtil), `backend_pipeline` (HpcOmSimCodeMain), `backend_main` (SimCodeMain) |
 | `Template/*.tpl`            | the `codegen_*` crates; see below                                                                                                            |
 | `Script/`                   | `backend_main` (CevalScript*, Interactive, ...), `backend_tools`, `script_util`, `program_util`, `frontend`                                  |
 | `Main/Main.mo`              | `backend_main`. The whole compiler is linked into `libopenmodelica_compiler` (`libOpenModelicaCompiler.so`, also loaded by OMEdit); the `omc` executable (`openmodelica` crate) is a thin launcher around it |
 | `Util/`                     | mostly `util` (Util, Flags, Error, System, Print, ...), `util_datatypes_basic` (List, Array, DoubleEnded), `ast_collections`, `openmodelica_error` (ErrorExt, ErrorTypes; also kept in git), plus a few in `frontend*`, `backend`, `script_util` |
-| `MidCode/`                  | `backend_tools`, `codegen_util`                                                                                                              |
-| `Lexers/`, `Parsers/`       | `backend_tools`, `util`. The Modelica parser itself is hand-written Rust in `openmodelica_ast/src/parser/`                                    |
+| `Parsers/`                  | `util` (JSON). The JSON parser is hand-written Rust in `openmodelica_util/src/JSONExt.rs`, the Modelica parser in `openmodelica_ast/src/parser/` |
 | `runtime/*.c` (C runtime)   | hand-written Rust: `openmodelica_util/src/System.rs`, `Print.rs`, `Settings.rs`, ..., `openmodelica_error` (errorext.cpp)                     |
 | `Global/`                   | `openmodelica_util/src/Global.rs` (hand-written)                                                                                             |
 | `SimulationRuntime/c/meta/` | the MetaModelica runtime (lists, strings, arrays, builtin functions such as `listReverse`) is the hand-written `metamodelica` crate          |

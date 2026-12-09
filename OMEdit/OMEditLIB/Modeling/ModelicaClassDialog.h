@@ -224,7 +224,8 @@ public:
 private:
   LibraryTreeItem *mpLibraryTreeItem;
   QCheckBox *mpObfuscateOutputCheckBox;
-  QCheckBox *mpStripAnnotationsCheckBox;
+  Label *mpKeepAnnotationsLabel;
+  QComboBox *mpKeepAnnotationsComboBox;
   QCheckBox *mpStripCommentsCheckBox;
   QCheckBox *mpUseSimplifiedHeuristic;
   QPushButton *mpOkButton;

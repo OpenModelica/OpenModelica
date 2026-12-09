@@ -276,6 +276,17 @@ public
     end match;
   end isReturn;
 
+  function isAssertOrTerminate
+    input Statement stmt;
+    output Boolean res;
+  algorithm
+    res := match stmt
+      case ASSERT() then true;
+      case TERMINATE() then true;
+      else false;
+    end match;
+  end isAssertOrTerminate;
+
   function makeIf
     input list<tuple<Expression, list<Statement>>> branches;
     input DAE.ElementSource src;

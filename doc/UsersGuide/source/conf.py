@@ -123,6 +123,9 @@ if os.path.exists(os.path.join(omroot, '.git')):
   releaselink = """.. only :: html or epub
 
     *Version:* %s""" % link
+  # Without the commits after the tag: every page has the release, and would
+  # change with each commit.
+  release = re.sub("-[0-9]+-g[0-9a-f]+$", "", release)
 else:
   version = '1.9.3'
   # The full version, including alpha/beta/rc tags.
@@ -313,6 +316,13 @@ latex_elements = {
 'preamble':
 """
 \\usepackage{bookmark}
+% No build date, trailer ID or information of the included figures, so that the
+% same guide gives the same PDF.
+\\ifdefined\\pdfsuppressptexinfo
+  \\pdfsuppressptexinfo=-1
+  \\pdfinfoomitdate=1
+  \\pdftrailerid{}
+\\fi
 """,
 'fontenc': r'\usepackage[LGR,T1]{fontenc}'
 

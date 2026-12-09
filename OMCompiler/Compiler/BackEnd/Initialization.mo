@@ -54,8 +54,8 @@ protected
 import Array;
 import AvlTreePathFunction;
 import BackendDAECreate;
-import BackendDAEEXT;
 import BackendDAEOptimize;
+import BackendDAEPipeline;
 import BackendDAEUtil;
 import BackendDump;
 import BackendEquation;
@@ -82,7 +82,6 @@ import MetaModelica.Dangerous.listReverseInPlace;
 import Sorting;
 import SymbolicJacobian;
 import SynchronousFeatures;
-import System;
 import Types;
 
 // =============================================================================
@@ -189,7 +188,7 @@ algorithm
 
     vars := BackendVariable.rehashVariables(vars);
     fixvars := BackendVariable.rehashVariables(fixvars);
-    shared := BackendDAEUtil.createEmptyShared(BackendDAE.INITIALSYSTEM(), dae.shared.info, dae.shared.cache, dae.shared.graph);
+    shared := BackendDAEUtil.createEmptyShared(BackendDAE.INITIALSYSTEM(), dae.shared.info);
     shared := BackendDAEUtil.setSharedRemovedEqns(shared, BackendEquation.emptyEqns());
     shared := BackendDAEUtil.setSharedGlobalKnownVars(shared, fixvars);
     shared := BackendDAEUtil.setSharedOptimica(shared, dae.shared.constraints, dae.shared.classAttrs);
@@ -234,7 +233,7 @@ algorithm
     end if;
 
     if Flags.isSet(Flags.ITERATION_VARS) then
-      BackendDAEOptimize.listAllIterationVariables(initdae);
+      BackendDAEUtil.listAllIterationVariables(initdae);
     end if;
 
     if Flags.isSet(Flags.DUMP_BACKENDDAE_INFO) or Flags.isSet(Flags.DUMP_STATESELECTION_INFO) or Flags.isSet(Flags.DUMP_DISCRETEVARS_INFO) then
@@ -315,7 +314,7 @@ algorithm
   // simplify system
   initdae := BackendDAEUtil.setDAEGlobalKnownVars(initdae, globalKnownVars);
 
-  initOptModules := BackendDAEUtil.getInitOptModules(NONE(), enabledModules, disabledModules);
+  initOptModules := BackendDAEPipeline.getInitOptModules(NONE(), enabledModules, disabledModules);
   matchingAlgorithm := BackendDAEUtil.getMatchingAlgorithm(NONE());
   daeHandler := BackendDAEUtil.getIndexReductionMethod(SOME("none"));
   initdae := BackendDAEUtil.postOptimizeDAE(initdae, initOptModules, matchingAlgorithm, daeHandler);
@@ -323,7 +322,7 @@ algorithm
   if Flags.isSet(Flags.DUMP_INITIAL_SYSTEM) then
     BackendDump.dumpBackendDAE(initdae, "solved " + systemStr);
     if Flags.isSet(Flags.ADDITIONAL_GRAPHVIZ_DUMP) then
-      BackendDump.graphvizBackendDAE(initdae, "dumpinitialsystem");
+      BackendDAEPipeline.graphvizBackendDAE(initdae, "dumpinitialsystem");
     end if;
   end if;
 
@@ -336,7 +335,7 @@ algorithm
   msg := "For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\")";
   if Flags.isSet(Flags.INITIALIZATION) then
     if b1 then
-      Error.addCompilerWarning("Assuming fixed start value for the following " + intString(listLength(dumpVars)) + " variables:\n" + warnAboutVars2(dumpVars));
+      Error.addCompilerWarning("Assuming fixed start value for the following " + intString(listLength(dumpVars)) + " variables:\n" + BackendDAEUtil.warnAboutVars2(dumpVars));
     end if;
     if b2 then
       Error.addMessage(Error.INITIALIZATION_OVER_SPECIFIED, {"The following " + intString(listLength(removedEqns)) + " initial equations are redundant, so they are removed from the " + systemStr + " system:\n" + warnAboutEqns2(removedEqns)});
@@ -675,111 +674,15 @@ protected
   //list<DAE.ComponentRef> crefs;
 algorithm
   //BackendDump.dumpBackendDAE(inDAE, "inDAE");
-  outHS := List.fold(inDAE.eqs, collectPreVariablesEqSystem, HashSet.emptyHashSet());
+  outHS := List.fold(inDAE.eqs, BackendDAEUtil.collectPreVariablesEqSystem, HashSet.emptyHashSet());
   (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inDAE.shared.initialEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, outHS) );
+                                                             (BackendDAEUtil.collectPreVariablesTraverseExp, outHS) );
   (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inDAE.shared.removedEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, outHS) );
+                                                             (BackendDAEUtil.collectPreVariablesTraverseExp, outHS) );
   //print("collectPreVariables:\n");
   //crefs := BaseHashSet.hashSetList(outHS);
   //BackendDump.debuglst(crefs, ComponentReferenceBasics.printComponentRefStr, "\n", "\n");
 end collectPreVariables;
-
-public function collectPreVariablesEqSystem
-  input BackendDAE.EqSystem inSyst;
-  input HashSet.HashSet inHS;
-  output HashSet.HashSet outHS;
-algorithm
-  (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inSyst.orderedEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, inHS) );
-  (_, outHS) := BackendDAEUtil.traverseBackendDAEExpsEqns( inSyst.removedEqs, Expression.traverseSubexpressionsHelper,
-                                                             (collectPreVariablesTraverseExp, outHS) );
-end collectPreVariablesEqSystem;
-
-public function collectPreVariablesTraverseExp
-  input DAE.Exp inExp;
-  input HashSet.HashSet inHS;
-  output DAE.Exp outExp = inExp;
-  output HashSet.HashSet outHS;
-algorithm
-  outHS := match inExp
-    case DAE.CALL(path=Absyn.IDENT(name="pre")) algorithm
-      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
-    then outHS;
-
-    case DAE.CALL(path=Absyn.IDENT(name="change")) algorithm
-      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
-    then outHS;
-
-    case DAE.CALL(path=Absyn.IDENT(name="edge")) algorithm
-      (_, outHS) := Expression.traverseExpBottomUp(inExp, collectPreVariablesTraverseExp2, inHS);
-    then outHS;
-
-    else inHS;
-  end match;
-end collectPreVariablesTraverseExp;
-
-protected function collectPreVariablesTraverseExp2 "author: lochel"
-  input DAE.Exp inExp;
-  input HashSet.HashSet inHS;
-  output DAE.Exp outExp = inExp;
-  output HashSet.HashSet outHS;
-algorithm
-  outHS := match inExp
-    local
-      list<DAE.ComponentRef> crefs;
-      DAE.ComponentRef cr;
-
-    case DAE.CREF(componentRef=cr) algorithm
-      crefs := ComponentReference.expandCref(cr, true);
-      outHS := List.fold(crefs, BaseHashSet.add, inHS);
-    then outHS;
-
-    else inHS;
-  end match;
-end collectPreVariablesTraverseExp2;
-
-protected function warnAboutVars2 "author: lochel
-  TODO: Replace this with an general BackendDump implementation."
-  input list<BackendDAE.Var> vars;
-  output String outString;
-protected
-  list<String> strs;
-  Integer len;
-  Integer size;
-algorithm
-  if listEmpty(vars) then
-    outString := "";
-    return;
-  end if;
-  strs := list(BackendDump.varString(v) for v in vars);
-  len := listLength(strs);
-  size := sum(stringLength(s) for s in strs) + len*10;
-  outString := warnAboutVars2Work(strs, "         ", "\n", size);
-end warnAboutVars2;
-
-function warnAboutVars2Work
-  input list<String> strs;
-  input String prefix;
-  input String suffix;
-  input Integer size;
-  output String s="";
-protected
-  // Allocate a string of the exact required length
-  System.StringAllocator sb=System.StringAllocator(size);
-  Integer i=0;
-algorithm
-  for str in strs loop
-    System.stringAllocatorStringCopy(sb, prefix, i);
-    i := i+stringLength(prefix);
-    System.stringAllocatorStringCopy(sb, str, i);
-    i := i+stringLength(str);
-    System.stringAllocatorStringCopy(sb, suffix, i);
-    i := i+stringLength(suffix);
-  end for;
-  // Return the string
-  s := System.stringAllocatorResult(sb,s);
-end warnAboutVars2Work;
 
 protected function warnAboutEqns2 "author: lochel
   TODO: Replace this with an general BackendDump implementation."
@@ -884,7 +787,7 @@ algorithm
     //BackendDump.dumpComponentsOLD(comps);
 
     // flattern list and look for cyclic dependencies
-    flatComps := list(flattenParamComp(comp, globalKnownVars) for comp in comps);
+    flatComps := list(BackendDAEUtil.flattenParamComp(comp, globalKnownVars) for comp in comps);
     //BackendDump.dumpAdjacencyRow(flatComps);
     //BackendDump.dumpVariables(globalKnownVars, "globalKnownVars");
 
@@ -1069,30 +972,6 @@ algorithm
                       then List.fold(inM[i], markIndex, outSecondaryParams) else outSecondaryParams;
   end for;
 end selectSecondaryParameters;
-
-public function flattenParamComp
-  input list<Integer> paramIndices;
-  input BackendDAE.Variables inAllParameters;
-  output Integer outFlatComp;
-algorithm
-  outFlatComp := match paramIndices
-    local
-      Integer i;
-      list<BackendDAE.Var> paramLst;
-      BackendDAE.Var param;
-
-    case {i} then i;
-
-    else algorithm
-      paramLst := {};
-      for i in paramIndices loop
-        param := BackendVariable.getVarAt(inAllParameters, i);
-        paramLst := param::paramLst;
-      end for;
-      Error.addCompilerError("Cyclically dependent parameters found:\n" + warnAboutVars2(paramLst));
-    then fail();
-  end match;
-end flattenParamComp;
 
 protected function selectInitializationVariables "author: lochel"
   input list<BackendDAE.EqSystem> inEqSystems;
@@ -1325,23 +1204,6 @@ algorithm
   outRemovedEqns := DoubleEnded.toListAndClear(removedEqns);
   outDumpVars := DoubleEnded.toListAndClear(dumpVars);
 end analyzeInitialSystem;
-
-protected function getInitEqIndices
-  input list<BackendDAE.Equation> equations;
-  output list<Integer> indices = {};
-protected
-  Integer i = 1;
-algorithm
-  for eq in equations loop
-    if BackendEquation.isInitialEquation(eq) then
-      indices := i :: indices;
-    end if;
-
-    i := i + 1;
-  end for;
-
-  indices := listReverseInPlace(indices);
-end getInitEqIndices;
 
 protected partial function constraintHandlerFunc
   input BackendDAE.EqSystem inEqSystem                              "initial system to be balanced";
@@ -1610,155 +1472,6 @@ algorithm
   syst := BackendDAEUtil.setEqSystEqs(syst, BackendEquation.sortInitialEqns(new_eqns));
 end resolveOverAndUnderconstraints;
 
-protected function fixInitialSystem "author: lochel
-  This function handles under-, over-, and mixed-determined systems with a given index."
-  extends constraintHandlerFunc;
-protected
-  BackendDAE.EquationArray eqns2;
-  list<BackendDAE.Var> dumpVars2 = {};
-  list<BackendDAE.Equation> removedEqns2;
-  Integer nVars, nEqns, nAddEqs, nAddVars;
-  list<Integer> stateIndices, range, redundantEqns;
-  list<BackendDAE.Var> initVarList;
-  array<Integer> ass1 = listArray({}), ass2 = listArray({});
-  BackendDAE.AdjacencyMatrix m "adjacency matrix of modified system";
-  BackendDAE.AdjacencyMatrix m_ "adjacency matrix of original system (TODO: fix this one)";
-  BackendDAE.EqSystem syst = BackendDAEUtil.createEqSystem(inEqSystem.orderedVars, inEqSystem.orderedEqs);
-  AvlTreePathFunction.Tree funcs;
-  array<Integer> mapIncRowEqn = listArray({});
-  Boolean perfectMatching;
-  Integer maxMixedDeterminedIndex = intMax(0, Flags.getConfigInt(Flags.MAX_MIXED_DETERMINED_INDEX));
-
-  array<Boolean> eMarks = arrayCreate(0, false), vMarks = arrayCreate(0, false);
-  list<Integer> singular_eqns_idx, singular_vars_idx;
-  Integer overDetIndex, underDetIndex, scalarEqnSize;
-  BackendDAE.Equation eq;
-  constant Boolean debug = false;
-algorithm
-  for index in 0:maxMixedDeterminedIndex loop
-    //print("index-" + intString(index) + " start\n");
-
-    // nVars = nEqns
-    nVars := BackendVariable.varsSize(inEqSystem.orderedVars);
-    nEqns := BackendEquation.equationArraySize(inEqSystem.orderedEqs);
-    syst := BackendDAEUtil.createEqSystem(inEqSystem.orderedVars, inEqSystem.orderedEqs);
-    funcs := BackendDAEUtil.getFunctions(inShared);
-    (m_, _, _, mapIncRowEqn) := BackendDAEUtil.adjacencyMatrixScalar(syst, BackendDAE.SOLVABLE(), SOME(funcs), BackendDAEUtil.isInitializationDAE(inShared)); // Should always be true, just to be sure
-    if debug then
-      BackendDump.dumpEqSystem(syst, "fixInitialSystem");
-      BackendDump.dumpVariables(initVars, "selected initialization variables");
-      BackendDump.dumpVariables(inEqSystem.orderedVars, "vars in the system");
-      BackendDump.dumpAdjacencyMatrix(m_);
-    end if;
-
-    // get state-index list
-    stateIndices := BackendVariable.getVarIndexFromVariablesIndexInFirstSet(inEqSystem.orderedVars, initVars);
-
-    // modify adjacency matrix for under-determined systems
-    nAddEqs := intMax(nVars-nEqns + index, index);
-    if debug then print("nAddEqs: " + intString(nAddEqs) + "\n"); end if;
-    m := fixUnderDeterminedSystem(m_, stateIndices, nEqns, nAddEqs);
-
-    // modify adjacency matrix for over-determined systems
-    nAddVars := intMax(nEqns-nVars + index, index);
-    if debug then print("nAddVars: " + intString(nAddVars) + "\n"); end if;
-    m := fixOverDeterminedSystem(m, inEqSystem.orderedEqs, nVars, nAddVars);
-
-    // match the system (nVars+nAddVars == nEqns+nAddEqs)
-    //ass1 := arrayCreate(nVars+nAddVars, -1);
-    //ass2 := arrayCreate(nEqns+nAddEqs, -1);
-    //Matching.matchingExternalsetAdjacencyMatrix(nVars+nAddVars, nEqns+nAddEqs, m);
-    //BackendDAEEXT.matching(nVars+nAddVars, nEqns+nAddEqs, 5, 0, 0.0, 1);
-    //BackendDAEEXT.getAssignment(ass2, ass1);
-    //perfectMatching := listEmpty(Matching.getUnassigned(nVars+nAddVars, ass1, {}));
-    (ass1, ass2, perfectMatching, eMarks, vMarks) := Matching.RegularMatching(m, nVars+nAddVars, nEqns+nAddEqs);
-    if debug then
-      BackendDump.dumpMatchingVars(ass1);
-      BackendDump.dumpMatchingEqns(ass2);
-    end if;
-
-    // check whether or not a complete matching was found
-    if perfectMatching then
-      if index > 0 then
-        Error.addCompilerNotification("The given system is mixed-determined.   [index = " + intString(index) + "]");
-      end if;
-
-      if nAddVars > 0 then
-        // map artificial variables to redundant equations
-        range := List.intRange2(nVars+1, nVars+nAddVars);
-        redundantEqns := mapIndices(range, ass1);
-        //print("{" + stringDelimitList(List.map(redundantEqns, intString), ",") + "}\n");
-
-        // symbolic consistency check
-        consistencyCheck(redundantEqns, inEqSystem.orderedEqs, inEqSystem.orderedVars, inShared, nAddVars, m_, enhancedRows(syst, inShared), ass1, ass2, mapIncRowEqn);
-
-        // remove redundant equations
-        removedEqns2 := BackendEquation.getList(redundantEqns, inEqSystem.orderedEqs);
-        //BackendDump.dumpEquationList(removedEqns2, "removed equations");
-        eqns2 := BackendEquation.deleteList(inEqSystem.orderedEqs, redundantEqns);
-        //BackendDump.dumpEquationArray(eqns2, "remaining equations");
-        DoubleEnded.push_list_back(removedEqns, removedEqns2);
-      else
-        eqns2 := inEqSystem.orderedEqs;
-      end if;
-
-      if nAddEqs > 0 then
-        // map artificial equations to unfixed states
-        range := List.intRange2(nEqns+1, nEqns+nAddEqs);
-        range := mapIndices(range, ass2);
-        //print("{" + stringDelimitList(List.map(range, intString), ",") + "}\n");
-
-        // introduce additional initial equations
-        initVarList := List.map1r(range, BackendVariable.getVarAt, inEqSystem.orderedVars);
-        (eqns2, dumpVars2) := addStartValueEquations(initVarList, eqns2, {});
-        //BackendDump.dumpEquationArray(eqns2, "remaining equations");
-        //BackendDump.dumpVarList(dumpVars2,"Check fixed attribute in vars");
-        DoubleEnded.push_list_back(dumpVars, dumpVars2);
-      end if;
-      outEqSystem := BackendDAEUtil.setEqSystEqs(inEqSystem, eqns2);
-
-      //print("index-" + intString(index) + " ende\n");
-      //execStat("fixInitialSystem (initialization) [nEqns: " + intString(nEqns) + ", nAddEqs: " + intString(nAddEqs) + ", nAddVars: " + intString(nAddVars) + "]");
-      return;
-    end if;
-    if debug then
-      print("index-" + intString(index) + " ende\n");
-    end if;
-  end for;
-
-  if Flags.isSet(Flags.INITIALIZATION) then
-    overDetIndex := listLength(list(i for i guard(ass1[i] < 0) in 1:arrayLength(ass1)));
-    underDetIndex := listLength(list(i for i guard(ass2[i] < 0) in 1:arrayLength(ass2)));
-
-    // get singular indices from markings after pantelides matching
-    // take care to crop the end such that the artificial variables are not taken into account
-    singular_eqns_idx := list(i for i guard(eMarks[i]) in 1:arrayLength(mapIncRowEqn));
-    singular_vars_idx := list(i for i guard(vMarks[i]) in 1:BackendVariable.varsSize(syst.orderedVars));
-
-    // get array indices from scalar indices
-    scalarEqnSize := listLength(singular_eqns_idx);
-    singular_eqns_idx := List.uniqueOnTrue(list(mapIncRowEqn[i] for i in singular_eqns_idx), intEq);
-
-    print("\n------------ UNBALANCED INITIAL SYSTEM ------------\n");
-    print("The initial system is over- as well as underdetermined and it could not be resolved after " + intString(maxMixedDeterminedIndex) + " iterations.\n\n");
-    print("==== OVERDETERMINATION BY " + intString(overDetIndex) + " EQUATION(S)\n");
-    print("==== UNDERDETERMINATION OF " + intString(underDetIndex) + " VARIABLE(S)\n");
-    print("\n---- involved set eqns (" + intString(scalarEqnSize) + "/" + intString(listLength(singular_eqns_idx)) + "):\n");
-    for eqn in singular_eqns_idx loop
-      eq := BackendEquation.get(syst.orderedEqs, mapIncRowEqn[eqn]);
-      print("  " + intString(eqn) + "(" + intString(BackendEquation.equationSize(eq)) + "):\t" + BackendDump.equationString(eq) + "\n");
-    end for;
-    print("\n---- involved set vars (" + intString(listLength(singular_vars_idx)) + "):\n");
-    for var in singular_vars_idx loop
-      print("  " + intString(var) + ":\t" + BackendDump.varString(BackendVariable.getVarAt(syst.orderedVars, var)) + "\n");
-    end for;
-    print("--------------------------------------------------\n");
-  end if;
-
-  Error.addMessage(Error.MIXED_DETERMINED, {intString(maxMixedDeterminedIndex)});
-  fail();
-end fixInitialSystem;
-
 protected function updateFixedAttribute
   "function which updates the fixed attribute of a variable"
   input output BackendDAE.Var var;
@@ -1771,71 +1484,6 @@ algorithm
     var := BackendVariable.setVarFixed(var, true);
   end if;
 end updateFixedAttribute;
-
-protected function fixUnderDeterminedSystem "author: lochel"
-  input BackendDAE.AdjacencyMatrix inM;
-  input list<Integer> inInitVarIndices;
-  input Integer inNEqns;
-  input Integer inNAddEqns;
-  output BackendDAE.AdjacencyMatrix outM;
-protected
-  list<Integer> newEqIndices;
-algorithm
-  if inNAddEqns < 0 then
-    Error.addInternalError("function fixUnderDeterminedSystem failed due to invalid input", sourceInfo());
-    fail();
-  end if;
-
-  if inNAddEqns > 0 then
-    outM := arrayCreate(inNEqns+inNAddEqns, {});
-    outM := Array.copy(inM, outM);
-    newEqIndices := List.intRange2(inNEqns+1, inNEqns+inNAddEqns);
-    outM := List.fold1(newEqIndices, squareAdjacencyMatrix1, inInitVarIndices, outM);
-  else
-    outM := arrayCopy(inM) "deep copy";
-  end if;
-end fixUnderDeterminedSystem;
-
-protected function squareAdjacencyMatrix1 "author: lochel"
-  input Integer inPos;
-  input list<Integer> inDependency;
-  input BackendDAE.AdjacencyMatrix inM;
-  output BackendDAE.AdjacencyMatrix outM = inM;
-algorithm
-  outM[inPos] := inDependency;
-end squareAdjacencyMatrix1;
-
-protected function fixOverDeterminedSystem "author: lochel"
-  input BackendDAE.AdjacencyMatrix inM;
-  input BackendDAE.EquationArray orderedEqs;
-  input Integer inNVars;
-  input Integer inNAddVars;
-  output BackendDAE.AdjacencyMatrix outM;
-protected
-  list<Integer> newVarIndices, initEqsIndices;
-algorithm
-  if inNAddVars < 0 then
-    Error.addInternalError("function fixOverDeterminedSystem failed due to invalid input", sourceInfo());
-    fail();
-  end if;
-
-  if inNAddVars > 0 then
-    initEqsIndices := getInitEqIndices(BackendEquation.equationList(orderedEqs));
-    newVarIndices := List.intRange2(inNVars+1, inNVars+inNAddVars);
-    outM := List.fold1(initEqsIndices, squareAdjacencyMatrix2, newVarIndices, inM);
-  else
-    outM := inM;
-  end if;
-end fixOverDeterminedSystem;
-
-protected function squareAdjacencyMatrix2 "author: lochel"
-  input Integer inPos;
-  input list<Integer> inRange;
-  input BackendDAE.AdjacencyMatrix inM;
-  output BackendDAE.AdjacencyMatrix outM = inM;
-algorithm
-  outM[inPos] := listAppend(inM[inPos], inRange);
-end squareAdjacencyMatrix2;
 
 protected function addStartValueEquations "author: lochel"
   input list<BackendDAE.Var> inVarLst;
@@ -3123,7 +2771,6 @@ protected
   list<DAE.ComponentRef> crefs;
   list<BackendDAE.Var> vars = {};
   list<BackendDAE.Equation> eqns = {};
-  BackendDAE.BackendDAE dae;
 algorithm
   for syst in inSimDAE.eqs loop
     if not listEmpty(syst.stateSets) then
@@ -3134,6 +2781,19 @@ algorithm
       (vars, eqns) := simulationOnlyEquations(syst, crefs, inInitDAE, vars, eqns);
     end if;
   end for;
+  outInitDAE := appendEquations(inInitDAE, vars, eqns);
+end addStateSetJacobianInputs;
+
+public function appendEquations
+  "Adds a system of the given equations and the variables they solve to the
+   end of the initial system."
+  input BackendDAE.BackendDAE inInitDAE;
+  input list<BackendDAE.Var> vars;
+  input list<BackendDAE.Equation> eqns;
+  output BackendDAE.BackendDAE outInitDAE = inInitDAE;
+protected
+  BackendDAE.BackendDAE dae;
+algorithm
   if listEmpty(eqns) then
     return;
   end if;
@@ -3142,7 +2802,7 @@ algorithm
   dae := BackendDAEUtil.causalizeDAE(dae, SOME((BackendDAE.NO_INDEX_REDUCTION(), BackendDAE.EXACT())),
     BackendDAEUtil.getMatchingAlgorithm(NONE()), BackendDAEUtil.getIndexReductionMethod(SOME("none")), false);
   outInitDAE.eqs := listAppend(inInitDAE.eqs, dae.eqs);
-end addStateSetJacobianInputs;
+end appendEquations;
 
 protected function stateSetJacobianCrefs
   input BackendDAE.Jacobian inJacobian;
@@ -3161,7 +2821,7 @@ algorithm
   end match;
 end stateSetJacobianCrefs;
 
-protected function simulationOnlyEquations
+public function simulationOnlyEquations
   "Collects the equations of inSyst that solve the variables in inCrefs that
    the initial system does not have, and recursively those of the variables
    these equations use."
@@ -3180,6 +2840,7 @@ protected
   list<DAE.ComponentRef> work = inCrefs;
   DAE.ComponentRef cr;
   BackendDAE.Equation eqn;
+  list<BackendDAE.Var> solvedVars;
 algorithm
   for comp in BackendDAEUtil.getStrongComponents(inSyst) loop
     solved := solvedEquations(comp, solved);
@@ -3213,15 +2874,61 @@ algorithm
         arrayUpdate(seen, i, true);
         if not (added[e] or isInitialSystemVar(BackendVariable.varCref(BackendVariable.getVarAt(inSyst.orderedVars, i)), inInitDAE)) then
           arrayUpdate(added, e, true);
-          eqn := BackendEquation.get(inSyst.orderedEqs, e);
+          (eqn, solvedVars) := withoutInitialOutputs(BackendEquation.get(inSyst.orderedEqs, e),
+            list(BackendVariable.getVarAt(inSyst.orderedVars, v) for v in eqnVars[e]), inInitDAE);
           eqns := eqn :: eqns;
-          vars := List.append_reverse(list(BackendVariable.getVarAt(inSyst.orderedVars, v) for v in eqnVars[e]), vars);
+          vars := List.append_reverse(solvedVars, vars);
           work := List.append_reverse(BackendEquation.equationCrefs(eqn), work);
         end if;
       end if;
     end for;
   end while;
 end simulationOnlyEquations;
+
+public function withoutInitialOutputs
+  "Removes the variables that the initial system has from inVars, the
+   variables that inEqn solves, and makes their outputs wildcards. Only a
+   tuple equation can drop outputs; other equations keep all variables."
+  input BackendDAE.Equation inEqn;
+  input list<BackendDAE.Var> inVars;
+  input BackendDAE.BackendDAE inInitDAE;
+  output BackendDAE.Equation eqn = inEqn;
+  output list<BackendDAE.Var> vars = inVars;
+protected
+  list<BackendDAE.Var> newVars = {};
+  list<DAE.Exp> lhs;
+algorithm
+  for v in inVars loop
+    if not isInitialSystemVar(v.varName, inInitDAE) then
+      newVars := v :: newVars;
+    end if;
+  end for;
+  if listLength(newVars) == listLength(inVars) then
+    return;
+  end if;
+
+  () := match eqn
+    case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhs))
+      algorithm
+        eqn.left := DAE.TUPLE(list(if isInitialOutput(e, inInitDAE) then DAE.CREF(DAE.WILD(), DAE.T_UNKNOWN_DEFAULT) else e for e in lhs));
+        eqn.size := listLength(newVars);
+        vars := listReverse(newVars);
+      then ();
+    else ();
+  end match;
+end withoutInitialOutputs;
+
+protected function isInitialOutput
+  input DAE.Exp inExp;
+  input BackendDAE.BackendDAE inInitDAE;
+  output Boolean b;
+algorithm
+  b := match inExp
+    case DAE.CREF(componentRef = DAE.WILD()) then false;
+    case DAE.CREF() then isInitialSystemVar(inExp.componentRef, inInitDAE);
+    else false;
+  end match;
+end isInitialOutput;
 
 protected function solvedEquations
   input BackendDAE.StrongComponent inComp;
@@ -3392,5 +3099,5 @@ algorithm
   end match;
 end replaceHomotopyWithSimplified2;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_pipeline");
 end Initialization;

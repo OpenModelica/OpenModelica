@@ -1364,7 +1364,7 @@ protected
   algorithm
     try
       attributes := VariableAttributes.create(var.typeAttributes, var.ty, var.attributes, var.children, var.comment);
-      annotations := Annotations.create(var.comment, var.attributes);
+      annotations := Annotations.create(var.comment, var.attributes, var.name);
 
       // only change varKind if unset (Iterators are set before)
       var.backendinfo := match var.backendinfo

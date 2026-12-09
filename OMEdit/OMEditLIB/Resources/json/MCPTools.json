@@ -54,7 +54,7 @@
             "type": "object",
             "properties": {
                 "className": {"type": "string", "description": "The fully-qualified name of the class."},
-                "stripAnnotations": {"type": "boolean", "description": "If true, remove all annotations from the output. Default false."},
+                "keepAnnotations": {"type": "string", "enum": ["All", "Simulation", "None"], "description": "The annotations to keep: All, Simulation (only those that can change translation or simulation) or None. Default All."},
                 "stripComments": {"type": "boolean", "description": "If true, remove all comments from the output. Default false."},
                 "obfuscate": {"type": "boolean", "description": "If true, obfuscate identifiers in the output. Default false."}
             },

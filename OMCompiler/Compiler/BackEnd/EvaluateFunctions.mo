@@ -44,10 +44,7 @@ public import DAE;
 public import BackendVarTransform;
 
 protected import AbsynUtil;
-protected import BackendDAEUtil;
 protected import BackendDump;
-protected import BackendEquation;
-protected import BackendVariable;
 protected import ClassInf;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
@@ -60,7 +57,7 @@ protected import ExpressionDump;
 protected import ExpressionSimplify;
 protected import Flags;
 protected import List;
-protected import RemoveSimpleEquations;
+protected import Pointer;
 protected import Types;
 protected import Util;
 protected import UnorderedSet;
@@ -118,29 +115,6 @@ algorithm
     SIGNATURE(canBeEvaluated = continueEval) := List.getMemberOnTrue(signature,signLst,callSignatureIsEqual);
   end if;
 end checkCallSignatureForExp;
-
-protected function callSignatureStr "outputs a string representation for the CallSignature"
-  input CallSignature signat;
-  output String str;
-protected
-   Absyn.Path path;
-   list<Variability> varis;
-   Boolean b;
-algorithm
-  SIGNATURE(path=path,inputsVari=varis, canBeEvaluated=b) := signat;
-  str := AbsynUtil.pathString(path)+"[ "+stringDelimitList(List.map(varis,VariabilityString)," | ")+" ] "+boolString(b);
-end callSignatureStr;
-
-protected function VariabilityString "outputs a string representation for the Variability"
-  input Variability var;
-  output String str;
-algorithm
-  str := match var
-    case CONST()
-      then "CONST";
-    else "VARIABLE";
-    end match;
-end VariabilityString;
 
 protected function callSignatureIsEqual"outputs true if 2 CallSignatures are equal"
   input CallSignature signat1;
@@ -304,142 +278,6 @@ end getVariabilityForExp;
 // evaluate functions
 //
 // =============================================================================
-
-public function evalFunctions "backend optmization module to evaluate functions completely or partially.
-partial constant outputs are added as extra equations. Therefore removeSimpleEquations is necessary afterwards
-author:Waurich TUD 2014-04"
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
-protected
-  Boolean changed;
-  BackendDAE.EqSystems eqSysts;
-  BackendDAE.Shared shared;
-algorithm
-  try
-    BackendDAE.DAE(eqs=eqSysts, shared=shared) := inDAE;
-    (eqSysts, (shared, _, changed, _)) := List.mapFold(eqSysts, evalFunctions_main, (shared, 1, false, {}));
-
-    if changed then
-      outDAE := updateVarKinds(RemoveSimpleEquations.fastAcausal(BackendDAE.DAE(eqSysts, shared)));
-    else
-      outDAE := inDAE;
-    end if;
-  else
-    outDAE := inDAE;
-  end try;
-end evalFunctions;
-
-protected function evalFunctions_main "traverses the eqSystems for function calls and tries to evaluate them"
-  input BackendDAE.EqSystem eqSysIn;
-  input tuple<BackendDAE.Shared,Integer,Boolean, list<CallSignature>> tplIn;
-  output BackendDAE.EqSystem eqSysOut;
-  output tuple<BackendDAE.Shared,Integer,Boolean, list<CallSignature>> tplOut;
-protected
-  Boolean changed;
-  Integer sysIdx;
-  BackendDAE.Shared sharedIn, shared;
-  BackendDAE.EquationArray eqs;
-  list<BackendDAE.Equation> eqLst, addEqs;
-  list<CallSignature> callSign;
-  Integer recursion_limit;
-algorithm
-  (sharedIn,sysIdx,changed,callSign) := tplIn;
-  BackendDAE.EQSYSTEM(orderedEqs=eqs) := eqSysIn;
-  eqLst := BackendEquation.equationList(eqs);
-
-  //traverse the eqSystem for function calls
-  recursion_limit := Flags.getConfigInt(Flags.EVAL_RECURSION_LIMIT);
-  (eqLst, shared, addEqs, _, changed, callSign) := List.mapFold5(eqLst, function evalFunctions_findFuncs(recursionLimit = recursion_limit), sharedIn, {}, 1, changed, callSign);
-  eqs := BackendEquation.listEquation(listAppend(eqLst, addEqs));
-  eqSysOut := BackendDAEUtil.setEqSystEqs(eqSysIn, eqs);
-
-  tplOut := (shared, sysIdx+1, changed, callSign);
-end evalFunctions_main;
-
-protected function evalFunctions_findFuncs "traverses the lhs and rhs exps of an equation and tries to evaluate function calls "
-  input output BackendDAE.Equation eqIn;
-  input output BackendDAE.Shared shared;
-  input output list<BackendDAE.Equation> addEqs;
-  input output Integer idx;
-  input output Boolean changed;
-  input output list<CallSignature> callSign;
-  input Integer recursionLimit;
-algorithm
-  eqIn := matchcontinue eqIn
-    local
-      Boolean b1,b2, changed1;
-      BackendDAE.Equation eq;
-      BackendDAE.EquationAttributes attr;
-      DAE.Exp exp1,exp2,lhsExp = DAE.ICONST(0),rhsExp = DAE.ICONST(0);
-      DAE.ElementSource source;
-      AvlTreePathFunction.Tree funcs;
-      list<BackendDAE.Equation> addEqs1, addEqs2;
-    case BackendDAE.EQUATION(exp=exp1, scalar=exp2,source=source,attr=attr)
-      algorithm
-        b1 := Expression.containFunctioncall(exp1);
-        b2 := Expression.containFunctioncall(exp2);
-        true := b1 or b2;
-        funcs := BackendDAEUtil.getFunctions(shared);
-
-        if b1 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            evaluateConstantFunction(exp1, exp2, funcs, idx, callSign, recursionLimit);
-          changed := changed or changed1;
-          addEqs := listAppend(addEqs1, addEqs);
-        end if;
-
-        if b2 then
-          (rhsExp, lhsExp, addEqs2, funcs, idx, changed1, callSign) :=
-            evaluateConstantFunction(exp2, exp1, funcs, idx, callSign, recursionLimit);
-          changed := changed or changed1;
-          addEqs := listAppend(addEqs2, addEqs);
-        end if;
-
-        eq := BackendEquation.generateEquation(lhsExp,rhsExp,source,attr);
-        //if changed then print("FROM EQ "+BackendDump.equationString(eqIn)+"\n");print("GOT EQ "+BackendDump.equationString(eq)+"\n"); end if;
-        idx := idx+1;
-      then
-        eq;
-    case BackendDAE.ARRAY_EQUATION()
-      algorithm
-        if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-          print("this is an array equation. update evalFunctions_findFuncs\n");
-        end if;
-      then
-        eqIn;
-    case BackendDAE.COMPLEX_EQUATION(left=exp1, right=exp2, source=source, attr=attr)
-      algorithm
-        b1 := Expression.containFunctioncall(exp1);
-        b2 := Expression.containFunctioncall(exp2);
-        true := b1 or b2;
-        funcs := BackendDAEUtil.getFunctions(shared);
-
-        if b1 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            evaluateConstantFunction(exp1, exp2, funcs, idx, callSign, recursionLimit);
-          changed := changed or changed1;
-          addEqs := listAppend(addEqs1, addEqs);
-        end if;
-
-        if b2 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            evaluateConstantFunction(exp2, exp1, funcs, idx, callSign, recursionLimit);
-          changed := changed or changed1;
-          addEqs := listAppend(addEqs1, addEqs);
-        end if;
-
-        shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);
-        eq := BackendEquation.generateEquation(lhsExp,rhsExp,source,attr);
-        //since tuple=tuple is not supported, these equations are converted into a list of simple equations
-        (eq,addEqs) := convertTupleEquations(eq,addEqs);
-        //if changed then print("FROM EQ "+BackendDump.equationString(eqIn)+"\n");print("GOT EQ "+BackendDump.equationString(eq)+"\n"); end if;
-        idx := idx+1;
-      then
-        eq;
-
-    else eqIn;
-  end matchcontinue;
-end evalFunctions_findFuncs;
 
 public function evaluateConstantFunctionCallExp"checks if the expression is a call and can be evaluated to a constant value.
 the output is either a constant expression or the input exp. no partial evaluation is performed in here."
@@ -1602,6 +1440,7 @@ algorithm
 
         // Update the function definition.
         funcOut.functions := {DAE.FUNCTION_DEF(body)};
+        funcOut.sideEffects := Pointer.create(DAE.SideEffects.UNKNOWN);
       then
         (funcOut, funcOut.path);
 
@@ -1676,83 +1515,6 @@ algorithm
   stmts1 := listAppend(stmts1,copyOutStmts) annotation(__OpenModelica_DisableListAppendWarning=true);
   algsOut := {DAE.ALGORITHM(DAE.ALGORITHM_STMTS(stmts1),DAE.emptyElementSource)};
 end buildPartialFunction;
-
-protected function stmtCanBeRemoved "function to be used in traverseStmtsAndUpdate in order
-to detect the equations with a constant lhs and constant rhs so that they can be removed.
-author:Waurich TUD 2014-04"
-  input DAE.Statement stmtIn;
-  input BackendVarTransform.VariableReplacements repl;
-  output tuple<DAE.Statement,Boolean> tplOut;
-replaceable type Type_a subtypeof Any;
-algorithm
-  tplOut := matchcontinue stmtIn
-    local
-      Boolean b1,b2;
-      DAE.Exp e1, e2;
-      DAE.Statement stmt;
-    case DAE.STMT_ASSIGN()
-      algorithm
-        ({stmt},_) := BackendVarTransform.replaceStatementLst({stmtIn},repl,NONE(),{},false);
-        DAE.STMT_ASSIGN(exp1=e1,exp=e2) := stmt;
-        b1 := Expression.isConst(e1);
-        b2 := Expression.isConst(e2);
-        //stmt = if_(b1,stmtIn,stmt);
-        stmt := stmtIn;
-      then
-        ((stmt,b1 and b2));
-    else
-      then
-        ((stmtIn,false));
-  end matchcontinue;
-end stmtCanBeRemoved;
-
-protected function traverseStmtsAndUpdate "traverses all assign-statements. the stmts can be updated with the given function.
-the Boolean function says if the statement should be deleted"
-  input list<DAE.Statement> stmtsIn;
-  input FuncType func;
-  input Type_a argIn;
-  input list<DAE.Statement> stmtsFold;
-partial function FuncType
-   input DAE.Statement stmtsIn;
-   input Type_a argIn;
-   output tuple<DAE.Statement,Boolean> stmtsOut;
-end FuncType;
-  replaceable type Type_a subtypeof Any;
-  output list<DAE.Statement> stmtsOut;
-algorithm
-  stmtsOut := matchcontinue stmtsIn
-    local
-      Boolean b;
-      DAE.Else else_;
-      list<DAE.Statement> stmtLst, xs, rest;
-      list<list<DAE.Statement>> stmtLstLst;
-      DAE.Statement x;
-    case {}
-      algorithm
-        listReverse(stmtsFold);
-      then
-        stmtsFold;
-    case DAE.STMT_IF(statementLst=stmtLst, else_=else_)::rest
-      algorithm
-        x := listHead(stmtsIn);
-        stmtLstLst := getDAEelseStatemntLsts(else_,{});
-        stmtLstLst := listReverse(stmtLstLst);
-        stmtLstLst := List.map3(stmtLstLst,traverseStmtsAndUpdate,func,argIn,{});
-        stmtLst := traverseStmtsAndUpdate(stmtLst,func,argIn,{});
-        stmtLstLst := stmtLst::stmtLstLst;
-        x  := updateStatementsInIfStmt(stmtLstLst,x);
-        xs := traverseStmtsAndUpdate(rest,func,argIn,x::stmtsFold);
-      then
-        xs;
-    case x::rest
-      algorithm
-        (x,b) := func(x,argIn);
-        xs := if b then stmtsFold else x::stmtsFold;
-        xs := traverseStmtsAndUpdate(rest,func,argIn,xs);
-      then
-        xs;
-  end matchcontinue;
-end traverseStmtsAndUpdate;
 
 protected function makeIdentCref "searches only for crefs"
   input DAE.Exp inExp;
@@ -1829,25 +1591,6 @@ algorithm
         crefIn;
   end match;
 end replaceCrefIdent;
-
-protected function statementRHSIsNotConst "checks whether the rhs of a statement is not constant.
-author:Waurich TUD 2014-03"
-  input DAE.Statement stmt;
-  output Boolean notConst;
-algorithm
-  notConst := match stmt
-    local
-      Boolean b;
-      DAE.Exp rhs;
-    case DAE.STMT_ASSIGN(exp=rhs)
-      algorithm
-        b := Expression.isConst(rhs);
-      then
-        not b;
-    else
-        true;
-  end match;
-end statementRHSIsNotConst;
 
 protected function generateConstEqs "generate a list of BackendDAE.EQUATION.
 author:Waurich TUD 2014-03"
@@ -2929,13 +2672,6 @@ algorithm
   end match;
 end expandDimension;
 
-protected function subsLstString
-  input list<DAE.Subscript> subs;
-  output String s;
-algorithm
-  s := "{"+stringDelimitList(List.map(subs,ExpressionDump.subscriptString),",")+"}";
-end subsLstString;
-
 protected function isNotComplexVar "returns true if the given var is one dimensional (no array,record...).
 author: Waurich TUD 2014-03"
   input DAE.Element inElem;
@@ -2987,123 +2723,10 @@ algorithm
   end try;
 end getRecordScalars;
 
-protected function getScalarExpSize "gets the number of scalars of an expression.
-author:Waurich TUD 2014-04"
-  input DAE.Exp inExp;
-  output Integer size;
-algorithm
-  size := match inExp
-    local
-      DAE.ComponentRef cref;
-      list<DAE.Exp> exps;
-      list<DAE.Var> vl;
-      list<DAE.Type> tyl;
-      Integer exps_len;
-
-    // tuple
-    case DAE.TUPLE(exps as _ :: _)
-      algorithm
-        exps_len := intAdd(1 for exp guard(Expression.isNotWild(exp)) in exps);
-        size := intAdd(getScalarExpSize(exp) for exp in exps);
-      then
-        max(size, exps_len);
-
-    // record cref
-    case DAE.CREF(ty = DAE.T_COMPLEX(varLst = vl as _ :: _))
-      then intAdd(getScalarVarSize(v) for v in vl);
-
-    // array cref
-    case DAE.CREF(componentRef = cref)
-      algorithm
-        size := if ComponentReference.isArrayElement(cref) then
-          listLength(ComponentReference.expandCref(cref, true)) else 1;
-      then
-        size;
-
-    case DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(varLst = vl as _ :: _)))
-      then intAdd(getScalarVarSize(v) for v in vl);
-
-    case DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_TUPLE(types = tyl as _ :: _)))
-      algorithm
-        size := 0;
-        for ty in tyl loop
-          vl := getVarLstFromType(ty);
-
-          if not listEmpty(vl) then
-            size := size + intAdd(getScalarVarSize(v) for v in vl);
-          end if;
-        end for;
-      then
-        size;
-
-    else 0;
-  end match;
-end getScalarExpSize;
-
-protected function getVarLstFromType "gets the list of DAE.Var from a DAE.Type
-author:Waurich TUD 2014-04"
-  input DAE.Type tyIn;
-  output list<DAE.Var> varsOut;
-algorithm
-  varsOut := match tyIn
-    local
-      list<DAE.Var> varLst;
-      list<DAE.Type> tyLst;
-
-    case DAE.T_TUPLE(types = tyLst as _ :: _)
-      then listAppend(getVarLstFromType(ty) for ty in tyLst);
-
-    case DAE.T_COMPLEX(varLst = varLst) then varLst;
-    case DAE.T_SUBTYPE_BASIC(varLst = varLst) then varLst;
-    else {};
-  end match;
-end getVarLstFromType;
-
-protected function getScalarVarSize "gets the number of scalars of an DAE.Var.
-author:Waurich TUD 2014-04"
-  input DAE.Var inVar;
-  output Integer size;
-algorithm
-  size := match inVar
-    local
-      DAE.Type ty;
-      list<DAE.Var> vl;
-
-    case DAE.TYPES_VAR(ty = DAE.T_COMPLEX(varLst = vl as _ :: _))
-      then intAdd(getScalarVarSize(v) for v in vl);
-
-    case DAE.TYPES_VAR(ty = ty as DAE.T_ARRAY(_))
-      then intMul(sz for sz in DAEUtil.expTypeArrayDimensions(ty));
-
-    else 1;
-  end match;
-end getScalarVarSize;
-
-
 // =============================================================================
 // predict if statements
 //
 // =============================================================================
-
-protected function evaluateFunctions_updateStatementEmptyRepl "replace and update the statements but start with an empty replacement.
-author:Waurich TUD 2014-03"
-  input list<DAE.Statement> algsIn;
-  input AvlTreePathFunction.Tree inFuncTree;
-  input Integer inIndex;
-  input Integer recursionLimit;
-  output tuple<list<DAE.Statement>,BackendVarTransform.VariableReplacements> mapTplOut;
-  output AvlTreePathFunction.Tree outFuncTree;
-  output Integer outIndex;
-protected
-  BackendVarTransform.VariableReplacements repl;
-  list<DAE.Statement> algsOut;
-algorithm
-  repl := BackendVarTransform.emptyReplacements();
-  //print("start new evaluation with empty replacement\n"+stringDelimitList(List.map(algsIn,DAEDump.ppStatementStr),"\n")+"\n");
-  (algsOut, outFuncTree, repl, outIndex) := evaluateFunctions_updateStatement(algsIn, inFuncTree, repl, inIndex, {}, recursionLimit);
-  //print("the new evaluated stmts wit empty repl \n"+stringDelimitList(List.map(algsOut,DAEDump.ppStatementStr),"\n")+"\n");
-  mapTplOut := (algsOut, repl);
-end evaluateFunctions_updateStatementEmptyRepl;
 
 protected function evaluateFunctions_updateAllStatements "replace and update all statements and use an initial replacement for each branch
 author: ptaeuber"
@@ -3405,132 +3028,10 @@ end makeAssignment;
 //
 // =============================================================================
 
-protected function updateVarKinds "if there is a variable declared as a state that is not longer present inside a der-call or selected as a state, change the status to VARIABLE
-author:Waurich TUD 2014-04"
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
-protected
-  BackendDAE.EqSystems systs;
-  BackendDAE.Shared shared;
-algorithm
-  BackendDAE.DAE(eqs=systs,shared=shared) := inDAE;
-  systs := List.map1(systs,updateVarKinds_eqSys,shared);
-  outDAE := BackendDAE.DAE(systs,shared);
-end updateVarKinds;
-
-protected function updateVarKinds_eqSys "author:Waurich TUD 2014-04"
-  input BackendDAE.EqSystem sysIn;
-  input BackendDAE.Shared shared;
-  output BackendDAE.EqSystem sysOut;
-protected
-  BackendDAE.Variables vars;
-  list<BackendDAE.Var> states,varLst,ssVarLst;
-  BackendDAE.EquationArray eqs, initEqs;
-  list<DAE.ComponentRef> derVars,ssVars,derVarsInit;
-
-algorithm
-  BackendDAE.EQSYSTEM(orderedVars=vars, orderedEqs=eqs) := sysIn;
-  varLst := BackendVariable.varList(vars);
-  initEqs := BackendEquation.getInitialEqnsFromShared(shared);
-  states := List.filterOnTrue(varLst, BackendVariable.isStateorStateDerVar);
-  (_, derVarsInit) := BackendDAEUtil.traverseBackendDAEExpsEqns(initEqs, Expression.traverseSubexpressionsHelper, (findDerVarCrefs, {}));
-  (_, derVars) := BackendDAEUtil.traverseBackendDAEExpsEqns(eqs, Expression.traverseSubexpressionsHelper, (findDerVarCrefs, derVarsInit));
-    //print("derVars\n"+stringDelimitList(List.map(derVars,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n\n");
-  ssVarLst := List.filterOnTrue(varLst, varSSisPreferOrHigher);
-  ssVars := List.map(ssVarLst,BackendVariable.varCref);
-    //print("ssVars\n"+stringDelimitList(List.map(ssVars,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n\n");
-  derVars := List.unique(listAppend(derVars, ssVars));
-  (vars, _) := BackendVariable.traverseBackendDAEVarsWithUpdate(vars, setVarKindForStates, derVars);
-  sysOut := BackendDAEUtil.setEqSystVars(sysIn, vars);
-end updateVarKinds_eqSys;
-
-protected function varSSisPreferOrHigher "outputs true if the stateSelect attribute is prefer or always
-author:Waurich TUD 2014-04"
-  input BackendDAE.Var varIn;
-  output Boolean ssOut;
-protected
-  Integer i;
-  DAE.StateSelect ss;
-algorithm
-  ss := BackendVariable.varStateSelect(varIn);
-  i := BackendVariable.stateSelectToInteger(ss);
-  ssOut := intGe(i,2);
-end varSSisPreferOrHigher;
-
-protected function setVarKindForStates "if a state var is a memeber of the list of state-crefs, it remains a state. otherwise it will be changed to VarKind.Variable
-waurich TUD 2014-04"
-  input BackendDAE.Var inVar;
-  input list<DAE.ComponentRef> inCrefs;
-  output BackendDAE.Var outVar;
-  output list<DAE.ComponentRef> outCrefs;
-algorithm
-  (outVar,outCrefs) := matchcontinue (inVar,inCrefs)
-    local
-      Boolean isState;
-      DAE.ComponentRef cr1;
-      BackendDAE.Var varOld,varNew;
-      list<DAE.ComponentRef> derVars;
-    case (varOld as BackendDAE.VAR(varName=cr1,varKind=BackendDAE.STATE()),derVars)
-      algorithm
-        isState := List.isMemberOnTrue(cr1,derVars,ComponentReferenceBasics.crefEqual);
-        varNew := if not isState then BackendVariable.setVarKind(varOld,BackendDAE.VARIABLE()) else varOld;
-      then (varNew,derVars);
-    else (inVar,inCrefs);
-  end matchcontinue;
-end setVarKindForStates;
-
-protected function findDerVarCrefs "traverses all the sub expressions and searches for der(var)"
-  input output DAE.Exp exp;
-  input list<DAE.ComponentRef> inCrefs;
-  output list<DAE.ComponentRef> outCrefs;
-algorithm
-  outCrefs := match exp
-    local
-      DAE.ComponentRef cr;
-    case DAE.CALL(path = Absyn.IDENT(name = "der"), expLst = {DAE.CREF(componentRef = cr)})
-      then cr :: inCrefs;
-    else inCrefs;
-  end match;
-end findDerVarCrefs;
-
 // =============================================================================
 // convert tuple equations to several single equations
 //
 // =============================================================================
-
-protected function convertTupleEquations "author:Waurich TUD 2014-04
-  converts an equation tupleExp=tupleExp to several simple equations of exp=const"
-  input BackendDAE.Equation eqIn;
-  input list<BackendDAE.Equation> addEqsIn;
-  output BackendDAE.Equation eqOut;
-  output list<BackendDAE.Equation> addEqsOut;
-algorithm
-  (eqOut, addEqsOut) := match eqIn
-    local
-      list<DAE.Exp> lhs, rhs;
-      BackendDAE.Equation eq;
-      list<BackendDAE.Equation> eqs;
-
-    case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(lhs), right = DAE.TUPLE(rhs))
-      algorithm
-        lhs := List.mapFlat(lhs, Expression.getComplexContents);
-        rhs := List.mapFlat(rhs, Expression.getComplexContents);
-        eq :: eqs := list(makeBackendEquation(lh, rh) threaded for lh in lhs, rh in rhs);
-      then
-        (eq, listAppend(eqs, addEqsIn));
-
-    else (eqIn, addEqsIn);
-  end match;
-end convertTupleEquations;
-
-protected function makeBackendEquation "author:Waurich TUD 2014-04
-  builds a backendEquation for the lhs-exp and rhs-exp"
-  input DAE.Exp ls;
-  input DAE.Exp rs;
-  output BackendDAE.Equation eq;
-algorithm
-  eq := BackendDAE.EQUATION(rs, ls, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-end makeBackendEquation;
 
 annotation(__OpenModelica_Interface="backend");
 end EvaluateFunctions;

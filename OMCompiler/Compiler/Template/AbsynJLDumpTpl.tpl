@@ -240,10 +240,6 @@ match ann
   case ANNOTATION(__) then 'ANNOTATION(list(<%(elementArgs |> earg => dumpElementArg(&preText, earg) ;separator=', ')%>))'
 end dumpAnnotation;
 
-template dumpAnnotationOpt(Text &preText, Option<Absyn.Annotation> oann)
-::= match oann case SOME(ann) then 'SOME(<%dumpAnnotation(&preText, ann)%>)' else 'NONE()'
-end dumpAnnotationOpt;
-
 template dumpAnnotationOptSpace(Text &preText, Option<Absyn.Annotation> oann)
 ::= match oann case SOME(ann) then 'SOME(<%dumpAnnotation(&preText, ann)%>)' else 'NONE()'
 end dumpAnnotationOptSpace;
@@ -397,10 +393,6 @@ match dir
   case OUTPUT() then "OUTPUT()"
   case INPUT_OUTPUT() then "INPUT_OUTPUT()"
 end dumpDirection;
-
-template dumpElementAttrDim(Text &preText, Absyn.ElementAttributes attr)
-::= match attr case ATTR(__) then dumpSubscripts(&preText, arrayDim)
-end dumpElementAttrDim;
 
 template dumpConstrainClass(Text &preText, Absyn.ConstrainClass cc)
 ::=
@@ -618,13 +610,6 @@ match path
   else
     errorMsg("SCodeDump.dumpPath: Unknown path.")
 end dumpPath;
-
-template dumpPathNoQual(Absyn.Path path)
-::=
-match path
-  case FULLYQUALIFIED(__) then 'FULLYQUALIFIED(<%dumpPath(path)%>)'
-  else dumpPath(path)
-end dumpPathNoQual;
 
 template dumpStringCommentOption(Option<String> cmt)
 ::= match cmt case SOME(str) then 'SOME("<%str%>")' else 'NONE()'

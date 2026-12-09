@@ -39,8 +39,8 @@ encapsulated package BackendInterfaceImplementation
   description: Interface functions used to separate frontend and backend."
 
 public import Absyn;
+public import AvlTreePathFunction;
 public import DAE;
-public import FCore;
 public import Values;
 
 protected
@@ -49,17 +49,12 @@ import BackendCevalInterface;
 import CevalScript;
 import NFApi;
 import NFInteractive;
-import RewriteRules;
 import SymbolTable;
-import InstHashTable;
 
 public function initializeBackendInterface
 algorithm
   BackendInterface.initializeBackendInterface(BackendInterface.BACKEND_INTERFACE_FUNCTIONS(
-    noRewriteRulesFrontEnd,
-    rewriteFrontEnd,
     appendLibrary,
-    InstHashTable.init,
     evalScriptingFunction,
     NFInteractive.lookupVariable));
   BackendCevalInterface.initializeBackendInterface(BackendCevalInterface.BACKEND_INTERFACE_FUNCTIONS(
@@ -69,16 +64,15 @@ end initializeBackendInterface;
 protected
 
 function cevalCallFunction
-  input FCore.Cache inCache;
+  input AvlTreePathFunction.Tree functions;
   input DAE.Exp inExp;
   input list<Values.Value> inValues;
   input Boolean inImplInst;
   input Absyn.Msg inMsg;
   input Integer inNumIter = 1;
-  output FCore.Cache outCache;
   output Values.Value outValue;
 algorithm
-  (outCache, outValue) := CevalScript.cevalCallFunction(inCache, inExp, inValues, inImplInst, inMsg, inNumIter);
+  outValue := CevalScript.cevalCallFunction(functions, inExp, inValues, inImplInst, inMsg, inNumIter);
 end cevalCallFunction;
 
 function evalScriptingFunction
@@ -103,20 +97,6 @@ algorithm
 
   result := CevalScript.cevalInteractiveFunctions2(name, args, Absyn.MSG(info));
 end evalScriptingFunction;
-
-function noRewriteRulesFrontEnd
-  output Boolean noRules;
-algorithm
-  noRules := RewriteRules.noRewriteRulesFrontEnd();
-end noRewriteRulesFrontEnd;
-
-function rewriteFrontEnd
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp;
-  output Boolean isChanged;
-algorithm
-  (outExp,isChanged) := RewriteRules.rewriteFrontEnd(inExp);
-end rewriteFrontEnd;
 
 function appendLibrary
   input Absyn.Path modelName;

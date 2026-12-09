@@ -47,7 +47,6 @@ public import Absyn;
 public import AbsynUtil;
 public import DAE;
 public import ExpressionBasics;
-public import Graphviz;
 
 // protected imports
 protected import ComponentReference;
@@ -318,13 +317,6 @@ algorithm
   end matchcontinue;
 end printList;
 
-protected function printRow
-"Print a list of expressions to the Print buffer."
-  input list<DAE.Exp> es_1;
-algorithm
-  printList(es_1, printExp, ",");
-end printRow;
-
 public function debugPrintSubscriptStr "
   Print a Subscript into a String."
   input DAE.Subscript inSubscript;
@@ -372,15 +364,6 @@ algorithm
   res := stringDelimitList(List.map(expl,ExpressionBasics.printExpStr),", ");
 end printExpListStr;
 
-// stefan
-public function printExpListStrNoSpace
-"same as printExpListStr, but the string will not have any spaces or commas between expressions"
-  input list<DAE.Exp> expl;
-  output String res;
-algorithm
-  res := stringAppendList(List.map(expl,ExpressionBasics.printExpStr));
-end printExpListStrNoSpace;
-
 public function printOptExpStr "
 Returns a string if SOME otherwise ''"
   input Option<DAE.Exp> oexp;
@@ -392,13 +375,6 @@ algorithm
     else "";
   end match;
 end printOptExpStr;
-
-public function printCrefsFromExpStr
-  input DAE.Exp e;
-  output String s;
-algorithm
-  s := Tpl.tplString2(ExpressionDumpTpl.dumpExpCrefs, e, "");
-end printCrefsFromExpStr;
 
 public function printExp2Str
 "Helper function to printExpStr."
@@ -851,193 +827,6 @@ algorithm
   s := stringDelimitList(List.map3(es_1, printExp2Str, stringDelimiter, NONE(), NONE()), ",");
 end printRowStr;
 
-public function dumpExpGraphviz
-"Creates a Graphviz Node from an Expression."
-  input DAE.Exp inExp;
-  output Graphviz.Node outNode;
-algorithm
-  outNode := matchcontinue inExp
-    local
-      String s,sym,fs,tystr,istr;
-      Integer i;
-      DAE.ComponentRef c;
-      Graphviz.Node lt,rt,ct,tt,ft,t1,t2,t3,crt,dimt,expt,itert;
-      DAE.Exp e1,e2,e,t,f,start,stop,step,cr,dim,exp,iterexp,cond;
-      DAE.Operator op;
-      list<Graphviz.Node> argnodes,nodes;
-      Absyn.Path fcn;
-      list<DAE.Exp> args,es;
-      DAE.Type ty;
-      Real r;
-      Boolean b;
-      list<list<DAE.Exp>> lstes;
-
-    case DAE.ICONST(integer = i)
-      algorithm
-        s := intString(i);
-      then
-        Graphviz.LNODE("ICONST",{s},{},{});
-
-    case DAE.RCONST(real = r)
-      algorithm
-        s := realString(r);
-      then
-        Graphviz.LNODE("RCONST",{s},{},{});
-
-    case DAE.SCONST(string = s)
-      algorithm
-        s := System.escapedString(s,true);
-        s := stringAppendList({"\"", s, "\""});
-      then
-        Graphviz.LNODE("SCONST",{s},{},{});
-
-    case DAE.BCONST(bool = b)
-      algorithm
-        s := boolString(b);
-      then
-        Graphviz.LNODE("BCONST",{s},{},{});
-
-    case DAE.CREF(componentRef = c)
-      algorithm
-        s := ComponentReferenceBasics.printComponentRefStr(c);
-      then
-        Graphviz.LNODE("CREF",{s},{},{});
-
-    case DAE.BINARY(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        sym := binopSymbol(op);
-        lt := dumpExpGraphviz(e1);
-        rt := dumpExpGraphviz(e2);
-      then
-        Graphviz.LNODE("BINARY",{sym},{},{lt,rt});
-
-    case DAE.UNARY(operator = op,exp = e)
-      algorithm
-        sym := unaryopSymbol(op);
-        ct := dumpExpGraphviz(e);
-      then
-        Graphviz.LNODE("UNARY",{sym},{},{ct});
-
-    case DAE.LBINARY(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        sym := lbinopSymbol(op);
-        lt := dumpExpGraphviz(e1);
-        rt := dumpExpGraphviz(e2);
-      then
-        Graphviz.LNODE("LBINARY",{sym},{},{lt,rt});
-
-    case DAE.LUNARY(operator = op,exp = e)
-      algorithm
-        sym := lunaryopSymbol(op);
-        ct := dumpExpGraphviz(e);
-      then
-        Graphviz.LNODE("LUNARY",{sym},{},{ct});
-
-    case DAE.RELATION(exp1 = e1,operator = op,exp2 = e2)
-      algorithm
-        sym := relopSymbol(op);
-        lt := dumpExpGraphviz(e1);
-        rt := dumpExpGraphviz(e2);
-      then
-        Graphviz.LNODE("RELATION",{sym},{},{lt,rt});
-
-    case DAE.IFEXP(expCond = cond,expThen = t,expElse = f)
-      algorithm
-        ct := dumpExpGraphviz(cond);
-        tt := dumpExpGraphviz(t);
-        ft := dumpExpGraphviz(f);
-      then
-        Graphviz.NODE("IFEXP",{},{ct,tt,ft});
-
-    case DAE.CALL(path = fcn,expLst = args)
-      algorithm
-        fs := AbsynUtil.pathString(fcn);
-        argnodes := List.map(args, dumpExpGraphviz);
-      then
-        Graphviz.LNODE("CALL",{fs},{},argnodes);
-
-    case DAE.PARTEVALFUNCTION(expList = args)
-      algorithm
-        argnodes := List.map(args, dumpExpGraphviz);
-      then
-        Graphviz.NODE("PARTEVALFUNCTION",{},argnodes);
-
-    case DAE.ARRAY(array = es)
-      algorithm
-        nodes := List.map(es, dumpExpGraphviz);
-      then
-        Graphviz.NODE("ARRAY",{},nodes);
-
-    case DAE.TUPLE(PR = es)
-      algorithm
-        nodes := List.map(es, dumpExpGraphviz);
-      then
-        Graphviz.NODE("TUPLE",{},nodes);
-
-    case DAE.MATRIX(matrix = lstes)
-      algorithm
-        s := stringDelimitList(List.map1(lstes, printRowStr, "\""), "},{");
-        s := stringAppendList({"{{", s, "}}"});
-      then
-        Graphviz.LNODE("MATRIX",{s},{},{});
-
-    case DAE.RANGE(start = start,step = NONE(),stop = stop)
-      algorithm
-        t1 := dumpExpGraphviz(start);
-        t2 := Graphviz.NODE(":",{},{});
-        t3 := dumpExpGraphviz(stop);
-      then
-        Graphviz.NODE("RANGE",{},{t1,t2,t3});
-
-    case DAE.RANGE(start = start,step = SOME(step),stop = stop)
-      algorithm
-        t1 := dumpExpGraphviz(start);
-        t2 := dumpExpGraphviz(step);
-        t3 := dumpExpGraphviz(stop);
-      then
-        Graphviz.NODE("RANGE",{},{t1,t2,t3});
-
-    case DAE.CAST(ty = ty,exp = e)
-      algorithm
-        tystr := TypesDump.unparseType(ty);
-        ct := dumpExpGraphviz(e);
-      then
-        Graphviz.LNODE("CAST",{tystr},{},{ct});
-
-    case DAE.ASUB(exp = e,sub = (DAE.INDEX((DAE.ICONST(i)))::{}))
-      algorithm
-        ct := dumpExpGraphviz(e);
-        istr := intString(i);
-        s := stringAppendList({"[",istr,"]"});
-      then
-        Graphviz.LNODE("ASUB",{s},{},{ct});
-
-    case DAE.SIZE(exp = cr,sz = SOME(dim))
-      algorithm
-        crt := dumpExpGraphviz(cr);
-        dimt := dumpExpGraphviz(dim);
-      then
-        Graphviz.NODE("SIZE",{},{crt,dimt});
-
-    case DAE.SIZE(exp = cr,sz = NONE())
-      algorithm
-        crt := dumpExpGraphviz(cr);
-      then
-        Graphviz.NODE("SIZE",{},{crt});
-
-    case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(path = fcn),expr = exp,iterators = {DAE.REDUCTIONITER(exp=iterexp)})
-      algorithm
-        fs := AbsynUtil.pathString(fcn);
-        expt := dumpExpGraphviz(exp);
-        itert := dumpExpGraphviz(iterexp);
-      then
-        Graphviz.LNODE("REDUCTION",{fs},{},{expt,itert});
-
-    case _ then Graphviz.NODE("#UNKNOWN EXPRESSION# ----eeestr ",{},{});
-  end matchcontinue;
-end dumpExpGraphviz;
-
-
 public function dumpExpStr
 "Dumps expression to a string."
   input DAE.Exp inExp;
@@ -1417,74 +1206,6 @@ algorithm
   print("--------------------\n");
 end dumpExp;
 
-protected function printExpIfDiff ""
-  input DAE.Exp e1,e2;
-  output String s;
-algorithm
-  s := if ExpressionBasics.expEqual(e1,e2)
-       then ""
-       else ExpressionBasics.printExpStr(e1) + " =!= " + ExpressionBasics.printExpStr(e2) + "\n";
-end printExpIfDiff;
-
-public function printArraySizes "Function: printArraySizes"
-  input list<Option <Integer>> inLst;
-  output String out;
-algorithm
-  out := match inLst
-    local
-      Integer x;
-      list<Option<Integer>> lst;
-      String s,s2;
-
-    case {} then "";
-
-    case SOME(x) :: lst
-      algorithm
-        s := printArraySizes(lst);
-        s2 := intString(x);
-        s := stringAppendList({s2, s});
-      then s;
-
-    case _ :: lst
-      algorithm
-        s := printArraySizes(lst);
-      then s;
-  end match;
-end printArraySizes;
-
-public function typeOfString
-"Retrieves the Type of the Expression as a String"
-  input DAE.Exp inExp;
-  output String str;
-protected
-  DAE.Type ty;
-algorithm
-  ty := Expression.typeof(inExp);
-  str := TypesDump.unparseType(ty);
-end typeOfString;
-
-public function debugPrintComponentRefExp "
-This function takes an DAE.Exp and tries to print ComponentReferences.
-Uses debugPrint.ComponentRefTypeStr, which gives type information to stdout.
-NOTE Only used for debugging.
-"
-  input DAE.Exp inExp;
-  output String str;
-algorithm str := matchcontinue inExp
-  local
-    DAE.ComponentRef cr;
-    String s1;
-    list<DAE.Exp> expl;
-  case DAE.CREF(cr,_) then ComponentReference.debugPrintComponentRefTypeStr(cr);
-  case DAE.ARRAY(_,_,expl)
-    algorithm
-      s1 := "{" + stringAppendList(List.map(expl,debugPrintComponentRefExp)) + "}";
-    then
-      s1;
-  else ExpressionBasics.printExpStr(inExp); // when not cref, print expression anyways since it is used for some debugging.
-end matchcontinue;
-end debugPrintComponentRefExp;
-
 public function dimensionIntString
   "Returns a integer string representation of an array dimension."
   input DAE.Dimension dim;
@@ -1507,17 +1228,6 @@ algorithm
       then s;
   end match;
 end dimensionIntString;
-
-public function dumpExpWithTitle
-  input String title;
-  input DAE.Exp exp;
-  protected String str;
-algorithm
-  str := dumpExpStr(exp,0);
-  print(title);
-  print(str);
-  print("\n");
-end dumpExpWithTitle;
 
 public function printSubscript
 "Print a Subscript."
