@@ -29,6 +29,7 @@
 #include "omc_box.h"
 #include "base_array.h"
 #include <stdarg.h>
+#include <stdint.h>
 
 #if defined(__cplusplus)
 extern "C" {

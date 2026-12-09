@@ -41,6 +41,9 @@
 #include <float.h>
 #include <limits.h>
 #include <limits.h>
+#if !defined(_MSC_VER)
+#include <strings.h>
+#endif
 
 modelica_real real_int_pow(threadData_t *threadData, modelica_real base, modelica_integer n)
 {

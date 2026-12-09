@@ -198,7 +198,7 @@ omc_add_to_report(OM_COMPILER_CACHE)
 ## If you need to use a different C++ standard for parts of OpenModelica, you can
 ## of course override this in the corresponding directory's CMake file.
 set(CMAKE_CXX_STANDARD 17)
-set(CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 ## Make sure we do not start relying on extensions down the road.
 set(CMAKE_CXX_EXTENSIONS OFF)
 

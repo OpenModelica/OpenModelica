@@ -4,9 +4,13 @@ project(OpenModelicaSimulationRuntimeC LANGUAGES C CXX)
 
 ### Standards ###############################################################################################
 ## Set the C standard to use.
-set(C_STANDARD C17)
-set(C_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+## glibc hides POSIX declarations in strict ISO C mode.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_compile_definitions(_POSIX_C_SOURCE=200809L)
+endif()
 
 ## Enforce standards as strictly as possible
 if(NOT MSVC)
