@@ -2368,6 +2368,50 @@ algorithm
   end match;
 end timeEventTrigger;
 
+public function isInPlaceArrayOp
+  "Whether exp is an element-wise operation on Real arrays that the C runtime
+   can write into a given array, also into one of its operands. The element
+   type is the one daeExpBinary and daeExpUnary use."
+  input DAE.Exp exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case DAE.BINARY() then isInPlaceArrayOperator(exp.operator)
+      and not isIntegerArrayType(Expression.typeofOp(exp.operator));
+    case DAE.UNARY(operator = DAE.UMINUS_ARR(ty = DAE.T_ARRAY(ty = DAE.T_REAL()))) then true;
+    else false;
+  end match;
+end isInPlaceArrayOp;
+
+protected function isInPlaceArrayOperator
+  input DAE.Operator op;
+  output Boolean b;
+algorithm
+  b := match op
+    case DAE.ADD_ARR() then true;
+    case DAE.SUB_ARR() then true;
+    case DAE.MUL_ARR() then true;
+    case DAE.DIV_ARR() then true;
+    case DAE.MUL_ARRAY_SCALAR() then true;
+    case DAE.ADD_ARRAY_SCALAR() then true;
+    case DAE.SUB_SCALAR_ARRAY() then true;
+    case DAE.DIV_ARRAY_SCALAR() then true;
+    case DAE.DIV_SCALAR_ARRAY() then true;
+    else false;
+  end match;
+end isInPlaceArrayOperator;
+
+protected function isIntegerArrayType
+  input DAE.Type ty;
+  output Boolean b;
+algorithm
+  b := match ty
+    case DAE.T_ARRAY(ty = DAE.T_INTEGER()) then true;
+    case DAE.T_ARRAY(ty = DAE.T_ENUMERATION()) then true;
+    else false;
+  end match;
+end isIntegerArrayType;
+
 public function isTimeEventRelation
   input DAE.Exp rel;
   output Boolean b = isSome(timeEventForm(rel));

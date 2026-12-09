@@ -1167,33 +1167,49 @@ real_array add_alloc_real_array(const real_array a, const real_array b)
 }
 
 /**
+ * @brief Add scalar `sc` to every element of `arr` and store in `dest`.
+ */
+void add_real_array_scalar(const real_array *arr, modelica_real sc, real_array *dest)
+{
+    size_t nr_of_elements, i;
+    nr_of_elements = base_array_nr_of_elements(*arr);
+    for (i = 0; i < nr_of_elements; ++i)
+    {
+        real_set(dest, i, sc + real_get(*arr, i));
+    }
+}
+
+/**
  * @brief Allocate and return array resulting from adding a scalar to each element.
  *
  * Returns `sc + arr` with the same shape as `arr`.
  */
 real_array add_alloc_real_array_scalar(const real_array arr, const modelica_real sc)
 {
-    size_t nr_of_elements, i;
     real_array dest;
     omc_array_alloc_like(&dest, &arr, sizeof(modelica_real));
-    nr_of_elements = base_array_nr_of_elements(arr);
+    add_real_array_scalar(&arr, sc, &dest);
+    return dest;
+}
+
+/**
+ * @brief Subtract every element of `arr` from scalar `sc` and store in `dest`.
+ */
+void sub_scalar_real_array(modelica_real sc, const real_array *arr, real_array *dest)
+{
+    size_t nr_of_elements, i;
+    nr_of_elements = base_array_nr_of_elements(*arr);
     for (i = 0; i < nr_of_elements; ++i)
     {
-        real_set(&dest, i, sc + real_get(arr, i));
+        real_set(dest, i, sc - real_get(*arr, i));
     }
-    return dest;
 }
 
 real_array sub_alloc_scalar_real_array(modelica_real sc, const real_array arr)
 {
-    size_t nr_of_elements, i;
     real_array dest;
     omc_array_alloc_like(&dest, &arr, sizeof(modelica_real));
-    nr_of_elements = base_array_nr_of_elements(arr);
-    for (i = 0; i < nr_of_elements; ++i)
-    {
-        real_set(&dest, i, sc - real_get(arr, i));
-    }
+    sub_scalar_real_array(sc, &arr, &dest);
     return dest;
 }
 
@@ -1558,18 +1574,28 @@ real_array division_alloc_real_array_scalar(threadData_t *threadData, const real
 }
 
 /**
+ * @brief Divide every element of `a` by `b` with the checks of DIVISION_SIM (0/0 is 0 during initialization) and store in `dest`.
+ *        Stops at the first element that raises an error and does not store it.
+ */
+void division_real_array_scalar_sim(threadData_t *threadData, const real_array *a, modelica_real b, real_array *dest, const char *division_str, const int *equationIndexes, modelica_boolean noThrowDivZero, modelica_real time, modelica_boolean initial)
+{
+    size_t nr_of_elements, i;
+    nr_of_elements = base_array_nr_of_elements(*a);
+    for (i = 0; i < nr_of_elements; ++i) {
+        modelica_real res = __OMC_DIV_SIM(threadData, real_get(*a, i), b, division_str, equationIndexes, noThrowDivZero, time, initial);
+        if (OMC_ERROR_RAISED()) break;
+        real_set(dest, i, res);
+    }
+}
+
+/**
  * @brief Allocate and perform division with the checks of DIVISION_SIM (0/0 is 0 during initialization).
  */
 real_array division_alloc_real_array_scalar_sim(threadData_t *threadData, const real_array a, modelica_real b, const char *division_str, const int *equationIndexes, modelica_boolean noThrowDivZero, modelica_real time, modelica_boolean initial)
 {
     real_array dest;
-    size_t nr_of_elements, i;
     omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
-    nr_of_elements = base_array_nr_of_elements(a);
-    for (i = 0; i < nr_of_elements; ++i) {
-        real_set(&dest, i, __OMC_DIV_SIM(threadData, real_get(a, i), b, division_str, equationIndexes, noThrowDivZero, time, initial));
-        if (OMC_ERROR_RAISED()) break;
-    }
+    division_real_array_scalar_sim(threadData, &a, b, &dest, division_str, equationIndexes, noThrowDivZero, time, initial);
     return dest;
 }
 

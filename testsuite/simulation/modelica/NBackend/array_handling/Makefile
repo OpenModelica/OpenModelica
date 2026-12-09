@@ -82,6 +82,7 @@ literalConnects.mos \
 resizableSparseLoop.mos \
 resizableInputs.mos \
 resizableJacobianOffsets.mos \
+resizableInPlaceArrayOps.mos \
 resizableAlgebraicLoops.mos \
 resizableUnexpandedLoops.mos \
 resizableLoopIdentity.mos \

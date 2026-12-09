@@ -1749,6 +1749,11 @@ package SimCodeCodegenUtil
     output Option<tuple<DAE.Exp, Boolean>> trigger;
   end timeEventTrigger;
 
+  function isInPlaceArrayOp
+    input DAE.Exp exp;
+    output Boolean b;
+  end isInPlaceArrayOp;
+
   function isTimeEventRelation
     input DAE.Exp rel;
     output Boolean b;

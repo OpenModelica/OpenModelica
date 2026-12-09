@@ -1,0 +1,79 @@
+// name: resizableInPlaceArrayOps
+// keywords: NewBackend resizable array equation
+// status: correct
+// cflags: --newBackend --resizableArrays --simCodeScalarize=false
+//
+// Element-wise array operations write into the variable of the left-hand
+// side of an array equation, and into the array of an operand that is an
+// operation too, also in a function and in arguments. One build, simulated
+// for N = 4 and N = 6.
+
+loadString("
+model resizableInPlaceArrayOps
+  function g
+    input Real u[:];
+    input Real k;
+    output Real y[size(u, 1)];
+  algorithm
+    y := (u .- k) * 2 / k;
+  annotation(Inline = false);
+  end g;
+  parameter Integer N = 4;
+  parameter Real c = 2;
+  Real x[N];
+  Real a[N];
+  Real b[N];
+  Real d[N];
+  Real e[N];
+  Real f[N];
+  Real h[N];
+  Real s;
+initial equation
+  for i in 1:N loop
+    x[i] = i;
+  end for;
+equation
+  der(x) = -x / (c + time);
+  a = (x .- c) .* (x .+ c);
+  b = c .- 2 * x;
+  d = x ./ (x .+ 1);
+  e = c ./ x;
+  f = -(x * c);
+  h = g(x * 2 .+ c, c);
+  s = sum(x .* x - x);
+end resizableInPlaceArrayOps;
+"); getErrorString();
+
+echo(false);
+res := simulate(resizableInPlaceArrayOps, stopTime = 1);
+echo(true);
+// x[i](t) = i * c / (c + t)
+abs(val(a[4], 1, res.resultFile) - 28/9) < 1e-3;
+abs(val(b[4], 1, res.resultFile) + 10/3) < 1e-4;
+abs(val(d[4], 1, res.resultFile) - 8/11) < 1e-4;
+abs(val(e[4], 1, res.resultFile) - 3/4) < 1e-4;
+abs(val(f[4], 1, res.resultFile) + 16/3) < 1e-4;
+abs(val(h[4], 1, res.resultFile) - 16/3) < 1e-3;
+abs(val(s, 1, res.resultFile) - 20/3) < 1e-3;
+echo(false);
+res := simulate(resizableInPlaceArrayOps, stopTime = 1, simflags = "-override=N=6", resimulateExecutable = "resizableInPlaceArrayOps");
+echo(true);
+abs(val(a[6], 1, res.resultFile) - 12) < 1e-3;
+abs(val(d[6], 1, res.resultFile) - 0.8) < 1e-4;
+abs(val(s, 1, res.resultFile) - 238/9) < 1e-3;
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// endResult
