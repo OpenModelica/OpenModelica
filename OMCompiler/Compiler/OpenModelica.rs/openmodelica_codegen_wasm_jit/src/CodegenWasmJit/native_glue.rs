@@ -1847,13 +1847,12 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             b.call(attributes, &[VTy::Ptr; 3], None);
         }
         for (k, cref) in crefs.iter().enumerate().filter(|_| !dynamic && !runtime_positions) {
+            // `cref2simvar(crefRemovePrePrefix(cr))` of `generateStaticInitialData`.
+            let stripped = openmodelica_frontend_base::ComponentReference::crefRemovePrePrefix((*cref).clone());
+            let cref = &stripped;
             let Some((parameter, position)) = real_position(&state.sim, cref) else {
-                // `generateStaticInitialData` of an Integer or a Boolean.
+                // An Integer, else the defaults (a Boolean, `$START.x`).
                 let integer = crate::CodegenWasmJitFunctions::c_runtime::integer_position(&state.sim, cref);
-                if integer.is_none() && !crate::CodegenWasmJitFunctions::c_runtime::is_boolean(&state.sim, cref) {
-                    note_decline(|| format!("an iteration variable of nonlinear system {index} of this type"));
-                    return None;
-                }
                 b.op(I::LocalGet(2));
                 b.op(Op::PtrLoad(offset_of!(S, positiveNominal) as u32));
                 b.op(I::F64Const(1.0.into()));
@@ -2468,10 +2467,6 @@ fn jacobian_linear_residual(
     use super::native::{lower_one, system_parts};
     use crate::CodegenWasmJitFunctions::c_systems;
     let index = ls.index;
-    if ls.jacobianMatrix.is_none() {
-        note_decline(|| format!("linear system {index} of a Jacobian without its own Jacobian"));
-        return None;
-    }
     let holds = |jm: &&metamodelica::Ref<SimCode::JacobianMatrix>| {
         lst(&jm.columns)
             .flat_map(|c| lst(&c.columnEqns).chain(lst(&c.constantEqns)))
@@ -2494,6 +2489,39 @@ fn jacobian_linear_residual(
         })
     };
     let mut work = Vec::new();
+    // `setLinearMatrixA`/`setLinearVectorb` read the Jacobian at
+    // `linearSystemData->parentJacobian`.
+    if ls.jacobianMatrix.is_none() {
+        let mut entries = Vec::new();
+        for (row, col, eq) in lst(&ls.simJac) {
+            let SimCode::SimEqSystem::SES_RESIDUAL { exp, .. } = &**eq else {
+                note_decline(|| {
+                    format!("linear system {index} of a Jacobian has a matrix entry that is not a residual")
+                });
+                return None;
+            };
+            entries.push((*row, *col, exp.clone()));
+        }
+        let beqs: Vec<metamodelica::Ref<DAE::Exp>> = lst(&ls.beqs).cloned().collect();
+        for (name, matrix) in [("setLinearMatrixA", true), ("setLinearVectorb", false)] {
+            let body = format!("{name}{index}_body");
+            let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+            noted(match matrix {
+                true => c_systems::emit_ls_matrix(&mut ctx, index, 3, &entries),
+                false => c_systems::emit_ls_vector(&mut ctx, index, 3, &beqs),
+            })?;
+            work.push(job(ctx, body.clone(), 4));
+            work.push(Work::Function(Job {
+                name: format!("{name}{index}"),
+                params: vec![VTy::Ptr; 3],
+                result: None,
+                locals: Vec::new(),
+                ops: c_systems::parent_jacobian_entry(body),
+                agg: None,
+            }));
+        }
+        return Some(work);
+    }
     for eq in lst(&ls.residual) {
         if let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } = &**eq {
             let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);

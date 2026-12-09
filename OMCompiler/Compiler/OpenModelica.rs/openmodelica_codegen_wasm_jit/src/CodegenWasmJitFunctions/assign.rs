@@ -24,10 +24,9 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
         return compile_tuple_assign(ctx, PR, rhs);
     }
     let DAE::Exp::CREF { componentRef, .. } = lhs else {
-        crate::CodegenWasmJit::record_error(format!(
-            "CodegenWasmJit: assignment to non-cref lhs `{}`",
-            dumped_exp(lhs)?
-        ));
+        let lhs = dumped_exp(lhs)?;
+        note_decline(|| format!("assignment to {lhs}"));
+        crate::CodegenWasmJit::record_error(format!("CodegenWasmJit: assignment to non-cref lhs `{lhs}`"));
         return Err("CodegenWasmJit: assignment to non-cref lhs not supported");
     };
     // Simulation mode: assigning to a model variable writes into the shared

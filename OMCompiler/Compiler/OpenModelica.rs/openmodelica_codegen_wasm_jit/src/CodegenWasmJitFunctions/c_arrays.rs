@@ -1882,9 +1882,40 @@ pub(super) fn compile_asub(
     }
     let subs = index_subscripts(sub, rank)?;
     let arr = compile_array(ctx, exp)?;
-    emit_element_addr(ctx, arr, &elem, &subs)?;
+    emit_unchecked_element_addr(ctx, arr, &elem, &subs)?;
     ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
     Ok(elem.wty())
+}
+
+/// The address of an element as `<type>_get`, `<type>_get_2D`, ... find it:
+/// the subscripts are not checked.
+fn emit_unchecked_element_addr(
+    ctx: &mut FnCtx,
+    arr: u32,
+    elem: &SigTy,
+    subs: &[metamodelica::Ref<DAE::Exp>],
+) -> Result<()> {
+    use we::Instruction as I;
+    let index = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(index));
+    for (k, s) in subs.iter().enumerate() {
+        ctx.emit(I::LocalGet(index));
+        ctx.emit(I::LocalGet(arr));
+        ctx.emit(Op::PtrLoad(DIM_SIZE));
+        ctx.emit(I::I32Load(mem_arg(4 * k as u32, 2)));
+        ctx.emit(I::I32Mul);
+        emit_subscript_index(ctx, s)?;
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::I32Sub);
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(index));
+    }
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(Op::PtrLoad(DATA));
+    ctx.emit(I::LocalGet(index));
+    ctx.emit(Op::PtrIndex(elem_size(elem)));
+    Ok(())
 }
 
 /// `size(a, d)` as `size_of_dimension_base_array`.

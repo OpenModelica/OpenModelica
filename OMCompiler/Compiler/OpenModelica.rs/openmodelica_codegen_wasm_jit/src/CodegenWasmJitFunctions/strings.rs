@@ -185,7 +185,7 @@ pub(super) fn emit_runtime_error(ctx: &mut FnCtx, msg: &str) -> Result<()> {
 /// The enumeration literal names of `exp`'s type (unqualified, indexed 1-based
 /// by the enum value), or `None` if `exp` is not an enumeration carried by a
 /// type we can read the names from.
-fn exp_enum_names(exp: &DAE::Exp) -> Option<Vec<ArcStr>> {
+pub(super) fn exp_enum_names(exp: &DAE::Exp) -> Option<Vec<ArcStr>> {
     use DAE::Exp as E;
     let names_of = |ty: &DAE::Type| match ty {
         DAE::Type::T_ENUMERATION { names, .. } => Some((&**names).into_iter().cloned().collect()),

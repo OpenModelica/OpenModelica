@@ -265,10 +265,21 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         E::CREF { componentRef, .. } if ctx.native_fn.is_none() => compile_sim_record(ctx, componentRef),
         E::CREF { componentRef, .. } => {
             let (ptr, t, subs) = member_addr(ctx, componentRef)?;
-            if !subs.is_empty() || struct_record(&t).is_none() {
-                return Err(not_lowered("compile_struct:209"));
+            if subs.is_empty() && struct_record(&t).is_some() {
+                return Ok(ptr);
             }
-            Ok(ptr)
+            // `d[i]` of an array of records.
+            match c_arrays::struct_record_array(&t) {
+                Some((elem, rank)) if is_scalar_index(&subs, rank) => {
+                    let elem = elem.clone();
+                    let idx = index_subscripts(&subs, rank)?;
+                    c_arrays::emit_element_addr(ctx, ptr, &elem, &idx)?;
+                    let at = ctx.alloc_temp(VTy::Ptr);
+                    ctx.emit(we::Instruction::LocalSet(at));
+                    Ok(at)
+                }
+                _ => Err(not_lowered("compile_struct:209")),
+            }
         }
         E::RSUB { exp, fieldName, .. } => {
             let t = exp_sigty(exp)?;
@@ -709,7 +720,8 @@ pub(super) fn compile_rsub(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str) -> Resul
     let base = compile_struct(ctx, exp)?;
     let (ptr, ft) = field(ctx, &t, base, name)?;
     if !matches!(ft, SigTy::Real | SigTy::Int | SigTy::Bool) {
-        return Err(not_lowered("compile_rsub:450"));
+        note_decline(|| format!("member {name} of {}", dumped_exp(exp).unwrap_or_default()));
+        return Err(NOT_LOWERED);
     }
     ctx.emit(we::Instruction::LocalGet(ptr));
     ctx.emit(c_runtime::scalar_load(ft.vty(), 0));

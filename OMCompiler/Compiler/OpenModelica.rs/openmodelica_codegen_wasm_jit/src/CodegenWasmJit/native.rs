@@ -208,99 +208,110 @@ pub(super) fn compile(sim_code: &SimCode::SimCode, prefix: &str, guid: &str, lin
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
-    let mut lower = |eq: &metamodelica::Ref<SimCode::SimEqSystem>,
-                     context: CContext,
-                     clock: Option<(u32, u32)>|
-     -> Option<Work> {
-        use SimCode::SimEqSystem as E;
-        let index = match &**eq {
-            // In another context only the assignments are lowered, in a
-            // clocked partition also algorithms and array calls.
-            other
-                if context != CContext::Simulation
-                    && !matches!(other, E::SES_SIMPLE_ASSIGN { .. })
-                    && !(clock.is_some()
-                        && matches!(
-                            other,
-                            E::SES_ALGORITHM { .. } | E::SES_ARRAY_CALL_ASSIGN { .. } | E::SES_IFEQUATION { .. }
-                        )) =>
-            {
-                *declined
-                    .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
-                    .or_default() += 1;
-                return None;
-            }
-            E::SES_SIMPLE_ASSIGN { index, .. }
-            | E::SES_IFEQUATION { index, .. }
-            | E::SES_ARRAY_CALL_ASSIGN { index, .. }
-            | E::SES_WHEN { index, .. }
-            | E::SES_INVERSE_ALGORITHM { index, .. }
-            | E::SES_RESIZABLE_ASSIGN { index, .. }
-            | E::SES_GENERIC_ASSIGN { index, .. }
-            | E::SES_ENTWINED_ASSIGN { index, .. } => *index,
-            // The C templates emit nothing for an empty algorithm.
-            E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
-            E::SES_NONLINEAR {
-                nlSystem,
-                alternativeTearing: None,
-                ..
-            } => nlSystem.index,
-            E::SES_LINEAR {
-                lSystem,
-                alternativeTearing: None,
-                ..
-            } => lSystem.index,
-            // Parts of a system, and other names of an equation.
-            E::SES_RESIDUAL { .. } | E::SES_FOR_RESIDUAL { .. } | E::SES_ALIAS { .. } => return None,
-            other => {
-                *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
-                return None;
-            }
-        };
-        if !seen.insert(index) {
-            return None;
-        }
-        let t = std::time::Instant::now();
-        let made = match &**eq {
-            E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&state.sim, &by_name, &mut literals, prefix, nlSystem)
-                .map(|jobs| Work::Group(index, with_closures(jobs))),
-            E::SES_LINEAR { lSystem, .. } => lower_linear(&state.sim, &by_name, &mut literals, prefix, lSystem)
-                .map(|jobs| Work::Group(index, with_closures(jobs))),
-            _ => {
-                let sim = SimCtx {
-                    c_context: context,
-                    c_clock: clock,
-                    ..state.sim.clone()
-                };
-                let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
-                let lowered = match &**eq {
-                    E::SES_IFEQUATION { .. } => lower_if_equation(&mut ctx, prefix, eq, index),
-                    _ => lower_one(&mut ctx, eq, index),
-                };
-                let closures = with_closures(Vec::new());
-                lowered.map(|()| {
-                    let (locals, ops) = ctx.finish_native();
-                    let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
-                    jobs.extend(closures);
-                    Work::Group(index, jobs)
-                })
-            }
-        };
-        lowering += t.elapsed();
-        match made {
-            Ok(work) => {
-                // Fused call sequences are in the simulation context.
-                if context == CContext::Simulation {
-                    lowered.insert(index, eq.clone());
+    let mut lower =
+        |eq: &metamodelica::Ref<SimCode::SimEqSystem>, context: CContext, clock: Option<(u32, u32)>| -> Option<Work> {
+            use SimCode::SimEqSystem as E;
+            let index = match &**eq {
+                // In another context only the assignments are lowered, in a
+                // clocked partition also algorithms, array calls, when-equations
+                // and systems.
+                other
+                    if context != CContext::Simulation
+                        && !matches!(other, E::SES_SIMPLE_ASSIGN { .. })
+                        && !system_part(other)
+                        && !(clock.is_some()
+                            && matches!(
+                                other,
+                                E::SES_ALGORITHM { .. }
+                                    | E::SES_ARRAY_CALL_ASSIGN { .. }
+                                    | E::SES_IFEQUATION { .. }
+                                    | E::SES_WHEN { .. }
+                                    | E::SES_NONLINEAR { .. }
+                                    | E::SES_LINEAR { .. }
+                            )) =>
+                {
+                    *declined
+                        .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
+                        .or_default() += 1;
+                    return None;
                 }
-                Some(work)
+                E::SES_SIMPLE_ASSIGN { index, .. }
+                | E::SES_IFEQUATION { index, .. }
+                | E::SES_ARRAY_CALL_ASSIGN { index, .. }
+                | E::SES_WHEN { index, .. }
+                | E::SES_INVERSE_ALGORITHM { index, .. }
+                | E::SES_RESIZABLE_ASSIGN { index, .. }
+                | E::SES_GENERIC_ASSIGN { index, .. }
+                | E::SES_ENTWINED_ASSIGN { index, .. } => *index,
+                // The C templates emit nothing for an empty algorithm.
+                E::SES_ALGORITHM { index, statements, .. } if !statements.is_empty() => *index,
+                E::SES_NONLINEAR {
+                    nlSystem,
+                    alternativeTearing: None,
+                    ..
+                } => nlSystem.index,
+                E::SES_LINEAR {
+                    lSystem,
+                    alternativeTearing: None,
+                    ..
+                } => lSystem.index,
+                other if system_part(other) => return None,
+                other => {
+                    *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
+                    return None;
+                }
+            };
+            if !seen.insert(index) {
+                return None;
             }
-            Err(why) => {
-                *declined.entry(decline_key(why)).or_default() += 1;
-                None
+            let t = std::time::Instant::now();
+            // The equations of a system in a clocked partition have its clock.
+            let system_sim = || SimCtx {
+                c_clock: clock,
+                ..state.sim.clone()
+            };
+            let made = match &**eq {
+                E::SES_NONLINEAR { nlSystem, .. } => {
+                    lower_nonlinear(&system_sim(), &by_name, &mut literals, prefix, nlSystem)
+                        .map(|jobs| Work::Group(index, with_closures(jobs)))
+                }
+                E::SES_LINEAR { lSystem, .. } => lower_linear(&system_sim(), &by_name, &mut literals, prefix, lSystem)
+                    .map(|jobs| Work::Group(index, with_closures(jobs))),
+                _ => {
+                    let sim = SimCtx {
+                        c_context: context,
+                        c_clock: clock,
+                        ..state.sim.clone()
+                    };
+                    let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
+                    let lowered = match &**eq {
+                        E::SES_IFEQUATION { .. } => lower_if_equation(&mut ctx, prefix, eq, index),
+                        _ => lower_one(&mut ctx, eq, index),
+                    };
+                    let closures = with_closures(Vec::new());
+                    lowered.map(|()| {
+                        let (locals, ops) = ctx.finish_native();
+                        let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
+                        jobs.extend(closures);
+                        Work::Group(index, jobs)
+                    })
+                }
+            };
+            lowering += t.elapsed();
+            match made {
+                Ok(work) => {
+                    // Fused call sequences are in the simulation context.
+                    if context == CContext::Simulation {
+                        lowered.insert(index, eq.clone());
+                    }
+                    Some(work)
+                }
+                Err(why) => {
+                    *declined.entry(decline_key(why)).or_default() += 1;
+                    None
+                }
             }
-        }
-    };
+        };
     let jobs = candidates.filter_map(|(eq, context, clock)| lower(eq, context, clock));
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
@@ -818,6 +829,15 @@ fn emit_call(ctx: &mut FnCtx, callee: String) {
     emit_error_return(ctx);
 }
 
+/// Parts of a system, and other names of an equation.
+fn system_part(eq: &SimCode::SimEqSystem) -> bool {
+    use SimCode::SimEqSystem as E;
+    matches!(
+        eq,
+        E::SES_RESIDUAL { .. } | E::SES_FOR_RESIDUAL { .. } | E::SES_ALIAS { .. }
+    )
+}
+
 /// Equations in one function of a list whose code is fused, and calls in one
 /// function of a list that calls its equation functions.
 const FUSED_MAX: usize = 64;
@@ -1150,8 +1170,8 @@ fn lower_linear(
     for (name, matrix) in [("setLinearMatrixA", true), ("setLinearVectorb", false)] {
         let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 3);
         match matrix {
-            true => c_systems::emit_ls_matrix(&mut ctx, index, &entries)?,
-            false => c_systems::emit_ls_vector(&mut ctx, index, &beqs)?,
+            true => c_systems::emit_ls_matrix(&mut ctx, index, 2, &entries)?,
+            false => c_systems::emit_ls_vector(&mut ctx, index, 2, &beqs)?,
         }
         let (locals, ops) = ctx.finish_native();
         jobs.push(Job {
@@ -1177,9 +1197,6 @@ fn lower_nonlinear(
 ) -> Result<Vec<Job>> {
     use crate::CodegenWasmJitFunctions::c_systems;
     const NOT_LOWERED: &str = "CodegenNative: nonlinear system of this form is not lowered";
-    if nls.clockIndex.is_some() {
-        return Err(NOT_LOWERED);
-    }
     let index = nls.index;
     let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
     let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();

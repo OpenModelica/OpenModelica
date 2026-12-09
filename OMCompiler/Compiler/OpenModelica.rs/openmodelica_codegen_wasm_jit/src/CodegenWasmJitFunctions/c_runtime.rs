@@ -1174,7 +1174,30 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                         Some(VTy::Ptr),
                     ));
                 }
-                _ => return Err("CodegenWasmJit: String() of these arguments not lowered for a C model"),
+                // `enum_to_modelica_string(v, {"a", ...}, minLength, leftJustified)`.
+                (SigTy::Int, [v, min_len, left]) if let Some(names) = super::strings::exp_enum_names(v) => {
+                    let table = ctx.alloc_temp(VTy::Ptr);
+                    ctx.emit(Op::CScratch(8 * names.len() as u32));
+                    ctx.emit(I::LocalSet(table));
+                    for (k, name) in names.iter().enumerate() {
+                        ctx.emit(I::LocalGet(table));
+                        ctx.emit(Op::CStr(name.as_str().into()));
+                        ctx.emit(Op::PtrStore(8 * k as u32));
+                    }
+                    scalar(ctx, v, WTy::I32)?;
+                    ctx.emit(I::LocalGet(table));
+                    scalar(ctx, min_len, WTy::I32)?;
+                    scalar(ctx, left, WTy::I32)?;
+                    ctx.emit(runtime_call(
+                        "enum_to_modelica_string",
+                        &[VTy::I32, VTy::Ptr, VTy::I32, VTy::I32],
+                        Some(VTy::Ptr),
+                    ));
+                }
+                _ => {
+                    note_decline(|| format!("String() of {}", dumped_exp(e).unwrap_or_default()));
+                    return Err("CodegenWasmJit: String() of these arguments not lowered for a C model");
+                }
             }
         }
         other => {
@@ -2392,19 +2415,6 @@ pub(crate) fn integer_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option
         (CRegion::IntegerParameter, rel) => Some((true, rel / 4)),
         _ => None,
     }
-}
-
-/// Whether `cref` is a Boolean variable or parameter of the model.
-pub(crate) fn is_boolean(sim: &SimCtx, cref: &DAE::ComponentRef) -> bool {
-    let Some(slot) = sim_var_key(sim, cref).ok().and_then(|k| sim.vars.get(&k)) else {
-        return false;
-    };
-    matches!(
-        plain_off(slot.off)
-            .ok()
-            .and_then(|off| sim.c_data.as_ref()?.resolve(off).ok()),
-        Some((CRegion::BooleanVars | CRegion::BooleanParameter, _))
-    )
 }
 
 /// `div` or `mod` of the values in the locals `ta` and `tb`: the truncated

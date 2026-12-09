@@ -100,8 +100,12 @@ pub(super) fn compile_stmt(ctx: &mut FnCtx, stmt: &DAE::Statement) -> Result<()>
             elseWhen,
             ..
         } => {
-            // The C templates run a when-statement only in a discrete call.
+            // The C templates run a when-statement only in a discrete call,
+            // and drop it outside the simulation context.
             let guarded = ctx.c_mode();
+            if guarded && ctx.native_fn.is_none() && ctx.sim()?.c_context != super::c_data::CContext::Simulation {
+                return Ok(());
+            }
             if guarded {
                 c_runtime::emit_discrete_call(ctx)?;
                 ctx.emit(we::Instruction::If(we::BlockType::Empty));

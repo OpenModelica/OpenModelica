@@ -350,8 +350,20 @@ pub(crate) fn emit_residual(
             Residual::At(at, exp) => (*at, exp, None),
             Residual::Loop(at, iter, exp) => (*at, exp, Some(iter)),
         };
-        if !matches!(exp_sigty(exp)?, SigTy::Real | SigTy::Int | SigTy::Bool) {
-            return Err("CodegenWasmJit: array residual is not lowered for a C model");
+        match exp_sigty(exp)? {
+            SigTy::Real | SigTy::Int | SigTy::Bool => {}
+            // `copy_real_array_data_mem(exp, res + res_index)`.
+            SigTy::Array { elem, .. } if *elem == SigTy::Real && iter.is_none() && next.is_none() => {
+                use super::c_arrays::{A, call};
+                let arr = super::c_arrays::compile_array(ctx, exp)?;
+                ctx.emit(I::LocalGet(arr));
+                ctx.emit(I::LocalGet(res));
+                ctx.emit(I::I32Const(8 * at as i32));
+                ctx.emit(I::I32Add);
+                ctx.emit(call("copy_real_array_data_mem", &[A::Arr, A::P], None));
+                continue;
+            }
+            _ => return Err("CodegenWasmJit: array residual is not lowered for a C model"),
         }
         match iter {
             None => store(ctx, at, exp)?,
@@ -520,6 +532,28 @@ pub(crate) fn residual_entry(body: String, jacobian: Option<u32>) -> Vec<Op> {
     ops
 }
 
+/// `setLinearMatrixA`/`setLinearVectorb(data, threadData, linearSystemData)`
+/// of a system in a Jacobian: a call of
+/// `body(data, threadData, linearSystemData->parentJacobian, linearSystemData)`.
+pub(crate) fn parent_jacobian_entry(body: String) -> Vec<Op> {
+    use super::c_data::abi::LINEAR_SYSTEM_DATA;
+    use we::Instruction as I;
+    vec![
+        I::LocalGet(0).into(),
+        I::LocalGet(1).into(),
+        I::LocalGet(2).into(),
+        Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, parentJacobian) as u32),
+        I::LocalGet(2).into(),
+        Op::CCall(Arc::new(CFn {
+            name: body.into(),
+            params: vec![VTy::Ptr; 4].into(),
+            result: None,
+            agg: None,
+        })),
+        I::End.into(),
+    ]
+}
+
 /// The equation function of the linear system `index`, number `system` of
 /// `linearSystemData`: `equationLinear`.
 pub(crate) fn emit_ls_equation(
@@ -594,10 +628,11 @@ pub(crate) fn emit_ls_equation(
 }
 
 /// `setLinearMatrixA`: `linearSystemData->setAElement(row, col, exp, n, ...)`
-/// for each `(row, col, exp)`, with `linearSystemData` in local 2.
+/// for each `(row, col, exp)`, with `linearSystemData` in local `lsd`.
 pub(crate) fn emit_ls_matrix(
     ctx: &mut FnCtx,
     index: i32,
+    lsd: u32,
     entries: &[(i32, i32, metamodelica::Ref<DAE::Exp>)],
 ) -> Result<()> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
@@ -610,9 +645,9 @@ pub(crate) fn emit_ls_matrix(
             let w = compile_exp(ctx, exp)?;
             coerce(ctx, w, WTy::F64);
             ctx.emit(I::I32Const(n as i32));
-            ctx.emit(I::LocalGet(2));
+            ctx.emit(I::LocalGet(lsd));
             ctx.emit(I::LocalGet(1));
-            ctx.emit(I::LocalGet(2));
+            ctx.emit(I::LocalGet(lsd));
             ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setAElement) as u32));
             const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
             ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
@@ -622,7 +657,12 @@ pub(crate) fn emit_ls_matrix(
 }
 
 /// `setLinearVectorb`: `linearSystemData->setBElement(n, exp, ...)`.
-pub(crate) fn emit_ls_vector(ctx: &mut FnCtx, index: i32, exps: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+pub(crate) fn emit_ls_vector(
+    ctx: &mut FnCtx,
+    index: i32,
+    lsd: u32,
+    exps: &[metamodelica::Ref<DAE::Exp>],
+) -> Result<()> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     ctx.eq = index;
@@ -631,9 +671,9 @@ pub(crate) fn emit_ls_vector(ctx: &mut FnCtx, index: i32, exps: &[metamodelica::
             ctx.emit(I::I32Const(n as i32));
             let w = compile_exp(ctx, exp)?;
             coerce(ctx, w, WTy::F64);
-            ctx.emit(I::LocalGet(2));
+            ctx.emit(I::LocalGet(lsd));
             ctx.emit(I::LocalGet(1));
-            ctx.emit(I::LocalGet(2));
+            ctx.emit(I::LocalGet(lsd));
             ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setBElement) as u32));
             const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
             ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
