@@ -648,9 +648,9 @@ void buildRustWebQt(List inputs) {
   }
 }
 
-// The Qt GUI clients and the OMEdit testsuite. The clients link the
-// libOpenModelicaCompiler of the omc-rust install tree (build/), so the omc in
-// the tests finds its installation there.
+// The Qt GUI clients and the OMEdit testsuite, with the Qt kit that the
+// packages ship. The clients link the libOpenModelicaCompiler of the omc-rust
+// install tree (build/), so the omc in the tests finds its installation there.
 void buildRustGUI() {
   standardSetup()
   unstash 'omc-rust'
@@ -658,6 +658,7 @@ void buildRustGUI() {
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH=${qtLinuxPrefix()} \
       -DOM_ENABLE_GUI_CLIENTS=ON \
       -DOM_OMEDIT_ENABLE_TESTS=ON \
       -DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/build/lib/x86_64-linux-gnu/omc/libOpenModelicaCompiler.so \
