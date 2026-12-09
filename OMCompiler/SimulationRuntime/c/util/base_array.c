@@ -566,13 +566,13 @@ void omc_array_alloc_dims(base_array_t *dest, int ndims, const _index_t *dims, s
     }
     dest->ndims = ndims;
     dest->data = block;
+    dest->flexible = 0;
     dest->owns_data = 1;
 }
 
 void omc_array_alloc_1d(base_array_t *dest, _index_t n, size_t sze)
 {
     omc_array_alloc_dims(dest, 1, &n, sze);
-    dest->flexible = 0;
 }
 
 void omc_array_alloc_2d(base_array_t *dest, _index_t r, _index_t c, size_t sze)
@@ -581,7 +581,6 @@ void omc_array_alloc_2d(base_array_t *dest, _index_t r, _index_t c, size_t sze)
     dims[0] = r;
     dims[1] = c;
     omc_array_alloc_dims(dest, 2, dims, sze);
-    dest->flexible = 0;
 }
 
 void omc_array_alloc_like(base_array_t *dest, const base_array_t *source, size_t sze)
@@ -615,29 +614,10 @@ size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap)
         dims[i] = va_arg(ap, _index_t);
     }
     omc_array_alloc_dims(dest, ndims, dims, sze);
-    dest->flexible = 0;
     if (dims != local) {
         free(dims);
     }
     return base_array_nr_of_elements(*dest);
-}
-
-void omc_array_view(base_array_t *dest, void *data, int ndims, mmc_uint_t *hdr, ...)
-{
-    va_list ap;
-    int i;
-
-    *hdr = OMC_RC_IMMORTAL;
-    dest->dim_size = (_index_t*) (hdr + 1);
-    va_start(ap, hdr);
-    for (i = 0; i < ndims; ++i) {
-        dest->dim_size[i] = va_arg(ap, _index_t);
-    }
-    va_end(ap);
-    dest->ndims = ndims;
-    dest->data = data;
-    dest->flexible = 0;
-    dest->owns_data = 0;
 }
 
 void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze)
