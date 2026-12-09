@@ -640,6 +640,34 @@ void omc_array_view(base_array_t *dest, void *data, int ndims, mmc_uint_t *hdr, 
     dest->owns_data = 0;
 }
 
+void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze)
+{
+    _index_t local[8], *dims = spec->ndims <= 8 ? local : (_index_t*) malloc(spec->ndims * sizeof(_index_t));
+    int i, j;
+
+    omc_assert_macro(base_array_ok(source));
+    omc_assert_macro(index_spec_ok(spec));
+    omc_assert_macro(index_spec_fit_base_array(spec, source));
+    for (i = 0, j = 0; i < spec->ndims; ++i) {
+        if (spec->index_type[i] != 'S') {
+            dims[j++] = spec->index_type[i] == 'A' ? spec->dim_size[i] : source->dim_size[i];
+        }
+    }
+    if (j == 0) {
+        dims[j++] = 0;
+    }
+    omc_array_alloc_dims(dest, j, dims, sze);
+    if (dims != local) {
+        free(dims);
+    }
+}
+
+_index_t* omc_index_alloc(omc_index_buf_t *buf, int n)
+{
+    buf->rc = OMC_RC_IMMORTAL;
+    return n <= 8 ? buf->d : size_alloc(n);
+}
+
 /**
  * @brief Copy dimension specification from one array to another.
  *

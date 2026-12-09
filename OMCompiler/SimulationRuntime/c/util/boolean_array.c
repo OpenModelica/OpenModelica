@@ -345,6 +345,7 @@ void index_boolean_array(const boolean_array* source,
     _index_t* idx_vec1;
     _index_t* idx_vec2;
     _index_t* idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_vec2_buf, idx_size_buf;
     int j;
     int i;
 
@@ -364,9 +365,9 @@ void index_boolean_array(const boolean_array* source,
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims);  /*indices in the source array*/
-    idx_vec2 = size_alloc(dest->ndims); /* indices in the destination array*/
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims);  /*indices in the source array*/
+    idx_vec2 = omc_index_alloc(&idx_vec2_buf, dest->ndims); /* indices in the destination array*/
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for(i = 0; i < source->ndims; ++i) {
         idx_vec1[i] = 0;
@@ -415,8 +416,7 @@ void index_alloc_boolean_array(const boolean_array* source,
                                const index_spec_t* source_spec,
                                boolean_array* dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_boolean_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_boolean));
     index_boolean_array(source, source_spec, dest);
 }
 
@@ -471,7 +471,8 @@ void array_boolean_array(boolean_array* dest,int n,boolean_array first,...)
     int i,j,c;
     va_list ap;
 
-    boolean_array *elts=(boolean_array*)malloc(sizeof(boolean_array) * n);
+    boolean_array elts_local[8];
+    boolean_array *elts = n <= 8 ? elts_local : (boolean_array *)malloc(sizeof(boolean_array) * n);
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
@@ -490,7 +491,9 @@ void array_boolean_array(boolean_array* dest,int n,boolean_array first,...)
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 void array_alloc_boolean_array(boolean_array* dest, int n,
@@ -499,7 +502,8 @@ void array_alloc_boolean_array(boolean_array* dest, int n,
     int i,j,c;
     va_list ap;
 
-    boolean_array *elts = (boolean_array*)malloc(sizeof(boolean_array) * n);
+    boolean_array elts_local[8];
+    boolean_array *elts = n <= 8 ? elts_local : (boolean_array *)malloc(sizeof(boolean_array) * n);
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
@@ -530,7 +534,9 @@ void array_alloc_boolean_array(boolean_array* dest, int n,
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* array_alloc_scalar_boolean_array
@@ -563,7 +569,8 @@ void cat_boolean_array(int k, boolean_array* dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const boolean_array **elts = (const boolean_array**)malloc(sizeof(boolean_array *) * n);
+    const boolean_array *elts_local[8];
+    const boolean_array **elts = n <= 8 ? elts_local : (const boolean_array **)malloc(sizeof(boolean_array *) * n);
 
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -609,7 +616,9 @@ void cat_boolean_array(int k, boolean_array* dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* function: cat_alloc_boolean_array
@@ -625,7 +634,8 @@ void cat_alloc_boolean_array(int k, boolean_array* dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const boolean_array **elts = (const boolean_array**)malloc(sizeof(boolean_array *) * n);
+    const boolean_array *elts_local[8];
+    const boolean_array **elts = n <= 8 ? elts_local : (const boolean_array **)malloc(sizeof(boolean_array *) * n);
 
     assert(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -671,7 +681,9 @@ void cat_alloc_boolean_array(int k, boolean_array* dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* function: promote_alloc_boolean_array

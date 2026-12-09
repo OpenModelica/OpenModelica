@@ -339,6 +339,7 @@ void index_integer_array(const integer_array * source,
     _index_t* idx_vec1;
     _index_t* idx_vec2;
     _index_t* idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_vec2_buf, idx_size_buf;
     int j;
     int i;
 
@@ -358,9 +359,9 @@ void index_integer_array(const integer_array * source,
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims); /*indices in the source array*/
-    idx_vec2 = size_alloc(dest->ndims); /* indices in the destination array*/
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims); /*indices in the source array*/
+    idx_vec2 = omc_index_alloc(&idx_vec2_buf, dest->ndims); /* indices in the destination array*/
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for(i = 0; i < source->ndims; ++i) {
         idx_vec1[i] = 0;
@@ -409,8 +410,7 @@ void index_alloc_integer_array(const integer_array * source,
              const index_spec_t* source_spec,
              integer_array* dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_integer_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_integer));
     index_integer_array(source, source_spec, dest);
 }
 
@@ -469,7 +469,8 @@ void array_integer_array(integer_array* dest,int n,integer_array first,...)
     int i,j,c;
     va_list ap;
 
-    integer_array *elts=(integer_array*)malloc(sizeof(integer_array) * n);
+    integer_array elts_local[8];
+    integer_array *elts = n <= 8 ? elts_local : (integer_array *)malloc(sizeof(integer_array) * n);
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
@@ -488,7 +489,9 @@ void array_integer_array(integer_array* dest,int n,integer_array first,...)
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 void array_alloc_integer_array(integer_array* dest,int n,
@@ -497,7 +500,8 @@ void array_alloc_integer_array(integer_array* dest,int n,
     int i,j,c;
     va_list ap;
 
-    integer_array *elts=(integer_array*)malloc(sizeof(integer_array) * n);
+    integer_array elts_local[8];
+    integer_array *elts = n <= 8 ? elts_local : (integer_array *)malloc(sizeof(integer_array) * n);
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
@@ -528,7 +532,9 @@ void array_alloc_integer_array(integer_array* dest,int n,
             c++;
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* array_alloc_scalar_integer_array
@@ -561,7 +567,8 @@ void cat_integer_array(int k, integer_array* dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const integer_array **elts = (const integer_array**)malloc(sizeof(integer_array *) * n);
+    const integer_array *elts_local[8];
+    const integer_array **elts = n <= 8 ? elts_local : (const integer_array **)malloc(sizeof(integer_array *) * n);
 
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -607,7 +614,9 @@ void cat_integer_array(int k, integer_array* dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* function: cat_alloc_integer_array
@@ -623,7 +632,8 @@ void cat_alloc_integer_array(int k, integer_array* dest, int n,
     int i, j, r, c;
     int n_sub = 1, n_super = 1;
     int new_k_dim_size = 0;
-    const integer_array **elts = (const integer_array**)malloc(sizeof(integer_array *) * n);
+    const integer_array *elts_local[8];
+    const integer_array **elts = n <= 8 ? elts_local : (const integer_array **)malloc(sizeof(integer_array *) * n);
 
     omc_assert_macro(elts);
     /* collect all array ptrs to simplify traversal.*/
@@ -669,7 +679,9 @@ void cat_alloc_integer_array(int k, integer_array* dest, int n,
             }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 void range_alloc_integer_array(modelica_integer start, modelica_integer stop, modelica_integer inc, integer_array* dest)
