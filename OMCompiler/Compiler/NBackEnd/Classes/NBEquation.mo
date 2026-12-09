@@ -2564,7 +2564,7 @@ public
           operator := Operator.makeAddCheckType(Expression.typeOf(eqn.lhs));
         then Expression.MULTARY({eqn.rhs}, {eqn.lhs}, operator);
 
-        case ARRAY_EQUATION()  algorithm
+        case ARRAY_EQUATION() algorithm
           operator := Operator.makeAddEW(Expression.typeOf(eqn.lhs));
         then Expression.MULTARY({eqn.rhs}, {eqn.lhs}, operator);
 

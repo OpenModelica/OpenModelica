@@ -258,7 +258,6 @@ protected
 
           eqData.initials := EquationPointers.compress(eqData.initials);
           eqData.initials := EquationPointers.addList(auxEquations, eqData.initials);
-
       then (varData, eqData);
 
       case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM(), _)
@@ -1719,7 +1718,6 @@ protected
         Pointer<Equation> const_eq, eq;
         list<Pointer<Variable>> alias_vars;
         VariablePointers vars;
-        list<Pointer<Variable>> var_lst;
         EquationPointers eqs;
         list<Pointer<Equation>> eqns;
         list<StrongComponent> comps;
@@ -1768,16 +1766,19 @@ protected
 
         // create replacements from strong components
         Replacements.simple(comps, replacements);
-        var_lst := VariablePointers.toList(vars);
         if Flags.isSet(Flags.DEBUG_ALIAS) then
           print(StringUtil.headline_4("Attribute collector (before replacements): ") + collector.toString(collector) + "\n");
         end if;
 
         // solve equations for vars to have attribute conversion rules
-        for var in var_lst loop
+        for var in alias_vars loop
           rhs := UnorderedMap.getSafe(BVariable.getVarName(var), replacements, sourceInfo());
           eq := Equation.makeAssignment(BVariable.toExpression(var), rhs, index, NBEquation.TMP_STR, Iterator.EMPTY(), EquationAttributes.default(EquationKind.UNKNOWN, false));
           (solved_eq, status, _) := Solve.solveBody(Pointer.access(eq), BVariable.getVarName(Pointer.access(var_to_keep)), UnorderedMap.new<Function>(AbsynUtil.pathHash, AbsynUtil.pathEqual));
+          if status <> Status.EXPLICIT then
+            Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to solve equation."});
+            fail();
+          end if;
           collector := AttributeCollector.fixValues(collector, BVariable.getVarName(var), solved_eq);
         end for;
 
