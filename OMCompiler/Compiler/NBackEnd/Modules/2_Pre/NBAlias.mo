@@ -339,7 +339,7 @@ protected
           //            1. 2. 3.
           // -----------------------------------
           alias_records := aliasRecords(eqData.simulation);
-          (replacements, newEquations) := aliasCausalize(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, context, alias_records);
+          (replacements, newEquations) := aliasCausalizePre(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, context, alias_records);
           (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.equations), eqData.uniqueIndex, kind);
           eqData.simulation := newEquations;
           // -----------------------------------
