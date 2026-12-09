@@ -1533,8 +1533,10 @@ List unstashNightlyLinuxPackages(String name, boolean gui) {
 
 // Stage 5, macOS: lipo the two per-architecture install trees into one universal
 // tree (.CI/scripts/mac-universal.sh). That tree ships as the CLI zip; with
-// the GUI stages unstashed on top it is lipo'd again, folded into OMEdit.app and
-// shipped as a .dmg (the unix tree inside the bundle only runs from there).
+// the GUI stages unstashed on top it is lipo'd again, folded into an .app per
+// GUI client and shipped as a .dmg (the unix tree inside the bundle only runs
+// from there). The zip for openmodelicaup has OMEdit.app only: the other
+// clients are hard links of it, which a zip cannot store.
 void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   standardSetup()
   for (s in omcStashes) {
@@ -1555,11 +1557,11 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   String out = 'install/mac-universal'
   macUniversalTree(out)
   addNightlyUsersGuide(out)
-  sh ".CI/scripts/mac-app-bundle.sh ${out} install/OMEdit.app ${qtMacPrefix()}"
+  sh "rm -rf install/mac-apps && .CI/scripts/mac-app-bundle.sh ${out} install/mac-apps ${qtMacPrefix()}"
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
-  sh ".CI/scripts/mac-dmg.sh install/OMEdit.app ${dmg} OpenModelica"
+  sh ".CI/scripts/mac-dmg.sh install/mac-apps ${dmg} OpenModelica"
   uploadRustNightlyBuild('mac/binaries', [dmg])
-  sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/OMEdit.app install/mac-app/"
+  sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/mac-apps/OMEdit.app install/mac-app/"
   stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal'))
 }
 
