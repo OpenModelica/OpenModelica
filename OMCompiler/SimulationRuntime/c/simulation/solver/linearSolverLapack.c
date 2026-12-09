@@ -42,12 +42,6 @@
 
 #include "linearSystem.h"
 #include "linearSolverLapack.h"
-
-extern int dgesv_(int *n, int *nrhs, double *a, int *lda,
-                  int *ipiv, double *b, int *ldb, int *info);
-
-extern int dgetrs_(char* tran, int *n, int *nrhs, double *a, int *lda,
-                  int *ipiv, double *b, int *ldb, int *info);
 /*! \fn allocate memory for linear system solver lapack
  *
  */
@@ -197,29 +191,28 @@ int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux
   if (!reuseMatrixJac)
   {
     /* Solve system */
-    dgesv_((int*) &systemData->size,
-           (int*) &solverData->nrhs,
-           solverData->A->data,
-           (int*) &systemData->size,
-           solverData->ipiv,
-           solverData->b->data,
-           (int*) &systemData->size,
-           &solverData->info);
+    omc_dgesv((int) systemData->size,
+              solverData->nrhs,
+              solverData->A->data,
+              (int) systemData->size,
+              solverData->ipiv,
+              solverData->b->data,
+              (int) systemData->size,
+              &solverData->info);
 
   } /* further Jacobian evaluations */
   else
   {
-    char trans = 'N';
     /* Solve system */
-    dgetrs_(&trans,
-            (int*) &systemData->size,
-            (int*) &solverData->nrhs,
-            solverData->A->data,
-            (int*) &systemData->size,
-            solverData->ipiv,
-            solverData->b->data,
-            (int*) &systemData->size,
-            &solverData->info);
+    omc_dgetrs('N',
+               (int) systemData->size,
+               solverData->nrhs,
+               solverData->A->data,
+               (int) systemData->size,
+               solverData->ipiv,
+               solverData->b->data,
+               (int) systemData->size,
+               &solverData->info);
   }
 
 
