@@ -1174,7 +1174,7 @@ public
       (eqn, status) := solveUnique(eqn, fixed_cref);
       if status == Status.EXPLICIT then
         invertRelation := RelationInversion.UNKNOWN; // TODO: make me depend on the derivative
-      else
+      elseif status <> Status.UNSOLVABLE then
         residual := Equation.getResidualExp(eqn);
         diffArgs := Differentiate.DifferentiationArguments.simpleCref(fixed_cref, funcMap);
         try
