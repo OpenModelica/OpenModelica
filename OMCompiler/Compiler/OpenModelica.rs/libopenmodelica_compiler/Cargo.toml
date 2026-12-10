@@ -29,9 +29,6 @@ openmodelica_revision.workspace = true
 # ffi ModelicaExternalC libraries never bind the C runtime's GC allocator.
 openmodelica_modelica_utilities.workspace = true
 metamodelica.workspace = true
-# The panic payloads `julia_api` names in its messages.
-openmodelica_error.workspace = true
-openmodelica_ext_native = { path = "../openmodelica_ext_native" }
 arcstr.workspace = true
 # Used by the MetaModelica-ABI compatibility shims (src/mmc_compat.rs) to
 # allocate/free the malloc-boxed values shared with OMEdit (the header's
@@ -48,6 +45,9 @@ tikv-jemallocator = { version = "0.7", optional = true }
 # model-independent blobs once so no run has to. The wasm build keeps no on-disk
 # artifact cache, hence native only.
 openmodelica_wasm_jit.workspace = true
+# The panic payloads `julia_api` (native only) names in its messages.
+openmodelica_error.workspace = true
+openmodelica_ext_native = { path = "../openmodelica_ext_native" }
 
 # The library-documentation generator behind the `omgendoc` launcher. Its
 # memory budget reads glibc's malloc statistics, hence Linux only.
