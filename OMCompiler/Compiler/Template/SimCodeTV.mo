@@ -1944,11 +1944,6 @@ package SimCodeFunctionUtil
     output Boolean isScalar;
   end crefSubIsScalar;
 
-  function crefNoSub
-    input DAE.ComponentRef cref;
-    output Boolean noSub;
-  end crefNoSub;
-
   function crefIsScalar
     input DAE.ComponentRef cref;
     input SimCodeFunction.Context context;

@@ -13,7 +13,7 @@ setCommandLineOptions("--showAnnotations");
 getCommandLineOptions();
 setCommandLineOptions("-d=ceval");
 getCommandLineOptions();
-setCommandLineOptions("--postOptModules=dumpDAE,dumpDAEXML");
+setCommandLineOptions("--postOptModules=dumpDAE,lateInlineFunction");
 getCommandLineOptions();
 getCommandLineOptions();
 
@@ -27,6 +27,6 @@ getCommandLineOptions();
 // true
 // {"-d=ceval,failtrace", "--showAnnotations=true"}
 // true
-// {"-d=ceval,failtrace", "--postOptModules=dumpDAE,dumpDAEXML", "--showAnnotations=true"}
-// {"-d=ceval,failtrace", "--postOptModules=dumpDAE,dumpDAEXML", "--showAnnotations=true"}
+// {"-d=ceval,failtrace", "--postOptModules=dumpDAE,lateInlineFunction", "--showAnnotations=true"}
+// {"-d=ceval,failtrace", "--postOptModules=dumpDAE,lateInlineFunction", "--showAnnotations=true"}
 // endResult

@@ -79,7 +79,6 @@ import CodegenFMUCpp;
 import CodegenFMUCppHpcom;
 import CodegenCpp;
 import CodegenCppHpcom;
-import CodegenXML;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -143,8 +142,6 @@ public
 uniontype TranslateModelKind
   record NORMAL
   end NORMAL;
-  record XML
-  end XML;
   record FMU
     String kind;
     String targetName;
@@ -223,46 +220,6 @@ algorithm
   timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
 end generateModelCodeFMU;
 
-
-protected function generateModelCodeXML "
-  Generates code for a model by creating a SimCode structure and calling the
-  template-based code generator on it."
-  input BackendDAE.BackendDAE inBackendDAE;
-  input BackendDAE.BackendDAE inInitDAE;
-  input Option<BackendDAE.BackendDAE> inInitDAE_lambda0;
-  input list<BackendDAE.Equation> inRemovedInitialEquationLst;
-  input Absyn.Program p;
-  input Absyn.Path className;
-  input String filenamePrefix;
-  input Option<SimCode.SimulationSettings> simSettingsOpt;
-  output list<String> libs;
-  output String fileDir;
-  output Real timeSimCode;
-  output Real timeTemplates;
-protected
-  list<String> includes,includeDirs;
-  list<SimCodeFunction.Function> functions;
-  SimCode.SimCode simCode;
-  list<SimCodeFunction.RecordDeclaration> recordDecls;
-  list<String> libPaths;
-  Absyn.ComponentRef a_cref;
-  tuple<Integer,UnorderedMap<DAE.Exp, Integer>,list<DAE.Exp>> literals;
-algorithm
-  System.realtimeTick(ClockIndexes.RT_CLOCK_SIMCODE);
-  a_cref := AbsynUtil.pathToCref(className);
-  fileDir := ProgramUtil.getFileDir(a_cref, p);
-  (libs, libPaths, includes, includeDirs, recordDecls, functions, literals) :=
-    SimCodeUtilShared.createFunctions(p, inBackendDAE.shared.functionTree);
-  (simCode,_) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst,
-    className, filenamePrefix, fileDir, functions, includes, includeDirs, libs,libPaths, p, simSettingsOpt, recordDecls, literals,Absyn.FUNCTIONARGS({},{}),
-    SymbolicJacobian.createFMIModelDerivativesForInitialization, aliasEquations = false);
-  timeSimCode := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMCODE);
-  ExecStat.execStat("SimCode");
-
-  System.realtimeTick(ClockIndexes.RT_CLOCK_TEMPLATES);
-  callTargetTemplatesXML(simCode, Config.simCodeTarget());
-  timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
-end generateModelCodeXML;
 
 public function generateModelCode "
   Generates code for a model by creating a SimCode structure and calling the
@@ -765,10 +722,6 @@ algorithm
         runTplWriteFile(func = function CodegenESP32.readmeFile(a_simCode=simCode),
                         file = esp32Dir + "/README.md");
       then ();
-
-    case "XML" algorithm
-      Tpl.tplNoret(CodegenXML.translateModel, simCode);
-    then ();
 
     case "wasm-jit" algorithm
       // CodegenWasmJit.translateModel reads it for -listVariables.
@@ -1701,16 +1654,8 @@ algorithm
   end for;
 end copyFMUDocumentationResources;
 
-protected function callTargetTemplatesXML
-"Generate target code by passing the SimCode data structure to templates."
-  input SimCode.SimCode simCode;
-  input String target;
-algorithm
-  Tpl.tplNoret(CodegenXML.translateModel, simCode);
-end callTargetTemplatesXML;
-
 public function translateModel "
-  Entry point to translate a Modelica model for simulation / FMU / XML.
+  Entry point to translate a Modelica model for simulation / FMU.
   Called from other places in the compiler."
   output Boolean success;
   input TranslateModelKind kind;
@@ -2043,10 +1988,6 @@ algorithm
           algorithm
 
             (libs,file_dir,timeSimCode,timeTemplates) := generateModelCodeFMU(dlow, initDAE, initDAE_lambda0, fmiDer, removedInitialEquationLst, SymbolTable.getAbsyn(), className, FMI.getFMIVersionString(), kind.kind, inFileNamePrefix, kind.targetName, inSimSettingsOpt, kind.translateOnly);
-          then (libs, file_dir, timeSimCode, timeTemplates);
-        case TranslateModelKind.XML()
-          algorithm
-            (libs, file_dir, timeSimCode, timeTemplates) := generateModelCodeXML(dlow, initDAE, initDAE_lambda0, removedInitialEquationLst, SymbolTable.getAbsyn(), className, inFileNamePrefix, inSimSettingsOpt);
           then (libs, file_dir, timeSimCode, timeTemplates);
         else
           algorithm

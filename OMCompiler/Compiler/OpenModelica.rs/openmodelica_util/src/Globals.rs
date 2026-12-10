@@ -133,10 +133,6 @@ thread_local! {
         }
     );
 
-    // Index 19 — rewriteRulesIndex
-    // Declared in openmodelica_backend::Globals.
-    // Type: Option<List<RewriteRules::Rule>> — from openmodelica_backend::RewriteRules.
-
     /// Index 20 — Stack-overflow sentinel.
     ///
     /// Set to `None` before code that may overflow; set to `Some(1)` as a

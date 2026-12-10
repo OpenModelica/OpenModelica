@@ -2780,24 +2780,6 @@ external "builtin";
 annotation(preferredView="text");
 end codeToString;
 
-impure function dumpXMLDAE
-  "Outputs the DAE system corresponding to a specific model."
-  input TypeName className;
-  input String translationLevel = "flat" "flat, optimiser, backEnd, or stateSpace";
-  input Boolean addOriginalAdjacencyMatrix = false;
-  input Boolean addSolvingInfo = false;
-  input Boolean addMathMLCode = false;
-  input Boolean dumpResiduals = false;
-  input String fileNamePrefix = "<default>" "this is the className in string form by default";
-  input String rewriteRulesFile = "" "the file from where the rewiteRules are read, default is empty which means no rewrite rules";
-  output Boolean success "if the function succeeded true/false";
-  output String xmlfileName "the Xml file";
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Valid translationLevel strings are: <em>flat</em>, <em>optimiser</em> (runs the backend until sorting/matching), <em>backEnd</em>, or <em>stateSpace</em>.</p>
-</html>"),preferredView="text");
-end dumpXMLDAE;
-
 impure function modelEquationsUC
   "Extracts the equations needed for data reconciliation of a model with uncertainties."
   input TypeName className "the class to extract the equations from";
@@ -3181,19 +3163,6 @@ impure function translateModel
 external "builtin";
 annotation(preferredView="text");
 end translateModel;
-
-impure function translateModelXML
-  "Translates a model into an XML representation of its equation system."
-  input TypeName className "the class that should be translated";
-  input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
-  output String xmlFile;
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Translates a model and writes its equation system to <code>fileNamePrefix.xml</code>, with dots in <code>fileNamePrefix</code> replaced by underscores.</p>
-<p>Returns the name of the XML file, or an empty string on failure.</p>
-</html>"),
-  preferredView="text");
-end translateModelXML;
 
 impure function buildModel
   "Translates a Modelica model into C code and builds a simulation executable."

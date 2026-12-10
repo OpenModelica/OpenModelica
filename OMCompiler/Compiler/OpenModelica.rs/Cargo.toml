@@ -72,7 +72,6 @@ members = [
   "openmodelica_codegen_c",
   "openmodelica_codegen_fmu",
   "openmodelica_codegen_fmu_c",
-  "openmodelica_codegen_xml",
   "openmodelica_codegen",
   "openmodelica_codegen_cpp_common",
   "openmodelica_codegen_cpp_ext",
@@ -261,7 +260,6 @@ openmodelica_codegen_cfunctions = { path = "openmodelica_codegen_cfunctions" }
 openmodelica_codegen_c = { path = "openmodelica_codegen_c" }
 openmodelica_codegen_fmu = { path = "openmodelica_codegen_fmu" }
 openmodelica_codegen_fmu_c = { path = "openmodelica_codegen_fmu_c" }
-openmodelica_codegen_xml = { path = "openmodelica_codegen_xml" }
 openmodelica_codegen_cpp = { path = "openmodelica_codegen_cpp" }
 openmodelica_codegen_cpp_common = { path = "openmodelica_codegen_cpp_common" }
 openmodelica_codegen_cpp_ext = { path = "openmodelica_codegen_cpp_ext" }

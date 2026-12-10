@@ -3067,10 +3067,6 @@ void LibraryTreeView::createActions()
   mpExportReadonlyPackageAction = new QAction(Helper::exportReadonlyPackage, this);
   mpExportReadonlyPackageAction->setStatusTip(Helper::exportReadonlyPackageTip);
   connect(mpExportReadonlyPackageAction, &QAction::triggered, this, &LibraryTreeView::exportReadonlyPackage);
-  // Export XML Action
-  mpExportXMLAction = new QAction(QIcon(":/Resources/icons/export-xml.svg"), Helper::exportXML, this);
-  mpExportXMLAction->setStatusTip(Helper::exportXMLTip);
-  connect(mpExportXMLAction, &QAction::triggered, this, &LibraryTreeView::exportModelXML);
   // Export Figaro Action
   mpExportFigaroAction = new QAction(QIcon(":/Resources/icons/console.svg"), tr("Figaro"), this);
   mpExportFigaroAction->setStatusTip(Helper::exportFigaroTip);
@@ -3336,7 +3332,6 @@ void LibraryTreeView::showContextMenu(QPoint point)
             exportMenu.addAction(mpExportReadonlyPackageAction);
             exportMenu.addAction(mpExportEncryptedPackageAction);
           }
-          exportMenu.addAction(mpExportXMLAction);
           exportMenu.addAction(mpExportFigaroAction);
           menu.addMenu(&exportMenu);
           if (pLibraryTreeItem->isTopLevel() && !pLibraryTreeItem->isSystemLibrary()) {
@@ -3957,18 +3952,6 @@ void LibraryTreeView::exportReadonlyPackage()
   LibraryTreeItem *pLibraryTreeItem = getSelectedLibraryTreeItem();
   if (pLibraryTreeItem) {
     MainWindow::instance()->exportReadonlyPackage(pLibraryTreeItem);
-  }
-}
-
-/*!
- * \brief LibraryTreeView::exportModelXML
- * Exports the selected LibraryTreeItem to XML.
- */
-void LibraryTreeView::exportModelXML()
-{
-  LibraryTreeItem *pLibraryTreeItem = getSelectedLibraryTreeItem();
-  if (pLibraryTreeItem) {
-    MainWindow::instance()->exportModelXML(pLibraryTreeItem);
   }
 }
 

@@ -166,7 +166,6 @@ uncertainties.log \
 dataReconciliation.log \
 dataReconciliationNBackend.log \
 scodeinst.log \
-xml.log \
 xogeny.log \
 openmodelicadiff.log \
 basemodelica.log
@@ -590,9 +589,6 @@ simulationDrModelica.log: omc-diff
 scodeinst.log: omc-diff
 	$(MAKE) -C flattening/modelica/scodeinst -f Makefile test > $@
 	@echo $@ done
-xml.log: omc-diff
-	$(MAKE) -C openmodelica/xml -f Makefile test > $@
-	@echo $@ done
 parallel.log: omc-diff
 	$(MAKE) -C simulation/modelica/parallel -f Makefile test > $@
 	@echo $@ done
@@ -727,7 +723,6 @@ clean_g_2 :
 	$(MAKE) -C openmodelica/instance-API -f Makefile clean
 	$(MAKE) -C openmodelica/parser -f Makefile clean
 	$(MAKE) -C openmodelica/typed-API -f Makefile clean
-	$(MAKE) -C openmodelica/xml -f Makefile clean
 	$(MAKE) -C simulation/modelica/algorithms_functions -f Makefile clean
 	$(MAKE) -C simulation/modelica/arrays -f Makefile clean
 	$(MAKE) -C simulation/modelica/asserts -f Makefile clean

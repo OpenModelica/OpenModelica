@@ -3996,10 +3996,6 @@ Weiter warten oder das Debuggen abbrechen?</numerusform>
         <translation>Die FMU wurde in &lt;b&gt;%1&lt;/b&gt; erzeugt.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>Die XML-Datei wurde in &lt;b&gt;%1&lt;/b&gt; erzeugt.</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>Die Figaro-Datei wurde erzeugt.</translation>
     </message>
@@ -4862,10 +4858,6 @@ Fehlermeldungen stehen im Meldungsbrowser; eventuell die letzten Änderungen mit
         <translation>Exportiert das Paket als verschlüsseltes Paket</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Exportiert das Modell als XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Exportiert das aktuelle Modell nach OMNotebook</translation>
     </message>
@@ -5136,10 +5128,6 @@ Fehlermeldungen stehen im Meldungsbrowser; eventuell die letzten Änderungen mit
     <message>
         <source>Encrypted Package</source>
         <translation>Verschlüsseltes Paket</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6593,10 +6581,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
         <translation>Willkommen</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Modell wird als XML exportiert</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>die Instanziierung</translation>
     </message>
@@ -6611,10 +6595,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
     <message>
         <source>making FMU</source>
         <translation>die FMU-Erzeugung</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>die XML-Erzeugung</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>

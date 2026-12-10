@@ -3980,10 +3980,6 @@ Vous pouvez choisir entre attendre plus longtemps ou annuler le débuggage.</num
         <translation>Le FMU est généré à &lt;b&gt;%1&lt;/b&gt;.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>Le XML est généré à &lt;b&gt;%1&lt;/b&gt;.</translation>
-    </message>
-    <message>
         <source>Maximum &lt;b&gt;%1&lt;/b&gt; debug configurations are allowed.</source>
         <translation>Au maximum, &lt;b&gt;%1&lt;/b&gt; configurations de débuggage sont autorisées.</translation>
     </message>
@@ -4821,10 +4817,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Exporte le modèle sous XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Exporte le modèle courant vers OMNotebook</translation>
     </message>
@@ -5154,10 +5146,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     </message>
     <message>
         <source>Encrypted Package</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>XML</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6608,10 +6596,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>Bienvenue</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Exportation du modèle en XML</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>instantiation</translation>
     </message>
@@ -6626,10 +6610,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>making FMU</source>
         <translation>création du FMU</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>création du XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>

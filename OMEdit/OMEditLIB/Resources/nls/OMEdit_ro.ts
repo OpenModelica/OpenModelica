@@ -3970,10 +3970,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4793,10 +4789,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Exportă modelul curent către OMNotebook</translation>
     </message>
@@ -5126,10 +5118,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     </message>
     <message>
         <source>Encrypted Package</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>XML</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6724,10 +6712,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6745,10 +6729,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     </message>
     <message>
         <source>making read-only package</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>making XML</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

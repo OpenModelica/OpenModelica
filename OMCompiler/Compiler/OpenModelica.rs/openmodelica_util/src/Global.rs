@@ -77,8 +77,8 @@ pub fn initialize() -> () {
     crate::Globals::gcProfilingIndex
         .with(|__root| *__root.borrow_mut() = openmodelica_util_datatypes_basic::Memory::getProfStats());
     // ── Cross-crate roots — reset by the owning crate, not here ───────────
-    // openmodelica_frontend::Globals::{rewriteRulesIndex, inlineHashTable,
-    //   instNFInstCacheIndex, instNFNodeCacheIndex, instNFLookupCacheIndex}
+    // openmodelica_frontend::Globals::{inlineHashTable, instNFInstCacheIndex,
+    //   instNFNodeCacheIndex, instNFLookupCacheIndex}
     // Thread-local storage guarantees a fresh default on each new thread.
     ()
 }
@@ -106,8 +106,6 @@ pub const profilerTime1Index: i32 = 15;
 pub const profilerTime2Index: i32 = 16;
 
 pub const recursionDepthLimit: i32 = 256;
-
-pub const rewriteRulesIndex: i32 = 19;
 
 pub const sharedLibraryCacheIndex: i32 = 30;
 

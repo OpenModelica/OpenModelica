@@ -3992,10 +3992,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>Verrà generata una FMU con il solo codice sorgente perché non è selezionata alcuna piattaforma. Se non è voluto, controllare le impostazioni in &lt;b&gt;%1-&gt;FMI-&gt;Piattaforme&lt;/b&gt;.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>L&apos;XML è stato generato in &lt;b&gt;%1&lt;/b&gt;.</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>Il file Figaro è stato generato.</translation>
     </message>
@@ -4817,10 +4813,6 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
         <translation>Esporta il pacchetto come pacchetto cifrato</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Esporta il modello come XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Esporta il modello corrente in OMNotebook</translation>
     </message>
@@ -5151,10 +5143,6 @@ Controllare i messaggi di errore nella finestra Messaggi ed eventualmente annull
     <message>
         <source>Encrypted Package</source>
         <translation>Pacchetto cifrato</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6632,10 +6620,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation>Benvenuto</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Esportazione del modello come XML</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>l&apos;istanziazione</translation>
     </message>
@@ -6650,10 +6634,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     <message>
         <source>making FMU</source>
         <translation>creare una FMU</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>creare un XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>

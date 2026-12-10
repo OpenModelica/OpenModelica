@@ -334,8 +334,6 @@ File Menu
 
   -  *Encrypted Package* - Exports an encrypted package. see :ref:`encryption`
 
-  -  *XML* - Exports the current model to a xml file.
-
   -  *Figaro* - Exports the current model to Figaro.
 
   -  *To OMNotebook* - Exports the current model to a OMNotebook file.

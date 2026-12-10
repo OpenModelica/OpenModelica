@@ -3572,20 +3572,6 @@ bool OMCProxy::translateModelFMU(QString className, QString version, QString typ
 }
 
 /*!
- * \brief OMCProxy::translateModelXML
- * Creates the XML of the model.
- * \param className - the name of the class.
- * \return the created XML location
- */
-QString OMCProxy::translateModelXML(QString className)
-{
-  sendCommand("translateModelXML(" + className + ")");
-  QString xmlFileName = StringHandler::unparse(getResult());
-  printMessagesStringInternal();
-  return xmlFileName;
-}
-
-/*!
  * \brief OMCProxy::importFMU
  * Imports the FMU
  * \param fmuName - the FMU location

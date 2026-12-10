@@ -246,7 +246,6 @@ public:
                         QString method = "<default>", const FMUDefaultExperiment &experiment = FMUDefaultExperiment());
   bool translateModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources,
                          QString method = "<default>", const FMUDefaultExperiment &experiment = FMUDefaultExperiment());
-  QString translateModelXML(QString className);
   QString importFMU(QString fmuName, QString outputDirectory, int logLevel, bool debugLogging, bool generateInputConnectors, bool generateOutputConnectors, QString modelName);
   QString importFMUModelDescription(QString fmuModelDescriptionName, QString outputDirectory, int logLevel, bool debugLogging, bool generateInputConnectors, bool generateOutputConnectors);
   QString getMatchingAlgorithm();

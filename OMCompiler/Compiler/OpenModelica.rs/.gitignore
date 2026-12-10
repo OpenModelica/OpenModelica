@@ -43,13 +43,11 @@ openmodelica_backend/src/IndexReduction.rs
 openmodelica_backend/src/InlineArrayEquations.rs
 openmodelica_backend/src/Matching.rs
 openmodelica_backend/src/PriorityQueue.rs
-openmodelica_backend/src/RewriteRules.rs
 openmodelica_backend/src/RuntimeSources.rs
 openmodelica_backend/src/Sorting.rs
 openmodelica_backend/src/SymbolTable.rs
 openmodelica_backend/src/SymbolicJacobianUtil.rs
 openmodelica_backend/src/Vectorization.rs
-openmodelica_backend/src/XMLDump.rs
 openmodelica_backend_main/src/BackendInterfaceImplementation.rs
 openmodelica_backend_main/src/CevalScript.rs
 openmodelica_backend_main/src/CevalScriptBackend.rs
@@ -116,7 +114,6 @@ openmodelica_codegen_util/src/CodegenUtil.rs
 openmodelica_codegen_util/src/HpcOmCodegenUtil.rs
 openmodelica_codegen_util/src/MidCode.rs
 openmodelica_codegen_util/src/SimCodeCodegenUtil.rs
-openmodelica_codegen_xml/src/CodegenXML.rs
 openmodelica_dump_extra/src/BlockCallRewrite.rs
 openmodelica_frontend/src/AbsynJLDumpTpl.rs
 openmodelica_frontend/src/BackendCevalInterface.rs
@@ -431,7 +428,6 @@ openmodelica_codegen_fmu_c/src/lib.rs
 openmodelica_codegen_graphml/src/lib.rs
 openmodelica_codegen_util/src/lib.rs
 openmodelica_codegen_wasm_jit/src/lib.rs
-openmodelica_codegen_xml/src/lib.rs
 openmodelica_dump_extra/src/lib.rs
 openmodelica_frontend/src/lib.rs
 openmodelica_frontend_base/src/lib.rs

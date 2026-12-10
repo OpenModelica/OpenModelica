@@ -60,7 +60,6 @@ constant Integer builtinEnvIndex = 14;
 constant Integer profilerTime1Index = 15;
 constant Integer profilerTime2Index = 16;
 constant Integer flagsIndex = 17;
-constant Integer rewriteRulesIndex = 19;
 constant Integer stackoverFlowIndex = 20;
 constant Integer gcProfilingIndex = 21;
 constant Integer inlineHashTable = 22; // TODO: Should be a local root?
@@ -159,7 +158,6 @@ constant Integer backendDAE_letIndex = 32;
 public function initialize "Called to initialize global roots (when needed)"
 algorithm
   setGlobalRoot(instOnlyForcedFunctions,  NONE());
-  setGlobalRoot(rewriteRulesIndex,  NONE());
   setGlobalRoot(stackoverFlowIndex, NONE());
   setGlobalRoot(inlineHashTable, NONE());
   setGlobalRoot(currentInstVar, NONE());

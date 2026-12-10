@@ -363,7 +363,6 @@ fn interface_to_crate(interface: &str) -> Option<String> {
         "codegen_c" => Some("openmodelica_codegen_c".to_owned()),
         "codegen_fmu" => Some("openmodelica_codegen_fmu".to_owned()),
         "codegen_fmu_c" => Some("openmodelica_codegen_fmu_c".to_owned()),
-        "codegen_xml" => Some("openmodelica_codegen_xml".to_owned()),
         "codegen_cpp" => Some("openmodelica_codegen_cpp".to_owned()),
         "codegen_cpp_common" => Some("openmodelica_codegen_cpp_common".to_owned()),
         "codegen_cpp_ext" => Some("openmodelica_codegen_cpp_ext".to_owned()),

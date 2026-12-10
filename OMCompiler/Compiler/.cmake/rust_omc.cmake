@@ -1338,8 +1338,7 @@ function(omc_rust_setup_codegen)
   string(REPLACE ";" "," SUSAN_RUST_LIST "${SUSAN_RUST_PACKAGES}")
   # Strip unused `import X;` from the Susan-generated *.mo before transpiling:
   # mmtorust lowers every import to a `use crate::X`, so an unused import
-  # becomes a `use` of a crate the target does not depend on (e.g.
-  # `openmodelica_backend::SimCodeUtil` in openmodelica_codegen_xml). CI runs
+  # becomes a `use` of a crate the target does not depend on. CI runs
   # the same script over the hand-written sources. It exits non-zero when it
   # removes something, so `|| true` keeps the build going. Skipped on Windows,
   # where `bash` is at best the WSL launcher.

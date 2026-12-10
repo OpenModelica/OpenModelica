@@ -106,14 +106,6 @@ algorithm
   end match;
 end subsToScalar;
 
-public function crefNoSub
-"Used by templates to determine if a component reference has no subscripts."
-  input DAE.ComponentRef cref;
-  output Boolean noSub;
-algorithm
-  noSub := not ComponentReference.crefHaveSubs(cref);
-end crefNoSub;
-
 public function inFunctionContext
   input SimCodeFunction.Context inContext;
   output Boolean outInFunction;
