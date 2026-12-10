@@ -298,7 +298,6 @@ openmodelica_codegen_wasm_jit_runtime/src/spatial.rs
 openmodelica_codegen_wasm_jit_runtime/src/standalone.rs
 openmodelica_codegen_wasm_jit_runtime/src/sundials.rs
 openmodelica_codegen_wasm_jit_runtime/src/uri.rs
-openmodelica_codegen_xml/Cargo.toml
 openmodelica_download/Cargo.toml
 openmodelica_download/src/lib.rs
 openmodelica_dump_extra/Cargo.toml

@@ -1908,31 +1908,6 @@ void MainWindow::exportReadonlyPackage(LibraryTreeItem *pLibraryTreeItem)
   mpStatusBar->clearMessage();
 }
 
-void MainWindow::exportModelXML(LibraryTreeItem *pLibraryTreeItem)
-{
-  /* if Modelica text is changed manually by user then validate it before saving. */
-  if (pLibraryTreeItem->getModelWidget()) {
-    if (!pLibraryTreeItem->getModelWidget()->validateText(&pLibraryTreeItem)) {
-      return;
-    }
-  }
-  // set the status message.
-  mpStatusBar->showMessage(tr("Exporting model as XML"));
-  // show the progress bar
-  mpProgressBar->setRange(0, 0);
-  showProgressBar();
-  QString xmlFileName = mpOMCProxy->translateModelXML(pLibraryTreeItem->getNameStructure());
-  if (!xmlFileName.isEmpty()) {
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica,
-                                                          GUIMessages::getMessage(GUIMessages::XML_GENERATED).arg(xmlFileName),
-                                                          Helper::scriptingKind, Helper::notificationLevel));
-  }
-  // hide progress bar
-  hideProgressBar();
-  // clear the status bar message
-  mpStatusBar->clearMessage();
-}
-
 void MainWindow::exportModelFigaro(LibraryTreeItem *pLibraryTreeItem)
 {
   /* if Modelica text is changed manually by user then validate it before saving. */
@@ -3464,19 +3439,7 @@ void MainWindow::exportReadonlyPackage()
   }
 }
 
-//! Exports the current model to XML
-void MainWindow::exportModelXML()
-{
-  ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
-  if (pModelWidget) {
-    exportModelXML(pModelWidget->getLibraryTreeItem());
-  } else {
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::NO_MODELICA_CLASS_OPEN)
-                                                          .arg(tr("making XML")), Helper::scriptingKind, Helper::notificationLevel));
-  }
-}
-
-//! Exports the current model to XML
+//! Exports the current model to Figaro
 void MainWindow::exportModelFigaro()
 {
   ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
@@ -4722,12 +4685,7 @@ void MainWindow::createActions()
   mpExportEncryptedPackageAction = new QAction(Helper::exportEncryptedPackage, this);
   mpExportEncryptedPackageAction->setStatusTip(Helper::exportEncryptedPackageTip);
   connect(mpExportEncryptedPackageAction, &QAction::triggered, this, QOverload<>::of(&MainWindow::exportEncryptedPackage));
-  // export XML action
-  mpExportXMLAction = new QAction(QIcon(":/Resources/icons/export-xml.svg"), Helper::exportXML, this);
-  mpExportXMLAction->setStatusTip(Helper::exportXMLTip);
-  mpExportXMLAction->setEnabled(false);
-  connect(mpExportXMLAction, &QAction::triggered, this, QOverload<>::of(&MainWindow::exportModelXML));
-  // export XML action
+  // export Figaro action
   mpExportFigaroAction = new QAction(QIcon(":/Resources/icons/console.svg"), tr("Figaro"), this);
   mpExportFigaroAction->setStatusTip(Helper::exportFigaroTip);
   mpExportFigaroAction->setEnabled(false);
@@ -5155,7 +5113,6 @@ void MainWindow::createMenus()
   pExportMenu->addAction(mpExportFMUWithSetupAction);
   pExportMenu->addAction(mpExportReadonlyPackageAction);
   pExportMenu->addAction(mpExportEncryptedPackageAction);
-  pExportMenu->addAction(mpExportXMLAction);
   pExportMenu->addAction(mpExportFigaroAction);
   pExportMenu->addAction(mpExportToOMNotebookAction);
   mpFileMenu->addMenu(pExportMenu);

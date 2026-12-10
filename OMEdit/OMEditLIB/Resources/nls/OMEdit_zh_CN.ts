@@ -4018,10 +4018,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>由于选择了一个空的平台列表，将只生成一个源FMU。如果不打算这样做，请检查&lt;b&gt;%1-&gt;FMI-&gt;平台&lt;/b&gt;中的设置。</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>XML 生成于 &lt;b&gt;%1&lt;/b&gt;。</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>FIGARO已生成。</translation>
     </message>
@@ -4810,10 +4806,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>导出包为加密包</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>导出模型为XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>导出当前模型到OMNotebook</translation>
     </message>
@@ -5140,10 +5132,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     <message>
         <source>Encrypted Package</source>
         <translation>加密包</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6583,10 +6571,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>欢迎</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>导出模型为XML</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>实例化</translation>
     </message>
@@ -6601,10 +6585,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>making FMU</source>
         <translation>编译FMU</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>编译XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>

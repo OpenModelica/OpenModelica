@@ -211,7 +211,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Uncertainties.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Vectorization.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/VisualXML.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/XMLDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ZeroCrossings.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
@@ -351,7 +350,6 @@ set(OMC_MM_BACKEND_SOURCES
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/CevalScriptOMSimulator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ProbeTree.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Script/RewriteRules.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Figaro.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/BlockCallRewrite.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Binding.mo
@@ -397,7 +395,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCppHpcom.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenXML.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphvizDump.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphMLDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SimCodeDump.mo

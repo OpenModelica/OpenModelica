@@ -219,8 +219,6 @@ public:
   static QString exportEncryptedPackageTip;
   static QString importFMU;
   static QString importFMUTip;
-  static QString exportXML;
-  static QString exportXMLTip;
   static QString exportToOMNotebook;
   static QString exportToOMNotebookTip;
   static QString importFromOMNotebook;
@@ -486,7 +484,6 @@ public:
     FMU_GENERATED,
     FMU_MOVE_FAILED,
     FMU_EMPTY_PLATFORMS,
-    XML_GENERATED,
     FIGARO_GENERATED,
     ENCRYPTED_PACKAGE_GENERATED,
     READONLY_PACKAGE_GENERATED,

@@ -87,7 +87,6 @@ import List;
 import MetaModelica.Dangerous;
 import Mutable;
 import RemoveSimpleEquations;
-import RewriteRules;
 import SynchronousFeatures;
 import Tearing;
 import Types;
@@ -4559,84 +4558,6 @@ algorithm
   end match;
 end moveStatesVariables;
 
-
-// =============================================================================
-// replace expression with rewritten expression
-//
-// =============================================================================
-
-public function applyRewriteRulesBackend
-"@author: adrpo"
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
-algorithm
-  (outDAE, _) := BackendDAEUtil.mapEqSystemAndFold(inDAE, applyRewriteRulesBackend0, false);
-  outDAE := applyRewriteRulesBackendShared(outDAE);
-end applyRewriteRulesBackend;
-
-protected function applyRewriteRulesBackend0
-"@author: adrpo"
-  input BackendDAE.EqSystem isyst;
-  input BackendDAE.Shared inShared;
-  input Boolean inChanged;
-  output BackendDAE.EqSystem osyst = isyst;
-  output BackendDAE.Shared outShared = inShared;
-  output Boolean outChanged;
-algorithm
-  try
-    BackendDAEUtil.traverseBackendDAEExpsVarsWithUpdate(isyst.orderedVars, traverserapplyRewriteRulesBackend, false);
-    BackendDAEUtil.traverseBackendDAEExpsEqns(isyst.orderedEqs, traverserapplyRewriteRulesBackend, false);
-    BackendDAEUtil.traverseBackendDAEExpsEqns(isyst.removedEqs, traverserapplyRewriteRulesBackend, false);
-    outChanged := true;
-  else
-    outChanged := false;
-  end try;
-end applyRewriteRulesBackend0;
-
-protected function traverserapplyRewriteRulesBackend
-"@author: adrpo"
-  input DAE.Exp inExp;
-  input Boolean inB;
-  output DAE.Exp outExp;
-  output Boolean outB;
-algorithm
-  (outExp,outB) := Expression.traverseExpBottomUp(inExp,traverserExpapplyRewriteRulesBackend,inB);
-end traverserapplyRewriteRulesBackend;
-
-protected function traverserExpapplyRewriteRulesBackend
-"@author: adrpo"
-  input DAE.Exp inExp;
-  input Boolean inB;
-  output DAE.Exp outExp;
-  output Boolean outB;
-algorithm
-  (outExp,outB) := matchcontinue inExp
-    local
-      DAE.Exp e;
-
-    // apply rewrite rule
-    case e algorithm
-      (e, true) := RewriteRules.rewriteBackEnd(e);
-    then (e, true);
-
-    else (inExp,inB);
-  end matchcontinue;
-end traverserExpapplyRewriteRulesBackend;
-
-protected function applyRewriteRulesBackendShared "@author: adrpo"
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
-protected
-  BackendDAE.Shared shared;
-algorithm
-  shared := inDAE.shared;
-  BackendDAEUtil.traverseBackendDAEExpsVarsWithUpdate(shared.globalKnownVars, traverserapplyRewriteRulesBackend, false);
-  BackendDAEUtil.traverseBackendDAEExpsEqns(shared.initialEqs, traverserapplyRewriteRulesBackend, false);
-  BackendDAEUtil.traverseBackendDAEExpsEqns(shared.removedEqs, traverserapplyRewriteRulesBackend, false);
-  // not sure if we should apply the rules on the event info!
-  // (ei, _) := traverseEventInfoExps(eventInfo, traverserapplyRewriteRulesBackend, false);
-  outDAE := BackendDAE.DAE(inDAE.eqs, shared);
-end applyRewriteRulesBackendShared;
 
 // =============================================================================
 // generates a list with all iteration variables

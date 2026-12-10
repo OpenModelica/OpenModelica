@@ -87,7 +87,6 @@ protected import Tearing;
 protected import Tpl;
 protected import UnorderedMap;
 protected import Util;
-protected import XMLDump;
 
 //-------------------------------------
 //Evaluate Output Variables Only.
@@ -524,7 +523,6 @@ public function allPreOptimizationModules
     (BackendDAEOptimize.simplifyAllExpressions, "simplifyAllExpressions"),
     (BackendDAEOptimize.simplifyInStream, "simplifyInStream"),
     (BackendDump.dumpDAE, "dumpDAE"),
-    (XMLDump.dumpDAEXML, "dumpDAEXML"),
     // This should indeed be at the end
     (BackendDAETransform.collapseArrayExpressions, "collapseArrayExpressions")
   };
@@ -572,7 +570,6 @@ public function allPostOptimizationModules
     // TODO: move the following modules to the correct position
     (BackendDump.dumpComponentsGraphStr, "dumpComponentsGraphStr"),
     (BackendDump.dumpDAE, "dumpDAE"),
-    (XMLDump.dumpDAEXML, "dumpDAEXML"),
     // This should indeed be at the end
     (BackendDAETransform.collapseArrayExpressions, "collapseArrayExpressions"),
     // DAEmode modules

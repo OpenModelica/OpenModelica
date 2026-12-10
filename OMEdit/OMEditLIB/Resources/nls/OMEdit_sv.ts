@@ -3980,10 +3980,6 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>FMU:n har genererats i &lt;b&gt;%1&lt;/b&gt;.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>XML-filen har genererats i &lt;b&gt;%1&lt;/b&gt;.</translation>
-    </message>
-    <message>
         <source>Maximum &lt;b&gt;%1&lt;/b&gt; debug configurations are allowed.</source>
         <translation>Max &lt;b&gt;%1&lt;/b&gt; debug-konfigurationer är tillåtna.</translation>
     </message>
@@ -4850,10 +4846,6 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
         <translation>Exporterar paketet som ett krypterat paket</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Exporterar modellen som XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Exporterar den aktuella modellen till OMNotebook</translation>
     </message>
@@ -5176,10 +5168,6 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
     <message>
         <source>Encrypted Package</source>
         <translation>Krypterat paket</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6617,10 +6605,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Exporterar paketet som ett skrivskyddat paket</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Exporterar modell som XML</translation>
-    </message>
-    <message>
         <source>Unable to find the file &lt;b&gt;%1&lt;/b&gt; with line number &lt;b&gt;%2&lt;/b&gt;</source>
         <translation>Kunde inte hitta filen &lt;b&gt;%1&lt;/b&gt; med radnummer &lt;b&gt;%2&lt;/b&gt;</translation>
     </message>
@@ -6675,10 +6659,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     <message>
         <source>making read-only package</source>
         <translation>att skapa ett skrivskyddat paket</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>att skapa XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>

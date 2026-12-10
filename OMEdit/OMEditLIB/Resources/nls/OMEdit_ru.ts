@@ -3969,10 +3969,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>Будут сгенерированы FMU с исходным кодом, так как выбран пустой список платформ. Если это сделано непреднамеренно, проверьте настройку параметров в &lt;b&gt;%1-&gt;FMI-&gt;Платформы&lt;/b&gt;.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>XML сгенерирован в &lt;b&gt;%1&lt;/b&gt;.</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>FIGARO сгенерирован.</translation>
     </message>
@@ -4829,10 +4825,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>Экспортирует зашифрованный пакет</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Экспортирует модель как XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Экспортировать текущую модель в OMNotebook</translation>
     </message>
@@ -5163,10 +5155,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     <message>
         <source>Encrypted Package</source>
         <translation>Зашифрованный пакет</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6566,10 +6554,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>Экспорт пакета только для чтения</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Экспорт модели как XML</translation>
-    </message>
-    <message>
         <source>Unable to find the file &lt;b&gt;%1&lt;/b&gt; with line number &lt;b&gt;%2&lt;/b&gt;</source>
         <translation>Не удалось найти файл &lt;b&gt;%1&lt;/b&gt; с номером строки &lt;b&gt;%2&lt;/b&gt;</translation>
     </message>
@@ -6624,10 +6608,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>making read-only package</source>
         <translation>создания пакета только для чтения</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>создания XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>

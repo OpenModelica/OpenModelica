@@ -215,8 +215,6 @@ QString Helper::exportReadonlyPackage;
 QString Helper::exportReadonlyPackageTip;
 QString Helper::importFMU;
 QString Helper::importFMUTip;
-QString Helper::exportXML;
-QString Helper::exportXMLTip;
 QString Helper::exportToOMNotebook;
 QString Helper::exportToOMNotebookTip;
 QString Helper::importFromOMNotebook;
@@ -522,8 +520,6 @@ void Helper::initHelperVariables()
   Helper::exportEncryptedPackageTip = tr("Exports the package as an encrypted package");
   Helper::importFMU = tr("Import FMU");
   Helper::importFMUTip = tr("Imports the model from a Functional Mock-up Unit (FMU)");
-  Helper::exportXML = tr("XML");
-  Helper::exportXMLTip = tr("Exports the model as XML");
   Helper::exportToOMNotebook = tr("Export to OMNotebook");
   Helper::exportToOMNotebookTip = tr("Exports the current model to OMNotebook");
   Helper::importFromOMNotebook = tr("Import from OMNotebook");
@@ -828,8 +824,6 @@ QString GUIMessages::getMessage(int type)
       return tr("Cannot move FMU to <b>%1</b>.");
     case FMU_EMPTY_PLATFORMS:
       return tr("A source-only FMU will be generated because an empty list of platforms is selected. If this is not intended, check settings in <b>%1->FMI->Platforms</b>.");
-    case XML_GENERATED:
-      return tr("The XML is generated at <b>%1</b>.");
     case FIGARO_GENERATED:
       return tr("The Figaro file is generated.");
     case ENCRYPTED_PACKAGE_GENERATED:

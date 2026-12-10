@@ -258,7 +258,6 @@ public function createSimCode "entry point to create SimCode from BackendDAE."
   input String FMUVersion="";
   input String fmuTargetName="";
   input BackendDAE.SymbolicJacobians inFMIDer = {};
-  input Boolean aliasEquations = true "let identical equations share their code";
   output SimCode.SimCode simCode;
   output tuple<Integer, list<tuple<Integer, Integer>>> outMapping "the highest simEqIndex in the mapping and the mapping simEq-Index -> scc-Index itself";
 protected
@@ -680,14 +679,13 @@ algorithm
 
 
 
-     if aliasEquations and not listMember(Config.simCodeTarget(), {"Cpp", "XML"}) then
+     if Config.simCodeTarget() <> "Cpp" then
       reasonableSize := Util.nextPrime(10+integer(1.4*(BackendDAEUtil.equationArraySizeBDAE(inBackendDAE)+BackendDAEUtil.equationArraySizeBDAE(inInitDAE)+listLength(parameterEquations))));
       eqCache := HashTableSimCodeEqCache.emptyHashTableSized(reasonableSize);
 
 
       // Alias equations to other equations.
       // The C++ codegen does things differently and will not handle this
-      // The XML export lists the full equations of each section.
       (allEquations, eqCache) := aliasSimEqs(allEquations, eqCache);
       (odeEquations, eqCache) := aliasSimEqSystems(odeEquations, eqCache);
       (algebraicEquations, eqCache) := aliasSimEqSystems(algebraicEquations, eqCache);

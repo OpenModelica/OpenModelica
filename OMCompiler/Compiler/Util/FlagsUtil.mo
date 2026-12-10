@@ -309,7 +309,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.SCALARIZE_BINDINGS,
   Flags.HPCOM_SCHEDULER,
   Flags.HPCOM_CODE,
-  Flags.REWRITE_RULES_FILE,
+  Flags.MAX_ARRAY_EXPANSION,
   Flags.REPLACE_HOMOTOPY,
   Flags.GENERATE_DYNAMIC_JACOBIAN,
   Flags.GENERATE_SYMBOLIC_LINEARIZATION,
@@ -438,8 +438,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.TUNABLE_PARAMETERS,
   Flags.FMU_WITH_FMI2,
   Flags.INSTALL_MISSING_PACKAGES,
-  Flags.WARN_NON_STANDARD_MODELICA,
-  Flags.MAX_ARRAY_EXPANSION
+  Flags.WARN_NON_STANDARD_MODELICA
 };
 
 public function new

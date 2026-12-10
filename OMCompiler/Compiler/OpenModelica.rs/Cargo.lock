@@ -4237,7 +4237,6 @@ dependencies = [
  "openmodelica_codegen_fmu_c",
  "openmodelica_codegen_util",
  "openmodelica_codegen_wasm_jit",
- "openmodelica_codegen_xml",
  "openmodelica_dump_extra",
  "openmodelica_error",
  "openmodelica_frontend",
@@ -4639,27 +4638,6 @@ dependencies = [
  "wasmparser 0.263.0",
  "wasmtime",
  "wit-component 0.263.0",
-]
-
-[[package]]
-name = "openmodelica_codegen_xml"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend_types",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
- "openmodelica_simcode_util",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
 ]
 
 [[package]]
