@@ -1237,9 +1237,6 @@ algorithm
       zc := createZeroCrossing(e_1, {eq_count}, iters);
       (eres, zeroCrossings, numMathFunctions) := zcIndex(e_1, zeroCrossings, numMathFunctions, zc);
 
-      // Add additional +1 to numMathFunctions because of internally used _event_floor
-      numMathFunctions := numMathFunctions + 1;
-
       if Flags.isSet(Flags.RELIDX) then
         print("collectZC result zc: " + ExpressionBasics.printExpStr(eres) + "\n");
       end if;
@@ -1707,6 +1704,12 @@ algorithm
       algorithm
         ZeroCrossings.add(zeroCrossings, zc);
       then (relation, index+1);
+
+    // _event_mod_real also uses index+2 for its _event_floor
+    case DAE.CALL(path=Absyn.IDENT("mod"), expLst={_, _, _})
+      algorithm
+        ZeroCrossings.add(zeroCrossings, zc);
+      then (relation, index+3);
 
     // math function with two arguments and index
     case DAE.CALL(expLst={_, _, _})
