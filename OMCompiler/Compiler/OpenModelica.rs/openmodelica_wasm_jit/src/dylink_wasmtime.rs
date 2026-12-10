@@ -737,6 +737,64 @@ mod tests {
         assert_eq!(f.call(&mut store, cell as i32).unwrap(), 5);
     }
 
+    /// The C runtime's `cat` in `OpenModelicaDataTypes.wasm`: the result for arrays
+    /// that fit, and for arrays that do not, no result but the first message.
+    #[test]
+    fn the_data_types_library_reports_errors() {
+        if crate::LIBC_PIC().is_empty() || crate::DATA_TYPES_DYLINK().is_empty() {
+            eprintln!("no PIC libc or data types library; skipping");
+            return;
+        }
+        let (mut store, engine, rt_inst) = runtime();
+        let memory = rt_inst.get_memory(&mut store, "memory").unwrap();
+        let table = rt_inst.get_table(&mut store, "__indirect_function_table").unwrap();
+        let alloc = rt_inst.get_typed_func::<u32, u32>(&mut store, "rt_alloc").unwrap();
+        let libs = [
+            Library::builtin("libc.so", crate::LIBC_PIC()),
+            Library::builtin("OpenModelicaDataTypes.wasm", crate::DATA_TYPES_DYLINK()),
+        ];
+        let loaded = load(&mut store, &engine, memory, table, &alloc, &libs, &HashMap::new()).unwrap();
+        let alloc_2d = loaded.func("simple_alloc_2d_real_array").unwrap().clone();
+        let alloc_2d = alloc_2d.typed::<(i32, i32, i32), ()>(&store).unwrap();
+        let cat = loaded.func("omc_array_cat_alloc").unwrap().clone();
+        let cat = cat.typed::<(i32, i32, i32, i32, i32), ()>(&store).unwrap();
+        let size = loaded.func("omc_array_size_p").unwrap().clone();
+        let size = size.typed::<(i32, i32), i32>(&store).unwrap();
+        let message = loaded.func("omc_data_types_message").unwrap().clone();
+        let message = message.typed::<(), i32>(&store).unwrap();
+        let text = |store: &mut wasmtime::Store<HostState>| {
+            let at = message.call(&mut *store, ()).unwrap() as usize;
+            let data = memory.data(&*store);
+            let len = data[at..].iter().position(|&b| b == 0).unwrap();
+            String::from_utf8_lossy(&data[at..at + len]).into_owned()
+        };
+
+        // `base_array_t` on wasm32.
+        const ARRAY: i32 = 20;
+        let elts = alloc.call(&mut store, 2 * ARRAY as u32).unwrap() as i32;
+        alloc_2d.call(&mut store, (elts, 2, 2)).unwrap();
+        alloc_2d.call(&mut store, (elts + ARRAY, 2, 3)).unwrap();
+
+        let dest = alloc.call(&mut store, ARRAY as u32).unwrap() as i32;
+        cat.call(&mut store, (2, dest, 2, elts, 8)).unwrap();
+        assert_eq!(size.call(&mut store, (dest, 1)).unwrap(), 2);
+        assert_eq!(size.call(&mut store, (dest, 2)).unwrap(), 5);
+        assert_eq!(text(&mut store), "");
+
+        let dest = alloc.call(&mut store, ARRAY as u32).unwrap() as i32;
+        memory.data_mut(&mut store)[dest as usize..(dest + ARRAY) as usize].fill(0);
+        cat.call(&mut store, (1, dest, 2, elts, 8)).unwrap();
+        assert_eq!(
+            text(&mut store),
+            "Dimension 2 of the arrays of cat(1, ...) has different sizes: 2 and 3."
+        );
+        assert!(
+            memory.data(&store)[dest as usize..(dest + ARRAY) as usize]
+                .iter()
+                .all(|&b| b == 0)
+        );
+    }
+
     /// A scalar external is called wasm→wasm, so the types must agree.
     #[test]
     fn a_scalar_external_binds_directly() {
