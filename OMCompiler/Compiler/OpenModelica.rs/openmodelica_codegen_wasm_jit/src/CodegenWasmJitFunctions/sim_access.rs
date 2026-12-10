@@ -3,6 +3,7 @@
 
 use super::sizes::sz_product;
 use super::*;
+use crate::CodegenWasmJitFunctions::c_layout::c_offset;
 use openmodelica_sim_meta::Sz;
 
 /// Gather the contiguous sub-array `group[leading, :, …]` from `SimData` into a
@@ -277,7 +278,7 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
             {
                 ctx.emit(we::Instruction::LocalGet(2));
                 ctx.emit(we::Instruction::F64Load(mem_arg(
-                    core::mem::offset_of!(super::c_data::abi::JACOBIAN, dae_cj) as u32,
+                    c_offset!(super::c_data::abi::JACOBIAN, dae_cj) as u32,
                     3,
                 )));
                 return Ok(Some(WTy::F64));

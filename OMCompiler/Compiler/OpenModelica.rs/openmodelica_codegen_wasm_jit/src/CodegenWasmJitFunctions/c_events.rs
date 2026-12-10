@@ -2,11 +2,12 @@
 //! `functionZeroCrossing`, `functionRelations` and `functionNextTimeEvent` emit
 //! them.
 
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 
 use super::c_data::abi::{DATA, MODEL_DATA, SAMPLE_INFO, SIMULATION_INFO};
 use super::c_data::{CContext, CRegion};
 use super::*;
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
 
 /// util/rtclock.h.
 const SIM_TIMER_ZC: i32 = 11;
@@ -54,8 +55,8 @@ pub(crate) fn emit_init_sample(ctx: &mut FnCtx, samples: &[Sample]) -> Result<()
     set_context(ctx, CContext::Other);
     let info = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
-    ctx.emit(Op::PtrLoad(offset_of!(MODEL_DATA, samplesInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(MODEL_DATA, samplesInfo) as u32));
     ctx.emit(I::LocalSet(info));
     let i = ctx.alloc_temp(WTy::I32);
     ctx.emit(I::I32Const(0));
@@ -122,8 +123,8 @@ fn emit_sample(
     // The expressions first, as the statements before the assignments in C.
     let mut values = Vec::new();
     for (exp, field) in [
-        (start, offset_of!(SAMPLE_INFO, start)),
-        (interval, offset_of!(SAMPLE_INFO, interval)),
+        (start, c_offset!(SAMPLE_INFO, start)),
+        (interval, c_offset!(SAMPLE_INFO, interval)),
     ] {
         let w = compile_exp(ctx, exp)?;
         coerce(ctx, w, WTy::F64);
@@ -138,7 +139,7 @@ fn emit_sample(
         ctx.emit(I::LocalGet(tmp));
         ctx.emit(I::I32Add);
     }
-    ctx.emit(Op::PtrIndex(size_of::<SAMPLE_INFO>() as u32));
+    ctx.emit(Op::PtrIndex(c_size::<SAMPLE_INFO>() as u32));
     ctx.emit(I::LocalSet(entry));
     ctx.emit(I::LocalGet(entry));
     ctx.emit(Op::CLong(index));
@@ -146,7 +147,7 @@ fn emit_sample(
         ctx.emit(I::LocalGet(tmp));
         ctx.emit(I::I32Add);
     }
-    let index_at = offset_of!(SAMPLE_INFO, index) as u32;
+    let index_at = c_offset!(SAMPLE_INFO, index) as u32;
     ctx.emit(match size_of::<core::ffi::c_long>() {
         8 => Op::PtrStore(index_at),
         _ => I::I32Store(mem_arg(index_at, 2)).into(),
@@ -179,12 +180,12 @@ pub(crate) fn emit_zero_crossings(
     emit_timer(ctx, "rt_tick", None);
     let info = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
     ctx.emit(I::LocalSet(info));
     emit_count(
         ctx,
         info,
-        offset_of!(SIMULATION_INFO, callStatistics.functionZeroCrossings),
+        c_offset!(SIMULATION_INFO, callStatistics.functionZeroCrossings),
     );
     if pieces.is_empty() {
         emit_zero_crossing_values(ctx, crossings, 0)?;

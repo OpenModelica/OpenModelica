@@ -4,8 +4,9 @@
 
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
-    Absent, CContext, CData, CRegion, ERROR_STATE, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi,
+    Absent, CContext, CData, CRegion, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi, error_state,
 };
+use crate::CodegenWasmJitFunctions::c_layout::c_offset;
 use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
 thread_local! {
@@ -741,7 +742,7 @@ pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSy
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(we::Instruction::I32Const(index));
     ctx.emit(we::Instruction::I32Store(mem_arg(
-        core::mem::offset_of!(abi::threadData_t, lastEquationSolved) as u32,
+        c_offset!(abi::threadData_t, lastEquationSolved) as u32,
         2,
     )));
     ctx.emit(we::Instruction::End);
@@ -802,7 +803,7 @@ fn lower_if_equation(ctx: &mut FnCtx, prefix: &str, eq: &SimCode::SimEqSystem, i
     ctx.emit(I::LocalGet(1));
     ctx.emit(I::I32Const(index));
     ctx.emit(I::I32Store(mem_arg(
-        core::mem::offset_of!(abi::threadData_t, lastEquationSolved) as u32,
+        c_offset!(abi::threadData_t, lastEquationSolved) as u32,
         2,
     )));
     ctx.emit(I::End);
@@ -815,7 +816,7 @@ fn lower_if_equation(ctx: &mut FnCtx, prefix: &str, eq: &SimCode::SimEqSystem, i
 /// C's `if (OMC_ERROR_RAISED()) break;` after an equation of a run.
 pub(super) fn emit_error_return(ctx: &mut FnCtx) {
     ctx.emit(we::Instruction::LocalGet(1));
-    ctx.emit(we::Instruction::I32Load(mem_arg(ERROR_STATE, 2)));
+    ctx.emit(we::Instruction::I32Load(mem_arg(error_state(), 2)));
     ctx.emit(we::Instruction::Nop);
     ctx.emit(we::Instruction::If(we::BlockType::Empty));
     ctx.emit(we::Instruction::Return);

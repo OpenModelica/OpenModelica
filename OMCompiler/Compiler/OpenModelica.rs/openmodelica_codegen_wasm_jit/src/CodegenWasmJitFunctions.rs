@@ -133,6 +133,7 @@ pub(crate) mod c_closures;
 pub(crate) mod c_events;
 pub(crate) mod c_external;
 pub(crate) mod c_functions;
+pub(crate) mod c_layout;
 pub(crate) mod c_records;
 #[path = "CodegenWasmJitFunctions/c_runtime.rs"]
 pub(crate) mod c_runtime;

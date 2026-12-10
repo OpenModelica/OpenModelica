@@ -2678,7 +2678,7 @@ pub(super) fn sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::E
     let src = compile_array(ctx, rhs)?;
     // `if (!OMC_ERROR_RAISED())`
     ctx.emit_thread_data();
-    ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+    ctx.emit(I::I32Load(mem_arg(c_data::error_state(), 2)));
     ctx.emit(I::I32Eqz);
     ctx.emit(I::If(we::BlockType::Empty));
     store_sim_elements(ctx, src, &elems, &elem, &dims, contiguous)?;
@@ -2707,7 +2707,7 @@ fn slice_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -
     let arr = compile_sim_array(ctx, &whole)?;
     let src = compile_array(ctx, rhs)?;
     ctx.emit_thread_data();
-    ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+    ctx.emit(I::I32Load(mem_arg(c_data::error_state(), 2)));
     ctx.emit(I::I32Eqz);
     ctx.emit(I::If(we::BlockType::Empty));
     indexed_assign(ctx, src, arr, &elem, subs)?;
@@ -2727,7 +2727,7 @@ pub(super) fn dyn_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DA
         };
         let src = compile_array(ctx, rhs)?;
         ctx.emit_thread_data();
-        ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+        ctx.emit(I::I32Load(mem_arg(c_data::error_state(), 2)));
         ctx.emit(I::I32Eqz);
         ctx.emit(I::If(we::BlockType::Empty));
         emit_dyn_copy(ctx, &sel, src, false)?;
@@ -2736,7 +2736,7 @@ pub(super) fn dyn_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DA
     };
     let src = compile_array(ctx, rhs)?;
     ctx.emit_thread_data();
-    ctx.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+    ctx.emit(I::I32Load(mem_arg(c_data::error_state(), 2)));
     ctx.emit(I::I32Eqz);
     ctx.emit(I::If(we::BlockType::Empty));
     copy_data(ctx, src, dst, &elem);

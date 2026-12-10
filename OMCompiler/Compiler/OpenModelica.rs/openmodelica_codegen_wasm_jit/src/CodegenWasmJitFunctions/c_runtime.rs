@@ -2,10 +2,11 @@
 //! runtime: the calls and macros of the C simulation runtime.
 
 use super::c_data::{
-    CRegion, DISCRETE_CALL, ERROR_STATE, INITIAL, NEED_TO_ITERATE, NEED_TO_RETHROW, NO_THROW_ASSERTS,
-    NO_THROW_DIV_ZERO, SOLVE_CONTINUOUS,
+    CRegion, discrete_call, initial, need_to_iterate, need_to_rethrow, no_throw_asserts, no_throw_div_zero,
+    solve_continuous,
 };
 use super::*;
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
 
 const ZC_PARAMS: &[VTy] = &[VTy::F64, VTy::F64, VTy::F64, VTy::F64, VTy::I32];
 
@@ -49,7 +50,7 @@ pub(super) fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(Op::CStr(dumped_exp(e2)?.as_str().into()));
     ctx.emit(Op::CInts([1, ctx.eq].into()));
     ctx.emit_c_base(CRegion::Info)?;
-    ctx.emit(I::I32Load(mem_arg(NO_THROW_DIV_ZERO, 2)));
+    ctx.emit(I::I32Load(mem_arg(no_throw_div_zero(), 2)));
     emit_sim_time(ctx)?;
     emit_initial_flag(ctx)?;
     ctx.emit(div_sim_slow());
@@ -68,9 +69,9 @@ fn info_field(ctx: &mut FnCtx, field: u32) -> Result<()> {
 /// `discreteCall == 0 || solveContinuous`: a relation keeps its value.
 fn emit_held(ctx: &mut FnCtx) -> Result<()> {
     use we::Instruction as I;
-    info_field(ctx, DISCRETE_CALL)?;
+    info_field(ctx, discrete_call())?;
     ctx.emit(I::I32Eqz);
-    info_field(ctx, SOLVE_CONTINUOUS)?;
+    info_field(ctx, solve_continuous())?;
     ctx.emit(I::I32Const(0));
     ctx.emit(I::I32Ne);
     ctx.emit(I::I32Or);
@@ -140,7 +141,7 @@ pub(super) fn emit_relation(
         Ok(())
     };
     if !real {
-        info_field(ctx, INITIAL)?;
+        info_field(ctx, initial())?;
         emit_held(ctx)?;
         ctx.emit(I::I32Eqz);
         ctx.emit(I::I32Or);
@@ -153,7 +154,7 @@ pub(super) fn emit_relation(
         ctx.emit(I::LocalGet(res));
         return Ok(WTy::I32);
     }
-    info_field(ctx, INITIAL)?;
+    info_field(ctx, initial())?;
     ctx.emit(I::If(we::BlockType::Empty));
     fresh(ctx);
     store(ctx)?;
@@ -279,9 +280,9 @@ pub(crate) fn emit_profile_equation(
     ctx.emit(I::I32Const(SIM_TIMER_FIRST_FUNCTION));
     ctx.emit(I::I32Add);
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(core::mem::offset_of!(DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
     ctx.emit(I::I32Load(mem_arg(
-        core::mem::offset_of!(MODEL_DATA, modelDataXml.nFunctions) as u32,
+        c_offset!(MODEL_DATA, modelDataXml.nFunctions) as u32,
         2,
     )));
     ctx.emit(I::I32Add);
@@ -298,29 +299,28 @@ pub(crate) fn emit_profile_equation(
 /// `modelInfoGetEquation(&data->modelData->modelDataXml, eq).profileBlockIndex`.
 pub(crate) fn emit_profile_block(ctx: &mut FnCtx, eq: i32) -> Result<()> {
     use super::c_data::abi::{DATA, EQUATION_INFO as E, MODEL_DATA};
-    use core::mem::{offset_of, size_of};
     use we::Instruction as I;
     let info = ctx.alloc_temp(VTy::Ptr);
-    ctx.emit(Op::CScratch(size_of::<E>() as u32));
+    ctx.emit(Op::CScratch(c_size::<E>() as u32));
     ctx.emit(I::LocalTee(info));
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
-    ctx.emit(I::I32Const(offset_of!(MODEL_DATA, modelDataXml) as i32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
+    ctx.emit(I::I32Const(c_offset!(MODEL_DATA, modelDataXml) as i32));
     ctx.emit(I::I32Add);
     ctx.emit(Op::CSize(
         u32::try_from(eq).map_err(|_| "CodegenNative: equation index")?,
     ));
     let ints = [
-        offset_of!(E, id),
-        offset_of!(E, section),
-        offset_of!(E, profileBlockIndex),
-        offset_of!(E, parent),
-        offset_of!(E, numVar),
-        offset_of!(E, numVarUsed),
+        c_offset!(E, id),
+        c_offset!(E, section),
+        c_offset!(E, profileBlockIndex),
+        c_offset!(E, parent),
+        c_offset!(E, numVar),
+        c_offset!(E, numVarUsed),
     ];
     let mut fields: Vec<(u32, VTy)> = ints.iter().map(|o| (*o as u32, VTy::I32)).collect();
-    fields.push((offset_of!(E, vars) as u32, VTy::Ptr));
-    fields.push((offset_of!(E, varsUsed) as u32, VTy::Ptr));
+    fields.push((c_offset!(E, vars) as u32, VTy::Ptr));
+    fields.push((c_offset!(E, varsUsed) as u32, VTy::Ptr));
     fields.sort_by_key(|(o, _)| *o);
     ctx.emit(Op::CCall(Arc::new(CFn {
         name: "modelInfoGetEquation".into(),
@@ -329,13 +329,13 @@ pub(crate) fn emit_profile_block(ctx: &mut FnCtx, eq: i32) -> Result<()> {
         agg: Some(Arc::new(CAggSig {
             params: vec![None, None, None],
             result: Some(Arc::new(CAgg {
-                size: size_of::<E>() as u32,
+                size: c_size::<E>() as u32,
                 fields,
             })),
         })),
     })));
     ctx.emit(I::LocalGet(info));
-    ctx.emit(I::I32Load(mem_arg(offset_of!(E, profileBlockIndex) as u32, 2)));
+    ctx.emit(I::I32Load(mem_arg(c_offset!(E, profileBlockIndex) as u32, 2)));
     Ok(())
 }
 
@@ -897,33 +897,33 @@ fn emit_string_literal(ctx: &mut FnCtx, text: &str) {
 /// event (`simulationInfo->stringVarsPre`; a parameter is its own).
 fn emit_string_attribute(ctx: &mut FnCtx, start: bool, var: &DAE::ComponentRef) -> Result<()> {
     use super::c_data::abi::{DATA, MODEL_DATA, SIMULATION_INFO, STATIC_STRING_DATA};
-    use core::mem::{offset_of, size_of};
+    use core::mem::size_of;
     const NOT_LOWERED: &str = "CodegenNative: start or pre value of this String variable not lowered";
     let off = sim_string_slot(ctx, var)?.ok_or(NOT_LOWERED)?;
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
     let (region, rel) = c.resolve(plain_off(off)?)?;
     let word = size_of::<usize>() as u32;
     let (data, info) = match (region, start) {
-        (CRegion::StringVars, true) => (offset_of!(MODEL_DATA, stringVarsData), None),
-        (CRegion::StringParameter, true) => (offset_of!(MODEL_DATA, stringParameterData), None),
-        (CRegion::StringVars, false) => (0, Some(offset_of!(SIMULATION_INFO, stringVarsPre))),
+        (CRegion::StringVars, true) => (c_offset!(MODEL_DATA, stringVarsData), None),
+        (CRegion::StringParameter, true) => (c_offset!(MODEL_DATA, stringParameterData), None),
+        (CRegion::StringVars, false) => (0, Some(c_offset!(SIMULATION_INFO, stringVarsPre))),
         (CRegion::StringParameter, false) => (0, None),
         _ => return Err(NOT_LOWERED),
     };
     match (start, info) {
         (true, _) => {
             ctx.emit(we::Instruction::LocalGet(0));
-            ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+            ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
             ctx.emit(Op::PtrLoad(data as u32));
-            let element = rel / word * size_of::<STATIC_STRING_DATA>() as u32;
+            let element = rel / word * c_size::<STATIC_STRING_DATA>() as u32;
             ctx.emit(Op::PtrLoad(
-                element + offset_of!(STATIC_STRING_DATA, attribute.start.data) as u32,
+                element + c_offset!(STATIC_STRING_DATA, attribute.start.data) as u32,
             ));
             ctx.emit(Op::PtrLoad(0));
         }
         (false, Some(pre)) => {
             ctx.emit(we::Instruction::LocalGet(0));
-            ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
+            ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
             ctx.emit(Op::PtrLoad(pre as u32));
             ctx.emit(Op::PtrLoad(rel));
         }
@@ -1298,9 +1298,9 @@ pub(super) fn emit_assert(
         false => "omc_assert_withEquationIndexes",
     }));
     ctx.emit(Op::PtrLoad(0));
-    info_field(ctx, NO_THROW_ASSERTS)?;
+    info_field(ctx, no_throw_asserts())?;
     ctx.emit_c_base(CRegion::Info)?;
-    ctx.emit(I::I32Const(NEED_TO_RETHROW as i32));
+    ctx.emit(I::I32Const(need_to_rethrow() as i32));
     ctx.emit(I::I32Add);
     emit_initial_flag(ctx)?;
     emit_sim_time(ctx)?;
@@ -1488,9 +1488,9 @@ pub(super) fn emit_model_error(ctx: &mut FnCtx, format: &str, value: u32, intege
     ctx.emit(Op::CInts([1, ctx.eq].into()));
     ctx.emit(Op::CSymbol("omc_assert_warning"));
     ctx.emit(Op::PtrLoad(0));
-    info_field(ctx, NO_THROW_ASSERTS)?;
+    info_field(ctx, no_throw_asserts())?;
     ctx.emit_c_base(CRegion::Info)?;
-    ctx.emit(I::I32Const(NEED_TO_RETHROW as i32));
+    ctx.emit(I::I32Const(need_to_rethrow() as i32));
     ctx.emit(I::I32Add);
     emit_initial_flag(ctx)?;
     emit_sim_time(ctx)?;
@@ -1732,13 +1732,13 @@ pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Re
     ctx.emit(runtime_call("omc_reinit_message", &[VTy::Ptr, VTy::F64], None));
     ctx.emit_c_base(CRegion::Info)?;
     ctx.emit(I::I32Const(1));
-    ctx.emit(I::I32Store(mem_arg(NEED_TO_ITERATE, 2)));
+    ctx.emit(I::I32Store(mem_arg(need_to_iterate(), 2)));
     Ok(())
 }
 
 /// `discreteCall == 1`, the guard of a when-statement.
 pub(super) fn emit_discrete_call(ctx: &mut FnCtx) -> Result<()> {
-    info_field(ctx, DISCRETE_CALL)?;
+    info_field(ctx, discrete_call())?;
     ctx.emit(we::Instruction::I32Const(1));
     ctx.emit(we::Instruction::I32Eq);
     Ok(())
@@ -1865,7 +1865,6 @@ pub(crate) fn emit_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Res
 /// The static data of the variable `cref`; pushes the array it is in.
 fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticData> {
     use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
-    use core::mem::{offset_of, size_of};
     const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
     // An element of an array of runtime size: the element at runtime.
@@ -1910,27 +1909,27 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
     };
     // (size, name, start, start data, time_unvarying, bytes of a value)
     let real = (
-        size_of::<STATIC_REAL_DATA>(),
-        offset_of!(STATIC_REAL_DATA, info.name),
-        offset_of!(STATIC_REAL_DATA, attribute.start),
-        offset_of!(STATIC_REAL_DATA, attribute.start.data),
-        offset_of!(STATIC_REAL_DATA, time_unvarying),
+        c_size::<STATIC_REAL_DATA>(),
+        c_offset!(STATIC_REAL_DATA, info.name),
+        c_offset!(STATIC_REAL_DATA, attribute.start),
+        c_offset!(STATIC_REAL_DATA, attribute.start.data),
+        c_offset!(STATIC_REAL_DATA, time_unvarying),
         8,
     );
     let integer = (
-        size_of::<STATIC_INTEGER_DATA>(),
-        offset_of!(STATIC_INTEGER_DATA, info.name),
-        offset_of!(STATIC_INTEGER_DATA, attribute.start),
-        offset_of!(STATIC_INTEGER_DATA, attribute.start.data),
-        offset_of!(STATIC_INTEGER_DATA, time_unvarying),
+        c_size::<STATIC_INTEGER_DATA>(),
+        c_offset!(STATIC_INTEGER_DATA, info.name),
+        c_offset!(STATIC_INTEGER_DATA, attribute.start),
+        c_offset!(STATIC_INTEGER_DATA, attribute.start.data),
+        c_offset!(STATIC_INTEGER_DATA, time_unvarying),
         4,
     );
     let boolean = (
-        size_of::<STATIC_BOOLEAN_DATA>(),
-        offset_of!(STATIC_BOOLEAN_DATA, info.name),
-        offset_of!(STATIC_BOOLEAN_DATA, attribute.start),
-        offset_of!(STATIC_BOOLEAN_DATA, attribute.start.data),
-        offset_of!(STATIC_BOOLEAN_DATA, time_unvarying),
+        c_size::<STATIC_BOOLEAN_DATA>(),
+        c_offset!(STATIC_BOOLEAN_DATA, info.name),
+        c_offset!(STATIC_BOOLEAN_DATA, attribute.start),
+        c_offset!(STATIC_BOOLEAN_DATA, attribute.start.data),
+        c_offset!(STATIC_BOOLEAN_DATA, time_unvarying),
         4,
     );
     // The value at the last event has the static data of its variable.
@@ -1941,24 +1940,24 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         other => other,
     };
     let info = match region {
-        CRegion::RealVars | CRegion::RealParameter => offset_of!(STATIC_REAL_DATA, info),
-        CRegion::IntegerVars | CRegion::IntegerParameter => offset_of!(STATIC_INTEGER_DATA, info),
-        _ => offset_of!(STATIC_BOOLEAN_DATA, info),
+        CRegion::RealVars | CRegion::RealParameter => c_offset!(STATIC_REAL_DATA, info),
+        CRegion::IntegerVars | CRegion::IntegerParameter => c_offset!(STATIC_INTEGER_DATA, info),
+        _ => c_offset!(STATIC_BOOLEAN_DATA, info),
     };
     let (array, short, (size, name, start_array, start, time_unvarying, stride)) = match region {
-        CRegion::RealVars => (offset_of!(MODEL_DATA, realVarsData), "real", real),
-        CRegion::RealParameter => (offset_of!(MODEL_DATA, realParameterData), "real", real),
-        CRegion::IntegerVars => (offset_of!(MODEL_DATA, integerVarsData), "integer", integer),
-        CRegion::IntegerParameter => (offset_of!(MODEL_DATA, integerParameterData), "integer", integer),
-        CRegion::BooleanVars => (offset_of!(MODEL_DATA, booleanVarsData), "boolean", boolean),
-        CRegion::BooleanParameter => (offset_of!(MODEL_DATA, booleanParameterData), "boolean", boolean),
+        CRegion::RealVars => (c_offset!(MODEL_DATA, realVarsData), "real", real),
+        CRegion::RealParameter => (c_offset!(MODEL_DATA, realParameterData), "real", real),
+        CRegion::IntegerVars => (c_offset!(MODEL_DATA, integerVarsData), "integer", integer),
+        CRegion::IntegerParameter => (c_offset!(MODEL_DATA, integerParameterData), "integer", integer),
+        CRegion::BooleanVars => (c_offset!(MODEL_DATA, booleanVarsData), "boolean", boolean),
+        CRegion::BooleanParameter => (c_offset!(MODEL_DATA, booleanParameterData), "boolean", boolean),
         other => {
             note_decline(|| format!("static data in region {other:?}"));
             return Err(NOT_LOWERED);
         }
     };
     ctx.emit(we::Instruction::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(array as u32));
     let (entry, elem) = located.unwrap_or_else(|| {
         let pos = rel / stride;
@@ -1989,19 +1988,19 @@ pub(crate) fn emit_state_set(
 ) -> Result<()> {
     use super::c_arrays::{A, call};
     use super::c_data::abi::{STATE_SET_DATA as S, VAR_INFO, modelica_integer, modelica_real};
-    use core::mem::{offset_of, size_of};
+    use core::mem::size_of;
     use we::Instruction as I;
-    let at = i * size_of::<S>() as u32;
+    let at = i * c_size::<S>() as u32;
     let field = |f: usize| at + f as u32;
     let (nc, ns) = (set.nCandidates, set.nStates);
     ctx.emit(I::LocalGet(3));
     ctx.emit(I::I32Const(i as i32));
     ctx.emit(call("omc_assert_state_sets", &[A::I, A::I], None));
     for (off, v) in [
-        (offset_of!(S, nCandidates), nc),
-        (offset_of!(S, nStates), ns),
-        (offset_of!(S, nDummyStates), nc - ns),
-        (offset_of!(S, jacobianIndex), set.jacobianMatrix.jacobianIndex),
+        (c_offset!(S, nCandidates), nc),
+        (c_offset!(S, nStates), ns),
+        (c_offset!(S, nDummyStates), nc - ns),
+        (c_offset!(S, jacobianIndex), set.jacobianMatrix.jacobianIndex),
     ] {
         ctx.emit(I::LocalGet(2));
         ctx.emit(I::I32Const(v));
@@ -2021,10 +2020,10 @@ pub(crate) fn emit_state_set(
         Ok(())
     };
     for (off, n, crefs) in [
-        (offset_of!(S, states), ns, &set.states),
-        (offset_of!(S, statescandidates), nc, &set.statescandidates),
+        (c_offset!(S, states), ns, &set.states),
+        (c_offset!(S, statescandidates), nc, &set.statescandidates),
     ] {
-        calloc(ctx, off, n, size_of::<VAR_INFO>());
+        calloc(ctx, off, n, c_size::<VAR_INFO>());
         for (k, cref) in (&**crefs).into_iter().enumerate() {
             ctx.emit(I::LocalGet(2));
             ctx.emit(Op::PtrLoad(field(off)));
@@ -2034,19 +2033,19 @@ pub(crate) fn emit_state_set(
     }
     ctx.emit(I::LocalGet(2));
     var_info(ctx, &set.crA)?;
-    ctx.emit(Op::PtrStore(field(offset_of!(S, A))));
-    calloc(ctx, offset_of!(S, rowPivot), nc - ns, size_of::<modelica_integer>());
-    calloc(ctx, offset_of!(S, colPivot), nc, size_of::<modelica_integer>());
-    calloc(ctx, offset_of!(S, J), nc * (nc - ns), size_of::<modelica_real>());
+    ctx.emit(Op::PtrStore(field(c_offset!(S, A))));
+    calloc(ctx, c_offset!(S, rowPivot), nc - ns, size_of::<modelica_integer>());
+    calloc(ctx, c_offset!(S, colPivot), nc, size_of::<modelica_integer>());
+    calloc(ctx, c_offset!(S, J), nc * (nc - ns), size_of::<modelica_real>());
     let name = &set.jacobianMatrix.matrixName;
     for (off, f, n) in [
         (
-            offset_of!(S, analyticalJacobianColumn),
+            c_offset!(S, analyticalJacobianColumn),
             format!("{prefix}_functionJac{name}_column"),
             4,
         ),
         (
-            offset_of!(S, initialAnalyticalJacobian),
+            c_offset!(S, initialAnalyticalJacobian),
             format!("{prefix}_initialAnalyticJacobian{name}"),
             3,
         ),
@@ -2104,13 +2103,12 @@ pub(crate) struct Input {
 pub(crate) fn emit_inputs(ctx: &mut FnCtx, inputs_of: &[Input], what: u32) -> Result<()> {
     use super::c_arrays::{A, call};
     use super::c_data::abi::{DATA, SIMULATION_INFO};
-    use core::mem::offset_of;
     use we::Instruction as I;
     let inputs = ctx.alloc_temp(VTy::Ptr);
     if what != 3 {
         ctx.emit(I::LocalGet(0));
-        ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
-        ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, inputVars) as u32));
+        ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+        ctx.emit(Op::PtrLoad(c_offset!(SIMULATION_INFO, inputVars) as u32));
         ctx.emit(I::LocalSet(inputs));
     }
     for (i, input) in inputs_of.iter().enumerate() {
@@ -2256,7 +2254,7 @@ pub(super) fn emit_division_msg(ctx: &mut FnCtx, msg: &str) -> Result<WTy> {
     ctx.emit(Op::CStr(file.as_str().into()));
     ctx.emit(Op::CLong(line));
     // `noThrowDivZero ? 1 : 0`.
-    info_field(ctx, NO_THROW_DIV_ZERO)?;
+    info_field(ctx, no_throw_div_zero())?;
     ctx.emit(I::I32Const(0));
     ctx.emit(I::I32Ne);
     let long = match core::mem::size_of::<core::ffi::c_long>() {
@@ -2287,7 +2285,7 @@ pub(super) fn emit_relation_zc(
     index: i32,
     time_event: bool,
 ) -> Result<WTy> {
-    use super::c_data::MARK_RELATIONS_OUTSIDE;
+    use super::c_data::mark_relations_outside;
     use DAE::Operator as O;
     use we::Instruction as I;
     let (cmp, zc) = match op {
@@ -2331,7 +2329,7 @@ pub(super) fn emit_relation_zc(
     ctx.emit_c_base(CRegion::StoredRelations)?;
     ctx.emit(I::I32Load(at));
     ctx.emit(I::LocalSet(direction));
-    info_field(ctx, MARK_RELATIONS_OUTSIDE)?;
+    info_field(ctx, mark_relations_outside())?;
     ctx.emit(I::I32Const(0));
     ctx.emit(I::I32Ne);
     ctx.emit(I::LocalSet(mark));
@@ -2540,7 +2538,6 @@ pub(crate) fn emit_attribute_assign(
 ) -> Result<()> {
     use super::c_arrays::{A, call};
     use super::c_data::abi::{DATA, MODEL_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
-    use core::mem::{offset_of, size_of};
     use we::Instruction as I;
     const NOT_LOWERED: &str = "CodegenNative: attribute equation not lowered";
     // An attribute of a whole array is in the entry of its first element.
@@ -2556,50 +2553,50 @@ pub(crate) fn emit_attribute_assign(
     };
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
     let (region, rel) = c.resolve(plain_off(off)?)?;
-    let real = |field: usize| (size_of::<STATIC_REAL_DATA>(), field);
+    let real = |field: usize| (c_size::<STATIC_REAL_DATA>(), field);
     let (array, (size, field), stride, ty) = match (region, attribute) {
         (CRegion::RealVars | CRegion::RealParameter, _) => {
             let field = match attribute {
-                "min" => offset_of!(STATIC_REAL_DATA, attribute.min),
-                "max" => offset_of!(STATIC_REAL_DATA, attribute.max),
-                "nominal" => offset_of!(STATIC_REAL_DATA, attribute.positiveNominal),
+                "min" => c_offset!(STATIC_REAL_DATA, attribute.min),
+                "max" => c_offset!(STATIC_REAL_DATA, attribute.max),
+                "nominal" => c_offset!(STATIC_REAL_DATA, attribute.positiveNominal),
                 _ => return Err(NOT_LOWERED),
             };
             let array = match region {
-                CRegion::RealVars => offset_of!(MODEL_DATA, realVarsData),
-                _ => offset_of!(MODEL_DATA, realParameterData),
+                CRegion::RealVars => c_offset!(MODEL_DATA, realVarsData),
+                _ => c_offset!(MODEL_DATA, realParameterData),
             };
             (array, real(field), 8, "real")
         }
         (CRegion::IntegerVars | CRegion::IntegerParameter, "min" | "max") => {
             let field = match attribute {
-                "min" => offset_of!(STATIC_INTEGER_DATA, attribute.min),
-                _ => offset_of!(STATIC_INTEGER_DATA, attribute.max),
+                "min" => c_offset!(STATIC_INTEGER_DATA, attribute.min),
+                _ => c_offset!(STATIC_INTEGER_DATA, attribute.max),
             };
             let array = match region {
-                CRegion::IntegerVars => offset_of!(MODEL_DATA, integerVarsData),
-                _ => offset_of!(MODEL_DATA, integerParameterData),
+                CRegion::IntegerVars => c_offset!(MODEL_DATA, integerVarsData),
+                _ => c_offset!(MODEL_DATA, integerParameterData),
             };
-            (array, (size_of::<STATIC_INTEGER_DATA>(), field), 4, "integer")
+            (array, (c_size::<STATIC_INTEGER_DATA>(), field), 4, "integer")
         }
         _ => return Err(NOT_LOWERED),
     };
     let integer = ty == "integer";
     let (name_off, dims_off, attrs_off) = match integer {
         false => (
-            offset_of!(STATIC_REAL_DATA, info.name),
-            offset_of!(STATIC_REAL_DATA, dimension.numberOfDimensions),
-            offset_of!(STATIC_REAL_DATA, attribute),
+            c_offset!(STATIC_REAL_DATA, info.name),
+            c_offset!(STATIC_REAL_DATA, dimension.numberOfDimensions),
+            c_offset!(STATIC_REAL_DATA, attribute),
         ),
         true => (
-            offset_of!(STATIC_INTEGER_DATA, info.name),
-            offset_of!(STATIC_INTEGER_DATA, dimension.numberOfDimensions),
-            offset_of!(STATIC_INTEGER_DATA, attribute),
+            c_offset!(STATIC_INTEGER_DATA, info.name),
+            c_offset!(STATIC_INTEGER_DATA, dimension.numberOfDimensions),
+            c_offset!(STATIC_INTEGER_DATA, attribute),
         ),
     };
     let data = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
     ctx.emit(Op::PtrLoad(array as u32));
     let pos = rel / stride;
     let entry = c.entries.get(&(region, pos)).map_or(pos, |e| e.0);

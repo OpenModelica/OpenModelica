@@ -2,11 +2,10 @@
 //! them: `equationNonlinear`, `generateNonLinearResidualFunction` and
 //! `getIterationVars`.
 
-use core::mem::{offset_of, size_of};
-
-use super::c_data::ERROR_STATE;
 use super::c_data::abi::{DATA, NONLINEAR_SYSTEM_DATA, RESIDUAL_USERDATA, SIMULATION_INFO, threadData_t};
+use super::c_data::error_state;
 use super::*;
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
 
 fn runtime_call(name: &'static str, params: &'static [VTy], result: Option<VTy>) -> Op {
     Op::CCall(Arc::new(CFn::runtime(name, params, result)))
@@ -15,7 +14,7 @@ fn runtime_call(name: &'static str, params: &'static [VTy], result: Option<VTy>)
 fn emit_error_check(ctx: &mut FnCtx) {
     use we::Instruction as I;
     ctx.emit(I::LocalGet(1));
-    ctx.emit(I::I32Load(mem_arg(ERROR_STATE, 2)));
+    ctx.emit(I::I32Load(mem_arg(error_state(), 2)));
     ctx.emit(I::If(we::BlockType::Empty));
     ctx.emit(I::Return);
     ctx.emit(I::End);
@@ -47,7 +46,7 @@ fn emit_last_equation(ctx: &mut FnCtx, index: i32) {
     ctx.emit(I::LocalGet(1));
     ctx.emit(I::I32Const(index));
     ctx.emit(I::I32Store(mem_arg(
-        offset_of!(threadData_t, lastEquationSolved) as u32,
+        c_offset!(threadData_t, lastEquationSolved) as u32,
         2,
     )));
 }
@@ -57,10 +56,10 @@ fn emit_ls_data(ctx: &mut FnCtx, system: u32) -> u32 {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     let local = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(we::Instruction::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
-    ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, linearSystemData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(SIMULATION_INFO, linearSystemData) as u32));
     ctx.emit(we::Instruction::I32Const(system as i32));
-    ctx.emit(Op::PtrIndex(size_of::<LINEAR_SYSTEM_DATA>() as u32));
+    ctx.emit(Op::PtrIndex(c_size::<LINEAR_SYSTEM_DATA>() as u32));
     ctx.emit(we::Instruction::LocalSet(local));
     local
 }
@@ -70,10 +69,10 @@ fn emit_ls_data(ctx: &mut FnCtx, system: u32) -> u32 {
 fn emit_nls_field(ctx: &mut FnCtx, system: u32, field: usize) -> u32 {
     let local = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(we::Instruction::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
-    ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, nonlinearSystemData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(SIMULATION_INFO, nonlinearSystemData) as u32));
     ctx.emit(Op::PtrLoad(
-        system * size_of::<NONLINEAR_SYSTEM_DATA>() as u32 + field as u32,
+        system * c_size::<NONLINEAR_SYSTEM_DATA>() as u32 + field as u32,
     ));
     ctx.emit(we::Instruction::LocalSet(local));
     local
@@ -218,7 +217,7 @@ pub(crate) fn emit_nls_equation(
     ctx.emit(runtime_call("omc_nls_solving_message", &[VTy::I32, VTy::F64], None));
     profile_block(ctx, true, None, index)?;
     profile_block(ctx, true, Some(-1), index)?;
-    let old = emit_nls_field(ctx, system, offset_of!(NONLINEAR_SYSTEM_DATA, nlsxOld));
+    let old = emit_nls_field(ctx, system, c_offset!(NONLINEAR_SYSTEM_DATA, nlsxOld));
     if has_dyn_iter(ctx, crefs)? {
         emit_iter_copy(ctx, crefs, old, true)?;
     } else {
@@ -242,7 +241,7 @@ pub(crate) fn emit_nls_equation(
     ctx.emit(runtime_call("omc_nls_failed", &[VTy::Ptr, VTy::I32, VTy::F64], None));
     emit_error_check(ctx);
     ctx.emit(I::End);
-    let x = emit_nls_field(ctx, system, offset_of!(NONLINEAR_SYSTEM_DATA, nlsx));
+    let x = emit_nls_field(ctx, system, c_offset!(NONLINEAR_SYSTEM_DATA, nlsx));
     if has_dyn_iter(ctx, crefs)? {
         emit_iter_copy(ctx, crefs, x, false)?;
     } else {
@@ -498,18 +497,18 @@ pub(crate) fn residual_entry(body: String, jacobian: Option<u32>) -> Vec<Op> {
     use we::Instruction as I;
     let mut ops = vec![
         I::LocalGet(0).into(),
-        Op::PtrLoad(offset_of!(RESIDUAL_USERDATA, data) as u32),
+        Op::PtrLoad(c_offset!(RESIDUAL_USERDATA, data) as u32),
         I::LocalGet(0).into(),
-        Op::PtrLoad(offset_of!(RESIDUAL_USERDATA, threadData) as u32),
+        Op::PtrLoad(c_offset!(RESIDUAL_USERDATA, threadData) as u32),
     ];
     if let Some(system) = jacobian {
         ops.extend([
             I::LocalGet(0).into(),
-            Op::PtrLoad(offset_of!(RESIDUAL_USERDATA, data) as u32),
-            Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32),
-            Op::PtrLoad(offset_of!(SIMULATION_INFO, linearSystemData) as u32),
+            Op::PtrLoad(c_offset!(RESIDUAL_USERDATA, data) as u32),
+            Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32),
+            Op::PtrLoad(c_offset!(SIMULATION_INFO, linearSystemData) as u32),
             Op::PtrLoad(
-                system * size_of::<LINEAR_SYSTEM_DATA>() as u32 + offset_of!(LINEAR_SYSTEM_DATA, parentJacobian) as u32,
+                system * c_size::<LINEAR_SYSTEM_DATA>() as u32 + c_offset!(LINEAR_SYSTEM_DATA, parentJacobian) as u32,
             ),
         ]);
     }
@@ -542,7 +541,7 @@ pub(crate) fn parent_jacobian_entry(body: String) -> Vec<Op> {
         I::LocalGet(0).into(),
         I::LocalGet(1).into(),
         I::LocalGet(2).into(),
-        Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, parentJacobian) as u32),
+        Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, parentJacobian) as u32),
         I::LocalGet(2).into(),
         Op::CCall(Arc::new(CFn {
             name: body.into(),
@@ -601,7 +600,7 @@ pub(crate) fn emit_ls_equation(
         let ls = emit_ls_data(ctx, system);
         ctx.emit(I::LocalGet(ls));
         ctx.emit(I::LocalGet(2));
-        ctx.emit(Op::PtrStore(offset_of!(LINEAR_SYSTEM_DATA, parentJacobian) as u32));
+        ctx.emit(Op::PtrStore(c_offset!(LINEAR_SYSTEM_DATA, parentJacobian) as u32));
     }
     ctx.emit(I::LocalGet(0));
     ctx.emit(I::LocalGet(1));
@@ -648,7 +647,7 @@ pub(crate) fn emit_ls_matrix(
             ctx.emit(I::LocalGet(lsd));
             ctx.emit(I::LocalGet(1));
             ctx.emit(I::LocalGet(lsd));
-            ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setAElement) as u32));
+            ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, setAElement) as u32));
             const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
             ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
         }
@@ -674,7 +673,7 @@ pub(crate) fn emit_ls_vector(
             ctx.emit(I::LocalGet(lsd));
             ctx.emit(I::LocalGet(1));
             ctx.emit(I::LocalGet(lsd));
-            ctx.emit(Op::PtrLoad(offset_of!(LINEAR_SYSTEM_DATA, setBElement) as u32));
+            ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, setBElement) as u32));
             const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
             ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
         }
@@ -701,8 +700,8 @@ pub(crate) fn emit_outputs(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Comp
     use we::Instruction as I;
     let outputs = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
-    ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, outputVars) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(SIMULATION_INFO, outputVars) as u32));
     ctx.emit(I::LocalSet(outputs));
     for (i, cref) in crefs.iter().enumerate() {
         ctx.emit(I::LocalGet(outputs));

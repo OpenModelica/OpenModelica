@@ -4,6 +4,7 @@
 
 use super::native::{Job, State, Work};
 use super::*;
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 use openmodelica_sim_meta::sym_sparsity::{Affine, SymPattern, SymRef, SymSub, SymVar};
 use we::Instruction as I;
@@ -83,7 +84,7 @@ pub(super) fn init_job(
     ];
     ctx.emit(c_call("initJacobian", INIT, None));
     let pairs = ctx.alloc_temp(VTy::Ptr);
-    let size = core::mem::size_of::<abi::SPARSE_PAIRS>() as u32;
+    let size = c_size::<abi::SPARSE_PAIRS>() as u32;
     ctx.emit(Op::CScratch(size));
     ctx.emit(I::LocalSet(pairs));
     for word in 0..size / 8 {
@@ -109,7 +110,7 @@ pub(super) fn init_job(
     ctx.emit(I::LocalSet(sp));
     ctx.emit(I::LocalGet(2));
     ctx.emit(I::LocalGet(sp));
-    ctx.emit(Op::PtrStore(core::mem::offset_of!(abi::JACOBIAN, sparsePattern) as u32));
+    ctx.emit(Op::PtrStore(c_offset!(abi::JACOBIAN, sparsePattern) as u32));
     ctx.emit(I::LocalGet(sp));
     ctx.emit(I::LocalGet(rows));
     ctx.emit(I::LocalGet(n));
@@ -447,7 +448,6 @@ pub(super) fn nls_static_job(
 ) -> Result<Work> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
     use abi::NONLINEAR_SYSTEM_DATA as S;
-    use core::mem::offset_of;
     let by_name = HashMap::default();
     let mut literals = Literals::default();
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 5);
@@ -459,7 +459,7 @@ pub(super) fn nls_static_job(
         ctx.emit(I::LocalGet(3));
         ctx.emit(I::If(we::BlockType::Empty));
         let pairs = ctx.alloc_temp(VTy::Ptr);
-        let size = core::mem::size_of::<abi::SPARSE_PAIRS>() as u32;
+        let size = c_size::<abi::SPARSE_PAIRS>() as u32;
         ctx.emit(Op::CScratch(size));
         ctx.emit(I::LocalSet(pairs));
         for word in 0..size / 8 {
@@ -475,10 +475,10 @@ pub(super) fn nls_static_job(
         ctx.emit(I::LocalSet(sp));
         ctx.emit(I::LocalGet(2));
         ctx.emit(I::LocalGet(sp));
-        ctx.emit(Op::PtrStore(offset_of!(S, sparsePattern) as u32));
+        ctx.emit(Op::PtrStore(c_offset!(S, sparsePattern) as u32));
         ctx.emit(I::LocalGet(sp));
         ctx.emit(I::LocalGet(2));
-        ctx.emit(I::I32Load(mem_arg(offset_of!(S, size) as u32, 2)));
+        ctx.emit(I::I32Load(mem_arg(c_offset!(S, size) as u32, 2)));
         ctx.emit(I::LocalGet(cols));
         ctx.emit(c_call("computeColumnColoring", &[VTy::Ptr, VTy::I32, VTy::I32], None));
         ctx.emit(I::End);
@@ -500,7 +500,6 @@ pub(super) fn nls_static_job(
 /// model has neither.
 pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: String) -> Result<Option<Work>> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
-    use core::mem::offset_of;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let vars = &sim_code.modelInfo.vars;
     let mut params = Vec::new();
@@ -526,7 +525,7 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 2);
     let model = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
     ctx.emit(I::LocalSet(model));
     for (index, e) in &params {
         emit_start_data(&mut ctx, model, *index)?;
@@ -535,7 +534,7 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
     }
     if dyn_inputs {
         let n = SimCodeCodegenUtil::numScalarElemsBeforeExp(vars.inputVars.clone(), inputs.len() as i32)?;
-        let field = offset_of!(abi::MODEL_DATA, nInputVars) as u32;
+        let field = c_offset!(abi::MODEL_DATA, nInputVars) as u32;
         ctx.emit(I::LocalGet(model));
         match core::mem::size_of::<core::ffi::c_long>() {
             8 => {
@@ -565,13 +564,12 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
 /// `integerParameterData[index].attribute.start.data`.
 fn emit_start_data(ctx: &mut FnCtx, model: u32, index: i32) -> Result<()> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
-    use core::mem::{offset_of, size_of};
     let index = u32::try_from(index).map_err(|_| "CodegenNative: size parameter without an index")?;
     ctx.emit(I::LocalGet(model));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::MODEL_DATA, integerParameterData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::MODEL_DATA, integerParameterData) as u32));
     ctx.emit(Op::PtrLoad(
-        index * size_of::<abi::STATIC_INTEGER_DATA>() as u32
-            + offset_of!(abi::STATIC_INTEGER_DATA, attribute.start.data) as u32,
+        index * c_size::<abi::STATIC_INTEGER_DATA>() as u32
+            + c_offset!(abi::STATIC_INTEGER_DATA, attribute.start.data) as u32,
     ));
     Ok(())
 }
@@ -654,7 +652,6 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
     use super::native_glue::{VAR_KIND_PARAMETER, VAR_KIND_VARIABLE, VAR_TYPE_REAL};
     use crate::CodegenWasmJitFunctions::c_data::{CRegion, abi};
     use abi::NONLINEAR_SYSTEM_DATA as S;
-    use core::mem::offset_of;
     const NOT_LOWERED: &str = "CodegenNative: static data of a nonlinear system of runtime size not lowered";
     let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
     let (info, model, i, k, n, pos) = (
@@ -666,10 +663,10 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
         ctx.alloc_temp(VTy::Ptr),
     );
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::DATA, simulationInfo) as u32));
     ctx.emit(I::LocalSet(info));
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
     ctx.emit(I::LocalSet(model));
     ctx.emit(I::I32Const(0));
     ctx.emit(I::LocalSet(i));
@@ -677,8 +674,8 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
         let key = sim_cref_key(cref)?;
         let &(region, entry, elem) = c.keys.get(&key).ok_or(NOT_LOWERED)?;
         let (index_field, kind) = match region {
-            CRegion::RealVars => (offset_of!(abi::SIMULATION_INFO, realVarsIndex), VAR_KIND_VARIABLE),
-            CRegion::RealParameter => (offset_of!(abi::SIMULATION_INFO, realParamsIndex), VAR_KIND_PARAMETER),
+            CRegion::RealVars => (c_offset!(abi::SIMULATION_INFO, realVarsIndex), VAR_KIND_VARIABLE),
+            CRegion::RealParameter => (c_offset!(abi::SIMULATION_INFO, realParamsIndex), VAR_KIND_PARAMETER),
             _ => return Err(NOT_LOWERED),
         };
         match crate::CodegenWasmJitFunctions::c_systems::dyn_iter_group(ctx, cref)? {
@@ -705,10 +702,10 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
         ctx.emit(Op::PtrIndex(1));
         ctx.emit(I::LocalSet(pos));
         for (field, getter, typed) in [
-            (offset_of!(S, positiveNominal), "getPositiveNominalFromScalarIdx", false),
-            (offset_of!(S, nominalSign), "getNominalSignFromScalarIdx", false),
-            (offset_of!(S, min), "getMinFromScalarIdx", true),
-            (offset_of!(S, max), "getMaxFromScalarIdx", true),
+            (c_offset!(S, positiveNominal), "getPositiveNominalFromScalarIdx", false),
+            (c_offset!(S, nominalSign), "getNominalSignFromScalarIdx", false),
+            (c_offset!(S, min), "getMinFromScalarIdx", true),
+            (c_offset!(S, max), "getMaxFromScalarIdx", true),
         ] {
             ctx.emit(I::LocalGet(2));
             ctx.emit(Op::PtrLoad(field as u32));
@@ -746,7 +743,6 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
 pub(super) fn dyn_inputs_job(state: &State, sim_code: &SimCode::SimCode, name: String, what: u32) -> Result<Work> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
     use crate::CodegenWasmJitFunctions::c_runtime::emit_start_array;
-    use core::mem::offset_of;
     const NOT_LOWERED: &str = "CodegenNative: input of runtime size not lowered";
     let vars = &sim_code.modelInfo.vars;
     let start_of: HashMap<String, i32> = lst(&vars.intParamVars)
@@ -763,11 +759,11 @@ pub(super) fn dyn_inputs_job(state: &State, sim_code: &SimCode::SimCode, name: S
         ctx.alloc_temp(WTy::I32),
     );
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, modelData) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
     ctx.emit(I::LocalSet(model));
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::DATA, simulationInfo) as u32));
-    ctx.emit(Op::PtrLoad(offset_of!(abi::SIMULATION_INFO, inputVars) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(abi::SIMULATION_INFO, inputVars) as u32));
     ctx.emit(I::LocalSet(inputs));
     ctx.emit(I::I32Const(0));
     ctx.emit(I::LocalSet(o));

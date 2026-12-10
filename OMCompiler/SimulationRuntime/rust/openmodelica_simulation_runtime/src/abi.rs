@@ -79,6 +79,7 @@ pub struct base_array_t {
     pub dim_size: *mut _index_t,
     pub data: *mut c_void,
     pub flexible: modelica_boolean,
+    pub owns_data: modelica_boolean,
 }
 pub type real_array = base_array_t;
 pub type integer_array = base_array_t;

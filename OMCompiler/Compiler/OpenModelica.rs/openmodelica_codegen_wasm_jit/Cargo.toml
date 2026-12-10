@@ -128,3 +128,7 @@ wasmer = { workspace = true, features = ["js", "wasm-types-polyfill"], optional 
 # which `CodegenWasmJitFunctions/c_data.rs` includes.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(omc_fmi_runtime)'] }
+
+[build-dependencies]
+quote = "1"
+syn = { version = "3", features = ["full", "parsing", "printing"] }
