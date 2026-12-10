@@ -29,6 +29,9 @@ openmodelica_revision.workspace = true
 # ffi ModelicaExternalC libraries never bind the C runtime's GC allocator.
 openmodelica_modelica_utilities.workspace = true
 metamodelica.workspace = true
+# The panic payloads `julia_api` names in its messages.
+openmodelica_error.workspace = true
+openmodelica_ext_native = { path = "../openmodelica_ext_native" }
 arcstr.workspace = true
 # Used by the MetaModelica-ABI compatibility shims (src/mmc_compat.rs) to
 # allocate/free the malloc-boxed values shared with OMEdit (the header's
