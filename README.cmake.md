@@ -154,6 +154,13 @@ name that GCC, Clang and rustc share, such as `x86-64-v3`, `neoverse-n1` or `nat
 default `x86-64-v2` (SSE4.2 and POPCNT) is for x86-64 targets; set it empty to compile for
 an older x86-64 CPU or for the compilers' default.
 
+`OM_OPENBLAS_ROOT` is the prefix of an installed OpenBLAS, which is then used as BLAS and
+LAPACK instead of the libraries of the system and installed with OpenModelica. The Windows
+and Linux distributions use the single-threaded OpenBLAS of their build-deps image.
+`OM_BUILD_OPENBLAS` instead downloads OpenBLAS during the configure step and builds it
+single-threaded, which adds some minutes. Turn either option on in a new build directory: an
+existing one keeps the BLAS and LAPACK that it found before.
+
 The build needs `cargo` on the `PATH` (a stable toolchain of version 1.85 or newer): result
 files are read and written through `libomc_result`, the Rust result-file library, and
 `--simCodeTarget=C+Rust` links the Rust simulation runtime, `libSimulationRuntimeRust`.

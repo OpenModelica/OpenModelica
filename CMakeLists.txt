@@ -49,6 +49,8 @@ include(cmake/omc_cargo_vendor.cmake)
 ## Source hygiene targets (bom-error, utf8-error, tab-error, spellcheck, ...).
 include(cmake/omc_source_checks.cmake)
 
+include(cmake/OMCOpenBLAS.cmake)
+
 # Building for MSVC (natively or with the xwin toolchain): fetch PThreads4W and OpenBLAS.
 # Before OMCPThreads.cmake, which find_package(pthreads CONFIG REQUIRED).
 include(${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/.cmake/windows-deps.cmake)
@@ -284,9 +286,12 @@ else()
 endif()
 message(STATUS "CMAKE_INSTALL_INCLUDEDIR: ${CMAKE_INSTALL_INCLUDEDIR}")
 
-# windows-deps.cmake deferred these until the install dirs were final.
+# windows-deps.cmake and OMCOpenBLAS.cmake deferred these until the install dirs were final.
 if(COMMAND om_windows_deps_install)
   om_windows_deps_install()
+endif()
+if(COMMAND om_openblas_install)
+  om_openblas_install()
 endif()
 
 # On macOS we want BUNDLEs (.app) to go to an 'Applications/' directory instead of a 'bin/' directory
