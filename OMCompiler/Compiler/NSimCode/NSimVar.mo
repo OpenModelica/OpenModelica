@@ -89,6 +89,7 @@ protected
   import PointerWeak;
   import StringUtil;
   import List;
+  import UnorderedSet;
   import Util;
 
 public
@@ -1178,7 +1179,7 @@ public
       () := match varData
         case BVariable.VAR_DATA_SIM() algorithm
           ({stateVars}, simCodeIndices)                                                                   := createSimVarLists(varData.states, simCodeIndices, SplitType.NONE, VarType.SIMULATION);
-          ({derivativeVars}, simCodeIndices)                                                              := createSimVarLists(varData.derivatives, simCodeIndices, SplitType.NONE, VarType.SIMULATION);
+          ({derivativeVars}, simCodeIndices)                                                              := createSimVarLists(sortDerivatives(varData.states, varData.derivatives), simCodeIndices, SplitType.NONE, VarType.SIMULATION);
           ({algVars}, simCodeIndices)                                                                     := createSimVarLists(varData.algebraics, simCodeIndices, SplitType.NONE, VarType.SIMULATION);
           ({inputVars, intInputVars, boolInputVars, stringInputVars, enumInputVars}, simCodeIndices)      := createSimVarLists(varData.top_level_inputs, simCodeIndices, SplitType.TYPE, VarType.SIMULATION);
           ({nonTrivialAlias, intNonTrivialAlias, boolNonTrivialAlias, stringNonTrivialAlias, enumNonTrivialAlias}, simCodeIndices)
@@ -1449,6 +1450,34 @@ public
       end for;
       simVars := listReverseInPlace(simVars);
     end createStateDerivativeAliases;
+
+    function sortDerivatives
+      "the derivatives in the order of their states, the runtime pairs them by index"
+      input VariablePointers states;
+      input VariablePointers derivatives;
+      output VariablePointers sorted;
+    protected
+      list<Pointer<Variable>> lst = {};
+      UnorderedSet<ComponentRef> added = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    algorithm
+      for state in VariablePointers.toList(states) loop
+        () := match BVariable.getVarDer(state)
+          local
+            Pointer<Variable> der_var;
+          case SOME(der_var) guard(VariablePointers.contains(der_var, derivatives)) algorithm
+            lst := der_var :: lst;
+            UnorderedSet.add(BVariable.getVarName(der_var), added);
+          then ();
+          else ();
+        end match;
+      end for;
+      for der_var in VariablePointers.toList(derivatives) loop
+        if not UnorderedSet.contains(BVariable.getVarName(der_var), added) then
+          lst := der_var :: lst;
+        end if;
+      end for;
+      sorted := VariablePointers.fromList(listReverse(lst), derivatives.scalarized);
+    end sortDerivatives;
 
     function createSimVarLists
       "creates a list of simvar lists. SplitType.NONE always returns a list with only

@@ -19,6 +19,7 @@ forSliceRowMajor.mos \
 sliceRangeSparsity.mos \
 sparsityForArrayBody.mos \
 mergedPipeSparsity.mos \
+mergedJunctionSparsity.mos \
 sparsityLiteralKeys.mos \
 sparsityScalarTemplates.mos \
 sparsityNegatedAlias.mos \
