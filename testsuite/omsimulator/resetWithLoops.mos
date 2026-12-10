@@ -62,7 +62,7 @@ readFile("resetWithLoops_systemCall.log");
 // info:    maximum step size for 'model.root': 0.001000
 // info:    Result file: model_res.mat (bufferSize=10)
 // info:    Final Statistics for 'model.root':
-//          NumSteps = 29 NumRhsEvals  = 39 NumLinSolvSetups = 11
+//          NumSteps = 29 NumRhsEvals  = 39 NumLinSolvSetups = 12
 //          NumNonlinSolvIters = 38 NumNonlinSolvConvFails = 0 NumErrTestFails = 1
 // Instantiate
 // Initialize
