@@ -607,16 +607,29 @@ public
       SimJacobian jac;
       ModelInfo modelInfo;
       VarInfo varInfo;
+      list<SimJacobian> jacobians;
+      list<SimStrongComponent.Block> blocks, linearLoops, nonlinearLoops;
     algorithm
       (simJacobian, indices) := SimJacobian.create(jacobian, indices, simCode.simcode_map);
       if isSome(simJacobian) then
         jac := Util.getOption(simJacobian);
-        simCode.jacobians := jac :: simCode.jacobians;
-        simCode.jac_blocks := listAppend(SimJacobian.getJacobianBlocks(jac), simCode.jac_blocks);
         modelInfo := simCode.modelInfo;
-        if isSome(jac.jac_map) then
-          modelInfo.vars := SimVars.addSeedAndJacobianVars(modelInfo.vars, UnorderedMap.toList(Util.getOption(jac.jac_map)));
-        end if;
+        blocks := SimJacobian.getJacobianBlocks(jac);
+        (linearLoops, nonlinearLoops, jacobians, indices) :=
+          SimStrongComponent.Block.collectAlgebraicLoopsSingle(blocks,
+            modelInfo.linearLoops, modelInfo.nonlinearLoops, {jac}, indices, simCode.simcode_map);
+        modelInfo.linearLoops := linearLoops;
+        modelInfo.nonlinearLoops := nonlinearLoops;
+        simCode.jacobians := listAppend(jacobians, simCode.jacobians);
+        simCode.jac_blocks := listAppend(blocks, simCode.jac_blocks);
+        for newJac in jacobians loop
+          if isSome(newJac.jac_map) then
+            modelInfo.vars := SimVars.addSeedAndJacobianVars(modelInfo.vars, UnorderedMap.toList(Util.getOption(newJac.jac_map)));
+            for var in UnorderedMap.valueList(Util.getOption(newJac.jac_map)) loop
+              UnorderedMap.tryAdd(var.name, var, simCode.simcode_map);
+            end for;
+          end if;
+        end for;
         // Creating the Jacobian also allocates equation and system indices.
         varInfo := VarInfo.create(modelInfo.vars, simCode.eventInfo, indices);
         // Additional matrices are not included in VarInfo's default count.

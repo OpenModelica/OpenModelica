@@ -4399,7 +4399,7 @@ template jacCrefs(ComponentRef cr, Context context, Integer ix, Text &sub)
 ::=
  match context
    case JACOBIAN_CONTEXT(name=jacName, jacHT=SOME(jacHT)) then
-     let isAdjoint = match jacName case "FMIDERADJ" then true case "ADJ" then true else false
+     let isAdjoint = match jacName case "FMIDERINITADJ" then true case "FMIDERADJ" then true case "ADJ" then true case  else false
      let resultField = if isAdjoint then "resultVarsAdj" else "resultVars"
      let tmpField = if isAdjoint then "tmpVarsAdj" else "tmpVars"
      let seedField = if isAdjoint then "seedVarsAdj" else "seedVars"
@@ -4519,6 +4519,16 @@ template crefToCStr(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart,
 ::=
   crefToCStrContext(cr, ix, isPre, isStart, contextOther, &sub)
 end crefToCStr;
+
+template parentJacobianField(Context context, SimVar v, String forwardField, String adjointField)
+::=
+  match v
+  case SIMVAR(matrixName=SOME(name)) then if SimCodeCodegenUtil.isAdjointJacobian(name) then adjointField else forwardField
+  else match context
+    case JACOBIAN_CONTEXT(name=jacName) then
+      if boolOr(stringEq(jacName, "FMIDERINITADJ"), boolOr(stringEq(jacName, "FMIDERADJ"), stringEq(jacName, "ADJ"))) then adjointField else forwardField
+    else forwardField
+end parentJacobianField;
 
 template crefToCStrContext(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart, Context context, Text &sub)
 ::=

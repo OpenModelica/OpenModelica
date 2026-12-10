@@ -142,6 +142,8 @@ typedef struct {
    * code needed here; the old backend never sets initialPartialFMIDERADJ. */
   int _has_jacobian_adjoint;
   JACOBIAN* fmiDerJacAdj;
+  int _has_jacobian_adjoint_initialization;
+  JACOBIAN* fmiDerJacAdjInitialization;
 
   fmi3Float64* states;
   fmi3Float64* states_der;

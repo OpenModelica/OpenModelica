@@ -11647,6 +11647,7 @@ algorithm
           contPartSimDer,
           initPartSimDer,
           NONE() /* adjoint derivatives: the old backend never produces an FMIDERADJ jacobian */,
+          NONE(),
           SimCode.FMIDISCRETESTATES(discreteStates),
           SimCode.FMIINITIALUNKNOWNS(allInitialUnknowns, sortedUnknownCrefs, sortedknownCrefs),
           fmi3ArrayGroups(inModelInfo, derivatives),
@@ -11693,6 +11694,7 @@ else
           SimCode.FMIDERIVATIVES(derivatives),
           contPartSimDer,
           initPartSimDer,
+          NONE(),
           NONE(),
           SimCode.FMIDISCRETESTATES(discreteStates),
           SimCode.FMIINITIALUNKNOWNS(allInitialUnknowns, {}, {}),
@@ -12538,6 +12540,8 @@ public function createMinimalFMIModelStructure
     "NB-generated FMIDERADJ matrix, if symbolic adjoint generation succeeded.";
   input Option<SimCode.JacobianMatrix> continuousPartialDerivatives = NONE()
     "NB-generated FMIDER matrix, if symbolic forward generation succeeded.";
+  input Option<SimCode.JacobianMatrix> initialAdjointPartialDerivatives = NONE()
+    "NB-generated FMIDERINITADJ matrix, if symbolic adjoint generation succeeded.";
   output Option<SimCode.FmiModelStructure> outStructure;
 protected
   list<SimCode.FmiUnknown> derivs, outs, initialUnknowns;
@@ -12567,6 +12571,7 @@ algorithm
     continuousPartialDerivatives,
     NONE(),
     adjointPartialDerivatives,
+    initialAdjointPartialDerivatives,
     SimCode.FMIDISCRETESTATES({}),
     SimCode.FMIINITIALUNKNOWNS(initialUnknowns, {}, {}),
     fmi3ArrayGroups(modelInfo),

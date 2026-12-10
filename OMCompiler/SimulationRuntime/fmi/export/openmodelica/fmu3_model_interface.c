@@ -1067,36 +1067,29 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
 
   int i;
 
-  /* fmi3GetAdjointDerivative is the reverse-mode (vector-Jacobian product)
-   * counterpart of omcGetDirectionalDerivative: the axes are transposed, i.e.
-   * the seed is over the "unknowns" (state derivatives + outputs, the
-   * `dependent` axis of the forward Jacobian) and the resulting sensitivity is
-    * over the "knowns" (states + inputs + optional Real parameters, the
-    * `independent` axis of the forward Jacobian). Output states contribute
-    * identity rows separately, without participating in the reverse sweep. */
+  /* Both modes use the generated adjoint axes. Outside initialization, state
+   * outputs contribute identity rows separately from the reverse sweep. */
   int independent;
   int dependent;
+  int initialization = comp->state == model_state_initialization_mode;
+  JACOBIAN* jacobian = initialization ? comp->fmiDerJacAdjInitialization : comp->fmiDerJacAdj;
+  int hasJacobian = initialization ? comp->_has_jacobian_adjoint_initialization : comp->_has_jacobian_adjoint;
+  jacobianColumn_func_ptr evaluate = initialization ? fmudata->callback->functionJacFMIDERINITADJ_column : fmudata->callback->functionJacFMIDERADJ_column;
+  int (*mapKnown)(fmi3ValueReference) = initialization ? mapInitialAdjointReference2KnownNumber : mapAdjointReference2KnownNumber;
+  int (*mapUnknown)(fmi3ValueReference) = initialization ? mapInitialAdjointReference2UnknownNumber : mapAdjointReference2UnknownNumber;
 
   if (invalidState(comp, "omcGetAdjointDerivative", model_state_initialization_mode|model_state_me_event_mode|model_state_me_continuous_time_mode|model_state_terminated|model_state_error, model_state_initialization_mode|model_state_cs_step_complete|model_state_cs_step_failed|model_state_cs_step_canceled|model_state_terminated|model_state_error))
     return fmi3Error;
-  if (!comp->_has_jacobian_adjoint)
+  if (!hasJacobian || jacobian == NULL || evaluate == NULL)
     return unsupportedFunction(comp, "omcGetAdjointDerivative");
 
-  independent = comp->fmiDerJacAdj->sizeRows;
-  dependent = comp->fmiDerJacAdj->sizeCols;
+  independent = jacobian->sizeRows;
+  dependent = jacobian->sizeCols;
 
   FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "omcGetAdjointDerivative")
 
   if (updateIfNeeded(comp, "omcGetAdjointDerivative") != fmi3OK)
     return fmi3Error;
-
-  if (model_state_initialization_mode == comp->state)
-  {
-    /* Adjoint derivatives during initialization are not supported yet: this
-     * would require a dedicated FMIDERINITADJ jacobian mirroring
-     * fmiDerJacInitialization, which the new backend does not generate. */
-    return unsupportedFunction(comp, "omcGetAdjointDerivative");
-  }
 
   /***************************************/
   /* Map both axes using the generated Jacobian indices. Only the state-output
@@ -1105,36 +1098,36 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
    * accumulators for intermediate adjoints. Clear both on every call,
    * otherwise successive VJPs can contaminate one another. */
   for (i=0; i<dependent; i++) {
-    comp->fmiDerJacAdj->resultVarsAdj[i]=0;
+    jacobian->resultVarsAdj[i]=0;
   }
-  if (comp->fmiDerJacAdj->sizeTmpVarsAdj > 0) {
-    memset(comp->fmiDerJacAdj->tmpVarsAdj, 0,
-        comp->fmiDerJacAdj->sizeTmpVarsAdj * sizeof(modelica_real));
-  }
-
-  /* eval constant part of jacobian */
-  if (comp->fmiDerJacAdj->constRowEqns != NULL) {
-    comp->fmiDerJacAdj->constRowEqns(fmudata, td, comp->fmiDerJacAdj, NULL);
+  if (jacobian->sizeTmpVarsAdj > 0) {
+    memset(jacobian->tmpVarsAdj, 0,
+        jacobian->sizeTmpVarsAdj * sizeof(modelica_real));
   }
 
   /* clear out the seeds */
   for (i=0;i<independent; i++) {
-    comp->fmiDerJacAdj->seedVarsAdj[i]=0;
+    jacobian->seedVarsAdj[i]=0;
   }
-  /* the seed is supplied over the "unknowns" (derivatives/outputs) */
+
+  /* eval constant part of jacobian */
+  if (jacobian->constRowEqns != NULL) {
+    jacobian->constRowEqns(fmudata, td, jacobian, NULL);
+  }
+  /* the seed is supplied over the mode-specific unknowns */
   for (i=0;i<nUnknown; i++) {
     int idx;
-    if (vUnknown_ref[i] < modelData->nStates &&
+    if (!initialization && vUnknown_ref[i] < modelData->nStates &&
         (int)mapOutputReference2OutputNumber(vUnknown_ref[i]) >= 0) {
       /* An output which is itself a state has no defining equation to
        * differentiate. Its identity contribution is added below. */
       continue;
     }
-    idx = mapAdjointReference2UnknownNumber(vUnknown_ref[i]);
+    idx = mapUnknown(vUnknown_ref[i]);
     if (vrOutOfRange(comp, "omcGetAdjointDerivative seed index", idx, independent))
       return fmi3Error;
     /* Put the supplied value in the seeds */
-    comp->fmiDerJacAdj->seedVarsAdj[idx]+=dvUnknownSeed[i];
+    jacobian->seedVarsAdj[idx]+=dvUnknownSeed[i];
   }
 
   /* Call the adjoint Jacobian evaluation function. This evaluates the whole
@@ -1144,16 +1137,16 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
    * obtained by transposing/reusing the forward functionJacFMIDER_column
    * code. */
   setThreadData(comp);
-  fmudata->callback->functionJacFMIDERADJ_column(fmudata, td, comp->fmiDerJacAdj, NULL);
+  evaluate(fmudata, td, jacobian, NULL);
 
   /* Write results over exactly the knowns included in the generated Jacobian.
    * Do not offset a failed input lookup: -1 + nStates can be a valid state. */
   for (i=0;i<nKnown; i++) {
-    int idx = mapAdjointReference2KnownNumber(vKnown_ref[i]);
+    int idx = mapKnown(vKnown_ref[i]);
     if (vrOutOfRange(comp, "omcGetAdjointDerivative sensitivity index", idx, dependent))
       return fmi3Error;
-    dvKnownSensitivity[i] = comp->fmiDerJacAdj->resultVarsAdj[idx];
-    for (size_t j=0; j<nUnknown; j++) {
+    dvKnownSensitivity[i] = jacobian->resultVarsAdj[idx];
+    for (size_t j=0; !initialization && j<nUnknown; j++) {
       if (vUnknown_ref[j] < modelData->nStates && vUnknown_ref[j] == vKnown_ref[i]) {
         dvKnownSensitivity[i] += dvUnknownSeed[j];
       }

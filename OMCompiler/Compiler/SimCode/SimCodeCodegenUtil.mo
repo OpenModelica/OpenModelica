@@ -675,6 +675,8 @@ algorithm
   b := match inSimCode
     case SimCode.SIMCODE(modelStructure=SOME(SimCode.FMIMODELSTRUCTURE(adjointPartialDerivatives=SOME(_))))
     then true;
+    case SimCode.SIMCODE(modelStructure=SOME(SimCode.FMIMODELSTRUCTURE(initialAdjointPartialDerivatives=SOME(_))))
+    then true;
     else false;
   end match;
 end providesAdjointDerivative;
@@ -3004,7 +3006,7 @@ algorithm
   // metadata is inconsistent.
   if matrixName == "FMIDER" then
     return;
-  elseif matrixName == "FMIDERADJ" then
+  elseif matrixName == "FMIDERADJ" or matrixName == "FMIDERINITADJ" then
     isAdjoint := true;
     return;
   end if;

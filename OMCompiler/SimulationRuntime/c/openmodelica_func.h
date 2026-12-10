@@ -374,6 +374,11 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   jacobianColumn_func_ptr functionJacFMIDERADJ_column;
   const int INDEX_JAC_FMIDERADJ;
 
+  /* FMU adjoint partial derivative functions for the initialization DAE. */
+  initialAnalyticalJacobian_func_ptr initialPartialFMIDERINITADJ;
+  jacobianColumn_func_ptr functionJacFMIDERINITADJ_column;
+  const int INDEX_JAC_FMIDERINITADJ;
+
   /*
   * FMI alias tables, one per base type. A value reference is laid out per base
   * type as [variables][parameters][aliases], so entry

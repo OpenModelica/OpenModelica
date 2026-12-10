@@ -328,6 +328,8 @@ case SIMCODE(__) then
   fmi2ValueReference mapOutputReference2OutputNumber(const fmi2ValueReference vr);
   int mapAdjointReference2KnownNumber(const fmi2ValueReference vr);
   int mapAdjointReference2UnknownNumber(const fmi2ValueReference vr);
+  int mapInitialAdjointReference2KnownNumber(const fmi2ValueReference vr);
+  int mapInitialAdjointReference2UnknownNumber(const fmi2ValueReference vr);
   int mapDirectionalReference2KnownNumber(const fmi2ValueReference vr);
   int mapDirectionalReference2UnknownNumber(const fmi2ValueReference vr);
   fmi2ValueReference mapOutputReference2RealOutputDerivatives(const fmi2ValueReference vr);
@@ -831,6 +833,20 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, outputVars=ou
         'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
         default:
         return -1;
+      }
+    }
+    int mapInitialAdjointReference2KnownNumber(const fmi2ValueReference vr) {
+      switch (vr) {
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, false, "FMIDERINITADJ") |> SIMVAR(name=name, index=index) =>
+        'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
+        default: return -1;
+      }
+    }
+    int mapInitialAdjointReference2UnknownNumber(const fmi2ValueReference vr) {
+      switch (vr) {
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, true, "FMIDERINITADJ") |> SIMVAR(name=name, index=index) =>
+        'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
+        default: return -1;
       }
     }
     >>

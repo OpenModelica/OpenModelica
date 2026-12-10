@@ -1641,6 +1641,18 @@ ModelInstance* FMIX(Instantiate)(fmiXString instanceName, OMC_FmuType fmuType, f
       comp->_has_jacobian_adjoint = 1;
     }
   }
+
+  comp->_has_jacobian_adjoint_initialization = 0;
+  comp->fmiDerJacAdjInitialization = NULL;
+  if (comp->fmuData->callback->initialPartialFMIDERINITADJ != NULL)
+  {
+    comp->fmiDerJacAdjInitialization = (JACOBIAN*) calloc(1, sizeof(JACOBIAN));
+    if (comp->fmiDerJacAdjInitialization != NULL &&
+        !comp->fmuData->callback->initialPartialFMIDERINITADJ(comp->fmuData, comp->threadData, comp->fmiDerJacAdjInitialization))
+    {
+      comp->_has_jacobian_adjoint_initialization = 1;
+    }
+  }
 #endif
 
   // int cols = comp->fmiDerJac->sizeCols;
@@ -1767,6 +1779,8 @@ void FMIX(FreeInstance)(fmiXComponent c)
     freeSparsePattern(comp->fmiDerJacAdj->sparsePatternT); comp->fmiDerJacAdj->sparsePatternT = NULL;
     free(comp->fmiDerJacAdj); comp->fmiDerJacAdj=NULL;
   }
+  freeJacobian(comp->fmiDerJacAdjInitialization);
+  free(comp->fmiDerJacAdjInitialization); comp->fmiDerJacAdjInitialization = NULL;
 #endif
 
   free(comp->states); comp->states = NULL;
