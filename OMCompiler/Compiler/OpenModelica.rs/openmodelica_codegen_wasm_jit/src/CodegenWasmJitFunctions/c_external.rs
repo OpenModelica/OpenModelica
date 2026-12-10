@@ -1019,6 +1019,7 @@ fn emit_f77_call(
             }
             X::SIMEXTARG {
                 cref,
+                isInput,
                 outputIndex,
                 type_,
                 ..
@@ -1027,6 +1028,20 @@ fn emit_f77_call(
                 let t = sig_ty_quiet(type_)?;
                 let (value, _) = local(ctx, &n)?;
                 if t == SigTy::Str {
+                    if !*isInput {
+                        // Writable (MLS 3.7, section 12.9.1): the value may be a shared literal.
+                        let old = ctx.alloc_temp(VTy::Ptr);
+                        ctx.emit(I::LocalGet(value));
+                        ctx.emit(I::LocalSet(old));
+                        ctx.emit(I::LocalGet(old));
+                        ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                        ctx.emit(I::I32Add);
+                        ctx.emit(I::LocalGet(old));
+                        ctx.emit(Op::PtrLoad(0));
+                        ctx.emit(call("omc_string_new_len", &[A::P, A::P], Some(A::P)));
+                        ctx.emit(I::LocalSet(value));
+                        c_runtime::release_string(ctx, old);
+                    }
                     ctx.emit(I::LocalGet(value));
                     ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
                     ctx.emit(I::I32Add);
