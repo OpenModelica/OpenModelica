@@ -771,7 +771,7 @@ pub extern "C" fn setZCtol(relative_tol: c_double) {
     );
 }
 
-/// `<Model>_info.json` is read lazily (`src/info_json.rs`), so there is nothing
+/// The equations of `<Model>_init.bin` are read lazily (`src/equation_info.rs`), so there is nothing
 /// to open here.
 #[unsafe(no_mangle)]
 pub extern "C" fn modelInfoInit(_xml: *mut MODEL_DATA_XML) {}

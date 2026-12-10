@@ -13,12 +13,8 @@ include!(concat!(env!("OUT_DIR"), "/c_layout_defs.rs"));
 /// The C type of a field.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Ty {
-    I8,
-    I16,
-    I32,
-    I64,
-    F32,
-    F64,
+    /// A number of this many bytes, aligned to its size.
+    Fixed(u32),
     Ptr,
     /// `size_t`.
     Size,
@@ -97,10 +93,7 @@ fn round_up(n: u32, align: u32) -> u32 {
 
 fn size_align(ty: &Ty, target: &Target, layouts: &mut HashMap<&'static str, Layout>) -> Option<(u32, u32)> {
     Some(match ty {
-        Ty::I8 => (1, 1),
-        Ty::I16 => (2, 2),
-        Ty::I32 | Ty::F32 => (4, 4),
-        Ty::I64 | Ty::F64 => (8, 8),
+        Ty::Fixed(n) => (*n, *n),
         Ty::Ptr | Ty::Size => (target.ptr, target.ptr),
         Ty::Long => (target.long, target.long),
         Ty::Opaque("rtclock_t") => target.rtclock,
@@ -157,7 +150,7 @@ pub(crate) trait CStruct {
 }
 
 /// The layouts of all structs for a target.
-pub(crate) struct Layouts(HashMap<&'static str, Layout>);
+pub(crate) struct Layouts(HashMap<&'static str, Layout>, Target);
 
 impl Layouts {
     fn new(target: &Target) -> Self {
@@ -165,7 +158,7 @@ impl Layouts {
         for (name, ..) in STRUCTS {
             layout_of(name, target, &mut layouts);
         }
-        Layouts(layouts)
+        Layouts(layouts, *target)
     }
 
     /// The offset of `path` (a field, then members of nested structs) in struct
@@ -205,6 +198,31 @@ pub(crate) fn with_target<R>(layouts: &'static Layouts, f: impl FnOnce() -> R) -
     }
     let _restore = Restore(CURRENT.replace(layouts));
     f()
+}
+
+/// Whether the code is for wasm32.
+pub(crate) fn is_wasm32() -> bool {
+    std::ptr::eq(CURRENT.get(), &*WASM32_LAYOUTS)
+}
+
+/// `sizeof(void*)` of the target the code is generated for.
+pub(crate) fn ptr_size() -> u32 {
+    CURRENT.get().1.ptr
+}
+
+/// `sizeof(long)` of the target the code is generated for.
+pub(crate) fn long_size() -> u32 {
+    CURRENT.get().1.long
+}
+
+/// A pointer-sized integer as the target stores it.
+pub(crate) fn word_bytes(v: i64) -> Vec<u8> {
+    v.to_le_bytes()[..ptr_size() as usize].to_vec()
+}
+
+/// A C `long` as the target stores it.
+pub(crate) fn long_bytes(v: i64) -> Vec<u8> {
+    v.to_le_bytes()[..long_size() as usize].to_vec()
 }
 
 pub(crate) fn offset<T: CStruct>(path: &[&str]) -> usize {

@@ -2,44 +2,6 @@
 
 use super::*;
 
-/// Whether an `external "C"`/"builtin" function maps to a known host math builtin
-/// we can route (Approach C, name-based). Only simple return-style scalar
-/// functions — `output := extName(inputs)`, all-scalar args/result, no
-/// output-pointer arguments — qualify; arrays, output-arg style, or an unknown
-/// `extName` are left to fail loudly (the array/library ABI is future work).
-pub(crate) fn external_known(f: &SimCodeFunction::Function::Function) -> bool {
-    use SimCodeFunction::SimExtArg::SimExtArg as A;
-    let SimCodeFunction::Function::Function::EXTERNAL_FUNCTION {
-        extName,
-        funArgs,
-        outVars,
-        extReturn,
-        extArgs,
-        ..
-    } = f
-    else {
-        return false;
-    };
-    // One output, produced as the C call's return value (not via an output ptr).
-    if (&**outVars).into_iter().count() != 1 || matches!(&**extReturn, A::SIMNOEXTARG) {
-        return false;
-    }
-    // Every external-call argument must be an input (or a constant exp), never an
-    // output pointer or a size argument.
-    let args_ok = (&**extArgs).into_iter().all(|a| match &**a {
-        A::SIMEXTARG { isInput, .. } => *isInput,
-        A::SIMEXTARGEXP { .. } => true,
-        _ => false,
-    });
-    if !args_ok {
-        return false;
-    }
-    let (Ok(ins), Ok(outs)) = (var_sigtys(funArgs), var_sigtys(outVars)) else {
-        return false;
-    };
-    supported_external(extName, &ins, &outs[0])
-}
-
 pub(super) fn var_sigtys(vars: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>) -> Result<Vec<SigTy>> {
     let mut out = Vec::new();
     for v in &**vars {
@@ -142,8 +104,8 @@ pub(crate) fn sig_ty_quiet(ty: &DAE::Type) -> Result<SigTy> {
         // (C calls one boxed `boxptr_` shape); our closures are typed and pass
         // values unboxed, so the box is nothing.
         DAE::Type::T_METABOXED { ty } => sig_ty_quiet(ty)?,
-        // A function reference: a closure handle, callable with the wrapped
-        // function type's signature.
+        // A function reference, callable with the wrapped function type's
+        // signature.
         DAE::Type::T_FUNCTION_REFERENCE_VAR { .. } | DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. } => {
             closures::reference_sigty(ty)?
         }

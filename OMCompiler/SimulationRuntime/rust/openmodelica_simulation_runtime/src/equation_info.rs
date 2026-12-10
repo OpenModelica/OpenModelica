@@ -1,9 +1,9 @@
-//! `modelInfoGetEquation`: the `<Model>_info.json` reader.
+//! `modelInfoGetEquation`: the equations of `<Model>_init.bin`.
 //!
-//! Port of `simulation_info_json.c`'s equation half. Every generated nonlinear
-//! residual names its iteration variables through it on an inf/nan, so the symbol
-//! has to exist for such a model to link at all; `LOG_NLS`, the homotopy path CSV
-//! and the Newton diagnostics then read the same list.
+//! What C's `simulation_info_json.c` reads from `_info.json`. Every generated
+//! nonlinear residual names its iteration variables through it on an inf/nan, so
+//! the symbol has to exist for such a model to link at all; `LOG_NLS`, the
+//! homotopy path CSV and the Newton diagnostics then read the same list.
 //!
 //! Read lazily and once, as C does, and never freed: the strings are handed out as
 //! `const char*` the generated code keeps no ownership of.
@@ -31,13 +31,21 @@ struct Table {
     n_profile_blocks: c_int,
 }
 
-struct TableCell(core::cell::UnsafeCell<Option<Table>>);
+struct TableCell(core::cell::UnsafeCell<(Option<String>, Option<Table>)>);
 // A simulation executable runs one model on one thread, as the C runtime does.
 unsafe impl Sync for TableCell {}
-static TABLE: TableCell = TableCell(core::cell::UnsafeCell::new(None));
+static TABLE: TableCell = TableCell(core::cell::UnsafeCell::new((None, None)));
 
-/// The empty entry C hands back for a model with no `_info.json` (`--fmiFilter`
-/// strips it) or an index out of range.
+/// The init file the model was read from, for the table to be read from later.
+pub fn set_init_file(path: &str) {
+    let cell = unsafe { &mut *TABLE.0.get() };
+    if cell.0.as_deref() != Some(path) {
+        *cell = (Some(path.to_owned()), None);
+    }
+}
+
+/// The empty entry C hands back for a model without the information or an index
+/// out of range.
 fn dummy() -> EQUATION_INFO {
     // The generated residual reads `vars[i]` before it knows `numVar`, so the
     // dummy still has to point somewhere: one empty string, as C's does.
@@ -61,113 +69,57 @@ fn leak_str(s: &str) -> *const c_char {
     Box::leak(c.into_boxed_c_str()).as_ptr()
 }
 
-fn section_code(s: Option<&str>) -> c_int {
-    match s {
-        Some("initial-lambda0") => EQUATION_SECTION_INIT_LAMBDA0,
-        Some("initial") => EQUATION_SECTION_INITIAL,
-        Some("regular") => EQUATION_SECTION_REGULAR,
+fn section_code(section: u8) -> c_int {
+    match section {
+        omc_init::EQ_SECTION_INITIAL_LAMBDA0 => EQUATION_SECTION_INIT_LAMBDA0,
+        omc_init::EQ_SECTION_INITIAL => EQUATION_SECTION_INITIAL,
+        omc_init::EQ_SECTION_REGULAR => EQUATION_SECTION_REGULAR,
         _ => EQUATION_SECTION_UNKNOWN,
     }
 }
 
-/// C's `modelInfoInit`: read the file (or the embedded copy) once. A model whose
-/// `_info.json` is missing keeps an empty table and every lookup is the dummy.
-fn load(xml: &MODEL_DATA_XML) -> &'static Table {
+/// C's `modelInfoInit`: read the table once, from the init file of `md` when no
+/// other was named. A model without one keeps an empty table and every lookup is
+/// the dummy.
+fn load(md: Option<&MODEL_DATA>) -> &'static Table {
     let cell = unsafe { &mut *TABLE.0.get() };
-    if cell.is_none() {
-        *cell = Some(read(xml).unwrap_or_else(|msg| {
-            parse_warning(xml, &msg);
+    if cell.0.is_none()
+        && let Some(md) = md
+    {
+        cell.0 = Some(crate::model_data::init_file_path(md));
+    }
+    if cell.1.is_none() {
+        let path = cell.0.clone().unwrap_or_default();
+        let table = omc_init::InitFile::read_equations(&path).map(read).unwrap_or_else(|msg| {
+            omclog::warning(omclog::STDOUT, true, &msg);
+            omclog::warning(
+                omclog::STDOUT,
+                false,
+                "The simulation continues without the equation information: messages do not name the variables of an equation system and profiling data is not available.",
+            );
+            omclog::close_warning(omclog::STDOUT);
             Table {
                 entries: Vec::new(),
                 functions: Vec::new(),
                 n_profile_blocks: 0,
             }
-        }));
+        });
+        cell.1 = Some(table);
     }
-    cell.as_ref().expect("info.json table")
+    cell.1.as_ref().expect("equation table")
 }
 
-/// A file that does not parse is not fatal: the model runs on with an empty table,
-/// as it does without the file.
-fn parse_warning(xml: &MODEL_DATA_XML, msg: &str) {
-    let name = if xml.fileName.is_null() {
-        String::new()
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(xml.fileName) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    omclog::warning(omclog::STDOUT, true, &format!("Failed to parse {name}"));
-    omclog::warning(omclog::STDOUT, false, msg);
-    omclog::close_warning(omclog::STDOUT);
-    omclog::warning(
-        omclog::STDOUT,
-        false,
-        &format!(
-            "The simulation continues without the equation information of {name}: messages do not name the variables of an equation system and profiling data is not available."
-        ),
-    );
-}
-
-fn read(xml: &MODEL_DATA_XML) -> Result<Table, String> {
-    let empty = Ok(Table {
-        entries: Vec::new(),
-        functions: Vec::new(),
-        n_profile_blocks: 0,
-    });
-    let text = if !xml.infoXMLData.is_null() {
-        unsafe { core::ffi::CStr::from_ptr(xml.infoXMLData) }
-            .to_string_lossy()
-            .into_owned()
-    } else if !xml.fileName.is_null() {
-        let mut name = unsafe { core::ffi::CStr::from_ptr(xml.fileName) }
-            .to_string_lossy()
-            .into_owned();
-        unsafe {
-            if crate::support::omc_flag[crate::abi::FLAG_INPUT_PATH] != 0 {
-                let dir = core::ffi::CStr::from_ptr(crate::support::omc_flagValue[crate::abi::FLAG_INPUT_PATH]);
-                name = format!("{}/{name}", dir.to_string_lossy());
-            }
-        }
-        match std::fs::read_to_string(&name) {
-            Ok(s) => s,
-            Err(e) => {
-                omclog::warning!(
-                    omclog::STDOUT,
-                    false,
-                    "could not read {name}: {e}; equation names are unavailable",
-                );
-                return empty;
-            }
-        }
-    } else {
-        return empty;
-    };
-    let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let Some(eqs) = doc.get("equations").and_then(|v| v.as_array()) else {
-        return empty;
-    };
-    let strings = |v: Option<&serde_json::Value>| -> Vec<*const c_char> {
-        v.and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|s| s.as_str()).map(leak_str).collect())
-            .unwrap_or_default()
-    };
+fn read(eqs: omc_init::Equations) -> Table {
     // C's `readEquations`: under `+profiling=all` every equation but the dummy is a
     // profile block (block 0 belongs to none), under `blocks` only the systems.
     let level = unsafe { crate::support::measure_time_flag };
     let mut n_profile_blocks = if level & 2 != 0 { 1 } else { 0 };
     let entries = eqs
+        .equations
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            // Entries are looked up by position.
-            match e.get("eqIndex").and_then(|v| v.as_f64()) {
-                Some(ix) if ix == i as f64 => {}
-                Some(ix) => return Err(format!("Got number {ix:.6}, expected: {:.6}", i as f64)),
-                None => return Err(format!("Expected eqIndex {i}, got: {e}")),
-            }
-            let tag = e.get("tag").and_then(|v| v.as_str());
-            let system = level & 1 != 0 && matches!(tag, Some("system") | Some("tornsystem"));
+            let system = level & 1 != 0 && matches!(e.tag, omc_init::EQ_TAG_SYSTEM | omc_init::EQ_TAG_TORN_SYSTEM);
             let profile_block = if i > 0 && (level & 2 != 0 || system) {
                 n_profile_blocks += 1;
                 n_profile_blocks - 1
@@ -176,24 +128,19 @@ fn read(xml: &MODEL_DATA_XML) -> Result<Table, String> {
             } else {
                 0
             };
-            Ok(Entry {
-                section: section_code(e.get("section").and_then(|v| v.as_str())),
+            Entry {
+                section: section_code(e.section),
                 profile_block,
-                vars: strings(e.get("defines")),
-                uses: strings(e.get("uses")),
-            })
+                vars: e.defines.iter().map(|s| leak_str(s)).collect(),
+                uses: e.uses.iter().map(|s| leak_str(s)).collect(),
+            }
         })
-        .collect::<Result<_, _>>()?;
-    let functions = doc
-        .get("functions")
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect())
-        .unwrap_or_default();
-    Ok(Table {
+        .collect();
+    Table {
         entries,
-        functions,
+        functions: eqs.functions,
         n_profile_blocks,
-    })
+    }
 }
 
 /// C's `modelInfoInit` under `+profiling`: the profile-block count the generated
@@ -202,7 +149,7 @@ pub fn init_profiling(md: &mut MODEL_DATA) {
     if unsafe { crate::support::measure_time_flag } == 0 {
         return;
     }
-    let table = load(&md.modelDataXml);
+    let table = load(Some(md));
     md.modelDataXml.nProfileBlocks = table.n_profile_blocks as c_long;
 }
 
@@ -215,7 +162,7 @@ pub fn prof_info(data: *mut DATA) -> Option<openmodelica_sim_meta::ProfInfo> {
         return None;
     }
     let md = unsafe { &*(*data).modelData };
-    let table = load(&md.modelDataXml);
+    let table = load(Some(md));
     let cstr = |p: *const c_char| -> String {
         if p.is_null() {
             String::new()
@@ -303,7 +250,7 @@ pub extern "C" fn modelInfoGetEquation(xml: *mut MODEL_DATA_XML, ix: usize) -> E
     if xml.is_null() {
         return dummy();
     }
-    let table = load(unsafe { &*xml });
+    let table = load(None);
     let Some(e) = table.entries.get(ix) else {
         return dummy();
     };
@@ -321,8 +268,7 @@ pub extern "C" fn modelInfoGetEquation(xml: *mut MODEL_DATA_XML, ix: usize) -> E
 
 /// The iteration-variable names of one system, for the shared solver's log lines.
 pub fn equation_vars(data: *mut DATA, eq_index: u32) -> Vec<String> {
-    let xml = unsafe { &mut (*(*data).modelData).modelDataXml };
-    let table = load(xml);
+    let table = load(Some(unsafe { &*(*data).modelData }));
     match table.entries.get(eq_index as usize) {
         Some(e) => e
             .vars
@@ -337,8 +283,10 @@ pub fn equation_vars(data: *mut DATA, eq_index: u32) -> Vec<String> {
 /// `initialEquations_lambda0`, or `initialEquations` for a model without one.
 pub fn is_init_diag_section(data: *mut DATA, eq_index: u32) -> bool {
     let has_lambda0 = unsafe { (*(*data).callback).functionInitialEquations_lambda0.is_some() };
-    let xml = unsafe { &mut (*(*data).modelData).modelDataXml };
-    match load(xml).entries.get(eq_index as usize) {
+    match load(Some(unsafe { &*(*data).modelData }))
+        .entries
+        .get(eq_index as usize)
+    {
         Some(e) => {
             e.section == EQUATION_SECTION_INIT_LAMBDA0 || (e.section == EQUATION_SECTION_INITIAL && !has_lambda0)
         }

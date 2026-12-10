@@ -4,7 +4,7 @@
 
 use super::native::{Job, State, Work};
 use super::*;
-use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size, ptr_size};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
 use openmodelica_sim_meta::sym_sparsity::{Affine, SymPattern, SymRef, SymSub, SymVar};
 use we::Instruction as I;
@@ -30,15 +30,13 @@ pub(super) enum Pairs<'a> {
 
 pub(super) fn init_job(
     state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     name: String,
     source: Pairs,
     tmp_vars: &Sz,
     (column, constant): (Option<String>, Option<String>),
 ) -> Result<Work> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 3);
     let (n, rows) = (ctx.alloc_temp(WTy::I32), ctx.alloc_temp(WTy::I32));
     match &source {
         Pairs::Sym(pat) => {
@@ -87,10 +85,10 @@ pub(super) fn init_job(
     let size = c_size::<abi::SPARSE_PAIRS>() as u32;
     ctx.emit(Op::CScratch(size));
     ctx.emit(I::LocalSet(pairs));
-    for word in 0..size / 8 {
+    for word in 0..size / ptr_size() {
         ctx.emit(I::LocalGet(pairs));
         ctx.emit(Op::CSize(0));
-        ctx.emit(Op::PtrStore(8 * word));
+        ctx.emit(Op::PtrStore(ptr_size() * word));
     }
     match source {
         Pairs::Sym(pat) => emit_pairs(&mut ctx, pat, pairs, n)?,
@@ -420,9 +418,7 @@ fn emit_dims(
 
 /// `updateSizeNLS<index>`: the number of doubles of the iteration variables.
 pub(super) fn nls_size_job(state: &State, index: i32, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<Work> {
-    let by_name = HashMap::default();
-    let mut literals = Literals::default();
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 2);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
     let n = crate::CodegenWasmJitFunctions::c_systems::emit_iter_count(&mut ctx, crefs)?;
     ctx.emit(I::LocalGet(n));
     let (locals, ops) = ctx.finish_native();
@@ -448,9 +444,7 @@ pub(super) fn nls_static_job(
 ) -> Result<Work> {
     use crate::CodegenWasmJitFunctions::c_data::abi;
     use abi::NONLINEAR_SYSTEM_DATA as S;
-    let by_name = HashMap::default();
-    let mut literals = Literals::default();
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 5);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 5);
     emit_nls_attributes(&mut ctx, crefs)?;
     if let Some(pat) = pat {
         let cols = ctx.alloc_temp(WTy::I32);
@@ -462,10 +456,10 @@ pub(super) fn nls_static_job(
         let size = c_size::<abi::SPARSE_PAIRS>() as u32;
         ctx.emit(Op::CScratch(size));
         ctx.emit(I::LocalSet(pairs));
-        for word in 0..size / 8 {
+        for word in 0..size / ptr_size() {
             ctx.emit(I::LocalGet(pairs));
             ctx.emit(Op::CSize(0));
-            ctx.emit(Op::PtrStore(8 * word));
+            ctx.emit(Op::PtrStore(ptr_size() * word));
         }
         emit_pairs(&mut ctx, pat, pairs, cols)?;
         let sp = ctx.alloc_temp(VTy::Ptr);
@@ -510,7 +504,8 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
             params.push((sv.index, e.clone()));
         }
     }
-    let inputs: Vec<&metamodelica::Ref<SimCodeVar::SimVar>> = lst(&vars.inputVars).collect();
+    let numeric = SimCodeCodegenUtil::numericInputVars(vars.inputVars.clone());
+    let inputs: Vec<&metamodelica::Ref<SimCodeVar::SimVar>> = lst(&numeric).collect();
     let dyn_inputs = inputs
         .iter()
         .any(|sv| SimCodeCodegenUtil::isSymbolicArrayVar(sv).unwrap_or(false));
@@ -520,9 +515,7 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
     let start_of: HashMap<String, i32> = lst(&vars.intParamVars)
         .filter_map(|sv| Some((sim_cref_key(&sv.name).ok()?, sv.index)))
         .collect();
-    let by_name = HashMap::default();
-    let mut literals = Literals::default();
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 2);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
     let model = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(0));
     ctx.emit(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
@@ -533,10 +526,10 @@ pub(super) fn structural_job(state: &State, sim_code: &SimCode::SimCode, name: S
         ctx.emit(I::I32Store(mem_arg(0, 2)));
     }
     if dyn_inputs {
-        let n = SimCodeCodegenUtil::numScalarElemsBeforeExp(vars.inputVars.clone(), inputs.len() as i32)?;
+        let n = SimCodeCodegenUtil::numScalarElemsBeforeExp(numeric.clone(), inputs.len() as i32)?;
         let field = c_offset!(abi::MODEL_DATA, nInputVars) as u32;
         ctx.emit(I::LocalGet(model));
-        match core::mem::size_of::<core::ffi::c_long>() {
+        match crate::CodegenWasmJitFunctions::c_layout::long_size() {
             8 => {
                 ctx.emit(Op::CSize(0));
                 emit_structural(&mut ctx, model, &n, &start_of)?;
@@ -653,7 +646,7 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
     use crate::CodegenWasmJitFunctions::c_data::{CRegion, abi};
     use abi::NONLINEAR_SYSTEM_DATA as S;
     const NOT_LOWERED: &str = "CodegenNative: static data of a nonlinear system of runtime size not lowered";
-    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let c = ctx.sim()?.c_data.clone();
     let (info, model, i, k, n, pos) = (
         ctx.alloc_temp(VTy::Ptr),
         ctx.alloc_temp(VTy::Ptr),
@@ -697,7 +690,7 @@ fn emit_nls_attributes(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::Componen
         ctx.emit(I::BrIf(1));
         ctx.emit(I::LocalGet(info));
         ctx.emit(Op::PtrLoad(index_field as u32));
-        ctx.emit(Op::PtrLoad(8 * entry));
+        ctx.emit(Op::PtrLoad(ptr_size() * entry));
         ctx.emit(I::LocalGet(k));
         ctx.emit(Op::PtrIndex(1));
         ctx.emit(I::LocalSet(pos));
@@ -748,9 +741,7 @@ pub(super) fn dyn_inputs_job(state: &State, sim_code: &SimCode::SimCode, name: S
     let start_of: HashMap<String, i32> = lst(&vars.intParamVars)
         .filter_map(|sv| Some((sim_cref_key(&sv.name).ok()?, sv.index)))
         .collect();
-    let by_name = HashMap::default();
-    let mut literals = Literals::default();
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), &by_name, &mut literals, 2);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
     let (model, inputs, o, k, n) = (
         ctx.alloc_temp(VTy::Ptr),
         ctx.alloc_temp(VTy::Ptr),
@@ -767,7 +758,8 @@ pub(super) fn dyn_inputs_job(state: &State, sim_code: &SimCode::SimCode, name: S
     ctx.emit(I::LocalSet(inputs));
     ctx.emit(I::I32Const(0));
     ctx.emit(I::LocalSet(o));
-    for sv in lst(&vars.inputVars) {
+    let numeric = openmodelica_codegen_util::SimCodeCodegenUtil::numericInputVars(vars.inputVars.clone());
+    for sv in lst(&numeric) {
         let mut dims = Vec::new();
         let mut t = &*sv.type_;
         while let DAE::Type::T_ARRAY { ty, dims: ds } = t {
@@ -837,7 +829,7 @@ pub(super) fn dyn_inputs_job(state: &State, sim_code: &SimCode::SimCode, name: S
             // `start.data[nr_of_elements(start) == 1 ? 0 : k]`
             let start_value = |ctx: &mut FnCtx, start: u32| {
                 ctx.emit(I::LocalGet(start));
-                ctx.emit(Op::PtrLoad(16));
+                ctx.emit(Op::PtrLoad(crate::CodegenWasmJitFunctions::c_arrays::data_off()));
                 ctx.emit(I::LocalGet(start));
                 ctx.emit(c_call("omc_array_nr_of_elements_p", &[VTy::Ptr], Some(VTy::I32)));
                 ctx.emit(I::I32Const(1));

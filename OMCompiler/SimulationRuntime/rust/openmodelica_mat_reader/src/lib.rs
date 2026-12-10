@@ -270,10 +270,6 @@ fn mat_element_length(ty: i32) -> Option<usize> {
 
 /// A second reader handle: the caller parses metadata with one copy and keeps the
 /// other for lazy `seek`+read of the data payload.
-fn clone_src(f: &Src) -> Result<Src, String> {
-    f.try_clone().map_err(|e| e.to_string())
-}
-
 fn read_exact_vec(file: &mut Src, n: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; n];
     file.read_exact(&mut buf).map_err(|e| e.to_string())?;
@@ -460,7 +456,8 @@ impl MatReader {
         const MATRIX_NAMES: [&str; 6] = ["Aclass", "name", "description", "dataInfo", "data_1", "data_2"];
 
         let mut reader = MatReader {
-            file: clone_src(&file)?,
+            // A second handle by name: WASI cannot duplicate a descriptor.
+            file: fs::open_read(filename).map_err(|e| e.to_string())?,
             allInfo: Vec::new(),
             params: Vec::new(),
             nparam: 0,

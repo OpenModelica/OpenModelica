@@ -63,6 +63,10 @@ fn main() {
 /// The classic `optimize()` runtime's NLP solver, host-only.
 fn ipopt() {
     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        // The runtime a native omc runs imports Ipopt's C API from it.
+        if std::env::var_os("CARGO_FEATURE_IPOPT_HOST").is_some() {
+            println!("cargo:rustc-cfg=ipopt");
+        }
         return;
     }
     let Some(dir) = std::env::var_os("OMC_IPOPT_NATIVE_DIR") else {

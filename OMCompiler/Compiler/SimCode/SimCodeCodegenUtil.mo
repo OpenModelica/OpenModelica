@@ -2267,8 +2267,8 @@ end fmiLsDaeVersion;
 public function getFMI3DaeModeValueReference
   "fmi-ls-dae: the value reference of the structural parameter that switches a
    --daeMode FMU into DAE mode, the first one past the event indicators. The
-   residuals follow it (fmi3DaeResiduals); the wasm emitter
-   (CodegenWasmJit.build_fmi_vrs) assigns the same numbers."
+   residuals follow it (fmi3DaeResiduals); the Rust runtime's fmi_vrs.rs
+   assigns the same numbers."
   input SimCode.SimCode simCode;
   output String vr;
 algorithm

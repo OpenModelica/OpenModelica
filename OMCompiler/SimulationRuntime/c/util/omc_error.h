@@ -86,6 +86,10 @@ void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes
 void omc_invalid_root(threadData_t *threadData, const char *file, int line, double base, double exponent);
 /* The messages of a nonlinear system's equation and residual function. */
 void omc_nls_solving_message(int index, double time);
+/* The casual tearing set `index` of the strict set `strict` (dynamic tearing). */
+void omc_nls_casual_message(int index, int strict, double time);
+/* debugString of nonlinearSystem.h. */
+void omc_info_string(int stream, const char *message);
 void omc_nls_failed(threadData_t *threadData, int index, double time);
 void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
                                       double *res, int size, double time);
@@ -105,6 +109,7 @@ void omc_assert_message(threadData_t *threadData, omc_any_function raise, const 
 void omc_print(const char *s);
 void omc_inconsistent_initial_equation(double res, const char *exp);
 void omc_ls_solving_message(int index, double time);
+void omc_ls_casual_message(int index, int strict, double time);
 void omc_ls_failed(threadData_t *threadData, int index, double time);
 void omc_division_by_zero(threadData_t *threadData, const char *desc);
 void omc_start_message_real(const char *name, double value);

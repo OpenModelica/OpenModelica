@@ -71,6 +71,16 @@ pub(crate) struct CAggSig {
 }
 
 impl CFn {
+    /// [`Self::runtime`] with parameter types known only at compile time.
+    pub(crate) fn runtime_owned(name: &'static str, params: &[VTy], result: Option<VTy>) -> Self {
+        CFn {
+            name: std::borrow::Cow::Borrowed(name),
+            params: params.to_vec().into(),
+            result,
+            agg: None,
+        }
+    }
+
     pub(crate) const fn runtime(name: &'static str, params: &'static [VTy], result: Option<VTy>) -> Self {
         CFn {
             name: std::borrow::Cow::Borrowed(name),
@@ -121,31 +131,6 @@ pub(crate) enum Op {
 impl From<we::Instruction<'static>> for Op {
     fn from(i: we::Instruction<'static>) -> Self {
         Op::Wasm(i)
-    }
-}
-
-impl Op {
-    pub(crate) fn wasm(self) -> we::Instruction<'static> {
-        match self {
-            Op::Wasm(i) => i,
-            Op::PtrLoad(off) => we::Instruction::I32Load(mem_arg(off, 2)),
-            Op::PtrStore(off) => we::Instruction::I32Store(mem_arg(off, 2)),
-            Op::CCall(_)
-            | Op::CCallPtr(_)
-            | Op::CStr(_)
-            | Op::CInts(_)
-            | Op::CConst(_)
-            | Op::CSymbol(_)
-            | Op::CNamed(_)
-            | Op::PtrIndex(_)
-            | Op::CLong(_)
-            | Op::CSize(_)
-            | Op::CFnAddr(_)
-            | Op::CScratch(_)
-            | Op::CStatic(_) => {
-                unreachable!("native operation in a wasm module")
-            }
-        }
     }
 }
 

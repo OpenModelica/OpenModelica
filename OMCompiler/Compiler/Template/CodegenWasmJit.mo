@@ -56,6 +56,8 @@ function translateModel
     later runSimulation. Counterpart of CodegenC.translateModel for the C target.
     Implemented in Rust. "
   input SimCode.SimCode simCode;
+  input String guid;
+  input String linearization "The C code of simulationFile_lnz.";
 algorithm
   Error.addInternalError("CodegenWasmJit.translateModel: the wasm-jit target is only implemented in the Rust omc build", sourceInfo());
   fail();
@@ -100,43 +102,10 @@ algorithm
   fail();
 end finishCompile;
 
-function emitStandalone
-  " The `wasm` simCodeTarget (vs in-process `wasm-jit`): lower the model and
-    merge it with the wasip1 runtime into a self-contained WASI command module
-    written to <simCode.fileNamePrefix>.wasm, runnable with
-    `wasmtime run <prefix>.wasm --dir .::.`. Implemented in Rust. "
-  input SimCode.SimCode simCode;
-algorithm
-  Error.addInternalError("CodegenWasmJit.emitStandalone: the wasm target is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end emitStandalone;
-
-function translateFmu
-  " Lower the model in `simCode` to the WebAssembly kernel a wasm FMU is built
-    around and keep it in-process, without writing an FMU: the wasm counterpart of
-    the C target generating the FMU sources without building them
-    (translateModelFMU). The buildModelFMU that follows links an adapter onto this
-    kernel rather than translating the model a second time, and unless the model
-    has external \"C\" the kernel is also registered as the prepared simulation
-    model, so `simulate` runs the very module the FMU will carry. Implemented in
-    Rust. "
-  input SimCode.SimCode simCode;
-  input String fmuType "me, cs or me_cs: a pure Co-Simulation kernel embeds a different driver";
-  input String simulationFlagsJson "--fmiFlags as CodegenFMU renders it, empty when there are none";
-algorithm
-  Error.addInternalError("CodegenWasmJit.translateFmu: the wasm FMU target is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end translateFmu;
-
-function emitMeFmu
-  " wasm Model-Exchange export: lower the model, link it with the
-    model-agnostic ME adapter into an fmi-ls-wasm component
-    (wit_component::Linker, pure Rust — no external wasm-merge), and write the
-    self-contained `.fmu` ZIP (`modelDescription` + binaries/wasm32-wasip2/<id>.wasm)
-    to `fmuPath`. Host-free, so it also works in the browser omc.
-    `modelDescription` is CodegenFMU2's or CodegenFMU3's XML; its value references
-    are resolved at run time through the vr table the emitter puts in the model's
-    metadata blob. Implemented in Rust. "
+function emitFmu
+  " The wasm FMU: the model compiled for the wasm runtime, linked with it into an
+    fmi-ls-wasm component that serves Model Exchange and Co-Simulation, written
+    with `resourcesDir` as resources/ to `fmuPath`. Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String fmuPath;
   input String guid;
@@ -146,58 +115,12 @@ function emitMeFmu
   input String terminalsDir "directory shipped as terminalsAndIcons/ (the XML and the rendered icons); empty for none";
   input String modelIcon "file shipped as model.png, the FMI 2.0 icon; empty for none";
   input String simulationFlagsJson "--fmiFlags as CodegenFMU renders it, empty when there are none";
+  input String resourcesDir "directory shipped as resources/";
+  input String linearization "CodegenC.simulationFile_lnz";
 algorithm
-  Error.addInternalError("CodegenWasmJit.emitMeFmu: the wasm FMU target is only implemented in the Rust omc build", sourceInfo());
+  Error.addInternalError("CodegenWasmJit.emitFmu: the wasm FMU target is only implemented in the Rust omc build", sourceInfo());
   fail();
-end emitMeFmu;
-
-function emitCsFmu
-  " wasm Co-Simulation export: as emitMeFmu, but the component embeds the
-    simulation driver (the FMU integrates itself between the importer's
-    communication points). Implemented in Rust. "
-  input SimCode.SimCode simCode;
-  input String fmuPath;
-  input String guid;
-  input String modelDescription;
-  input String lsDaeManifest "fmi-ls-dae's manifest for a --daeMode model, empty for none";
-  input String documentationDir "directory shipped as documentation/ (index.html and the images it references); empty for none";
-  input String terminalsDir "directory shipped as terminalsAndIcons/ (the XML and the rendered icons); empty for none";
-  input String modelIcon "file shipped as model.png, the FMI 2.0 icon; empty for none";
-  input String simulationFlagsJson "--fmiFlags as CodegenFMU renders it, empty when there are none";
-algorithm
-  Error.addInternalError("CodegenWasmJit.emitCsFmu: the wasm FMU target is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end emitCsFmu;
-
-function emitMeCsFmu
-  " wasm me_cs export: one component exporting both the Model-Exchange and
-    Co-Simulation interfaces (a single binary and modelIdentifier). Implemented in
-    Rust. "
-  input SimCode.SimCode simCode;
-  input String fmuPath;
-  input String guid;
-  input String modelDescription;
-  input String lsDaeManifest "fmi-ls-dae's manifest for a --daeMode model, empty for none";
-  input String documentationDir "directory shipped as documentation/ (index.html and the images it references); empty for none";
-  input String terminalsDir "directory shipped as terminalsAndIcons/ (the XML and the rendered icons); empty for none";
-  input String modelIcon "file shipped as model.png, the FMI 2.0 icon; empty for none";
-  input String simulationFlagsJson "--fmiFlags as CodegenFMU renders it, empty when there are none";
-algorithm
-  Error.addInternalError("CodegenWasmJit.emitMeCsFmu: the wasm FMU target is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end emitMeCsFmu;
-
-function runSimulationWasmtime
-  " Run the standalone module (built by emitStandalone) in a wasmtime subprocess;
-    its _start writes the result file. Returns 0 on success, 1 on failure.
-    Implemented in Rust. "
-  input String fileNamePrefix;
-  input String resultFile;
-  input String simflags;
-  output Integer status;
-algorithm
-  status := 0;
-end runSimulationWasmtime;
+end emitFmu;
 
 function fmuCsSolvers
   " The `method=` values a Co-Simulation wasm FMU can integrate with: the solvers
