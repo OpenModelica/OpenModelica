@@ -2,7 +2,6 @@
 // keywords: NewBackend
 // status: correct
 // cflags: --newBackend
-// suite: cSources
 
 // #16458: NB must select the sparse solver for this system's torn loop (density
 // well below the 0.2 linear threshold), same as OB does. Minimal tearing keeps the loop big.
@@ -10,10 +9,11 @@
 loadModel(ScalableTestSuite); getErrorString();
 setCommandLineOptions("--tearingMethod=minimalTearing"); getErrorString();
 
-translateModel(ScalableTestSuite.Electrical.DistributionSystemDC.ScaledExperiments.DistributionSystemModelicaIndividual_N_10_M_10); getErrorString();
-
-system("grep -c 'matrixFormat = OMC_MATRIX_SPARSE' ScalableTestSuite.Electrical.DistributionSystemDC.ScaledExperiments.DistributionSystemModelicaIndividual_N_10_M_10_03lsy.c > sparse_count.txt");
-readFile("sparse_count.txt");
+echo(false);
+res := simulate(ScalableTestSuite.Electrical.DistributionSystemDC.ScaledExperiments.DistributionSystemModelicaIndividual_N_10_M_10, stopTime = 0, simflags = "-lv=LOG_LS");
+echo(true);
+getErrorString();
+regexBool(res.messages, "with Klu Solver");
 
 // Result:
 // true
@@ -22,7 +22,5 @@ readFile("sparse_count.txt");
 // ""
 // true
 // ""
-// 0
-// "1
-// "
+// true
 // endResult

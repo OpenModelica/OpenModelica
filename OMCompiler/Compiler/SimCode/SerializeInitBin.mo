@@ -156,8 +156,8 @@ uniontype Columns
     UnorderedMap<DAE.ComponentRef, Integer> indexOfName;
     Vector<Integer> jacobians "nine per Jacobian";
     Vector<Integer> indices "what the following sections point into";
-    Vector<Integer> nonlinearSystems "four per system";
-    Vector<Integer> linearSystems "three per system";
+    Vector<Integer> nonlinearSystems "ten per system";
+    Vector<Integer> linearSystems "nine per system";
     Vector<Integer> zeroCrossings "three per zero crossing";
     Vector<Integer> relations;
   end COLUMNS;
@@ -204,7 +204,7 @@ algorithm
   variables(simCode.modelInfo.vars, fmu, c);
   names := jacobians(simCode.jacobianMatrices, c);
   nonlinearSystems(simCode.modelInfo.nonLinearSystems, simCode, names, c);
-  linearSystems(simCode.modelInfo.linearSystems, c);
+  linearSystems(simCode.modelInfo.linearSystems, simCode, c);
   zeroCrossings(simCode.zeroCrossings, c.zeroCrossings, true, c);
   zeroCrossings(simCode.relations, c.relations, false, c);
   experiment := list(internString(str, c) for str in {s.method, s.outputFormat, s.variableFilter});
@@ -250,8 +250,8 @@ algorithm
   widths[SECTION_INTEGERS] := 4;
   widths[SECTION_JACOBIANS] := 36;
   widths[SECTION_INDICES] := 4;
-  widths[SECTION_NONLINEAR_SYSTEMS] := 16;
-  widths[SECTION_LINEAR_SYSTEMS] := 12;
+  widths[SECTION_NONLINEAR_SYSTEMS] := 40;
+  widths[SECTION_LINEAR_SYSTEMS] := 36;
   widths[SECTION_ZERO_CROSSINGS] := 12;
   widths[SECTION_RELATIONS] := 4;
   for i in {SECTION_MODEL, SECTION_EXPERIMENT, SECTION_ENUMERATIONS, SECTION_LITERALS, SECTION_KINDS,
@@ -387,8 +387,7 @@ algorithm
 end sectionIntegers;
 
 function jacobians
-  "The Jacobians of the old backend, see jacobian. The names of those with an
-   entry."
+  "The Jacobians, see jacobian. The names of those with an entry."
   input list<SimCode.JacobianMatrix> matrices;
   input Columns c;
   output UnorderedSet<String> names = UnorderedSet.new(stringHashDjb2, stringEq);
@@ -401,9 +400,9 @@ algorithm
 end jacobians;
 
 function jacobian
-  "A Jacobian of the old backend, which has its sparsity pattern and coloring
-   from omc: for each column the start of its rows, the row indices and the
-   color of each column (from 1); and its nonlinear pattern as
+  "A Jacobian: of the old backend its sparsity pattern and coloring from omc,
+   for each column the start of its rows, the row indices and the color of
+   each column (from 1); and its nonlinear pattern as
    generateStaticNonlinearData builds it. Nothing if it has neither."
   input SimCode.JacobianMatrix jac;
   input String name;
@@ -416,11 +415,12 @@ protected
   Integer start, nnz, color, nonlinearStart;
 algorithm
   // A Jacobian of the new backend has its pattern in sparsityMatrix and its
-  // coloring computed at runtime.
-  if match jac.sparsityMatrix case SimCode.Sparsity.EMPTY() then false; else true; end match then
-    return;
-  end if;
-  (pattern, colors) := if jac.isAdjoint then (jac.sparsityT, jac.coloredRows) else (jac.sparsity, jac.coloredCols);
+  // coloring computed at runtime, so only its nonlinear pattern is here.
+  (pattern, colors) := match jac.sparsityMatrix
+    case SimCode.Sparsity.EMPTY()
+      then if jac.isAdjoint then (jac.sparsityT, jac.coloredRows) else (jac.sparsity, jac.coloredCols);
+    else ({}, {});
+  end match;
   if listEmpty(pattern) and listEmpty(jac.nonlinear) then
     return;
   end if;
@@ -530,9 +530,7 @@ algorithm
 end lengthEntries;
 
 function nonlinearSystems
-  "The static data of the nonlinear systems that the runtime takes from the
-   init file (SimCodeCodegenUtil.nlsStaticDataInInitFile), with the systems
-   inside them."
+  "All nonlinear systems, with the systems inside them."
   input list<SimCode.SimEqSystem> eqs;
   input SimCode.SimCode simCode;
   input UnorderedSet<String> names;
@@ -559,10 +557,12 @@ algorithm
 end nonlinearSystems;
 
 function nonlinearSystem
-  "{equation index, name of the Jacobian with the sparsity and nonlinear
-   patterns or \"\", number of iteration variables, start of their kinds and
-   indices}. A Jacobian without an entry of its own, e.g. one without column
-   equations, gets one named $NLS<index of the system it belongs to>."
+  "{equation index, position, name of the Jacobian with the sparsity and
+   nonlinear patterns or \"\", size, flags, Jacobian index, matrix format,
+   number of equations, start of the equations, start of the iteration
+   variables}, see omc_init_bin.h, as generateNonLinearSystemData sets them.
+   A Jacobian without an entry of its own, e.g. one without column equations,
+   gets one named $NLS<index of the system it belongs to>."
   input SimCode.NonlinearSystem nls;
   input Option<SimCode.JacobianMatrix> patterns;
   input Integer patternsIndex;
@@ -570,53 +570,85 @@ function nonlinearSystem
   input UnorderedSet<String> names;
   input Columns c;
 protected
-  list<Integer> values;
+  Option<list<Integer>> values;
   String name;
+  Integer flags, jacobianIndex, equationsStart;
 algorithm
   nonlinearSystems(nls.eqs, simCode, names, c);
-  if SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, nls.jacobianMatrix, simCode) then
-    SOME(values) := SimCodeCodegenUtil.nlsStaticVariables(nls.crefs, simCode);
-    name := match patterns
-      local
-        SimCode.JacobianMatrix jm;
-      case SOME(jm) guard UnorderedSet.contains(jm.matrixName, names) then jm.matrixName;
-      case SOME(jm)
-        algorithm
-          name := "$NLS" + String(patternsIndex);
-          if not UnorderedSet.contains(name, names) then
-            if jacobian(jm, name, c) then
-              UnorderedSet.add(name, names);
-            end if;
+  values := SimCodeCodegenUtil.nlsStaticVariables(nls.crefs, simCode);
+  name := match patterns
+    local
+      SimCode.JacobianMatrix jm;
+    case SOME(jm) guard UnorderedSet.contains(jm.matrixName, names) then jm.matrixName;
+    case SOME(jm)
+      algorithm
+        name := "$NLS" + String(patternsIndex);
+        if not UnorderedSet.contains(name, names) then
+          if jacobian(jm, name, c) then
+            UnorderedSet.add(name, names);
           end if;
-        then name;
-      else "";
-    end match;
-    for v in {nls.index, internString(name, c), listLength(nls.crefs), Vector.size(c.indices)} loop
-      Vector.push(c.nonlinearSystems, v);
-    end for;
-    for v in values loop
+        end if;
+      then name;
+    else "";
+  end match;
+  jacobianIndex := match nls.jacobianMatrix
+    local
+      SimCode.JacobianMatrix jm;
+    case SOME(SimCode.JAC_MATRIX(columns = {})) then -1;
+    case SOME(jm) then jm.jacobianIndex;
+    else -1;
+  end match;
+  flags := (if nls.homotopySupport then 1 else 0) + (if nls.mixedSystem then 2 else 0) + (if isSome(values) then 4 else 0);
+  equationsStart := Vector.size(c.indices);
+  for eq in nls.eqs loop
+    Vector.push(c.indices, equationIndex(eq));
+  end for;
+  for v in {nls.index, nls.indexNonLinearSystem, internString(name, c), listLength(nls.crefs), flags, jacobianIndex,
+            matrixFormat(SimCodeCodegenUtil.nonlinearSystemMatrixFormat(nls)), listLength(nls.eqs), equationsStart,
+            Vector.size(c.indices)} loop
+    Vector.push(c.nonlinearSystems, v);
+  end for;
+  if isSome(values) then
+    for v in Util.getOption(values) loop
       Vector.push(c.indices, v);
     end for;
   end if;
 end nonlinearSystem;
 
+function equationIndex
+  "As the template equationIndex."
+  input SimCode.SimEqSystem eq;
+  output Integer index;
+algorithm
+  index := match eq
+    case SimCode.SES_ALIAS() then eq.aliasOf;
+    else SimCodeCodegenUtil.simEqSystemIndex(eq);
+  end match;
+end equationIndex;
+
+function matrixFormat
+  "The SOLVER_MATRIX_FORMAT of the C runtime."
+  input String name;
+  output Integer format = if name == "OMC_MATRIX_SPARSE" then 1 else 0;
+end matrixFormat;
+
 function linearSystems
-  "{equation index, number of runs, start of the runs}: the runs of the
-   iteration variables of SimCodeCodegenUtil.simVarIndexRuns."
+  "All linear systems."
   input list<SimCode.SimEqSystem> eqs;
+  input SimCode.SimCode simCode;
   input Columns c;
 algorithm
   for eq in eqs loop
     _ := match eq
       case SimCode.SES_MIXED()
         algorithm
-          linearSystems({eq.cont}, c);
+          linearSystems({eq.cont}, simCode, c);
         then ();
       case SimCode.SES_LINEAR()
         algorithm
-          linearSystem(eq.lSystem, c);
+          linearSystem(eq.lSystem, simCode, c);
           if isSome(eq.alternativeTearing) then
-            linearSystem(Util.getOption(eq.alternativeTearing), c);
+            linearSystem(Util.getOption(eq.alternativeTearing), simCode, c);
           end if;
         then ();
       else ();
@@ -625,19 +657,32 @@ algorithm
 end linearSystems;
 
 function linearSystem
+  "{equation index, position, size, number of non-zeros, matrix format,
+   method, Jacobian index, number of runs, start of the runs}, as
+   functionInitialLinearSystemsTemp sets them; a run is {position, array
+   index, element, length, kind} of SimCodeCodegenUtil.linearSystemRuns."
   input SimCode.LinearSystem ls;
+  input SimCode.SimCode simCode;
   input Columns c;
 protected
-  list<tuple<Integer, Integer, Integer, Integer, SimCodeVar.SimVar>> runs;
-  Integer pos, index, n, kind;
+  list<tuple<Integer, Integer, Integer, Integer, Integer>> runs;
+  Integer method, jacobianIndex, pos, index, element, n, kind;
 algorithm
-  runs := SimCodeCodegenUtil.simVarIndexRuns(ls.vars);
-  for v in {ls.index, listLength(runs), Vector.size(c.indices)} loop
+  runs := SimCodeCodegenUtil.linearSystemRuns(ls.vars, simCode);
+  (method, jacobianIndex) := match ls.jacobianMatrix
+    local
+      SimCode.JacobianMatrix jm;
+    case SOME(jm) then (1, jm.jacobianIndex);
+    else (0, -1);
+  end match;
+  for v in {ls.index, ls.indexLinearSystem, listLength(ls.vars), listLength(ls.simJac),
+            matrixFormat(SimCodeCodegenUtil.linearSystemMatrixFormat(ls)), method, jacobianIndex, listLength(runs),
+            Vector.size(c.indices)} loop
     Vector.push(c.linearSystems, v);
   end for;
   for run in runs loop
-    (pos, index, n, kind, _) := run;
-    for v in {pos, index, n, kind} loop
+    (pos, index, element, n, kind) := run;
+    for v in {pos, index, element, n, kind} loop
       Vector.push(c.indices, v);
     end for;
   end for;

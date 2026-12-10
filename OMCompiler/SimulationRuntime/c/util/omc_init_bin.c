@@ -311,12 +311,12 @@ static int read_jacobians(omc_init_bin *bin, const section *jacobians, const sec
   return 0;
 }
 
-/* The nonlinear (with a Jacobian name, two values per variable) or linear
- * systems (four values per run). */
+/* The nonlinear (three values per iteration variable) or linear systems
+ * (five values per run). */
 static int read_systems(omc_init_bin *bin, const section *s, const section *pool, int nonlinear,
                         size_t *num, omc_init_bin_system **systems)
 {
-  size_t j, width = nonlinear ? 16 : 12;
+  size_t j, width = nonlinear ? 40 : 36;
   if (s->size && s->width != width) {
     return fail(bin, "systems of %lu bytes", (unsigned long) s->width);
   }
@@ -326,15 +326,27 @@ static int read_systems(omc_init_bin *bin, const section *s, const section *pool
     const unsigned char *p = s->data + width * j;
     omc_init_bin_system *sys = &(*systems)[j];
     sys->equationIndex = le32(p);
+    sys->position = le32(p + 4);
     if (nonlinear) {
-      if (string(bin, p + 4, &sys->jacobian)) return 1;
-      sys->count = le32(p + 8);
-      sys->values = indices(pool, le32(p + 12), 2 * (uint64_t) sys->count);
+      if (string(bin, p + 8, &sys->jacobian)) return 1;
+      sys->size = le32(p + 12);
+      sys->flags = le32(p + 16);
+      sys->jacobianIndex = (int32_t) le32(p + 20);
+      sys->matrixFormat = le32(p + 24);
+      sys->numEquations = le32(p + 28);
+      sys->equations = indices(pool, le32(p + 32), sys->numEquations);
+      sys->count = (sys->flags & 4) ? sys->size : 0;
+      sys->values = indices(pool, le32(p + 36), 3 * (uint64_t) sys->count);
     } else {
-      sys->count = le32(p + 4);
-      sys->values = indices(pool, le32(p + 8), 4 * (uint64_t) sys->count);
+      sys->size = le32(p + 8);
+      sys->nnz = le32(p + 12);
+      sys->matrixFormat = le32(p + 16);
+      sys->method = le32(p + 20);
+      sys->jacobianIndex = (int32_t) le32(p + 24);
+      sys->count = le32(p + 28);
+      sys->values = indices(pool, le32(p + 32), 5 * (uint64_t) sys->count);
     }
-    if (sys->count && !sys->values) {
+    if ((sys->count && !sys->values) || (sys->numEquations && !sys->equations)) {
       return fail(bin, "system %lu: values out of range", (unsigned long) sys->equationIndex);
     }
   }

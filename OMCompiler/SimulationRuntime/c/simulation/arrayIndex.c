@@ -1133,9 +1133,33 @@ static const SYSTEM_STATIC_DATA* systemStaticData(threadData_t *threadData, cons
   }
   return sys;
 }
+
+/* The scalar index of element `element` of the Real variable or parameter
+ * `arrayIndex`. */
+static size_t realScalarIndex(const SIMULATION_INFO *simulationInfo, enum var_kind kind, int arrayIndex, int element)
+{
+  const size_t *first = kind == VAR_KIND_PARAMETER ? simulationInfo->realParamsIndex : simulationInfo->realVarsIndex;
+  return first[arrayIndex] + element;
+}
+
+/* The positions of the systems in the init file must cover all of them. */
+static void checkPositions(threadData_t *threadData, const char *what, const char *set, long n)
+{
+  long i;
+  for (i = 0; i < n; i++) {
+    if (!set[i]) {
+      throwStreamPrint(threadData, "The init file has no %s system at position %ld.", what, i);
+    }
+  }
+}
 #endif
 
 #if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0 || defined(OMC_FMI_DAE_MODE)
+static modelica_real integerAttribute(integer_array a, int element)
+{
+  return integer_get(a, base_array_nr_of_elements(a) == 1 ? 0 : element);
+}
+
 /**
  * @brief The nominal, min and max of the iteration variables of a nonlinear
  * system, and the patterns of its Jacobian, from the init file.
@@ -1149,19 +1173,20 @@ void initializeStaticNLSData(DATA* data, threadData_t *threadData, NONLINEAR_SYS
   const JACOBIAN_SPARSITY *jac = findJacobianSparsity(data->modelData, sys->jacobian);
   unsigned int i;
   for (i = 0; i < sys->count; i++) {
-    const int kind = sys->values[2 * i], index = sys->values[2 * i + 1];
+    const int kind = sys->values[3 * i], index = sys->values[3 * i + 1], element = sys->values[3 * i + 2];
     if (kind == 1 || kind == 2) {
       const enum var_kind k = kind == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
-      sysData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, k, index);
-      sysData->nominalSign[i] = getNominalSignFromScalarIdx(data->simulationInfo, data->modelData, k, index);
-      sysData->min[i] = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, k, index);
-      sysData->max[i] = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, k, index);
+      const size_t scalar = realScalarIndex(data->simulationInfo, k, index, element);
+      sysData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, k, scalar);
+      sysData->nominalSign[i] = getNominalSignFromScalarIdx(data->simulationInfo, data->modelData, k, scalar);
+      sysData->min[i] = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, k, scalar);
+      sysData->max[i] = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, k, scalar);
     } else if (kind == 3 || kind == 4) {
       const INTEGER_ATTRIBUTE *a = kind == 4 ? &data->modelData->integerParameterData[index].attribute
                                              : &data->modelData->integerVarsData[index].attribute;
       sysData->positiveNominal[i] = 1.0;
-      sysData->min[i] = integer_get(a->min, 0);
-      sysData->max[i] = integer_get(a->max, 0);
+      sysData->min[i] = integerAttribute(a->min, element);
+      sysData->max[i] = integerAttribute(a->max, element);
     } else {
       sysData->positiveNominal[i] = 1.0;
       sysData->min[i] = -DBL_MAX;
@@ -1181,6 +1206,51 @@ void freeStaticNLSData(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DA
   freeSparsePattern(sysData->sparsePattern);
   sysData->sparsePattern = NULL;
 }
+
+/**
+ * @brief The nonlinear systems from the init file and the functions of the
+ * generated code.
+ */
+void nonlinearSystemsFromInitFile(DATA *data, threadData_t *threadData)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  const long n = data->modelData->nNonLinearSystems;
+  char *set = (char*) calloc(n + 1, 1);
+  size_t i;
+  for (i = 0; s && i < s->nNonlinearSystems; i++) {
+    const SYSTEM_STATIC_DATA *r = &s->nonlinearSystems[i];
+    const NONLINEAR_SYSTEM_FUNCTIONS *f;
+    NONLINEAR_SYSTEM_DATA *sys;
+    if (r->position < 0 || r->position >= n) {
+      free(set);
+      throwStreamPrint(threadData, "The init file has nonlinear system %d at position %d of %ld.", r->equationIndex, r->position, n);
+    }
+    f = &data->callback->nonlinearSystemFunctions[r->position];
+    sys = &data->simulationInfo->nonlinearSystemData[r->position];
+    sys->equationIndex = r->equationIndex;
+    sys->size = r->size;
+    sys->matrixFormat = (SOLVER_MATRIX_FORMAT) r->matrixFormat;
+    sys->homotopySupport = (r->flags & 1) != 0;
+    sys->mixedSystem = (r->flags & 2) != 0;
+    sys->jacobianIndex = r->jacobianIndex;
+    sys->residualFunc = f->residualFunc;
+    sys->residualFuncConstraints = f->residualFuncConstraints;
+    sys->strictTearingFunctionCall = f->strictTearingFunctionCall;
+    sys->analyticalJacobianColumn = f->analyticalJacobianColumn;
+    sys->initialAnalyticalJacobian = f->initialAnalyticalJacobian;
+    sys->initializeStaticNLSData = f->initializeStaticNLSData ? f->initializeStaticNLSData : initializeStaticNLSData;
+    sys->freeStaticNLSData = f->freeStaticNLSData ? f->freeStaticNLSData : freeStaticNLSData;
+    sys->getIterationVars = f->getIterationVars;
+    sys->checkConstraints = f->checkConstraints;
+    sys->updateSize = f->updateSize;
+    sys->torn_plus_residual_size = r->numEquations;
+    sys->eqn_simcode_indices = (int*) malloc((r->numEquations + 1) * sizeof(int));
+    memcpy(sys->eqn_simcode_indices, r->equations, r->numEquations * sizeof(int));
+    set[r->position] = 1;
+  }
+  checkPositions(threadData, "nonlinear", set, n);
+  free(set);
+}
 #endif
 
 #if !defined(OMC_NUM_LINEAR_SYSTEMS) || OMC_NUM_LINEAR_SYSTEMS>0
@@ -1196,20 +1266,60 @@ void initializeStaticLSData(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_
   unsigned int r;
   int k;
   for (r = 0; r < sys->count; r++) {
-    const int *run = &sys->values[4 * r];
-    const enum var_kind kind = run[3] == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
-    for (k = 0; k < run[2]; k++) {
+    const int *run = &sys->values[5 * r];
+    const enum var_kind kind = run[4] == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
+    for (k = 0; k < run[3]; k++) {
       const int i = run[0] + k;
-      if (run[3] == 0) {
+      if (run[4] == 0) {
         linearSystemData->positiveNominal[i] = 1.0;
         linearSystemData->min[i] = -DBL_MAX;
         linearSystemData->max[i] = DBL_MAX;
       } else {
-        linearSystemData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, kind, run[1] + k);
-        linearSystemData->min[i] = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, run[1] + k);
-        linearSystemData->max[i] = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, run[1] + k);
+        const size_t scalar = realScalarIndex(data->simulationInfo, kind, run[1], run[2] + k);
+        linearSystemData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, kind, scalar);
+        linearSystemData->min[i] = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, scalar);
+        linearSystemData->max[i] = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, scalar);
       }
     }
   }
+}
+
+/**
+ * @brief The linear systems from the init file and the functions of the
+ * generated code.
+ */
+void linearSystemsFromInitFile(DATA *data, threadData_t *threadData)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  const long n = data->modelData->nLinearSystems;
+  char *set = (char*) calloc(n + 1, 1);
+  size_t i;
+  for (i = 0; s && i < s->nLinearSystems; i++) {
+    const SYSTEM_STATIC_DATA *r = &s->linearSystems[i];
+    const LINEAR_SYSTEM_FUNCTIONS *f;
+    LINEAR_SYSTEM_DATA *sys;
+    if (r->position < 0 || r->position >= n) {
+      free(set);
+      throwStreamPrint(threadData, "The init file has linear system %d at position %d of %ld.", r->equationIndex, r->position, n);
+    }
+    f = &data->callback->linearSystemFunctions[r->position];
+    sys = &data->simulationInfo->linearSystemData[r->position];
+    sys->equationIndex = r->equationIndex;
+    sys->size = r->size;
+    sys->nnz = r->nnz;
+    sys->matrixFormat = (SOLVER_MATRIX_FORMAT) r->matrixFormat;
+    sys->method = r->method;
+    sys->jacobianIndex = r->jacobianIndex;
+    sys->setA = f->setA;
+    sys->setb = f->setb;
+    sys->residualFunc = f->residualFunc;
+    sys->analyticalJacobianColumn = f->analyticalJacobianColumn;
+    sys->initialAnalyticalJacobian = f->initialAnalyticalJacobian;
+    sys->strictTearingFunctionCall = f->strictTearingFunctionCall;
+    sys->checkConstraints = f->checkConstraints;
+    set[r->position] = 1;
+  }
+  checkPositions(threadData, "linear", set, n);
+  free(set);
 }
 #endif
