@@ -22,6 +22,7 @@ Ticket13009.mos \
 Ticket14485.mos \
 Ticket16177.mos \
 Ticket16960.mos \
+Ticket18769.mos \
 
 # test that currently fail. Move up when fixed. 
 # Run make testfailing
