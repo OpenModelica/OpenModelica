@@ -35,6 +35,66 @@
 extern "C" {
 #endif
 
+#if defined(__wasm__)
+/* dlmalloc is slow in wasm, and generated code makes many small counted
+   blocks: the freed ones of up to (RC_CLASSES-1)*RC_GRAIN bytes are kept in a
+   list per size, as glibc's tcache keeps them natively. A block is
+   [class][count][object], class 0 for one that is not kept. */
+#define RC_GRAIN 16
+#define RC_CLASSES 33
+static void *rc_cache[RC_CLASSES];
+
+/* A loop, not memset: that is an out-of-line call in wasm engines. */
+__attribute__((no_builtin("memset")))
+static void rc_zero(mmc_uint_t *p, size_t nbytes)
+{
+  size_t i, n = (nbytes + sizeof(mmc_uint_t) - 1) / sizeof(mmc_uint_t);
+  for (i = 0; i < n; ++i) {
+    p[i] = 0;
+  }
+}
+
+static void* rc_alloc(size_t nbytes, int zero)
+{
+  size_t total = 2 * sizeof(mmc_uint_t) + nbytes;
+  size_t c = (total + RC_GRAIN - 1) / RC_GRAIN;
+  mmc_uint_t *block;
+
+  if (c < RC_CLASSES) {
+    block = (mmc_uint_t*) rc_cache[c];
+    if (block) {
+      rc_cache[c] = *(void**) block;
+      if (zero) {
+        rc_zero(block + 2, c * RC_GRAIN - 2 * sizeof(mmc_uint_t));
+      }
+    } else {
+      block = (mmc_uint_t*) (zero ? calloc(1, c * RC_GRAIN) : malloc(c * RC_GRAIN));
+    }
+  } else {
+    c = 0;
+    block = (mmc_uint_t*) (zero ? calloc(1, total) : malloc(total));
+  }
+  if (!block) {
+    mmc_do_out_of_memory();
+  }
+  block[0] = c;
+  block[1] = 1;
+  return block + 2;
+}
+
+void omc_rc_free(mmc_uint_t *rc)
+{
+  mmc_uint_t *block = rc - 1;
+  size_t c = block[0];
+
+  if (c) {
+    *(void**) block = rc_cache[c];
+    rc_cache[c] = block;
+  } else {
+    free(block);
+  }
+}
+#else
 static void* rc_alloc(size_t nbytes, int zero)
 {
   mmc_uint_t *block;
@@ -49,6 +109,7 @@ static void* rc_alloc(size_t nbytes, int zero)
   *block = 1;
   return block + 1;
 }
+#endif
 
 void* omc_rc_alloc(size_t nbytes)
 {

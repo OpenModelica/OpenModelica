@@ -103,6 +103,7 @@ members = [
   "openmodelica_ext_native_marshal",
   "openmodelica_ext_native",
   "openmodelica_fmi_state_machine",
+  "openmodelica_fmi3_wasm",
   "../../SimulationRuntime/rust/daskr",
   "../../SimulationRuntime/rust/minpack",
   "../../SimulationRuntime/rust/openmodelica_mat_reader",
@@ -126,12 +127,7 @@ members = [
 # `openmodelica_lapack` keeps its own `[workspace]` so its `[profile.release]`
 # governs the nested `liblapack.wasm` build (profiles are ignored in a member).
 # A nested root that something path-depends on must be excluded explicitly.
-exclude = [
-  "openmodelica_lapack",
-  "openmodelica_fmi3_wasm",
-  "openmodelica_codegen_wasm_jit_runtime",
-  "../../SimulationRuntime/rust/openmodelica_result_web_embed",
-]
+exclude = ["openmodelica_lapack", "../../SimulationRuntime/rust/openmodelica_result_web_embed"]
 # The OMShell GUI crate pulls a modern UI framework (eframe) that requires a
 # recent wasm-bindgen. Since wasmer 7.2 the compiler's wasm build uses the same
 # recent wasm-bindgen, so they share one resolution and are ordinary members.

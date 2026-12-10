@@ -2,8 +2,6 @@
 //! `functionZeroCrossing`, `functionRelations` and `functionNextTimeEvent` emit
 //! them.
 
-use core::mem::size_of;
-
 use super::c_data::abi::{DATA, MODEL_DATA, SAMPLE_INFO, SIMULATION_INFO};
 use super::c_data::{CContext, CRegion};
 use super::*;
@@ -73,23 +71,7 @@ pub(crate) fn emit_init_sample(ctx: &mut FnCtx, samples: &[Sample]) -> Result<()
         let iters: Vec<&S> = iters.iter().collect();
         set_context(ctx, CContext::ZeroCrossings);
         generic_calls::emit_loops(ctx, &iters, &mut |ctx, positions| {
-            let tmp = ctx.alloc_temp(WTy::I32);
-            ctx.emit(I::I32Const(0));
-            ctx.emit(I::LocalSet(tmp));
-            for (iter, position) in iters.iter().zip(positions).rev() {
-                position.emit(ctx);
-                match iter {
-                    S::SIM_ITERATOR_RANGE { size, .. } => {
-                        let w = compile_exp(ctx, size)?;
-                        coerce(ctx, w, WTy::I32);
-                    }
-                    S::SIM_ITERATOR_LIST { size, .. } => ctx.emit(I::I32Const(*size)),
-                }
-                ctx.emit(I::LocalGet(tmp));
-                ctx.emit(I::I32Mul);
-                ctx.emit(I::I32Add);
-                ctx.emit(I::LocalSet(tmp));
-            }
+            let tmp = generic_calls::emit_flat_position(ctx, &iters, positions)?;
             set_context(ctx, CContext::Other);
             emit_sample(ctx, info, base, Some(tmp), *index, start, interval)?;
             emit_increment(ctx, i);
@@ -148,7 +130,7 @@ fn emit_sample(
         ctx.emit(I::I32Add);
     }
     let index_at = c_offset!(SAMPLE_INFO, index) as u32;
-    ctx.emit(match size_of::<core::ffi::c_long>() {
+    ctx.emit(match crate::CodegenWasmJitFunctions::c_layout::long_size() {
         8 => Op::PtrStore(index_at),
         _ => I::I32Store(mem_arg(index_at, 2)).into(),
     });
@@ -312,7 +294,7 @@ fn emit_count(ctx: &mut FnCtx, base: u32, field: usize) {
     let field = field as u32;
     ctx.emit(I::LocalGet(base));
     ctx.emit(I::LocalGet(base));
-    match size_of::<core::ffi::c_long>() {
+    match crate::CodegenWasmJitFunctions::c_layout::long_size() {
         8 => {
             ctx.emit(Op::PtrLoad(field));
             ctx.emit(I::I32Const(1));

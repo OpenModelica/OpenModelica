@@ -1919,7 +1919,7 @@ algorithm
          not BackendDAEUtil.isInitializationDAE(shared)
       then SOME(BackendVariable.listVar1(BackendVariable.equationSystemsVarsLst(inSysts))) else NONE());
     zcVars := BackendDAEUtil.zeroCrossingVarIndices(inSysts, inAllZeroCrossings);
-    if Config.simCodeTarget() == "C" or Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm" then
+    if Config.simCodeTarget() == "C" or Config.simCodeTarget() == "wasm-jit" then
       SimCode.SPATIAL_DISTRIBUTION_INFO(spatialDistributions=spatialDistributions) := extractSpatialDistributionInfo(BackendDAE.DAE(inSysts, shared));
       for sd in spatialDistributions loop
         spatialInputs := sd.in0 :: sd.in1 :: sd.pos :: sd.dir :: spatialInputs;
@@ -7079,7 +7079,7 @@ protected
   DAE.ElementSource source;
   String target = Config.simCodeTarget();
 algorithm
-  if not (Flags.isSet(Flags.PARAMETER_DIVISORS) and (target == "C" or target == "wasm-jit" or target == "wasm")) then
+  if not (Flags.isSet(Flags.PARAMETER_DIVISORS) and (target == "C" or target == "wasm-jit")) then
     return;
   end if;
 

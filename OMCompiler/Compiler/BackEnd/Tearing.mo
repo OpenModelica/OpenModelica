@@ -87,8 +87,8 @@ import SimCodeCodegenUtil;
 
 protected constant String BORDER    = "****************************************";
 protected constant String UNDERLINE = "========================================";
-protected constant list<String> withLSS = {"C", "wasm-jit", "wasm"} "targets that provide a linear sparse solver";
-protected constant list<String> withNSS = {"C", "wasm-jit", "wasm"} "targets that provide a nonlinear sparse solver";
+protected constant list<String> withLSS = {"C", "wasm-jit"} "targets that provide a linear sparse solver";
+protected constant list<String> withNSS = {"C", "wasm-jit"} "targets that provide a nonlinear sparse solver";
 
 uniontype TearingMethod
   record MINIMAL_TEARING "Only tear discrete variables from loops"
@@ -2271,9 +2271,8 @@ algorithm
   forceDegree1 := BackendDAEUtil.isInitializationDAE(ishared);
 
   // check if dynamic tearing is enabled for linear/nonlinear system.
-  // Only the targets whose runtime can switch tearing sets ("wasm" is the same
-  // code generator as "wasm-jit", emitting a standalone module).
-  dtTarget := listMember(Config.simCodeTarget(), {"C", "wasm-jit", "wasm"});
+  // Only the targets whose runtime can switch tearing sets.
+  dtTarget := listMember(Config.simCodeTarget(), {"C", "wasm-jit"});
   dynamicTearing := match (Config.dynamicTearing(),linear,noDynamicStateSelection,DAEtypeStr,Flags.getConfigBool(Flags.DYNAMIC_TEARING_FOR_INITIALIZATION),dtTarget)
     case ("true",_,true,"simulation",_,true) then true;
     case ("true",_,true,"initialization",true,true) then true;

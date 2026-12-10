@@ -47,7 +47,7 @@ unsafe extern "C" {
     fn omc_terminate_simulation();
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -219,7 +219,7 @@ impl Native {
     fn bind(&self) {
         unsafe { CURRENT = &self.logger };
         openmodelica_fmi3_wasm::restore_logging(&self.log.borrow());
-        #[cfg(unix)]
+        #[cfg(any(unix, target_os = "wasi"))]
         unsafe {
             libc::pthread_setspecific(mmc_thread_data_key, self.thread_data as *const c_void)
         };
@@ -327,8 +327,8 @@ impl Native {
     }
 }
 
-/// `<fmu>/resources` for an importer that names no resource location, which FMI
-/// 1.0 Model Exchange cannot: this binary is `<fmu>/binaries/<platform>/<model>`.
+/// `<fmu>/resources` for an importer that names no resource location: this
+/// binary is `<fmu>/binaries/<platform>/<model>`.
 fn library_resources() -> Option<CString> {
     let lib = library_path()?;
     let fmu = lib.parent()?.parent()?.parent()?;
@@ -342,6 +342,12 @@ fn library_path() -> Option<std::path::PathBuf> {
         return None;
     }
     Some(unsafe { CStr::from_ptr(info.dli_fname) }.to_str().ok()?.into())
+}
+
+/// A wasm FMU's resources are the component's preopened root.
+#[cfg(target_os = "wasi")]
+fn library_path() -> Option<std::path::PathBuf> {
+    None
 }
 
 #[cfg(windows)]
@@ -430,7 +436,7 @@ fn build(resources: Option<&CString>, kind: Kind, token: Option<&str>, fmi3: boo
         (*data).simulationInfo = calloc::<SIMULATION_INFO>(1);
         let td = libc::calloc(1, omc_fmu_threadDataSize) as *mut threadData_t;
         (*td).localRoots[LOCAL_ROOT_SIMULATION_DATA] = data as *mut c_void;
-        #[cfg(unix)]
+        #[cfg(any(unix, target_os = "wasi"))]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         omc_assert = omc_assert_simulation as *const c_void;
         omc_assert_warning = omc_assert_warning_simulation as *const c_void;
@@ -475,7 +481,9 @@ fn setup(
             return Err(msg);
         }
         // As omc_fmu_init.c reads it: the file of an FMU has no GUID.
-        match omc_init::InitFile::read(&crate::model_data::init_file_path(md)) {
+        let path = crate::model_data::init_file_path(md);
+        crate::equation_info::set_init_file(&path);
+        match omc_init::InitFile::read(&path) {
             Ok(file) => {
                 crate::support::set_static_data(&file);
                 crate::model_data::read_sizes(&crate::init_bin::convert(file), &mut *(*data).modelData);

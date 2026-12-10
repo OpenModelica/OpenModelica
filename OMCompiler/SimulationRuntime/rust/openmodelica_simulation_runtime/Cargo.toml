@@ -26,7 +26,7 @@ name = "SimulationRuntimeRust"
 crate-type = ["cdylib", "rlib", "staticlib"]
 
 [features]
-default = ["standalone", "faer"]
+default = ["standalone", "system-lapack", "faer"]
 # openmodelica_lapack's faer backend: its decompositions in place of the reference
 # ports, wherever faer has one. On by default, and the only choice in wasm, which
 # has no system LAPACK. A native FMU turns it off -- 2.5 MB of the binary -- and
@@ -47,6 +47,15 @@ fmi = ["dep:openmodelica_fmi3_wasm", "dep:openmodelica_fmi_state_machine"]
 # does: a source-code FMU's own manifest names it, so its build needs no
 # environment.
 fmu-runtime = ["fmi"]
+# The fmi-ls-wasm component interfaces over that API: the wasm FMU.
+fmi-wit = ["fmi", "dep:wit-bindgen", "dep:openmodelica_ext_native_marshal"]
+# wasm32 for a native omc: `optimize()` with omc's Ipopt.
+ipopt-host = ["openmodelica_sim_meta/ipopt-host"]
+# The executable links `-llapack`; an FMU and the wasm runtime link none and keep
+# the port.
+system-lapack = ["openmodelica_nls/system-lapack"]
+# The wasm-jit runtime module's: `omc_lapack` imports instead.
+host-lapack = ["openmodelica_nls/host-lapack"]
 # The simulation executable's half: the `_main_*` entry points, the result file,
 # `-variableFilter`, `-iif` and `-saveInitialGuess_system`. An FMU has none of
 # them -- the importer owns the run -- and without it the Arrow, regex and
@@ -54,8 +63,6 @@ fmu-runtime = ["fmi"]
 # by the linker afterwards.
 standalone = [
   "openmodelica_sim_meta/result-files",
-  # The executable links `-llapack`; an FMU links none and keeps the port.
-  "openmodelica_nls/system-lapack",
   "dep:openmodelica_mat_writer",
   "dep:openmodelica_plt_writer",
   "dep:openmodelica_mat_reader",
@@ -101,6 +108,8 @@ openmodelica_fmi3_wasm = { path = "../../../Compiler/OpenModelica.rs/openmodelic
   "cs",
 ], optional = true }
 openmodelica_fmi_state_machine = { path = "../../../Compiler/OpenModelica.rs/openmodelica_fmi_state_machine", optional = true }
+wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc"], optional = true }
+openmodelica_ext_native_marshal = { path = "../../../Compiler/OpenModelica.rs/openmodelica_ext_native_marshal", optional = true }
 
 [build-dependencies]
 # Compiles src/shim.c -- the setjmp/longjmp and printf-varargs half of the ABI.

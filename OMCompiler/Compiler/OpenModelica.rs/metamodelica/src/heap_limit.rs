@@ -77,6 +77,17 @@ pub fn recovering() -> bool {
     TRIPPED.load(Relaxed)
 }
 
+/// What the process can still map before the address-space ceiling trips;
+/// `None` when it has no such ceiling.
+pub fn address_space_room() -> Option<usize> {
+    let limit = AS_LIMIT.load(Relaxed);
+    let (resident, mapped) = footprint();
+    if limit == 0 || resident == 0 {
+        return None;
+    }
+    Some(limit.max(AS_FLOOR.load(Relaxed)).saturating_sub(mapped))
+}
+
 /// The ceiling on resident memory in bytes; 0 means unlimited.
 pub fn max_heap_size() -> usize {
     LIMIT.load(Relaxed)

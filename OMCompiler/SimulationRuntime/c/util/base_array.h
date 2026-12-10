@@ -64,6 +64,7 @@ size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap)
 
 /* Allocates dest with the shape of source[spec]. */
 void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze);
+int omc_array_slice_range(const base_array_t *source, _index_t start, _index_t stop, base_array_t *dest, size_t sze);
 
 /* Up to 8 indices in buf, else a counted block. The immortal count of buf
    makes omc_rc_release_inline a no-op on it. */

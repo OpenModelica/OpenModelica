@@ -7,14 +7,44 @@ pub use blobs::*;
 /// (the build script cross-compiled the archives), so `-lss=klu` can be served.
 pub const SUNDIALS: bool = cfg!(sundials);
 
-/// What `take_compiled_model` reports when the host asked to stop while the
-/// model module was still compiling: the compiler itself cannot be interrupted,
-/// so the *wait* is what gives way.
-pub const COMPILE_CANCELLED: &str = "CodegenWasmJit: model compilation cancelled";
+/// The runtime module's `omc_libm` as the browser serves it: the `libm` crate,
+/// which is also what Rust's own wasm32 math is. `$m!` gets `"name": function`
+/// pairs; function items, since the browser's wasmer panics on a `fn` pointer.
+macro_rules! portable_libm {
+    ($m:ident) => {
+        $m!(
+            "sin": libm::sin,
+            "cos": libm::cos,
+            "tan": libm::tan,
+            "asin": libm::asin,
+            "acos": libm::acos,
+            "atan": libm::atan,
+            "sinh": libm::sinh,
+            "cosh": libm::cosh,
+            "tanh": libm::tanh,
+            "asinh": libm::asinh,
+            "acosh": libm::acosh,
+            "atanh": libm::atanh,
+            "exp": libm::exp,
+            "exp2": libm::exp2,
+            "expm1": libm::expm1,
+            "log": libm::log,
+            "log2": libm::log2,
+            "log10": libm::log10,
+            "log1p": libm::log1p,
+            "cbrt": libm::cbrt,
+            "pow": libm::pow,
+            "atan2": libm::atan2,
+            "hypot": libm::hypot,
+        )
+    };
+}
 
 pub mod dylink;
 pub mod model;
 pub mod sig;
+#[cfg(not(target_arch = "wasm32"))]
+pub use openmodelica_ext_native::marshal;
 
 // A wasm trap collapses to the crate's `&'static str` error on the way out of the
 // engine, losing the trap kind and the backtrace. The engine parks its message
@@ -24,40 +54,19 @@ std::thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-pub fn set_engine_error_detail(msg: String) {
-    ENGINE_ERROR_DETAIL.with(|e| *e.borrow_mut() = Some(msg));
-}
-
-pub fn take_engine_error_detail() -> Option<String> {
-    ENGINE_ERROR_DETAIL.with(|e| e.borrow_mut().take())
-}
-
 #[cfg(feature = "jit")]
 pub mod host;
-#[cfg(all(test, feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
-mod runtime_abi_tests;
 
 #[cfg(all(feature = "jit", not(target_arch = "wasm32")))]
 mod engine_config;
 #[cfg(all(feature = "jit", not(target_arch = "wasm32")))]
 pub use engine_config::tune_memory;
 
-/// Split the runtime's `-l` blob (`<file name>\0<content>`) into a [`LinFile`].
-pub fn split_lin_blob(bytes: &[u8]) -> Option<openmodelica_sim_meta::linearize::LinFile> {
-    let i = bytes.iter().position(|&b| b == 0)?;
-    Some(openmodelica_sim_meta::linearize::LinFile {
-        name: String::from_utf8_lossy(&bytes[..i]).into_owned(),
-        content: String::from_utf8_lossy(&bytes[i + 1..]).into_owned(),
-    })
-}
-
 // Running one simulation in a child process, for a model whose `external "C"`
 // reaches code the wasm sandbox does not hold.
 pub mod isolate;
 
-// A thin facade over openmodelica_sim_meta::driver; present even in the no-jit
-// stub build, which reads its result types.
-pub mod result_sink;
+// A thin facade over openmodelica_sim_meta::driver.
 pub mod sim_driver;
 #[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
 #[path = "sim_runtime_wasmtime.rs"]
@@ -76,6 +85,13 @@ pub mod wasi_shim;
 // evaluation that is the one host with no simulation behind it. Only a wasm omc
 // needs them: a native one has dlopen and libffi.
 #[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
+pub mod c_fmu_host;
+#[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
+pub mod c_host;
+#[cfg(all(feature = "jit", target_arch = "wasm32"))]
+#[path = "c_host_wasmer.rs"]
+pub mod c_host;
+#[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
 #[path = "dylink_wasmtime.rs"]
 pub mod dylink_engine;
 #[cfg(all(feature = "jit", target_arch = "wasm32"))]
@@ -83,3 +99,5 @@ pub mod dylink_engine;
 pub mod dylink_wasmer;
 #[cfg(all(feature = "jit", target_arch = "wasm32"))]
 pub mod ext_eval;
+#[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
+mod ipopt_host;

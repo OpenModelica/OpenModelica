@@ -6796,6 +6796,10 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
         <translation>Documentazione</translation>
     </message>
     <message>
+        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Translating model %1 as FMU</source>
         <translation>Traduzione del modello %1 come FMU</translation>
     </message>
@@ -7254,10 +7258,6 @@ Usare Scarica... per ottenerne uno, oppure impostare Eseguibile del server su un
     <message>
         <source>All files must be in the same directory.</source>
         <translation>Tutti i file devono trovarsi nella stessa directory.</translation>
-    </message>
-    <message>
-        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt;, &lt;b&gt;wasm&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
-        <translation>Il linguaggio di destinazione &lt;b&gt;%1&lt;/b&gt; non è supportato per l&apos;esportazione FMU. Sono supportati solo &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt;, &lt;b&gt;wasm&lt;/b&gt; e &lt;b&gt;wasm-jit&lt;/b&gt;</translation>
     </message>
     <message>
         <source>Exporting model %1 as FMU</source>

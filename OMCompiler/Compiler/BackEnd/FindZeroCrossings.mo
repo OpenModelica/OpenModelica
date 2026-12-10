@@ -972,7 +972,7 @@ protected function operatorEventsSupported
 protected
   String target = Config.simCodeTarget();
 algorithm
-  supported := target == "C" or target == "wasm-jit" or target == "wasm";
+  supported := target == "C" or target == "wasm-jit";
 end operatorEventsSupported;
 
 protected function collectZC

@@ -38,60 +38,6 @@ pub(crate) fn record_error(msg: String) {
     );
 }
 
-/// `e` plus the engine's own message (trap kind + wasm backtrace) that the
-/// `&'static str` error dropped — but not for a model `assert()`, which already
-/// reported itself.
-pub(super) fn with_engine_detail(e: &str) -> String {
-    let detail = openmodelica_wasm_jit::take_engine_error_detail();
-    let e = match (sim_driver::init_failed_lambda(), sim_driver::failed_nls_system()) {
-        (Some(l), Some(k)) if e.ends_with("at lambda") => {
-            format!("{e} = {l} (nonlinear system {k})")
-        }
-        _ => e.to_string(),
-    };
-    match detail {
-        Some(d) if e != sim_driver::ASSERT_ERR => format!("{e}\n{d}"),
-        _ => e,
-    }
-}
-
-pub(super) fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-pub(super) fn const_real(e: &Option<metamodelica::Ref<DAE::Exp>>) -> Option<f64> {
-    match e.as_deref()? {
-        DAE::Exp::RCONST { real } => Some(real.into_inner()),
-        DAE::Exp::ICONST { integer } => Some(*integer as f64),
-        _ => None,
-    }
-}
-
-pub(super) fn const_int(e: &Option<metamodelica::Ref<DAE::Exp>>) -> Option<i32> {
-    match e.as_deref()? {
-        DAE::Exp::ICONST { integer } => Some(*integer),
-        DAE::Exp::BCONST { bool } => Some(*bool as i32),
-        DAE::Exp::ENUM_LITERAL { index, .. } => Some(*index),
-        _ => None,
-    }
-}
-
-pub(super) fn const_str(e: &Option<metamodelica::Ref<DAE::Exp>>) -> Option<String> {
-    match e.as_deref()? {
-        DAE::Exp::SCONST { string } => Some(string.to_string()),
-        _ => None,
-    }
-}
-
-pub(super) fn dump_exp(e: &metamodelica::Ref<DAE::Exp>) -> String {
-    openmodelica_frontend_dump::ExpressionBasics::printExpStr(e.clone())
-        .map(|s| s.to_string())
-        .unwrap_or_default()
-}
-
 /// A fresh `T_REAL` type for synthesizing the lhs `CREF` expression of a simple
 /// assignment (the type is not consulted on the simulation cref path).
 pub(crate) fn t_real() -> metamodelica::Ref<DAE::Type> {

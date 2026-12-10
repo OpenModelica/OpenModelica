@@ -25,7 +25,7 @@ type TaskFn = unsafe extern "C" fn(*mut DATA, *mut threadData_t);
 
 // `omc_init.c`, where `mmc_init` created it: the key external functions look
 // `threadData` up under when they were not passed it.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -345,7 +345,7 @@ fn thread_data_for(main: *mut threadData_t) -> *mut threadData_t {
             (*td).localRoots = (*main).localRoots;
         }
         (*td).parent = main;
-        #[cfg(unix)]
+        #[cfg(any(unix, target_os = "wasi"))]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         CURRENT_TD.set(td);
         td

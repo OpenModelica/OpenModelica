@@ -242,16 +242,25 @@ pub struct Handover(usize, usize);
 
 impl Handover {
     pub fn new(from: usize, to: usize) -> Self {
-        accumulate(from);
-        tick(to);
+        switch(from, to);
         Handover(from, to)
     }
 }
 
 impl Drop for Handover {
     fn drop(&mut self) {
-        accumulate(self.1);
-        tick(self.0);
+        switch(self.1, self.0);
+    }
+}
+
+/// [`accumulate`] `from` and [`tick`] `to` at one reading of the clock.
+fn switch(from: usize, to: usize) {
+    let c = clocks();
+    if c.on {
+        let t = now();
+        c.acc[from] += t - c.tick[from];
+        c.tick[to] = t;
+        c.ncall[to] += 1;
     }
 }
 

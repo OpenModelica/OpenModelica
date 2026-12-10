@@ -131,6 +131,14 @@
  *  21 ZERO_CROSSINGS  {string description, u32 numEquations, u32 start}, the
  *                     equations it occurs in at start in INDICES.
  *  22 RELATIONS       strings: the descriptions of the relations.
+ *  23 EQUATIONS       {u32 index, u32 section + 256*tag, u32 start, u32 numDefines,
+ *                     u32 numUses}: an equation as _info.json describes it, for
+ *                     the Rust runtime. The variables it defines, then those it
+ *                     uses, are at start in EQUATION_REFS. The codes of section
+ *                     and tag are in SerializeInitBin.mo.
+ *  24 EQUATION_REFS   u32: twice the position of a variable in KINDS, or twice
+ *                     the offset of a name in STRINGS plus one.
+ *  25 FUNCTIONS       strings: the names of the functions.
  *
  * One start value of an array variable is the value of all elements. An FMU
  * has the file without the alias and sensitivity variables, TEXTS, ALIASES,

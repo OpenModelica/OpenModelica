@@ -474,7 +474,7 @@ protected function callTargetTemplates "
   input SimCode.SimCode inSimCode;
   input String target;
 protected
-  SimCode.SimCode simCode = if target == "C" or target == "wasm-jit" or target == "wasm" then SimCodeUtil.startValuesFromInitialEquations(inSimCode, fmu=false) else inSimCode;
+  SimCode.SimCode simCode = if target == "C" or target == "wasm-jit" then SimCodeUtil.startValuesFromInitialEquations(inSimCode, fmu=false) else inSimCode;
   SimCode.SimCode infoSimCode "also has the initial equations that start values replace";
   partial function Func
     input Tpl.Text txt;
@@ -576,14 +576,14 @@ algorithm
             Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=cranelift does not support --target=msvc."});
             fail();
           end if;
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode));
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
           end for;
         end if;
         codegenFuncs := {};
-        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
+        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid, equationsOf=if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE()))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
           SerializeFmuInit.writeParamDeps(simCode.paramDeps, simCode.fileNamePrefix + "_paramdeps.bin");
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
@@ -724,14 +724,18 @@ algorithm
       then ();
 
     case "wasm-jit" algorithm
-      // CodegenWasmJit.translateModel reads it for -listVariables.
-      _ := SerializeInitBin.writeReturnBool(simCode, System.getUUIDStr());
+      guid := System.getUUIDStr();
+      _ := SerializeInitBin.writeReturnBool(simCode, guid, equationsOf = SOME(infoSimCode));
       // translateModel records the lowering error and fails, so the message
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
-      CodegenWasmJit.translateModel(simCode);
+      CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
       writeExternalFunctionsFile(simCode);
-      // The wasm module carries its own metadata; *_info.json is only read by
-      // the transformational debugger, so it is written only when debugging is
+      // The task graph the runtime's PM_Model_load_ODE_system reads.
+      if Flags.getConfigBool(Flags.PARMODAUTO) then
+        _ := SerializeTaskSystemInfo.serializeParMod(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
+      end if;
+      // The runtime reads the equations from _init.bin; *_info.json is only read
+      // by the transformational debugger, so it is written only when debugging is
       // asked for (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
       if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
         SerializeModelInfo.serialize(infoSimCode, true);
@@ -739,14 +743,6 @@ algorithm
         // a previous run's, which would describe another translation
         System.removeFile(simCode.fileNamePrefix + "_info.json");
       end if;
-    then ();
-
-    case "wasm" algorithm
-      // Standalone WASI command module (merged model + runtime); run on the
-      // desktop with wasmtime. The module carries its own metadata, so no
-      // _init.bin is needed for a CLI simulate. emitStandalone records the error
-      // and fails if lowering fails, instead of emitting a silent empty module.
-      CodegenWasmJit.emitStandalone(simCode);
     then ();
 
     case "None"
@@ -762,6 +758,15 @@ algorithm
   end if;
   setGlobalRoot(Global.optionSimCode, NONE());
 end callTargetTemplates;
+
+protected function linearModelCode
+  "The C code of simulationFile_lnz, which the native glue takes the linear
+   model frames from. Empty in the web build, which has no C code generator."
+  input SimCode.SimCode simCode;
+  output String code;
+algorithm
+  code := if Autoconf.isWasm then "" else Tpl.tplString(CodegenC.simulationFile_lnz, simCode);
+end linearModelCode;
 
 protected function writeExternalFunctionsFile
   "Writes <prefix>_external_functions.json, the names of the external functions
@@ -961,7 +966,8 @@ public function emitWasmFMU
 protected
   String guid, modelDescriptionStr, simulationFlagsJson;
   String lsDaeManifestStr = "";
-  String fmutmp = "", terminalsDir = "", documentationDir = "", modelIcon = "";
+  String fmutmp, terminalsDir = "", documentationDir = "", modelIcon = "";
+  String resourcesDir, infoFile;
   list<SimCode.FmiTerminal> terminals;
   // `--fmuDirectory`: an export for an OpenModelica importer, which reads the
   // model description and the artifact and nothing else.
@@ -972,14 +978,12 @@ algorithm
   setGlobalRoot(Global.optionSimCode, SOME(simCode));
   SimCodeFunctionUtil.setTrivialRecords(simCode.recordDecls);
   guid := System.getUUIDStr();
-  if not bareExport then
-    // The C export's scratch directory, which terminalsAndIcons/ and documentation/
-    // are staged in; old contents would be shipped verbatim.
-    fmutmp := Util.hashFileNamePrefix(simCode.fileNamePrefix) + ".fmutmp";
-    if System.directoryExists(fmutmp) and not System.removeDirectory(fmutmp) then
-      Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
-      fail();
-    end if;
+  // The scratch directory that resources/, terminalsAndIcons/ and documentation/
+  // are staged in; old contents would be shipped verbatim.
+  fmutmp := Util.hashFileNamePrefix(simCode.fileNamePrefix) + ".fmutmp";
+  if System.directoryExists(fmutmp) and not System.removeDirectory(fmutmp) then
+    Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
+    fail();
   end if;
   // The same templates the C target uses, so the XML is byte-identical to it. No
   // sourceFiles: a wasm FMU carries no C. The XML declaration comes from
@@ -1026,13 +1030,20 @@ algorithm
   end if;
   System.realtimeAccumulate(ClockIndexes.RT_CLOCK_FMU_TEMPLATES);
   simulationFlagsJson := wasmFMUSimulationFlagsJson(simCode);
-  if FMI.isFMIMEType(FMUType) and FMI.isFMICSType(FMUType) then
-    CodegenWasmJit.emitMeCsFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson);
-  elseif FMI.isFMICSType(FMUType) then
-    CodegenWasmJit.emitCsFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson);
-  else
-    CodegenWasmJit.emitMeFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson);
+  // What the runtime reads, as the C export has it.
+  resourcesDir := fmutmp + "/resources/";
+  Util.createDirectoryTree(resourcesDir);
+  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin", equationsOf = SOME(simCode));
+  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
+  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
+    infoFile := SerializeModelInfo.serialize(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
+    if not System.copyFile(infoFile, resourcesDir + infoFile) then
+      Error.addInternalError("Failed to copy " + infoFile + " to " + resourcesDir, sourceInfo());
+    end if;
   end if;
+  // simulate(resimulateExecutable=) of the export in this session runs the model.
+  SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
+  CodegenWasmJit.emitFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson, resourcesDir, linearModelCode(simCode));
   setGlobalRoot(Global.optionSimCode, NONE());
 end emitWasmFMU;
 
@@ -1047,11 +1058,8 @@ protected function callTargetTemplatesFMU
 protected
   SimCode.SimCode simCode = SimCodeUtil.addFMI3Figures(inSimCode, FMUVersion);
   SimCode.SimCode infoSimCode "also has the initial equations that start values replace";
-  // "wasm" is the standalone simulation target and has no FMU export of its own;
-  // an FMU built under it is the same fmi-ls-wasm component "wasm-jit" emits.
-  String fmuTarget = if target == "wasm" then "wasm-jit" else target;
 algorithm
-  if (fmuTarget == "C" or fmuTarget == "wasm-jit") and (FMI.isFMIVersion20(FMUVersion) or FMI.isFMIVersion30(FMUVersion)) then
+  if (target == "C" or target == "wasm-jit") and (FMI.isFMIVersion20(FMUVersion) or FMI.isFMIVersion30(FMUVersion)) then
     simCode := SimCodeUtil.startValuesFromInitialEquations(simCode, fmu=true);
     simCode := ParamDeps.add(simCode);
   end if;
@@ -1061,7 +1069,7 @@ algorithm
 
   setGlobalRoot(Global.optionSimCode, SOME(simCode));
   SimCodeFunctionUtil.setTrivialRecords(simCode.recordDecls);
-  () := match (simCode,fmuTarget)
+  () := match (simCode,target)
     local
       String str, newdir, newpath, resourcesDir, dirname, fileName;
       String fmutmp;
@@ -1086,12 +1094,9 @@ algorithm
       SimCode.VarInfo varInfo;
     case (SimCode.SIMCODE(),"wasm-jit")
       algorithm
-        // Keep the translation either way: the export that follows — a second one
-        // of this model, or the first after a translateModelFMU — then links an
-        // adapter onto this kernel instead of translating again.
-        if translateOnly then
-          CodegenWasmJit.translateFmu(simCode, FMUType, wasmFMUSimulationFlagsJson(simCode));
-        else
+        // Keep the translation either way: the export that follows a
+        // translateModelFMU, or a second one of this model, starts from it.
+        if not translateOnly then
           emitWasmFMU(simCode, FMUVersion, FMUType, program);
         end if;
         keepFmuTranslation(simCode, FMUVersion, FMUType, simCode.modelInfo.name);
@@ -1161,7 +1166,8 @@ algorithm
           end for;
         end if;
 
-        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin");
+        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
+                               equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
         SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
 
         SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));

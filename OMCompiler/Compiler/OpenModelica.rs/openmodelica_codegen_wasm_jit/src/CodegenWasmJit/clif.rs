@@ -15,6 +15,7 @@ use wasm_encoder as we;
 
 use metamodelica::Result;
 
+use super::native::{Def, Field};
 use crate::CodegenWasmJitFunctions::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy};
 
 const UNSUPPORTED: &str = "CodegenNative: operation not lowered to native code";
@@ -27,27 +28,6 @@ fn ty(v: VTy) -> Type {
         VTy::F64 => types::F64,
         VTy::Ptr => types::I64,
     }
-}
-
-/// A field of [`NativeModule::define_struct`].
-pub(crate) enum Field {
-    /// The address of a C function.
-    Function(std::sync::Arc<CFn>),
-    /// The address of the data of a symbol.
-    Symbol(String),
-    /// The address of constant bytes with this alignment.
-    Bytes(Vec<u8>, u64),
-    I32(i32),
-}
-
-/// A function `result name(params)` with its other locals and its body.
-pub(crate) struct Def<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) params: &'a [VTy],
-    pub(crate) result: Option<VTy>,
-    pub(crate) locals: &'a [VTy],
-    pub(crate) ops: &'a [Op],
-    pub(crate) agg: Option<&'a CAggSig>,
 }
 
 /// How a parameter of a body reaches it.
@@ -434,7 +414,6 @@ impl NativeModule {
                 height: 0,
                 result,
             }],
-            fn_result: result,
             ret: abi.result.clone(),
             reachable: true,
             dead_depth: 0,
@@ -507,7 +486,6 @@ struct Translator<'a> {
     vars: Vec<(Variable, Type)>,
     stack: Vec<Value>,
     frames: Vec<Frame>,
-    fn_result: Option<Type>,
     ret: ResultPass,
     reachable: bool,
     /// Blocks opened in unreachable code.
@@ -777,7 +755,7 @@ impl Translator<'_> {
                 return Ok(());
             }
             Op::CLong(value) => {
-                let t = match core::mem::size_of::<core::ffi::c_long>() {
+                let t = match crate::CodegenWasmJitFunctions::c_layout::long_size() {
                     8 => types::I64,
                     _ => types::I32,
                 };
@@ -1025,13 +1003,7 @@ impl Translator<'_> {
     /// A call of one of the `libm` functions the wasm module imports first.
     fn call(&mut self, index: u32) -> Result<()> {
         let (name, params, _) = BUILTINS.get(index as usize).ok_or_else(|| {
-            crate::CodegenWasmJitFunctions::note_decline(|| {
-                let rt = index as usize - BUILTINS.len();
-                match crate::CodegenWasmJitFunctions::RT_BUILTINS.get(rt) {
-                    Some(f) => f.0.to_string(),
-                    None => "call of a wasm function".to_string(),
-                }
-            });
+            crate::CodegenWasmJitFunctions::note_decline(|| "call of a wasm function".to_string());
             UNSUPPORTED
         })?;
         let params = vec![types::F64; params.len()];

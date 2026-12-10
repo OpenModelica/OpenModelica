@@ -216,6 +216,54 @@ fn emit_struct_array(ctx: &mut FnCtx, arr: u32, rec: &SigTy, input: bool) -> Res
     Ok((base, ext))
 }
 
+/// `extArg` of a String array: `data_of_string_c89_array`'s `const char**`,
+/// after the element count like [`emit_struct_array`], which a host that
+/// copies the strings needs. Returns the allocation and the `const char**`.
+fn emit_string_array(ctx: &mut FnCtx, arr: u32) -> (u32, u32) {
+    use we::Instruction as I;
+    let ptr = c_layout::ptr_size();
+    let (n, base, ext, s) = (
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(VTy::Ptr),
+        ctx.alloc_temp(VTy::Ptr),
+    );
+    ctx.emit(I::LocalGet(arr));
+    ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+    ctx.emit(I::LocalSet(n));
+    ctx.emit(Op::CSize(1));
+    ctx.emit(Op::CSize(8));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::I32Const(ptr as i32));
+    ctx.emit(I::I32Mul);
+    ctx.emit(I::I32Add);
+    ctx.emit(call("calloc", &[A::P, A::P], Some(A::P)));
+    ctx.emit(I::LocalSet(base));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(Op::CSize(0));
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::I32Add);
+    ctx.emit(Op::PtrStore(0));
+    ctx.emit(I::LocalGet(base));
+    ctx.emit(I::I32Const(8));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(ext));
+    // `omc_string_data`; an unset element stays NULL.
+    emit_each_element(ctx, arr, ext, n, ptr, |ctx, elem, c| {
+        ctx.emit(I::LocalGet(c));
+        ctx.emit(I::LocalGet(elem));
+        ctx.emit(Op::PtrLoad(0));
+        ctx.emit(I::LocalTee(s));
+        ctx.emit(I::I32Const(ptr as i32));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalGet(s));
+        ctx.emit(I::Select);
+        ctx.emit(Op::PtrStore(0));
+    });
+    (base, ext)
+}
+
 /// `extFunCallVarcopy` of an array of records: each C struct back into its
 /// element (`<R>_copy_from_external_p`).
 fn emit_struct_array_back(ctx: &mut FnCtx, ext: u32, arr: u32, rec: &SigTy) -> Result<()> {
@@ -259,7 +307,7 @@ fn emit_each_element(
     ctx.emit(I::I32GeS);
     ctx.emit(I::BrIf(1));
     ctx.emit(I::LocalGet(arr));
-    ctx.emit(Op::PtrLoad(c_arrays::DATA));
+    ctx.emit(Op::PtrLoad(c_arrays::data_off()));
     ctx.emit(I::LocalGet(k));
     ctx.emit(Op::PtrIndex(size));
     ctx.emit(I::LocalSet(elem));
@@ -306,8 +354,6 @@ fn arg_name(cref: &DAE::ComponentRef) -> Result<String> {
 pub(crate) fn compile_native_external(
     f: &SimCodeFunction::Function::Function,
     functions: &Arc<HashMap<String, c_runtime::CFunction>>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     unit: &IncludeUnit,
 ) -> Result<Vec<c_functions::NativeFunction>> {
     use SimCodeFunction::SimExtArg::SimExtArg as X;
@@ -393,7 +439,7 @@ pub(crate) fn compile_native_external(
         for (n, t) in outs.iter().chain(&bis).filter(|(_, t)| !is_record(t)) {
             c_functions::variable(n, t, n_params, &mut extra_locals, &mut locals, &mut flat, &mut arrays)?;
         }
-        let mut ctx = c_functions::native_ctx(locals, extra_locals, n_params, by_name, literals, flat, thread_data);
+        let mut ctx = c_functions::native_ctx(locals, extra_locals, n_params, flat, thread_data);
         ctx.native_fn = Some(c_functions::NativeFn {
             return_level: 0,
             functions: functions.clone(),
@@ -520,7 +566,7 @@ pub(crate) fn compile_native_external(
                 n_params + extra_locals.len() as u32 - 1
             })
             .collect();
-        let mut ctx = c_functions::native_ctx(locals, extra_locals, n_params, by_name, literals, HashMap::default(), 0);
+        let mut ctx = c_functions::native_ctx(locals, extra_locals, n_params, HashMap::default(), 0);
         for (n, t) in &frame_vars {
             let (local, _) = ctx.locals[n].clone();
             let vt = t.vty();
@@ -540,7 +586,6 @@ pub(crate) fn compile_native_external(
             stack_arrays: HashMap::default(),
         });
         // `outputAlloc`: the variables in initialization order.
-        let mut array_allocs = Vec::new();
         let mut done = Vec::new();
         let no_body: List<metamodelica::Ref<DAE::Statement>> = List::default();
         for v in &**variableDeclarations {
@@ -561,7 +606,7 @@ pub(crate) fn compile_native_external(
                     }
                     c_records::init_var(&mut ctx, v, local)?;
                 }
-                None => init_var(&mut ctx, v, &mut array_allocs, &mut done, &no_body)?,
+                None => init_var(&mut ctx, v, &mut done, &no_body)?,
             }
         }
         if f77 {
@@ -597,6 +642,8 @@ pub(crate) fn compile_native_external(
                 X::SIMEXTARG { cref, type_, .. } => {
                     let (p, t) = place(&mut ctx, cref)?;
                     match c_records::layout(&t) {
+                        // C returns nothing for a struct without members.
+                        Some(l) if is_record(&t) && l.size == 0 => None,
                         Some(l) if is_record(&t) => {
                             let ext = ctx.alloc_temp(VTy::Ptr);
                             ctx.emit(Op::CScratch(l.size.max(8)));
@@ -629,7 +676,7 @@ pub(crate) fn compile_native_external(
             // (array, allocation, C structs, record, output)
             let mut struct_arrays: Vec<(u32, u32, u32, SigTy, bool)> = Vec::new();
             let mut strings = Vec::new();
-            let mut string_arrays: Vec<(u32, u32, bool)> = Vec::new();
+            let mut string_arrays: Vec<(u32, u32, u32, bool)> = Vec::new();
             for a in &**extArgs {
                 match &**a {
                     X::SIMEXTARG {
@@ -654,20 +701,17 @@ pub(crate) fn compile_native_external(
                             continue;
                         }
                         let (elem, _) = c_arrays::value_array(&t).ok_or(NOT_LOWERED)?;
-                        // `data_of_string_c89_array`: the `char*` of the elements.
                         if *elem == SigTy::Str {
-                            let c89 = ctx.alloc_temp(VTy::Ptr);
-                            ctx.emit(I::LocalGet(src));
-                            ctx.emit(call("data_of_string_c89_array", &[A::Arr], Some(A::P)));
-                            ctx.emit(I::LocalTee(c89));
-                            string_arrays.push((src, c89, *outputIndex > 0));
+                            let (base, ext) = emit_string_array(&mut ctx, src);
+                            string_arrays.push((src, base, ext, *outputIndex > 0));
+                            ctx.emit(I::LocalGet(ext));
                             kinds.push(VTy::Ptr);
                             continue;
                         }
                         let _ = (outputIndex, c_arrays::short(elem)?);
                         // `data_of_<t>_c89_array` is `(arr).data`.
                         ctx.emit(I::LocalGet(src));
-                        ctx.emit(Op::PtrLoad(c_arrays::DATA));
+                        ctx.emit(Op::PtrLoad(c_arrays::data_off()));
                         kinds.push(VTy::Ptr);
                     }
                     X::SIMEXTARG {
@@ -702,7 +746,7 @@ pub(crate) fn compile_native_external(
                         if t == SigTy::Str && !by_pointer {
                             // `omc_string_data`: the bytes follow the length.
                             p.load(&mut ctx, VTy::Ptr);
-                            ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                            ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
                             ctx.emit(I::I32Add);
                             kinds.push(VTy::Ptr);
                         } else if by_pointer {
@@ -729,7 +773,7 @@ pub(crate) fn compile_native_external(
                         if t == SigTy::Str {
                             let s = c_runtime::emit_string(&mut ctx, exp)?;
                             ctx.emit(I::LocalGet(s));
-                            ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                            ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
                             ctx.emit(I::I32Add);
                             strings.push(s);
                             kinds.push(VTy::Ptr);
@@ -833,15 +877,14 @@ pub(crate) fn compile_native_external(
             for s in strings {
                 c_runtime::release_string(&mut ctx, s);
             }
-            // `unpack_string_array` of an output, then `extFunCallFree`.
-            for (arr, c89, output) in string_arrays {
+            for (arr, base, ext, output) in string_arrays {
                 if output {
                     ctx.emit(I::LocalGet(arr));
-                    ctx.emit(I::LocalGet(c89));
+                    ctx.emit(I::LocalGet(ext));
                     ctx.emit(call("unpack_string_array", &[A::P, A::P], None));
                 }
-                ctx.emit(I::LocalGet(c89));
-                ctx.emit(call("omc_rc_release", &[A::P], None));
+                ctx.emit(I::LocalGet(base));
+                ctx.emit(call("free", &[A::P], None));
             }
             for a in &**extArgs {
                 if let X::SIMEXTARG {
@@ -916,7 +959,7 @@ pub(crate) fn compile_native_external(
         c_arrays::release_slots(&mut ctx, &slots);
         let (locals, ops) = ctx.finish_native();
         c_functions::NativeFunction {
-            name: body_name,
+            name: body_name.clone(),
             params: vec![VTy::Ptr, VTy::Ptr],
             result: None,
             locals,
@@ -924,7 +967,43 @@ pub(crate) fn compile_native_external(
             agg: None,
         }
     };
-    Ok(vec![outer, body])
+    if !c_layout::is_wasm32() {
+        return Ok(vec![outer, body]);
+    }
+    let inner = format!("{body_name}_body");
+    let guard = exception_guard(body_name, &inner, extName);
+    Ok(vec![outer, guard, c_functions::NativeFunction { name: inner, ..body }])
+}
+
+/// In wasm a C++ exception the external function does not catch would unwind
+/// through the runtime: `omc_ext_try` runs the body `inner(threadData, frame)`
+/// and stops one, which then fails the call as a `ModelicaError`.
+fn exception_guard(name: String, inner: &str, ext_name: &str) -> c_functions::NativeFunction {
+    use we::Instruction as I;
+    let ops = vec![
+        Op::CFnAddr(Arc::new(CFn {
+            name: inner.to_string().into(),
+            params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+            result: None,
+            agg: None,
+        })),
+        I::LocalGet(0).into(),
+        I::LocalGet(1).into(),
+        call("omc_ext_try", &[A::P, A::P, A::P], Some(A::I)),
+        I::If(we::BlockType::Empty).into(),
+        Op::CStr(format!("external function `{ext_name}` ended with an exception it did not catch").into()),
+        call("ModelicaError", &[A::P], None),
+        I::End.into(),
+        I::End.into(),
+    ];
+    c_functions::NativeFunction {
+        name,
+        params: vec![VTy::Ptr, VTy::Ptr],
+        result: None,
+        locals: Vec::new(),
+        ops,
+        agg: None,
+    }
 }
 
 /// `extFunCallF77`: arrays in Fortran order in `_ext` copies, every other
@@ -1015,7 +1094,7 @@ fn emit_f77_call(
             } => {
                 let slot = *ext.get(&arg_name(cref)?).ok_or(NOT_LOWERED)?;
                 ctx.emit(I::LocalGet(slot));
-                ctx.emit(Op::PtrLoad(c_arrays::DATA));
+                ctx.emit(Op::PtrLoad(c_arrays::data_off()));
             }
             X::SIMEXTARG {
                 cref,
@@ -1034,7 +1113,7 @@ fn emit_f77_call(
                         ctx.emit(I::LocalGet(value));
                         ctx.emit(I::LocalSet(old));
                         ctx.emit(I::LocalGet(old));
-                        ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                        ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
                         ctx.emit(I::I32Add);
                         ctx.emit(I::LocalGet(old));
                         ctx.emit(Op::PtrLoad(0));
@@ -1043,7 +1122,7 @@ fn emit_f77_call(
                         c_runtime::release_string(ctx, old);
                     }
                     ctx.emit(I::LocalGet(value));
-                    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                    ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
                     ctx.emit(I::I32Add);
                 } else if *outputIndex > 0 {
                     let (_, slot, _) = outputs.iter().find(|(m, ..)| *m == n).ok_or(NOT_LOWERED)?;
@@ -1060,7 +1139,7 @@ fn emit_f77_call(
                 if t == SigTy::Str {
                     let s = c_runtime::emit_string(ctx, exp)?;
                     ctx.emit(I::LocalGet(s));
-                    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+                    ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
                     ctx.emit(I::I32Add);
                     strings.push(s);
                 } else {

@@ -3,7 +3,7 @@
 use super::*;
 
 /// Add `path` (a file, or a directory copied whole) under `resources/<path>`,
-/// keeping the absolute path so `rt_uri_to_filename` names it again at run time.
+/// keeping the absolute path, which the URI lookup at run time resolves again.
 pub(super) fn add_resource(entries: &mut Vec<(String, Vec<u8>)>, path: &str) {
     if openmodelica_wasi::fs::is_dir(path) {
         let Ok(dir) = openmodelica_wasi::fs::read_dir(path) else {
@@ -77,31 +77,4 @@ pub(super) fn write_directory(path: &str, entries: &[(String, Vec<u8>)]) -> Resu
         }
     }
     Ok(())
-}
-
-/// `CodegenWasmJit.emitMeFmu` / `emitCsFmu`: build the wasm FMU for `sim_code`
-/// and write it to `fmu_path`. Host-free: no `wasm-merge`, no `zip`.
-pub fn emitMeFmu(
-    sim_code: metamodelica::Ref<SimCode::SimCode>,
-    fmu_path: ArcStr,
-    _guid: ArcStr,
-    model_description: ArcStr,
-    ls_dae_manifest: ArcStr,
-    documentation_dir: ArcStr,
-    terminals_dir: ArcStr,
-    model_icon: ArcStr,
-    simulation_flags_json: ArcStr,
-) -> Result<()> {
-    emit_fmu(
-        sim_code,
-        fmu_path,
-        model_description,
-        ls_dae_manifest,
-        documentation_dir,
-        terminals_dir,
-        model_icon,
-        simulation_flags_json,
-        FMI3_ME_ADAPTER(),
-        "ME",
-    )
 }

@@ -28,14 +28,14 @@ mod wasmtime_impl {
     type Linker = wasmtime::Linker<HostState>;
 
     /// Borrow `(SliceMem, ctx)` from the caller, or ERRNO_FAULT if there is no
-    /// memory. A shared library imports the memory rather than exporting one, so
-    /// fall back to the one the engine registered for the run.
+    /// memory: the one the engine registered for the run, which every module of
+    /// the store shares and costs no lookup by name, else the caller's export.
     macro_rules! mem_ctx {
         ($caller:expr) => {{
             let mem = $caller
-                .get_export("memory")
-                .and_then(|e| e.into_memory())
-                .or_else(|| $caller.data().memory);
+                .data()
+                .memory
+                .or_else(|| $caller.get_export("memory").and_then(|e| e.into_memory()));
             match mem {
                 Some(m) => {
                     let (data, ctx) = m.data_and_store_mut(&mut $caller);
@@ -270,6 +270,15 @@ mod wasmtime_impl {
                 Err(wasmtime::Error::msg("wasi proc_exit"))
             },
         ))?;
+        // `raise`: the process ends as a signal would end it.
+        wt(linker.func_wrap(
+            m,
+            "proc_raise",
+            |mut c: Caller<'_, HostState>, sig: i32| -> std::result::Result<i32, wasmtime::Error> {
+                c.data_mut().wasi.exit_code = Some(128 + sig as u32);
+                Err(wasmtime::Error::msg("wasi proc_raise"))
+            },
+        ))?;
         // Extra preview1 imports the clang/wasi-libc ModelicaExternalC module pulls
         // in. Real: clock_res_get + fd_tell + pread/pwrite, which HDF5's sec2 driver
         // uses for every access. No-op success: advisory / sync / metadata ops.
@@ -414,12 +423,12 @@ mod wasmtime_impl {
             .map_err(|_| "CodegenWasmJit: wasm engine error")?;
         let start = instance
             .get_typed_func::<(), ()>(&mut store, "_start")
-            .map_err(|e| "module has no `_start")?;
+            .map_err(|_| "module has no `_start")?;
         match start.call(&mut store, ()) {
             Ok(()) => Ok(0),
             // A `proc_exit` unwinds as an error after setting `exit_code`; that is
             // a normal termination, not a trap.
-            Err(e) => match store.data().wasi.exit_code {
+            Err(_) => match store.data().wasi.exit_code {
                 Some(code) => Ok(code),
                 None => Err("wasi command trapped"),
             },
@@ -461,6 +470,13 @@ mod wasmer_impl {
         /// `memory` export). Must be set before any WASI import is invoked.
         pub fn set_memory(&mut self, memory: Memory) {
             self.memory = Some(memory);
+        }
+        /// What the guest passed to `proc_exit`, if it called it.
+        pub fn exit_code(&self) -> Option<u32> {
+            self.ctx.exit_code
+        }
+        pub fn memory(&self) -> Option<&Memory> {
+            self.memory.as_ref()
         }
     }
 
@@ -748,6 +764,17 @@ mod wasmer_impl {
                 },
             ),
         );
+        def(
+            "proc_raise",
+            Function::new_typed_with_env(
+                store,
+                env,
+                |mut env: FunctionEnvMut<Env>, sig: i32| -> std::result::Result<i32, RuntimeError> {
+                    env.data_mut().ctx.exit_code = Some(128 + sig as u32);
+                    Err(RuntimeError::new("wasi proc_raise"))
+                },
+            ),
+        );
         // Extra preview1 imports the clang/wasi-libc ModelicaExternalC module pulls in
         // (see add_to_linker). Real: clock_res_get + fd_tell + pread/pwrite, which HDF5's
         // sec2 driver uses for every access. No-op success: advisory / sync / metadata
@@ -952,16 +979,16 @@ mod wasmer_impl {
         let memory = instance
             .exports
             .get_memory("memory")
-            .map_err(|e| "no `memory` export")?
+            .map_err(|_| "no `memory` export")?
             .clone();
         env.as_mut(&mut store).memory = Some(memory);
         let start = instance
             .exports
             .get_typed_function::<(), ()>(&store, "_start")
-            .map_err(|e| "module has no `_start")?;
+            .map_err(|_| "module has no `_start")?;
         match start.call(&mut store) {
             Ok(()) => Ok(0),
-            Err(e) => match env.as_ref(&store).ctx.exit_code {
+            Err(_) => match env.as_ref(&store).ctx.exit_code {
                 Some(code) => Ok(code),
                 None => Err("wasi command trapped"),
             },

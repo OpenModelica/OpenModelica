@@ -8,15 +8,14 @@
 //!
 //! | `-s` | what runs |
 //! | --- | --- |
-//! | absent, or an ordinary solver | the artifact's own simulation runtime, in wasm |
+//! | absent, or an ordinary solver | the model this session exported, simulated as usual |
 //! | `fmi3:me[:solver]` | Model Exchange, this process integrating (DASKR by default; with `-daeMode`, IDA over the FMU's fmi-ls-dae residuals) |
 //! | `fmi3:cs` | Co-Simulation, the artifact integrating itself |
 //!
-//! The export takes one of two forms. `--fmuDirectory` writes the model kernel
-//! alone, unzipped, and the host links it against an adapter it compiled once
-//! ([`super::dylink_fmi`]) — what the library testing uses. Otherwise it is an
-//! fmi-ls-wasm component, which any FMI tool can also open. Every phase is timed
-//! and reported in the run's log; `HANDOFF-wasm-artifact.md` has the numbers.
+//! The FMU is an fmi-ls-wasm component, which any FMI tool can also open. An
+//! unzipped (`--fmuDirectory`) FMI 3.0 export holds the model module instead,
+//! which this omc links against the FMU runtime it compiled once
+//! ([`super::linked_fmi`]). Every phase is timed and reported in the run's log.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,15 +23,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use openmodelica_fmi::{Fmu, InterfaceKind};
-use openmodelica_fmi_driver::api::Fmi3;
 use openmodelica_fmi_driver::component::WasmArtifact;
 use openmodelica_fmi_driver::{Options, Solver, cs, me};
 use openmodelica_sim_meta::omclog;
-use openmodelica_wasm_jit::sim_runtime::ArtifactLib;
 
-use super::dylink_fmi::DylinkInstance;
-
-use super::{split_simflags, write_output};
+use super::split_simflags;
 
 /// Artifacts this omc has already compiled, by where they were written.
 ///
@@ -159,11 +154,7 @@ pub fn translated(path: &Path, simflags: &str) -> Option<String> {
         return None;
     }
     let prefix = path.file_stem()?.to_str()?.to_string();
-    super::sim_models()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains_key(&prefix)
-        .then_some(prefix)
+    super::c_model::is_compiled(&prefix).then_some(prefix)
 }
 
 /// The result name `simulate` derived from `resimulateExecutable` (`M.fmu_res.mat`),
@@ -187,18 +178,6 @@ fn result_path(flags: &openmodelica_sim_meta::simflags::SimFlags, derived: &str)
     }
 }
 
-/// Which form the export took: a component this omc instantiates, or a model
-/// kernel it links against the adapter itself.
-enum Form {
-    Component(Arc<WasmArtifact>),
-    Dylink {
-        model: Vec<u8>,
-        ext: Vec<ArtifactLib>,
-        external_c: bool,
-        lapack: bool,
-    },
-}
-
 struct Loaded {
     /// Where the artifact's files are: itself when it was exported unzipped, the
     /// directory it was unpacked into otherwise.
@@ -208,76 +187,15 @@ struct Loaded {
     load_ms: f64,
 }
 
-thread_local! {
-    /// The linked artifact this omc has standing, and where it came from.
-    ///
-    /// Linking is a relocation pass over the adapter and the model's libraries,
-    /// proportional to their size — 75 ms for the adapter alone, 660 ms with
-    /// `Modelica.Utilities`' tables. The three runs of one artifact are three
-    /// `simulate` calls in one omc, so they share it: the FMI instance is freed
-    /// and made again between them, which is what `fmi3FreeInstance` is for.
-    static LINKED: std::cell::RefCell<Option<(PathBuf, DylinkInstance)>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-impl Loaded {
-    fn resources(&self) -> String {
-        let r = self.dir.join("resources");
-        if r.is_dir() {
-            r.to_string_lossy().into_owned()
-        } else {
-            "/".to_string()
-        }
-    }
-
-    /// Run `f` against the linked artifact, standing or newly linked. The adapter
-    /// it links against is a fixed library, so linking compiles only the model.
-    fn with_dylink<R>(
-        &self,
-        f: impl FnOnce(&mut DylinkInstance) -> std::result::Result<R, String>,
-    ) -> std::result::Result<R, String> {
-        let Form::Dylink {
-            model,
-            ext,
-            external_c,
-            lapack,
-        } = &self.form
-        else {
-            return Err("wasm artifact: not a linkable artifact".to_string());
-        };
-        let standing = LINKED.with(|c| {
-            let mut c = c.borrow_mut();
-            match &*c {
-                Some((p, _)) if *p == self.dir => c.take().map(|(_, i)| i),
-                _ => None,
-            }
-        });
-        let mut inst = match standing {
-            Some(mut i) => {
-                // A run of its own: the previous one's FMI instance goes first.
-                i.free_instance();
-                i
-            }
-            None => DylinkInstance::load(
-                model,
-                compiled_kernel(model),
-                ext,
-                *external_c,
-                *lapack,
-                &self.resources(),
-            )
-            .map_err(|e| e.to_string())?,
-        };
-        let out = f(&mut inst);
-        LINKED.with(|c| *c.borrow_mut() = Some((self.dir.clone(), inst)));
-        out
-    }
+enum Form {
+    Component(Arc<WasmArtifact>),
+    #[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
+    Linked(Vec<u8>),
 }
 
 impl Loaded {
     /// The model description, which only the FMI interfaces need — and which is
-    /// megabytes of XML for a big model, so the artifact's own runtime never
-    /// parses it.
+    /// megabytes of XML for a big model, so only a run of them parses it.
     fn model_description(&self) -> std::result::Result<Fmu, String> {
         Fmu::from_dir(&self.dir).map_err(|e| format!("wasm artifact {}: {e}", self.dir.display()))
     }
@@ -297,6 +215,18 @@ fn platform() -> Option<&'static str> {
 /// `.cwasm` per run is most of what a short simulation would otherwise cost.
 fn load(path: &Path) -> std::result::Result<Loaded, String> {
     let t = Instant::now();
+    #[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
+    if let Some(model) = linked_model(path) {
+        return Ok(Loaded {
+            dir: path.to_path_buf(),
+            how: format!(
+                "model module linked against the cached FMU runtime{}",
+                mb(model.len() as u64)
+            ),
+            form: Form::Linked(model),
+            load_ms: ms(t),
+        });
+    }
     if let Some(artifact) = recall(path) {
         // Compiled before it was packed; its files are read from the unpacked copy.
         let dir = if path.is_dir() {
@@ -324,43 +254,6 @@ fn load(path: &Path) -> std::result::Result<Loaded, String> {
         let unpacked = unpack(path, &dir)?;
         (dir, unpacked)
     };
-    // The linkable form: the model kernel alone, which this omc links against the
-    // adapter it has already compiled. Nothing here is compiled but the model.
-    if let Some(model) = dylink_model(&dir) {
-        let manifest = std::fs::read_to_string(dir.join("resources/artifact.json")).unwrap_or_default();
-        let flag = |k: &str| manifest.contains(&format!("\"{k}\": true"));
-        let mut ext = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(dir.join("resources/ext")) {
-            let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-            paths.sort();
-            for p in paths {
-                let name = p
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                if let Ok(bytes) = std::fs::read(&p) {
-                    let fixed = name != super::NATIVE_STUB;
-                    ext.push(ArtifactLib { name, bytes, fixed });
-                }
-            }
-        }
-        let size = model.len();
-        return Ok(Loaded {
-            dir,
-            form: Form::Dylink {
-                model,
-                ext,
-                external_c: flag("externalC"),
-                lapack: flag("lapack"),
-            },
-            how: format!(
-                "model kernel linked against the cached adapter{}{}",
-                mb(size as u64),
-                if unpacked { ", unpacked here" } else { "" }
-            ),
-            load_ms: ms(t),
-        });
-    }
     // What `Modelica.Utilities.Files.loadResource` and a file-backed table read
     // through: the component sees this directory as its own root.
     let resources = dir.join("resources");
@@ -419,22 +312,42 @@ fn load(path: &Path) -> std::result::Result<Loaded, String> {
     })
 }
 
-fn dylink_model(dir: &Path) -> Option<Vec<u8>> {
-    let d = dir.join(super::DYLINK_DIR);
-    let entry = std::fs::read_dir(d)
+/// The model module of an unzipped export in the linked form.
+#[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
+fn linked_model(path: &Path) -> Option<Vec<u8>> {
+    let entry = std::fs::read_dir(path.join(super::c_fmu::LINKED_DIR))
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "wasm"))?;
+        .find(|p| p.is_file() && p.extension().is_some_and(|e| e == "wasm"))?;
     std::fs::read(entry).ok()
 }
 
-/// The module this omc compiled for `model` when it exported it, so linking the
-/// artifact does not compile the model a second time.
-fn compiled_kernel(model: &[u8]) -> Option<wasmtime::Module> {
-    let models = super::sim_models().lock().unwrap_or_else(|e| e.into_inner());
-    let kept = models.values().find(|m| m.wasm.as_slice() == model)?;
-    kept.prepared.lock().unwrap_or_else(|e| e.into_inner()).clone()
+/// The table of the external functions the natives stub among `libs` serves,
+/// its libraries named by where they are in `dir`'s directory for this platform.
+#[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
+fn linked_natives(libs: &[super::ExtLibrary], dir: &Path) -> std::result::Result<Option<String>, String> {
+    let Some(table) = libs
+        .iter()
+        .find_map(|l| openmodelica_wasm_jit::dylink::custom_section(&l.bytes, super::ext_libs::NATIVES_SECTION))
+    else {
+        return Ok(None);
+    };
+    let bin = platform()
+        .map(|p| dir.join(p))
+        .filter(|d| d.is_dir())
+        .ok_or_else(|| format!("wasm artifact {}: no native code for this platform", dir.display()))?;
+    let bin = std::fs::canonicalize(&bin).unwrap_or(bin);
+    let lines: Vec<String> = String::from_utf8_lossy(table)
+        .lines()
+        .map(
+            |l| match l.strip_prefix("lib ").and_then(|p| Path::new(p).file_name()) {
+                Some(file) => format!("lib {}", bin.join(file).display()),
+                None => l.to_string(),
+            },
+        )
+        .collect();
+    Ok(Some(lines.join("\n")))
 }
 
 /// Where the artifact is unpacked, beside itself so a second run finds it there.
@@ -493,6 +406,8 @@ fn ms(t: Instant) -> f64 {
 /// the caller puts in `<prefix>.log`.
 pub fn run(path: &Path, face: Face, result_file: &str, simflags: &str) -> (std::result::Result<(), String>, String) {
     let mut log = String::new();
+    // The artifact's platform libraries resolve the C runtime's `ModelicaError`.
+    openmodelica_util::dynload::ensure_sim_libs();
     let loaded = match load(path) {
         Ok(l) => l,
         Err(e) => return (Err(e), log),
@@ -506,14 +421,11 @@ pub fn run(path: &Path, face: Face, result_file: &str, simflags: &str) -> (std::
         Ok(f) => f,
         Err(e) => return (Err(e), log),
     };
-    // Neither the in-wasm runtime nor the FMI driver has a regex engine, so the
-    // pattern is compiled here: the runtime asks per name through
-    // `rt_host_name_matches`, the masters filter their columns. `Regex` is not
-    // `Clone`, hence one compile per consumer.
-    openmodelica_wasm_jit::host::set_output_filter(compile_output_filter(&flags, &mut log));
     let out = result_path(&flags, result_file);
     let res = match face {
-        Face::Simulation => run_simulation(&loaded, &flags, &out, simflags, &mut log),
+        Face::Simulation => Err("this FMU's own simulation runs only in the session that exported it; \
+             use `-s fmi3:me` or `-s fmi3:cs` to run it through its FMI interface"
+            .to_string()),
         Face::ModelExchange(solver) => {
             // A bare `fmi3:me` integrates with the model's own `-s`, as the standalone would.
             let solver = match (solver, flags.dae_mode) {
@@ -580,124 +492,6 @@ fn compile_output_filter(
             ));
             None
         }
-    }
-}
-
-/// The artifact's own simulation runtime.
-fn run_simulation(
-    loaded: &Loaded,
-    flags: &openmodelica_sim_meta::simflags::SimFlags,
-    out: &str,
-    simflags: &str,
-    log: &mut String,
-) -> std::result::Result<(), String> {
-    let args = split_simflags(simflags);
-    let t = Instant::now();
-    let run = match &loaded.form {
-        Form::Component(a) => {
-            let r = a.run_simulation(&args);
-            let (output, fmi_log) = match &r {
-                Ok(r) => (&r.output, &r.log),
-                Err(f) => (&f.output, &f.log),
-            };
-            log.push_str(output);
-            for (_, category, message) in fmi_log {
-                log.push_str(&format!("LOG_STDOUT        | info    | {category}: {message}\n"));
-            }
-            let r = r.map_err(|f| f.error.to_string())?;
-            super::dylink_fmi::SimRun {
-                file: r.file,
-                linear_file: r.linear_file,
-                prof_files: r.prof_files,
-                prof_html: r.prof_html,
-                rows: r.rows,
-                solver: r.solver,
-            }
-        }
-        Form::Dylink { .. } => {
-            // The model's `LOG_*`/asserts/`Streams.print` go to the artifact's
-            // WASI stdout; fold them into the run's log as the other forms do.
-            openmodelica_wasi::wasi::start_stdout_capture();
-            let r = loaded.with_dylink(|i| i.run_simulation(&args).map_err(|e| e.to_string()));
-            log.push_str(&openmodelica_wasi::wasi::take_stdout_capture());
-            r?
-        }
-    };
-    let elapsed = ms(t);
-    log.push_str(&format!(
-        "LOG_STDOUT        | info    | in-wasm simulation ({}) wrote {} rows{}\n",
-        run.solver,
-        run.rows,
-        took(elapsed)
-    ));
-    if let Some((name, content)) = &run.linear_file {
-        let path = match &flags.output_path {
-            Some(dir) => format!("{dir}/{name}"),
-            None => name.clone(),
-        };
-        write_output(&path, content.as_bytes()).map_err(|e| format!("cannot write {path}: {e}"))?;
-    }
-    place_prof_files(&run, log);
-    if run.file.is_empty() {
-        return Ok(());
-    }
-    write_output(out, &run.file).map_err(|e| format!("cannot write {out}: {e}"))
-}
-
-/// `+profiling`'s report: the run generated the five files inside the artifact
-/// (their names already carry `-outputPath`, as C's do), so they only need placing
-/// here — and `gnuplot` and `xsltproc` running over them for `blocks+html`, which
-/// a wasm module cannot do itself.
-fn place_prof_files(run: &super::dylink_fmi::SimRun, log: &mut String) {
-    let mut prefix = String::new();
-    for (name, content) in &run.prof_files {
-        if let Err(e) = write_output(name, content) {
-            log.push_str(&format!("LOG_STDOUT        | warning | cannot write {name}: {e}\n"));
-            return;
-        }
-        if let Some(p) = name.strip_suffix("_prof.xml") {
-            prefix = p.to_string();
-        }
-    }
-    if prefix.is_empty() || !run.prof_html {
-        return;
-    }
-    let cmd = format!("gnuplot {prefix}_prof.plt");
-    if !run_shell(&cmd) {
-        log.push_str(&format!("LOG_STDOUT        | warning | Plot command failed: {cmd}\n"));
-    }
-    let failure = match openmodelica_util::Settings::getInstallationDirectoryPath() {
-        Ok(home) => {
-            let xsl = format!("{home}/share/omc/scripts/default_profiling.xsl");
-            let cmd = format!("xsltproc -o {prefix}_prof.html {xsl} {prefix}_prof.xml");
-            (!run_shell(&cmd)).then_some(cmd)
-        }
-        Err(_) => Some("OPENMODELICAHOME missing".to_string()),
-    };
-    if let Some(cmd) = failure {
-        log.push_str(&format!(
-            "LOG_STDOUT        | warning | Failed to generate html version of profiling results: {cmd}\n"
-        ));
-    }
-}
-
-/// C's `system(cmd)`, for the two commands above. The wasm omc build has no
-/// processes to run, so the plots stay undrawn there — as they do for the C target
-/// on a machine without gnuplot.
-fn run_shell(cmd: &str) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::process::Command::new("sh")
-            .arg("-c")
-            .arg(cmd)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = cmd;
-        false
     }
 }
 
@@ -797,54 +591,52 @@ fn run_fmi(
         opts.result_file = Some(PathBuf::from(out));
     }
     let t = Instant::now();
+    let name = instance_name(md);
     let (mut recorder, summary, elapsed) = match &loaded.form {
         Form::Component(a) => {
             let mut inst = match kind {
-                InterfaceKind::ModelExchange => a.model_exchange(&instance_name(md), opts.logging_on),
-                _ => a.co_simulation(&instance_name(md), opts.logging_on, opts.event_mode),
+                InterfaceKind::ModelExchange => a.model_exchange(&name, &md.instantiation_token, opts.logging_on),
+                _ => a.co_simulation(&name, &md.instantiation_token, opts.logging_on, opts.event_mode),
             }
             .map_err(|e| e.to_string())?;
-            log.push_str(&format!(
-                "LOG_STDOUT        | info    | {} instantiated{}\n",
-                kind.as_str(),
-                took(ms(t))
-            ));
-            let t = Instant::now();
-            // Drained before the failure propagates: what the FMU printed on the
-            // way to it is the only account of why.
-            let driven = drive(&mut inst, kind, md, &opts);
-            let elapsed = ms(t);
-            log.push_str(&inst.output());
-            for (_, category, message) in inst.take_log() {
-                log.push_str(&format!("LOG_STDOUT        | info    | {category}: {message}\n"));
-            }
-            let (r, s, events) = driven?;
-            log.push_str(&events);
-            (r, s, elapsed)
+            instantiated(log, kind, t);
+            drive_logged(&mut inst, |i| i.output(), kind, md, &opts, log)?
         }
-        Form::Dylink { .. } => {
-            let mut linked_ms = 0.0;
-            openmodelica_wasi::wasi::start_stdout_capture();
-            let driven = loaded.with_dylink(|inst| {
-                match kind {
-                    InterfaceKind::ModelExchange => inst.instantiate_me(&instance_name(md), opts.logging_on),
-                    _ => inst.instantiate_cs(&instance_name(md), opts.logging_on, opts.event_mode),
-                }
-                .map_err(|e| e.to_string())?;
-                linked_ms = ms(t);
-                let t = Instant::now();
-                let (r, s, events) = drive(inst, kind, md, &opts)?;
-                Ok((r, s, events, ms(t)))
-            });
-            log.push_str(&openmodelica_wasi::wasi::take_stdout_capture());
-            let (r, s, events, e) = driven?;
-            log.push_str(&events);
-            log.push_str(&format!(
-                "LOG_STDOUT        | info    | {} instantiated{}\n",
-                kind.as_str(),
-                took(linked_ms)
-            ));
-            (r, s, e)
+        #[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
+        Form::Linked(model) => {
+            let linked = loaded.dir.join(super::c_fmu::LINKED_DIR);
+            let (libs, env, _) = super::c_model::libraries_of(model, Some(&linked.join("lib")));
+            let natives = linked_natives(&libs, &linked)?;
+            let libs = libs
+                .into_iter()
+                .map(|l| openmodelica_wasm_jit::dylink_engine::Library {
+                    name: l.name,
+                    bytes: l.bytes,
+                    fixed: l.fixed,
+                })
+                .collect();
+            let resources = loaded.dir.join("resources");
+            let root = if resources.is_dir() {
+                resources
+            } else {
+                loaded.dir.clone()
+            };
+            let root = std::fs::canonicalize(&root).unwrap_or(root);
+            let cs = (!matches!(kind, InterfaceKind::ModelExchange)).then_some(opts.event_mode);
+            let mut inst = super::linked_fmi::LinkedInstance::instantiate(
+                model,
+                libs,
+                env,
+                natives.as_deref(),
+                &root.to_string_lossy(),
+                &name,
+                &md.instantiation_token,
+                opts.logging_on,
+                cs,
+            )
+            .map_err(|e| e.to_string())?;
+            instantiated(log, kind, t);
+            drive_logged(&mut inst, |i| i.output(), kind, md, &opts, log)?
         }
     };
     log.push_str(&format!(
@@ -854,6 +646,39 @@ fn run_fmi(
         took(elapsed)
     ));
     recorder.finish().map_err(|e| format!("cannot write {out}: {e}"))
+}
+
+fn instantiated(log: &mut String, kind: InterfaceKind, t: Instant) {
+    log.push_str(&format!(
+        "LOG_STDOUT        | info    | {} instantiated{}\n",
+        kind.as_str(),
+        took(ms(t))
+    ));
+}
+
+/// [`drive`], with what the FMU printed and logged on the way, drained before a
+/// failure propagates: that is the only account of why.
+fn drive_logged<T>(
+    inst: &mut T,
+    output: impl FnOnce(&mut T) -> String,
+    kind: InterfaceKind,
+    md: &openmodelica_fmi::ModelDescription,
+    opts: &Options,
+    log: &mut String,
+) -> std::result::Result<(openmodelica_fmi_driver::record::Recorder, String, f64), String>
+where
+    T: openmodelica_fmi_driver::api::Fmi3ModelExchange + openmodelica_fmi_driver::api::Fmi3CoSimulation,
+{
+    let t = Instant::now();
+    let driven = drive(inst, kind, md, opts);
+    let elapsed = ms(t);
+    log.push_str(&output(inst));
+    for (_, category, message) in inst.take_log() {
+        log.push_str(&format!("LOG_STDOUT        | info    | {category}: {message}\n"));
+    }
+    let (r, s, events) = driven?;
+    log.push_str(&events);
+    Ok((r, s, elapsed))
 }
 
 /// Run one of the two FMI interfaces to the end, whichever backend serves it.

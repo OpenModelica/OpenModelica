@@ -32,15 +32,7 @@ fn scalar(t: &SigTy) -> bool {
 /// Whether native code passes and calls a function value of type `t`.
 pub(crate) fn lowered(t: &SigTy) -> bool {
     matches!(t, SigTy::Func { params, results }
-        if params.iter().all(scalar) && results.iter().all(scalar) && results.len() <= 1)
-}
-
-fn block_type(results: &[SigTy]) -> we::BlockType {
-    match results.first() {
-        Some(SigTy::Real) => we::BlockType::Result(we::ValType::F64),
-        Some(_) => we::BlockType::Result(we::ValType::I32),
-        None => we::BlockType::Empty,
-    }
+        if params.iter().all(c_runtime::c_param) && results.iter().all(c_runtime::c_value) && results.len() <= 1)
 }
 
 /// A function value passed to a function: a local that points at its closure.
@@ -100,8 +92,8 @@ fn env_member(t: &SigTy) -> Result<(u32, u32)> {
     match t {
         SigTy::Real => Ok((8, 8)),
         SigTy::Int | SigTy::Bool => Ok((4, 4)),
-        SigTy::Ptr => Ok((8, 8)),
-        _ if c_arrays::scalar_array(t).is_some() => Ok((c_arrays::BASE_ARRAY_SIZE, 8)),
+        SigTy::Ptr => Ok((c_layout::ptr_size(), c_layout::ptr_size())),
+        _ if c_arrays::scalar_array(t).is_some() => Ok((c_arrays::base_array_size(), 8)),
         _ if flat_fields(t).is_some() => Ok((c_runtime::c_struct(flat_fields(t).ok_or("")?).size, 8)),
         _ => match c_records::struct_record(t) {
             Some(l) => Ok((l.size, 8)),
@@ -130,7 +122,12 @@ fn emit_closure(
         .c_function(&mangled)
         .ok_or("CodegenNative: function value of a function that is not one of the C functions")?;
     let f = &functions[&mangled];
-    if f.constructor || f.results.len() > 1 || !f.params.iter().chain(&f.results).all(closure_value) {
+    if f.constructor
+        || f.results.len() > 1
+        || !f.params.iter().all(scalar_or_array)
+        || !f.results.iter().all(c_runtime::c_value)
+    {
+        note_decline(|| format!("function value of {mangled}: its inputs or outputs"));
         return Err("CodegenNative: function value not lowered");
     }
     let call = f.call.clone();
@@ -140,12 +137,14 @@ fn emit_closure(
     ctx.emit(I::LocalGet(clo));
     ctx.emit(Op::CSize(0));
     ctx.emit(Op::PtrStore(0));
-    let SigTy::Func { params, results } = closures::reference_sigty(ty)? else {
-        return Err("CodegenNative: function value not lowered");
-    };
-    if !params.iter().chain(results.iter()).all(scalar) {
+    let t = closures::reference_sigty(ty)?;
+    if !lowered(&t) {
+        note_decline(|| format!("function value of {mangled}: its type"));
         return Err("CodegenNative: function value not lowered");
     }
+    let SigTy::Func { params, .. } = t else {
+        return Err("CodegenNative: function value not lowered");
+    };
     if matches!(ty, DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. }) {
         ctx.emit(I::LocalGet(clo));
         ctx.emit(Op::CFnAddr(call));
@@ -218,7 +217,7 @@ fn emit_closure(
             ctx.emit(I::I32Const(*off as i32));
             ctx.emit(I::I32Add);
             ctx.emit(I::LocalSet(dst));
-            c_records::copy_bytes(ctx, src, dst, c_arrays::BASE_ARRAY_SIZE);
+            c_records::copy_bytes(ctx, src, dst, c_arrays::base_array_size());
             continue;
         }
         ctx.emit(I::LocalGet(env));
@@ -226,25 +225,31 @@ fn emit_closure(
         coerce(ctx, w, t.wty());
         ctx.emit(c_runtime::scalar_store(t.vty(), *off));
     }
-    // `closure<N>_<f>(threadData, env, <residual arguments>)`.
+    // `closure<N>_<f>([result,] threadData, env, <residual arguments>)`.
     let name = format!(
         "closure{}_{}",
         CLOSURES.fetch_add(1, Ordering::Relaxed),
         f.name.strip_prefix("omc_").unwrap_or(&f.name)
     );
-    let mut thunk_params = vec![VTy::Ptr, VTy::Ptr];
+    let sret = call.agg.as_ref().and_then(|a| a.result.clone());
+    let td = sret.is_some() as u32;
+    let mut thunk_params = vec![VTy::Ptr; td as usize + 2];
     thunk_params.extend(params.iter().map(SigTy::vty));
-    let result = results.first().map(SigTy::vty);
-    let mut ops: Vec<Op> = vec![I::LocalGet(0).into()];
+    let result = call.result;
+    let mut ops: Vec<Op> = Vec::new();
+    if sret.is_some() {
+        ops.push(I::LocalGet(0).into());
+    }
+    ops.push(I::LocalGet(td).into());
     for (i, t) in f.params.iter().enumerate() {
         match applied.iter().position(|a| *a == i) {
             Some(k) if by_address(t) => {
-                ops.push(I::LocalGet(1).into());
+                ops.push(I::LocalGet(td + 1).into());
                 ops.push(I::I32Const(offs[k] as i32).into());
                 ops.push(I::I32Add.into());
             }
             Some(k) => {
-                ops.push(I::LocalGet(1).into());
+                ops.push(I::LocalGet(td + 1).into());
                 ops.push(c_runtime::scalar_load(t.vty(), offs[k]));
             }
             None => {
@@ -252,17 +257,23 @@ fn emit_closure(
                     .iter()
                     .position(|n| *n == all[i])
                     .ok_or("CodegenNative: function value disagrees with the function")?;
-                ops.push(I::LocalGet(2 + r as u32).into());
+                ops.push(I::LocalGet(td + 2 + r as u32).into());
             }
         }
     }
     ops.push(Op::CCall(call));
     ops.push(I::End.into());
+    let agg = sret.map(|r| {
+        Arc::new(CAggSig {
+            params: vec![None; thunk_params.len()],
+            result: Some(r),
+        })
+    });
     let thunk = Arc::new(CFn {
         name: name.clone().into(),
         params: thunk_params.clone().into(),
         result,
-        agg: None,
+        agg: agg.clone(),
     });
     MADE.with(|m| {
         m.borrow_mut().push(NativeFunction {
@@ -271,7 +282,7 @@ fn emit_closure(
             result,
             locals: Vec::new(),
             ops,
-            agg: None,
+            agg,
         })
     });
     ctx.emit(I::LocalGet(clo));
@@ -283,76 +294,114 @@ fn emit_closure(
     Ok(clo)
 }
 
-fn closure_value(t: &SigTy) -> bool {
+/// An external object is captured as its pointer.
+fn scalar_or_array(t: &SigTy) -> bool {
     scalar(t) || *t == SigTy::Ptr || by_address(t)
 }
 
-/// A call through the function value in the variable `name`: a closure takes
-/// its environment after `threadData`.
-pub(super) fn emit_call(ctx: &mut FnCtx, name: &str, args: &List<metamodelica::Ref<DAE::Exp>>) -> Result<Vec<SigTy>> {
-    let Some((local, SigTy::Func { params, results })) = ctx.locals.get(name).cloned() else {
+/// A call through the function value in the variable `name`, with outputs as
+/// [`c_runtime::emit_function_call_values`] gives them, and their types.
+pub(super) fn emit_call_values(
+    ctx: &mut FnCtx,
+    name: &str,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    ty: &DAE::Type,
+) -> Result<(Vec<Vec<u32>>, Vec<SigTy>)> {
+    let Some((local, t @ SigTy::Func { .. })) = ctx.locals.get(name).cloned() else {
         return Err("CodegenNative: call of a function value not lowered");
     };
-    if !lowered(&SigTy::Func {
-        params: params.clone(),
-        results: results.clone(),
-    }) {
+    let SigTy::Func { params, results } = &t else {
+        return Err("CodegenNative: call of a function value not lowered");
+    };
+    if !lowered(&t) {
         return Err("CodegenNative: call of a function value not lowered");
     }
-    let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
-    if argv.len() != params.len() {
-        return Err("CodegenNative: call of a function value not lowered");
+    let f = c_runtime::CFunction {
+        name: String::new(),
+        call: Arc::new(c_runtime::c_signature(String::new(), params, results)),
+        params: params.to_vec(),
+        results: results.to_vec(),
+        constructor: false,
+        index: -1,
+    };
+    let outs = c_runtime::emit_call_values(ctx, &f, args, ty, Some(local))?;
+    Ok((outs, results.to_vec()))
+}
+
+/// A call through the function value in the variable `name` with scalar
+/// outputs, which are left on the stack.
+pub(super) fn emit_call(
+    ctx: &mut FnCtx,
+    name: &str,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    ty: &DAE::Type,
+) -> Result<Vec<SigTy>> {
+    let (outs, results) = emit_call_values(ctx, name, args, ty)?;
+    if !results
+        .iter()
+        .all(|r| scalar(r) || matches!(r, SigTy::Str | SigTy::Ptr))
+    {
+        return Err("CodegenNative: a record value is not lowered here");
     }
-    let mut temps = Vec::new();
-    for (a, p) in argv.iter().zip(params.iter()) {
-        let w = compile_exp(ctx, a)?;
-        coerce(ctx, w, p.wty());
-        let t = ctx.alloc_temp(p.vty());
-        ctx.emit(I::LocalSet(t));
-        temps.push(t);
+    for v in outs.into_iter().flatten() {
+        ctx.emit(I::LocalGet(v));
     }
+    Ok(results)
+}
+
+/// The call of `call`'s signature through the closure in `clo`: C's
+/// `daeExpCallFunctionReference`, a closure without an environment is the
+/// function itself. `dest` is where a struct result goes; `vals` are the
+/// arguments after `threadData` (and the environment).
+pub(super) fn emit_indirect(ctx: &mut FnCtx, clo: u32, call: &CFn, dest: Option<u32>, vals: &[u32]) {
     let (env, fnp) = (ctx.alloc_temp(VTy::Ptr), ctx.alloc_temp(VTy::Ptr));
-    ctx.emit(I::LocalGet(local));
+    ctx.emit(I::LocalGet(clo));
     ctx.emit(Op::PtrLoad(ENV));
     ctx.emit(I::LocalSet(env));
-    ctx.emit(I::LocalGet(local));
+    ctx.emit(I::LocalGet(clo));
     ctx.emit(Op::PtrLoad(FN));
     ctx.emit(I::LocalSet(fnp));
-    let result = results.first().map(SigTy::vty);
-    let call = |ctx: &mut FnCtx, with_env: bool| {
-        let mut vtys = vec![VTy::Ptr];
+    let result = call.result.map(|vt| ctx.alloc_temp(vt));
+    let emit = |ctx: &mut FnCtx, with_env: bool| {
+        let mut params = call.params.to_vec();
+        let mut agg = call.agg.as_deref().map(|a| (a.params.clone(), a.result.clone()));
+        if with_env {
+            let at = dest.is_some() as usize + 1;
+            params.insert(at, VTy::Ptr);
+            if let Some((p, _)) = agg.as_mut() {
+                p.insert(at, None);
+            }
+        }
+        if let Some(d) = dest {
+            ctx.emit(I::LocalGet(d));
+        }
         ctx.emit_thread_data();
         if with_env {
-            vtys.push(VTy::Ptr);
             ctx.emit(I::LocalGet(env));
         }
-        for (t, p) in temps.iter().zip(params.iter()) {
-            vtys.push(p.vty());
-            ctx.emit(I::LocalGet(*t));
+        for v in vals {
+            ctx.emit(I::LocalGet(*v));
         }
         ctx.emit(I::LocalGet(fnp));
         ctx.emit(Op::CCallPtr(Arc::new(CFn {
             name: "".into(),
-            params: vtys.into(),
-            result,
-            agg: None,
+            params: params.into(),
+            result: call.result,
+            agg: agg.map(|(params, result)| Arc::new(CAggSig { params, result })),
         })));
+        if let Some(t) = result {
+            ctx.emit(I::LocalSet(t));
+        }
     };
     ctx.emit(I::LocalGet(env));
     ctx.emit(Op::CSize(0));
     ctx.emit(I::I32Eq);
-    ctx.emit(I::If(block_type(&results)));
-    call(ctx, false);
+    ctx.emit(I::If(we::BlockType::Empty));
+    emit(ctx, false);
     ctx.emit(I::Else);
-    call(ctx, true);
+    emit(ctx, true);
     ctx.emit(I::End);
-    if let Some(vt) = result {
-        let t = ctx.alloc_temp(vt);
-        ctx.emit(I::LocalSet(t));
-        ctx.emit_error_check();
+    if let Some(t) = result {
         ctx.emit(I::LocalGet(t));
-    } else {
-        ctx.emit_error_check();
     }
-    Ok((*results).clone())
 }

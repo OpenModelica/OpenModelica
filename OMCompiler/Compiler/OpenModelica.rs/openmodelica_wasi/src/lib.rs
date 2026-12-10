@@ -231,14 +231,17 @@ pub fn realtime_nanos() -> u64 {
     now_since_epoch().as_nanos() as u64
 }
 
+/// `std::time::Instant`, which panics on wasm32-unknown-unknown: `web-time`'s
+/// there (`performance.now`).
+#[cfg(not(target_arch = "wasm32"))]
+pub use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+pub use web_time::Instant;
+
 /// Monotonic time in nanoseconds since the first call (WASI `MONOTONIC`). Backed
 /// by `Instant` (`performance.now` on web): high-resolution and never runs
 /// backwards, unlike the wall clock — the right source for measuring elapsed time.
 pub fn monotonic_nanos() -> u64 {
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
-    #[cfg(target_arch = "wasm32")]
-    use web_time::Instant;
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }

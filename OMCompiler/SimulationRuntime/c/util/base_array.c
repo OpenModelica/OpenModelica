@@ -620,6 +620,21 @@ void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec,
     }
 }
 
+/* source[start:stop] of an array of scalars, as index_alloc_<t>_array makes
+   it from the index spec of the range. 0 for a range that does not fit, which
+   the caller hands to index_alloc_<t>_array to report. */
+int omc_array_slice_range(const base_array_t *source, _index_t start, _index_t stop, base_array_t *dest, size_t sze)
+{
+    _index_t n = stop >= start ? stop - start + 1 : 0;
+
+    if (source->ndims != 1 || (n > 0 && (start < 1 || stop > source->dim_size[0]))) {
+        return 0;
+    }
+    omc_array_alloc_dims(dest, 1, &n, sze);
+    memcpy(dest->data, (const char*) source->data + (size_t) (start - 1) * sze, (size_t) n * sze);
+    return 1;
+}
+
 _index_t* omc_index_alloc(omc_index_buf_t *buf, int n)
 {
     buf->rc = OMC_RC_IMMORTAL;

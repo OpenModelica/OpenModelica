@@ -113,6 +113,14 @@ blobs_ondemand! {env!("OUT_DIR"),
 
     /// `[{"file": …, "exports": […]}]`, so a name is looked up before anything is fetched.
     ONDEMAND_INDEX = "index.json";
+
+    /// The wasm-jit runtime module: the C+Rust simulation runtime, the C runtime,
+    /// the solvers and libc, which the model module links against. Empty when it
+    /// could not be built.
+    C_RUNTIME_WASIP1 = "c_runtime_wasip1.wasm";
+    /// That runtime as a side module with the FMI 3.0 component interfaces, which
+    /// a wasm FMU links beside `libc.so` and the model.
+    FMU_RUNTIME_WASIP1 = "fmu_runtime_wasip1.wasm";
 }
 
 /// Symbol -> blob file. Cached even when it fails, so a bundle with no index is not
@@ -147,46 +155,6 @@ pub fn ondemand_index_read() -> bool {
     ondemand_index().is_some()
 }
 
-blobs! {env!("OUT_DIR"),
-    /// The JIT runtime: `wasm32-unknown-unknown`, no std, the host drives it.
-    RUNTIME_WASM = "runtime.wasm";
-    /// The standalone `wasm32-wasip1` (std) runtime a self-contained simulation
-    /// module links against.
-    RUNTIME_WASIP1 = "runtime_wasip1.wasm";
-    /// The interactive `wasm32-wasip1` (std) runtime: exports `rt_*`+`memory`+table
-    /// like [`RUNTIME_WASM`], but built with std so the sparse solver (`rsparse`)
-    /// links in; imports `wasi_snapshot_preview1` (satisfied by `wasi_shim`). Empty
-    /// when the wasip1 target was unavailable at build time (host then uses
-    /// [`RUNTIME_WASM`]).
-    RUNTIME_WASM_INTERACTIVE_WASIP1 = env!("OMC_RUNTIME_WASIP1_INTERACTIVE");
-    /// The FMI 3.0 Model Exchange adapter component.
-    FMI3_ME_ADAPTER = "fmi3_me_adapter.wasm";
-    /// Both interfaces in one component, and what a Co-Simulation FMU carries too:
-    /// its imports are a `co-simulation-fmu`'s exactly and its exports a superset,
-    /// so it substitutes for one -- cheaper than a fourth adapter blob in every omc.
-    /// The SUNDIALS-backed solvers come with it, as imports [`SOLVER_LIBRARIES`]
-    /// resolves.
-    FMI3_MECS_ADAPTER = "fmi3_mecs_adapter.wasm";
-    /// The me_cs adapter as a plain dylink library exporting the FMI 3.0 C API
-    /// (`om_fmi3*`), for the artifact form a host links itself: being fixed, it is
-    /// compiled once into the on-disk AOT cache instead of into every component.
-    FMI3_MECS_CAPI_ADAPTER = "fmi3_mecs_capi_adapter.wasm";
-    /// The **fused** artifact runtime: the FMI 3.0 adapter, the in-wasm driver and
-    /// the simulation runtime in one non-PIC `wasm32-wasip1` module, with the
-    /// SUNDIALS archives linked in (the dylink adapter cannot have them -- see
-    /// `build_wasip1_fused_adapter`). Empty when the wasip1 target was unavailable
-    /// at build time, in which case the dylink adapter serves the artifact instead.
-    FMI3_FUSED_WASIP1 = "fmi3_fused_wasip1.wasm";
-    SOLVER_KLU = "solver_klu.wasm";
-    SOLVER_KLU_STUB = "solver_klu_stub.wasm";
-    SOLVER_SUNDIALS_DRIVER = "solver_sundials_driver.wasm";
-    SOLVER_SUNDIALS_DRIVER_STUB = "solver_sundials_driver_stub.wasm";
-    SOLVER_KINSOL = "solver_kinsol.wasm";
-    SOLVER_KINSOL_STUB = "solver_kinsol_stub.wasm";
-    SOLVER_LIS = "solver_lis.wasm";
-    SOLVER_LIS_STUB = "solver_lis_stub.wasm";
-}
-
 // Produced by openmodelica_wasi_libc's build.rs; its OUT_DIR reaches this one
 // through that crate's `links` metadata (see both build.rs).
 blobs_ondemand! {env!("OMC_WASI_BLOB_DIR"),
@@ -196,8 +164,9 @@ blobs_ondemand! {env!("OMC_WASI_BLOB_DIR"),
     /// The ModelicaUtilities.h functions for a host-free FMU, whose libraries
     /// cannot import them from a host.
     MODELICA_UTILITIES_DYLINK = "ModelicaUtilities.wasm";
-    /// The array and string functions of the C runtime.
-    DATA_TYPES_DYLINK = "OpenModelicaDataTypes.wasm";
+    /// The MSL's ModelicaExternalC, for a model that names it without a library
+    /// that brings a wasm build of it, as the C target links omc's own.
+    MODELICA_EXTERNAL_C_DYLINK = "ModelicaExternalC.wasm";
 }
 
 blobs! {env!("OMC_WASI_BLOB_DIR"),
@@ -209,14 +178,13 @@ blobs! {env!("OMC_WASI_BLOB_DIR"),
 }
 
 /// The shared libraries omc carries, by the file name `dylink.0` NEEDED uses:
-/// LAPACK, which needs no libc, the ModelicaUtilities.h functions and the data
-/// types of the C runtime. The libraries' own C code, the MSL's included, and
-/// their libc come with them. Nothing here is linked unconditionally; see
-/// `dylink::libraries_for`.
+/// LAPACK, which needs no libc, the ModelicaUtilities.h functions and the MSL's
+/// ModelicaExternalC. The libraries' own C code and their libc come with them.
+/// Nothing here is linked unconditionally; see `dylink::libraries_for`.
 pub const EXT_FAMILY: &[(&str, fn() -> &'static [u8])] = &[
     ("liblapack.wasm", LAPACK_DYLINK),
     ("ModelicaUtilities.wasm", MODELICA_UTILITIES_DYLINK),
-    ("OpenModelicaDataTypes.wasm", DATA_TYPES_DYLINK),
+    ("ModelicaExternalC.wasm", MODELICA_EXTERNAL_C_DYLINK),
 ];
 
 /// The bytes of a library named by [`EXT_FAMILY`] or a NEEDED entry.
@@ -226,66 +194,4 @@ pub fn ext_library(file: &str) -> Option<&'static [u8]> {
         .find(|(f, _)| *f == file)
         .map(|(_, b)| b())
         .filter(|b| !b.is_empty())
-}
-
-/// Whether external "C" in a host-free wasm FMU is supported: the libraries and
-/// their libc are chosen per model, so what must be present is the adapter.
-pub fn external_c_available() -> bool {
-    !WASI_P1_ADAPTER().is_empty()
-}
-
-/// One solver library an exported FMU can be given, as a PIC dylink side module: the
-/// same wasm archives the wasip1 runtimes link statically, re-linked `--shared` and
-/// reduced to the entry points [`FMI3_MECS_ADAPTER`] imports from it.
-pub struct SolverLibrary {
-    /// The dylink library name, and the `om_have_<name>` marker the FMU's runtime
-    /// reads to report what it was given.
-    pub name: &'static str,
-    module: fn() -> &'static [u8],
-    stub: fn() -> &'static [u8],
-}
-
-impl SolverLibrary {
-    /// Linked when the FMU's flags can reach this solver.
-    pub fn module(&self) -> &'static [u8] {
-        (self.module)()
-    }
-
-    /// Linked instead when they cannot: the same entry points, each a trap, and
-    /// `om_have_<name>` answering 0 so `simflags::check` rejects the solver first.
-    pub fn stub(&self) -> &'static [u8] {
-        (self.stub)()
-    }
-}
-
-/// The solver libraries, `klu` first: it is the shared SUNDIALS core, vectors,
-/// matrices and dense/Krylov/nonlinear solvers the others call into, so it is linked
-/// whenever any of them is. Every blob is empty when this omc was built without the
-/// wasm solver archives.
-pub static SOLVER_LIBRARIES: &[SolverLibrary] = &[
-    SolverLibrary {
-        name: "klu",
-        module: SOLVER_KLU,
-        stub: SOLVER_KLU_STUB,
-    },
-    SolverLibrary {
-        name: "sundials_driver",
-        module: SOLVER_SUNDIALS_DRIVER,
-        stub: SOLVER_SUNDIALS_DRIVER_STUB,
-    },
-    SolverLibrary {
-        name: "kinsol",
-        module: SOLVER_KINSOL,
-        stub: SOLVER_KINSOL_STUB,
-    },
-    SolverLibrary {
-        name: "lis",
-        module: SOLVER_LIS,
-        stub: SOLVER_LIS_STUB,
-    },
-];
-
-/// Whether an exported wasm FMU can be given the SUNDIALS-backed solvers.
-pub fn sundials_dylink_available() -> bool {
-    !SOLVER_LIBRARIES[0].module().is_empty()
 }

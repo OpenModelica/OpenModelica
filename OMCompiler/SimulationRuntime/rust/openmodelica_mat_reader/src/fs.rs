@@ -18,32 +18,12 @@ pub use openmodelica_wasi::fs::{Reader, open_read, read};
 
 #[cfg(not(feature = "vfs"))]
 mod plain {
-    use std::fs::File;
-    use std::io::{self, Read, Seek, SeekFrom};
+    use std::io;
 
-    /// Wrapped only so `try_clone` matches the facade's signature.
-    pub struct Reader(File);
-
-    impl Reader {
-        pub fn try_clone(&self) -> io::Result<Reader> {
-            self.0.try_clone().map(Reader)
-        }
-    }
-
-    impl Read for Reader {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.0.read(buf)
-        }
-    }
-
-    impl Seek for Reader {
-        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-            self.0.seek(pos)
-        }
-    }
+    pub use std::fs::File as Reader;
 
     pub fn open_read(path: &str) -> io::Result<Reader> {
-        File::open(path).map(Reader)
+        Reader::open(path)
     }
 
     pub fn read(path: &str) -> io::Result<Vec<u8>> {

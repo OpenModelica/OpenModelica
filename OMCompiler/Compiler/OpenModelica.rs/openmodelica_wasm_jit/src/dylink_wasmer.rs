@@ -1,7 +1,7 @@
 //! Loading shared-everything wasm libraries under wasmer: the `dylink.0` protocol
-//! of [`crate::dylink_wasmtime`], and a port of its marshalling.
+//! of [`crate::dylink_wasmtime`].
 //!
-//! With a simulation behind it ([`link_into`]) the libraries go in the runtime's
+//! With a simulation behind it ([`link_on`]) the libraries go in the runtime's
 //! memory. Without one — the compiler evaluating a function — this loader owns the
 //! memory: it places them with a bump allocator and leaves `__heap_base` at the
 //! top, so libc's dlmalloc grows the rest from `sbrk`.
@@ -160,20 +160,30 @@ pub fn link(store: &mut Store, libs: &[Library]) -> Result<Linked> {
         },
     );
     let imports = modelica_utilities_imports(store, &host);
-    link_with(store, memory, table, &mut reserve, libs, &imports, host)
+    link_with(store, memory, table, &mut reserve, libs, &imports, host, None)
 }
 
-/// Place `libs` in a running simulation's memory, reserving with its `rt_alloc`
-/// and giving the libraries its own `ModelicaUtilities`.
-pub fn link_into(
+/// A non-PIC module the libraries link against: its data symbols at their
+/// addresses, and its stack pointer, which the libraries share.
+pub struct Main {
+    pub data: HashMap<String, u32>,
+    pub stack_pointer: Global,
+    /// Its exception tags, which the libraries throw and catch too.
+    pub tags: HashMap<String, wasmer::Tag>,
+}
+
+/// Place `libs` on top of `main`, whose functions are in `host_imports`,
+/// reserving with `alloc`.
+pub fn link_on(
     store: &mut Store,
     memory: Memory,
     table: Table,
-    rt_alloc: &TypedFunction<u32, u32>,
+    alloc: &TypedFunction<u32, u32>,
     libs: &[Library],
     host_imports: &HashMap<String, Function>,
+    main: &Main,
 ) -> Result<Linked> {
-    let mut reserve = Reserve::Guest(rt_alloc);
+    let mut reserve = Reserve::Guest(alloc);
     let host = FunctionEnv::new(
         store,
         Host {
@@ -184,9 +194,10 @@ pub fn link_into(
             error: None,
         },
     );
-    link_with(store, memory, table, &mut reserve, libs, host_imports, host)
+    link_with(store, memory, table, &mut reserve, libs, host_imports, host, Some(main))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn link_with(
     store: &mut Store,
     memory: Memory,
@@ -195,6 +206,7 @@ fn link_with(
     libs: &[Library],
     host_imports: &HashMap<String, Function>,
     host: FunctionEnv<Host>,
+    main: Option<&Main>,
 ) -> Result<Linked> {
     if libs.is_empty() {
         return Err("dylink: nothing to link".to_owned());
@@ -203,15 +215,24 @@ fn link_with(
     let mut data: HashMap<String, u32> = HashMap::new();
     let mut tags: HashMap<String, wasmer::Tag> = HashMap::new();
 
-    // `libc.so` asks for the stack bounds by name (weak `GOT.mem` imports a main
-    // module would define). An empty initial dlmalloc segment (base == end) sends
-    // every allocation to `sbrk`, i.e. to freshly grown pages.
-    let stack = reserve.alloc(store, SIDE_STACK_SIZE, 16)?;
-    let stack_pointer = Global::new_mut(store, Value::I32((stack + SIDE_STACK_SIZE) as i32));
-    data.insert("__stack_low".to_owned(), stack);
-    data.insert("__stack_high".to_owned(), stack + SIDE_STACK_SIZE);
-    data.insert("__heap_base".to_owned(), stack + SIDE_STACK_SIZE);
-    data.insert("__heap_end".to_owned(), stack + SIDE_STACK_SIZE);
+    let stack_pointer = match main {
+        Some(main) => {
+            data.extend(main.data.iter().map(|(k, v)| (k.clone(), *v)));
+            tags.extend(main.tags.iter().map(|(k, v)| (k.clone(), v.clone())));
+            main.stack_pointer.clone()
+        }
+        None => {
+            // `libc.so` asks for the stack bounds by name (weak `GOT.mem` imports a
+            // main module would define). An empty initial dlmalloc segment (base ==
+            // end) sends every allocation to `sbrk`, i.e. to freshly grown pages.
+            let stack = reserve.alloc(store, SIDE_STACK_SIZE, 16)?;
+            data.insert("__stack_low".to_owned(), stack);
+            data.insert("__stack_high".to_owned(), stack + SIDE_STACK_SIZE);
+            data.insert("__heap_base".to_owned(), stack + SIDE_STACK_SIZE);
+            data.insert("__heap_end".to_owned(), stack + SIDE_STACK_SIZE);
+            Global::new_mut(store, Value::I32((stack + SIDE_STACK_SIZE) as i32))
+        }
+    };
 
     // Every library's exports before any is placed: a PIC library reaches even its
     // own exported symbols through `env`, so one may call what a later one defines.
@@ -318,9 +339,13 @@ fn link_with(
             .map_err(|e| format!("external \"C\" library `{name}` failed to initialise: {e}"))?;
     }
 
-    let malloc = typed(store, &funcs, "malloc")?;
+    let malloc = match funcs.contains_key("malloc") {
+        true => typed(store, &funcs, "malloc")?,
+        false => typed(store, host_imports, "malloc")?,
+    };
     let free: TypedFunction<u32, ()> = funcs
         .get("free")
+        .or_else(|| host_imports.get("free"))
         .ok_or_else(|| "dylink: the linked libraries define no `free`".to_owned())?
         .typed(&*store)
         .map_err(|e| format!("dylink: `free` has an unexpected signature: {e}"))?;
@@ -794,708 +819,4 @@ fn modelica_utilities_imports(store: &mut Store, host: &FunctionEnv<Host>) -> Ha
     // does not carry; expat seeds its hash salt with it.
     m.insert("getpid".into(), getpid);
     m
-}
-
-// ── calling a library from a running simulation ──────────────────────────────
-//
-// Port of `dylink_wasmtime`'s `bind_in_wasm_external` / `call_external_in_wasm`,
-// differing in how the memory is reached (a `MemoryView` that copies, where
-// wasmtime lends a slice) and in recovering a failed call through the runtime's
-// NLS trial state rather than a pending exception.
-
-/// The runtime entry points an external "C" call needs.
-#[derive(Clone)]
-pub struct ExtRt {
-    pub str_new: TypedFunction<u32, u32>,
-    pub str_data: TypedFunction<u32, u32>,
-    pub release: TypedFunction<u32, ()>,
-    pub alloc: TypedFunction<u32, u32>,
-    pub free: TypedFunction<u32, ()>,
-    pub record_new: TypedFunction<(u32, u32), u32>,
-    pub record_release: TypedFunction<u32, ()>,
-    /// A run's solver state; there is none outside a simulation.
-    pub nls: Option<NlsHooks>,
-}
-
-/// The runtime's recoverable-model-error state, so an external `ModelicaError`
-/// inside a residual backs the trial off instead of ending the run.
-#[derive(Clone)]
-pub struct NlsHooks {
-    pub recovering: TypedFunction<(), i32>,
-    pub note: TypedFunction<(), ()>,
-}
-
-/// Per-`ext.<name>` state of a trampoline.
-struct CallEnv {
-    memory: Memory,
-    rt: ExtRt,
-    target: Function,
-    sig: crate::sig::ExtCallSig,
-    /// The libraries' shared shadow stack, restored after a call that abandoned
-    /// frames on its way out.
-    stack: Option<Global>,
-}
-
-/// The shared memory, read and written through a view (wasmer copies; there is no
-/// slice into a js `WebAssembly.Memory`).
-#[derive(Clone)]
-struct Mem(Memory);
-
-impl Mem {
-    fn read(&self, store: &impl AsStoreRef, at: u32, buf: &mut [u8]) -> Result<()> {
-        self.0
-            .view(store)
-            .read(at as u64, buf)
-            .map_err(|e| format!("external \"C\": bad read: {e}"))
-    }
-    fn write(&self, store: &impl AsStoreRef, at: u32, bytes: &[u8]) -> Result<()> {
-        self.0
-            .view(store)
-            .write(at as u64, bytes)
-            .map_err(|e| format!("external \"C\": bad write: {e}"))
-    }
-    fn u32(&self, store: &impl AsStoreRef, at: u32) -> u32 {
-        let mut b = [0u8; 4];
-        let _ = self.read(store, at, &mut b);
-        u32::from_le_bytes(b)
-    }
-    fn u64(&self, store: &impl AsStoreRef, at: u32) -> u64 {
-        let mut b = [0u8; 8];
-        let _ = self.read(store, at, &mut b);
-        u64::from_le_bytes(b)
-    }
-    fn put_u32(&self, store: &impl AsStoreRef, at: u32, v: u32) {
-        let _ = self.write(store, at, &v.to_le_bytes());
-    }
-    fn put_u64(&self, store: &impl AsStoreRef, at: u32, v: u64) {
-        let _ = self.write(store, at, &v.to_le_bytes());
-    }
-    fn take(&self, store: &impl AsStoreRef, at: u32, len: usize) -> Result<Vec<u8>> {
-        let mut buf = vec![0u8; len];
-        self.read(store, at, &mut buf)?;
-        Ok(buf)
-    }
-    /// `memcpy` within the shared memory, plus a trailing NUL when `nul`.
-    fn copy(&self, store: &impl AsStoreRef, src: u32, dst: u32, len: usize, nul: bool) -> Result<()> {
-        let mut buf = self.take(store, src, len + usize::from(nul))?;
-        if nul {
-            buf[len] = 0;
-        }
-        self.write(store, dst, &buf)
-    }
-    fn strlen(&self, store: &impl AsStoreRef, ptr: u32) -> Result<usize> {
-        if ptr == 0 {
-            return Ok(0);
-        }
-        let view = self.0.view(store);
-        let end = view.data_size();
-        let mut at = ptr as u64;
-        let mut b = [0u8; 1];
-        while at < end {
-            view.read(at, &mut b)
-                .map_err(|e| format!("external \"C\": bad read: {e}"))?;
-            if b[0] == 0 {
-                return Ok((at - ptr as u64) as usize);
-            }
-            at += 1;
-        }
-        return Err("external \"C\": unterminated `char*`".to_string());
-    }
-    /// The dimensions of an in-wasm array object and the offset of its elements.
-    fn array(&self, store: &impl AsStoreRef, obj: u32) -> Result<(Vec<usize>, u32)> {
-        let ndims = self.u32(store, obj + 8) as usize;
-        let dims = (0..ndims)
-            .map(|k| self.u32(store, obj + 16 + 4 * k as u32) as usize)
-            .collect();
-        Ok((dims, ((16 + ndims * 4 + 7) & !7) as u32))
-    }
-}
-
-/// Bind `ext.<name>` to a library export. An array argument is passed as the
-/// address of the model's own elements — no copy either way; only a String
-/// (length-prefixed, not NUL-terminated) and an `_Out_` cell need scratch.
-///
-/// `None` when the library's function has the wrong wasm type.
-pub fn bind_in_wasm_external(
-    store: &mut Store,
-    sig: &crate::sig::ExtCallSig,
-    functype: &FunctionType,
-    target: Function,
-    rt: &ExtRt,
-    memory: &Memory,
-    stack: Option<Global>,
-) -> Option<Extern> {
-    if dylink::is_direct_call(sig) {
-        let ty = target.ty(&*store);
-        let same = ty.params() == functype.params() && ty.results() == functype.results();
-        return same.then(|| target.into());
-    }
-    let env = FunctionEnv::new(
-        store,
-        CallEnv {
-            memory: memory.clone(),
-            rt: rt.clone(),
-            target,
-            sig: sig.clone(),
-            stack,
-        },
-    );
-    let name = sig.name.to_string();
-    Some(
-        Function::new_with_env(
-            store,
-            &env,
-            functype.clone(),
-            move |mut env: FunctionEnvMut<CallEnv>, args: &[Value]| {
-                let saved = saved_stack(&mut env);
-                match call_external_in_wasm(&mut env, args) {
-                    Ok(v) => Ok(v),
-                    Err(e) => match recover_trial(&mut env, saved)? {
-                        Some(zeroed) => Ok(zeroed),
-                        None => Err(RuntimeError::new(format!("external \"C\" `{name}`: {e}"))),
-                    },
-                }
-            },
-        )
-        .into(),
-    )
-}
-
-fn saved_stack(env: &mut FunctionEnvMut<CallEnv>) -> Option<i32> {
-    let g = env.data().stack.clone()?;
-    g.get(env).i32()
-}
-
-/// What the model's `try_table` would have done for a `ModelicaError` whose throw
-/// could not cross this host frame: inside a residual, note the trial and hand
-/// back zeroed results; outside one, `None` — the call really failed. The shadow
-/// stack goes back either way.
-fn recover_trial(
-    env: &mut FunctionEnvMut<CallEnv>,
-    saved: Option<i32>,
-) -> std::result::Result<Option<Vec<Value>>, RuntimeError> {
-    use crate::sig::SigTy;
-    let (data, mut store) = env.data_and_store_mut();
-    let (nls, str_new, sig, stack) = (
-        data.rt.nls.clone(),
-        data.rt.str_new.clone(),
-        data.sig.clone(),
-        data.stack.clone(),
-    );
-    if let (Some(g), Some(v)) = (stack, saved) {
-        g.set(&mut store, Value::I32(v))?;
-    }
-    let Some(nls) = nls else { return Ok(None) };
-    if nls.recovering.call(&mut store)? == 0 {
-        return Ok(None);
-    }
-    nls.note.call(&mut store)?;
-    let mut out = Vec::new();
-    for ty in sig.wasm_results() {
-        out.push(match ty {
-            SigTy::Real => Value::F64(0.0),
-            SigTy::Str => Value::I32(str_new.call(&mut store, 0)? as i32),
-            _ => Value::I32(0),
-        });
-    }
-    Ok(Some(out))
-}
-
-/// Call the library with the C argument list its prototype expects, then hand the
-/// results back as the import's wasm results.
-fn call_external_in_wasm(env: &mut FunctionEnvMut<CallEnv>, args: &[Value]) -> Result<Vec<Value>> {
-    use crate::sig::SigTy;
-    use dylink::{Abi, abi_of, c_record_layout, record_leaf};
-
-    let (data, mut store) = env.data_and_store_mut();
-    let mem = Mem(data.memory.clone());
-    let rt = data.rt.clone();
-    let target = data.target.clone();
-    let sig = data.sig.clone();
-    let fortran = sig.lang == crate::sig::ExtLang::Fortran77;
-
-    let mut call_args: Vec<Value> = Vec::with_capacity(sig.args.len());
-    let mut temps: Vec<u32> = Vec::new();
-    // (output type, scratch address), in the order the import returns them.
-    let mut out_cells: Vec<(SigTy, u32)> = Vec::new();
-    // Column-major copies a FORTRAN 77 callee gets instead of the array itself:
-    // (scratch, element area, dims, element size, is output).
-    let mut f77_arrays: Vec<(u32, u32, Vec<usize>, usize, bool)> = Vec::new();
-    // Output `String[…]`: (`char**` scratch, element area, element count).
-    let mut str_out_arrays: Vec<(u32, u32, usize)> = Vec::new();
-    // Output arrays of records: (C structs, element area, element count, fields).
-    let mut rec_out_arrays: Vec<(u32, u32, u32, std::sync::Arc<Vec<(arcstr::ArcStr, SigTy)>>)> = Vec::new();
-
-    // A returned struct comes back through an `sret` pointer ahead of every
-    // declared argument (`struct ADD f(double)` → `(i32, f64) -> ()`).
-    let sret = match sig.ret.as_ref().map(|t| (t, abi_of(t))) {
-        Some((SigTy::Record { fields, .. }, Abi::Indirect)) => {
-            let size = c_record_layout(fields).size.max(1);
-            let cell = rt.alloc.call(&mut store, size).map_err(|e| format!("rt_alloc: {e}"))?;
-            mem.write(&store, cell, &vec![0u8; size as usize])?;
-            temps.push(cell);
-            call_args.push(Value::I32(cell as i32));
-            Some(cell)
-        }
-        _ => None,
-    };
-
-    let mut in_i = 0usize;
-    for (j, (ty, is_out)) in sig.args.iter().enumerate() {
-        // A struct: by pointer (MLS 3.7, section 12.9.1.3).
-        if let SigTy::Record { fields, .. } = ty {
-            // An output record is a wasm *result*, so it consumes no parameter.
-            let v = if *is_out {
-                None
-            } else {
-                let v = args.get(in_i).ok_or_else(|| {
-                    "external \"C\": the call passes fewer arguments than the signature declares".to_string()
-                })?;
-                in_i += 1;
-                Some(v)
-            };
-            match abi_of(ty) {
-                // No members: no argument at all.
-                Abi::Dropped => {
-                    if *is_out {
-                        out_cells.push((ty.clone(), 0));
-                    }
-                }
-                Abi::Scalar(_) | Abi::Indirect => {
-                    let c = c_record_layout(fields);
-                    let cell = rt
-                        .alloc
-                        .call(&mut store, c.size.max(1))
-                        .map_err(|e| format!("rt_alloc: {e}"))?;
-                    mem.write(&store, cell, &vec![0u8; c.size.max(1) as usize])?;
-                    if let Some(v) = v {
-                        let handle = v.i32().ok_or("external \"C\": expected a record handle")? as u32;
-                        record_to_c(&mut store, &mem, &rt, fields, handle, cell, &mut temps)?;
-                    }
-                    temps.push(cell);
-                    if *is_out {
-                        out_cells.push((ty.clone(), cell));
-                    }
-                    call_args.push(Value::I32(cell as i32));
-                }
-            }
-            continue;
-        }
-        // An `_Out_` scalar/string is written through a pointer; an output array is
-        // filled in place, so it goes through the `Array` arm like an input.
-        if *is_out && !matches!(ty, SigTy::Array { .. }) {
-            let cell = rt.alloc.call(&mut store, 8).map_err(|e| format!("rt_alloc: {e}"))?;
-            mem.write(&store, cell, &[0u8; 8])?;
-            temps.push(cell);
-            out_cells.push((ty.clone(), cell));
-            call_args.push(Value::I32(cell as i32));
-            continue;
-        }
-        let v = args
-            .get(in_i)
-            .ok_or_else(|| "external \"C\": the call passes fewer arguments than the signature declares".to_string())?;
-        in_i += 1;
-        // FORTRAN 77 takes every scalar by reference, C a protected one.
-        if sig.passes_by_ref(j, ty) {
-            let cell = rt.alloc.call(&mut store, 8).map_err(|e| format!("rt_alloc: {e}"))?;
-            let mut raw = [0u8; 8];
-            match ty {
-                SigTy::Real => raw.copy_from_slice(&v.f64().ok_or("external \"C\": expected f64")?.to_le_bytes()),
-                _ => raw[..4].copy_from_slice(&v.i32().ok_or("external \"C\": expected i32")?.to_le_bytes()),
-            }
-            mem.write(&store, cell, &raw)?;
-            temps.push(cell);
-            call_args.push(Value::I32(cell as i32));
-            continue;
-        }
-        match ty {
-            SigTy::Real => call_args.push(Value::F64(v.f64().ok_or("external \"C\": expected f64")?)),
-            SigTy::Int | SigTy::Bool | SigTy::Ptr => {
-                call_args.push(Value::I32(v.i32().ok_or("external \"C\": expected i32")?))
-            }
-            SigTy::Str => {
-                // `char*`: the same bytes, NUL-terminated.
-                let off = v.i32().ok_or("external \"C\": expected a String handle")? as u32;
-                let len = mem.u32(&store, off + 4) as usize;
-                let cell = rt
-                    .alloc
-                    .call(&mut store, (len + 1) as u32)
-                    .map_err(|e| format!("rt_alloc: {e}"))?;
-                mem.copy(&store, off + 8, cell, len, true)?;
-                temps.push(cell);
-                call_args.push(Value::I32(cell as i32));
-            }
-            SigTy::Array { elem, .. } => {
-                let off = v.i32().ok_or("external \"C\": expected an array handle")? as u32;
-                let (dims, data_off) = mem.array(&store, off)?;
-                let base = off + data_off;
-                // An array of C structs, after an 8-byte element count.
-                if let SigTy::Record { fields, .. } = &**elem {
-                    let n = dims.iter().product::<usize>() as u32;
-                    let size = c_record_layout(fields).size;
-                    let cell = rt
-                        .alloc
-                        .call(&mut store, 8 + n * size)
-                        .map_err(|e| format!("rt_alloc: {e}"))?;
-                    let mut head = vec![0u8; (8 + n * size) as usize];
-                    head[..8].copy_from_slice(&u64::from(n).to_le_bytes());
-                    mem.write(&store, cell, &head)?;
-                    temps.push(cell);
-                    if !*is_out {
-                        for k in 0..n {
-                            let h = mem.u32(&store, base + k * 4);
-                            if h != 0 {
-                                record_to_c(&mut store, &mem, &rt, fields, h, cell + 8 + k * size, &mut temps)?;
-                            }
-                        }
-                    } else {
-                        rec_out_arrays.push((cell + 8, base, n, fields.clone()));
-                    }
-                    call_args.push(Value::I32((cell + 8) as i32));
-                    continue;
-                }
-                // Handles, not the `const char**` C declares: rebuilt as a vector of
-                // NUL-terminated copies (C's `data_of_string_c89_array`).
-                if let SigTy::Str = &**elem {
-                    let n: usize = dims.iter().product();
-                    let vec_cell = rt
-                        .alloc
-                        .call(&mut store, (n * 4).max(1) as u32)
-                        .map_err(|e| format!("rt_alloc: {e}"))?;
-                    temps.push(vec_cell);
-                    for k in 0..n {
-                        let h = mem.u32(&store, base + (k * 4) as u32);
-                        let len = if h == 0 { 0 } else { mem.u32(&store, h + 4) as usize };
-                        let cell = rt
-                            .alloc
-                            .call(&mut store, (len + 1) as u32)
-                            .map_err(|e| format!("rt_alloc: {e}"))?;
-                        temps.push(cell);
-                        mem.copy(&store, h + 8, cell, len, true)?;
-                        mem.put_u32(&store, vec_cell + (k * 4) as u32, cell);
-                    }
-                    call_args.push(Value::I32(vec_cell as i32));
-                    if *is_out {
-                        str_out_arrays.push((vec_cell, base, n));
-                    }
-                    continue;
-                }
-                if fortran && dims.len() > 1 {
-                    // C's `convert_alloc_*_to_f77`.
-                    let esz = crate::host::array_abi::elem_size(elem);
-                    let n = dims.iter().product::<usize>() * esz;
-                    let cell = rt
-                        .alloc
-                        .call(&mut store, n as u32)
-                        .map_err(|e| format!("rt_alloc: {e}"))?;
-                    let src = mem.take(&store, base, n)?;
-                    let mut buf = vec![0u8; n];
-                    crate::host::array_abi::reorder(&src, &mut buf, &dims, esz, true);
-                    mem.write(&store, cell, &buf)?;
-                    temps.push(cell);
-                    call_args.push(Value::I32(cell as i32));
-                    f77_arrays.push((cell, base, dims, esz, *is_out));
-                } else {
-                    call_args.push(Value::I32(base as i32));
-                }
-            }
-            _ => return Err("external \"C\": input argument type not marshalled".to_string()),
-        }
-    }
-
-    // A struct return goes through `sret`, so the call itself yields nothing.
-    let raw_out = target.call(&mut store, &call_args).map_err(|e| format!("{e}"))?;
-    let raw_ret = raw_out.first().cloned().unwrap_or(Value::I32(0));
-
-    // C's `convert_alloc_*_from_f77`.
-    for (cell, base, dims, esz, is_out) in &f77_arrays {
-        if !*is_out {
-            continue;
-        }
-        let n = dims.iter().product::<usize>() * esz;
-        let src = mem.take(&store, *cell, n)?;
-        let mut buf = vec![0u8; n];
-        crate::host::array_abi::reorder(&src, &mut buf, dims, *esz, false);
-        mem.write(&store, *base, &buf)?;
-    }
-
-    // C's `unpack_string_array`; an element the callee did not write still points
-    // at our own input copy.
-    for (vec_cell, base, n) in &str_out_arrays {
-        for k in 0..*n {
-            let ptr = mem.u32(&store, vec_cell + (k * 4) as u32);
-            let len = mem.strlen(&store, ptr)?;
-            let handle = rt
-                .str_new
-                .call(&mut store, len as u32)
-                .map_err(|e| format!("rt_str_new: {e}"))?;
-            let dst = rt
-                .str_data
-                .call(&mut store, handle)
-                .map_err(|e| format!("rt_str_data: {e}"))?;
-            mem.copy(&store, ptr, dst, len, false)?;
-            let slot = *base + (k * 4) as u32;
-            let old = mem.u32(&store, slot);
-            mem.put_u32(&store, slot, handle);
-            if old != 0 {
-                rt.release
-                    .call(&mut store, old)
-                    .map_err(|e| format!("rt_release: {e}"))?;
-            }
-        }
-    }
-
-    for (structs, base, n, fields) in &rec_out_arrays {
-        let size = c_record_layout(fields).size;
-        for k in 0..*n {
-            let h = record_from_c(&mut store, &mem, &rt, fields, structs + k * size)?;
-            let slot = *base + k * 4;
-            let old = mem.u32(&store, slot);
-            mem.put_u32(&store, slot, h);
-            if old != 0 {
-                rt.record_release
-                    .call(&mut store, old)
-                    .map_err(|e| format!("rt_record_release: {e}"))?;
-            }
-        }
-    }
-
-    let mut result: Vec<Value> = Vec::new();
-    if let Some(ret_ty) = &sig.ret {
-        match (ret_ty, abi_of(ret_ty)) {
-            (SigTy::Record { fields, .. }, Abi::Indirect | Abi::Dropped) => {
-                let handle = record_from_c(&mut store, &mem, &rt, fields, sret.unwrap_or(0))?;
-                result.push(Value::I32(handle as i32));
-            }
-            (SigTy::Record { fields, .. }, Abi::Scalar(leaf)) => {
-                let (off, _) = record_leaf(fields);
-                let handle = record_from_scalar(&mut store, &mem, &rt, fields, off, &leaf, &raw_ret)?;
-                result.push(Value::I32(handle as i32));
-            }
-            _ => {
-                let raw = match ret_ty {
-                    SigTy::Real => raw_ret.f64().unwrap_or(0.0).to_le_bytes(),
-                    _ => {
-                        let mut b = [0u8; 8];
-                        b[..4].copy_from_slice(&raw_ret.i32().unwrap_or(0).to_le_bytes());
-                        b
-                    }
-                };
-                result.push(ext_result(&mut store, &mem, &rt, ret_ty, raw)?);
-            }
-        }
-    }
-    for (ty, cell) in &out_cells {
-        if let SigTy::Record { fields, .. } = ty {
-            let handle = record_from_c(&mut store, &mem, &rt, fields, *cell)?;
-            result.push(Value::I32(handle as i32));
-            continue;
-        }
-        let mut raw = [0u8; 8];
-        mem.read(&store, *cell, &mut raw)?;
-        result.push(ext_result(&mut store, &mem, &rt, ty, raw)?);
-    }
-    for t in temps {
-        let _ = rt.free.call(&mut store, t);
-    }
-    Ok(result)
-}
-
-/// The 8 raw bytes the C side produced, as the wasm value the import declares. A
-/// `char*` becomes a fresh String: the callee's buffer is its own to reuse.
-fn ext_result(
-    store: &mut impl AsStoreMut,
-    mem: &Mem,
-    rt: &ExtRt,
-    ty: &crate::sig::SigTy,
-    raw: [u8; 8],
-) -> Result<Value> {
-    use crate::sig::SigTy;
-    Ok(match ty {
-        SigTy::Real => Value::F64(f64::from_le_bytes(raw)),
-        SigTy::Int | SigTy::Bool | SigTy::Ptr => Value::I32(i32::from_le_bytes(raw[..4].try_into().expect("4 bytes"))),
-        SigTy::Str => {
-            let ptr = u32::from_le_bytes(raw[..4].try_into().expect("4 bytes"));
-            let len = mem.strlen(&*store, ptr)?;
-            let handle = rt
-                .str_new
-                .call(&mut *store, len as u32)
-                .map_err(|e| format!("rt_str_new: {e}"))?;
-            let dst = rt
-                .str_data
-                .call(&mut *store, handle)
-                .map_err(|e| format!("rt_str_data: {e}"))?;
-            mem.copy(&*store, ptr, dst, len, false)?;
-            Value::I32(handle as i32)
-        }
-        _ => return Err("external \"C\": result type not marshalled".to_string()),
-    })
-}
-
-// ─────────────────── records across the C boundary ───────────────────
-
-/// Rebuild a single-member record from the scalar the ABI returned in place of it.
-fn record_from_scalar(
-    store: &mut impl AsStoreMut,
-    mem: &Mem,
-    rt: &ExtRt,
-    fields: &[(arcstr::ArcStr, crate::sig::SigTy)],
-    leaf_off: u32,
-    leaf: &crate::sig::SigTy,
-    value: &Value,
-) -> Result<u32> {
-    use crate::sig::SigTy;
-    let layout = crate::sig::record_layout(fields);
-    let handle = rt
-        .record_new
-        .call(&mut *store, layout.heap.len() as u32, layout.size)
-        .map_err(|e| format!("rt_record_new: {e}"))?;
-    for (k, (kind, off)) in layout.heap.iter().enumerate() {
-        mem.put_u32(&*store, handle + 8 + k as u32 * 8, *kind);
-        mem.put_u32(&*store, handle + 8 + k as u32 * 8 + 4, *off);
-    }
-    // A nested one needs its own object before the value can go in.
-    if let Some((_, SigTy::Record { fields: inner, .. })) = fields.first()
-        && inner.len() == 1
-    {
-        let nested = record_from_scalar(store, mem, rt, inner, leaf_off, leaf, value)?;
-        mem.put_u32(&*store, handle + layout.data_off + layout.field_off[0], nested);
-        return Ok(handle);
-    }
-    let at = handle + layout.data_off + layout.field_off.first().copied().unwrap_or(0);
-    match leaf {
-        SigTy::Real => mem.put_u64(&*store, at, value.f64().unwrap_or(0.0).to_bits()),
-        SigTy::Str => {
-            let s = wasm_string(store, mem, rt, value.i32().unwrap_or(0) as u32)?;
-            mem.put_u32(&*store, at, s);
-        }
-        _ => mem.put_u32(&*store, at, value.i32().unwrap_or(0) as u32),
-    }
-    Ok(handle)
-}
-
-/// Write the record object `handle` into the C struct at `dst`; `temps` collects
-/// scratch to release after.
-fn record_to_c(
-    store: &mut impl AsStoreMut,
-    mem: &Mem,
-    rt: &ExtRt,
-    fields: &[(arcstr::ArcStr, crate::sig::SigTy)],
-    handle: u32,
-    dst: u32,
-    temps: &mut Vec<u32>,
-) -> Result<()> {
-    use crate::sig::SigTy;
-    let layout = crate::sig::record_layout(fields);
-    let c = dylink::c_record_layout(fields);
-    for (i, (_, ty)) in fields.iter().enumerate() {
-        let src = handle + layout.data_off + layout.field_off[i];
-        let at = dst + c.offsets[i];
-        match ty {
-            SigTy::Real => {
-                let v = mem.u64(&*store, src);
-                mem.put_u64(&*store, at, v);
-            }
-            SigTy::Int | SigTy::Bool | SigTy::Ptr => {
-                let v = mem.u32(&*store, src);
-                mem.put_u32(&*store, at, v);
-            }
-            SigTy::Str => {
-                let s = mem.u32(&*store, src);
-                let p = c_string(store, mem, rt, s, temps)?;
-                mem.put_u32(&*store, at, p);
-            }
-            SigTy::Array { .. } => {
-                // The elements themselves, so the callee writes the model's array.
-                let h = mem.u32(&*store, src);
-                let (_, data_off) = mem.array(&*store, h)?;
-                mem.put_u32(&*store, at, h + data_off);
-            }
-            SigTy::Record { fields: inner, .. } => {
-                let h = mem.u32(&*store, src);
-                record_to_c(store, mem, rt, inner, h, at, temps)?;
-            }
-            _ => return Err("external \"C\": record field type not marshalled".to_string()),
-        }
-    }
-    Ok(())
-}
-
-/// The inverse of [`record_to_c`], for an `_Out_` record or a returned struct.
-fn record_from_c(
-    store: &mut impl AsStoreMut,
-    mem: &Mem,
-    rt: &ExtRt,
-    fields: &[(arcstr::ArcStr, crate::sig::SigTy)],
-    src: u32,
-) -> Result<u32> {
-    use crate::sig::SigTy;
-    let layout = crate::sig::record_layout(fields);
-    let c = dylink::c_record_layout(fields);
-    let handle = rt
-        .record_new
-        .call(&mut *store, layout.heap.len() as u32, layout.size)
-        .map_err(|e| format!("rt_record_new: {e}"))?;
-    // The inline table the runtime releases the record's heap fields by.
-    for (k, (kind, off)) in layout.heap.iter().enumerate() {
-        mem.put_u32(&*store, handle + 8 + k as u32 * 8, *kind);
-        mem.put_u32(&*store, handle + 8 + k as u32 * 8 + 4, *off);
-    }
-    for (i, (_, ty)) in fields.iter().enumerate() {
-        let at = src + c.offsets[i];
-        let dst = handle + layout.data_off + layout.field_off[i];
-        match ty {
-            SigTy::Real => {
-                let v = mem.u64(&*store, at);
-                mem.put_u64(&*store, dst, v);
-            }
-            SigTy::Int | SigTy::Bool | SigTy::Ptr => {
-                let v = mem.u32(&*store, at);
-                mem.put_u32(&*store, dst, v);
-            }
-            SigTy::Str => {
-                let p = mem.u32(&*store, at);
-                let s = wasm_string(store, mem, rt, p)?;
-                mem.put_u32(&*store, dst, s);
-            }
-            SigTy::Record { fields: inner, .. } => {
-                let h = record_from_c(store, mem, rt, inner, at)?;
-                mem.put_u32(&*store, dst, h);
-            }
-            _ => return Err("external \"C\": record field type not marshalled".to_string()),
-        }
-    }
-    Ok(handle)
-}
-
-/// A NUL-terminated copy of the String `handle`, as a `char*`.
-fn c_string(store: &mut impl AsStoreMut, mem: &Mem, rt: &ExtRt, handle: u32, temps: &mut Vec<u32>) -> Result<u32> {
-    if handle == 0 {
-        return Ok(0);
-    }
-    let len = mem.u32(&*store, handle + 4) as usize;
-    let cell = rt
-        .alloc
-        .call(&mut *store, (len + 1) as u32)
-        .map_err(|e| format!("rt_alloc: {e}"))?;
-    mem.copy(&*store, handle + 8, cell, len, true)?;
-    temps.push(cell);
-    Ok(cell)
-}
-
-/// A fresh String with the bytes of the `char*` at `ptr`.
-fn wasm_string(store: &mut impl AsStoreMut, mem: &Mem, rt: &ExtRt, ptr: u32) -> Result<u32> {
-    let len = mem.strlen(&*store, ptr)?;
-    let handle = rt
-        .str_new
-        .call(&mut *store, len as u32)
-        .map_err(|e| format!("rt_str_new: {e}"))?;
-    let dst = rt
-        .str_data
-        .call(&mut *store, handle)
-        .map_err(|e| format!("rt_str_data: {e}"))?;
-    if len > 0 {
-        mem.copy(&*store, ptr, dst, len, false)?;
-    }
-    Ok(handle)
 }
