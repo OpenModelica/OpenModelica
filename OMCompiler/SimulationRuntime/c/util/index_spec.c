@@ -27,6 +27,7 @@
 
 
 #include "index_spec.h"
+#include "omc_error.h"
 #include "../gc/omc_gc.h"
 #include "../gc/omc_rc.h"
 #include <stdio.h>
@@ -65,18 +66,6 @@ int index_spec_ok(const index_spec_t* s)
     return 1;
 }
 
-void alloc_index_spec(index_spec_t* s)
-{
-    int i;
-    s->index = index_alloc(s->ndims);
-    for(i = 0; i < s->ndims; ++i) {
-        if(s->dim_size[i] > 0) {
-            s->index[i] = size_alloc(s->dim_size[i]);
-        } else {
-            s->index[i] = 0;
-        }
-    }
-}
 /*
  * create_index_spec
  *
@@ -107,7 +96,7 @@ void create_index_spec(index_spec_t* dest, int nridx, ...)
     }
     va_end(ap);
 
-	assert(index_spec_ok(dest));
+	omc_check(index_spec_ok(dest));
 }
 
 /* create_index_spec in steps, for callers that cannot pass variadic

@@ -64,9 +64,8 @@ set(SOURCE_FMU_RUNTIME_C_FILES_LIST "gc/omc_alloc.c"
 set(SOURCE_FMU_SIMRT_C_FILES_LIST "math-support/pivot.c"
                                   "simulation/arrayIndex.c"
                                   "simulation/eval_dep.c"
-                                  # jacobian_colpack.cpp is deliberately not here, the same
-                                  # as in Makefile.objs SIM_OBJS_C: all of it is behind
-                                  # OMC_HAVE_COLPACK, which an FMU does not define and could
+                                  # jacobian_colpack.cpp is deliberately not here: all of it
+                                  # is behind OMC_HAVE_COLPACK, which an FMU does not define and could
                                   # not satisfy anyway, shipping neither ColPack's headers nor
                                   # the library. jacobian_colpack.h stays, jacobian_util.c
                                   # includes it unconditionally.
@@ -201,7 +200,6 @@ set(SOURCE_FMU_COMMON_HEADERS "omc_dll.h"
                               "util/read_matlab4.h"
                               "util/read_csv.h"
                               "util/libcsv.h"
-                              "util/read_write.h"
                               "util/real_array.h"
                               "util/ringbuffer.h"
                               "util/rtclock.h"

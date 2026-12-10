@@ -1,5 +1,4 @@
 ./fix-tests.sh
-./flattening/modelica/external-functions/addReal1_.c
 ./flattening/modelica/external-functions/ExternalFunction1_f.c
 ./flattening/modelica/external-functions/ExternalFunction2_f.c
 ./flattening/modelica/external-functions/ExternalFunction3-addmatrices.c

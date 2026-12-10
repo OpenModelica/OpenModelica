@@ -62,7 +62,7 @@ void omc_array_alloc_cat(base_array_t *dest, const base_array_t *source, int k, 
 /* ndims sizes from ap; returns the number of elements. */
 size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap);
 
-/* The shape that index_alloc_base_array_size computes. */
+/* Allocates dest with the shape of source[spec]. */
 void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze);
 
 /* Up to 8 indices in buf, else a counted block. The immortal count of buf
@@ -94,8 +94,7 @@ _index_t size_of_dimension_base_array(const base_array_t a, int i);
 
 /* Helper functions */
 int base_array_ok(const base_array_t *a);
-void check_base_array_dim_sizes(const base_array_t *elts, int n);
-void check_base_array_dim_sizes_except(int k, const base_array_t *elts, int n);
+int check_base_array_dim_sizes(const base_array_t *elts, int n);
 void check_base_array_same_size(threadData_t *threadData, const base_array_t a, const base_array_t b, const char *exp);
 int base_array_shape_eq(const base_array_t *a, const base_array_t *b);
 int base_array_one_element_ok(const base_array_t *a);
@@ -114,8 +113,6 @@ size_t calc_base_index_dims_subs(int ndims,...);
 int index_spec_fit_base_array(const index_spec_t *s, const base_array_t *a);
 _index_t index_spec_nr_of_elements(const index_spec_t *s, const base_array_t *a);
 
-/* Helper function for index_alloc_TYPE_array; allocates the ndims and dim_size */
-void index_alloc_base_array_size(const base_array_t * source, const index_spec_t* source_spec, base_array_t* dest);
 /* Helper function for indexed_assign_TYPE_array; allocates the ndims and dim_size */
 void indexed_assign_base_array_size_alloc(const base_array_t *source, base_array_t *dest, const index_spec_t *dest_spec, _index_t** _idx_vec1, _index_t** _idx_size);
 
@@ -125,12 +122,25 @@ void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *d
 
 /* vector(src) of an array of scalars of sze bytes; exp is the expression. */
 void omc_array_vector(threadData_t *threadData, const base_array_t *src, base_array_t *dest, size_t sze, const char *exp);
+/* dest gets n stacked arrays of the shape of elts[0], not filled; returns 0
+   after an error if the shapes of elts differ. */
+int omc_array_alloc_stacked(base_array_t *dest, int n, const base_array_t *elts, size_t sze);
 /* array_alloc_<type>_array for the n arrays in elts, whose elements have sze
    bytes: the array of them, without the variable arguments. */
 void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze);
 /* cat_alloc_<t>_array of the n arrays at elts, for elements of sze bytes
    that are not reference counted. */
 void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze);
+/* 1 if a * b is a matrix product of fitting sizes, else 0 after an error. */
+int omc_matrix_product_fits(const base_array_t *a, const base_array_t *b);
+/* cat(k, ...) into dest, which has the size of the result. */
+void omc_array_cat(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze);
+/* The size of dimension k of cat(k, ...), or -1 after an error if the
+   arrays do not fit. */
+_index_t omc_array_cat_size(int k, int n, const base_array_t *elts);
+/* 1 if the arrays fit cat(k, ...) and dest has the size of the result,
+   else 0 after an error. */
+int omc_array_cat_fits(int k, const base_array_t *dest, int n, const base_array_t *elts);
 void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest);
 _index_t omc_array_size_p(const base_array_t *a, int i);
 _index_t omc_array_nr_of_elements_p(const base_array_t *a);

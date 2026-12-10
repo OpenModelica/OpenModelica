@@ -65,8 +65,8 @@ static int generic_array_dimsizes_eq(const base_array_t* src, const base_array_t
 static size_t check_copy_sanity(const base_array_t* src, base_array_t* dst, size_t sze) {
     size_t i;
     // TODO wrap me in debug. No need to do this in release.
-    omc_assert_macro(base_array_ok(src));
-    omc_assert_macro(generic_array_ndims_eq(src, dst));
+    omc_check_return(base_array_ok(src), 0);
+    omc_check_return(generic_array_ndims_eq(src, dst), 0);
 
     size_t nr_of_elements = omc_array_nr_of_elements_p(src);
 

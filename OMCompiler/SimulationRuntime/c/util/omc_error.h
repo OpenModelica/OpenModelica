@@ -299,11 +299,13 @@ static void OMC_INLINE assertStreamPrint(threadData_t *threadData, int cond, con
 }
 #endif
 
-#define omc_assert_macro(expr) \
-  if (!(expr)) {                \
-    throwStreamPrint(NULL, "%s:%d: %s: Assertion `%s` failed.\n",  __FILE__, __LINE__, __func__, #expr); \
-    exit(1); \
-  }
+/* A failed check in a runtime function sets the error state, as omc_assert
+   does, and the function returns: the generated code checks the state. */
+void omc_check_failed(const char *file, int line, const char *func, const char *expr);
+#define omc_check(expr) \
+  do { if (!(expr)) { omc_check_failed(__FILE__, __LINE__, __func__, #expr); return; } } while (0)
+#define omc_check_return(expr, value) \
+  do { if (!(expr)) { omc_check_failed(__FILE__, __LINE__, __func__, #expr); return (value); } } while (0)
 
 #ifdef __cplusplus
 }

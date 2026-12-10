@@ -79,8 +79,6 @@ void or_boolean_array(const boolean_array *source1, const boolean_array *source2
 /* 'not' a boolean array*/
 void not_boolean_array(const boolean_array source, boolean_array *dest);
 
-extern modelica_boolean* calc_boolean_index(int ndims, const _index_t* idx_vec, const boolean_array* arr);
-extern modelica_boolean* calc_boolean_index_va(const boolean_array* source,int ndims,va_list ap);
 
 extern void put_boolean_element(modelica_boolean value,int i1,boolean_array* dest);
 extern void put_boolean_matrix_element(modelica_boolean value, int r, int c, boolean_array* dest);
@@ -98,12 +96,6 @@ extern char print_boolean(modelica_boolean value);
 extern void indexed_assign_boolean_array(const boolean_array source,
                                   boolean_array* dest,
                                   const index_spec_t* dest_spec);
-extern void simple_indexed_assign_boolean_array1(const boolean_array* source,
-                                          int i1,
-                                          boolean_array* dest);
-extern void simple_indexed_assign_boolean_array2(const boolean_array* source,
-                                          int i1, int i2,
-                                          boolean_array* dest);
 
 /*
 
@@ -122,9 +114,6 @@ extern void simple_index_alloc_boolean_array1(const boolean_array* source, int i
 
 extern void simple_index_boolean_array1(const boolean_array* source,
                                  int i1,
-                                 boolean_array* dest);
-extern void simple_index_boolean_array2(const boolean_array* source,
-                                 int i1, int i2,
                                  boolean_array* dest);
 
 /* array(A,B,C) for arrays A,B,C */
@@ -154,9 +143,7 @@ static inline int ndims_boolean_array(const boolean_array* a)
 extern void size_boolean_array(const boolean_array* a, integer_array* dest);
 extern modelica_boolean scalar_boolean_array(const boolean_array* a);
 extern void vector_boolean_array(const boolean_array* a, boolean_array* dest);
-extern void vector_boolean_scalar(modelica_boolean a,boolean_array* dest);
 extern void matrix_boolean_array(const boolean_array* a, boolean_array* dest);
-extern void matrix_boolean_scalar(modelica_boolean a,boolean_array* dest);
 extern void transpose_alloc_boolean_array(const boolean_array* a, boolean_array* dest);
 extern void transpose_boolean_array(const boolean_array* a, boolean_array* dest);
 

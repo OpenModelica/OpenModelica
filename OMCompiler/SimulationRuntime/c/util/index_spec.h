@@ -31,7 +31,6 @@
 #include "../openmodelica.h"
 
 extern int index_spec_ok(const index_spec_t* s);
-extern void alloc_index_spec(index_spec_t* s);
 extern void create_index_spec(index_spec_t* dest, int nridx, ...);
 extern _index_t* make_index_array(int nridx,...);
 extern void omc_index_spec_release(index_spec_t* s);

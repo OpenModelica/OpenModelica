@@ -319,6 +319,11 @@ void omc_assert_function(threadData_t* threadData, FILE_INFO info, const char *m
   OMC_ERROR_RAISE();
 }
 
+void omc_check_failed(const char *file, int line, const char *func, const char *expr)
+{
+  omc_assert(NULL, omc_dummyFileInfo, "%s:%d: %s: Assertion `%s` failed.", file, line, func, expr);
+}
+
 void omc_assert_warning_function(FILE_INFO info, const char *msg, ...)
 {
   va_list ap;

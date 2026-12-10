@@ -73,9 +73,6 @@ extern void omc_string_array_alloc_copy(const string_array source, string_array*
 extern void omc_string_array_alloc_copy_p(const string_array *source, string_array *dest);
 extern void omc_string_array_copy_data_p(const string_array *source, string_array *dest);
 
-extern modelica_string* calc_string_index(int ndims, const _index_t* idx_vec, const string_array * arr);
-extern modelica_string* calc_string_index_va(const string_array * source,int ndims,
-                                               va_list ap);
 
 extern void put_string_element(modelica_string value,int i1,string_array* dest);
 extern void put_string_matrix_element(modelica_string value, int r, int c,
@@ -93,12 +90,6 @@ void string_vector_to_string(const string_array *source, modelica_boolean isScal
 extern void indexed_assign_string_array(const string_array source,
                                         string_array* dest,
                                         const index_spec_t* dest_spec);
-extern void simple_indexed_assign_string_array1(const string_array * source,
-                                                int i1,
-                                                string_array* dest);
-extern void simple_indexed_assign_string_array2(const string_array * source,
-                                                int i1, int i2,
-                                                string_array* dest);
 
 /*
 
@@ -117,9 +108,6 @@ extern void simple_index_alloc_string_array1(const string_array * source, int i1
 
 extern void simple_index_string_array1(const string_array * source,
                                        int i1,
-                                       string_array* dest);
-extern void simple_index_string_array2(const string_array * source,
-                                       int i1, int i2,
                                        string_array* dest);
 
 /* array(A,B,C) for arrays A,B,C */
@@ -153,9 +141,7 @@ extern const char** data_of_string_c89_array(const string_array a);
 extern void size_string_array(const string_array * a, integer_array* dest);
 extern modelica_string scalar_string_array(const string_array * a);
 extern void vector_string_array(const string_array * a, string_array* dest);
-extern void vector_string_scalar(modelica_string a,string_array* dest);
 extern void matrix_string_array(const string_array * a, string_array* dest);
-extern void matrix_string_scalar(modelica_string a,string_array* dest);
 extern void transpose_alloc_string_array(const string_array * a, string_array* dest);
 extern void transpose_string_array(const string_array * a, string_array* dest);
 

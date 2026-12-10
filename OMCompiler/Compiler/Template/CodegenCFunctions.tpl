@@ -4812,14 +4812,14 @@ template rcReleaseBefore(String ty, Text name)
   rcRelease(ty, name)
 end rcReleaseBefore;
 
-template arraySizeCheck(Exp exp, Text e1, Text e2)
+template arraySizeCheck(Exp exp, Text e1, Text e2, Context context)
  "Checks that the operands of an element-wise operation have the same size,
   when that is not known at compile time."
 ::=
   match exp
   case BINARY(__) then
     if sameArraySize(exp1, exp2) then ""
-    else 'check_base_array_same_size(threadData, <%e1%>, <%e2%>, "<%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>");<%\n%>'
+    else 'check_base_array_same_size(threadData, <%e1%>, <%e2%>, "<%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>");<%\n%><%errorCheck(context)%>'
 end arraySizeCheck;
 
 template inPlaceArray(Text call, Text array, Text &preExp)
@@ -5163,7 +5163,7 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
       let &preExp += arrayView(type, wrapperArray, '(modelica_<%type%>*)<%arrData%>', listLength(crefDims(cr)), dimsValuesStr, &varDecls)
       let slicedArray = tempDecl(arrayType, &varDecls, &varFrees)
       let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += '<%rcReleaseBefore(arrayType, slicedArray)%>index_alloc_<%type%>_array(&<%wrapperArray%>, &<%spec1%>, &<%slicedArray%>);<%\n%>'
+      let &preExp += '<%rcReleaseBefore(arrayType, slicedArray)%>index_alloc_<%type%>_array(&<%wrapperArray%>, &<%spec1%>, &<%slicedArray%>);<%\n%><%errorCheck(context)%>'
     slicedArray
 
   case ecr as CREF(componentRef=cr, ty=ty) then
@@ -5241,7 +5241,7 @@ template daeExpCrefRhsFunContext(Exp ecr, Context context, Text &preExp,
         let arrayType = expTypeArray(ty)
         let tmp = tempDecl(arrayType, &varDecls, &varFrees)
         let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
-        let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%>'
+        let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
         tmp
       else
         error(sourceInfo(),'daeExpCrefRhsFunContext: Slice in simulation context: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
@@ -5277,7 +5277,7 @@ template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
       let arrayType = expTypeArray(ty)
       let tmp = tempDecl(arrayType, &varDecls, &varFrees)
       let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += 'index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%>'
+      let &preExp += 'index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
       tmp
   case ecr then
     error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
@@ -5577,7 +5577,7 @@ case BINARY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    let &preExp += arraySizeCheck(exp, e1, e2)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
     if isInPlaceArrayOp(exp1) then inPlaceArray('add_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
     else if isInPlaceArrayOp(exp2) then inPlaceArray('add_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
     else rcSpillArray(type, 'add_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
@@ -5585,7 +5585,7 @@ case BINARY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    let &preExp += arraySizeCheck(exp, e1, e2)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
     if isInPlaceArrayOp(exp1) then inPlaceArray('sub_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
     else if isInPlaceArrayOp(exp2) then inPlaceArray('sub_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
     else rcSpillArray(type, 'sub_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
@@ -5593,7 +5593,7 @@ case BINARY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    let &preExp += arraySizeCheck(exp, e1, e2)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
     if isInPlaceArrayOp(exp1) then inPlaceArray('mul_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
     else if isInPlaceArrayOp(exp2) then inPlaceArray('mul_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
     else rcSpillArray(type, 'mul_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
@@ -5601,7 +5601,7 @@ case BINARY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    let &preExp += arraySizeCheck(exp, e1, e2)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
     if isInPlaceArrayOp(exp1) then inPlaceArray('div_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
     else if isInPlaceArrayOp(exp2) then inPlaceArray('div_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
     else rcSpillArray(type, 'div_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
@@ -5644,7 +5644,9 @@ case BINARY(__) then
                              case T_ARRAY(ty=T_ENUMERATION(__)) then "integer"
                              else "real"
     let type = '<%typeShort%>_array'
-    rcSpillArray(type, 'mul_alloc_<%typeShort%>_matrix_product_smart(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let res = rcSpillArray(type, 'mul_alloc_<%typeShort%>_matrix_product_smart(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let &preExp += errorCheck(context)
+    res
   case DIV_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
@@ -6431,7 +6433,7 @@ let &sub = buffer ""
       daeExpAsLValue(array, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator=", &")
     let ty_str = expTypeArray(ty)
     let tvar = tempDecl(ty_str, &varDecls, &varFrees)
-    let &preExp += '<%rcReleaseBefore(ty_str, tvar)%>cat_alloc_<%ty_str%>(<%dim_exp%>, &<%tvar%>, <%listLength(arrays)%>, &<%arrays_exp%>);<%\n%>'
+    let &preExp += '<%rcReleaseBefore(ty_str, tvar)%>cat_alloc_<%ty_str%>(<%dim_exp%>, &<%tvar%>, <%listLength(arrays)%>, &<%arrays_exp%>);<%\n%><%errorCheck(context)%>'
     tvar
 
   case CALL(path=IDENT(name="promote"), expLst={A, n}) then
@@ -6802,7 +6804,7 @@ case ARRAY(__) then
       let prefix = if scalar then '(<%expTypeFromExpModelica(e)%>)' else ""
       '<%prefix%><%daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)%>'
     ;separator=", ")
-  let &preExp += '<%rcReleaseBefore(arrayTypeStr, arrayVar)%>array_alloc_<%scalarPrefix%><%arrayTypeStr%>(&<%arrayVar%>, <%listLength(array)%><%if params then ", "%><%params%>);<%\n%>'
+  let &preExp += '<%rcReleaseBefore(arrayTypeStr, arrayVar)%>array_alloc_<%scalarPrefix%><%arrayTypeStr%>(&<%arrayVar%>, <%listLength(array)%><%if params then ", "%><%params%>);<%\n%><%if not scalar then errorCheck(context)%>'
   arrayVar
 end daeExpArray;
 
@@ -7081,7 +7083,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
       let arrayType = expTypeArray(ty)
       let tmp = tempDecl(arrayType, &varDecls, &varFrees)
       let spec = daeExpCrefIndexSpec(padAsubSubscripts(e, indexes), context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%exp%>, &<%spec%>, &<%tmp%>);<%\n%>'
+      let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%exp%>, &<%spec%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
       tmp
 
     else
