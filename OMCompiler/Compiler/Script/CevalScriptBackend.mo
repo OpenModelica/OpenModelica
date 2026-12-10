@@ -113,7 +113,6 @@ import PackageManagement;
 import Parser;
 import Print;
 import ProbeTree;
-import Refactor;
 import ReverseLookup;
 import RewriteRules;
 import SCode;
@@ -1281,9 +1280,6 @@ algorithm
 
     case ("checkAllModelsRecursive",{Values.CODE(Absyn.C_TYPENAME(className)),Values.BOOL(showProtected),Values.BOOL(b)})
       then checkAllModelsRecursive(className, showProtected, b);
-
-    case ("translateGraphics",{Values.CODE(Absyn.C_TYPENAME(className))})
-      then translateGraphics(className, msg);
 
     case ("getLoadedLibraries",{})
       algorithm
@@ -3304,15 +3300,6 @@ algorithm
     case ("getDiagramAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath))})
       then Interactive.getDiagramAnnotation(classpath, SymbolTable.getAbsyn());
 
-    case ("refactorIconAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath))})
-      then Interactive.refactorIconAnnotation(classpath, SymbolTable.getAbsyn());
-
-    case ("refactorDiagramAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath))})
-      then Interactive.refactorDiagramAnnotation(classpath, SymbolTable.getAbsyn());
-
-    case ("refactorClass", {Values.CODE(Absyn.C_TYPENAME(classpath))})
-      then Interactive.refactorClass(classpath, SymbolTable.getAbsyn());
-
     case ("getNthInheritedClassIconMapAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath)), Values.INTEGER(n)})
       then Interactive.getNthInheritedClassIconMapAnnotation(classpath, n, SymbolTable.getAbsyn());
 
@@ -4822,40 +4809,6 @@ algorithm
     outValue := Values.STRING(if success then ((if not Testsuite.isRunning() then System.pwd() + Autoconf.pathDelimiter else "") + fileNamePrefix+".xml") else "");
   end if;
 end translateModelXML;
-
-public function translateGraphics "function: translates the graphical annotations from old to new version"
-  input Absyn.Path className;
-  input Absyn.Msg inMsg;
-  output Values.Value outValue;
-algorithm
-  outValue := matchcontinue inMsg
-    local
-      Absyn.Program p;
-      String errorMsg,retStr,s1;
-      Absyn.Class cls, refactoredClass;
-      Absyn.Within within_;
-      Boolean strEmpty;
-
-    case _
-      algorithm
-        p := SymbolTable.getAbsyn();
-        cls := ProgramUtil.getPathedClassInProgram(className, p);
-        refactoredClass := Refactor.refactorGraphicalAnnotation(p, cls);
-        within_ := ProgramUtil.buildWithin(className);
-        SymbolTable.setAbsyn(ProgramUtil.updateProgram(Absyn.PROGRAM({refactoredClass}, within_), p));
-        s1 := AbsynUtil.pathString(className);
-        retStr:=stringAppendList({"Translation of ",s1," successful.\n"});
-      then Values.STRING(retStr);
-
-    else
-      algorithm
-        errorMsg := Error.printMessagesStr(false);
-        strEmpty := (stringCompare("",errorMsg)==0);
-        errorMsg := if strEmpty then "Internal error, translating graphics to new version" else errorMsg;
-      then Values.STRING(errorMsg);
-  end matchcontinue;
-end translateGraphics;
-
 
 protected function calculateSimulationSettings " author: x02lucpo
  calculates the start,end,interval,stepsize, method and initFileName"
