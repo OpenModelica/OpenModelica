@@ -2,7 +2,8 @@
 //! `<prefix><suffix>` of the C templates is native, the templates do not write
 //! the file and the makefile does not compile it.
 
-use super::native::{Job, State, Work, list_specs, spec_work};
+use super::clif::Field;
+use super::native::{Job, State, Work, function_table, list_specs, spec_work, word_table};
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{CContext, abi, discrete_call, error_state, need_to_iterate};
 use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
@@ -1767,7 +1768,7 @@ fn ptrs(n: usize) -> Vec<VTy> {
 }
 
 /// A table of functions in C structs of function pointers, one struct per
-/// system: `Work::Functions`.
+/// system.
 struct FunctionTable {
     slots: usize,
     entries: Vec<Option<Arc<CFn>>>,
@@ -1792,7 +1793,8 @@ impl FunctionTable {
     }
 
     fn work(self, name: String) -> Work {
-        Work::Functions(name, self.entries)
+        let entries = self.entries.into_iter().map(|f| f.map(Field::Function)).collect();
+        word_table(name, entries)
     }
 }
 
@@ -2296,7 +2298,7 @@ fn jacobian_file(
                 .iter()
                 .map(|eq| format!("{prefix}_eqFunction_{}", eq_index_of(eq)))
                 .collect();
-            work.push(Work::Table(format!("{column_list}_table"), functions, 4));
+            work.push(function_table(format!("{column_list}_table"), functions, 4));
         }
         let mut b = Body::new(&[VTy::Ptr; 4]);
         if has_equations {
@@ -2854,14 +2856,7 @@ fn main_file(
     b.call("buildEvalDAG_ODE", &[VTy::Ptr; 3], None);
     work.push(b.job(model("ODE_DAG"), None));
 
-    // `setupDataStruc`: the callbacks first. Their table starts as zero, so
-    // only the entries that are not NULL or 0 are stored.
-    let callbacks = model("native_callback");
-    work.push(Work::Zeroed(callbacks.clone(), c_size::<C>()));
-    let mut b = Body::model();
-    let table = b.local(VTy::Ptr);
-    b.op(Op::CNamed(callbacks.as_str().into()));
-    b.op(I::LocalSet(table));
+    // The callbacks: a constant table, as the C template's initializer.
     let ptrs = |n: usize| vec![VTy::Ptr; n];
     let int = Some(VTy::I32);
     let mut entries: Vec<(usize, String, Vec<VTy>, Option<VTy>)> = vec![
@@ -3089,11 +3084,18 @@ fn main_file(
         entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
         entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
     }
-    for (field, name, params, result) in entries {
-        b.op(I::LocalGet(table));
-        b.op(function_address(name, params, result));
-        b.op(Op::PtrStore(field as u32));
-    }
+    let mut fields: Vec<(usize, Field)> = entries
+        .into_iter()
+        .map(|(field, name, params, result)| {
+            let f = CFn {
+                name: name.into(),
+                params: params.into(),
+                result,
+                agg: None,
+            };
+            (field, Field::Function(Arc::new(f)))
+        })
+        .collect();
     for (field, count, functions) in [
         (
             c_offset!(C, nonlinearSystemFunctions),
@@ -3107,9 +3109,7 @@ fn main_file(
         ),
     ] {
         if count != 0 {
-            b.op(I::LocalGet(table));
-            b.op(Op::CNamed(model(functions).as_str().into()));
-            b.op(Op::PtrStore(field as u32));
+            fields.push((field, Field::Symbol(model(functions))));
         }
     }
     // The index of each Jacobian is its position in the list of the model.
@@ -3137,10 +3137,12 @@ fn main_file(
         (c_offset!(C, INDEX_JAC_FMIDER), -1),
         (c_offset!(C, INDEX_JAC_FMIDERINIT), -1),
     ] {
-        b.op(I::LocalGet(table));
-        b.op(I::I32Const(value));
-        b.op(I::I32Store(mem_arg(field as u32, 2)));
+        fields.push((field, Field::I32(value)));
     }
+    let callbacks = model("native_callback");
+    work.push(Work::Struct(callbacks.clone(), c_size::<C>(), fields, true));
+    // `setupDataStruc`.
+    let mut b = Body::model();
     // threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
     // data->callback = &callbacks;
     let word = core::mem::size_of::<usize>();
@@ -3150,7 +3152,7 @@ fn main_file(
         (c_offset!(abi::threadData_t, localRoots) + word * abi::LOCAL_ROOT_SIMULATION_DATA) as u32,
     ));
     b.op(I::LocalGet(0));
-    b.op(I::LocalGet(table));
+    b.op(Op::CNamed(callbacks.as_str().into()));
     b.op(Op::PtrStore(c_offset!(abi::DATA, callback) as u32));
 
     // OpenModelica_updateUriMapping with a boxed array of the names and the
@@ -3172,7 +3174,12 @@ fn main_file(
         })
         .collect();
     let resources = model("native_resources");
-    work.push(Work::Zeroed(resources.clone(), word * (2 + 2 * classes.len())));
+    work.push(Work::Struct(
+        resources.clone(),
+        word * (2 + 2 * classes.len()),
+        Vec::new(),
+        true,
+    ));
     let boxed = b.local(VTy::Ptr);
     b.op(Op::CNamed(resources.as_str().into()));
     b.op(I::LocalSet(boxed));
