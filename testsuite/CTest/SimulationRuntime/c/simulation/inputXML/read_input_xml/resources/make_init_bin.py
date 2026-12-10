@@ -33,11 +33,12 @@ def write(path, variables):
             integers += [len(v["dims"])] + [x for d in v["dims"] for x in d] + [len(vs) for vs in attrs if vs]
         for vs in attrs:
             (reals if v["base"] == REAL else integers).extend(vs)
-    model = struct.pack("<7I6i", *(s(x) for x in ["RealArrayVariable", "RealArrayVariable", "", "test-guid", "", "", ""]),
-                        0, 0, 0, 0, 0, 0)
+    aliases = sum(v["class"] == "rAli" for v in variables)
+    model = struct.pack("<7I30i", *(s(x) for x in ["RealArrayVariable", "RealArrayVariable", "", "test-guid", "", "", ""]),
+                        0, 0, 0, 0, 0, 0, aliases, *[0] * 23)
     experiment = struct.pack("<4d3I", 0.0, 1.0, 0.002, 1e-6, s("dassl"), s("mat"), s(".*"))
     files = struct.pack("<I", s(""))
-    sections = [(2, 52, model), (3, 44, experiment), (6, 4, bytes(kinds)), (7, 0, bytes(names)), (8, 4, files),
+    sections = [(2, 148, model), (3, 44, experiment), (6, 4, bytes(kinds)), (7, 0, bytes(names)), (8, 4, files),
                 (9, 2, struct.pack("<%dH" % len(variables), *[0] * len(variables))), (10, 10, bytes(10)),
                 (11, 8, struct.pack("<%dd" % len(reals), *reals)),
                 (12, 4, struct.pack("<%di" % len(integers), *integers)), (1, 0, bytes(strings))]
@@ -48,7 +49,7 @@ def write(path, variables):
     for sid, width, data in sections:
         table += struct.pack("<HHII", sid, width, offset + len(body), len(data))
         body += data + b"\0" * pad(len(data))
-    head = b"OMCI" + struct.pack("<HH", 2, len(sections)) + table
+    head = b"OMCI" + struct.pack("<HH", 3, len(sections)) + table
     with open(path, "wb") as f:
         f.write(head + b"\0" * pad(len(head)) + body)
 

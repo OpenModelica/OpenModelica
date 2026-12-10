@@ -1418,7 +1418,7 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
     <%\n%>
     };
 
-    <%functionInitializeDataStruc(modelInfo, fileNamePrefix, guid, delayedExps, modelNamePrefixStr, isModelExchangeFMU)%>
+    <%functionInitializeDataStruc(modelInfo, fileNamePrefix, guid, modelNamePrefixStr, isModelExchangeFMU)%>
 
     static int rml_execution_failed()
     {
@@ -1527,7 +1527,7 @@ template simulationFileHeader(String fileNamePrefix)
     >>
 end simulationFileHeader;
 
-template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String guid, DelayedExpression delayed, String isModelExchangeFMU)
+template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String guid, String isModelExchangeFMU)
   "Generates information for data.modelInfo struct."
 ::=
   match modelInfo
@@ -1572,56 +1572,12 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
       >>
     %>
     data->modelData->runTestsuite = <%if Testsuite.isRunning() then "1" else "0"%>;
-    data->modelData->nStatesArray = <%varInfo.numStateVars%>;
-    data->modelData->nDiscreteRealArray = <%varInfo.numDiscreteReal%>;
     {
       static const long discreteChangeRanges[] = {<%SimCodeCodegenUtil.discreteChangeRanges(vars) ;separator=", "%>};
       data->modelData->discreteChangeRanges = discreteChangeRanges;
     }
-    data->modelData->nVariablesRealArray = <%nVariablesReal(varInfo)%>;
-    data->modelData->nVariablesIntegerArray = <%varInfo.numIntAlgVars%>;
-    data->modelData->nVariablesBooleanArray = <%varInfo.numBoolAlgVars%>;
-    data->modelData->nVariablesStringArray = <%varInfo.numStringAlgVars%>;
-    data->modelData->nParametersRealArray = <%varInfo.numParams%>;
-    data->modelData->nParametersIntegerArray = <%varInfo.numIntParams%>;
-    data->modelData->nParametersBooleanArray = <%varInfo.numBoolParams%>;
-    data->modelData->nParametersStringArray = <%varInfo.numStringParamVars%>;
-    data->modelData->nParametersReal = <%varInfo.numParams%>;
-    data->modelData->nParametersInteger = <%varInfo.numIntParams%>;
-    data->modelData->nParametersBoolean = <%varInfo.numBoolParams%>;
-    data->modelData->nParametersString = <%varInfo.numStringParamVars%>;
-    data->modelData->nAliasRealArray = <%varInfo.numAlgAliasVars%>;
-    data->modelData->nAliasIntegerArray = <%varInfo.numIntAliasVars%>;
-    data->modelData->nAliasBooleanArray = <%varInfo.numBoolAliasVars%>;
-    data->modelData->nAliasStringArray = <%varInfo.numStringAliasVars%>;
-    data->modelData->nInputVars = <%varInfo.numInVars%>;
-    data->modelData->nOutputVars = <%varInfo.numOutVars%>;
-    data->modelData->nZeroCrossings = <%varInfo.numZeroCrossings%>;
-    data->modelData->nSamples = <%varInfo.numTimeEvents%>;
-    data->modelData->nRelations = <%varInfo.numRelations%>;
-    data->modelData->nMathEvents = <%varInfo.numMathEventFunctions%>;
-    data->modelData->nExtObjs = <%varInfo.numExternalObjects%>;
     data->modelData->modelDataXml.modelInfoXmlLength = 0;
-    data->modelData->modelDataXml.nFunctions = <%listLength(functions)%>;
     data->modelData->modelDataXml.nProfileBlocks = 0;
-    data->modelData->modelDataXml.nEquations = <%varInfo.numEquations%>;
-    data->modelData->nMixedSystems = <%varInfo.numMixedSystems%>;
-    data->modelData->nLinearSystems = <%varInfo.numLinearSystems%>;
-    data->modelData->nNonLinearSystems = <%varInfo.numNonLinearSystems%>;
-    data->modelData->nStateSets = <%varInfo.numStateSets%>;
-    data->modelData->nJacobians = <%varInfo.numJacobians%>;
-    data->modelData->nOptimizeConstraints = <%varInfo.numOptimizeConstraints%>;
-    data->modelData->nOptimizeFinalConstraints = <%varInfo.numOptimizeFinalConstraints%>;
-    data->modelData->nDelayExpressions = <%match delayed case
-     DELAYED_EXPRESSIONS(__) then maxDelayedIndex%>;
-    data->modelData->nBaseClocks = <%nClocks%>;
-    data->modelData->nSpatialDistributions = <%nSpatialDistributions%>;
-    data->modelData->nSensitivityVars = <%listLength(vars.sensitivityVars)%>;
-    data->modelData->nSensitivityParamVars = <%varInfo.numSensitivityParameters%>;
-    data->modelData->nSetcVars = <%varInfo.numSetcVars%>;
-    data->modelData->ndataReconVars = <%varInfo.numDataReconVars%>;
-    data->modelData->nSetbVars = <%varInfo.numSetbVars%>;
-    data->modelData->nRelatedBoundaryConditions = <%varInfo.numRelatedBoundaryConditions%>;
     data->modelData->linearizationDumpLanguage = <%
     if stringEq(Flags.getConfigString(LINEARIZATION_DUMP_LANGUAGE),"none") then 'OMC_LINEARIZE_DUMP_LANGUAGE_MODELICA'
     else if stringEq(Flags.getConfigString(LINEARIZATION_DUMP_LANGUAGE),"modelica") then 'OMC_LINEARIZE_DUMP_LANGUAGE_MODELICA'
@@ -1633,7 +1589,7 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
   end match
 end populateModelInfo;
 
-template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix, String guid, DelayedExpression delayed, String modelNamePrefix, String isModelExchangeFMU)
+template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix, String guid, String modelNamePrefix, String isModelExchangeFMU)
   "Generates function in simulation file."
 ::=
   <<
@@ -1663,7 +1619,7 @@ template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix,
     assertStreamPrint(threadData,0!=data, "Error while initialize Data");
     threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
     data->callback = &<%symbolName(modelNamePrefix,"callback")%>;
-    <%populateModelInfo(modelInfo, fileNamePrefix, guid, delayed, isModelExchangeFMU)%>
+    <%populateModelInfo(modelInfo, fileNamePrefix, guid, isModelExchangeFMU)%>
   }
   >>
 end functionInitializeDataStruc;

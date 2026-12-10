@@ -100,7 +100,16 @@ static int read_model(omc_init_bin *bin, const unsigned char *p)
   const char **strs[] = {&m->modelName, &m->modelIdentifier, &m->description, &m->guid,
                          &m->generationTool, &m->generationDateAndTime, &m->omhome};
   int32_t *counts[] = {&m->numberOfEventIndicators, &m->numberOfTimeEvents, &m->numberOfInputVariables,
-                       &m->numberOfOutputVariables, &m->numberOfExternalObjects, &m->numberOfFunctions};
+                       &m->numberOfOutputVariables, &m->numberOfExternalObjects, &m->numberOfFunctions,
+                       &m->numberOfRealAliases, &m->numberOfIntegerAliases, &m->numberOfBooleanAliases,
+                       &m->numberOfStringAliases, &m->numberOfDiscreteReals, &m->numberOfRelations,
+                       &m->numberOfMathEvents, &m->numberOfEquations, &m->numberOfMixedSystems,
+                       &m->numberOfLinearSystems, &m->numberOfNonLinearSystems, &m->numberOfStateSets,
+                       &m->numberOfJacobians, &m->numberOfOptimizeConstraints, &m->numberOfOptimizeFinalConstraints,
+                       &m->numberOfDelayExpressions, &m->numberOfBaseClocks, &m->numberOfSpatialDistributions,
+                       &m->numberOfSensitivityVariables, &m->numberOfSensitivityParameters,
+                       &m->numberOfSetcVariables, &m->numberOfDataReconciliationVariables,
+                       &m->numberOfSetbVariables, &m->numberOfRelatedBoundaryConditions};
   size_t i;
   for (i = 0; i < sizeof(strs)/sizeof(strs[0]); i++, p += 4) {
     if (string(bin, p, strs[i])) return 1;
@@ -409,7 +418,7 @@ static int parse(omc_init_bin *bin)
       sections[id].width = le16(e + 2);
     }
   }
-  if (sections[SECTION_MODEL].size < 52 || sections[SECTION_EXPERIMENT].size < 44) {
+  if (sections[SECTION_MODEL].size < 148 || sections[SECTION_EXPERIMENT].size < 44) {
     return fail(bin, "expected one model and one experiment record");
   }
 

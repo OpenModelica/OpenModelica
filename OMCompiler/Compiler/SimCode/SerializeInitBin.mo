@@ -69,7 +69,7 @@ import UnorderedSet;
 import Util;
 import Vector;
 
-constant Integer VERSION = 2;
+constant Integer VERSION = 3;
 constant Integer SECTION_STRINGS = 1;
 constant Integer SECTION_MODEL = 2;
 constant Integer SECTION_EXPERIMENT = 3;
@@ -93,7 +93,7 @@ constant Integer SECTION_LINEAR_SYSTEMS = 20;
 constant Integer SECTION_ZERO_CROSSINGS = 21;
 constant Integer SECTION_RELATIONS = 22;
 constant Integer NUM_SECTIONS = 22;
-constant Integer MODEL_SIZE = 52;
+constant Integer MODEL_SIZE = 148;
 constant Integer EXPERIMENT_SIZE = 44;
 
 constant Integer BASE_REAL = 0;
@@ -912,7 +912,16 @@ algorithm
   end if;
   fields := list(internString(str, c) for str in strs);
   fields := listAppend(fields, {vi.numZeroCrossings, vi.numTimeEvents, vi.numInVars, vi.numOutVars,
-                                vi.numExternalObjects, listLength(simCode.modelInfo.functions)});
+                                vi.numExternalObjects, listLength(simCode.modelInfo.functions),
+                                vi.numAlgAliasVars, vi.numIntAliasVars, vi.numBoolAliasVars, vi.numStringAliasVars,
+                                vi.numDiscreteReal, vi.numRelations, vi.numMathEventFunctions, vi.numEquations,
+                                vi.numMixedSystems, vi.numLinearSystems, vi.numNonLinearSystems, vi.numStateSets,
+                                vi.numJacobians, vi.numOptimizeConstraints, vi.numOptimizeFinalConstraints,
+                                simCode.delayedExps.maxDelayedIndex, simCode.modelInfo.nClocks,
+                                simCode.modelInfo.nSpatialDistributions,
+                                listLength(simCode.modelInfo.vars.sensitivityVars), vi.numSensitivityParameters,
+                                vi.numSetcVars, vi.numDataReconVars, vi.numSetbVars,
+                                vi.numRelatedBoundaryConditions});
 end modelRecord;
 
 function dateTimeString "YYYY-MM-DDThh:mm:ssZ"

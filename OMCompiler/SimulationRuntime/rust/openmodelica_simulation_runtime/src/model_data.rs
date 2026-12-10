@@ -555,25 +555,57 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
     omclog::info(omclog::SOLVER, false, "override done!");
 }
 
-/// `read_model_description_sizes`: the array-variable counts.
+/// `readModelSizes`: the numbers of variables, events, systems, ... of the
+/// model.
 pub fn read_sizes(xml: &InitXml, md: &mut MODEL_DATA) {
-    md.nStatesArray = read_long(xml.md("numberOfContinuousStates"), 0) as c_long;
-    let n_alg = read_long(xml.md("numberOfRealAlgebraicVariables"), 0) as c_long;
-    md.nVariablesRealArray = 2 * md.nStatesArray + n_alg;
-    md.nAliasRealArray = read_long(xml.md("numberOfRealAlgebraicAliasVariables"), 0) as c_long;
-    md.nParametersRealArray = read_long(xml.md("numberOfRealParameters"), 0) as c_long;
+    let n = |key: &str| read_long(xml.md(key), 0) as c_long;
+    md.nStatesArray = n("numberOfContinuousStates");
+    md.nVariablesRealArray = 2 * md.nStatesArray + n("numberOfRealAlgebraicVariables");
+    md.nAliasRealArray = n("numberOfRealAliases");
+    md.nParametersRealArray = n("numberOfRealParameters");
 
-    md.nParametersIntegerArray = read_long(xml.md("numberOfIntegerParameters"), 0) as c_long;
-    md.nVariablesIntegerArray = read_long(xml.md("numberOfIntegerAlgebraicVariables"), 0) as c_long;
-    md.nAliasIntegerArray = read_long(xml.md("numberOfIntegerAliasVariables"), 0) as c_long;
+    md.nParametersIntegerArray = n("numberOfIntegerParameters");
+    md.nVariablesIntegerArray = n("numberOfIntegerAlgebraicVariables");
+    md.nAliasIntegerArray = n("numberOfIntegerAliases");
 
-    md.nParametersBooleanArray = read_long(xml.md("numberOfBooleanParameters"), 0) as c_long;
-    md.nVariablesBooleanArray = read_long(xml.md("numberOfBooleanAlgebraicVariables"), 0) as c_long;
-    md.nAliasBooleanArray = read_long(xml.md("numberOfBooleanAliasVariables"), 0) as c_long;
+    md.nParametersBooleanArray = n("numberOfBooleanParameters");
+    md.nVariablesBooleanArray = n("numberOfBooleanAlgebraicVariables");
+    md.nAliasBooleanArray = n("numberOfBooleanAliases");
 
-    md.nParametersStringArray = read_long(xml.md("numberOfStringParameters"), 0) as c_long;
-    md.nVariablesStringArray = read_long(xml.md("numberOfStringAlgebraicVariables"), 0) as c_long;
-    md.nAliasStringArray = read_long(xml.md("numberOfStringAliasVariables"), 0) as c_long;
+    md.nParametersStringArray = n("numberOfStringParameters");
+    md.nVariablesStringArray = n("numberOfStringAlgebraicVariables");
+    md.nAliasStringArray = n("numberOfStringAliases");
+
+    md.nParametersReal = md.nParametersRealArray;
+    md.nParametersInteger = md.nParametersIntegerArray;
+    md.nParametersBoolean = md.nParametersBooleanArray;
+    md.nParametersString = md.nParametersStringArray;
+    md.nDiscreteRealArray = n("numberOfDiscreteReals");
+    md.nInputVars = n("numberOfInputVariables");
+    md.nOutputVars = n("numberOfOutputVariables");
+    md.nZeroCrossings = n("numberOfEventIndicators");
+    md.nSamples = n("numberOfTimeEvents");
+    md.nRelations = n("numberOfRelations");
+    md.nMathEvents = n("numberOfMathEvents");
+    md.nExtObjs = n("numberOfExternalObjects");
+    md.modelDataXml.nFunctions = n("numberOfFunctions");
+    md.modelDataXml.nEquations = n("numberOfEquations");
+    md.nMixedSystems = n("numberOfMixedSystems");
+    md.nLinearSystems = n("numberOfLinearSystems");
+    md.nNonLinearSystems = n("numberOfNonLinearSystems");
+    md.nStateSets = n("numberOfStateSets");
+    md.nJacobians = n("numberOfJacobians");
+    md.nOptimizeConstraints = n("numberOfOptimizeConstraints");
+    md.nOptimizeFinalConstraints = n("numberOfOptimizeFinalConstraints");
+    md.nDelayExpressions = n("numberOfDelayExpressions");
+    md.nBaseClocks = n("numberOfBaseClocks");
+    md.nSpatialDistributions = n("numberOfSpatialDistributions");
+    md.nSensitivityVars = n("numberOfSensitivityVariables");
+    md.nSensitivityParamVars = n("numberOfSensitivityParameters");
+    md.nSetcVars = n("numberOfSetcVariables");
+    md.ndataReconVars = n("numberOfDataReconciliationVariables");
+    md.nSetbVars = n("numberOfSetbVariables");
+    md.nRelatedBoundaryConditions = n("numberOfRelatedBoundaryConditions");
 }
 
 /// `read_experiment`: the `<DefaultExperiment>` settings, which the command line
