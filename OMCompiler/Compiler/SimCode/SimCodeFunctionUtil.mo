@@ -1012,8 +1012,12 @@ protected function expNames
   output Boolean b = false;
 algorithm
   for cr in Expression.extractCrefsFromExpDerPreStart(exp, false) loop
-    if stringEq(ComponentReferenceBasics.crefFirstIdent(cr), ident) then
-      b := true;
+    b := match cr
+      case DAE.CREF_IDENT() then stringEq(cr.ident, ident);
+      case DAE.CREF_QUAL() then stringEq(cr.ident, ident);
+      else false;
+    end match;
+    if b then
       return;
     end if;
   end for;

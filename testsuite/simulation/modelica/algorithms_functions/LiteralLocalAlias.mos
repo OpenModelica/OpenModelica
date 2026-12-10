@@ -54,10 +54,21 @@ loadString("model LiteralLocalAlias
     (a, b) := two(x);
     y := sum(a) + b;
   end assignTuple;
+  function readOnlyWild
+    input Real x;
+    output Real y;
+  protected
+    Real a[2] = {4, 5};
+    Real b;
+  algorithm
+    (, b) := two(x);
+    y := sum(a) + b;
+  end readOnlyWild;
   Real r1 = readOnly(time);
   Real r2 = assignIf(time);
   Real r3 = assignFor(time);
   Real r4 = assignTuple(time);
+  Real r5 = readOnlyWild(time);
 end LiteralLocalAlias;"); getErrorString();
 simulate(LiteralLocalAlias); getErrorString();
 val(r1, 1.0);
@@ -66,6 +77,7 @@ val(r2, 1.0);
 val(r3, 0.5);
 val(r3, 1.0);
 val(r4, 1.0);
+val(r5, 1.0);
 
 // Result:
 // true
@@ -84,4 +96,5 @@ val(r4, 1.0);
 // 3.0
 // 6.0
 // 6.0
+// 12.0
 // endResult
