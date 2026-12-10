@@ -2607,6 +2607,11 @@ template extArgF77(SimExtArg extArg, Text &preExp, Text &varDecls, Text &varFree
     // Always prefix fortran arguments with &.
     let suffix = if oi then "_ext"
     '(int*) &<%contextCrefNoPrevExp(appendStringFirstIdent(suffix, c),contextFunction,&auxFunction)%>'
+  case SIMEXTARG(cref=c, isInput=false, type_ = T_STRING(__)) then
+    // Writable (MLS 3.7, section 12.9.1): the value may be a shared literal.
+    let s = contextCrefNoPrevExp(c,contextFunction,&auxFunction)
+    let &preExp += 'omc_string_move(&<%s%>, omc_string_new_len(omc_string_data(<%s%>), omc_string_len(<%s%>)));<%\n%>'
+    '(char*)omc_string_data(<%s%>)'
   case SIMEXTARG(cref=c, outputIndex=oi, type_ = T_STRING(__)) then
     // modelica_string SHOULD NOT BE PREFIXED by &!
     '(char*)omc_string_data(<%contextCrefNoPrevExp(c,contextFunction,&auxFunction)%>)'
