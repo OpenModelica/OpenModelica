@@ -735,7 +735,11 @@ fn build_lapack_wasm(lapack_dir: &Path, out_dir: &Path) -> Result<PathBuf, Strin
 
 /// What `blobs_ondemand!` in src/blobs.rs declares, and whether the file comes
 /// from `openmodelica_wasi_libc`'s OUT_DIR rather than this crate's.
-const ONDEMAND_BLOBS: &[(&str, bool)] = &[("liblapack.wasm", false), ("ModelicaUtilities.wasm", true)];
+const ONDEMAND_BLOBS: &[(&str, bool)] = &[
+    ("liblapack.wasm", false),
+    ("ModelicaUtilities.wasm", true),
+    ("OpenModelicaDataTypes.wasm", true),
+];
 
 /// Read off the modules, so the index cannot drift from what they export.
 /// Whether an export is a name a model's `external` declaration could name. A PIC

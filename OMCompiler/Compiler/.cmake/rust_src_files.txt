@@ -759,6 +759,7 @@ openmodelica_wasi/src/stdio.rs
 openmodelica_wasi/src/wasi.rs
 openmodelica_wasi_libc/Cargo.toml
 openmodelica_wasi_libc/build.rs
+openmodelica_wasi_libc/data_types_errors.c
 openmodelica_wasi_libc/external_c_callbacks.c
 openmodelica_wasi_libc/src/lib.rs
 openmodelica_wasm_jit/Cargo.toml

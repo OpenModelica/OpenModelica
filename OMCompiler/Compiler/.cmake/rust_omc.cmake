@@ -2665,6 +2665,7 @@ function(omc_rust_setup_wasm)
     COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_WASM_BLOB_DIR}/liblapack.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/libc_pic.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/ModelicaUtilities.wasm
+            ${RUST_OMC_WASM_BLOB_DIR}/OpenModelicaDataTypes.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/index.json
             ${_web_dir}/wasm-blobs/
     ${_web_launcher_extra}
