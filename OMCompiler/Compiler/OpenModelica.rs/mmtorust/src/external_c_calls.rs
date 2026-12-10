@@ -131,6 +131,9 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("FMIImpl__initializeFMIImport", Fallible);
         m.insert("FMIImpl__releaseFMIImport", Fallible);
 
+        // ── VisualXML.mo ───────────────────────────────────────────────────
+        m.insert("VisualXML_dumpVis", Fallible); // VisualXML.handwritten.rs
+
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
 
