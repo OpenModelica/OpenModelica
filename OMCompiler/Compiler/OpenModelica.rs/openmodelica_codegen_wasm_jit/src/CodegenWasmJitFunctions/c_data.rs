@@ -1,13 +1,12 @@
 //! Where a C model keeps the data of the layout's regions: the arrays `DATA`
 //! points at (`simulation_data.h`).
 
-use core::mem::offset_of;
-
 use metamodelica::Result;
 
 #[path = "../../../../../SimulationRuntime/rust/openmodelica_simulation_runtime/src/abi.rs"]
 pub(crate) mod abi;
 
+use crate::CodegenWasmJitFunctions::c_layout::c_offset;
 use abi::{DATA, SIMULATION_DATA, SIMULATION_INFO};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -79,64 +78,82 @@ impl CRegion {
     /// Byte offsets of the pointers to load, starting at the root, to reach the
     /// region's base.
     pub(crate) fn chain(self) -> Vec<u32> {
-        let local = |field: usize| vec![offset_of!(DATA, localData), 0, field];
-        let info = |field: usize| vec![offset_of!(DATA, simulationInfo), field];
+        let local = |field: usize| vec![c_offset!(DATA, localData), 0, field];
+        let info = |field: usize| vec![c_offset!(DATA, simulationInfo), field];
         let chain = match self {
-            CRegion::Local0 => vec![offset_of!(DATA, localData), 0],
-            CRegion::RealVars => local(offset_of!(SIMULATION_DATA, realVars)),
+            CRegion::Local0 => vec![c_offset!(DATA, localData), 0],
+            CRegion::RealVars => local(c_offset!(SIMULATION_DATA, realVars)),
             CRegion::RealVarsOld => vec![
-                offset_of!(DATA, localData),
+                c_offset!(DATA, localData),
                 core::mem::size_of::<usize>(),
-                offset_of!(SIMULATION_DATA, realVars),
+                c_offset!(SIMULATION_DATA, realVars),
             ],
-            CRegion::IntegerVars => local(offset_of!(SIMULATION_DATA, integerVars)),
-            CRegion::BooleanVars => local(offset_of!(SIMULATION_DATA, booleanVars)),
-            CRegion::RealParameter => info(offset_of!(SIMULATION_INFO, realParameter)),
-            CRegion::IntegerParameter => info(offset_of!(SIMULATION_INFO, integerParameter)),
-            CRegion::BooleanParameter => info(offset_of!(SIMULATION_INFO, booleanParameter)),
-            CRegion::RealVarsPre => info(offset_of!(SIMULATION_INFO, realVarsPre)),
-            CRegion::IntegerVarsPre => info(offset_of!(SIMULATION_INFO, integerVarsPre)),
-            CRegion::BooleanVarsPre => info(offset_of!(SIMULATION_INFO, booleanVarsPre)),
-            CRegion::Info => vec![offset_of!(DATA, simulationInfo)],
-            CRegion::Relations => info(offset_of!(SIMULATION_INFO, relations)),
-            CRegion::RelationsPre => info(offset_of!(SIMULATION_INFO, relationsPre)),
-            CRegion::StoredRelations => info(offset_of!(SIMULATION_INFO, storedRelations)),
-            CRegion::RelationsSettled => info(offset_of!(SIMULATION_INFO, relationsSettled)),
-            CRegion::RelationsOutside => info(offset_of!(SIMULATION_INFO, relationsOutside)),
-            CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
-            CRegion::MathEventsPre => info(offset_of!(SIMULATION_INFO, mathEventsValuePre)),
-            CRegion::JacSeed | CRegion::ParentJacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
-            CRegion::JacTmp | CRegion::ParentJacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
-            CRegion::JacResult | CRegion::ParentJacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
+            CRegion::IntegerVars => local(c_offset!(SIMULATION_DATA, integerVars)),
+            CRegion::BooleanVars => local(c_offset!(SIMULATION_DATA, booleanVars)),
+            CRegion::RealParameter => info(c_offset!(SIMULATION_INFO, realParameter)),
+            CRegion::IntegerParameter => info(c_offset!(SIMULATION_INFO, integerParameter)),
+            CRegion::BooleanParameter => info(c_offset!(SIMULATION_INFO, booleanParameter)),
+            CRegion::RealVarsPre => info(c_offset!(SIMULATION_INFO, realVarsPre)),
+            CRegion::IntegerVarsPre => info(c_offset!(SIMULATION_INFO, integerVarsPre)),
+            CRegion::BooleanVarsPre => info(c_offset!(SIMULATION_INFO, booleanVarsPre)),
+            CRegion::Info => vec![c_offset!(DATA, simulationInfo)],
+            CRegion::Relations => info(c_offset!(SIMULATION_INFO, relations)),
+            CRegion::RelationsPre => info(c_offset!(SIMULATION_INFO, relationsPre)),
+            CRegion::StoredRelations => info(c_offset!(SIMULATION_INFO, storedRelations)),
+            CRegion::RelationsSettled => info(c_offset!(SIMULATION_INFO, relationsSettled)),
+            CRegion::RelationsOutside => info(c_offset!(SIMULATION_INFO, relationsOutside)),
+            CRegion::Samples => info(c_offset!(SIMULATION_INFO, samples)),
+            CRegion::MathEventsPre => info(c_offset!(SIMULATION_INFO, mathEventsValuePre)),
+            CRegion::JacSeed | CRegion::ParentJacSeed => vec![c_offset!(abi::JACOBIAN, seedVars)],
+            CRegion::JacTmp | CRegion::ParentJacTmp => vec![c_offset!(abi::JACOBIAN, tmpVars)],
+            CRegion::JacResult | CRegion::ParentJacResult => vec![c_offset!(abi::JACOBIAN, resultVars)],
             CRegion::DaeResidual => vec![
-                offset_of!(DATA, simulationInfo),
-                offset_of!(SIMULATION_INFO, daeModeData),
-                offset_of!(abi::DAEMODE_DATA, residualVars),
+                c_offset!(DATA, simulationInfo),
+                c_offset!(SIMULATION_INFO, daeModeData),
+                c_offset!(abi::DAEMODE_DATA, residualVars),
             ],
             CRegion::DaeAux => vec![
-                offset_of!(DATA, simulationInfo),
-                offset_of!(SIMULATION_INFO, daeModeData),
-                offset_of!(abi::DAEMODE_DATA, auxiliaryVars),
+                c_offset!(DATA, simulationInfo),
+                c_offset!(SIMULATION_INFO, daeModeData),
+                c_offset!(abi::DAEMODE_DATA, auxiliaryVars),
             ],
-            CRegion::ExtObjs => info(offset_of!(SIMULATION_INFO, extObjs)),
-            CRegion::StringVars => local(offset_of!(SIMULATION_DATA, stringVars)),
-            CRegion::StringParameter => info(offset_of!(SIMULATION_INFO, stringParameter)),
+            CRegion::ExtObjs => info(c_offset!(SIMULATION_INFO, extObjs)),
+            CRegion::StringVars => local(c_offset!(SIMULATION_DATA, stringVars)),
+            CRegion::StringParameter => info(c_offset!(SIMULATION_INFO, stringParameter)),
         };
         chain.into_iter().map(|o| o as u32).collect()
     }
 }
 
 /// Fields of `simulationInfo`.
-pub(crate) const NO_THROW_DIV_ZERO: u32 = offset_of!(SIMULATION_INFO, noThrowDivZero) as u32;
-pub(crate) const INITIAL: u32 = offset_of!(SIMULATION_INFO, initial) as u32;
-pub(crate) const DISCRETE_CALL: u32 = offset_of!(SIMULATION_INFO, discreteCall) as u32;
-pub(crate) const SOLVE_CONTINUOUS: u32 = offset_of!(SIMULATION_INFO, solveContinuous) as u32;
-pub(crate) const NO_THROW_ASSERTS: u32 = offset_of!(SIMULATION_INFO, noThrowAsserts) as u32;
-pub(crate) const NEED_TO_RETHROW: u32 = offset_of!(SIMULATION_INFO, needToReThrow) as u32;
-pub(crate) const NEED_TO_ITERATE: u32 = offset_of!(SIMULATION_INFO, needToIterate) as u32;
-pub(crate) const MARK_RELATIONS_OUTSIDE: u32 = offset_of!(SIMULATION_INFO, markRelationsOutside) as u32;
+pub(crate) fn no_throw_div_zero() -> u32 {
+    c_offset!(SIMULATION_INFO, noThrowDivZero) as u32
+}
+pub(crate) fn initial() -> u32 {
+    c_offset!(SIMULATION_INFO, initial) as u32
+}
+pub(crate) fn discrete_call() -> u32 {
+    c_offset!(SIMULATION_INFO, discreteCall) as u32
+}
+pub(crate) fn solve_continuous() -> u32 {
+    c_offset!(SIMULATION_INFO, solveContinuous) as u32
+}
+pub(crate) fn no_throw_asserts() -> u32 {
+    c_offset!(SIMULATION_INFO, noThrowAsserts) as u32
+}
+pub(crate) fn need_to_rethrow() -> u32 {
+    c_offset!(SIMULATION_INFO, needToReThrow) as u32
+}
+pub(crate) fn need_to_iterate() -> u32 {
+    c_offset!(SIMULATION_INFO, needToIterate) as u32
+}
+pub(crate) fn mark_relations_outside() -> u32 {
+    c_offset!(SIMULATION_INFO, markRelationsOutside) as u32
+}
 /// `threadData->errorState`.
-pub(crate) const ERROR_STATE: u32 = offset_of!(abi::threadData_t, errorState) as u32;
+pub(crate) fn error_state() -> u32 {
+    c_offset!(abi::threadData_t, errorState) as u32
+}
 
 /// Layout offsets that stand for data a C model keeps outside the layout.
 pub(crate) const TERMINAL_OFF: u32 = 1 << 30;
@@ -246,10 +263,10 @@ impl CData {
         let n_real = 2 * c.n_states + c.n_real_alg;
         let info = |off: u32, bytes: u32, field: usize| (off, off + bytes, CRegion::Info, field as u32);
         let mut regions = vec![
-            (0, 8, CRegion::Local0, offset_of!(SIMULATION_DATA, timeValue) as u32),
-            info(TERMINAL_OFF, 4, offset_of!(SIMULATION_INFO, terminal)),
-            info(LAMBDA_OFF, 8, offset_of!(SIMULATION_INFO, lambda)),
-            info(SKIP_START_OFF, 4, offset_of!(SIMULATION_INFO, skipStartEquations)),
+            (0, 8, CRegion::Local0, c_offset!(SIMULATION_DATA, timeValue) as u32),
+            info(TERMINAL_OFF, 4, c_offset!(SIMULATION_INFO, terminal)),
+            info(LAMBDA_OFF, 8, c_offset!(SIMULATION_INFO, lambda)),
+            info(SKIP_START_OFF, 4, c_offset!(SIMULATION_INFO, skipStartEquations)),
             (SAMPLES_OFF, SAMPLES_OFF + 4 * n_samples, CRegion::Samples, 0),
             (JAC_SEED_OFF, JAC_SEED_OFF + JAC_REGION, CRegion::JacSeed, 0),
             (JAC_TMP_OFF, JAC_TMP_OFF + JAC_REGION, CRegion::JacTmp, 0),
@@ -278,7 +295,7 @@ impl CData {
                 l.initial_off,
                 l.initial_off + 4,
                 CRegion::Info,
-                offset_of!(SIMULATION_INFO, initial) as u32,
+                c_offset!(SIMULATION_INFO, initial) as u32,
             ),
         ];
         for (start, bytes, region) in [

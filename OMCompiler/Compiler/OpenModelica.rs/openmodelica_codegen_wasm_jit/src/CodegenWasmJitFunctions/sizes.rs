@@ -310,7 +310,7 @@ impl FnCtx<'_> {
     pub(crate) fn emit_error_check(&mut self) {
         use we::Instruction as I;
         self.emit_thread_data();
-        self.emit(I::I32Load(mem_arg(c_data::ERROR_STATE, 2)));
+        self.emit(I::I32Load(mem_arg(c_data::error_state(), 2)));
         match self.native_fn.as_ref().map(|f| f.return_level).or(self.c_return) {
             Some(level) => self.emit(I::BrIf(self.ctrl_depth - level)),
             None => {

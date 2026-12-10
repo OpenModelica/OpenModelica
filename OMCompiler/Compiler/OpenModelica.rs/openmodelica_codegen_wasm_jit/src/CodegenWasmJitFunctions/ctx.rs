@@ -832,7 +832,7 @@ impl<'a> FnCtx<'a> {
             match op {
                 Op::Wasm(I::BrIf(_)) => {
                     return k > 0
-                        && matches!(&self.instrs[k - 1], Op::Wasm(I::I32Load(m)) if m.offset == c_data::ERROR_STATE as u64);
+                        && matches!(&self.instrs[k - 1], Op::Wasm(I::I32Load(m)) if m.offset == c_data::error_state() as u64);
                 }
                 Op::CCall(_) | Op::CCallPtr(_) => return false,
                 Op::Wasm(

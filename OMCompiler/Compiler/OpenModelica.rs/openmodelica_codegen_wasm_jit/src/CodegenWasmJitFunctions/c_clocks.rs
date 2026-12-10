@@ -1,10 +1,11 @@
 //! The clocks of `simulationFile_syn` (CodegenC.tpl) in a C model.
 
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 
 use super::c_data::abi::{BASECLOCK_DATA, CLOCK_STATS, DATA, MODEL_DATA, RATIONAL, SIMULATION_INFO, SUBCLOCK_DATA};
 use super::*;
 use crate::CodegenWasmJit::lst;
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
 use openmodelica_simcode_types::SimCode;
 use we::Instruction as I;
 
@@ -14,8 +15,13 @@ pub(crate) const LONG: VTy = match size_of::<core::ffi::c_long>() {
     _ => VTy::I32,
 };
 
-const BASE: u32 = size_of::<BASECLOCK_DATA>() as u32;
-const SUB: u32 = size_of::<SUBCLOCK_DATA>() as u32;
+fn base_size() -> u32 {
+    c_size::<BASECLOCK_DATA>() as u32
+}
+
+fn sub_size() -> u32 {
+    c_size::<SUBCLOCK_DATA>() as u32
+}
 
 fn store_long(ctx: &mut FnCtx, off: u32) {
     ctx.emit(match LONG {
@@ -26,13 +32,15 @@ fn store_long(ctx: &mut FnCtx, off: u32) {
 
 fn base_clocks(ctx: &mut FnCtx) {
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
-    ctx.emit(Op::PtrLoad(offset_of!(SIMULATION_INFO, baseClocks) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(SIMULATION_INFO, baseClocks) as u32));
 }
 
 fn sub_clocks(ctx: &mut FnCtx, base: u32) {
     base_clocks(ctx);
-    ctx.emit(Op::PtrLoad(base * BASE + offset_of!(BASECLOCK_DATA, subClocks) as u32));
+    ctx.emit(Op::PtrLoad(
+        base * base_size() + c_offset!(BASECLOCK_DATA, subClocks) as u32,
+    ));
 }
 
 fn calloc(ctx: &mut FnCtx, n: usize, size: u32) {
@@ -72,21 +80,18 @@ fn store_const(ctx: &mut FnCtx, value: Op, off: u32) {
 
 /// `interval = DIVISION((double) intervalCounter, (double) resolution, msg)`.
 fn emit_rational_interval(ctx: &mut FnCtx, base: u32, msg: &str) -> Result<()> {
-    let at = base * BASE;
+    let at = base * base_size();
     base_clocks(ctx);
     for field in [
-        offset_of!(BASECLOCK_DATA, intervalCounter),
-        offset_of!(BASECLOCK_DATA, resolution),
+        c_offset!(BASECLOCK_DATA, intervalCounter),
+        c_offset!(BASECLOCK_DATA, resolution),
     ] {
         base_clocks(ctx);
         ctx.emit(I::I32Load(mem_arg(at + field as u32, 2)));
         ctx.emit(I::F64ConvertI32S);
     }
     c_runtime::emit_division_msg(ctx, msg)?;
-    ctx.emit(I::F64Store(mem_arg(
-        at + offset_of!(BASECLOCK_DATA, interval) as u32,
-        3,
-    )));
+    ctx.emit(I::F64Store(mem_arg(at + c_offset!(BASECLOCK_DATA, interval) as u32, 3)));
     Ok(())
 }
 
@@ -96,8 +101,8 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
     let f64c = |v: f64| Op::from(I::F64Const(v.into()));
     ctx.emit_thread_data();
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, modelData) as u32));
-    let n_base_clocks = offset_of!(MODEL_DATA, nBaseClocks) as u32;
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
+    let n_base_clocks = c_offset!(MODEL_DATA, nBaseClocks) as u32;
     ctx.emit(match LONG {
         VTy::Ptr => Op::PtrLoad(n_base_clocks),
         _ => I::I32Load(mem_arg(n_base_clocks, 2)).into(),
@@ -109,12 +114,12 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
         None,
     ))));
     ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(offset_of!(DATA, simulationInfo) as u32));
-    calloc(ctx, partitions.len(), BASE);
-    ctx.emit(Op::PtrStore(offset_of!(SIMULATION_INFO, baseClocks) as u32));
+    ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+    calloc(ctx, partitions.len(), base_size());
+    ctx.emit(Op::PtrStore(c_offset!(SIMULATION_INFO, baseClocks) as u32));
     for (b, partition) in partitions.iter().enumerate() {
         let b = b as u32;
-        let at = b * BASE;
+        let at = b * base_size();
         let field = |off: usize| at + off as u32;
         let clock = &*partition.baseClock;
         if matches!(clock, K::INFERRED_CLOCK) {
@@ -124,10 +129,10 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
                 None,
             ))));
         }
-        let resolution = field(offset_of!(BASECLOCK_DATA, resolution));
-        let counter = field(offset_of!(BASECLOCK_DATA, intervalCounter));
-        let interval = field(offset_of!(BASECLOCK_DATA, interval));
-        let previous = field(offset_of!(BASECLOCK_DATA, stats) + offset_of!(CLOCK_STATS, previousInterval));
+        let resolution = field(c_offset!(BASECLOCK_DATA, resolution));
+        let counter = field(c_offset!(BASECLOCK_DATA, intervalCounter));
+        let interval = field(c_offset!(BASECLOCK_DATA, interval));
+        let previous = field(c_offset!(BASECLOCK_DATA, stats) + c_offset!(CLOCK_STATS, previousInterval));
         match clock {
             K::RATIONAL_CLOCK { resolution: r, .. } => store_exp(ctx, r, WTy::I32, resolution)?,
             _ => store_const(ctx, I::I32Const(1).into(), resolution),
@@ -148,18 +153,18 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
         store_const(
             ctx,
             I::I32Const(n_sub as i32).into(),
-            field(offset_of!(BASECLOCK_DATA, nSubClocks)),
+            field(c_offset!(BASECLOCK_DATA, nSubClocks)),
         );
         store_const(
             ctx,
             I::I32Const(i32::from(matches!(clock, K::EVENT_CLOCK { .. }))).into(),
-            field(offset_of!(BASECLOCK_DATA, isEventClock)),
+            field(c_offset!(BASECLOCK_DATA, isEventClock)),
         );
         match clock {
             K::EVENT_CLOCK { startInterval, .. } => store_exp(ctx, startInterval, WTy::F64, previous)?,
             _ => store_const(ctx, f64c(0.0), previous),
         }
-        emit_stats(ctx, base_clocks, field(offset_of!(BASECLOCK_DATA, stats)));
+        emit_stats(ctx, base_clocks, field(c_offset!(BASECLOCK_DATA, stats)));
         if let K::RATIONAL_CLOCK { intervalCounter, .. } = clock
             && is_const(intervalCounter)?
         {
@@ -167,21 +172,21 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
             emit_rational_interval(ctx, b, &msg)?;
         }
         base_clocks(ctx);
-        calloc(ctx, n_sub, SUB);
-        ctx.emit(Op::PtrStore(field(offset_of!(BASECLOCK_DATA, subClocks))));
+        calloc(ctx, n_sub, sub_size());
+        ctx.emit(Op::PtrStore(field(c_offset!(BASECLOCK_DATA, subClocks))));
         for (s, sub) in lst(&partition.subPartitions).enumerate() {
-            let at = s as u32 * SUB;
+            let at = s as u32 * sub_size();
             let openmodelica_backend_types::BackendDAE::SubClock::SUBCLOCK { factor, shift, solver } = &sub.subClock
             else {
                 return Err("CodegenNative: inferred sub-clock");
             };
             for (rational, off) in [
-                (shift, offset_of!(SUBCLOCK_DATA, shift)),
-                (factor, offset_of!(SUBCLOCK_DATA, factor)),
+                (shift, c_offset!(SUBCLOCK_DATA, shift)),
+                (factor, c_offset!(SUBCLOCK_DATA, factor)),
             ] {
                 for (value, field) in [
-                    (rational.nom, offset_of!(RATIONAL, num)),
-                    (rational.denom, offset_of!(RATIONAL, den)),
+                    (rational.nom, c_offset!(RATIONAL, num)),
+                    (rational.denom, c_offset!(RATIONAL, den)),
                 ] {
                     sub_clocks(ctx, b);
                     ctx.emit(Op::CLong(
@@ -192,23 +197,23 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
             }
             sub_clocks(ctx, b);
             ctx.emit(Op::CStr(if solver.is_some() { "External" } else { "" }.into()));
-            ctx.emit(Op::PtrStore(at + offset_of!(SUBCLOCK_DATA, solverMethod) as u32));
+            ctx.emit(Op::PtrStore(at + c_offset!(SUBCLOCK_DATA, solverMethod) as u32));
             sub_clocks(ctx, b);
             ctx.emit(I::I32Const(i32::from(sub.holdEvents)));
             ctx.emit(I::I32Store(mem_arg(
-                at + offset_of!(SUBCLOCK_DATA, holdEvents) as u32,
+                at + c_offset!(SUBCLOCK_DATA, holdEvents) as u32,
                 2,
             )));
             sub_clocks(ctx, b);
             ctx.emit(I::F64Const(0.0.into()));
             ctx.emit(I::F64Store(mem_arg(
-                at + (offset_of!(SUBCLOCK_DATA, stats) + offset_of!(CLOCK_STATS, previousInterval)) as u32,
+                at + (c_offset!(SUBCLOCK_DATA, stats) + c_offset!(CLOCK_STATS, previousInterval)) as u32,
                 3,
             )));
             emit_stats(
                 ctx,
                 |ctx| sub_clocks(ctx, b),
-                at + offset_of!(SUBCLOCK_DATA, stats) as u32,
+                at + c_offset!(SUBCLOCK_DATA, stats) as u32,
             );
         }
     }
@@ -219,11 +224,11 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
 fn emit_stats(ctx: &mut FnCtx, base: impl Fn(&mut FnCtx), off: u32) {
     base(ctx);
     ctx.emit(I::I32Const(0));
-    ctx.emit(I::I32Store(mem_arg(off + offset_of!(CLOCK_STATS, count) as u32, 2)));
+    ctx.emit(I::I32Store(mem_arg(off + c_offset!(CLOCK_STATS, count) as u32, 2)));
     base(ctx);
     ctx.emit(I::F64Const((-1.0).into()));
     ctx.emit(I::F64Store(mem_arg(
-        off + offset_of!(CLOCK_STATS, lastActivationTime) as u32,
+        off + c_offset!(CLOCK_STATS, lastActivationTime) as u32,
         3,
     )));
 }
@@ -231,23 +236,20 @@ fn emit_stats(ctx: &mut FnCtx, base: impl Fn(&mut FnCtx), off: u32) {
 /// The `updatePartition` arm of base clock `base`.
 pub(crate) fn emit_update_partition(ctx: &mut FnCtx, base: u32, clock: &DAE::ClockKind) -> Result<()> {
     use DAE::ClockKind as K;
-    let at = base * BASE;
+    let at = base * base_size();
     match clock {
         K::RATIONAL_CLOCK { intervalCounter, .. } if !is_const(intervalCounter)? => {
             store_exp(
                 ctx,
                 intervalCounter,
                 WTy::I32,
-                at + offset_of!(BASECLOCK_DATA, intervalCounter) as u32,
+                at + c_offset!(BASECLOCK_DATA, intervalCounter) as u32,
             )?;
             emit_rational_interval(ctx, base, "intervalCounter/resolution")
         }
-        K::REAL_CLOCK { interval } if !is_const(interval)? => store_exp(
-            ctx,
-            interval,
-            WTy::F64,
-            at + offset_of!(BASECLOCK_DATA, interval) as u32,
-        ),
+        K::REAL_CLOCK { interval } if !is_const(interval)? => {
+            store_exp(ctx, interval, WTy::F64, at + c_offset!(BASECLOCK_DATA, interval) as u32)
+        }
         _ => Ok(()),
     }
 }
@@ -260,15 +262,15 @@ pub(super) fn emit_sub_clock_builtin(ctx: &mut FnCtx, first_tick: bool) -> Resul
         .c_clock
         .ok_or("CodegenNative: clock builtin outside a clocked partition")?;
     sub_clocks(ctx, base);
-    let stats = sub * SUB + offset_of!(SUBCLOCK_DATA, stats) as u32;
+    let stats = sub * sub_size() + c_offset!(SUBCLOCK_DATA, stats) as u32;
     if first_tick {
-        ctx.emit(I::I32Load(mem_arg(stats + offset_of!(CLOCK_STATS, count) as u32, 2)));
+        ctx.emit(I::I32Load(mem_arg(stats + c_offset!(CLOCK_STATS, count) as u32, 2)));
         ctx.emit(I::I32Const(1));
         ctx.emit(I::I32Eq);
         Ok(SigTy::Bool)
     } else {
         ctx.emit(I::F64Load(mem_arg(
-            stats + offset_of!(CLOCK_STATS, previousInterval) as u32,
+            stats + c_offset!(CLOCK_STATS, previousInterval) as u32,
             3,
         )));
         Ok(SigTy::Real)
