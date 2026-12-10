@@ -142,6 +142,9 @@ pub(super) fn emit_str_literal(ctx: &mut FnCtx, bytes: &[u8]) -> Result<()> {
 /// state with no static offset (`reinit(x[i], …)`) still reinitializes, just
 /// without the log line.
 pub(super) fn emit_reinit_note(ctx: &mut FnCtx, stateVar: &DAE::ComponentRef) -> Result<()> {
+    if ctx.c_mode() {
+        return c_runtime::emit_reinit_note(ctx, stateVar);
+    }
     let Ok(key) = sim_cref_key(stateVar) else { return Ok(()) };
     let Some(slot) = ctx.sim()?.vars.get(&key) else {
         return Ok(());
@@ -182,7 +185,7 @@ pub(super) fn emit_runtime_error(ctx: &mut FnCtx, msg: &str) -> Result<()> {
 /// The enumeration literal names of `exp`'s type (unqualified, indexed 1-based
 /// by the enum value), or `None` if `exp` is not an enumeration carried by a
 /// type we can read the names from.
-fn exp_enum_names(exp: &DAE::Exp) -> Option<Vec<ArcStr>> {
+pub(super) fn exp_enum_names(exp: &DAE::Exp) -> Option<Vec<ArcStr>> {
     use DAE::Exp as E;
     let names_of = |ty: &DAE::Type| match ty {
         DAE::Type::T_ENUMERATION { names, .. } => Some((&**names).into_iter().cloned().collect()),
@@ -220,7 +223,7 @@ fn emit_enum_string(ctx: &mut FnCtx, arg: &DAE::Exp, names: &[ArcStr]) -> Result
     Ok(())
 }
 
-fn exp_is_enumeration(exp: &DAE::Exp) -> bool {
+pub(super) fn exp_is_enumeration(exp: &DAE::Exp) -> bool {
     use DAE::Exp as E;
     let is_enum = |ty: &DAE::Type| matches!(ty, DAE::Type::T_ENUMERATION { .. });
     match exp {

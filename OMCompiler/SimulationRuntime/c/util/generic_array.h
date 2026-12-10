@@ -51,6 +51,8 @@ void simple_array_copy_to(const base_array_t src, void* dst, size_t n, size_t sz
 
 void generic_array_alloc_copy(const base_array_t src, base_array_t* dst, copy_func cper, size_t sze);
 void simple_array_alloc_copy(const base_array_t src, base_array_t* dst, size_t sze);
+void omc_array_alloc_copy_p(const base_array_t *src, base_array_t *dst, size_t sze);
+void omc_array_copy_data_p(const base_array_t *src, base_array_t *dst, size_t sze);
 
 #define real_array_alloc_copy(src,dst)              simple_array_alloc_copy(src, &dst, sizeof(modelica_real));
 #define integer_array_alloc_copy(src,dst)           simple_array_alloc_copy(src, &dst, sizeof(modelica_integer));

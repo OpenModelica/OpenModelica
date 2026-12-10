@@ -68,7 +68,7 @@ static size_t check_copy_sanity(const base_array_t* src, base_array_t* dst, size
     omc_assert_macro(base_array_ok(src));
     omc_assert_macro(generic_array_ndims_eq(src, dst));
 
-    size_t nr_of_elements = base_array_nr_of_elements(*src);
+    size_t nr_of_elements = omc_array_nr_of_elements_p(src);
 
     // Check if shape is equal.
     int shape_eq = generic_array_dimsizes_eq(src, dst, 0 /*do not print error yet*/);
@@ -171,8 +171,13 @@ void generic_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, copy
 
 void simple_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, size_t sze)
 {
-    const base_array_t* src = &src_cp;
+    omc_array_alloc_copy_p(&src_cp, dst, sze);
+}
 
+/* The by-value functions call these: native code writes a base_array_t
+ * field by field, and a copy of the whole struct right after that stalls. */
+void omc_array_alloc_copy_p(const base_array_t *src, base_array_t *dst, size_t sze)
+{
     omc_array_alloc_like(dst, src, sze);
 
     // If we get here then it means the dst array had a default value (i.e., binding to src array)
@@ -180,7 +185,7 @@ void simple_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, size_
     // same shape as the src array.
     dst->flexible = 0;
 
-    size_t nr_of_elements = base_array_nr_of_elements(*dst);
+    size_t nr_of_elements = omc_array_nr_of_elements_p(dst);
 
     memcpy(dst->data, src->data, sze*nr_of_elements);
 }
@@ -211,11 +216,15 @@ void simple_array_copy_to(const base_array_t src, void* dst, size_t n, size_t sz
 
 void simple_array_copy_data(const base_array_t src_cp, base_array_t* dst, size_t sze)
 {
-    const base_array_t* src = &src_cp;
+    omc_array_copy_data_p(&src_cp, dst, sze);
+}
 
+void omc_array_copy_data_p(const base_array_t *src, base_array_t *dst, size_t sze)
+{
     size_t nr_of_elements = check_copy_sanity(src, dst, sze);
     memcpy(dst->data, src->data, sze*nr_of_elements);
 }
+
 
 
 

@@ -255,6 +255,72 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
     if res.is_ok() { 0 } else { 1 }
 }
 
+/// `CodegenWasmJit.nativeEquations`: compile the model to object files for
+/// `--simCodeTarget=cranelift`. A part that cannot be lowered is an error.
+pub fn nativeEquations(
+    simCode: metamodelica::Ref<SimCode::SimCode>,
+    guid: ArcStr,
+    linearization: ArcStr,
+) -> Result<List<ArcStr>> {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
+        let id: ArcStr = "CodegenNative".into();
+        openmodelica_error::ErrorExt::setCheckpoint(id.clone());
+        let done = native::compile(&simCode, &prefix, guid.as_str(), linearization.as_str());
+        openmodelica_error::ErrorExt::rollBack(id);
+        let missing = match done {
+            Ok(native) if native.missing.is_empty() => {
+                return Ok(native.objects.into_iter().map(ArcStr::from).collect());
+            }
+            Ok(native) => native.missing,
+            Err(e) => vec![match crate::CodegenWasmJitFunctions::take_decline_detail() {
+                Some(detail) => format!("{e}: {detail}"),
+                None => e.to_string(),
+            }],
+        };
+        not_native(&prefix, &missing)
+    }
+    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    {
+        let _ = (simCode, guid, linearization);
+        let _ = openmodelica_util::Error::addCompilerError(arcstr::literal!(
+            "--simCodeTarget=cranelift is not available in this omc build."
+        ));
+        Err("CodegenNative: not in this build")
+    }
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn not_native(prefix: &str, missing: &[String]) -> Result<List<ArcStr>> {
+    const SHOWN: usize = 20;
+    let mut text = format!("--simCodeTarget=cranelift cannot compile {prefix} to native code:");
+    for line in missing.iter().take(SHOWN) {
+        text.push_str("\n  ");
+        text.push_str(line);
+    }
+    if missing.len() > SHOWN {
+        text.push_str(&format!("\n  ({} more)", missing.len() - SHOWN));
+    }
+    let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(text));
+    Err("CodegenNative: the model is not all native code")
+}
+
+/// `CodegenWasmJit.nativeCompileDeferred`: with `-n=1`, `nativeEquations` only
+/// lowers the model, and this compiles it.
+pub fn nativeCompileDeferred() -> Result<()> {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let (prefix, missing) = native::compile_deferred().inspect_err(|e| {
+            let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(*e));
+        })?;
+        if !missing.is_empty() {
+            not_native(&prefix, &missing)?;
+        }
+    }
+    Ok(())
+}
+
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish
 /// compiling. Called from `buildModel`'s compile phase (the wasm-jit counterpart
 /// of `compileModel` building the C executable) so the JIT-compile cost is

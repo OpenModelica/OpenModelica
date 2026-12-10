@@ -360,7 +360,7 @@ pub(super) fn build_jac_fns(
 
 /// The matrix's own `generic_loop_calls` (C's `genericCall_jac_<i>`) in front of
 /// `calls`: a Jacobian numbers its calls from 0, as the model does.
-fn jac_generic_calls(
+pub(super) fn jac_generic_calls(
     calls: &Arc<HashMap<i32, SimCode::SimGenericCall>>,
     jm: &SimCode::JacobianMatrix,
 ) -> Arc<HashMap<i32, SimCode::SimGenericCall>> {

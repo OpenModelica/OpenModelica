@@ -1222,15 +1222,6 @@ fn emit_linsolve_context(ctx: &mut FnCtx, index: i32) -> Result<()> {
     emit_sim_time(ctx)
 }
 
-/// Push `SimData`'s `time` (offset 0).
-fn emit_sim_time(ctx: &mut FnCtx) -> Result<()> {
-    use we::Instruction as I;
-    let data = ctx.sim()?.data_local;
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3)));
-    Ok(())
-}
-
 /// C's `check_linear_solution` plus the `throwStreamPrintWithEquationIndexes` its
 /// generated equation function runs into — consumes the solver's i32 result on the
 /// stack. `rt_ls_failed` returns only inside a nonlinear-solver trial.
@@ -2427,8 +2418,7 @@ pub(crate) fn emit_solve_nls_call(ctx: &mut FnCtx, job: NlsJob) -> Result<()> {
             ctx.emit(I::I32Add);
         }
     }
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // time at SimData offset 0
+    emit_sim_time(ctx)?;
     // relation-mode flag address: the solver holds relations around the Newton
     // solve so the residual stays smooth.
     ctx.emit_sim_addr(rel_fresh_off)?;
@@ -2708,11 +2698,9 @@ fn jac_count_loop(ctx: &mut FnCtx, loc: u32, end: i32, body: &mut dyn FnMut(&mut
 /// strict set's equation index when `index` names a casual tearing set, else -1.
 pub(crate) fn emit_dt_solving(ctx: &mut FnCtx, index: i32, strict: i32, linear: bool) -> Result<()> {
     use we::Instruction as I;
-    let data = ctx.sim()?.data_local;
     ctx.emit(I::I32Const(index));
     ctx.emit(I::I32Const(strict));
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // time
+    emit_sim_time(ctx)?;
     ctx.emit(I::I32Const(linear as i32));
     ctx.emit(I::Call(rt_index("rt_dt_solving")?));
     Ok(())

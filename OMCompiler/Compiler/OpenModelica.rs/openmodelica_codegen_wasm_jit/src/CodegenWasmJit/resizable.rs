@@ -238,6 +238,8 @@ pub(crate) struct DynVars {
     pub(crate) aliases: Vec<DynVar>,
     pub(crate) int_aliases: Vec<DynVar>,
     pub(crate) bool_aliases: Vec<DynVar>,
+    /// `inputVars`, which the lists above hold too.
+    pub(crate) inputs: Vec<DynVar>,
 }
 
 pub(crate) fn total(l: &[DynVar]) -> Sz {

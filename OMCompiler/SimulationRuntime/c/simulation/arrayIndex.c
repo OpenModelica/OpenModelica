@@ -33,12 +33,14 @@
 
 #include "arrayIndex.h"
 #include "../util/omc_error.h"
+#include "../util/omc_strdup.h"
 #include "../util/integer_array.h"
 #include "jacobian_util.h"
 #include "simulation_input.h"
 
 #include <float.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 /**
@@ -683,6 +685,40 @@ void computeAliasIndex(size_t *varsIndex,
  * @param simulationInfo  Simulation info with index maps to set.
  * @param modelData       Model data with number of variables.
  */
+/**
+ * @brief Name of element `k` (0-based, row-major) of an array variable.
+ *
+ * The name `inputNames` gives an element of an input of runtime size.
+ *
+ * @param name  Name of the array variable.
+ * @param ndims Number of dimensions.
+ * @param dims  Size of each dimension.
+ * @param k     Element in row-major order.
+ * @return      `name[i,j,...]`, allocated with `malloc`.
+ */
+char *omc_array_element_name(const char *name, int ndims, const modelica_integer *dims, size_t k)
+{
+  char buf[1024];
+  long idx[16];
+  int j, pos;
+  size_t rest = k;
+  if (ndims > 16) {
+    ndims = 16;
+  }
+  for (j = ndims - 1; j >= 0; j--) {
+    idx[j] = (long) (rest % (size_t) dims[j]) + 1;
+    rest /= (size_t) dims[j];
+  }
+  pos = snprintf(buf, sizeof(buf), "%s[", name);
+  for (j = 0; j < ndims && pos < (int) sizeof(buf); j++) {
+    pos += snprintf(buf + pos, sizeof(buf) - pos, j ? ",%ld" : "%ld", idx[j]);
+  }
+  if (pos < (int) sizeof(buf)) {
+    snprintf(buf + pos, sizeof(buf) - pos, "]");
+  }
+  return omc_strdup(buf);
+}
+
 void computeVarIndices(SIMULATION_INFO *simulationInfo,
                        MODEL_DATA *modelData)
 {

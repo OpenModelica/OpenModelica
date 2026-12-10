@@ -80,19 +80,20 @@ pub(super) fn emit_array_dim(ctx: &mut FnCtx, axis: u32) -> Result<()> {
 /// value. The wasm load instruction (and natural alignment) follow the element
 /// type.
 pub(super) fn elem_load(ctx: &mut FnCtx, elem: &SigTy) {
-    match elem.wty() {
-        WTy::I32 => ctx.emit(we::Instruction::I32Load(we::MemArg {
+    match elem.vty() {
+        VTy::I32 => ctx.emit(we::Instruction::I32Load(we::MemArg {
             offset: 0,
             align: 2,
             target: we::MemArgTarget::Memory(0),
             ordering: None,
         })),
-        WTy::F64 => ctx.emit(we::Instruction::F64Load(we::MemArg {
+        VTy::F64 => ctx.emit(we::Instruction::F64Load(we::MemArg {
             offset: 0,
             align: 3,
             target: we::MemArgTarget::Memory(0),
             ordering: None,
         })),
+        VTy::Ptr => ctx.emit(Op::PtrLoad(0)),
     }
 }
 
@@ -104,9 +105,10 @@ pub(super) fn elem_store(ctx: &mut FnCtx, elem: &SigTy) {
 /// Store an array element at a constant byte `offset` from the address on the
 /// stack: `[base, value]`.
 fn elem_store_off(ctx: &mut FnCtx, elem: &SigTy, offset: u32) {
-    match elem.wty() {
-        WTy::I32 => ctx.emit(we::Instruction::I32Store(mem_arg(offset, 2))),
-        WTy::F64 => ctx.emit(we::Instruction::F64Store(mem_arg(offset, 3))),
+    match elem.vty() {
+        VTy::I32 => ctx.emit(we::Instruction::I32Store(mem_arg(offset, 2))),
+        VTy::F64 => ctx.emit(we::Instruction::F64Store(mem_arg(offset, 3))),
+        VTy::Ptr => ctx.emit(Op::PtrStore(offset)),
     }
 }
 

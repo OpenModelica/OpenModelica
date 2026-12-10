@@ -119,6 +119,22 @@ void index_alloc_base_array_size(const base_array_t * source, const index_spec_t
 /* Helper function for indexed_assign_TYPE_array; allocates the ndims and dim_size */
 void indexed_assign_base_array_size_alloc(const base_array_t *source, base_array_t *dest, const index_spec_t *dest_spec, _index_t** _idx_vec1, _index_t** _idx_size);
 
+/* <type>_array_create without the variable arguments: dest borrows data and
+   gets a copy of the ndims sizes in dims. */
+void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *dims);
+
+/* vector(src) of an array of scalars of sze bytes; exp is the expression. */
+void omc_array_vector(threadData_t *threadData, const base_array_t *src, base_array_t *dest, size_t sze, const char *exp);
+/* array_alloc_<type>_array for the n arrays in elts, whose elements have sze
+   bytes: the array of them, without the variable arguments. */
+void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze);
+/* cat_alloc_<t>_array of the n arrays at elts, for elements of sze bytes
+   that are not reference counted. */
+void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze);
+void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest);
+_index_t omc_array_size_p(const base_array_t *a, int i);
+_index_t omc_array_nr_of_elements_p(const base_array_t *a);
+
 /* Take a reference to what this array holds, so that a second base_array_t (a
    copy of the struct, or an output handed to a caller) can own it too. */
 void omc_array_retain(base_array_t *a);

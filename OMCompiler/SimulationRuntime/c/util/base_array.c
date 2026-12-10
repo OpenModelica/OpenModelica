@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <stdarg.h>
+#include <string.h>
 
 
 /**
@@ -118,14 +119,19 @@ _index_t getIndex_5D(_index_t * dim, int i, int j, int k, int l, int m) {
  *
  * @return Total number of elements in the array.
  */
-_index_t base_array_nr_of_elements(const base_array_t a)
+_index_t omc_array_nr_of_elements_p(const base_array_t *a)
 {
   int i;
   _index_t nr_of_elements = 1;
-  for(i = 0; i < a.ndims; ++i) {
-     nr_of_elements *= a.dim_size[i];
+  for(i = 0; i < a->ndims; ++i) {
+     nr_of_elements *= a->dim_size[i];
   }
   return nr_of_elements;
+}
+
+_index_t base_array_nr_of_elements(const base_array_t a)
+{
+  return omc_array_nr_of_elements_p(&a);
 }
 
 /**
@@ -141,23 +147,27 @@ _index_t base_array_nr_of_elements(const base_array_t a)
  *
  * @attention Uses 1-based indexing for dimensions (Modelica convention).
  */
-_index_t size_of_dimension_base_array(const base_array_t a, int i)
+_index_t omc_array_size_p(const base_array_t *a, int i)
 {
-  /* assert(base_array_ok(&a)); */
-  if ((i > 0) && (i <= a.ndims)) {
-    return a.dim_size[i-1];
+  if ((i > 0) && (i <= a->ndims)) {
+    return a->dim_size[i-1];
   }
   /* This is a weird work-around to return 0 if the dimension is out of bounds and a dimension is 0
    * The reason is that we lose the dimensions in the DAE.ARRAY after a 0-dimension
    * Note: We return size(arr,2)=0 if arr has dimensions [0,2], and not the expected 2
    */
-  for (i=0; i<a.ndims; i++) {
-    if (a.dim_size[i] == 0) {
+  for (i=0; i<a->ndims; i++) {
+    if (a->dim_size[i] == 0) {
       return 0;
     }
   }
-  fprintf(stderr, "size_of_dimension_base_array failed for i=%d, ndims=%d (ndims out of bounds)\n", i, a.ndims);
+  fprintf(stderr, "size_of_dimension_base_array failed for i=%d, ndims=%d (ndims out of bounds)\n", i, a->ndims);
   abort();
+}
+
+_index_t size_of_dimension_base_array(const base_array_t a, int i)
+{
+  return omc_array_size_p(&a, i);
 }
 
 /**
@@ -834,6 +844,117 @@ size_t calc_base_index_va(const base_array_t *source, int ndims, va_list ap)
     return index;
 }
 
+void omc_array_wrap(base_array_t *dest, void *data, int ndims, const _index_t *dims)
+{
+    int i;
+
+    dest->data = data;
+    dest->ndims = ndims;
+    dest->dim_size = size_alloc(ndims);
+    for (i = 0; i < ndims; ++i) {
+        dest->dim_size[i] = dims[i];
+    }
+    dest->flexible = 0;
+    dest->owns_data = 0;
+}
+
+void omc_array_vector(threadData_t *threadData, const base_array_t *src, base_array_t *dest, size_t sze, const char *exp)
+{
+    int i, n = 0;
+    size_t len = base_array_nr_of_elements(*src);
+
+    for (i = 0; i < src->ndims; ++i) {
+        if (src->dim_size[i] > 1) {
+            n++;
+        }
+    }
+    if (n > 1) {
+        raiseStreamPrint(threadData, "Called vector with >1 dimensions with size >1: %s", exp);
+    }
+    simple_alloc_1d_base_array(dest, (int) len, generic_alloc((int) len, sze));
+    memcpy(dest->data, src->data, len * sze);
+}
+
+void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    int i;
+    size_t c = 0, m;
+
+    check_base_array_dim_sizes(elts, n);
+    dest->ndims = elts[0].ndims + 1;
+    dest->dim_size = size_alloc(dest->ndims);
+    dest->dim_size[0] = n;
+    for (i = 0; i < elts[0].ndims; ++i) {
+        dest->dim_size[i + 1] = elts[0].dim_size[i];
+    }
+    dest->flexible = 0;
+    dest->owns_data = 1;
+    dest->data = generic_alloc(n * base_array_nr_of_elements(elts[0]), sze);
+    for (i = 0; i < n; ++i) {
+        m = base_array_nr_of_elements(elts[i]);
+        memcpy((char*)dest->data + c * sze, elts[i].data, m * sze);
+        c += m;
+    }
+}
+
+/* `matrix(a)` as the C templates write it: dimensions past the second must
+ * have size 1; dest gets a copy of the data. */
+void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sze, base_array_t *dest)
+{
+    int dim;
+    _index_t n;
+    void *data;
+
+    for (dim = 3; dim <= a->ndims; dim++) {
+        if (size_of_dimension_base_array(*a, dim) != 1) {
+            raiseStreamPrint(threadData, "Invalid dimension %d of argument to matrix, expected dimension size 1 but got %d.", dim, (int) size_of_dimension_base_array(*a, dim));
+            break;
+        }
+    }
+    n = base_array_nr_of_elements(*a);
+    data = omc_alloc_interface.malloc(sze * n);
+    memcpy(data, a->data, sze * n);
+    simple_alloc_2d_base_array(dest, size_of_dimension_base_array(*a, 1), size_of_dimension_base_array(*a, 2), data);
+}
+
+void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    int i, j, r;
+    size_t n_sub = 1, n_super = 1, c = 0, part;
+    _index_t new_k_dim_size = 0;
+
+    omc_assert_macro(n > 0 && k >= 1 && elts[0].ndims >= k);
+    for (i = 0; i < n; i++) {
+        omc_assert_macro(elts[0].ndims == elts[i].ndims);
+        for (j = 0; j < elts[0].ndims; j++) {
+            omc_assert_macro(j == k - 1 || elts[0].dim_size[j] == elts[i].dim_size[j]);
+        }
+        new_k_dim_size += elts[i].dim_size[k - 1];
+    }
+    for (i = 0; i < k - 1; i++) {
+        n_super *= elts[0].dim_size[i];
+    }
+    for (i = k; i < elts[0].ndims; i++) {
+        n_sub *= elts[0].dim_size[i];
+    }
+    dest->ndims = elts[0].ndims;
+    dest->dim_size = size_alloc(dest->ndims);
+    for (j = 0; j < dest->ndims; j++) {
+        dest->dim_size[j] = elts[0].dim_size[j];
+    }
+    dest->dim_size[k - 1] = new_k_dim_size;
+    dest->flexible = 0;
+    dest->owns_data = 1;
+    dest->data = generic_alloc(n_super * new_k_dim_size * n_sub, sze);
+    for (i = 0; i < (int) n_super; i++) {
+        for (r = 0; r < n; r++) {
+            part = elts[r].dim_size[k - 1] * n_sub;
+            memcpy((char*)dest->data + c * sze, (const char*)elts[r].data + i * part * sze, part * sze);
+            c += part;
+        }
+    }
+}
+
 size_t omc_array_bounds_error(int dim, _index_t dim_size, _index_t sub)
 {
     omc_assert(NULL, omc_dummyFileInfo, "Dimension %d has bounds 1..%d, got array subscript %d", dim, (int)dim_size, (int)sub);
@@ -1025,7 +1146,7 @@ void omc_array_release(base_array_t *a)
 void omc_record_array_release(base_array_t *a, void (*release)(void*), size_t elem_size)
 {
     if (a && a->owns_data && a->data && omc_rc_is_last(a->data)) {
-        size_t i, n = base_array_nr_of_elements(*a);
+        size_t i, n = omc_array_nr_of_elements_p(a);
         char *elems = (char*) a->data;
         for (i = 0; i < n; ++i) {
             release(elems + i*elem_size);
@@ -1037,7 +1158,7 @@ void omc_record_array_release(base_array_t *a, void (*release)(void*), size_t el
 void omc_string_array_release(base_array_t *a)
 {
     if (a && a->owns_data && a->data && omc_rc_is_last(a->data)) {
-        size_t i, n = base_array_nr_of_elements(*a);
+        size_t i, n = omc_array_nr_of_elements_p(a);
         modelica_string *elems = (modelica_string*) a->data;
         for (i = 0; i < n; ++i) {
             omc_string_release(elems[i]);

@@ -27,10 +27,14 @@
 
 #include "setjmp.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include "omc_error.h"
 #include <string.h>
 #include "omc_init.h"
 #include "simulation_options.h"
+#include "ModelicaUtilitiesExtra.h"
+#include "real_array.h"
+#include "integer_array.h"
 
 const FILE_INFO omc_dummyFileInfo = omc_dummyFileInfo_val;
 
@@ -838,4 +842,294 @@ void throwStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO inf
   }
 #endif
   longjmp(*getBestJumpBuffer(threadData), 1);
+}
+
+/* The text of `values` as `format` lays them out: `%.16g` takes a value as a
+ * double, `%d` as an int and `%s` as true or false. */
+static char* assertValuesText(const char *format, const double *values)
+{
+  size_t size = strlen(format) + 1, len = 0;
+  const char *p;
+  char *out;
+  for (p = format; *p; p++) {
+    if (*p == '%') size += 32;
+  }
+  out = (char*) malloc(size);
+  for (p = format; *p; p++) {
+    if (*p != '%') {
+      out[len++] = *p;
+    } else if (p[1] == '%') {
+      out[len++] = *p++;
+    } else {
+      while (*p != 'g' && *p != 'd' && *p != 's') p++;
+      if (*p == 'g') {
+        len += snprintf(out + len, size - len, "%.16g", *values++);
+      } else if (*p == 'd') {
+        len += snprintf(out + len, size - len, "%d", (int) *values++);
+      } else {
+        len += snprintf(out + len, size - len, "%s", *values++ ? "true" : "false");
+      }
+    }
+  }
+  out[len] = '\0';
+  return out;
+}
+
+void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, omc_any_function warning,
+                            modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow,
+                            modelica_boolean initial, double time, const char *format, int isInteger, double value)
+{
+  static const char violated[] = "The following assertion has been violated %sat time %f";
+  FILE_INFO info = omc_dummyFileInfo;
+  const char *when = initial ? "during initialization " : "";
+  if (noThrowAsserts) {
+    infoStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, equationIndexes, violated, when, time);
+    *needToReThrow = 1;
+  } else {
+    ((void (*)(FILE_INFO, const char*, ...)) warning)(info, violated, when, time);
+    if (isInteger) {
+      raiseStreamPrintWithEquationIndexes(threadData, info, equationIndexes, format, (int) value);
+    } else {
+      raiseStreamPrintWithEquationIndexes(threadData, info, equationIndexes, format, value);
+    }
+  }
+}
+
+void omc_invalid_root(threadData_t *threadData, const char *file, int line, double base, double exponent)
+{
+  raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", file, line, base, exponent);
+}
+
+void omc_nls_solving_message(int index, double time)
+{
+  infoStreamPrint(OMC_LOG_DT, 0, "Solving nonlinear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);
+}
+
+void omc_nls_failed(threadData_t *threadData, int index, double time)
+{
+  const int indexes[2] = {1, index};
+  raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, indexes, "Solving non-linear system %d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
+}
+
+void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
+                                      double *res, int size, double time)
+{
+  const int equationIndexes[2] = {1, index};
+  int j;
+  errorStreamPrint(OMC_LOG_NLS, 0, "residualFunc%d: Iteration variable `%s` is %g.", index, name, value);
+  for (j = 0; j < size; j++) {
+    res[j] = NAN;
+  }
+  raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, equationIndexes, "residualFunc%d failed at time=%.15g.\nFor more information please use -lv LOG_NLS.", index, time);
+}
+
+void omc_init_message_open(const char *message)
+{
+  infoStreamPrint(OMC_LOG_INIT, 1, "%s", message);
+}
+
+void omc_init_message_close(void)
+{
+  messageClose(OMC_LOG_INIT);
+}
+
+void omc_no_optimica(void)
+{
+  throwStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");
+}
+
+/* A linear model frame that is not available: the message, and no frame. */
+const char* omc_linearization_message(const char *msg)
+{
+  errorStreamPrint(OMC_LOG_STDOUT, 0, "%s", msg);
+  return "";
+}
+
+void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized)
+{
+  assertStreamPrint(threadData, nBaseClocks == initialized, "Number of base clocks doesn't match number of clocks that are initialized! Code generation error!");
+}
+
+/* kind: 0 base partition, 1 base-clock partition, 2 sub-clock partition */
+void omc_unknown_base_partition(int kind, long idx)
+{
+  static const char *names[] = {"base", "base-clock", "sub-clock"};
+  throwStreamPrint(NULL, "Internal Error: unknown %s partition %ld", names[kind], idx);
+}
+
+void omc_inconsistent_initial_equation(double res, const char *exp)
+{
+  errorStreamPrint(OMC_LOG_INIT, 0, "The initialization problem is inconsistent due to the following equation: 0 != %g = %s", res, exp);
+}
+
+void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int index, int n)
+{
+  raiseStreamPrint(threadData, "Index %ld out of bounds [1..%d] for array %s", (long) index, n, array);
+}
+
+/* omc_assert(threadData, omc_dummyFileInfo, msg) of a function, or of an
+ * equation `raise`, which is omc_assert_withEquationIndexes. */
+void omc_assert_message(threadData_t *threadData, omc_any_function raise, const int *equationIndexes, const char *msg)
+{
+  if (raise) {
+    ((void (*)(threadData_t*, FILE_INFO, const int*, const char*, ...)) raise)(threadData, omc_dummyFileInfo, equationIndexes, "%s", msg);
+  } else {
+    omc_assert(threadData, omc_dummyFileInfo, "%s", msg);
+  }
+}
+
+void omc_assert_state_sets(int nStateSets, int index)
+{
+  assertStreamPrint(NULL, nStateSets > index, "Internal Error: nStateSets mismatch!");
+}
+
+void omc_inferred_clock_warning(void)
+{
+  warningStreamPrint(OMC_LOG_STDOUT, 0, "Inferred clock, using default clock 'Clock(intervalCounter=1, resolution=1)'");
+}
+
+void omc_ls_solving_message(int index, double time)
+{
+  infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);
+}
+
+void omc_ls_failed(threadData_t *threadData, int index, double time)
+{
+  const int indexes[2] = {1, index};
+  raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, indexes, "Solving linear system %d failed at time=%.15g.\nFor more information please use -lv LOG_LS.", index, time);
+}
+
+void omc_division_by_zero(threadData_t *threadData, const char *desc)
+{
+  raiseStreamPrint(threadData, "Division by zero %s", desc);
+}
+
+void omc_start_message_real(const char *name, double value)
+{
+  infoStreamPrint(OMC_LOG_INIT_V, 0, "updated start value: %s(start=%g)", name, value);
+}
+
+void omc_start_message_integer(const char *name, int value)
+{
+  infoStreamPrint(OMC_LOG_INIT_V, 0, "updated start value: %s(start=%d)", name, value);
+}
+
+void omc_reinit_message(const char *format, double value)
+{
+  infoStreamPrint(OMC_LOG_EVENTS, 0, format, value);
+}
+
+/* `print(s)`: fputs(s, stdout). */
+void omc_print(const char *s)
+{
+  fputs(s, stdout);
+}
+
+void omc_terminate_message(omc_any_function terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
+                           int readonly, const char *msg)
+{
+  FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
+  ((void (*)(FILE_INFO, const char*, ...)) terminate)(info, "%s", msg);
+}
+
+void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, const int *equationIndexes, int flags, omc_any_function raise,
+                         modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
+                         double time, const char *cond, const char *valueFormat, const double *values,
+                         const char *msg)
+{
+  static const char format[] = "The following assertion has been violated %sat time %f\n(%s%s) --> \"%s\"";
+  FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
+  const int warning = flags & 1, neverHeld = flags & 2;
+  const char *when = initial ? "during initialization " : "";
+  char *valueText = assertValuesText(valueFormat, values);
+  if (noThrowAsserts && !neverHeld) {
+    infoStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, equationIndexes, format, when, time, cond, valueText, msg);
+    if (!warning) {
+      *needToReThrow = 1;
+    }
+  } else if (warning) {
+    ((void (*)(FILE_INFO, const int*, const char*, ...)) raise)(info, equationIndexes, format, when, time, cond, valueText, msg);
+  } else {
+    ((void (*)(threadData_t*, FILE_INFO, const int*, const char*, ...)) raise)(threadData, info, equationIndexes, format, when, time, cond, valueText, msg);
+  }
+  free(valueText);
+}
+
+void omc_assert_in_function(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, int warning, const char *head, const char *cond,
+                         const char *valueFormat, const double *values, const char *msg)
+{
+  static const char format[] = "%s%s%s) --> \"%s\"";
+  FILE_INFO info = {file, lineStart, colStart, lineEnd, colEnd, readonly};
+  char *headText, *valueText;
+  size_t inputs = 0;
+  const char *p;
+  if (head == NULL) {
+    if (warning) {
+      omc_assert_warning(info, "%s", msg);
+    } else {
+      omc_assert(threadData, info, "%s", msg);
+    }
+    return;
+  }
+  for (p = head; *p; p++) {
+    if (*p == '%' && p[1] != '%') {
+      inputs++;
+    } else if (*p == '%') {
+      p++;
+    }
+  }
+  headText = assertValuesText(head, values);
+  valueText = assertValuesText(valueFormat, values + inputs);
+  if (warning) {
+    omc_assert_warning(info, format, headText, cond, valueText, msg);
+  } else {
+    omc_assert(threadData, info, format, headText, cond, valueText, msg);
+  }
+  free(headText);
+  free(valueText);
+}
+
+int omc_external_call(threadData_t *threadData, void (*body)(threadData_t*, void*), void *frame)
+{
+  jmp_buf omc_ext_jmp_, *omc_ext_old_ = threadData->externalJumpBuffer;
+  size_t omc_ext_strings_ = omc_external_strings_mark();
+  volatile int omc_ext_threw_ = 0;
+  threadData->externalJumpBuffer = &omc_ext_jmp_;
+  if (setjmp(omc_ext_jmp_) == 0) {
+    body(threadData, frame);
+  } else {
+    omc_ext_threw_ = 1;
+  }
+  threadData->externalJumpBuffer = omc_ext_old_;
+  omc_external_strings_release(omc_ext_strings_);
+  if (omc_ext_threw_) {
+    omc_external_error(threadData);
+  }
+  return omc_ext_threw_;
+}
+
+void omc_attribute_message(const char *attribute, const base_array_t *values, int isInteger, int isScalar,
+                           const char *name)
+{
+  char buffer[2048];
+  if (!omc_useStream[OMC_LOG_INIT_V]) {
+    return;
+  }
+  if (isInteger) {
+    integer_vector_to_string(values, isScalar, buffer, 2048);
+  } else {
+    real_vector_to_string(values, isScalar, buffer, 2048);
+  }
+  infoStreamPrint(OMC_LOG_INIT_V, 0, "%s(%s=%s)", name, attribute, buffer);
+}
+
+void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value)
+{
+  if (isInteger) {
+    omc_assert(threadData, omc_dummyFileInfo, format, (int) value);
+  } else {
+    omc_assert(threadData, omc_dummyFileInfo, format, value);
+  }
 }

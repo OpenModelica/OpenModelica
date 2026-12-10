@@ -66,7 +66,7 @@ fn emit_sim_slice_scatter(
 /// The value type of a component reference's leaf, after applying its final
 /// subscripts (so `states[2]` of `states : ThermodynamicState[2]` yields the
 /// record element type). Array dims are peeled one per index subscript.
-fn cref_leaf_value_type(cr: &DAE::ComponentRef) -> Result<metamodelica::Ref<DAE::Type>> {
+pub(super) fn cref_leaf_value_type(cr: &DAE::ComponentRef) -> Result<metamodelica::Ref<DAE::Type>> {
     use DAE::ComponentRef as C;
     let (identType, nsubs) = match cr {
         C::CREF_QUAL { componentRef, .. } => return cref_leaf_value_type(componentRef),
@@ -95,7 +95,7 @@ fn cref_leaf_value_type(cr: &DAE::ComponentRef) -> Result<metamodelica::Ref<DAE:
 
 /// Append `field` (of DAE type `field_ty`) to the leaf of `cr`, turning e.g.
 /// `pipe.flowModel.states[2]` into `pipe.flowModel.states[2].field`.
-fn cref_append_field(
+pub(super) fn cref_append_field(
     cr: &DAE::ComponentRef,
     field: &DAE::Ident,
     field_ty: metamodelica::Ref<DAE::Type>,
@@ -136,7 +136,7 @@ fn cref_append_field(
 /// (verified in `finalize_array_groups`). The row-major linear index is built at
 /// run time (Horner: `acc = acc*dims[k] + (e_k - 1)`), so the subscripts may be
 /// non-constant. Returns the element value type.
-fn emit_sim_array_elem_addr(
+pub(super) fn emit_sim_array_elem_addr(
     ctx: &mut FnCtx,
     group: &ArrayGroup,
     sub_exps: &[metamodelica::Ref<DAE::Exp>],
@@ -156,7 +156,11 @@ fn emit_sim_array_elem_addr(
 
 /// Push the 0-based row-major index of element `[e1,…,en]` of an array shaped
 /// `dims`, built at run time (Horner: `acc = acc*dims[k] + (e_k - 1)`).
-fn emit_sim_flat_index(ctx: &mut FnCtx, dims: &[Sz], sub_exps: &[metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+pub(super) fn emit_sim_flat_index(
+    ctx: &mut FnCtx,
+    dims: &[Sz],
+    sub_exps: &[metamodelica::Ref<DAE::Exp>],
+) -> Result<()> {
     ctx.emit(we::Instruction::I32Const(0));
     for (k, exp) in sub_exps.iter().enumerate() {
         ctx.emit_size(&dims[k])?;
@@ -205,8 +209,11 @@ fn emit_sim_scatter_elem(
     if addr_only && negated {
         return Err("CodegenWasmJit: assignment to negated alias");
     }
-    let data = ctx.sim()?.data_local;
-    let tagged = group.elems.iter().any(|(off, _)| sizes::is_dyn(*off));
+    // A C model has no offset table: the addresses themselves.
+    let tagged = ctx.c_mode() || group.elems.iter().any(|(off, _)| sizes::is_dyn(*off));
+    if ctx.c_mode() && group.heap {
+        return Err("CodegenNative: String alias array with a subscript that is not constant not lowered");
+    }
     let dims: Vec<Sz> = group.dims.iter().map(|&d| Sz::lit(d as i64)).collect();
     emit_sim_flat_index(ctx, &dims, sub_exps)?;
     let flat = ctx.alloc_temp(WTy::I32);
@@ -223,7 +230,7 @@ fn emit_sim_scatter_elem(
         } else if tagged {
             ctx.emit_sim_addr(off)?;
         } else {
-            ctx.emit(I::I32Const(plain_off(off)? as i32));
+            ctx.emit_sim_rel(off)?;
         }
         if k > 0 {
             ctx.emit(I::LocalGet(flat));
@@ -234,8 +241,7 @@ fn emit_sim_scatter_elem(
     }
     if !negated {
         if !tagged {
-            ctx.emit(I::LocalGet(data));
-            ctx.emit(I::I32Add);
+            ctx.emit_sim_rel_addr()?;
         }
         if !addr_only {
             match group.wty {
@@ -264,18 +270,22 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
     {
         if subscriptLst.is_empty() {
             if ident.as_str() == "time" {
-                let data = ctx.sim()?.data_local;
-                ctx.emit(we::Instruction::LocalGet(data));
-                ctx.emit(we::Instruction::F64Load(mem_arg(0, 3)));
+                emit_sim_time(ctx)?;
+                return Ok(Some(WTy::F64));
+            }
+            if ident.as_str() == "$DAE_CJ" && ctx.c_mode() && ctx.sim()?.c_context == super::c_data::CContext::Jacobian
+            {
+                ctx.emit(we::Instruction::LocalGet(2));
+                ctx.emit(we::Instruction::F64Load(mem_arg(
+                    core::mem::offset_of!(super::c_data::abi::JACOBIAN, dae_cj) as u32,
+                    3,
+                )));
                 return Ok(Some(WTy::F64));
             }
             if ident.as_str() == openmodelica_backend_types::BackendDAE::homotopyLambda {
-                let (data, lambda_off) = {
-                    let s = ctx.sim()?;
-                    (s.data_local, s.lambda_off)
-                };
-                ctx.emit(we::Instruction::LocalGet(data));
-                ctx.emit(we::Instruction::F64Load(sim_mem(lambda_off, 3)?));
+                let lambda_off = ctx.sim()?.lambda_off;
+                let rel = ctx.emit_sim_base(lambda_off)?;
+                ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
                 return Ok(Some(WTy::F64));
             }
             // A real wasm local (e.g. a `for` iterator) shadows model lookup.
@@ -292,6 +302,7 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
     } = cref
     {
         match ident.as_str() {
+            "$START" if ctx.c_mode() => return c_runtime::emit_start_read(ctx, componentRef).map(Some),
             "$START" => {
                 let key = match sim_var_key(ctx.sim()?, componentRef) {
                     Ok(key) => key,
@@ -388,6 +399,23 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
     compile_sim_scalar_read(ctx, cref)
 }
 
+/// In C mode, the group of `cref` when it is an element of an array of runtime
+/// size: such an element has no slot of its own, also with constant indices.
+fn dyn_elem_group(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<Option<ArrayGroup>> {
+    if !ctx.c_mode() {
+        return Ok(None);
+    }
+    let Some((base, subs)) = array_ref_of(cref)? else {
+        return Ok(None);
+    };
+    Ok(ctx
+        .sim()?
+        .array_groups
+        .get(&base)
+        .filter(|g| g.dims.len() == subs.len() && !g.heap && g.dims.iter().any(|d| !d.is_const()))
+        .cloned())
+}
+
 /// The rest of [`compile_sim_cref_read`] once no array element or slice form applies.
 fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<WTy>> {
     let key = match sim_var_key(ctx.sim()?, cref) {
@@ -434,13 +462,34 @@ fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
                 ctx.emit(we::Instruction::F64Const(0.0.into()));
                 return Ok(Some(WTy::F64));
             }
+            if let Some(group) = dyn_elem_group(ctx, cref)? {
+                let (_, subs) = array_ref_of(cref)?.ok_or("CodegenWasmJit: array element without subscripts")?;
+                let wty = emit_sim_array_elem_addr(ctx, &group, &subs)?;
+                match wty {
+                    WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
+                    WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(0, 2))),
+                }
+                return Ok(Some(wty));
+            }
             crate::CodegenWasmJit::record_error(format!(
                 "CodegenWasmJit: simulation reference to unknown variable `{key}`{}",
                 fn_context()
             ));
+            note_decline(|| format!("variable {key}"));
             return Err("CodegenWasmJit: simulation reference to unknown variable");
         }
     };
+    // An external object of a C model is a pointer.
+    if let Some(c) = ctx.sim()?.c_data.clone()
+        && c.is_pointer_at(slot.off)
+    {
+        if slot.negate != Neg::None || slot.heap {
+            return Err("CodegenNative: external object of this kind not lowered");
+        }
+        let rel = ctx.emit_sim_base(slot.off)?;
+        ctx.emit(Op::PtrLoad(rel));
+        return Ok(Some(WTy::I32));
+    }
     let rel = ctx.emit_sim_base(slot.off)?;
     match slot.wty {
         WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3))),
@@ -485,6 +534,23 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
     if ctx.sim.is_none() {
         return Ok(false);
     }
+    // In a C model `__HOM_LAMBDA` is `simulationInfo->lambda`, also where it is
+    // assigned: a nonlinear system has it as an iteration variable.
+    if ctx.c_mode() {
+        if let DAE::ComponentRef::CREF_IDENT {
+            ident, subscriptLst, ..
+        } = cref
+        {
+            if subscriptLst.is_empty() && ident.as_str() == openmodelica_backend_types::BackendDAE::homotopyLambda {
+                let lambda_off = ctx.sim()?.lambda_off;
+                let rel = ctx.emit_sim_base(lambda_off)?;
+                let w = rhs.push(ctx)?;
+                coerce(ctx, w, WTy::F64);
+                ctx.emit(we::Instruction::F64Store(mem_arg(rel, 3)));
+                return Ok(true);
+            }
+        }
+    }
     // `$START.x := expr` in the initial system: the C target sets `x`'s start
     // attribute *and* the live value `realVars[x] = start` (see the
     // `$START.<cref>`-LHS pattern in `_06inz`), so write both: the slot is what a
@@ -495,12 +561,9 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
     {
         if ident.as_str() == "$START" {
             // C's `skipStartEquations`: a global homotopy computes start values only at lambda = 0.
-            let (data, skip_off) = {
-                let s = ctx.sim()?;
-                (s.data_local, s.skip_start_off)
-            };
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(skip_off, 2)?));
+            let skip_off = ctx.sim()?.skip_start_off;
+            let rel = ctx.emit_sim_base(skip_off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             ctx.emit(we::Instruction::I32Eqz);
             ctx.emit(we::Instruction::If(we::BlockType::Empty));
             let assigned = compile_sim_start_assign(ctx, componentRef, rhs)?;
@@ -522,14 +585,39 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
             return Ok(false);
         }
     }
+    if ctx.c_mode() && emit_sim_string_elem_addr(ctx, cref)? {
+        let addr = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(we::Instruction::LocalSet(addr));
+        let RhsSource::Exp(e) = &rhs else {
+            return Err("CodegenNative: String assignment of this form not lowered");
+        };
+        let e: &DAE::Exp = e;
+        let value = c_runtime::emit_string(ctx, e)?;
+        let old = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(we::Instruction::LocalGet(addr));
+        ctx.emit(Op::PtrLoad(0));
+        ctx.emit(we::Instruction::LocalSet(old));
+        ctx.emit(we::Instruction::LocalGet(addr));
+        ctx.emit(we::Instruction::LocalGet(value));
+        ctx.emit(Op::PtrStore(0));
+        c_runtime::release_string(ctx, old);
+        return Ok(true);
+    }
+    if ctx.c_mode()
+        && let RhsSource::Exp(e) = rhs
+        && c_arrays::dyn_sim_assign(ctx, cref, e)?
+    {
+        return Ok(true);
+    }
     let subs = cref_subs(cref);
     // Array element with a non-constant subscript: store to the run-time address.
-    if let Some((base, sub_exps)) = if subs == CrefSubs::Other {
+    let dyn_elem = dyn_elem_group(ctx, cref)?.is_some();
+    if let Some((base, sub_exps)) = if subs == CrefSubs::Other || dyn_elem {
         array_ref_of(cref)?
     } else {
         None
     } {
-        if sub_exps.iter().any(|e| const_index_value(e).is_none()) {
+        if dyn_elem || sub_exps.iter().any(|e| const_index_value(e).is_none()) {
             // Either group leaves the element's address on the stack.
             let elem = match ctx
                 .sim()?
@@ -657,6 +745,25 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
             }
         }
     }
+    // An external object of a C model: `extObjs[i] = constructor(...)`, as an
+    // equation of `updateBoundParameters` writes it.
+    if let Some(c) = ctx.sim()?.c_data.clone()
+        && c.is_pointer_at(slot.off)
+    {
+        if slot.negate != Neg::None || slot.heap {
+            if slot.heap && slot.negate == Neg::None {
+                return compile_sim_string_assign(ctx, slot.off, rhs);
+            }
+            return Err("CodegenNative: external object of this kind not lowered");
+        }
+        let value = ctx.alloc_temp(VTy::Ptr);
+        rhs.push(ctx)?;
+        ctx.emit(we::Instruction::LocalSet(value));
+        let rel = ctx.emit_sim_base(slot.off)?;
+        ctx.emit(we::Instruction::LocalGet(value));
+        ctx.emit(Op::PtrStore(rel));
+        return Ok(true);
+    }
     if slot.heap {
         // Release-on-overwrite *after* the rhs: `s := s + x` reads the slot, so
         // releasing first would free a value the rhs still needs. The slot starts
@@ -760,6 +867,9 @@ fn emit_extobj_construct(
 }
 
 fn compile_sim_start_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: RhsSource) -> Result<bool> {
+    if ctx.c_mode() {
+        return c_runtime::emit_start_assign(ctx, cref, rhs);
+    }
     let start_off = sim_var_key(ctx.sim()?, cref)
         .ok()
         .and_then(|k| ctx.sim().ok()?.start_slots.get(&k));
@@ -1255,7 +1365,7 @@ fn emit_sim_array_box(
     Ok(())
 }
 
-fn cref_leaf(cr: &DAE::ComponentRef) -> Option<(&DAE::Type, &List<metamodelica::Ref<DAE::Subscript>>)> {
+pub(super) fn cref_leaf(cr: &DAE::ComponentRef) -> Option<(&DAE::Type, &List<metamodelica::Ref<DAE::Subscript>>)> {
     use DAE::ComponentRef as C;
     match cr {
         C::CREF_QUAL { componentRef, .. } => cref_leaf(componentRef),
@@ -1268,7 +1378,7 @@ fn cref_leaf(cr: &DAE::ComponentRef) -> Option<(&DAE::Type, &List<metamodelica::
     }
 }
 
-fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
+pub(super) fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
     match ty {
         DAE::Type::T_ARRAY { ty, .. } => array_elem_type(ty),
         other => other,
@@ -1276,20 +1386,26 @@ fn array_elem_type(ty: &DAE::Type) -> &DAE::Type {
 }
 
 /// `cr` with its leaf subscripts replaced by the constant element index.
-fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::Ref<DAE::ComponentRef> {
+pub(super) fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::Ref<DAE::ComponentRef> {
+    let subs = index.iter().map(|i| {
+        metamodelica::Ref::new(DAE::Subscript::INDEX {
+            exp: metamodelica::Ref::new(DAE::Exp::ICONST { integer: *i }),
+        })
+    });
+    cref_with_leaf_subscripts(cr, subs.collect())
+}
+
+/// `cr` with its leaf subscripts replaced by `subs`.
+pub(super) fn cref_with_leaf_subscripts(
+    cr: &DAE::ComponentRef,
+    subs: Vec<metamodelica::Ref<DAE::Subscript>>,
+) -> metamodelica::Ref<DAE::ComponentRef> {
     use DAE::ComponentRef as C;
     match cr {
         C::CREF_IDENT { ident, identType, .. } => metamodelica::Ref::new(C::CREF_IDENT {
             ident: ident.clone(),
             identType: identType.clone(),
-            subscriptLst: index
-                .iter()
-                .map(|i| {
-                    metamodelica::Ref::new(DAE::Subscript::INDEX {
-                        exp: metamodelica::Ref::new(DAE::Exp::ICONST { integer: *i }),
-                    })
-                })
-                .collect(),
+            subscriptLst: subs.into_iter().collect(),
         }),
         C::CREF_QUAL {
             ident,
@@ -1300,7 +1416,7 @@ fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::R
             ident: ident.clone(),
             identType: identType.clone(),
             subscriptLst: subscriptLst.clone(),
-            componentRef: cref_with_leaf_subs(componentRef, index),
+            componentRef: cref_with_leaf_subscripts(componentRef, subs),
         }),
         other => metamodelica::Ref::new(other.clone()),
     }
@@ -1308,7 +1424,7 @@ fn cref_with_leaf_subs(cr: &DAE::ComponentRef, index: &[i32]) -> metamodelica::R
 
 /// The 1-based indices a constant `SLICE` subscript selects: `lo:hi`, `lo:s:hi`
 /// or `{i, j, …}` of literals.
-fn const_index_list(exp: &DAE::Exp) -> Option<Vec<i32>> {
+pub(super) fn const_index_list(exp: &DAE::Exp) -> Option<Vec<i32>> {
     match exp {
         DAE::Exp::RANGE { start, step, stop, .. } => {
             let lo = const_index_value(start)?;
@@ -1326,6 +1442,7 @@ fn const_index_list(exp: &DAE::Exp) -> Option<Vec<i32>> {
             Some(out)
         }
         DAE::Exp::ARRAY { array, .. } => (&**array).into_iter().map(|e| const_index_value(e)).collect(),
+        DAE::Exp::SHARED_LITERAL { exp, .. } => const_index_list(exp),
         _ => None,
     }
 }
@@ -1400,11 +1517,11 @@ fn try_emit_sim_record_gather(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Resu
         let wty = compile_sim_cref_read(ctx, &field_cref)?
             .ok_or("CodegenWasmJit: record field is not a simulation variable")?;
         coerce(ctx, wty, fty.wty());
-        let vt = ctx.alloc_temp(fty.wty());
+        let vt = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         ctx.emit(we::Instruction::LocalGet(obj));
         ctx.emit(we::Instruction::LocalGet(vt));
-        field_store(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_store(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
     }
     ctx.emit(we::Instruction::LocalGet(obj));
     Ok(true)
@@ -1428,9 +1545,9 @@ fn try_emit_sim_record_scatter(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: R
     ctx.emit(we::Instruction::LocalSet(obj));
     for (i, f) in fields.iter().enumerate() {
         let fty = f.sig.clone();
-        let vt = ctx.alloc_temp(fty.wty());
+        let vt = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalGet(obj));
-        field_load(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_load(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
         ctx.emit(we::Instruction::LocalSet(vt));
         if fty.is_heap() {
             // The record keeps its reference; the assignment consumes one.
@@ -1624,4 +1741,94 @@ fn emit_sim_dyn_start_gather(ctx: &mut FnCtx, group: &ArrayGroup, key: &str) -> 
             Ok(())
         }
     }
+}
+
+/// `omc_string_store` into the String variable at `off` of a C model.
+fn compile_sim_string_assign(ctx: &mut FnCtx, off: SimOff, rhs: RhsSource) -> Result<bool> {
+    let RhsSource::Exp(e) = &rhs else {
+        return Err("CodegenNative: String assignment of this form not lowered");
+    };
+    let e: &DAE::Exp = e;
+    let value = c_runtime::emit_string(ctx, e)?;
+    let old = ctx.alloc_temp(VTy::Ptr);
+    let rel = ctx.emit_sim_base(off)?;
+    ctx.emit(Op::PtrLoad(rel));
+    ctx.emit(we::Instruction::LocalSet(old));
+    let rel = ctx.emit_sim_base(off)?;
+    ctx.emit(we::Instruction::LocalGet(value));
+    ctx.emit(Op::PtrStore(rel));
+    c_runtime::release_string(ctx, old);
+    Ok(true)
+}
+
+/// `omc_string_store` of the String at `value` into the String variable
+/// `cref` of a C model: it takes a reference of its own and drops the one
+/// it held. `false` if `cref` is not such a variable.
+pub(super) fn emit_sim_string_store(ctx: &mut FnCtx, cref: &DAE::ComponentRef, value: u32) -> Result<bool> {
+    use we::Instruction as I;
+    let addr = ctx.alloc_temp(VTy::Ptr);
+    match sim_string_slot(ctx, cref)? {
+        Some(off) => ctx.emit_sim_addr(off)?,
+        None if emit_sim_string_elem_addr(ctx, cref)? => {}
+        None => return Ok(false),
+    }
+    ctx.emit(I::LocalSet(addr));
+    let old = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(I::LocalGet(addr));
+    ctx.emit(Op::PtrLoad(0));
+    ctx.emit(I::LocalSet(old));
+    ctx.emit(I::LocalGet(addr));
+    ctx.emit(I::LocalGet(value));
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+        "omc_rc_retain",
+        &[VTy::Ptr],
+        Some(VTy::Ptr),
+    ))));
+    ctx.emit(Op::PtrStore(0));
+    c_runtime::release_string(ctx, old);
+    Ok(true)
+}
+
+/// Push the address of `cref`, an element of a String array of a C model
+/// with a subscript that is not constant; `false` if it is not one.
+pub(super) fn emit_sim_string_elem_addr(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<bool> {
+    if cref_subs(cref) != CrefSubs::Other {
+        return Ok(false);
+    }
+    let Some((base, sub_exps)) = array_ref_of(cref)? else {
+        return Ok(false);
+    };
+    if sub_exps.iter().all(|e| const_index_value(e).is_some()) {
+        return Ok(false);
+    }
+    let sim = ctx.sim()?;
+    let Some(group) = sim
+        .array_groups
+        .get(&base)
+        .filter(|g| g.heap && g.dims.len() == sub_exps.len())
+        .cloned()
+    else {
+        return Ok(false);
+    };
+    let pointer = sim.c_data.as_ref().is_some_and(|c| c.is_pointer_at(group.base_off));
+    if !pointer {
+        return Ok(false);
+    }
+    emit_sim_flat_index(ctx, &group.dims, &sub_exps)?;
+    ctx.emit(we::Instruction::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(we::Instruction::I32Mul);
+    ctx.emit_sim_addr(group.base_off)?;
+    ctx.emit(we::Instruction::I32Add);
+    Ok(true)
+}
+
+/// The String variable of a C model that `cref` names.
+pub(super) fn sim_string_slot(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<Option<SimOff>> {
+    let sim = ctx.sim()?;
+    let Some(c) = sim.c_data.as_ref() else { return Ok(None) };
+    let Some(slot) = sim_var_key(sim, cref).ok().and_then(|k| sim.vars.get(&k)) else {
+        return Ok(None);
+    };
+    let pointer = c.is_pointer_at(slot.off);
+    Ok((pointer && slot.heap && slot.negate == Neg::None).then_some(slot.off))
 }

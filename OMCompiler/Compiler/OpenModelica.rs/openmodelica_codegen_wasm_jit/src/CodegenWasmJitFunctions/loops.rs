@@ -77,22 +77,29 @@ const ZERO_STEP: &str = "assertion range step != 0 failed";
 /// A zero step never reaches `stop`; C's generated code asserts on it.
 pub(super) fn emit_step_check(ctx: &mut FnCtx, step: &Option<metamodelica::Ref<DAE::Exp>>, step_l: u32) -> Result<()> {
     match const_step(step) {
-        Some(0) => emit_runtime_error(ctx, ZERO_STEP),
+        Some(0) => emit_zero_step(ctx),
         Some(_) => Ok(()),
         None => {
             ctx.emit(we::Instruction::LocalGet(step_l));
             ctx.emit(we::Instruction::I32Eqz);
             ctx.emit(we::Instruction::If(we::BlockType::Empty));
-            emit_runtime_error(ctx, ZERO_STEP)?;
+            emit_zero_step(ctx)?;
             ctx.emit(we::Instruction::End);
             Ok(())
         }
     }
 }
 
+pub(super) fn emit_zero_step(ctx: &mut FnCtx) -> Result<()> {
+    match ctx.c_mode() {
+        true => c_runtime::emit_assert_message(ctx, ZERO_STEP),
+        false => emit_runtime_error(ctx, ZERO_STEP),
+    }
+}
+
 /// Evaluate an Integer range into a fresh local holding its element count,
 /// `max(0, (stop - start)/step + 1)`. Used to size an array comprehension.
-fn emit_range_count(
+pub(super) fn emit_range_count(
     ctx: &mut FnCtx,
     start: &DAE::Exp,
     step: &Option<metamodelica::Ref<DAE::Exp>>,
@@ -102,7 +109,7 @@ fn emit_range_count(
     // A zero step would divide by zero below, before any loop asserts on it.
     let step_l = match (const_step(step), step) {
         (Some(0), _) => {
-            emit_runtime_error(ctx, ZERO_STEP)?;
+            emit_zero_step(ctx)?;
             None
         }
         (None, Some(e)) => {
@@ -146,7 +153,7 @@ fn emit_range_count(
 /// Run `body` once per iteration of a reduction's iterators: over their
 /// cartesian product (`COMBINE`, first iterator outermost) or with every
 /// iterator advancing together (`THREAD`).
-fn emit_red_iteration(
+pub(super) fn emit_red_iteration(
     ctx: &mut FnCtx,
     thread: bool,
     iters: &[&metamodelica::Ref<DAE::ReductionIterator>],
@@ -161,7 +168,7 @@ fn emit_red_iteration(
 
 /// `f(u, v)` vectorized over two unknown dimensions becomes
 /// `array(f(x, y) thread for x in u, y in v)`.
-fn red_is_thread(info: &DAE::ReductionInfo) -> bool {
+pub(super) fn red_is_thread(info: &DAE::ReductionInfo) -> bool {
     matches!(info.iterType, Absyn::ReductionIterType::THREAD)
 }
 
@@ -273,7 +280,7 @@ fn bind_thread_iter(ctx: &mut FnCtx, iter: &metamodelica::Ref<DAE::ReductionIter
     ctx.emit(I::LocalGet(arr));
     ctx.emit(I::Call(rt_index("rt_array_total")?));
     ctx.emit(I::LocalSet(count));
-    let it = ctx.alloc_temp(elem.wty());
+    let it = ctx.alloc_temp(elem.vty());
     ctx.locals.insert(iter.id.to_string(), (it, elem.clone()));
     if elem.is_heap() {
         ctx.borrowed_locals.push(it);
@@ -358,7 +365,7 @@ fn emit_red_nest_array(
     let k = ctx.alloc_temp(WTy::I32);
     ctx.emit(we::Instruction::I32Const(1));
     ctx.emit(we::Instruction::LocalSet(k));
-    let it = ctx.alloc_temp(elem.wty());
+    let it = ctx.alloc_temp(elem.vty());
     let prev = ctx.locals.insert(iter.id.to_string(), (it, elem.clone()));
     if elem.is_heap() {
         ctx.borrowed_locals.push(it);
@@ -779,7 +786,7 @@ fn compile_array_comprehension_flat(
 /// `der(x)` (cref `$DER.x`) keys distinctly from `x`.
 /// The `pre(cr)` component reference: `cr` wrapped in a `$PRE` qualifier, as the
 /// backend emits it. Reused for reading a variable's pre-value.
-pub(super) fn pre_cref(cr: &DAE::ComponentRef) -> metamodelica::Ref<DAE::ComponentRef> {
+pub(crate) fn pre_cref(cr: &DAE::ComponentRef) -> metamodelica::Ref<DAE::ComponentRef> {
     use DAE::ComponentRef as C;
     let identType = match cr {
         C::CREF_IDENT { identType, .. } | C::CREF_QUAL { identType, .. } => identType.clone(),

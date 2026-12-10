@@ -1,0 +1,423 @@
+//! Where a C model keeps the data of the layout's regions: the arrays `DATA`
+//! points at (`simulation_data.h`).
+
+use core::mem::offset_of;
+
+use metamodelica::Result;
+
+#[path = "../../../../../SimulationRuntime/rust/openmodelica_simulation_runtime/src/abi.rs"]
+pub(crate) mod abi;
+
+use abi::{DATA, SIMULATION_DATA, SIMULATION_INFO};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum CRegion {
+    /// `localData[0]`, for `timeValue`.
+    Local0,
+    RealVars,
+    /// `localData[1]->realVars`.
+    RealVarsOld,
+    IntegerVars,
+    BooleanVars,
+    RealParameter,
+    IntegerParameter,
+    BooleanParameter,
+    RealVarsPre,
+    IntegerVarsPre,
+    BooleanVarsPre,
+    /// `simulationInfo`, for its scalar fields.
+    Info,
+    Relations,
+    RelationsPre,
+    StoredRelations,
+    RelationsSettled,
+    RelationsOutside,
+    Samples,
+    MathEventsPre,
+    /// `jacobian->seedVars`, `tmpVars` and `resultVars` of an equation of a
+    /// Jacobian, whose third parameter is `jacobian`.
+    JacSeed,
+    JacTmp,
+    JacResult,
+    /// The same of `parentJacobian`, the fourth parameter.
+    ParentJacSeed,
+    ParentJacTmp,
+    ParentJacResult,
+    /// `daeModeData->residualVars` and `auxiliaryVars` of DAE mode.
+    DaeResidual,
+    DaeAux,
+    /// `simulationInfo->extObjs`.
+    ExtObjs,
+    StringVars,
+    StringParameter,
+}
+
+/// The context of the C templates that the code stands in for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum CContext {
+    /// `contextSimulationDiscrete`.
+    #[default]
+    Simulation,
+    /// `contextOther`.
+    Other,
+    /// `contextZeroCross`.
+    ZeroCrossings,
+    /// The context of a Jacobian.
+    Jacobian,
+}
+
+impl CRegion {
+    /// The local that [`Self::chain`] starts at: `data`, or `jacobian`.
+    pub(crate) fn root(self) -> u32 {
+        match self {
+            CRegion::JacSeed | CRegion::JacTmp | CRegion::JacResult => 2,
+            CRegion::ParentJacSeed | CRegion::ParentJacTmp | CRegion::ParentJacResult => 3,
+            _ => 0,
+        }
+    }
+
+    /// Byte offsets of the pointers to load, starting at the root, to reach the
+    /// region's base.
+    pub(crate) fn chain(self) -> Vec<u32> {
+        let local = |field: usize| vec![offset_of!(DATA, localData), 0, field];
+        let info = |field: usize| vec![offset_of!(DATA, simulationInfo), field];
+        let chain = match self {
+            CRegion::Local0 => vec![offset_of!(DATA, localData), 0],
+            CRegion::RealVars => local(offset_of!(SIMULATION_DATA, realVars)),
+            CRegion::RealVarsOld => vec![
+                offset_of!(DATA, localData),
+                core::mem::size_of::<usize>(),
+                offset_of!(SIMULATION_DATA, realVars),
+            ],
+            CRegion::IntegerVars => local(offset_of!(SIMULATION_DATA, integerVars)),
+            CRegion::BooleanVars => local(offset_of!(SIMULATION_DATA, booleanVars)),
+            CRegion::RealParameter => info(offset_of!(SIMULATION_INFO, realParameter)),
+            CRegion::IntegerParameter => info(offset_of!(SIMULATION_INFO, integerParameter)),
+            CRegion::BooleanParameter => info(offset_of!(SIMULATION_INFO, booleanParameter)),
+            CRegion::RealVarsPre => info(offset_of!(SIMULATION_INFO, realVarsPre)),
+            CRegion::IntegerVarsPre => info(offset_of!(SIMULATION_INFO, integerVarsPre)),
+            CRegion::BooleanVarsPre => info(offset_of!(SIMULATION_INFO, booleanVarsPre)),
+            CRegion::Info => vec![offset_of!(DATA, simulationInfo)],
+            CRegion::Relations => info(offset_of!(SIMULATION_INFO, relations)),
+            CRegion::RelationsPre => info(offset_of!(SIMULATION_INFO, relationsPre)),
+            CRegion::StoredRelations => info(offset_of!(SIMULATION_INFO, storedRelations)),
+            CRegion::RelationsSettled => info(offset_of!(SIMULATION_INFO, relationsSettled)),
+            CRegion::RelationsOutside => info(offset_of!(SIMULATION_INFO, relationsOutside)),
+            CRegion::Samples => info(offset_of!(SIMULATION_INFO, samples)),
+            CRegion::MathEventsPre => info(offset_of!(SIMULATION_INFO, mathEventsValuePre)),
+            CRegion::JacSeed | CRegion::ParentJacSeed => vec![offset_of!(abi::JACOBIAN, seedVars)],
+            CRegion::JacTmp | CRegion::ParentJacTmp => vec![offset_of!(abi::JACOBIAN, tmpVars)],
+            CRegion::JacResult | CRegion::ParentJacResult => vec![offset_of!(abi::JACOBIAN, resultVars)],
+            CRegion::DaeResidual => vec![
+                offset_of!(DATA, simulationInfo),
+                offset_of!(SIMULATION_INFO, daeModeData),
+                offset_of!(abi::DAEMODE_DATA, residualVars),
+            ],
+            CRegion::DaeAux => vec![
+                offset_of!(DATA, simulationInfo),
+                offset_of!(SIMULATION_INFO, daeModeData),
+                offset_of!(abi::DAEMODE_DATA, auxiliaryVars),
+            ],
+            CRegion::ExtObjs => info(offset_of!(SIMULATION_INFO, extObjs)),
+            CRegion::StringVars => local(offset_of!(SIMULATION_DATA, stringVars)),
+            CRegion::StringParameter => info(offset_of!(SIMULATION_INFO, stringParameter)),
+        };
+        chain.into_iter().map(|o| o as u32).collect()
+    }
+}
+
+/// Fields of `simulationInfo`.
+pub(crate) const NO_THROW_DIV_ZERO: u32 = offset_of!(SIMULATION_INFO, noThrowDivZero) as u32;
+pub(crate) const INITIAL: u32 = offset_of!(SIMULATION_INFO, initial) as u32;
+pub(crate) const DISCRETE_CALL: u32 = offset_of!(SIMULATION_INFO, discreteCall) as u32;
+pub(crate) const SOLVE_CONTINUOUS: u32 = offset_of!(SIMULATION_INFO, solveContinuous) as u32;
+pub(crate) const NO_THROW_ASSERTS: u32 = offset_of!(SIMULATION_INFO, noThrowAsserts) as u32;
+pub(crate) const NEED_TO_RETHROW: u32 = offset_of!(SIMULATION_INFO, needToReThrow) as u32;
+pub(crate) const NEED_TO_ITERATE: u32 = offset_of!(SIMULATION_INFO, needToIterate) as u32;
+pub(crate) const MARK_RELATIONS_OUTSIDE: u32 = offset_of!(SIMULATION_INFO, markRelationsOutside) as u32;
+/// `threadData->errorState`.
+pub(crate) const ERROR_STATE: u32 = offset_of!(abi::threadData_t, errorState) as u32;
+
+/// Layout offsets that stand for data a C model keeps outside the layout.
+pub(crate) const TERMINAL_OFF: u32 = 1 << 30;
+pub(crate) const LAMBDA_OFF: u32 = TERMINAL_OFF + 8;
+pub(crate) const SKIP_START_OFF: u32 = TERMINAL_OFF + 16;
+pub(crate) const SAMPLES_OFF: u32 = TERMINAL_OFF + (1 << 20);
+pub(crate) const JAC_SEED_OFF: u32 = TERMINAL_OFF + (2 << 20);
+pub(crate) const JAC_TMP_OFF: u32 = TERMINAL_OFF + (3 << 20);
+pub(crate) const JAC_RESULT_OFF: u32 = TERMINAL_OFF + (4 << 20);
+pub(crate) const DAE_RESIDUAL_OFF: u32 = TERMINAL_OFF + (5 << 20);
+pub(crate) const DAE_AUX_OFF: u32 = TERMINAL_OFF + (6 << 20);
+pub(crate) const PARENT_JAC_SEED_OFF: u32 = TERMINAL_OFF + (7 << 20);
+pub(crate) const PARENT_JAC_TMP_OFF: u32 = TERMINAL_OFF + (8 << 20);
+pub(crate) const PARENT_JAC_RESULT_OFF: u32 = TERMINAL_OFF + (9 << 20);
+/// Bytes of each of the three regions of a Jacobian.
+pub(crate) const JAC_REGION: u32 = 1 << 20;
+const ABSENT_OFF: u32 = 3 << 29;
+
+/// The regions of the variables in the layout of a model with resizable
+/// arrays, each at [`resizable_start`]: the constant part of an offset then
+/// names its region, and the rest is a runtime position in it.
+const RESIZABLE_REGIONS: [CRegion; 15] = [
+    CRegion::RealVars,
+    CRegion::RealParameter,
+    CRegion::IntegerVars,
+    CRegion::IntegerParameter,
+    CRegion::BooleanVars,
+    CRegion::BooleanParameter,
+    CRegion::RealVarsPre,
+    CRegion::IntegerVarsPre,
+    CRegion::BooleanVarsPre,
+    CRegion::StringVars,
+    CRegion::StringParameter,
+    CRegion::ExtObjs,
+    CRegion::JacSeed,
+    CRegion::JacTmp,
+    CRegion::JacResult,
+];
+const RESIZABLE_REGION: u32 = 1 << 25;
+
+pub(crate) fn resizable_start(region: CRegion) -> u32 {
+    let k = RESIZABLE_REGIONS.iter().position(|r| *r == region).unwrap_or(0) as u32;
+    (k + 1) * RESIZABLE_REGION
+}
+
+/// What the lowering does not reach in a C model.
+#[derive(Clone, Copy)]
+pub(crate) enum Absent {
+    Terminate,
+    TerminateInfo,
+    NlsFail,
+    Relations,
+    MathEvents,
+    ZcTolerance,
+    ZeroCrossingsPre,
+    ClockFire,
+}
+
+impl Absent {
+    const NAMES: [&'static str; 8] = [
+        "terminate",
+        "terminate message",
+        "nonlinear solver state",
+        "relations",
+        "math events",
+        "zero-crossing tolerance",
+        "zeroCrossingsPre",
+        "clocks",
+    ];
+
+    /// A layout offset no region holds.
+    pub(crate) fn off(self) -> super::SimOff {
+        super::SimOff::from(ABSENT_OFF + ((self as u32) << 20))
+    }
+}
+
+/// The regions of a layout that a C model keeps byte for byte the same.
+pub(crate) struct CData {
+    /// `(start, end, region, offset of start past the region's base)`.
+    regions: Vec<(u32, u32, CRegion, u32)>,
+    /// The Modelica functions an equation can call, by `compile_call`'s key.
+    pub(crate) functions: std::sync::Arc<super::HashMap<String, super::c_runtime::CFunction>>,
+    /// Where the other regions of the layout start, for the statistics.
+    other: Vec<(u32, &'static str)>,
+    /// `(start, end, region)` of the regions of 4-byte handles that C holds as
+    /// pointers.
+    pointers: Vec<(u32, u32, CRegion)>,
+    /// Without scalarization: the entry of the static data of the variable at
+    /// a position of a region, and the element of an array.
+    pub(crate) entries: super::HashMap<(CRegion, u32), (u32, Option<u32>)>,
+    /// With resizable arrays, by the index in `Atom::Param`: where each size
+    /// parameter is, and for a derived one its expression, as C computes the
+    /// derived sizes from the others (`-override` changes only those).
+    pub(crate) size_params: Vec<(CRegion, u32, Option<openmodelica_sim_meta::Sz>)>,
+    /// With resizable arrays, whose positions are only known at runtime: the
+    /// region, static data entry and element of each variable by its key.
+    pub(crate) keys: super::HashMap<String, (CRegion, u32, Option<u32>)>,
+    resizable: bool,
+}
+
+impl CData {
+    pub(crate) fn new(
+        l: &openmodelica_sim_meta::Layout<u32>,
+        c: &openmodelica_sim_meta::LayoutCounts<u32>,
+        n_samples: u32,
+    ) -> Self {
+        let n_real = 2 * c.n_states + c.n_real_alg;
+        let info = |off: u32, bytes: u32, field: usize| (off, off + bytes, CRegion::Info, field as u32);
+        let mut regions = vec![
+            (0, 8, CRegion::Local0, offset_of!(SIMULATION_DATA, timeValue) as u32),
+            info(TERMINAL_OFF, 4, offset_of!(SIMULATION_INFO, terminal)),
+            info(LAMBDA_OFF, 8, offset_of!(SIMULATION_INFO, lambda)),
+            info(SKIP_START_OFF, 4, offset_of!(SIMULATION_INFO, skipStartEquations)),
+            (SAMPLES_OFF, SAMPLES_OFF + 4 * n_samples, CRegion::Samples, 0),
+            (JAC_SEED_OFF, JAC_SEED_OFF + JAC_REGION, CRegion::JacSeed, 0),
+            (JAC_TMP_OFF, JAC_TMP_OFF + JAC_REGION, CRegion::JacTmp, 0),
+            (JAC_RESULT_OFF, JAC_RESULT_OFF + JAC_REGION, CRegion::JacResult, 0),
+            (
+                PARENT_JAC_SEED_OFF,
+                PARENT_JAC_SEED_OFF + JAC_REGION,
+                CRegion::ParentJacSeed,
+                0,
+            ),
+            (
+                PARENT_JAC_TMP_OFF,
+                PARENT_JAC_TMP_OFF + JAC_REGION,
+                CRegion::ParentJacTmp,
+                0,
+            ),
+            (
+                PARENT_JAC_RESULT_OFF,
+                PARENT_JAC_RESULT_OFF + JAC_REGION,
+                CRegion::ParentJacResult,
+                0,
+            ),
+            (DAE_RESIDUAL_OFF, DAE_RESIDUAL_OFF + JAC_REGION, CRegion::DaeResidual, 0),
+            (DAE_AUX_OFF, DAE_AUX_OFF + JAC_REGION, CRegion::DaeAux, 0),
+            (
+                l.initial_off,
+                l.initial_off + 4,
+                CRegion::Info,
+                offset_of!(SIMULATION_INFO, initial) as u32,
+            ),
+        ];
+        for (start, bytes, region) in [
+            (l.real_off, n_real * 8, CRegion::RealVars),
+            (l.rparam_off, c.n_real_param * 8, CRegion::RealParameter),
+            (l.int_off, c.n_int_alg * 4, CRegion::IntegerVars),
+            (l.iparam_off, c.n_int_param * 4, CRegion::IntegerParameter),
+            (l.bool_off, c.n_bool_alg * 4, CRegion::BooleanVars),
+            (l.bparam_off, c.n_bool_param * 4, CRegion::BooleanParameter),
+            (l.pre_real_off, n_real * 8, CRegion::RealVarsPre),
+            (l.pre_int_off, c.n_int_alg * 4, CRegion::IntegerVarsPre),
+            (l.pre_bool_off, c.n_bool_alg * 4, CRegion::BooleanVarsPre),
+        ] {
+            if bytes > 0 {
+                regions.push((start, start + bytes, region, 0));
+            }
+        }
+        let mut other = vec![
+            (l.str_off, "String variables"),
+            (l.sparam_off, "String parameters"),
+            (l.eobj_off, "external objects"),
+            (l.old_real_off, "old reals"),
+            (l.terminate_off, "terminate"),
+            (l.terminal_off, "terminal"),
+            (l.lambda_off, "lambda"),
+            (l.sample_off, "samples"),
+            (l.zc_off, "zero crossings"),
+            (l.relations_off, "relations"),
+            (l.stateset_off, "state sets"),
+            (l.nls_jac_off, "Jacobian scratch"),
+            (l.mathevents_off, "math events"),
+            (l.start_off, "start values"),
+            (l.real_nom_off, "nominal values"),
+            (l.state_nom_off, "state nominal values"),
+            (l.linz_off, "linearization"),
+            (l.clock_off, "clocks"),
+            (l.attr_log_off, "attribute log"),
+            (l.total, "past the layout"),
+        ];
+        other.sort();
+        CData {
+            regions,
+            functions: Default::default(),
+            entries: Default::default(),
+            size_params: Vec::new(),
+            keys: Default::default(),
+            resizable: false,
+            other,
+            pointers: vec![
+                (l.eobj_off, l.eobj_off + 4 * c.n_eobj, CRegion::ExtObjs),
+                (l.str_off, l.str_off + 4 * c.n_str_alg, CRegion::StringVars),
+                (l.sparam_off, l.sparam_off + 4 * c.n_str_param, CRegion::StringParameter),
+            ],
+        }
+    }
+
+    /// The variable regions at [`resizable_start`].
+    pub(crate) fn set_resizable(&mut self) {
+        self.resizable = true;
+        let handles = [CRegion::StringVars, CRegion::StringParameter, CRegion::ExtObjs];
+        self.regions.retain(|(_, _, r, _)| !RESIZABLE_REGIONS.contains(r));
+        self.pointers.clear();
+        for region in RESIZABLE_REGIONS {
+            let start = resizable_start(region);
+            match handles.contains(&region) {
+                true => self.pointers.push((start, start + RESIZABLE_REGION, region)),
+                false => self.regions.push((start, start + RESIZABLE_REGION, region, 0)),
+            }
+        }
+    }
+
+    /// Whether the variable regions are at [`resizable_start`].
+    pub(crate) fn is_resizable(&self) -> bool {
+        self.resizable
+    }
+
+    /// [`Self::is_pointer`] of an offset that can be tagged: its constant part
+    /// names the region.
+    pub(crate) fn is_pointer_at(&self, off: super::SimOff) -> bool {
+        match super::sizes::split_dyn(off) {
+            Some((_, rel)) => self
+                .resolve_dyn(rel)
+                .is_ok_and(|(r, _)| matches!(r, CRegion::StringVars | CRegion::StringParameter | CRegion::ExtObjs)),
+            None => self.is_pointer(off as u32),
+        }
+    }
+
+    /// The region of `rel`, the constant part of a tagged offset, and the bytes
+    /// of `rel` past its start: below the start when a size has a negative
+    /// constant term (`n - 1`).
+    pub(crate) fn resolve_dyn(&self, rel: u32) -> Result<(CRegion, i64)> {
+        if !self.resizable {
+            let (region, byte) = self.resolve(rel)?;
+            return Ok((region, byte as i64));
+        }
+        let half = (RESIZABLE_REGION / 2) as i64;
+        for region in RESIZABLE_REGIONS {
+            let past = rel as i64 - resizable_start(region) as i64;
+            if (-half..half).contains(&past) {
+                let handle = matches!(
+                    region,
+                    CRegion::StringVars | CRegion::StringParameter | CRegion::ExtObjs
+                );
+                return Ok((region, if handle { 2 * past } else { past }));
+            }
+        }
+        self.resolve(rel).map(|(region, byte)| (region, byte as i64))
+    }
+
+    /// Whether the handle at layout offset `off` is a pointer in C.
+    pub(crate) fn is_pointer(&self, off: u32) -> bool {
+        self.pointers
+            .iter()
+            .any(|(start, end, _)| (*start..*end).contains(&off))
+    }
+
+    /// The region holding layout offset `off` and the byte offset past its base.
+    pub(crate) fn resolve(&self, off: u32) -> Result<(CRegion, u32)> {
+        if let Some((start, _, region)) = self
+            .pointers
+            .iter()
+            .find(|(start, end, _)| (*start..*end).contains(&off))
+        {
+            return Ok((*region, 2 * (off - start)));
+        }
+        self.regions
+            .iter()
+            .find(|(start, end, ..)| (*start..*end).contains(&off))
+            .map(|(start, _, region, base)| (*region, base + off - start))
+            .ok_or_else(|| {
+                super::note_decline(|| {
+                    if off >= ABSENT_OFF {
+                        let name = Absent::NAMES.get(((off - ABSENT_OFF) >> 20) as usize);
+                        return name.copied().unwrap_or("unknown").to_string();
+                    }
+                    let at = self.other.iter().rev().find(|(start, _)| *start <= off);
+                    at.map_or("before the variables", |(_, name)| name).to_string()
+                });
+                "CodegenWasmJit: not a variable of the C data layout"
+            })
+    }
+}

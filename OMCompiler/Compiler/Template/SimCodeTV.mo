@@ -4229,6 +4229,10 @@ package Config
     output Boolean rust;
   end simCodeRustRuntime;
 
+  function simCodeCranelift
+    output Boolean cranelift;
+  end simCodeCranelift;
+
   function simulationCodeTarget
   "@author: adrpo
    returns: 'clang', 'msvc' or 'wsl'

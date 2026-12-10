@@ -68,6 +68,72 @@ void initDumpSystem(void);
 void deactivateLogging(void);
 void reactivateLogging(void);
 void omc_assert_function(threadData_t*,FILE_INFO info, const char *msg, ...);
+/* Reports an assertion that equation code other than C found violated, as
+ * assertCommon of the C templates does inline. Bit 0 of flags is the level
+ * warning, bit 1 an assertion that is never held (a when-body). raise is
+ * omc_assert_withEquationIndexes or, for a warning,
+ * omc_assert_warning_withEquationIndexes. valueFormat and values give the
+ * values of the variables in the condition. */
+/* A function of any type: the raise, warning and terminate functions of the
+ * helpers below, which cast it back to its type. */
+typedef void (*omc_any_function)(void);
+/* The simulation arm of the code generator's assertCommonVar, for native code:
+ * `format` has one conversion, %d when isInteger and else a double's. `warning`
+ * is omc_assert_warning. */
+void omc_assert_model_error(threadData_t *threadData, const int *equationIndexes, omc_any_function warning,
+                            modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow,
+                            modelica_boolean initial, double time, const char *format, int isInteger, double value);
+void omc_invalid_root(threadData_t *threadData, const char *file, int line, double base, double exponent);
+/* The messages of a nonlinear system's equation and residual function. */
+void omc_nls_solving_message(int index, double time);
+void omc_nls_failed(threadData_t *threadData, int index, double time);
+void omc_nls_iteration_var_not_finite(threadData_t *threadData, int index, const char *name, double value,
+                                      double *res, int size, double time);
+/* A block of OMC_LOG_INIT messages. */
+void omc_init_message_open(const char *message);
+void omc_init_message_close(void);
+/* What the generated code of a model without the feature does. */
+void omc_no_optimica(void);
+const char* omc_linearization_message(const char *msg);
+void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized);
+void omc_unknown_base_partition(int kind, long idx);
+void omc_inferred_clock_warning(void);
+void omc_assert_state_sets(int nStateSets, int index);
+/* The ASUB of an array literal with an index out of bounds. */
+void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int index, int n);
+void omc_assert_message(threadData_t *threadData, omc_any_function raise, const int *equationIndexes, const char *msg);
+void omc_print(const char *s);
+void omc_inconsistent_initial_equation(double res, const char *exp);
+void omc_ls_solving_message(int index, double time);
+void omc_ls_failed(threadData_t *threadData, int index, double time);
+void omc_division_by_zero(threadData_t *threadData, const char *desc);
+void omc_start_message_real(const char *name, double value);
+void omc_start_message_integer(const char *name, int value);
+/* The message of a reinit: `format` has one conversion for a double. */
+void omc_reinit_message(const char *format, double value);
+/* `terminate` is omc_terminate. */
+void omc_terminate_message(omc_any_function terminate, const char *file, int lineStart, int colStart, int lineEnd, int colEnd,
+                           int readonly, const char *msg);
+void omc_assert_equation(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, const int *equationIndexes, int flags, omc_any_function raise,
+                         modelica_boolean noThrowAsserts, modelica_boolean *needToReThrow, modelica_boolean initial,
+                         double time, const char *cond, const char *valueFormat, const double *values,
+                         const char *msg);
+/* An assert of a function: `head` has one conversion per input, or is NULL for
+   the message alone. */
+void omc_assert_in_function(threadData_t *threadData, const char *file, int lineStart, int colStart, int lineEnd,
+                         int colEnd, int readonly, int warning, const char *head, const char *cond,
+                         const char *valueFormat, const double *values, const char *msg);
+/* functionBodyExternalFunction around body(threadData, frame): the jump
+   buffer for ModelicaError and the mark of the external Strings. Returns 1 if
+   the external function raised. */
+int omc_external_call(threadData_t *threadData, void (*body)(threadData_t*, void*), void *frame);
+/* The log line of an equation for the min, max or nominal attribute of
+   variable `name`. */
+void omc_attribute_message(const char *attribute, const base_array_t *values, int isInteger, int isScalar,
+                           const char *name);
+/* A model error in a function: `format` has one conversion. */
+void omc_assert_value(threadData_t *threadData, const char *format, int isInteger, double value);
 void omc_assert_warning_function(FILE_INFO info,  const char *msg, ...);
 /* omc reads its own copy of the message buffer, so an assert in a function
    library dlopened into it reports through these instead of to stderr. The
