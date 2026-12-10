@@ -1464,10 +1464,21 @@ function lookupVarAttr
 protected
   Variable var;
   Binding binding;
+  Expression exp;
+  list<Subscript> subs;
 algorithm
   var := lookupVar(varName, variables);
   binding := Variable.lookupTypeAttribute(attrName, var);
   attrValue := Binding.typedExp(binding);
+
+  // an element of an array variable (e.g. of merged components) gets the element of an array attribute
+  if isSome(attrValue) and not ComponentRef.isEqual(varName, var.name) then
+    SOME(exp) := attrValue;
+    subs := ComponentRef.subscriptsAllFlat(varName);
+    if not listEmpty(subs) and listLength(subs) <= Type.dimensionCount(Expression.typeOf(exp)) then
+      attrValue := SOME(SimplifyExp.simplify(Expression.applySubscripts(subs, exp)));
+    end if;
+  end if;
 end lookupVarAttr;
 
 function lookupAttrInVar
