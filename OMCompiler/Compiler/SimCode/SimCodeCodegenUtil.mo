@@ -3067,8 +3067,15 @@ algorithm
     case DAE.CREF(ty=DAE.T_ARRAY())
       algorithm
         simCode := getSimCode();
-        crf_lst := ComponentReference.expandCref(e.componentRef, true);
-        vars := list(cref2simvar(cr, simCode) for cr in crf_lst);
+        // In scalarized code an element with an iterator subscript, a[i].b[1],
+        // is no SimVar: expand the array even if it has one element.
+        if simCode.scalarized and hasIteratorIndex(e.componentRef) then
+          e := Expression.expandCrefs(e, false /*do not expand records*/);
+          vars := {};
+        else
+          crf_lst := ComponentReference.expandCref(e.componentRef, true);
+          vars := list(cref2simvar(cr, simCode) for cr in crf_lst);
+        end if;
         if not listEmpty(vars) then
           prev::vars := vars;
           for v in vars loop
@@ -3085,6 +3092,22 @@ algorithm
     else e;
   end match;
 end codegenExpSanityCheck;
+
+protected function hasIteratorIndex
+  "Whether a cref has an index subscript that is not constant."
+  input DAE.ComponentRef cref;
+  output Boolean b = false;
+algorithm
+  for sub in ComponentReferenceBasics.crefSubs(cref) loop
+    b := match sub
+      case DAE.INDEX() then not Expression.isConst(sub.exp);
+      else false;
+    end match;
+    if b then
+      return;
+    end if;
+  end for;
+end hasIteratorIndex;
 
 protected function isSameArrayVar
   "Whether two elements of a non-scalarized array belong to the same SimVar.
