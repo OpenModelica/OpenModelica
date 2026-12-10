@@ -83,6 +83,36 @@ val(y6,0.6);
 val(y6,0.8);
 val(y6,1);
 
+loadString("
+model mathFunctionEventsAlg
+  Real u1,u2;
+  Real y1;
+  Real y2;
+  Real y3;
+  Integer y4;
+  Integer y5;
+  Integer y6;
+  Integer i1,i2;
+algorithm
+  i1 := integer(10*sin(10*time)+30);
+  i2 := integer(10*cos(10*time)+15);
+  u1 := sin(10*time)-3;
+  u2 := cos(10*time)-1.5;
+  y1 := div(u1,u2);
+  y2 := mod(u1,u2);
+  y3 := rem(u1,u2);
+  y4 := div(i1,i2);
+  y5 := mod(i1,i2);
+  y6 := rem(-y4,i2);
+end mathFunctionEventsAlg;
+");
+getErrorString();
+
+simulate(mathFunctionEventsAlg,numberOfIntervals=500);
+getErrorString();
+diffSimulationResults("mathFunctionEventsAlg_res.mat", "mathFunctionEvents_res.mat", "mathFunctionEventsAlg_diff", vars = {"y1", "y2", "y3", "y4", "y5", "y6"});
+getErrorString();
+
 // Result:
 // true
 // ""
@@ -142,4 +172,16 @@ val(y6,1);
 // -1.0
 // -3.0
 // -4.0
+// true
+// ""
+// record SimulationResult
+//     resultFile = "mathFunctionEventsAlg_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-06, method = 'auto', fileNamePrefix = 'mathFunctionEventsAlg', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// (true, {})
+// ""
 // endResult
