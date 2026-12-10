@@ -46,7 +46,6 @@ encapsulated package Main
 protected
 import Absyn;
 import ProgramUtil;
-import AbsynJLDumpTpl;
 import AbsynUtil;
 import Autoconf;
 import BackendInterfaceImplementation;
@@ -425,10 +424,6 @@ algorithm
           Debug.trace("\n--------------- Parsed program ---------------\n");
           Dump.unparseStr(SymbolTable.getAbsyn());
           print(Print.getString());
-        end if;
-        if Flags.isSet(Flags.DUMP_JL) then
-          Debug.trace("\n--------------- Julia representation of the parsed program ---------------\n");
-          print(Tpl.tplString(AbsynJLDumpTpl.dump, SymbolTable.getAbsyn()) + "\n");
         end if;
 
         execStat("Parsed file");

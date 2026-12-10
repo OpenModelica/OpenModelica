@@ -530,8 +530,8 @@ constant DebugFlag WARNING_MINMAX_ATTRIBUTES = DEBUG_FLAG(174, "warnMinMax", EXT
   "Makes a warning assert from min/max variable attributes instead of error.");
 constant DebugFlag NF_EXPAND_FUNC_ARGS = DEBUG_FLAG(175, "nfExpandFuncArgs", EXTERNAL(), false,
   "Expand all function arguments in the new frontend.");
-constant DebugFlag DUMP_JL = DEBUG_FLAG(176, "dumpJL", EXTERNAL(), false,
-  "Dumps the absyn representation of a program as a Julia representation");
+constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(176, "dumpSolve", EXTERNAL(), false,
+  "Dumps information about equation solving.");
 constant DebugFlag DUMP_ASSC = DEBUG_FLAG(177, "dumpASSC", EXTERNAL(), false,
   "Dumps the conversion process of analytical to structural singularities.");
 constant DebugFlag SPLIT_CONSTANT_PARTS_SYMJAC = DEBUG_FLAG(178, "symJacConstantSplit", EXTERNAL(), false,
@@ -566,8 +566,6 @@ constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(192, "dumpEvents", EXTERNAL(), false
   "Dumps information about the detected event functions.");
 constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(), false,
   "Dumps information about resizable paremeter handling.");
-constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
-  "Dumps information about equation solving.");
 
 public
 // CONFIGURATION FLAGS
