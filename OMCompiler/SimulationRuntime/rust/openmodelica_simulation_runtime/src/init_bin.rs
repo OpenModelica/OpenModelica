@@ -21,7 +21,11 @@ pub fn convert(f: InitFile) -> InitXml {
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.clone()))
     .collect();
-    for (name, count) in init::COUNT_NAMES.iter().zip(m.counts) {
+    for (name, count) in init::COUNT_NAMES
+        .iter()
+        .zip(m.counts)
+        .chain(init::SIZE_NAMES.iter().zip(m.sizes))
+    {
         md.insert(name.to_string(), count.to_string());
     }
 

@@ -1528,6 +1528,7 @@ ModelInstance* FMIX(Instantiate)(fmiXString instanceName, OMC_FmuType fmuType, f
     free(comp);
     return NULL;
   }
+  readModelSizes(comp->fmuData->modelData, &omc_fmu_init_bin(init)->model);
   comp->paramDeps = omc_fmu_paramdeps_load(comp->fmuData->modelData);
   if (comp->paramDeps->error[0]) {
     INSTANTIATE_ERROR(FMIX_STR "Instantiate: %s", comp->paramDeps->error);
@@ -1971,6 +1972,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
     comp->state = model_state_error;
     return fmiXError;
   }
+  readModelSizes(comp->fmuData->modelData, &omc_fmu_init_bin(init)->model);
   if (modelDataVarsFreed) {
     /* deInitializeDataStruc freed the var data arrays; re-allocate them before they are
      * initialized and filled again, mirroring Instantiate. */

@@ -836,21 +836,51 @@ static void read_experiment(SIMULATION_INFO* simulationInfo, const omc_init_bin_
   messageClose(OMC_LOG_SIMULATION);
 }
 
-static void read_sizes(const omc_init_bin_model *md, MODEL_DATA *modelData)
+void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md)
 {
   modelData->nStatesArray = md->numberOfContinuousStates;
   modelData->nVariablesRealArray = 2*md->numberOfContinuousStates + md->numberOfRealAlgebraicVariables;
-  modelData->nAliasRealArray = md->numberOfRealAlgebraicAliasVariables;
+  modelData->nAliasRealArray = md->numberOfRealAliases;
   modelData->nParametersRealArray = md->numberOfRealParameters;
   modelData->nParametersIntegerArray = md->numberOfIntegerParameters;
   modelData->nVariablesIntegerArray = md->numberOfIntegerAlgebraicVariables;
-  modelData->nAliasIntegerArray = md->numberOfIntegerAliasVariables;
+  modelData->nAliasIntegerArray = md->numberOfIntegerAliases;
   modelData->nParametersBooleanArray = md->numberOfBooleanParameters;
   modelData->nVariablesBooleanArray = md->numberOfBooleanAlgebraicVariables;
-  modelData->nAliasBooleanArray = md->numberOfBooleanAliasVariables;
+  modelData->nAliasBooleanArray = md->numberOfBooleanAliases;
   modelData->nParametersStringArray = md->numberOfStringParameters;
   modelData->nVariablesStringArray = md->numberOfStringAlgebraicVariables;
-  modelData->nAliasStringArray = md->numberOfStringAliasVariables;
+  modelData->nAliasStringArray = md->numberOfStringAliases;
+  modelData->nParametersReal = modelData->nParametersRealArray;
+  modelData->nParametersInteger = modelData->nParametersIntegerArray;
+  modelData->nParametersBoolean = modelData->nParametersBooleanArray;
+  modelData->nParametersString = modelData->nParametersStringArray;
+  modelData->nDiscreteRealArray = md->numberOfDiscreteReals;
+  modelData->nInputVars = md->numberOfInputVariables;
+  modelData->nOutputVars = md->numberOfOutputVariables;
+  modelData->nZeroCrossings = md->numberOfEventIndicators;
+  modelData->nSamples = md->numberOfTimeEvents;
+  modelData->nRelations = md->numberOfRelations;
+  modelData->nMathEvents = md->numberOfMathEvents;
+  modelData->nExtObjs = md->numberOfExternalObjects;
+  modelData->modelDataXml.nFunctions = md->numberOfFunctions;
+  modelData->modelDataXml.nEquations = md->numberOfEquations;
+  modelData->nMixedSystems = md->numberOfMixedSystems;
+  modelData->nLinearSystems = md->numberOfLinearSystems;
+  modelData->nNonLinearSystems = md->numberOfNonLinearSystems;
+  modelData->nStateSets = md->numberOfStateSets;
+  modelData->nJacobians = md->numberOfJacobians;
+  modelData->nOptimizeConstraints = md->numberOfOptimizeConstraints;
+  modelData->nOptimizeFinalConstraints = md->numberOfOptimizeFinalConstraints;
+  modelData->nDelayExpressions = md->numberOfDelayExpressions;
+  modelData->nBaseClocks = md->numberOfBaseClocks;
+  modelData->nSpatialDistributions = md->numberOfSpatialDistributions;
+  modelData->nSensitivityVars = md->numberOfSensitivityVariables;
+  modelData->nSensitivityParamVars = md->numberOfSensitivityParameters;
+  modelData->nSetcVars = md->numberOfSetcVariables;
+  modelData->ndataReconVars = md->numberOfDataReconciliationVariables;
+  modelData->nSetbVars = md->numberOfSetbVariables;
+  modelData->nRelatedBoundaryConditions = md->numberOfRelatedBoundaryConditions;
 }
 
 static int *copy_values(const unsigned char *values, size_t n)
@@ -1203,7 +1233,7 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
 
   load_init_bin(&bin, modelData, threadData);
 
-  read_sizes(&bin.model, modelData);
+  readModelSizes(modelData, &bin.model);
 
   if (!isFMU && (omc_flagValue[FLAG_OVERRIDE] || omc_flagValue[FLAG_OVERRIDE_FILE])) {
     overrides = parseOverrides(omc_flagValue[FLAG_OVERRIDE], omc_flagValue[FLAG_OVERRIDE_FILE], 1);

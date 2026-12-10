@@ -476,7 +476,10 @@ fn setup(
         }
         // As omc_fmu_init.c reads it: the file of an FMU has no GUID.
         match omc_init::InitFile::read(&crate::model_data::init_file_path(md)) {
-            Ok(file) => crate::support::set_static_data(&file),
+            Ok(file) => {
+                crate::support::set_static_data(&file);
+                crate::model_data::read_sizes(&crate::init_bin::convert(file), &mut *(*data).modelData);
+            }
             Err(e) => {
                 omc_fmu_init_free(init);
                 return Err(e);

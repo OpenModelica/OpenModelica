@@ -32,7 +32,7 @@
  * rest of the runtime, because C FMUs are built from C sources. The Rust
  * runtime reads the file with the crate openmodelica_init_file.
  *
- * Format, version 2. All numbers are little-endian.
+ * Format, version 3. All numbers are little-endian.
  *
  *   Header: "OMCI", u16 version, u16 number of sections, then per section
  *   {u16 id, u16 width, u32 offset, u32 size}. Each section starts at a
@@ -45,8 +45,17 @@
  *                     generationTool, generationDateAndTime, OPENMODELICAHOME;
  *                     u32 numberOfEventIndicators, numberOfTimeEvents,
  *                     numberOfInputVariables, numberOfOutputVariables,
- *                     numberOfExternalObjects, numberOfFunctions. The numbers
- *                     of variables of each class type follow from KINDS.
+ *                     numberOfExternalObjects, numberOfFunctions, the numbers
+ *                     of Real, Integer, Boolean and String alias variables
+ *                     (an FMU has none in the file), and the numbers of
+ *                     discrete Reals, relations, math events, equations,
+ *                     mixed, linear and nonlinear systems, state sets,
+ *                     Jacobians, optimization constraints and final
+ *                     constraints, delay expressions, base clocks, spatial
+ *                     distributions, sensitivity variables and parameters,
+ *                     setc, data reconciliation and setb variables, and
+ *                     related boundary conditions. The numbers of the other
+ *                     variables of each class type follow from KINDS.
  *   3 EXPERIMENT      f64 startTime, stopTime, stepSize, tolerance; strings
  *                     solver, outputFormat, variableFilter.
  *   4 ENUMERATIONS    {string name, u32 numLiterals, u32 firstLiteral}, values
@@ -138,7 +147,7 @@
 extern "C" {
 #endif
 
-#define OMC_INIT_BIN_VERSION 2
+#define OMC_INIT_BIN_VERSION 3
 
 enum omc_init_bin_class_type {
   OMC_INIT_BIN_REAL_STATE, OMC_INIT_BIN_REAL_DERIVATIVE, OMC_INIT_BIN_REAL_ALGEBRAIC,
@@ -210,6 +219,13 @@ typedef struct omc_init_bin_model {
           numberOfBooleanParameters, numberOfStringAlgebraicVariables, numberOfStringAliasVariables,
           numberOfStringParameters, numberOfEventIndicators, numberOfTimeEvents, numberOfInputVariables,
           numberOfOutputVariables, numberOfExternalObjects, numberOfFunctions;
+  int32_t numberOfRealAliases, numberOfIntegerAliases, numberOfBooleanAliases, numberOfStringAliases,
+          numberOfDiscreteReals, numberOfRelations, numberOfMathEvents, numberOfEquations, numberOfMixedSystems,
+          numberOfLinearSystems, numberOfNonLinearSystems, numberOfStateSets, numberOfJacobians,
+          numberOfOptimizeConstraints, numberOfOptimizeFinalConstraints, numberOfDelayExpressions,
+          numberOfBaseClocks, numberOfSpatialDistributions, numberOfSensitivityVariables,
+          numberOfSensitivityParameters, numberOfSetcVariables, numberOfDataReconciliationVariables,
+          numberOfSetbVariables, numberOfRelatedBoundaryConditions;
 } omc_init_bin_model;
 
 typedef struct omc_init_bin_experiment {

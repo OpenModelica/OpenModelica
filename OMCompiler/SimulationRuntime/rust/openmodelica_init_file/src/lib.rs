@@ -5,7 +5,7 @@
 
 use std::fmt::Write;
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 const STRINGS: usize = 1;
 const MODEL: usize = 2;
 const EXPERIMENT: usize = 3;
@@ -82,6 +82,8 @@ pub struct Model {
     pub omhome: String,
     /// In the order of `COUNT_NAMES`.
     pub counts: [i32; 19],
+    /// In the order of `SIZE_NAMES`.
+    pub sizes: [i32; 24],
 }
 
 pub const COUNT_NAMES: [&str; 19] = [
@@ -104,6 +106,34 @@ pub const COUNT_NAMES: [&str; 19] = [
     "numberOfOutputVariables",
     "numberOfExternalObjects",
     "numberOfFunctions",
+];
+
+/// The other numbers of the model, which [`InitFile::to_text`] leaves out.
+pub const SIZE_NAMES: [&str; 24] = [
+    "numberOfRealAliases",
+    "numberOfIntegerAliases",
+    "numberOfBooleanAliases",
+    "numberOfStringAliases",
+    "numberOfDiscreteReals",
+    "numberOfRelations",
+    "numberOfMathEvents",
+    "numberOfEquations",
+    "numberOfMixedSystems",
+    "numberOfLinearSystems",
+    "numberOfNonLinearSystems",
+    "numberOfStateSets",
+    "numberOfJacobians",
+    "numberOfOptimizeConstraints",
+    "numberOfOptimizeFinalConstraints",
+    "numberOfDelayExpressions",
+    "numberOfBaseClocks",
+    "numberOfSpatialDistributions",
+    "numberOfSensitivityVariables",
+    "numberOfSensitivityParameters",
+    "numberOfSetcVariables",
+    "numberOfDataReconciliationVariables",
+    "numberOfSetbVariables",
+    "numberOfRelatedBoundaryConditions",
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -356,7 +386,7 @@ impl InitFile {
         let s = |o: u32| string(strings, o);
 
         let m = sec[MODEL].data;
-        if m.len() < 52 {
+        if m.len() < 148 {
             return Err("the model section is missing".into());
         }
         let e = sec[EXPERIMENT].data;
@@ -538,6 +568,10 @@ impl InitFile {
         for i in 0..6 {
             counts[13 + i] = i32_at(m, 28 + 4 * i);
         }
+        let mut sizes = [0i32; 24];
+        for (i, size) in sizes.iter_mut().enumerate() {
+            *size = i32_at(m, 52 + 4 * i);
+        }
         let model = Model {
             name: s(u32_at(m, 0))?,
             identifier: s(u32_at(m, 4))?,
@@ -547,6 +581,7 @@ impl InitFile {
             generation_date_and_time: s(u32_at(m, 20))?,
             omhome: s(u32_at(m, 24))?,
             counts,
+            sizes,
         };
         let pool = sec[INDICES].data;
         let values = |from: usize, count: usize| -> Result<Vec<u32>, String> {

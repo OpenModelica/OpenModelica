@@ -195,14 +195,9 @@ static void arrays(const omc_init_bin *bin, size_t first[NUM_ARRAYS], size_t cou
 
 OMC_FMU_INIT* omc_fmu_init_load(const MODEL_DATA *md)
 {
-  const long expected[NUM_ARRAYS] = {md->nVariablesRealArray, md->nParametersRealArray, md->nVariablesIntegerArray,
-                                     md->nParametersIntegerArray, md->nVariablesBooleanArray, md->nParametersBooleanArray,
-                                     md->nVariablesStringArray, md->nParametersStringArray};
   OMC_FMU_INIT *init = (OMC_FMU_INIT*) calloc(1, sizeof(OMC_FMU_INIT));
   const char *prefix = md->modelFilePrefix;
-  size_t first[NUM_ARRAYS], count[NUM_ARRAYS];
   omc_init_bin bin;
-  int a;
 
   if (!md->resourcesDir) {
     snprintf(init->error, sizeof(init->error), "The FMU has no resources directory with %s_init.bin.", prefix);
@@ -214,14 +209,6 @@ OMC_FMU_INIT* omc_fmu_init_load(const MODEL_DATA *md)
     snprintf(init->error, sizeof(init->error), "%s", bin.error);
     omc_init_bin_free(&bin);
     return init;
-  }
-  arrays(&bin, first, count);
-  for (a = 0; a < NUM_ARRAYS; a++) {
-    if ((long) count[a] != expected[a]) {
-      snprintf(init->error, sizeof(init->error), "%s has %lu variables of kind %d, the model %ld.", init->path,
-               (unsigned long) count[a], a, expected[a]);
-      break;
-    }
   }
   init->experiment[0] = bin.experiment.startTime;
   init->experiment[1] = bin.experiment.stopTime;
