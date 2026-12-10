@@ -1,12 +1,16 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.21)
 
 project(OpenModelicaSimulationRuntimeC LANGUAGES C CXX)
 
 ### Standards ###############################################################################################
 ## Set the C standard to use.
-set(C_STANDARD C17)
-set(C_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+## glibc and musl hide POSIX and XSI declarations, e.g. realpath, in strict ISO C mode.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_compile_definitions(_XOPEN_SOURCE=700)
+endif()
 
 ## Enforce standards as strictly as possible
 if(NOT MSVC)
