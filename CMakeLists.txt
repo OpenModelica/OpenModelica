@@ -410,6 +410,14 @@ if(OM_ENABLE_OMSIMULATOR)
   endif()
 endif()
 
+# moc turns -I<dir>/QtFoo.framework into -F <dir> only when moc itself runs on
+# macOS. Qt 6.12 kits have no .framework/Headers include dirs, from which
+# AUTOMOC would also add -F, so a cross build from Linux must add it.
+if(APPLE AND NOT CMAKE_HOST_APPLE AND (OM_ENABLE_OMEDIT OR OM_ENABLE_OMNOTEBOOK OR OM_ENABLE_OMSHELL OR OM_ENABLE_OMSENS_QT))
+  find_package(Qt6 REQUIRED COMPONENTS Core)
+  list(APPEND CMAKE_AUTOMOC_MOC_OPTIONS "-F${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBS}")
+endif()
+
 # OMPlot provides OMPlotLib and the omqwt target, needed by OMEdit and
 # OMNotebook, so build it whenever one of those clients is enabled.
 if(OM_ENABLE_OMEDIT OR OM_ENABLE_OMNOTEBOOK)
