@@ -398,7 +398,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/GraphvizDump.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphMLDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SimCodeDump.mo
-    ${OMC_GENERATED_MO_DIR}/Template/VisualXMLTpl.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Autoconf.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTreeString.mo

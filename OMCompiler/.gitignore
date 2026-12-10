@@ -112,7 +112,6 @@ Compiler/Template/GraphMLDumpTpl.mo
 Compiler/Template/GraphvizDump.mo
 Compiler/Template/SCodeDumpTpl.mo
 Compiler/Template/SimCodeDump.mo
-Compiler/Template/VisualXMLTpl.mo
 Compiler/Template/*.err.mo
 Compiler/runtime/omc_communication.cc
 Compiler/runtime/omc_communication.h
