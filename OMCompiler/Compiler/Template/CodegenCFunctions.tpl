@@ -47,7 +47,6 @@ package CodegenCFunctions
 
 import interface SimCodeTV;
 import CodegenUtil.*;
-import ExpressionDumpTpl;
 
 template mainTop(Text mainBody, String url)
 ::=
@@ -1187,7 +1186,7 @@ template extReturnType(SimExtArg extArg)
   case ex as SIMEXTARG(type_ = ty as T_COMPLEX(complexClassType=RECORD(__)))  then '<%expTypeShort(ty)%>_external'
   case ex as SIMEXTARG(__) then extType(type_,true /*Treat this as an input (pass by value, except for records)*/,false,true)
   case SIMNOEXTARG(__)  then "void"
-  case SIMEXTARGEXP(__) then error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case SIMEXTARGEXP(__) then error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   else error(sourceInfo(), "Unsupported return argument")
 end extReturnType;
 
@@ -2717,7 +2716,7 @@ template algStmtAssign(DAE.Statement stmt, Context context, Text &varDecls, Text
     <%preExp%>
     >>
   case STMT_ASSIGN(exp1=RSUB(__)) then
-    error(sourceInfo(), 'Code generation not implemented for lhs assignment <%ExpressionDumpTpl.dumpExp(exp1,"\"")%>')
+    error(sourceInfo(), 'Code generation not implemented for lhs assignment <%ExpressionBasics.dumpExpStr(exp1,"\"")%>')
 
   case STMT_ASSIGN(exp1=CREF(ty = T_FUNCTION_REFERENCE_VAR(__)))
   case STMT_ASSIGN(exp1=CREF(ty = T_FUNCTION_REFERENCE_FUNC(__))) then
@@ -2824,11 +2823,11 @@ template algStmtAssignRecord(DAE.Statement stmt, Context context, Text &preExp, 
     // <%tmp_rec%> = <%rhs_exp_str%>;
     // <%assigns%>
     // >>
-    error(sourceInfo(), 'Left hand side of an assignment is a call expression. <%ExpressionDumpTpl.dumpExp(exp1,"\"")%> = <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    error(sourceInfo(), 'Left hand side of an assignment is a call expression. <%ExpressionBasics.dumpExpStr(exp1,"\"")%> = <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   case STMT_ASSIGN(exp1=RECORD(), type_ = ty as T_COMPLEX(complexClassType=RECORD(__))) then
-    error(sourceInfo(), 'Left hand side of an assignment is a record expression. <%ExpressionDumpTpl.dumpExp(exp1,"\"")%>')
+    error(sourceInfo(), 'Left hand side of an assignment is a record expression. <%ExpressionBasics.dumpExpStr(exp1,"\"")%>')
   case STMT_ASSIGN() then
-    error(sourceInfo(), 'Unhandled record assignment. <%ExpressionDumpTpl.dumpExp(exp1,"\"")%>')
+    error(sourceInfo(), 'Unhandled record assignment. <%ExpressionBasics.dumpExpStr(exp1,"\"")%>')
 end algStmtAssignRecord;
 
 template assignRhsExpToRecordCref(ComponentRef lhs_cref, Exp rhs_exp, Type rec_type, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -2957,7 +2956,7 @@ match lhsexp
     %>
     >>
   else
-    error(sourceInfo(), 'algStmtAssignWithRhsExpStr: Unhandled lhs expression. <%ExpressionDumpTpl.dumpExp(lhsexp,"\"")%>')
+    error(sourceInfo(), 'algStmtAssignWithRhsExpStr: Unhandled lhs expression. <%ExpressionBasics.dumpExpStr(lhsexp,"\"")%>')
 end algStmtAssignWithRhsExpStr;
 
 template algStmtAssignRecordWithRhsExpStr(DAE.Exp lhsexp, Text &rhsExpStr, Context context,
@@ -3135,7 +3134,7 @@ template tupleReturnVariableUpdates(Exp inExp, Context context, Text &varDecls, 
         '&<%res%>'
       else '&<%res%>'
   else
-    error(sourceInfo(), 'tupleReturnVariableUpdates: Unhandled expression. <%ExpressionDumpTpl.dumpExp(inExp,"\"")%>')
+    error(sourceInfo(), 'tupleReturnVariableUpdates: Unhandled expression. <%ExpressionBasics.dumpExpStr(inExp,"\"")%>')
 end tupleReturnVariableUpdates;
 
 template algStmtIf(DAE.Statement stmt, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -3671,7 +3670,7 @@ template literalExpConst(Exp lit, Integer litindex) "These should all be declare
     static const OMC_DEFREALLIT(<%tmp%>,<%exp.real%>);
     #define <%name%> OMC_REFREALLIT(<%tmp%>)
     >>
-  else error(sourceInfo(), 'literalExpConst failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else error(sourceInfo(), 'literalExpConst failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConst;
 
 template literalExpConstArrayVal(Exp lit)
@@ -3683,7 +3682,7 @@ template literalExpConstArrayVal(Exp lit)
     case RCONST(__) then real
     case ENUM_LITERAL(__) then index
     case SHARED_LITERAL(__) then '_OMC_LIT<%index%>'
-    else error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+    else error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConstArrayVal;
 
 
@@ -3916,7 +3915,7 @@ template expTypeFromExpFlag(Exp exp, Integer flag)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"
   case c as UNBOX(__)    then expTypeFlag(c.ty, flag)
   case c as SHARED_LITERAL(__) then expTypeFromExpFlag(c.exp, flag)
-  else error(sourceInfo(), 'expTypeFromExpFlag(flag=<%flag%>):<%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'expTypeFromExpFlag(flag=<%flag%>):<%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end expTypeFromExpFlag;
 
 
@@ -4000,7 +3999,7 @@ template assertCommon(Exp condition, list<Exp> messages, Exp level, Context cont
   let AddionalFuncName = match context
             case FUNCTION_CONTEXT(__) then ''
             else '_withEquationIndexes'
-  let assertExpStr = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(condition,"\""))
+  let assertExpStr = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(condition,"\""))
   let &preExpValues = buffer ""
   // assert(false, msg) in a function without inputs to give, such as Modelica.Utilities.Streams.error.
   let messageOnly = match context
@@ -4078,7 +4077,7 @@ end assertCommon;
 
 template assertValueFormat(Exp exp)
 ::=
-  let name = System.stringReplace(Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\"")), "%", "%%")
+  let name = System.stringReplace(Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\"")), "%", "%%")
   match typeof(exp)
   case T_REAL(__) then '<%name%>=%.16g'
   case T_INTEGER(__) then '<%name%>="OMC_INT_FORMAT"'
@@ -4819,7 +4818,7 @@ template arraySizeCheck(Exp exp, Text e1, Text e2, Context context)
   match exp
   case BINARY(__) then
     if sameArraySize(exp1, exp2) then ""
-    else 'check_base_array_same_size(threadData, <%e1%>, <%e2%>, "<%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>");<%\n%><%errorCheck(context)%>'
+    else 'check_base_array_same_size(threadData, <%e1%>, <%e2%>, "<%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))%>");<%\n%><%errorCheck(context)%>'
 end arraySizeCheck;
 
 template inPlaceArray(Text call, Text array, Text &preExp)
@@ -4920,8 +4919,8 @@ end tempDeclZero;
   case e as BOX(__)             then daeExpBox(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as UNBOX(__)           then daeExpUnbox(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as SHARED_LITERAL(__)  then daeExpSharedLiteral(e)
-  case e as CLKCONST(__)        then '#error "<%ExpressionDumpTpl.dumpExp(e,"\"")%>"'
-  else error(sourceInfo(), 'Unknown expression: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case e as CLKCONST(__)        then '#error "<%ExpressionBasics.dumpExpStr(e,"\"")%>"'
+  else error(sourceInfo(), 'Unknown expression: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExp;
 
 /* public */ template daeExpSimpleLiteral(Exp exp)
@@ -4934,7 +4933,7 @@ end daeExp;
   case e as BCONST(__)          then boolStrC(bool)
   case e as SCONST(__)          then '"<%Util.escapeModelicaStringToCString(string)%>"'
   case e as ENUM_LITERAL(__)    then index
-  else error(sourceInfo(), 'Not a simple literal expression: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'Not a simple literal expression: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExpSimpleLiteral;
 
 /* public */ template daeExpAsLValue(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -5050,7 +5049,7 @@ template subscriptToMStr(DAE.Subscript subscript)
 ::=
   match subscript
   case SLICE(exp=ICONST(integer=i)) then i
-  case SLICE(__) then error(sourceInfo(), "Unknown slice " + ExpressionDumpTpl.dumpExp(exp,"\""))
+  case SLICE(__) then error(sourceInfo(), "Unknown slice " + ExpressionBasics.dumpExpStr(exp,"\""))
   case WHOLEDIM(__) then "WHOLEDIM"
   case WHOLE_NONEXP(__) then "WHOLE_NONEXP"
   case INDEX(__) then
@@ -5201,7 +5200,7 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
       let &sub = buffer ""
       '<%contextCref(cr, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>'
     else
-      error(sourceInfo(),'daeExpCrefRhsSimContext: UNHANDLED CREF: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+      error(sourceInfo(),'daeExpCrefRhsSimContext: UNHANDLED CREF: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefRhsSimContext;
 
 template daeExpCrefRhsArrayElems(ComponentRef cr, String type, Context context,
@@ -5236,7 +5235,7 @@ template daeExpCrefRhsFunContext(Exp ecr, Context context, Text &preExp,
       match context
       case FUNCTION_CONTEXT(__) then
         // The array subscript denotes a slice
-        // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionDumpTpl.dumpExp(ecr,"\"")%>) preExp  */<%\n%>'
+        // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionBasics.dumpExpStr(ecr,"\"")%>) preExp  */<%\n%>'
         let arrName = contextCref(crefStripSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
         let arrayType = expTypeArray(ty)
         let tmp = tempDecl(arrayType, &varDecls, &varFrees)
@@ -5244,9 +5243,9 @@ template daeExpCrefRhsFunContext(Exp ecr, Context context, Text &preExp,
         let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
         tmp
       else
-        error(sourceInfo(),'daeExpCrefRhsFunContext: Slice in simulation context: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+        error(sourceInfo(),'daeExpCrefRhsFunContext: Slice in simulation context: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
   case ecr then
-    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefRhsFunContext;
 
 template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
@@ -5272,7 +5271,7 @@ template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
       >>
     else
       // The array subscript denotes a slice
-      // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionDumpTpl.dumpExp(ecr,"\"")%>) preExp  */<%\n%>'
+      // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionBasics.dumpExpStr(ecr,"\"")%>) preExp  */<%\n%>'
       let arrName = contextCref(crefStripLastSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
       let arrayType = expTypeArray(ty)
       let tmp = tempDecl(arrayType, &varDecls, &varFrees)
@@ -5280,7 +5279,7 @@ template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
       let &preExp += 'index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
       tmp
   case ecr then
-    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefRhsFunContextParallel;
 
 template daeExpCrefLhs(Exp exp, Context context, Text &preExp,
@@ -5343,7 +5342,7 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
       let &preExp += t
     wrapperArray
   else
-    error(sourceInfo(),'daeExpCrefLhsSimContext: This should have been handled in indexed assign and should not have gotten here <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'daeExpCrefLhsSimContext: This should have been handled in indexed assign and should not have gotten here <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 
   case ecr as CREF(componentRef=cr, ty=ty) then
     if crefIsScalarWithAllConstSubs(cr) then
@@ -5351,7 +5350,7 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
     else if crefIsScalarWithVariableSubs(cr) then
       '(&<%contextCrefIsPre(crefStripSubs(cr),context, &auxFunction, isPre)%>)<%indexSubs(crefDims(cr), crefSubs(crefArrayGetFirstCref(cr)), context, &preExp, &varDecls, &varFrees, &auxFunction)%>'
     else
-      error(sourceInfo(),'daeExpCrefLhsSimContext: UNHANDLED CREF: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+      error(sourceInfo(),'daeExpCrefLhsSimContext: UNHANDLED CREF: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsSimContext;
 
 template indexSubs(list<Dimension> dims, list<DAE.Subscript> subs, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -5384,7 +5383,7 @@ match context
   case FUNCTION_CONTEXT(is_parallel=true) then daeExpCrefLhsFunContextParModExpl(ecr, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case FUNCTION_CONTEXT(__) then daeExpCrefLhsFunContextNormal(ecr, context, &preExp, &varDecls, &varFrees, &auxFunction)
   else
-    error(sourceInfo(),'This should have been handled in the new daeExpCrefLhsSimContext function. <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'This should have been handled in the new daeExpCrefLhsSimContext function. <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsFunContext;
 
 template daeExpCrefLhsFunContextNormal(Exp ecr, Context context, Text &preExp,
@@ -5400,10 +5399,10 @@ template daeExpCrefLhsFunContextNormal(Exp ecr, Context context, Text &preExp,
     else if crefSubIsScalar(cr) then
       contextCref(cr, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
     else
-      error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+      error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 
   case ecr then
-    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextNormal: UNHANDLED EXPRESSION:  <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextNormal: UNHANDLED EXPRESSION:  <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsFunContextNormal;
 
 // TODO: Needs revision
@@ -5431,10 +5430,10 @@ template daeExpCrefLhsFunContextParModExpl(Exp ecr, Context context, Text &preEx
         (*<%arrayType%>_element_addr_c99_<%subsLenStr%>(&<%arrName%>, <%subsLenStr%>, <%subsValuesStr%>))
         >>
       else
-        error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+        error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 
   case ecr then
-    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextParModExpl: UNHANDLED EXPRESSION:  <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextParModExpl: UNHANDLED EXPRESSION:  <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsFunContextParModExpl;
 
 template daeExpCrefIndexSpec(list<DAE.Subscript> subs, Context context,
@@ -5509,27 +5508,27 @@ case BINARY(__) then
   case DIV(ty = ty) then
     (match context
       case FUNCTION_CONTEXT(__) then
-        let tvar = checkedDivisor(e2, expTypeModelica(ty), '<%ExpressionDumpTpl.dumpExp(exp,"\"")%> in function context', context, &preExp, &varDecls, &varFrees)
+        let tvar = checkedDivisor(e2, expTypeModelica(ty), '<%ExpressionBasics.dumpExpStr(exp,"\"")%> in function context', context, &preExp, &varDecls, &varFrees)
         '(<%e1%>) / <%tvar%>'
       case SIMULATION_CONTEXT() then
         if isCheckedDivisor(ty, exp2) then daeExpUncheckedDivision(exp1, e1, exp2, e2, ty, &preExp, &varDecls, &varFrees)
         else
-          let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+          let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
           'DIVISION_SIM(<%e1%>,<%e2%>,"<%e2str%>",equationIndexes)'
       case JACOBIAN_CONTEXT(__) then
         if isCheckedDivisor(ty, exp2) then daeExpUncheckedDivision(exp1, e1, exp2, e2, ty, &preExp, &varDecls, &varFrees)
         else
-          let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+          let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
           'DIVISION(<%e1%>,<%e2%>,"<%e2str%>")'
       else
-        let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+        let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
         'DIVISION(<%e1%>,<%e2%>,"<%e2str%>")'
     )
 
   case POW(__) then
     if isHalf(exp2) then
       let tmp = tempDecl(expTypeFromExpModelica(exp1),&varDecls, &varFrees)
-      let cstr = ExpressionDumpTpl.dumpExp(exp1,"\"")
+      let cstr = ExpressionBasics.dumpExpStr(exp1,"\"")
       let &preExp +=
         <<
         <%tmp%> = <%e1%>;
@@ -5651,7 +5650,7 @@ case BINARY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+    let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
     (match context
       case FUNCTION_CONTEXT(__) then
         if isInPlaceArrayOp(exp1) then inPlaceArray('div_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
@@ -5814,7 +5813,7 @@ case rel as RELATION(__) then
     case NEQUAL(ty = T_REAL(__))           then '(<%e1%> != <%e2%>)'
     case NEQUAL(ty = T_ENUMERATION(__))    then '(<%e1%> != <%e2%>)'
 
-    else error(sourceInfo(), 'daeExpRelation <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    else error(sourceInfo(), 'daeExpRelation <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 else error(sourceInfo(), 'daeExpRelation: Input expression not a DAE.RELATION ')
 end match
 end daeExpRelation;
@@ -6036,7 +6035,7 @@ template daeExpClosure(Exp exp, Context context, Text &preExp, Text &varDecls, T
       >>
       '(modelica_fnptr) &<%clo%>'
     case PARTEVALFUNCTION(__) then
-      error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
+      error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionBasics.dumpExpStr(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
 end daeExpClosure;
 
 template daeExpHomotopyLambda(Exp actual, Exp simplified, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -6096,7 +6095,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="der"), expLst={arg as CREF(__)}) then
     cref(crefPrefixDer(arg.componentRef), &sub)
   case CALL(path=IDENT(name="der"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support der(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support der(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
   case CALL(path=IDENT(name="pre"), expLst={arg}) then
     daeExpCallPre(arg, context, preExp, varDecls, varFrees, &auxFunction)
   // Clock builtins
@@ -6122,13 +6121,13 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="edge"), expLst={LUNARY(exp = arg as CREF(__))}) then
     '(!<%cref(arg.componentRef, &sub)%> && <%crefPre(arg.componentRef)%>)'
   case CALL(path=IDENT(name="edge"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support edge(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support edge(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
   case CALL(path=IDENT(name="change"), expLst={arg as CREF(__)}) then
     '(<%cref(arg.componentRef, &sub)%> != <%crefPre(arg.componentRef)%>)'
   case CALL(path=IDENT(name="change"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support change(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support change(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
   case CALL(path=IDENT(name="cardinality"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support cardinality(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>). It should have been handled somewhere else in the compiler.')
+    error(sourceInfo(), 'Code generation does not support cardinality(<%ExpressionBasics.dumpExpStr(exp,"\"")%>). It should have been handled somewhere else in the compiler.')
 
   case CALL(path=IDENT(name="print"), expLst={e1}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -6179,7 +6178,7 @@ let &sub = buffer ""
         'sqrt(<%argStr%>)'
       else
         let tmp = tempDecl(expTypeFromExpModelica(e1), &varDecls, &varFrees)
-        let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+        let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
         let &preExp +=
           <<
           <%tmp%> = <%argStr%>;
@@ -6192,8 +6191,8 @@ let &sub = buffer ""
     let n = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let vtmp = tempDecl(expTypeFromExpModelica(e1), &varDecls, &varFrees)
     let ntmp = tempDecl(expTypeFromExpModelica(e2), &varDecls, &varFrees)
-    let vstr = ExpressionDumpTpl.dumpExp(e1,"\"")
-    let nstr = ExpressionDumpTpl.dumpExp(e2,"\"")
+    let vstr = ExpressionBasics.dumpExpStr(e1,"\"")
+    let nstr = ExpressionBasics.dumpExpStr(e2,"\"")
     let &preExp +=
       <<
       <%vtmp%> = <%v%>;
@@ -6206,7 +6205,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="log"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl(expTypeFromExpModelica(e1),&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -6217,7 +6216,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="log10"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl(expTypeFromExpModelica(e1),&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -6228,7 +6227,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="acos"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl("modelica_real",&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(call,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(call,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -6239,7 +6238,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="asin"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl("modelica_real",&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(call,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(call,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -6311,20 +6310,20 @@ let &sub = buffer ""
     let tp_str = expTypeModelica(ty)
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let tvar = checkedDivisor(var2, tp_str, ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = checkedDivisor(var2, tp_str, ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
     '<%tp_str%>_mod(<%var1%>, <%tvar%>)'
 
   case CALL(path=IDENT(name="mod"), expLst={e1,e2}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let tvar = checkedDivisor(var2, "modelica_real", ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = checkedDivisor(var2, "modelica_real", ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
     '((<%var1%>) - floor((<%var1%>) / (<%tvar%>)) * (<%tvar%>))'
 
   case CALL(path=IDENT(name="div"), expLst={e1,e2}, attr=CALL_ATTR(ty = T_INTEGER(__))) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let literal = match e2 case ICONST(__) then (if intNe(integer, 0) then var2)
-    let tvar = if literal then literal else checkedDivisor(var2, "modelica_integer", ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = if literal then literal else checkedDivisor(var2, "modelica_integer", ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
       /* ldiv not available in opencl c*/
     if isParallelFunctionContext(context) then '(modelica_integer)((<%var1%>) / <%tvar%>)'
     else 'modelica_div_integer(<%var1%>,<%tvar%>).quot'
@@ -6332,7 +6331,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="div"), expLst={e1,e2}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let tvar = checkedDivisor(var2, "modelica_real", ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = checkedDivisor(var2, "modelica_real", ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
     'trunc((<%var1%>) / (<%tvar%>))'
 
   case CALL(path=IDENT(name="mod"), expLst={e1,e2}, attr=CALL_ATTR(ty = ty)) then
@@ -6395,7 +6394,7 @@ let &sub = buffer ""
               <<
                 <%tvarc%>=0;
               <%dims%>if (<%tvarc%> > 1) {
-                raiseStreamPrint(threadData, "Called vector with >1 dimensions with size >1: <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>");
+                raiseStreamPrint(threadData, "Called vector with >1 dimensions with size >1: <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))%>");
               }
               <%nElts%> = base_array_nr_of_elements(<%val%>);
               <%tvardata%> = omc_alloc_interface.malloc(<%szElt%>*<%nElts%>);
@@ -6923,7 +6922,7 @@ case CAST(__) then
       case ty2 as T_COMPLEX(__) then
         if intEq(listLength(ty1.varLst),listLength(ty2.varLst)) then expVar
         else
-          error(sourceInfo(), 'Cast on record. Revise me. <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+          error(sourceInfo(), 'Cast on record. Revise me. <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
           /*
           let tmp = tempDecl(expTypeModelica(ty2),&varDecls, &varFrees)
           let res = tempDecl(expTypeModelica(ty1),&varDecls, &varFrees)
@@ -6950,7 +6949,7 @@ template daeExpTsub(Exp inExp, Context context, Text &preExp,
     let &preExp += '<%res%>;<%\n%>'
     v
   case TSUB(__) then
-    error(sourceInfo(), '<%ExpressionDumpTpl.dumpExp(inExp,"\"")%>: TSUB only makes sense if the subscripted expression is a function call of tuple type')
+    error(sourceInfo(), '<%ExpressionBasics.dumpExpStr(inExp,"\"")%>: TSUB only makes sense if the subscripted expression is a function call of tuple type')
 end daeExpTsub;
 
 template daeExpLet(Exp exp, Context context, Text &preExp,
@@ -6999,7 +6998,7 @@ template daeExpRsub(Exp inExp, Context context, Text &preExp,
     let offset = intAdd(ix,1) // 1-based
     '(OMC_BOX_FIELD(<%res%>, <%offset%>))'
   else
-    error(sourceInfo(), '<%ExpressionDumpTpl.dumpExp(inExp,"\"")%>: failed')
+    error(sourceInfo(), '<%ExpressionBasics.dumpExpStr(inExp,"\"")%>: failed')
 end daeExpRsub;
 
 template daeExpAsub(Exp inExp, Context context, Text &preExp,
@@ -7008,13 +7007,13 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
 ::=
   match inExp
   case ASUB(exp=ASUB(__)) then
-    error(sourceInfo(),'Nested array subscripting *should* have been handled by the routine creating the asub, but for some reason it was not: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    error(sourceInfo(),'Nested array subscripting *should* have been handled by the routine creating the asub, but for some reason it was not: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 
   // Faster asub: Do not construct a whole new array just to access one subscript
   case ASUB(exp=exp as ARRAY(scalar=true), sub={idx}) then
     let res = tempDecl(expTypeFromExpModelica(exp),&varDecls, &varFrees)
     let idx1 = daeSubscript(idx, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let outOfBounds = 'raiseStreamPrint(threadData, "Index %ld out of bounds [1..<%listLength(exp.array)%>] for array <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>", (long) <%idx1%>);'
+    let outOfBounds = 'raiseStreamPrint(threadData, "Index %ld out of bounds [1..<%listLength(exp.array)%>] for array <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))%>", (long) <%idx1%>);'
     let expl = (exp.array |> e hasindex i1 fromindex 1 =>
       let &caseVarDecls = buffer ""
       let &caseVarFrees = buffer ""
@@ -7046,7 +7045,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
     let &preExp += <<
     <%res%> = <%idx1%> + <%start%> - 1;
     if (<%res%> > <%stop%>) {
-      raiseStreamPrint(threadData, "Value %ld out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(range,"\""))%>", (long) <%res%>);
+      raiseStreamPrint(threadData, "Value %ld out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(range,"\""))%>", (long) <%res%>);
       <%res%> = <%stop%>;
     }
     >>
@@ -7060,14 +7059,14 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
     let &preExp += <<
     <%res%> = <%idx1%> + <%start%> - 1;
     if (<%res%> > <%stop%> + 0.5) {
-      raiseStreamPrint(threadData, "Value %f out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(range,"\""))%>", <%res%>);
+      raiseStreamPrint(threadData, "Value %f out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(range,"\""))%>", <%res%>);
       <%res%> = <%stop%>;
     }
     >>
     res
 
   case ASUB(exp=RANGE(ty=t), sub={idx}) then
-    error(sourceInfo(),'ASUB_EASY_CASE type:<%unparseType(t)%> range:<%ExpressionDumpTpl.dumpExp(exp,"\"")%> index:<%ExpressionDumpTpl.dumpSubscript(idx)%>')
+    error(sourceInfo(),'ASUB_EASY_CASE type:<%unparseType(t)%> range:<%ExpressionBasics.dumpExpStr(exp,"\"")%> index:<%ExpressionBasics.dumpSubscriptStr(idx)%>')
 
   case ASUB(exp=ecr as CREF(__), sub=subs) then
     daeExpCrefLhs(buildCrefExpFromSubs(ecr, subs), context, &preExp, &varDecls, &varFrees, &auxFunction, false)
@@ -7091,7 +7090,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
       '<%typeShort%>_get<%match listLength(indexes) case 1 then "" case i then '_<%i%>D'%>(<%exp%>, <%expIndexes%>)'
 
   else
-    error(sourceInfo(),'OTHER_ASUB <%ExpressionDumpTpl.dumpExp(inExp,"\"")%>')
+    error(sourceInfo(),'OTHER_ASUB <%ExpressionBasics.dumpExpStr(inExp,"\"")%>')
 end daeExpAsub;
 
 template daeSubscriptASubIndex(DAE.Subscript sub, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -7120,7 +7119,7 @@ template daeExpCallPre(Exp exp, Context context, Text &preExp, Text &varDecls, T
   case cr as CREF(__) then
     daeExpCrefLhs(exp, context, &preExp, &varDecls, &varFrees, &auxFunction, true)
   else
-    error(sourceInfo(), 'Code generation does not support pre(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support pre(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
 end daeExpCallPre;
 
 template daeExpSize(Exp exp, Context context, Text &preExp,
@@ -7139,7 +7138,7 @@ template daeExpSize(Exp exp, Context context, Text &preExp,
     let resVar = tempDecl("integer_array", &varDecls, &varFrees)
     let &preExp += 'sizes_of_dimensions_base_array(&<%expPart%>, &<%resVar%>);<%\n%>'
     resVar
-  else error(sourceInfo(), ExpressionDumpTpl.dumpExp(exp,"\"") + " not implemented")
+  else error(sourceInfo(), ExpressionBasics.dumpExpStr(exp,"\"") + " not implemented")
 end daeExpSize;
 
 
@@ -7321,7 +7320,7 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
             case DIM_BOOLEAN(__) then ", (_index_t)2"
             case DIM_ENUM(__) then ', (_index_t)<%size%>'
             case DAE.DIM_EXP(exp=e) then ', (_index_t)<%daeExp(e,context,&rangeExpPre,&tmpVarDecls, &tmpVarFrees, &auxFunction)%>'
-            else error(sourceInfo(), 'array reduction unable to generate code for element of unknown dimension sizes; type <%unparseType(typeof(r.expr))%>: <%ExpressionDumpTpl.dumpExp(r.expr,"\"")%>')
+            else error(sourceInfo(), 'array reduction unable to generate code for element of unknown dimension sizes; type <%unparseType(typeof(r.expr))%>: <%ExpressionBasics.dumpExpStr(r.expr,"\"")%>')
           'alloc_<%arrayTypeResult%>(&<%res%>, <%intAdd(1,listLength(dims))%>, <%length%><%dimSizes%>);'
         else
           'simple_alloc_1d_<%arrayTypeResult%>(&<%res%>,<%length%>);'%>
@@ -7368,7 +7367,7 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   }<%\n%>
   >>
   resTmp)
-  else error(sourceInfo(), 'Code generation does not support multiple iterators: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'Code generation does not support multiple iterators: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExpReduction;
 
 template daeExpBox(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -7411,7 +7410,7 @@ template daeSubscript(DAE.Subscript sub, Context context, Text &preExp, Text &va
 ::=
   match sub
   case sub as INDEX() then daeSubscriptExp(exp,context,&preExp,&varDecls, &varFrees,&auxFunction)
-  case sub as SLICE() then error(sourceInfo(), 'non INDEX(_) (i.e., SLICE) subscripts should not reach here. Check indexedAssign template. SLICE exp: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case sub as SLICE() then error(sourceInfo(), 'non INDEX(_) (i.e., SLICE) subscripts should not reach here. Check indexedAssign template. SLICE exp: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   case sub as WHOLEDIM() then error(sourceInfo(), 'non INDEX(_) (i.e., WHOLEDIM) subscripts should not reach here. Check indexedAssign template.')
   else error(sourceInfo(), 'non INDEX(_) (i.e., unknown) subscripts should not reach here. Check indexedAssign template.')
   end match

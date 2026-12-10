@@ -39,7 +39,6 @@ import interface SimCodeTV;
 import CodegenUtil.*;
 import DAEDumpTpl.*;
 import SCodeDumpTpl.*;
-import ExpressionDumpTpl;
 
 template dumpVarsShort(list<SimVar> vars)
 ::=

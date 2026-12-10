@@ -107,7 +107,6 @@ Compiler/Template/AbsynDumpTpl.mo
 Compiler/Template/AbsynJLDumpTpl.mo
 Compiler/Template/Codegen*.mo
 Compiler/Template/DAEDumpTpl.mo
-Compiler/Template/ExpressionDumpTpl.mo
 Compiler/Template/GraphMLDumpTpl.mo
 Compiler/Template/GraphvizDump.mo
 Compiler/Template/SCodeDumpTpl.mo

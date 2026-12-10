@@ -84,7 +84,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
     ${OMC_GENERATED_MO_DIR}/Template/DAEDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/ExpressionDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SCodeDumpTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
     ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo

@@ -54,14 +54,12 @@ import DAEUtil;
 import Error;
 import Expression;
 import ExpressionBasics;
-import ExpressionDumpTpl;
 import File;
 import List;
 import Settings;
 import SimCode.{SimulationSettings,VarInfo};
 import SimCodeCodegenUtil;
 import SimCodeVar.{AliasVariable,Causality,SimVar};
-import Tpl;
 import Types;
 import TypesDump;
 import UnorderedMap;
@@ -701,7 +699,7 @@ protected
   Integer n, start;
 algorithm
   for zc in crossings loop
-    desc := Tpl.tplString2(ExpressionDumpTpl.dumpExp, zc.relation_, "");
+    desc := ExpressionBasics.dumpExpStr(zc.relation_, "");
     n := match zc.iter
       case SOME(iter) then BackendDAE.getSimIteratorSize(iter);
       else 1;

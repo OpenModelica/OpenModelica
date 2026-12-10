@@ -85,7 +85,6 @@ import interface SimCodeBackendTV;
 import CodegenUtil.*;
 import CodegenUtilSimulation.*;
 import CodegenCFunctions.*;
-import ExpressionDumpTpl.*;
 
 /* public */ template translateModel(SimCode simCode)
   "Generates C code and Makefile for compiling and running a simulation of a
@@ -1722,7 +1721,7 @@ template structuralParameterExp(Exp exp)
     let b = structuralParameterExp(e2)
     '(<%a%> < <%b%> ? <%a%> : <%b%>)'
   case CALL(path = IDENT(name = "div"), expLst = {e1, e2}) then '(<%structuralParameterExp(e1)%> / <%structuralParameterExp(e2)%>)'
-  else error(sourceInfo(), 'structuralParameterExp: dimension expression <%ExpressionDumpTpl.dumpExp(exp,"\"")%> is not supported')
+  else error(sourceInfo(), 'structuralParameterExp: dimension expression <%ExpressionBasics.dumpExpStr(exp,"\"")%> is not supported')
 end structuralParameterExp;
 
 template fmiAliasIndexTableRefs(SimCode simCode, ModelInfo modelInfo, Text modelNamePrefixStr)
@@ -2849,7 +2848,7 @@ template createGlobalConstraints(list<SimEqSystem> innerEqns)
            <%auxFunction%>
            <%preExp%>
            if (!<%condition%>){
-             debugString(OMC_LOG_DT_CONS, "The following <%if localCon then "local" else "global"%> constraint is violated:\n<%dumpExp(c,"\"")%>");
+             debugString(OMC_LOG_DT_CONS, "The following <%if localCon then "local" else "global"%> constraint is violated:\n<%ExpressionBasics.dumpExpStr(c,"\"")%>");
              return 0;
            }
            >>
@@ -2923,7 +2922,7 @@ template createLocalConstraints(SimEqSystem eq)
         <%auxFunction%>
         <%preExp%>
         if (!<%condition%>){
-          debugString(OMC_LOG_DT_CONS, "The following local constraint is violated:\n<%dumpExp(c,"\"")%>");
+          debugString(OMC_LOG_DT_CONS, "The following local constraint is violated:\n<%ExpressionBasics.dumpExpStr(c,"\"")%>");
           debugString(OMC_LOG_DT, "Local constraints of the casual tearing set are violated! Let's fail...");
           return 1;
         }
@@ -4126,7 +4125,7 @@ template functionRemovedInitialEquationsBody(SimEqSystem eq, Text &varDecls, Tex
       <% if profileAll() then 'SIM_PROF_ACC_EQ(<%e.index%>);' %>
       if(fabs(res) > 1e-5)
       {
-        errorStreamPrint(OMC_LOG_INIT, 0, "The initialization problem is inconsistent due to the following equation: 0 != %g = <%dumpExp(exp,"\"")%>", res);
+        errorStreamPrint(OMC_LOG_INIT, 0, "The initialization problem is inconsistent due to the following equation: 0 != %g = <%ExpressionBasics.dumpExpStr(exp,"\"")%>", res);
         return 1;
       }
       >>
@@ -7474,14 +7473,14 @@ case SES_FOR_LOOP(__) then
   let expPart = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
   let crefPart = daeExp(crefExp(cref), context, &preExp, &varDecls, &varFrees, &auxFunction)
   //let bodyStr = daeExpIteratedCref(body)
-  let start = dumpExp(startIt,"\"")
-  let stop = dumpExp(endIt,"\"")
+  let start = ExpressionBasics.dumpExpStr(startIt,"\"")
+  let stop = ExpressionBasics.dumpExpStr(endIt,"\"")
   let iterVar = daeExp(iter, context, &preExp, &varDecls, &varFrees, &auxFunction)
   <<
   <%modelicaLine(eqInfo(eq))%>
-  modelica_integer  $P<%dumpExp(iter,"\"")%> = 0; // the iterator
+  modelica_integer  $P<%ExpressionBasics.dumpExpStr(iter,"\"")%> = 0; // the iterator
   // the for-equation
-  for($P<%dumpExp(iter,"\"")%> = <%start%>; $P<%dumpExp(iter,"\"")%> != <%stop%>+1; $P<%dumpExp(iter,"\"")%>++)
+  for($P<%ExpressionBasics.dumpExpStr(iter,"\"")%> = <%start%>; $P<%ExpressionBasics.dumpExpStr(iter,"\"")%> != <%stop%>+1; $P<%ExpressionBasics.dumpExpStr(iter,"\"")%>++)
   {
     <%crefPart%> += <%expPart%>;
   }
@@ -7533,7 +7532,7 @@ case eqn as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
       <%preExp%>
       if (!OMC_ERROR_RAISED()) string_array_copy_data(<%expPart%>, <%lhsstr%>);
       >>
-    else error(sourceInfo(), 'No runtime support for this sort of array call: <%dumpExp(eqn.exp,"\"")%>')
+    else error(sourceInfo(), 'No runtime support for this sort of array call: <%ExpressionBasics.dumpExpStr(eqn.exp,"\"")%>')
   else
     let assign = algStmtAssignArrWithRhsExpStr(lhs, expPart, context, &preExp, &varDecls, &varFrees, &auxFunction)
     <<
@@ -7572,7 +7571,7 @@ template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &pre
   of destExp. The code of the operands goes to preExp. The first array operand
   that is an operation too is written into dest first."
 ::=
-  let expStr = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))
+  let expStr = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))
   match exp
   case b as BINARY(__) then
     (match b.operator
@@ -7603,7 +7602,7 @@ template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &pre
     case DIV_ARRAY_SCALAR(__) then
       let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
       let sc = daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(b.exp2,"\""))
+      let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(b.exp2,"\""))
       'division_real_array_scalar_sim(threadData, &<%a%>, <%sc%>, &<%dest%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial());'
     case DIV_SCALAR_ARRAY(__) then
       let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -8218,7 +8217,7 @@ match ty
         <%assign%>
         >>
       else
-        error(sourceInfo(), 'No runtime support for this record assignment: <%dumpExp(left,"\"")%> = <%dumpExp(right,"\"")%>')
+        error(sourceInfo(), 'No runtime support for this record assignment: <%ExpressionBasics.dumpExpStr(left,"\"")%> = <%ExpressionBasics.dumpExpStr(right,"\"")%>')
   case T_STRING(__) then
     let &preExp = buffer ""
     let varPart = daeExp(left, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -8274,7 +8273,7 @@ end equationIfEquationAssign;
   #endif
 
   <%literals |> literal hasindex i0 fromindex 0 =>
-    (if typeinfo() then '/* <%Util.escapeModelicaStringToCString(dumpExp(literal,"\""))%> */<%\n%>') +
+    (if typeinfo() then '/* <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(literal,"\""))%> */<%\n%>') +
     literalExpConst(literal,i0)
     ; separator="\n"; empty %>
 

@@ -1717,7 +1717,7 @@ pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::
 pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Result<()> {
     use we::Instruction as I;
     let mut name = String::new();
-    if !push_dumped_cref(state, false, &mut name) {
+    if !push_dumped_cref(state, &mut name) {
         return Err("CodegenWasmJit: reinit of this variable is not lowered for a C model");
     }
     ctx.emit(Op::CStr(format!("reinit {name} = %g").as_str().into()));

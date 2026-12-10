@@ -56,7 +56,6 @@ OMCompiler/Compiler/Template/AbsynDumpTpl.mo
 OMCompiler/Compiler/Template/AbsynJLDumpTpl.mo
 OMCompiler/Compiler/Template/Codegen*.mo
 OMCompiler/Compiler/Template/DAEDumpTpl.mo
-OMCompiler/Compiler/Template/ExpressionDumpTpl.mo
 OMCompiler/Compiler/Template/GraphMLDumpTpl.mo
 OMCompiler/Compiler/Template/GraphvizDump.mo
 OMCompiler/Compiler/Template/SCodeDumpTpl.mo

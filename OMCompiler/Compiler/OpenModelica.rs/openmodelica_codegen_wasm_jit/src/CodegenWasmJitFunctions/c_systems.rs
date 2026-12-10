@@ -284,7 +284,7 @@ pub(crate) fn emit_residual(
     }
     for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear && !dyn_iter) {
         let mut name = String::new();
-        if !push_dumped_cref(cref, false, &mut name) {
+        if !push_dumped_cref(cref, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
         }
         ctx.emit(I::LocalGet(xloc));
@@ -426,7 +426,7 @@ fn emit_finite_check(
     ctx.emit(I::LocalSet(at));
     for cref in crefs {
         let mut name = String::new();
-        if !push_dumped_cref(cref, false, &mut name) {
+        if !push_dumped_cref(cref, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
         }
         match dyn_iter_group(ctx, cref)? {

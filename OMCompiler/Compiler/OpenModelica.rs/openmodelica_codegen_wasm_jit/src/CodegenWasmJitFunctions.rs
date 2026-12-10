@@ -47,11 +47,10 @@ use openmodelica_ast::Absyn;
 use openmodelica_frontend_base::Expression;
 use openmodelica_frontend_base::Types;
 use openmodelica_frontend_dump::AbsynUtil;
-use openmodelica_frontend_dump::ExpressionDumpTpl;
+use openmodelica_frontend_dump::ExpressionBasics;
 use openmodelica_frontend_types::{ClassInf, DAE, Values};
 use openmodelica_simcode_types::SimCode;
 use openmodelica_simcode_types::SimCodeFunction;
-use openmodelica_tpl::Tpl;
 
 use wasm_encoder as we;
 

@@ -53,7 +53,6 @@ encapsulated package BackendDump
 import BackendDAE;
 import DAE;
 import HashSet;
-import Tpl;
 import AvlTreePathFunction;
 
 protected
@@ -238,8 +237,7 @@ protected
   String clkExpStr, nSubClocksStr;
 algorithm
   for i in 1:arrayLength(basePartitions) loop
-    clkExpStr := Tpl.tplString2( ExpressionDumpTpl.dumpClockKind,
-                                 basePartitions[i].clock, "");
+    clkExpStr := ExpressionBasics.dumpExpStr(DAE.CLKCONST(basePartitions[i].clock), "");
     nSubClocksStr := intString(basePartitions[i].nSubClocks);
     print(intString(i) + ": " + clkExpStr + "[" + nSubClocksStr + "]" + "\n");
   end for;
