@@ -34,7 +34,6 @@
 
 #include <stdlib.h>
 #include <stdio.h>
-#include <assert.h>
 #include <stdarg.h>
 #include <string.h>
 
@@ -149,6 +148,8 @@ _index_t base_array_nr_of_elements(const base_array_t a)
  */
 _index_t omc_array_size_p(const base_array_t *a, int i)
 {
+  int j;
+
   if ((i > 0) && (i <= a->ndims)) {
     return a->dim_size[i-1];
   }
@@ -156,13 +157,13 @@ _index_t omc_array_size_p(const base_array_t *a, int i)
    * The reason is that we lose the dimensions in the DAE.ARRAY after a 0-dimension
    * Note: We return size(arr,2)=0 if arr has dimensions [0,2], and not the expected 2
    */
-  for (i=0; i<a->ndims; i++) {
-    if (a->dim_size[i] == 0) {
+  for (j=0; j<a->ndims; j++) {
+    if (a->dim_size[j] == 0) {
       return 0;
     }
   }
-  fprintf(stderr, "size_of_dimension_base_array failed for i=%d, ndims=%d (ndims out of bounds)\n", i, a->ndims);
-  abort();
+  omc_assert(NULL, omc_dummyFileInfo, "size_of_dimension_base_array failed for i=%d, ndims=%d (ndims out of bounds)", i, a->ndims);
+  return 0;
 }
 
 _index_t size_of_dimension_base_array(const base_array_t a, int i)
@@ -255,66 +256,32 @@ int base_array_ok(const base_array_t *a)
  * @param elts  Array of base_array pointers to check.
  * @param n     Number of arrays in the elts array.
  *
- * @pre All pointers in elts must be valid and non-NULL.
+ * @return 1 if they have, else 0 after an error.
  *
- * @note This function uses assertions and will abort if validation fails.
+ * @pre All pointers in elts must be valid and non-NULL.
  *
  * @attention Used internally by array allocation and concatenation functions.
  */
-void check_base_array_dim_sizes(const base_array_t *elts, int n)
+int check_base_array_dim_sizes(const base_array_t *elts, int n)
 {
     int i, curdim;
     int ndims = elts[0].ndims;
     for(i = 1; i < n; ++i) {
-        assert(elts[i].ndims == ndims && "Not same number of dimensions");
+        if (elts[i].ndims != ndims) {
+            omc_assert(NULL, omc_dummyFileInfo, "The arrays of an array constructor have different numbers of dimensions: %d and %d.", ndims, elts[i].ndims);
+            return 0;
+        }
     }
     for(curdim = 0; curdim < ndims; ++curdim) {
         int dimsize = elts[0].dim_size[curdim];
         for(i = 1; i < n; ++i) {
-            assert(dimsize == elts[i].dim_size[curdim]
-                   && "Dimensions size not same");
-        }
-    }
-}
-
-/**
- * @brief Verify that multiple arrays have identical dimensions except one.
- *
- * Helper function for concatenation operations. Asserts that all provided arrays
- * have the same number of dimensions and matching dimension sizes for all dimensions
- * except dimension k (1-based).
- *
- * @param k     Dimension to exclude from comparison (1-based indexing).
- * @param elts  Array of base_array pointers to check.
- * @param n     Number of arrays in the elts array.
- *
- * @pre All pointers in elts must be valid and non-NULL.
- *
- * @note This function uses assertions and will abort if validation fails.
- * @note Dimension k is allowed to differ in size across arrays.
- *
- * @attention Used internally by array concatenation functions like cat_alloc_real_array().
- */
-void check_base_array_dim_sizes_except(int k, const base_array_t *elts, int n)
-{
-    int i, curdim, dimsize;
-    int k_loc = k - 1;
-    int ndims = elts[0].ndims;
-    for(i = 1; i < n; ++i) {
-        assert(elts[i].ndims == ndims && "Not same number of dimensions");
-    }
-    for(curdim = 0; curdim < ndims; ++curdim) {
-        if(curdim != k_loc) {
-            assert(elts);
-            assert(elts[0].dim_size[curdim]);
-            dimsize = elts[0].dim_size[curdim];
-
-            for(i = 1; i < n; ++i) {
-                assert(dimsize == elts[i].dim_size[curdim]
-                       && "Dimensions size not same");
+            if (elts[i].dim_size[curdim] != dimsize) {
+                omc_assert(NULL, omc_dummyFileInfo, "Dimension %d of the arrays of an array constructor has different sizes: %d and %d.", curdim + 1, dimsize, (int) elts[i].dim_size[curdim]);
+                return 0;
             }
         }
     }
+    return 1;
 }
 
 /**
@@ -595,7 +562,7 @@ void omc_array_alloc_2d(base_array_t *dest, _index_t r, _index_t c, size_t sze)
 
 void omc_array_alloc_like(base_array_t *dest, const base_array_t *source, size_t sze)
 {
-    assert(base_array_ok(source));
+    omc_check(base_array_ok(source));
     omc_array_alloc_dims(dest, source->ndims, source->dim_size, sze);
     dest->flexible = source->flexible;
 }
@@ -632,12 +599,13 @@ size_t omc_array_alloc_va(base_array_t *dest, int ndims, size_t sze, va_list ap)
 
 void omc_array_index_alloc(const base_array_t *source, const index_spec_t *spec, base_array_t *dest, size_t sze)
 {
-    _index_t local[8], *dims = spec->ndims <= 8 ? local : (_index_t*) malloc(spec->ndims * sizeof(_index_t));
+    _index_t local[8], *dims;
     int i, j;
 
-    omc_assert_macro(base_array_ok(source));
-    omc_assert_macro(index_spec_ok(spec));
-    omc_assert_macro(index_spec_fit_base_array(spec, source));
+    omc_check(base_array_ok(source));
+    omc_check(index_spec_ok(spec));
+    omc_check(index_spec_fit_base_array(spec, source));
+    dims = spec->ndims <= 8 ? local : (_index_t*) malloc(spec->ndims * sizeof(_index_t));
     for (i = 0, j = 0; i < spec->ndims; ++i) {
         if (spec->index_type[i] != 'S') {
             dims[j++] = spec->index_type[i] == 'A' ? spec->dim_size[i] : source->dim_size[i];
@@ -675,11 +643,11 @@ _index_t* omc_index_alloc(omc_index_buf_t *buf, int n)
 void clone_base_array_spec(const base_array_t *source, base_array_t *dest)
 {
     int i;
-    assert(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     dest->ndims = source->ndims;
     dest->dim_size = size_alloc(dest->ndims);
-    assert(dest->dim_size);
+    omc_check(dest->dim_size);
 
     for(i = 0; i < dest->ndims; ++i) {
         dest->dim_size[i] = source->dim_size[i];
@@ -716,9 +684,9 @@ size_t calc_base_index_spec(int ndims, const _index_t *idx_vec,
     size_t index = 0;
 
     /* index_spec_fit_base_array is O(size of spec); the callers check it once */
-    assert(base_array_ok(arr));
-    assert(index_spec_ok(spec));
-    assert((ndims == arr->ndims) && (ndims == spec->ndims));
+    omc_check_return(base_array_ok(arr), 0);
+    omc_check_return(index_spec_ok(spec), 0);
+    omc_check_return((ndims == arr->ndims) && (ndims == spec->ndims), 0);
 
     index = 0;
     for(i = 0; i < ndims; ++i) {
@@ -752,7 +720,7 @@ size_t calc_base_index(int ndims, const _index_t *idx_vec, const base_array_t *a
 {
     int i;
     size_t index = 0;
-    assert(ndims == arr->ndims);
+    omc_check_return(ndims == arr->ndims, 0);
 
     for(i = 0; i < ndims; ++i) {
         /* Assert that idx_vec[i] is not out of bounds */
@@ -875,12 +843,13 @@ void omc_array_vector(threadData_t *threadData, const base_array_t *src, base_ar
     memcpy(dest->data, src->data, len * sze);
 }
 
-void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+int omc_array_alloc_stacked(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
 {
     int i;
-    size_t c = 0, m;
 
-    check_base_array_dim_sizes(elts, n);
+    if (!check_base_array_dim_sizes(elts, n)) {
+        return 0;
+    }
     dest->ndims = elts[0].ndims + 1;
     dest->dim_size = size_alloc(dest->ndims);
     dest->dim_size[0] = n;
@@ -890,6 +859,17 @@ void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts,
     dest->flexible = 0;
     dest->owns_data = 1;
     dest->data = generic_alloc(n * base_array_nr_of_elements(elts[0]), sze);
+    return 1;
+}
+
+void omc_array_alloc_arrays(base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    int i;
+    size_t c = 0, m;
+
+    if (!omc_array_alloc_stacked(dest, n, elts, sze)) {
+        return;
+    }
     for (i = 0; i < n; ++i) {
         m = base_array_nr_of_elements(elts[i]);
         memcpy((char*)dest->data + c * sze, elts[i].data, m * sze);
@@ -917,41 +897,97 @@ void omc_matrix_alloc(threadData_t *threadData, const base_array_t *a, size_t sz
     simple_alloc_2d_base_array(dest, size_of_dimension_base_array(*a, 1), size_of_dimension_base_array(*a, 2), data);
 }
 
-void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+int omc_matrix_product_fits(const base_array_t *a, const base_array_t *b)
 {
-    int i, j, r;
-    size_t n_sub = 1, n_super = 1, c = 0, part;
-    _index_t new_k_dim_size = 0;
-
-    omc_assert_macro(n > 0 && k >= 1 && elts[0].ndims >= k);
-    for (i = 0; i < n; i++) {
-        omc_assert_macro(elts[0].ndims == elts[i].ndims);
-        for (j = 0; j < elts[0].ndims; j++) {
-            omc_assert_macro(j == k - 1 || elts[0].dim_size[j] == elts[i].dim_size[j]);
+    omc_check_return(a->ndims >= 1 && a->ndims <= 2 && b->ndims >= 1 && b->ndims <= 2 && a->ndims + b->ndims > 2, 0);
+    if (a->dim_size[a->ndims - 1] != b->dim_size[0]) {
+        if (a->ndims == 1) {
+            omc_assert(NULL, omc_dummyFileInfo, "The sizes of a matrix product do not fit: [%d] * [%d, %d].", (int) a->dim_size[0], (int) b->dim_size[0], (int) b->dim_size[1]);
+        } else if (b->ndims == 1) {
+            omc_assert(NULL, omc_dummyFileInfo, "The sizes of a matrix product do not fit: [%d, %d] * [%d].", (int) a->dim_size[0], (int) a->dim_size[1], (int) b->dim_size[0]);
+        } else {
+            omc_assert(NULL, omc_dummyFileInfo, "The sizes of a matrix product do not fit: [%d, %d] * [%d, %d].", (int) a->dim_size[0], (int) a->dim_size[1], (int) b->dim_size[0], (int) b->dim_size[1]);
         }
-        new_k_dim_size += elts[i].dim_size[k - 1];
+        return 0;
     }
+    return 1;
+}
+
+_index_t omc_array_cat_size(int k, int n, const base_array_t *elts)
+{
+    int i, j;
+    _index_t size_k = 0;
+
+    omc_check_return(n > 0, -1);
+    if (k < 1 || k > elts[0].ndims) {
+        omc_assert(NULL, omc_dummyFileInfo, "cat(%d, ...) of arrays with %d dimensions.", k, elts[0].ndims);
+        return -1;
+    }
+    for (i = 0; i < n; i++) {
+        if (elts[i].ndims != elts[0].ndims) {
+            omc_assert(NULL, omc_dummyFileInfo, "The arrays of cat(%d, ...) have different numbers of dimensions: %d and %d.", k, elts[0].ndims, elts[i].ndims);
+            return -1;
+        }
+        for (j = 0; j < elts[0].ndims; j++) {
+            if (j != k - 1 && elts[i].dim_size[j] != elts[0].dim_size[j]) {
+                omc_assert(NULL, omc_dummyFileInfo, "Dimension %d of the arrays of cat(%d, ...) has different sizes: %d and %d.", j + 1, k, (int) elts[0].dim_size[j], (int) elts[i].dim_size[j]);
+                return -1;
+            }
+        }
+        size_k += elts[i].dim_size[k - 1];
+    }
+    return size_k;
+}
+
+int omc_array_cat_fits(int k, const base_array_t *dest, int n, const base_array_t *elts)
+{
+    int j;
+    _index_t size_k = omc_array_cat_size(k, n, elts);
+
+    if (size_k < 0) {
+        return 0;
+    }
+    omc_check_return(dest->ndims == elts[0].ndims, 0);
+    for (j = 0; j < dest->ndims; j++) {
+        omc_check_return(dest->dim_size[j] == (j == k - 1 ? size_k : elts[0].dim_size[j]), 0);
+    }
+    return 1;
+}
+
+static void omc_array_cat_copy(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    int i, r;
+    size_t n_sub = 1, n_super = 1, c = 0, part;
+
     for (i = 0; i < k - 1; i++) {
         n_super *= elts[0].dim_size[i];
     }
     for (i = k; i < elts[0].ndims; i++) {
         n_sub *= elts[0].dim_size[i];
     }
-    dest->ndims = elts[0].ndims;
-    dest->dim_size = size_alloc(dest->ndims);
-    for (j = 0; j < dest->ndims; j++) {
-        dest->dim_size[j] = elts[0].dim_size[j];
-    }
-    dest->dim_size[k - 1] = new_k_dim_size;
-    dest->flexible = 0;
-    dest->owns_data = 1;
-    dest->data = generic_alloc(n_super * new_k_dim_size * n_sub, sze);
     for (i = 0; i < (int) n_super; i++) {
         for (r = 0; r < n; r++) {
             part = elts[r].dim_size[k - 1] * n_sub;
             memcpy((char*)dest->data + c * sze, (const char*)elts[r].data + i * part * sze, part * sze);
             c += part;
         }
+    }
+}
+
+void omc_array_cat(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    if (omc_array_cat_fits(k, dest, n, elts)) {
+        omc_array_cat_copy(k, dest, n, elts, sze);
+    }
+}
+
+void omc_array_cat_alloc(int k, base_array_t *dest, int n, const base_array_t *elts, size_t sze)
+{
+    _index_t size_k = omc_array_cat_size(k, n, elts);
+
+    if (size_k >= 0) {
+        omc_array_alloc_cat(dest, &elts[0], k, size_k, sze);
+        omc_array_cat_copy(k, dest, n, elts, sze);
     }
 }
 
@@ -972,7 +1008,7 @@ size_t omc_array_bounds_error(int dim, _index_t dim_size, _index_t sub)
  */
 int ndims_base_array(const base_array_t* a)
 {
-    assert(base_array_ok(a));
+    omc_check_return(base_array_ok(a), 0);
     return a->ndims;
 }
 
@@ -993,71 +1029,15 @@ int ndims_base_array(const base_array_t* a)
 void clone_reverse_base_array_spec(const base_array_t* source, base_array_t* dest)
 {
     int i;
-    assert(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     dest->ndims = source->ndims;
     dest->dim_size = size_alloc(dest->ndims);
     dest->owns_data = 1;
-    assert(dest->dim_size);
+    omc_check(dest->dim_size);
 
     for(i = 0; i < dest->ndims; ++i) {
         dest->dim_size[i] = source->dim_size[dest->ndims - 1 - i];
-    }
-}
-
-/**
- * @brief Allocate and compute destination array dimensions from indexed access.
- *
- * Determines the resulting array dimensions when an index_spec is applied to
- * a source array, handling 'A' (all) and 'W' (wildcard) index dimensions.
- * Only counts non-zero dimension sizes.
- *
- * #### Example
- * For a 3x4x5 source array with index spec that selects [2, :, :],
- * the destination array will have dimensions 4x5 (skipping the indexed dimension).
- *
- * @param source       The source array to index into.
- * @param source_spec  The index specification defining which dimensions/indices to access.
- * @param dest         The destination array where computed dimensions are stored.
- *
- * @pre source must be a valid base_array structure.
- * @pre source_spec must be valid and fit the source array.
- * @pre dest must not be NULL.
- */
-void index_alloc_base_array_size(const real_array * source,
-                                 const index_spec_t* source_spec,
-                                 base_array_t* dest)
-{
-    int i;
-    int j;
-
-    omc_assert_macro(base_array_ok(source));
-    omc_assert_macro(index_spec_ok(source_spec));
-    omc_assert_macro(index_spec_fit_base_array(source_spec, source));
-
-    for(i = 0, j = 0; i < source_spec->ndims; ++i) {
-         if(source_spec->index_type[i] != 'S') {
-           ++j;
-         }
-    }
-
-    dest->ndims = imax(j,1);
-    dest->dim_size = size_alloc(dest->ndims);
-    dest->owns_data = 1;
-    for(i = 0; i < dest->ndims; ++i) {
-      dest->dim_size[i] = 0;
-    }
-
-    for(i = 0, j = 0; i < source_spec->ndims; ++i) {
-        if(source_spec->index_type[i] != 'S') {
-            if(source_spec->index_type[i] == 'A') {
-                dest->dim_size[j] = source_spec->dim_size[i];
-            } else { /* is 'W' */
-                dest->dim_size[j] = source->dim_size[i];
-            }
-
-            ++j;
-        }
     }
 }
 
@@ -1088,17 +1068,17 @@ void indexed_assign_base_array_size_alloc(const base_array_t *source, base_array
     _index_t* idx_vec1;
     _index_t* idx_size;
     int i, j;
-    omc_assert_macro(base_array_ok(source));
-    omc_assert_macro(base_array_ok(dest));
-    omc_assert_macro(index_spec_ok(dest_spec));
-    omc_assert_macro(index_spec_fit_base_array(dest_spec, dest));
+    omc_check(base_array_ok(source));
+    omc_check(base_array_ok(dest));
+    omc_check(index_spec_ok(dest_spec));
+    omc_check(index_spec_fit_base_array(dest_spec, dest));
     for(i = 0,j = 0; i < dest_spec->ndims; ++i) {
         if(dest_spec->index_type[i] != 'S') {
             ++j;
         }
     }
-    omc_assert_macro(j == source->ndims);
-    omc_assert_macro(index_spec_nr_of_elements(dest_spec, dest) == base_array_nr_of_elements(*source));
+    omc_check(j == source->ndims);
+    omc_check(index_spec_nr_of_elements(dest_spec, dest) == base_array_nr_of_elements(*source));
 
     idx_vec1 = size_alloc(dest->ndims);
     idx_size = size_alloc(dest_spec->ndims);
@@ -1196,8 +1176,8 @@ void base_vector_to_string(const base_array_t *source,
     }
     buffer[0] = '\0';
 
-    omc_assert_macro(base_array_ok(source));
-    assert(source->ndims == 1);
+    omc_check(base_array_ok(source));
+    omc_check(source->ndims == 1);
 
     if (isScalar && source->ndims == 1 && source->dim_size[0] == 1)
     {

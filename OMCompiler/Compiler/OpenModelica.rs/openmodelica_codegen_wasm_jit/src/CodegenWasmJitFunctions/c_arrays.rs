@@ -361,6 +361,7 @@ fn index_alloc(ctx: &mut FnCtx, arr: u32, elem: &SigTy, subs: &[metamodelica::Re
         &[A::P, A::P, A::P],
         None,
     ));
+    ctx.emit_error_check();
     Ok(dst)
 }
 
@@ -933,6 +934,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(I::LocalGet(elts));
             ctx.emit(Op::CSize(elem_size(&elem)));
             ctx.emit(call("omc_array_cat_alloc", &[A::I, A::P, A::I, A::P, A::P], None));
+            ctx.emit_error_check();
             Ok(dst)
         }
         E::CALL { path, expLst, attr }
@@ -1306,6 +1308,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(we::Instruction::LocalGet(elts));
             ctx.emit(Op::CSize(elem_size(&elem)));
             ctx.emit(call("omc_array_alloc_arrays", &[A::P, A::I, A::P, A::P], None));
+            ctx.emit_error_check();
             Ok(dst)
         }
         E::MATRIX { ty, matrix, .. } => {
@@ -1466,6 +1469,7 @@ fn compile_array_binary(
         ctx.emit(we::Instruction::LocalGet(vals[1].0));
         ctx.emit(Op::CStr(dumped_exp(e)?.as_str().into()));
         ctx.emit(call("check_base_array_same_size", &[A::P, A::Arr, A::Arr, A::P], None));
+        ctx.emit_error_check();
     }
     let dst = array_slot(ctx)?;
     release(ctx, dst);
@@ -1487,6 +1491,9 @@ fn compile_array_binary(
         params.push(A::P);
     }
     ctx.emit(call(name, &params, Some(A::Arr)));
+    if matches!(op, O::MUL_MATRIX_PRODUCT { .. }) {
+        ctx.emit_error_check();
+    }
     Ok(dst)
 }
 
