@@ -29,10 +29,15 @@ fn ty(v: VTy) -> Type {
     }
 }
 
-/// What an entry of a table of constants points at.
-pub(crate) enum Target {
-    Bytes(Vec<u8>, u64),
+/// A field of [`NativeModule::define_struct`].
+pub(crate) enum Field {
+    /// The address of a C function.
+    Function(std::sync::Arc<CFn>),
+    /// The address of the data of a symbol.
     Symbol(String),
+    /// The address of constant bytes with this alignment.
+    Bytes(Vec<u8>, u64),
+    I32(i32),
 }
 
 /// A function `result name(params)` with its other locals and its body.
@@ -265,113 +270,77 @@ impl NativeModule {
         Ok(())
     }
 
-    /// Define the exported constant `name`: the addresses of `functions`, each
-    /// a `void` function of `params` pointers.
-    pub(crate) fn define_table(&mut self, name: &str, functions: &[String], params: usize) -> Result<()> {
-        const FAILED: &str = "CodegenNative: cannot define a function table";
+    /// Define the exported data `name`: `size` bytes, zero but for `fields` at
+    /// their offsets.
+    pub(crate) fn define_struct(
+        &mut self,
+        name: &str,
+        size: usize,
+        fields: &[(usize, Field)],
+        writable: bool,
+    ) -> Result<()> {
+        const FAILED: &str = "CodegenNative: cannot define a struct";
+        let mut bytes = vec![0u8; size];
+        for (offset, field) in fields {
+            if let Field::I32(value) = field {
+                bytes[*offset..*offset + 4].copy_from_slice(&value.to_ne_bytes());
+            }
+        }
+        let mut data = DataDescription::new();
+        data.define(bytes.into_boxed_slice());
+        data.set_align(8);
+        for (offset, field) in fields {
+            match field {
+                Field::Function(f) => {
+                    let id = self.import_function(f)?;
+                    let fref = self.module.declare_func_in_data(id, &mut data);
+                    data.write_function_addr(*offset as u32, fref);
+                }
+                Field::Symbol(symbol) => {
+                    let id = self.import_data(symbol)?;
+                    let gv = self.module.declare_data_in_data(id, &mut data);
+                    data.write_data_addr(*offset as u32, gv, 0);
+                }
+                Field::Bytes(bytes, align) => {
+                    let id = constant_id(&mut self.module, &mut self.data, bytes, *align)?;
+                    let gv = self.module.declare_data_in_data(id, &mut data);
+                    data.write_data_addr(*offset as u32, gv, 0);
+                }
+                Field::I32(_) => {}
+            }
+        }
+        let id = self
+            .module
+            .declare_data(name, Linkage::Export, writable, false)
+            .map_err(|_| FAILED)?;
+        self.module.define_data(id, &data).map_err(|_| FAILED)
+    }
+
+    fn import_function(&mut self, f: &CFn) -> Result<FuncId> {
+        if let Some(id) = self.imports.get(f.name.as_ref()) {
+            return Ok(*id);
+        }
         let mut sig = self.module.make_signature();
-        sig.params = vec![AbiParam::new(types::I64); params];
-        let mut data = DataDescription::new();
-        data.define(vec![0u8; 8 * functions.len()].into_boxed_slice());
-        data.set_align(8);
-        for (i, f) in functions.iter().enumerate() {
-            let id = match self.imports.get(f) {
-                Some(id) => *id,
-                None => {
-                    let id = self
-                        .module
-                        .declare_function(f, Linkage::Import, &sig)
-                        .map_err(|_| FAILED)?;
-                    self.imports.insert(f.clone(), id);
-                    id
-                }
-            };
-            let fref = self.module.declare_func_in_data(id, &mut data);
-            data.write_function_addr(8 * i as u32, fref);
+        sig.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+        sig.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+        let id = self
+            .module
+            .declare_function(&f.name, Linkage::Import, &sig)
+            .map_err(|_| "CodegenNative: cannot declare a function")?;
+        self.imports.insert(f.name.to_string(), id);
+        Ok(id)
+    }
+
+    fn import_data(&mut self, symbol: &str) -> Result<DataId> {
+        if let Some(id) = self.symbols.get(symbol) {
+            return Ok(*id);
         }
         let id = self
             .module
-            .declare_data(name, Linkage::Export, false, false)
-            .map_err(|_| FAILED)?;
-        self.module.define_data(id, &data).map_err(|_| FAILED)
-    }
-
-    /// Define the exported constant `name`: the addresses of `functions`, each
-    /// declared with its own signature, and NULL for `None`.
-    pub(crate) fn define_functions(&mut self, name: &str, functions: &[Option<std::sync::Arc<CFn>>]) -> Result<()> {
-        const FAILED: &str = "CodegenNative: cannot define a table of functions";
-        let mut data = DataDescription::new();
-        data.define(vec![0u8; 8 * functions.len().max(1)].into_boxed_slice());
-        data.set_align(8);
-        for (i, f) in functions.iter().enumerate() {
-            let Some(f) = f else { continue };
-            let id = match self.imports.get(f.name.as_ref()) {
-                Some(id) => *id,
-                None => {
-                    let mut sig = self.module.make_signature();
-                    sig.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
-                    sig.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
-                    let id = self
-                        .module
-                        .declare_function(&f.name, Linkage::Import, &sig)
-                        .map_err(|_| FAILED)?;
-                    self.imports.insert(f.name.to_string(), id);
-                    id
-                }
-            };
-            let fref = self.module.declare_func_in_data(id, &mut data);
-            data.write_function_addr(8 * i as u32, fref);
-        }
-        let id = self
-            .module
-            .declare_data(name, Linkage::Export, false, false)
-            .map_err(|_| FAILED)?;
-        self.module.define_data(id, &data).map_err(|_| FAILED)
-    }
-
-    /// Define the exported constant `name`: the addresses of constant data and
-    /// of the data of other symbols.
-    pub(crate) fn define_targets(&mut self, name: &str, targets: &[Target]) -> Result<()> {
-        const FAILED: &str = "CodegenNative: cannot define a table of constants";
-        let mut data = DataDescription::new();
-        data.define(vec![0u8; 8 * targets.len().max(1)].into_boxed_slice());
-        data.set_align(8);
-        for (i, target) in targets.iter().enumerate() {
-            let id = match target {
-                Target::Bytes(bytes, align) => constant_id(&mut self.module, &mut self.data, bytes, *align)?,
-                Target::Symbol(symbol) => match self.symbols.get(symbol) {
-                    Some(id) => *id,
-                    None => {
-                        let id = self
-                            .module
-                            .declare_data(symbol, Linkage::Import, false, false)
-                            .map_err(|_| FAILED)?;
-                        self.symbols.insert(symbol.clone(), id);
-                        id
-                    }
-                },
-            };
-            let gv = self.module.declare_data_in_data(id, &mut data);
-            data.write_data_addr(8 * i as u32, gv, 0);
-        }
-        let id = self
-            .module
-            .declare_data(name, Linkage::Export, false, false)
-            .map_err(|_| FAILED)?;
-        self.module.define_data(id, &data).map_err(|_| FAILED)
-    }
-
-    /// Define the exported data `name`: `size` bytes that start as zero.
-    pub(crate) fn define_zeroed(&mut self, name: &str, size: usize) -> Result<()> {
-        const FAILED: &str = "CodegenNative: cannot define static data";
-        let mut data = DataDescription::new();
-        data.define_zeroinit(size);
-        data.set_align(8);
-        let id = self
-            .module
-            .declare_data(name, Linkage::Export, true, false)
-            .map_err(|_| FAILED)?;
-        self.module.define_data(id, &data).map_err(|_| FAILED)
+            .declare_data(symbol, Linkage::Import, false, false)
+            .map_err(|_| "CodegenNative: cannot declare data")?;
+        self.symbols.insert(symbol.to_string(), id);
+        Ok(id)
     }
 
     pub(crate) fn finish(self) -> Result<Vec<u8>> {

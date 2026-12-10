@@ -564,13 +564,11 @@ fn native_records(
     }
     let mut tables = Vec::new();
     for (name, names) in file.field_tables {
-        tables.push(Work::Pointers(name, names.into_iter().map(Pointee::Str).collect()));
+        tables.push(word_table(name, names.into_iter().map(|s| Some(c_string(s))).collect()));
     }
     for (symbol, enc, orig, fields) in file.descs {
-        tables.push(Work::Pointers(
-            symbol,
-            vec![Pointee::Str(enc), Pointee::Str(orig), Pointee::Symbol(fields)],
-        ));
+        let entries = vec![c_string(enc), c_string(orig), clif::Field::Symbol(fields)];
+        tables.push(word_table(symbol, entries.into_iter().map(Some).collect()));
     }
     if !tables.is_empty() {
         let made = run_workers(
@@ -896,7 +894,7 @@ pub(super) fn spec_work(
 ) -> Work {
     let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
     let (name, body) = match spec {
-        Spec::Table(name, functions) => return Work::Table(name, functions, 2),
+        Spec::Table(name, functions) => return function_table(name, functions, 2),
         Spec::Calls(name, callees) => {
             let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
             for callee in callees {
@@ -1257,16 +1255,38 @@ pub(super) enum Work {
     Function(Job),
     /// The functions of the equation with this index: all or none.
     Group(i32, Vec<Job>),
-    /// The constant with this name: the addresses of these functions, which
-    /// have this many pointer parameters.
-    Table(String, Vec<String>, usize),
-    /// The constant with this name: the addresses of these constants.
-    Pointers(String, Vec<Pointee>),
-    /// The constant with this name: the addresses of these functions, NULL for
-    /// `None`.
-    Functions(String, Vec<Option<Arc<CFn>>>),
-    /// Data with this name and size that starts as zero.
-    Zeroed(String, usize),
+    /// Data with this name and size: zero but for these fields at their
+    /// offsets; writable or constant.
+    Struct(String, usize, Vec<(usize, clif::Field)>, bool),
+}
+
+/// The constant `name`: a word for each of `entries`, NULL for `None`.
+pub(super) fn word_table(name: String, entries: Vec<Option<clif::Field>>) -> Work {
+    let word = core::mem::size_of::<usize>();
+    let size = word * entries.len().max(1);
+    let fields = entries
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, f)| f.map(|f| (word * i, f)))
+        .collect();
+    Work::Struct(name, size, fields, false)
+}
+
+/// The constant `name`: the addresses of `functions`, which have `params`
+/// pointer parameters.
+pub(super) fn function_table(name: String, functions: Vec<String>, params: usize) -> Work {
+    let entries = functions
+        .into_iter()
+        .map(|f| {
+            Some(clif::Field::Function(Arc::new(CFn {
+                name: f.into(),
+                params: vec![VTy::Ptr; params].into(),
+                result: None,
+                agg: None,
+            })))
+        })
+        .collect();
+    word_table(name, entries)
 }
 
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
@@ -1354,25 +1374,11 @@ pub(super) fn compile_deferred() -> Result<(String, Vec<String>)> {
     Ok((model, missing))
 }
 
-/// Constant data that a table of [`Work::Pointers`] points to.
-pub(super) enum Pointee {
-    /// A C string.
-    Str(String),
-    /// The data of another symbol.
-    Symbol(String),
-}
-
-impl Pointee {
-    fn bytes(&self) -> (Vec<u8>, u64) {
-        match self {
-            Pointee::Str(text) => {
-                let mut bytes = text.as_bytes().to_vec();
-                bytes.push(0);
-                (bytes, 1)
-            }
-            Pointee::Symbol(_) => (Vec::new(), 8),
-        }
-    }
+/// A C string as a field of a [`Work::Struct`].
+fn c_string(text: String) -> clif::Field {
+    let mut bytes = text.into_bytes();
+    bytes.push(0);
+    clif::Field::Bytes(bytes, 1)
 }
 
 /// Translates functions into one object file.
@@ -1411,21 +1417,8 @@ impl Worker {
                 self.module.define(&jobs.iter().map(parts).collect::<Vec<_>>()),
                 Some(*index),
             ),
-            Work::Table(name, functions, params) => (self.module.define_table(name, functions, *params), None),
-            Work::Zeroed(name, size) => (self.module.define_zeroed(name, *size), None),
-            Work::Functions(name, functions) => (self.module.define_functions(name, functions), None),
-            Work::Pointers(name, pointees) => {
-                let targets: Vec<clif::Target> = pointees
-                    .iter()
-                    .map(|p| match p {
-                        Pointee::Symbol(s) => clif::Target::Symbol(s.clone()),
-                        other => {
-                            let (bytes, align) = other.bytes();
-                            clif::Target::Bytes(bytes, align)
-                        }
-                    })
-                    .collect();
-                (self.module.define_targets(name, &targets), None)
+            Work::Struct(name, size, fields, writable) => {
+                (self.module.define_struct(name, *size, fields, *writable), None)
             }
         };
         match defined {
