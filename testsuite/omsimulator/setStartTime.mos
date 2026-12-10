@@ -54,8 +54,8 @@ val(u, 2.5, "start_time_res.mat");
 // info:    Parameter setstartTime.scheme.fileName will not be stored in the result file, because the signal type is not supported
 // info:    Parameter setstartTime.scheme.tableName will not be stored in the result file, because the signal type is not supported
 // info:    Final Statistics for 'setstartTime.root':
-//          NumSteps = 1252 NumRhsEvals  = 1255 NumLinSolvSetups = 65
-//          NumNonlinSolvIters = 1254 NumNonlinSolvConvFails = 0 NumErrTestFails = 0
+//          NumSteps = 1254 NumRhsEvals  = 1257 NumLinSolvSetups = 68
+//          NumNonlinSolvIters = 1256 NumNonlinSolvConvFails = 0 NumErrTestFails = 0
 // "
 // 2.5
 // 2.0
