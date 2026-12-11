@@ -134,6 +134,11 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── VisualXML.mo ───────────────────────────────────────────────────
         m.insert("VisualXML_dumpVis", Fallible); // VisualXML.handwritten.rs
 
+        // ── ExpressionBasics.mo: ExpressionBasics.handwritten.rs ───────────
+        m.insert("ExpressionBasics_dumpExpStr", Fallible);
+        m.insert("ExpressionBasics_dumpCrefStr", Fallible);
+        m.insert("ExpressionBasics_dumpSubscriptStr", Fallible);
+
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
 

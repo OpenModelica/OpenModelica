@@ -1067,7 +1067,7 @@ end dumpReinitStatement;
  *     SECTION: EXPRESSIONS                                                  *
  *****************************************************************************/
 template dumpExp(DAE.Exp exp)
-::= ExpressionDumpTpl.dumpExp(exp, "\"")
+::= ExpressionBasics.dumpExpStr(exp, "\"")
 end dumpExp;
 
 template dumpClassAnnotation(Option<SCode.Comment> comment)

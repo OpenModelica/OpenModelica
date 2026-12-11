@@ -48,10 +48,8 @@ protected
 import AbsynUtil;
 import ComponentReferenceBasics;
 import Error;
-import ExpressionDumpTpl;
 import List;
 import MetaModelica.Dangerous;
-import Tpl;
 import Util;
 
 public function printExpStr
@@ -59,8 +57,29 @@ public function printExpStr
   input DAE.Exp e;
   output String s;
 algorithm
-  s := Tpl.tplString2(ExpressionDumpTpl.dumpExp, e, "\"");
+  s := dumpExpStr(e, "\"");
 end printExpStr;
+
+public function dumpExpStr
+  "Prints an expression with its string literals between stringDelimiter.
+   Implemented in OpenModelica.rs/openmodelica_frontend_dump/src/ExpressionBasics.handwritten.rs."
+  input DAE.Exp exp;
+  input String stringDelimiter;
+  output String str;
+  external "C" str = ExpressionBasics_dumpExpStr(exp, stringDelimiter);
+end dumpExpStr;
+
+public function dumpCrefStr
+  input DAE.ComponentRef cref;
+  output String str;
+  external "C" str = ExpressionBasics_dumpCrefStr(cref);
+end dumpCrefStr;
+
+public function dumpSubscriptStr
+  input DAE.Subscript subscript;
+  output String str;
+  external "C" str = ExpressionBasics_dumpSubscriptStr(subscript);
+end dumpSubscriptStr;
 
 public function dimensionString
   "Returns a string representation of an array dimension."
@@ -198,7 +217,7 @@ end isNonAssociativeOp;
 
 public function priority
   "Returns an integer priority given an expression, which is used by
-   ExpressionDumpTpl to add parentheses when dumping expressions. The inLhs
+   dumpExpStr to add parentheses when dumping expressions. The inLhs
    argument should be true if the expression occurs on the left side of a binary
    operation, otherwise false. This is because we don't need to add parentheses
    to expressions such as x * y / z, but x / (y * z) needs them, so the

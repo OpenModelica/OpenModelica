@@ -40,7 +40,6 @@ import CodegenCppCommon.*;
 import CodegenUtil.*;
 import CodegenUtilSimulation.*;
 import CodegenCppInit.*;
-import ExpressionDumpTpl;
 
 //
 //  Generates Modelica system class with the fowling inheritance structure
@@ -3232,7 +3231,7 @@ template extReturnType(SimExtArg extArg)
   match extArg
   case ex as SIMEXTARG(__)    then extType2(type_,true /*Treat this as an input (pass by value)*/,false)
   case SIMNOEXTARG(__)  then "void"
-  case SIMEXTARGEXP(__) then CodegenCppCommon.error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case SIMEXTARGEXP(__) then CodegenCppCommon.error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   else CodegenCppCommon.error(sourceInfo(), "Unsupported return argument")
 end extReturnType;
 
@@ -6840,7 +6839,7 @@ template dimExpCpp(Exp exp, Boolean useFlatArrayNotation)
   case BINARY(operator = DIV(__)) then '(<%dimExpCpp(exp1, useFlatArrayNotation)%> / <%dimExpCpp(exp2, useFlatArrayNotation)%>)'
   case UNARY(operator = UMINUS(__)) then '(-<%dimExpCpp(exp, useFlatArrayNotation)%>)'
   case CAST(__) then dimExpCpp(exp, useFlatArrayNotation)
-  else CodegenCppCommon.error(sourceInfo(), 'dimExpCpp: unsupported dimension <%ExpressionDumpTpl.dumpExp(exp,"\"")%> of a resizable array')
+  else CodegenCppCommon.error(sourceInfo(), 'dimExpCpp: unsupported dimension <%ExpressionBasics.dumpExpStr(exp,"\"")%> of a resizable array')
 end dimExpCpp;
 
 template dimSizeCpp(Dimension dim, Boolean useFlatArrayNotation)
@@ -9122,7 +9121,7 @@ template preCallExp(Exp left, Exp right, Context context, Text &varDecls, SimCod
       end match
   else
     <<
-    #error unknown preCallExp <%ExpressionDumpTpl.dumpExp(left, "\"")%>
+    #error unknown preCallExp <%ExpressionBasics.dumpExpStr(left, "\"")%>
     >>
   end match
 end preCallExp;
@@ -9142,8 +9141,8 @@ case left as DAE.CREF(componentRef = cr) then
     >>
 case left as DAE.TUPLE(PR = expLst) then
     let &preExp = buffer "" /*BUFD*/
-    let crefs = (expLst |> e => ExpressionDumpTpl.dumpExp(e,"\"") ;separator=", ")
-    let marker = '(<%crefs%>) = <%ExpressionDumpTpl.dumpExp(right,"\"")%>'
+    let crefs = (expLst |> e => ExpressionBasics.dumpExpStr(e,"\"") ;separator=", ")
+    let marker = '(<%crefs%>) = <%ExpressionBasics.dumpExpStr(right,"\"")%>'
     let retStruct = daeExp(right, context, &preExp, &varDecls, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
     let lhsCrefs = (expLst |> cr hasindex i1 fromindex 0 =>
                   let rhsStr = 'get<<%i1%>>(<%retStruct%>.data)'
@@ -9769,7 +9768,7 @@ template literalExpConst(Exp lit, Integer index) "These should all be declared s
     <<
     double <%name%>;
     >>
-  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConst;
 
 template literalExpConstArrayVal(Exp lit)
@@ -9780,7 +9779,7 @@ template literalExpConstArrayVal(Exp lit)
   case RCONST(__) then real
   case ENUM_LITERAL(__) then index
   case lit as SHARED_LITERAL(__) then '_OMC_LIT<%lit.index%>'
-  else CodegenCppCommon.error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else CodegenCppCommon.error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConstArrayVal;
 
 template literalExpConstImpl(Exp lit, Integer index) "These should all be declared static X const"
@@ -9823,7 +9822,7 @@ template literalExpConstImpl(Exp lit, Integer index) "These should all be declar
     <<
     <%name%> = <%exp.real%>;
     >>
-  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConstImpl;
 
 template handleEvent(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
@@ -10066,14 +10065,14 @@ template giveZeroFunc3(Integer index1, Exp relation, Text &varDecls /*BUFP*/,Tex
         >>
       else
         <<
-        CodegenCppCommon.error(sourceInfo(), 'Unsupported relation: <%ExpressionDumpTpl.dumpExp(rel,"\"")%> for <%index1%>')
+        CodegenCppCommon.error(sourceInfo(), 'Unsupported relation: <%ExpressionBasics.dumpExpStr(rel,"\"")%> for <%index1%>')
         >>
       end match
   case CALL(path=IDENT(name="sample"), expLst={_, start, interval}) then
     //error(sourceInfo(), ' sample not supported for <%index1%> ')
     '//sample for <%index1%>'
   else
-    CodegenCppCommon.error(sourceInfo(), 'Unsupported zero crossing at <%index1%>: <%ExpressionDumpTpl.dumpExp(relation, "\"")%>')
+    CodegenCppCommon.error(sourceInfo(), 'Unsupported zero crossing at <%index1%>: <%ExpressionBasics.dumpExpStr(relation, "\"")%>')
   end match
 end giveZeroFunc3;
 

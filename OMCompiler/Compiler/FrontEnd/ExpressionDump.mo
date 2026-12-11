@@ -53,11 +53,9 @@ protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import Config;
 protected import Expression;
-public import ExpressionDumpTpl;
 protected import List;
 protected import Print;
 protected import System;
-protected import Tpl;
 protected import Types;
 
 /*
@@ -1263,7 +1261,7 @@ public function printExp
 "This function prints a complete expression."
   input DAE.Exp e;
 algorithm
-  Tpl.tplPrint2(ExpressionDumpTpl.dumpExp, e, "\"");
+  Print.printBuf(ExpressionBasics.printExpStr(e));
 end printExp;
 
 public function parenthesize

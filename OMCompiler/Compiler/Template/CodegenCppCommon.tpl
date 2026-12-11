@@ -36,7 +36,6 @@
 package CodegenCppCommon
 import interface SimCodeTV;
 import CodegenUtil.*;
-import ExpressionDumpTpl;
 
 /**
 * Basic template functions for cpp template
@@ -804,7 +803,7 @@ template dimensionExp(DAE.Exp dimExp,Context context,Boolean useFlatArrayNotatio
    match context
     case FUNCTION_CONTEXT(__) then System.unquoteIdentifier(crefStr(cr))
    else '<%cref(cr, useFlatArrayNotation)%>'
-  else '/* fehler dimensionExp: INVALID_DIMENSION <%ExpressionDumpTpl.dumpExp(dimExp,"\"")%>*/' //error(sourceInfo(), 'dimensionExp: INVALID_DIMENSION <%ExpressionDumpTpl.dumpExp(dimExp,"\"")%>')
+  else '/* fehler dimensionExp: INVALID_DIMENSION <%ExpressionBasics.dumpExpStr(dimExp,"\"")%>*/' //error(sourceInfo(), 'dimensionExp: INVALID_DIMENSION <%ExpressionBasics.dumpExpStr(dimExp,"\"")%>')
 end dimensionExp;
 
 template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls /*BUFP*/,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -815,7 +814,7 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as RCONST(__)          then real
   case e as BCONST(__)          then if bool then "true" else "false"
   case e as SCONST(__)          then daeExpSconst(string, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case e as CLKCONST(__)        then error(sourceInfo(), 'Unsupported CLKCONST exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
+  case e as CLKCONST(__)        then error(sourceInfo(), 'Unsupported CLKCONST exp:<%ExpressionBasics.dumpExpStr(e,"\"")%>')
   case e as ENUM_LITERAL(__)    then index
   case e as CREF(__)            then daeExpCrefRhs(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as CAST(__)            then daeExpCast(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
@@ -827,7 +826,7 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as RELATION(__)        then daeExpRelation(e, context, &preExp, &varDecls,simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as CALL(__)            then daeExpCall(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as RECORD(__)          then daeExpRecord(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case e as TUPLE(__)           then error(sourceInfo(), 'Unsupported TUPLE exp:<%ExpressionDumpTpl.dumpExp(e,"\"")%>')
+  case e as TUPLE(__)           then error(sourceInfo(), 'Unsupported TUPLE exp:<%ExpressionBasics.dumpExpStr(e,"\"")%>')
   case e as ASUB(__)            then '<%daeExpAsub(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
   case e as MATRIX(__)          then daeExpMatrix(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as RANGE(__)           then '<%daeExpRange(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
@@ -842,7 +841,7 @@ template daeExp(Exp exp, Context context, Text &preExp /*BUFP*/, Text &varDecls 
   case e as RSUB(__)            then daeExpRSub(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as LET(__)             then daeExp(expandLets(e), context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case e as METARECORDCALL(__)  then daeExpRecordCall(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  else error(sourceInfo(), 'Unknown exp:<%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'Unknown exp:<%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExp;
 
 template daeExpRSub(Exp exp, Context context, Text &preExp, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
@@ -854,7 +853,7 @@ template daeExpRSub(Exp exp, Context context, Text &preExp, Text &varDecls, SimC
     let res = daeExp(exp, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
     '<%res%>.<%fieldName%>_'
   case RSUB(__) then
-    error(sourceInfo(), '<%ExpressionDumpTpl.dumpExp(exp,"\"")%>: failed')
+    error(sourceInfo(), '<%ExpressionBasics.dumpExpStr(exp,"\"")%>: failed')
 end daeExpRSub;
 
 template daeExpRange(Exp exp, Context context, Text &preExp, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
@@ -991,7 +990,7 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
             case DIM_EXP(exp = exp) then
               let val = daeExp(exp, context, &rangeExpPre, &tmpVarDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
               '<%dim_vec%>.push_back(<%val%>)'
-            else error(sourceInfo(), 'array reduction unable to generate code for element of unknown dimension sizes; type <%unparseType(typeof(r.expr))%>: <%ExpressionDumpTpl.dumpExp(r.expr,"\"")%>')
+            else error(sourceInfo(), 'array reduction unable to generate code for element of unknown dimension sizes; type <%unparseType(typeof(r.expr))%>: <%ExpressionBasics.dumpExpStr(r.expr,"\"")%>')
             ; separator = "; "
           <<
           <%dim_vec%>.push_back(<%length%>);
@@ -1041,7 +1040,7 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   }<%\n%>
   >>
   resTmp)
-  else error(sourceInfo(), 'Code generation does not support multiple iterators: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'Code generation does not support multiple iterators: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExpReduction;
 
 
@@ -1065,7 +1064,7 @@ template daeExpSize(Exp exp, Context context, Text &preExp, Text &varDecls, SimC
         <%tmp%>_size(<%tmp%>_i) = (int)<%tmp%>[<%tmp%>_i-1];<%\n%>
       >>
     '<%tmp%>_size'
-  else error(sourceInfo(), ExpressionDumpTpl.dumpExp(exp,"\"") + " not implemented")
+  else error(sourceInfo(), ExpressionBasics.dumpExpStr(exp,"\"") + " not implemented")
 end daeExpSize;
 
 
@@ -1346,7 +1345,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp, Text &varDecls, Si
   match inExp
 
   case ASUB(exp=ASUB(__)) then
-    error(sourceInfo(),'Nested array subscripting *should* have been handled by the routine creating the asub, but for some reason it was not: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    error(sourceInfo(),'Nested array subscripting *should* have been handled by the routine creating the asub, but for some reason it was not: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 
   // Faster asub: Do not construct a whole new array just to access one subscript
   case ASUB(exp=exp as ARRAY(scalar=true), sub={idx}) then
@@ -1389,7 +1388,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp, Text &varDecls, Si
     '(<%exp%>)(<%expIndexes%>)'
 
   case exp then
-    error(sourceInfo(),'OTHER_ASUB <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    error(sourceInfo(),'OTHER_ASUB <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExpAsub;
 
 template daeSubscriptASubIndex(DAE.Subscript sub, Context context, Text &preExp, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
@@ -1563,7 +1562,7 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
    case CALL(path=IDENT(name="DIVISION"), expLst={e1, e2}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
     let var2 = daeExp(e2, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    let var3 = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(e2,"\""))
+    let var3 = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(e2,"\""))
     match context
      case ALGLOOP_CONTEXT(genInitialisation = false)
         then
@@ -1592,7 +1591,7 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
     let var = tempDecl('multi_array<<%type%>,<%listLength(dims)%>>', &varDecls /*BUFD*/)
     let var1 = daeExp(e1, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
     let var2 = daeExp(e2, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-    let var3 = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(e2,"\""))
+    let var3 = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(e2,"\""))
     let &preExp += 'assign_array(<%var%>,divide_array<<%type%>,<%listLength(dims)%>>(<%var1%>, <%var2%>));<%\n%>'
     //let &preExp += 'division_alloc_<%type%>_scalar(&<%var1%>, <%var2%>, &<%var%>, "<%var3%>");<%\n%>'
     '<%var%>'
@@ -1673,7 +1672,7 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
       '<%retVar%>'
     else
         let tmp = tempDecl(expTypeFromExpModelica(e1), &varDecls)
-        let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+        let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
         let &preExp +=
           <<
           <%tmp%> = <%argStr%>;
@@ -2007,7 +2006,7 @@ template daeExpCall(Exp call, Context context, Text &preExp /*BUFP*/, Text &varD
      '<%retVar%>'
 
   else
-    error(sourceInfo(), 'Code generation does not support daeExpCall(<%ExpressionDumpTpl.dumpExp(call,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support daeExpCall(<%ExpressionBasics.dumpExpStr(call,"\"")%>)')
 end daeExpCall;
 
 template daeExpLunary(Exp exp, Context context, Text &preExp, Text &varDecls, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl,
@@ -2068,7 +2067,7 @@ template expTypeFromExpFlag(Exp exp, Integer flag)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"
   case c as UNBOX(__)    then expTypeFlag(c.ty, flag)
   case c as SHARED_LITERAL(__) then expTypeFromExpFlag(c.exp, flag)
-  else error(sourceInfo(), 'expTypeFromExpFlag(flag=<%flag%>):<%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'expTypeFromExpFlag(flag=<%flag%>):<%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end expTypeFromExpFlag;
 
 template expTypeFromOpFlag(Operator op, Integer flag)
@@ -2123,7 +2122,7 @@ template daeExpBinary(Operator it, Exp exp1, Exp exp2, Context context, Text &pr
   case SUB(__) then '(<%e1%> - <%e2%>)'
   case MUL(__) then '(<%e1%> * <%e2%>)'
   case DIV(__) then
-   let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+   let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
     match context
      case ALGLOOP_CONTEXT(genInitialisation = false)
         then
@@ -2210,7 +2209,7 @@ template daeExpBinary(Operator it, Exp exp1, Exp exp2, Context context, Text &pr
   case EQUAL(__) then "daeExpBinary:ERR EQUAL not supported"
   case NEQUAL(__) then "daeExpBinary:ERR NEQUAL not supported"
   case USERDEFINED(__) then "daeExpBinary:ERR POW_ARR not supported"
-  case _   then 'daeExpBinary:ERR <%ExpressionDumpTpl.dumpExp(exp1,"\"")%> <%ExpressionDump.binopSymbol(it)%> <%ExpressionDumpTpl.dumpExp(exp2,"\"")%>'
+  case _   then 'daeExpBinary:ERR <%ExpressionBasics.dumpExpStr(exp1,"\"")%> <%ExpressionDump.binopSymbol(it)%> <%ExpressionBasics.dumpExpStr(exp2,"\"")%>'
 end daeExpBinary;
 
 
@@ -2466,8 +2465,8 @@ template algStmtTupleAssign(DAE.Statement stmt, Context context, Text &varDecls,
 match stmt
 case STMT_TUPLE_ASSIGN(exp=CALL(__)) then
   let &preExp = buffer "" /*BUFD*/
-  let crefs = (expExpLst |> e => ExpressionDumpTpl.dumpExp(e,"\"") ;separator=", ")
-  let marker = '(<%crefs%>) = <%ExpressionDumpTpl.dumpExp(exp,"\"")%>'
+  let crefs = (expExpLst |> e => ExpressionBasics.dumpExpStr(e,"\"") ;separator=", ")
+  let marker = '(<%crefs%>) = <%ExpressionBasics.dumpExpStr(exp,"\"")%>'
   let retStruct = daeExp(exp, context, &preExp /*BUFC*/, &varDecls /*BUFD*/, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   //previous multi_array let rhsStr = 'get<<%i1%>>(<%retStruct%>.data)'
 
@@ -2604,9 +2603,9 @@ case RECORD(exps=exps, comp=comp) then
   <%body%>
   >>
 case ASUB(__) then
-  error(sourceInfo(), 'writeLhsCref UNHANDLED ASUB (should never be part of a lhs expression): <%ExpressionDumpTpl.dumpExp(exp,"\"")%> = <%rhsStr%>')
+  error(sourceInfo(), 'writeLhsCref UNHANDLED ASUB (should never be part of a lhs expression): <%ExpressionBasics.dumpExpStr(exp,"\"")%> = <%rhsStr%>')
 else
-  error(sourceInfo(), 'writeLhsCref UNHANDLED: <%ExpressionDumpTpl.dumpExp(exp,"\"")%> = <%rhsStr%>')
+  error(sourceInfo(), 'writeLhsCref UNHANDLED: <%ExpressionBasics.dumpExpStr(exp,"\"")%> = <%rhsStr%>')
 
 end writeLhsCref;
 
@@ -2629,7 +2628,7 @@ template daeExpTsub(Exp inExp, Context context, Text &preExp,
     'get<<%intAdd(-1,ix)%>>(<%retVar%>.data)'
 
   case TSUB(__) then
-    error(sourceInfo(), '<%ExpressionDumpTpl.dumpExp(inExp,"\"")%>: TSUB only makes sense if the subscripted expression is a function call of tuple type')
+    error(sourceInfo(), '<%ExpressionBasics.dumpExpStr(inExp,"\"")%>: TSUB only makes sense if the subscripted expression is a function call of tuple type')
 end daeExpTsub;
 
 template daeExpCallTuple(Exp call , Text additionalOutputs/* arguments 2..N */, Context context, Text &preExp, Text &varDecls,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
@@ -2685,7 +2684,7 @@ template daeExpPartEvalFunction(Exp exp, Context context, Text &preExp, Text &va
     let closureArgs = (expList |> e => ', <%daeExp(e, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>')
     functionClosure(funcName, closureArgs, t, t_orig, context, &extraFuncsDecl)
   case PARTEVALFUNCTION(__) then
-    error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
+    error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionBasics.dumpExpStr(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
 end daeExpPartEvalFunction;
 
 template functionClosure(String funcName, String closureArgs, Type t, Type t_orig, Context context, Text& extraFuncsDecl)

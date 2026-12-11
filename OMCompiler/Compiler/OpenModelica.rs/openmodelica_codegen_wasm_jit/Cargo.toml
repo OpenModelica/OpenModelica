@@ -31,7 +31,6 @@ openmodelica_error.workspace = true
 openmodelica_frontend_types.workspace = true
 openmodelica_frontend_dump.workspace = true
 openmodelica_frontend_base.workspace = true
-openmodelica_tpl.workspace = true
 openmodelica_util.workspace = true
 arcstr.workspace = true
 foldhash.workspace = true

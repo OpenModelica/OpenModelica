@@ -4200,6 +4200,22 @@ package ExpressionBasics
     input DAE.Exp exp;
     output String outString;
   end printExpStr;
+
+  function dumpExpStr
+    input DAE.Exp exp;
+    input String stringDelimiter;
+    output String str;
+  end dumpExpStr;
+
+  function dumpCrefStr
+    input DAE.ComponentRef cref;
+    output String str;
+  end dumpCrefStr;
+
+  function dumpSubscriptStr
+    input DAE.Subscript subscript;
+    output String str;
+  end dumpSubscriptStr;
 end ExpressionBasics;
 
 package Config
