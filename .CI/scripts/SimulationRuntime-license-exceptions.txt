@@ -54,8 +54,6 @@ OMCompiler/Compiler/susan_codegen/
 
 OMCompiler/Compiler/Template/Codegen*.mo
 OMCompiler/Compiler/Template/DAEDumpTpl.mo
-OMCompiler/Compiler/Template/GraphMLDumpTpl.mo
-OMCompiler/Compiler/Template/GraphvizDump.mo
 OMCompiler/Compiler/Template/SCodeDumpTpl.mo
 OMCompiler/Compiler/Template/TplCodegen.mo
 

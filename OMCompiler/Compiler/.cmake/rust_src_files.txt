@@ -133,6 +133,7 @@ openmodelica_backend_main/src/unittests/mod.rs
 openmodelica_backend_main/src/unittests/scripting_eval_tests.rs
 openmodelica_backend_opt/Cargo.toml
 openmodelica_backend_pipeline/Cargo.toml
+openmodelica_backend_pipeline/src/BackendDAEPipeline.handwritten.rs
 openmodelica_backend_tools/Cargo.toml
 openmodelica_backend_tools/src/CevalScriptOMSimulator_wasm.rs
 openmodelica_backend_types/Cargo.toml
@@ -147,6 +148,7 @@ openmodelica_codegen_cpp_ext/Cargo.toml
 openmodelica_codegen_fmu/Cargo.toml
 openmodelica_codegen_fmu_c/Cargo.toml
 openmodelica_codegen_graphml/Cargo.toml
+openmodelica_codegen_graphml/src/GraphML.handwritten.rs
 openmodelica_codegen_util/Cargo.toml
 openmodelica_codegen_util/src/Globals.rs
 openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs
