@@ -1036,7 +1036,7 @@ fn split_annotations(items: List<ClassBodyItem>) -> (List<ClassBodyItem>, List<m
     // `anns` is deliberately NOT restored to source order: the C parser
     // accumulates class-level annotations by prepending, so `PARTS.ann` /
     // `CLASS_EXTENDS.ann` hold them in *reverse* source order, and the dump
-    // compensates (`listReverse(ann)` in AbsynDumpTpl.tpl `dumpClassDef`).
+    // compensates (`class_end` in Dump.handwritten.rs reverses them).
     // The cons-accumulation above already yields that reversed order.
     (parts.reverse(), anns)
 }
@@ -4937,8 +4937,8 @@ fn primary(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
             // Parentheses are preserved in the AST: like the C parser in
             // `Modelica.g` `primary`, `(e)`
             // becomes a single-element TUPLE. The dumps rely on this instead
-            // of re-deriving operator precedence (AbsynDumpTpl.dumpOperand
-            // has shouldParenthesize commented out), and the semantic phases
+            // of re-deriving operator precedence (Dump.printExpStr adds no
+            // parentheses), and the semantic phases
             // unwrap it (Static.elabExp_Tuple_LHS_RHS, NFInst.instExp,
             // Patternm.elabPattern). For a non-tuple, `exprs` is already the
             // single-element list to wrap.
@@ -5670,8 +5670,8 @@ mod tests {
         // Annotations inside an equation section are class-level annotations
         // (equation_annotation_list in Modelica.g). The C parser accumulates
         // `PARTS.ann` by *prepending*, so the stored list is in reverse
-        // source order and AbsynDumpTpl's dumpClassDef compensates with
-        // listReverse(ann) — the port matches that storage convention
+        // source order and the Absyn dump (Dump.handwritten.rs) reverses
+        // them — the port matches that storage convention
         // (flattening/modelica/declarations/Annotations.mo pins the printed
         // order).
         let code = "\
@@ -5911,10 +5911,10 @@ end f;\n\
         // `(e)` is kept in the AST as a single-element TUPLE, mirroring the
         // ANTLR3 parser in `Modelica.g`
         // `primary`. The Absyn dumps print parentheses from this node —
-        // AbsynDumpTpl.dumpOperand no longer re-derives operator precedence
-        // (shouldParenthesize is commented out upstream) — so dropping the
-        // wrapper regresses e.g. openmodelica/diff/RLC.mos. Real tuples and
-        // subscripted parenthesized expressions keep their own shapes.
+        // Dump.printExpStr does not re-derive operator precedence — so
+        // dropping the wrapper regresses e.g. openmodelica/diff/RLC.mos. Real
+        // tuples and subscripted parenthesized expressions keep their own
+        // shapes.
         let code = "\
 package P\n\
 algorithm\n\

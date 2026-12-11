@@ -103,7 +103,6 @@ Compiler/OpenModelicaBootstrappingHeader.h.new
 Compiler/Script/OpenModelicaScriptingAPI.mo
 Compiler/Script/OpenModelicaScriptingAPIQt.cpp
 Compiler/Script/OpenModelicaScriptingAPIQt.h
-Compiler/Template/AbsynDumpTpl.mo
 Compiler/Template/Codegen*.mo
 Compiler/Template/DAEDumpTpl.mo
 Compiler/Template/GraphMLDumpTpl.mo

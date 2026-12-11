@@ -71,9 +71,6 @@ macro(omc_add_template_target)
 endmacro(omc_add_template_target)
 
 
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTV.mo)
-
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenCFunctions.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.tpl)
@@ -85,8 +82,7 @@ omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/DAEDumpTpl.t
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/DAEDumpTV.mo)
 
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTpl.tpl)
+                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeTV.mo)
 
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenC.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo

@@ -52,7 +52,6 @@ OMCompiler/Compiler/scripts/ngspicetoModelica.py
 
 OMCompiler/Compiler/susan_codegen/
 
-OMCompiler/Compiler/Template/AbsynDumpTpl.mo
 OMCompiler/Compiler/Template/Codegen*.mo
 OMCompiler/Compiler/Template/DAEDumpTpl.mo
 OMCompiler/Compiler/Template/GraphMLDumpTpl.mo
