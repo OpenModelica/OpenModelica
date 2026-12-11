@@ -1300,6 +1300,11 @@ algorithm
     end if;
 
     exp := Expression.CALL(array_call);
+
+    // the same size parameters as in the flattened types, see resizableDimensionAlias
+    if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
+      exp := flattenExp(exp, EMPTY_PREFIX, Binding.getInfo(binding));
+    end if;
   end if;
 
   binding := Binding.makeFlat(exp, Binding.variability(binding), Binding.source(binding), Binding.getInfo(binding), Binding.confidence(binding));

@@ -74,6 +74,7 @@ import Config;
 import ComponentRef = NFComponentRef;
 import Origin = NFComponentRef.Origin;
 import ExecStat.execStat;
+import Inst = NFInst;
 import Lookup = NFLookup;
 import MatchKind = NFTypeCheck.MatchKind;
 import Call = NFCall;
@@ -1171,6 +1172,12 @@ algorithm
           end if;
 
           comp_var := checkComponentBindingVariability(node, c, binding, context);
+
+          // the parameters a resizable size is bound to are resizable too, e.g.
+          // N_vol in p[3](each N = N_vol), see NFFlatten.resizableDimensionAlias
+          if Component.isResizable(c) and Binding.isTyped(binding) then
+            Expression.map(Binding.getTypedExp(binding), function Inst.instResizable(context = context));
+          end if;
 
           if comp_var <> attrs.variability then
             attrs.variability := comp_var;
