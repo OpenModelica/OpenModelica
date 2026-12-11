@@ -436,7 +436,7 @@ file(WRITE ${_wasi_toolchain}
   "unset(ENV{CPPFLAGS})\n"
   "unset(ENV{CXXFLAGS})\n"
   "unset(ENV{LDFLAGS})\n"
-  "set(CMAKE_C_COMPILER clang)\n"
+  "set(CMAKE_C_COMPILER \"${_omc_wasi_clang}\")\n"
   "set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)\n"
   # For projects that enable CXX too (SuiteSparse): the host clang++ of a
   # Windows host is MSVC-like, and CMake then drops --target from the C rules.
@@ -470,6 +470,18 @@ if(NOT RUST_OMC_PREBUILT_WASM_DIR AND NOT EXISTS ${_wasi_libc_src}/CMakeLists.tx
   endif()
 endif()
 
+if(NOT RUST_OMC_PREBUILT_WASM_DIR)
+  # Clang may default to libgcc, whose bare filename gives wasi-libc no resource-relative path.
+  set(_wasi_builtins_cmake ${_wasi_libc_src}/cmake/builtins.cmake)
+  file(READ ${_wasi_builtins_cmake} _wasi_builtins_original)
+  string(REPLACE "--target=\${TARGET_TRIPLE} --print-libgcc-file-name"
+                 "--target=\${TARGET_TRIPLE} --rtlib=compiler-rt --print-libgcc-file-name"
+                 _wasi_builtins_patched "${_wasi_builtins_original}")
+  if(NOT _wasi_builtins_patched STREQUAL _wasi_builtins_original)
+    file(WRITE ${_wasi_builtins_cmake} "${_wasi_builtins_patched}")
+  endif()
+endif()
+
 # Build wasi-libc PIC sysroot via ExternalProject (honours jobserver, proper progress).
 include(ExternalProject)
 # CMP0225 NEW sets CMAKE_INSTALL_PREFIX to <INSTALL_DIR>; harmless here,
@@ -485,6 +497,11 @@ else()
 # wasi-libc generates bits/alltypes.h with sed. Windows has one in usr/bin of
 # Git for Windows and MSYS2, which is not on PATH: its link.exe is not MSVC's.
 find_program(SED_EXECUTABLE sed PATHS "$ENV{ProgramFiles}/Git/usr/bin" C:/msys64/usr/bin)
+set(_wasi_link_flags "--rtlib=compiler-rt")
+execute_process(COMMAND ${_omc_wasi_clang} --help OUTPUT_VARIABLE _wasi_clang_help ERROR_QUIET)
+if(_wasi_clang_help MATCHES "--no-wasm-opt")
+  string(APPEND _wasi_link_flags " --no-wasm-opt")
+endif()
 ExternalProject_Add(rust_wasi_pic_sysroot
   SOURCE_DIR ${_wasi_libc_src}
   BINARY_DIR ${_wasi_libc_ep_build}
@@ -497,9 +514,9 @@ ExternalProject_Add(rust_wasi_pic_sysroot
     # Pin flags explicitly too: some CMake seeds them from the environment anyway.
     -DCMAKE_C_FLAGS=-O2
     -DCMAKE_CXX_FLAGS=
-    -DCMAKE_EXE_LINKER_FLAGS=
-    -DCMAKE_SHARED_LINKER_FLAGS=
-    -DCMAKE_MODULE_LINKER_FLAGS=
+    "-DCMAKE_EXE_LINKER_FLAGS=${_wasi_link_flags}"
+    "-DCMAKE_SHARED_LINKER_FLAGS=${_wasi_link_flags}"
+    "-DCMAKE_MODULE_LINKER_FLAGS=${_wasi_link_flags}"
     -DCMAKE_STATIC_LINKER_FLAGS=
   BUILD_ALWAYS ON
   BUILD_COMMAND ${CMAKE_COMMAND} --build ${_wasi_libc_ep_build} --parallel
@@ -887,6 +904,8 @@ list(APPEND CARGO_ENV
      "OMC_REVISION_FILE=${RUST_OMC_REVISION_FILE}"
      # Prebuilt PIC wasi-libc sysroot (with -fPIC libc.so) built by rust_wasi_pic_sysroot.
      "OMC_WASI_PIC_SYSROOT=${RUST_WASI_PIC_SYSROOT}"
+    "OMC_WASI_CLANG=${_omc_wasi_clang}"
+    "OMC_WASI_CLANG_FLAGS=${_wasi_link_flags}"
      "OMC_WASM_BUILTINS=${_wasi_builtins}"
      # Preview1 adapter for FMI wasm FMU export.
      "OMC_WASI_P1_ADAPTER=${_wasi_p1_adapter}")
@@ -1658,20 +1677,24 @@ function(omc_rust_setup_codegen)
   # Filled in the build tree only; an installer fills the installed one by
   # running omc with OMC_WASM_PRECOMPILE_CACHE.
   set(RUST_WASMJIT_CACHE_DIR ${CMAKE_CURRENT_BINARY_DIR}/wasmjit-cache)
-  if(RUST_OMC_TARGET STREQUAL "")
+    option(RUST_OMC_PRECOMPILE_WASMJIT_CACHE
+      "Precompile the wasm-jit artifacts during the build." ON)
+    if(RUST_OMC_PRECOMPILE_WASMJIT_CACHE AND RUST_OMC_TARGET STREQUAL "")
     set(_rust_wasmjit_precompile COMMAND ${CMAKE_COMMAND} -E env
         OMC_WASM_PRECOMPILE_CACHE=${RUST_WASMJIT_CACHE_DIR}
         ${RUST_OMC_ARTIFACT_DIR}/openmodelica${RUST_OMC_EXE_SUFFIX})
   else()
     set(_rust_wasmjit_precompile "")
   endif()
-  add_custom_target(rust_wasmjit_cache ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${RUST_WASMJIT_CACHE_DIR}
-    ${_rust_wasmjit_precompile}
-    DEPENDS rust_libopenmodelica
-    COMMENT "Precompiling the wasm-jit artifacts"
-    VERBATIM)
-  add_dependencies(rust_wasmjit_cache rust_omc)
+  if(RUST_OMC_PRECOMPILE_WASMJIT_CACHE)
+    add_custom_target(rust_wasmjit_cache ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${RUST_WASMJIT_CACHE_DIR}
+      ${_rust_wasmjit_precompile}
+      DEPENDS rust_libopenmodelica
+      COMMENT "Precompiling the wasm-jit artifacts"
+      VERBATIM)
+    add_dependencies(rust_wasmjit_cache rust_omc)
+  endif()
   # The empty directory keeps the shipped layout.
   option(RUST_OMC_INSTALL_WASMJIT_CACHE
          "Ship the precompiled wasm-jit .cwasm artifacts in the install tree." OFF)
