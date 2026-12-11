@@ -31,6 +31,7 @@ loadResource.mos \
 ifBranchFunctionCalls.mos \
 iteratorNameClash.mos \
 generatedIteratorNameClash.mos \
+unusedForIterator.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest
