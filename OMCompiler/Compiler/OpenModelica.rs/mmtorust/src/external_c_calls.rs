@@ -174,6 +174,9 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── GraphML.mo ─────────────────────────────────────────────────────
         m.insert("GraphML_dumpGraph", Fallible); // GraphML.handwritten.rs
 
+        // ── DAEDump.mo: DAEDump.handwritten.rs ─────────────────────────────
+        m.insert("DAEDump_dumpDAEStr", Fallible);
+
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
 

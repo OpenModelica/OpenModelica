@@ -72,8 +72,6 @@ protected import SCodeDump;
 import SCodeUtil;
 protected import List;
 protected import Flags;
-protected import DAEDumpTpl;
-protected import Tpl;
 
 public function dump "This function prints the DAE in the standard output format to the Print buffer.
   For printing to the stdout use print(dumpStr(dae)) instead."
@@ -1754,8 +1752,15 @@ algorithm
   DAE.DAE(elementLst = daelist) := inDAElist;
   funList := dumpFunctionList(functionTree);
   fixedDae := List.map(daelist, DAEUtil.splitComponent);
-  outString := Tpl.tplString2(DAEDumpTpl.dumpDAE, fixedDae, funList);
+  outString := dumpDAEStr(fixedDae, funList);
 end dumpStr;
+
+protected function dumpDAEStr
+  input list<DAEDumpTypes.compWithSplitElements> components;
+  input functionList functions;
+  output String str;
+  external "C" str = DAEDump_dumpDAEStr(components, functions);
+end dumpDAEStr;
 
 public function dumpElementsStr "This function prints the DAE to a string."
   input list<DAE.Element> els;

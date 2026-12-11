@@ -63,16 +63,19 @@ const EXTERNAL_DEFAULTABLE_QNAMES: &[&str] = &["SOURCEINFO", "SourceInfo"];
 /// ```text
 /// // mmtorust-replaces: Text emptyTxt writeTok    (defined in the file, re-exported)
 /// // mmtorust-drops: tokString blockString        (made obsolete, not generated)
+/// // mmtorust-exports: ExpPrinter                 (Rust-only items, re-exported)
 /// ```
 ///
-/// The generated file skips both and re-exports the first set from the
-/// hand-written module, so callers keep their `Package::item` paths.
+/// The generated file skips the first two sets and re-exports the replaced
+/// and the exported items from the hand-written module, so callers keep their
+/// `Package::item` paths.
 /// Fallibility and the other analyses still come from the .mo declarations,
 /// so the Rust signatures must agree with them.
 #[derive(Clone, Default)]
 struct HandwrittenItems {
     replaces: Vec<String>,
     drops: HashSet<String>,
+    exports: Vec<String>,
 }
 
 impl HandwrittenItems {
@@ -89,6 +92,8 @@ impl HandwrittenItems {
                 items.replaces.extend(rest.split_whitespace().map(str::to_owned));
             } else if let Some(rest) = line.strip_prefix("// mmtorust-drops:") {
                 items.drops.extend(rest.split_whitespace().map(str::to_owned));
+            } else if let Some(rest) = line.strip_prefix("// mmtorust-exports:") {
+                items.exports.extend(rest.split_whitespace().map(str::to_owned));
             }
         }
         if items.replaces.is_empty() && items.drops.is_empty() {
@@ -2902,8 +2907,14 @@ use arcstr::{{ArcStr, literal, format}};
     }
     if !handwritten.is_empty() {
         writeln!(out, "#[path = \"{top_name}.handwritten.rs\"]\nmod handwritten;").unwrap();
-        if !handwritten.replaces.is_empty() {
-            writeln!(out, "pub use handwritten::{{{}}};\n", handwritten.replaces.join(", ")).unwrap();
+        let reexports: Vec<&str> = handwritten
+            .replaces
+            .iter()
+            .chain(&handwritten.exports)
+            .map(String::as_str)
+            .collect();
+        if !reexports.is_empty() {
+            writeln!(out, "pub use handwritten::{{{}}};\n", reexports.join(", ")).unwrap();
         }
     }
     out.push_str(&body);

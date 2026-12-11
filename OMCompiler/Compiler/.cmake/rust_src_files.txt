@@ -392,6 +392,7 @@ openmodelica_gendoc/src/style.css
 openmodelica_frontend/Cargo.toml
 openmodelica_frontend/src/Globals.rs
 openmodelica_frontend_base/Cargo.toml
+openmodelica_frontend_base/src/DAEDump.handwritten.rs
 openmodelica_frontend_base/src/Globals.rs
 openmodelica_frontend_base/src/unittests/expression_simplify_tests.rs
 openmodelica_frontend_base/src/unittests/mod.rs
