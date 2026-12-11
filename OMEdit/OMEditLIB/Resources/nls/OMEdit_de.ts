@@ -3996,10 +3996,6 @@ Weiter warten oder das Debuggen abbrechen?</numerusform>
         <translation>Die FMU wurde in &lt;b&gt;%1&lt;/b&gt; erzeugt.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>Die XML-Datei wurde in &lt;b&gt;%1&lt;/b&gt; erzeugt.</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>Die Figaro-Datei wurde erzeugt.</translation>
     </message>
@@ -4862,10 +4858,6 @@ Fehlermeldungen stehen im Meldungsbrowser; eventuell die letzten Änderungen mit
         <translation>Exportiert das Paket als verschlüsseltes Paket</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Exportiert das Modell als XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Exportiert das aktuelle Modell nach OMNotebook</translation>
     </message>
@@ -5136,10 +5128,6 @@ Fehlermeldungen stehen im Meldungsbrowser; eventuell die letzten Änderungen mit
     <message>
         <source>Encrypted Package</source>
         <translation>Verschlüsseltes Paket</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6380,10 +6368,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
         <translation>Programm</translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation>Modell-Init-Datei</translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation>Ergebnisdatei</translation>
     </message>
@@ -6597,10 +6581,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
         <translation>Willkommen</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Modell wird als XML exportiert</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>die Instanziierung</translation>
     </message>
@@ -6615,10 +6595,6 @@ Mit „Herunterladen...“ einen holen oder als Server-Programm einen vorhandene
     <message>
         <source>making FMU</source>
         <translation>die FMU-Erzeugung</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>die XML-Erzeugung</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>
@@ -9176,6 +9152,10 @@ Der Wert 0 bedeutet keine Verzögerung.</translation>
         <translation>Animation starten</translation>
     </message>
     <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Output Format:</source>
         <translation>Ausgabeformat:</translation>
     </message>
@@ -9234,10 +9214,6 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
     <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation>Aktiviert den Neustart des Integrationsverfahrens nach einem Ereignis; verwendet von den Verfahren dassl und ida</translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>Gibt dem erzeugten Simulationscode eine neue Setup-XML-Datei vor.</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -10065,6 +10041,10 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
         <translation>Anzeigeeinheit</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>Interaktive Simulation
@@ -10075,6 +10055,10 @@ Port: %1</translation>
 %2: %3/%4</source>
         <translation>Simulationsergebnisdatei: %1
 %2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10089,14 +10073,6 @@ Variability: %4</source>
         <translation>Datei: %1/%2
 Variable: %3
 Variabilität: %4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation>%1 konnte nicht geparst werden: %2</translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation>Die Initialisierungsdatei %1 wurde nicht gefunden; der Variablenbrowser ist möglicherweise unvollständig.</translation>
     </message>
 </context>
 <context>

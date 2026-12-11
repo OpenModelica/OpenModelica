@@ -847,9 +847,7 @@ impl SimEngine for CEngine {
         if linear {
             for i in 0..md.nLinearSystems.max(0) as usize {
                 let ls = unsafe { &mut *si.linearSystemData.add(i) };
-                if let Some(f) = ls.initializeStaticLSData {
-                    unsafe { f(data, td, ls, 0) };
-                }
+                crate::support::initialize_static_ls_data(data, td, ls);
             }
         } else {
             for i in 0..md.nNonLinearSystems.max(0) as usize {

@@ -48,7 +48,7 @@ val(pb[4], 1, "resizableLoopRows_res.mat");
 // Result:
 // true
 // ""
-// {"resizableLoopRows", "resizableLoopRows_init.xml"}
+// {"resizableLoopRows", "resizableLoopRows_init.bin"}
 // ""
 // 1
 // 0

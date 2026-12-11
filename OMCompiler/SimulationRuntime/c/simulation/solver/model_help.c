@@ -51,6 +51,7 @@
 #include "spatialDistribution.h"
 #include "../eval_dep.h"
 #include "../jacobian_util.h"
+#include "../simulation_input.h"
 
 /* Private function prototypes */
 void* syncTimerListAlloc(const void* data);
@@ -568,6 +569,30 @@ modelica_boolean sparsitySanityCheck(SPARSE_PATTERN *sparsePattern, int nlsSize,
  *  \param [in]  [data]
  *  \param [in]  [stream]
  */
+/**
+ * @brief The description of zero crossing i from the init file, and the
+ * equations it occurs in: their number, then the equations.
+ */
+const char* zeroCrossingDescription(DATA *data, int i, int **out_EquationIndexes)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  if (!s || i < 0 || (size_t) i >= s->nZeroCrossings) {
+    *out_EquationIndexes = NULL;
+    return "empty";
+  }
+  *out_EquationIndexes = s->zeroCrossingEquations[i];
+  return s->zeroCrossingDescriptions[i];
+}
+
+const char* relationDescription(DATA *data, int i)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  if (!s || i < 0 || (size_t) i >= s->nRelations) {
+    return "empty";
+  }
+  return s->relationDescriptions[i];
+}
+
 void printRelations(DATA *data, int stream)
 {
   long i;
@@ -580,7 +605,7 @@ void printRelations(DATA *data, int stream)
   infoStreamPrint(stream, 1, "status of relations at time=%.12g", data->localData[0]->timeValue);
   for(i=0; i<data->modelData->nRelations; i++)
   {
-    infoStreamPrint(stream, 0, "[%ld] (pre: %s) %s = %s", i+1, data->simulationInfo->relationsPre[i] ? " true" : "false", data->simulationInfo->relations[i] ? " true" : "false", data->callback->relationDescription(i));
+    infoStreamPrint(stream, 0, "[%ld] (pre: %s) %s = %s", i+1, data->simulationInfo->relationsPre[i] ? " true" : "false", data->simulationInfo->relations[i] ? " true" : "false", relationDescription(data, i));
   }
   messageClose(stream);
 }
@@ -605,7 +630,7 @@ void printZeroCrossings(DATA *data, int stream)
   for(i=0; i<data->modelData->nZeroCrossings; i++)
   {
     int *eq_indexes;
-    const char *exp_str = data->callback->zeroCrossingDescription(i,&eq_indexes);
+    const char *exp_str = zeroCrossingDescription(data, i, &eq_indexes);
     infoStreamPrintWithEquationIndexes(stream, omc_dummyFileInfo, 0, eq_indexes, "[%ld] (pre: %s) %s = %s", i+1, (data->simulationInfo->zeroCrossingsPre[i] > 0.0) ? " true" : "false", (data->simulationInfo->zeroCrossings[i] > 0.0) ? " true" : "false", exp_str);
   }
   messageClose(stream);
@@ -1184,7 +1209,7 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
   modelData->stringParameterData = (STATIC_STRING_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersStringArray * sizeof(STATIC_STRING_DATA));
   assertStreamPrint(threadData, modelData->nParametersStringArray == 0 || modelData->stringParameterData != NULL, "Out of memory");
 
-  // Enumeration types, which only read_input_xml fills
+  // Enumeration types, which read_input fills
   for (long i = 0; i < modelData->nVariablesIntegerArray; i++) {
     modelData->integerVarsData[i].enumeration = NULL;
   }
@@ -1193,6 +1218,7 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
   }
   modelData->nEnumerationTypes = 0;
   modelData->enumerationTypes = NULL;
+  modelData->staticData = NULL;
 
   // Sensitivity
   modelData->realSensitivityData = (STATIC_REAL_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nSensitivityVars * sizeof(STATIC_REAL_DATA));
@@ -1310,6 +1336,7 @@ void freeModelDataVars(MODEL_DATA* modelData)
   free(modelData->enumerationTypes);
   modelData->enumerationTypes = NULL;
   modelData->nEnumerationTypes = 0;
+  freeStaticModelData(modelData);
 
   freeModelDataVarArrays(modelData);
 }
@@ -1577,7 +1604,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   memset(data->localData, 0, SIZERINGBUFFER * sizeof(SIMULATION_DATA));
   lookupRingBuffer(data->simulationData, (void**) data->localData);
 
-  /* modelData vars, parameter and alias arrays are already allocated in read_input_xml */
+  /* modelData vars, parameter and alias arrays are already allocated in read_input */
 
   data->modelData->samplesInfo = (SAMPLE_INFO*) omc_alloc_interface.malloc_uncollectable(data->modelData->nSamples * sizeof(SAMPLE_INFO));
   data->simulationInfo->nextSampleEvent = data->simulationInfo->startTime;
@@ -1666,7 +1693,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
 #endif
   {
     data->simulationInfo->linearSystemData = (LINEAR_SYSTEM_DATA*) omc_alloc_interface.malloc_uncollectable(data->modelData->nLinearSystems*sizeof(LINEAR_SYSTEM_DATA));
-    data->callback->initialLinearSystem(data->modelData->nLinearSystems, data->simulationInfo->linearSystemData);
+    linearSystemsFromInitFile(data, threadData);
   }
 #endif
 
@@ -1677,7 +1704,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
 #endif
   {
     data->simulationInfo->nonlinearSystemData = (NONLINEAR_SYSTEM_DATA*) omc_alloc_interface.malloc_uncollectable(data->modelData->nNonLinearSystems*sizeof(NONLINEAR_SYSTEM_DATA));
-    data->callback->initialNonLinearSystem(data->modelData->nNonLinearSystems, data->simulationInfo->nonlinearSystemData);
+    nonlinearSystemsFromInitFile(data, threadData);
   }
 #endif
 
@@ -1911,7 +1938,7 @@ void deInitializeDataStruc(DATA *data)
   /* Free model info xml data */
   modelInfoDeinit(&(data->modelData->modelDataXml));
 
-  /* GC_strdup'd from the init XML and the command line. */
+  /* GC_strdup'd from the init file and the command line. */
   omc_rc_release((void*) data->simulationInfo->solverMethod);
   omc_rc_release((void*) data->simulationInfo->outputFormat);
   omc_rc_release((void*) data->simulationInfo->variableFilter);

@@ -25,12 +25,4 @@ thread_local! {
     // first touch; it is overwritten by `reset()`/`update()` as before.
     pub static symbolTable: RefCell<metamodelica::Ref<crate::SymbolTable::SymbolTable>> =
         RefCell::new(metamodelica::Ref::new(<crate::SymbolTable::SymbolTable as ::std::default::Default>::default()));
-
-    // Index 19 — rewriteRulesIndex
-    //
-    // Optional list of active rewrite rules. Set to Some(rules) when a
-    // rewrite-rule file is loaded; None otherwise.
-    // Source: RewriteRules.mo.
-    pub static rewriteRulesIndex: RefCell<Option<metamodelica::List<crate::RewriteRules::Rule>>> =
-        const { RefCell::new(None) };
 }

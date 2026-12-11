@@ -27,6 +27,7 @@
 
 
 #include "index_spec.h"
+#include "omc_error.h"
 #include "../gc/omc_gc.h"
 #include "../gc/omc_rc.h"
 #include <stdio.h>
@@ -65,18 +66,6 @@ int index_spec_ok(const index_spec_t* s)
     return 1;
 }
 
-void alloc_index_spec(index_spec_t* s)
-{
-    int i;
-    s->index = index_alloc(s->ndims);
-    for(i = 0; i < s->ndims; ++i) {
-        if(s->dim_size[i] > 0) {
-            s->index[i] = size_alloc(s->dim_size[i]);
-        } else {
-            s->index[i] = 0;
-        }
-    }
-}
 /*
  * create_index_spec
  *
@@ -107,7 +96,30 @@ void create_index_spec(index_spec_t* dest, int nridx, ...)
     }
     va_end(ap);
 
-	assert(index_spec_ok(dest));
+	omc_check(index_spec_ok(dest));
+}
+
+/* create_index_spec in steps, for callers that cannot pass variadic
+   arguments: omc_index_spec_set or omc_index_spec_set_scalar for each
+   subscript after omc_index_spec_alloc. */
+void omc_index_spec_alloc(index_spec_t* dest, int nridx)
+{
+    dest->ndims = nridx;
+    dest->dim_size = size_alloc(nridx);
+    dest->index = index_alloc(nridx);
+    dest->index_type = (char*)generic_alloc(nridx+1,sizeof(char));
+}
+
+void omc_index_spec_set(index_spec_t* dest, int i, _index_t size, _index_t* index, char type)
+{
+    dest->dim_size[i] = size;
+    dest->index[i] = index;
+    dest->index_type[i] = type;
+}
+
+void omc_index_spec_set_scalar(index_spec_t* dest, int i, _index_t index)
+{
+    omc_index_spec_set(dest, i, 0, make_index_array(1, index), 'S');
 }
 
 /* Frees what create_index_spec allocated. An 'S' index came from

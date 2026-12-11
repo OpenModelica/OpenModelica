@@ -2,7 +2,7 @@
 // placeholder; see HANDWRITTEN_TOP_PACKAGES in mmtorust/src/codegen.rs).
 //
 // Simulation half of the `wasm-jit` target — the counterpart of `CodegenC` for
-// the C target. Instead of generating ~25 C files + `_init.xml` + a makefile,
+// the C target. Instead of generating ~25 C files + `_init.bin` + a makefile,
 // building an executable and running it to write a `.mat`, this lowers the
 // SimCode equation systems to a single WebAssembly *model module* (the
 // numerical right-hand sides) and runs the simulation in-process with wasmer.
@@ -161,6 +161,20 @@ pub(crate) use util::*;
 #[path = "CodegenWasmJit/registry.rs"]
 mod registry;
 pub use registry::*;
+
+// Equations of a C model as native code.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/clif.rs"]
+mod clif;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/native.rs"]
+mod native;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/native_glue.rs"]
+mod native_glue;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/native_sparsity.rs"]
+mod native_sparsity;
 
 // MetaModelica-facing entry points: `translateModel`, `runSimulation`,
 // `finishCompile`, `emitStandalone`, `runSimulationWasmtime`.

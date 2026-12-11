@@ -79,7 +79,6 @@ import CodegenFMUCpp;
 import CodegenFMUCppHpcom;
 import CodegenCpp;
 import CodegenCppHpcom;
-import CodegenXML;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -107,9 +106,8 @@ import RuntimeSources;
 import SemanticVersion;
 import ParamDeps;
 import SerializeFmuInit;
-import SerializeInitXML;
+import SerializeInitBin;
 import SerializeModelInfo;
-import SerializeSparsityPattern;
 import SimCodeUtil;
 import SimCodeFunctionUtil;
 import SimCodeUtilShared;
@@ -144,8 +142,6 @@ public
 uniontype TranslateModelKind
   record NORMAL
   end NORMAL;
-  record XML
-  end XML;
   record FMU
     String kind;
     String targetName;
@@ -224,46 +220,6 @@ algorithm
   timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
 end generateModelCodeFMU;
 
-
-protected function generateModelCodeXML "
-  Generates code for a model by creating a SimCode structure and calling the
-  template-based code generator on it."
-  input BackendDAE.BackendDAE inBackendDAE;
-  input BackendDAE.BackendDAE inInitDAE;
-  input Option<BackendDAE.BackendDAE> inInitDAE_lambda0;
-  input list<BackendDAE.Equation> inRemovedInitialEquationLst;
-  input Absyn.Program p;
-  input Absyn.Path className;
-  input String filenamePrefix;
-  input Option<SimCode.SimulationSettings> simSettingsOpt;
-  output list<String> libs;
-  output String fileDir;
-  output Real timeSimCode;
-  output Real timeTemplates;
-protected
-  list<String> includes,includeDirs;
-  list<SimCodeFunction.Function> functions;
-  SimCode.SimCode simCode;
-  list<SimCodeFunction.RecordDeclaration> recordDecls;
-  list<String> libPaths;
-  Absyn.ComponentRef a_cref;
-  tuple<Integer,UnorderedMap<DAE.Exp, Integer>,list<DAE.Exp>> literals;
-algorithm
-  System.realtimeTick(ClockIndexes.RT_CLOCK_SIMCODE);
-  a_cref := AbsynUtil.pathToCref(className);
-  fileDir := ProgramUtil.getFileDir(a_cref, p);
-  (libs, libPaths, includes, includeDirs, recordDecls, functions, literals) :=
-    SimCodeUtilShared.createFunctions(p, inBackendDAE.shared.functionTree);
-  (simCode,_) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst,
-    className, filenamePrefix, fileDir, functions, includes, includeDirs, libs,libPaths, p, simSettingsOpt, recordDecls, literals,Absyn.FUNCTIONARGS({},{}),
-    SymbolicJacobian.createFMIModelDerivativesForInitialization, aliasEquations = false);
-  timeSimCode := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMCODE);
-  ExecStat.execStat("SimCode");
-
-  System.realtimeTick(ClockIndexes.RT_CLOCK_TEMPLATES);
-  callTargetTemplatesXML(simCode, Config.simCodeTarget());
-  timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
-end generateModelCodeXML;
 
 public function generateModelCode "
   Generates code for a model by creating a SimCode structure and calling the
@@ -596,8 +552,9 @@ algorithm
       list<PartialRunTpl> codegenFuncs;
       Integer numThreads, n;
       list<tuple<Boolean,list<String>>> res = {};
-      list<String> strs, tmp, matches;
+      list<String> strs, tmp, matches, objects;
       String esp32Dir;
+      Boolean cranelift;
 
     case "Cpp"
       algorithm
@@ -612,54 +569,71 @@ algorithm
         guid := System.getUUIDStr();
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
+        cranelift := Config.simCodeCranelift();
+        objects := {};
+        if cranelift then
+          if Config.simulationCodeTarget() == "msvc" then
+            Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=cranelift does not support --target=msvc."});
+            fail();
+          end if;
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
+          writeExternalFunctionsFile(simCode);
+          for str in objects loop
+            generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
+          end for;
+        end if;
         codegenFuncs := {};
-        codegenFuncs := (function runToBoolean(func=function SerializeInitXML.simulationInitFileReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
+        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
           SerializeFmuInit.writeParamDeps(simCode.paramDeps, simCode.fileNamePrefix + "_paramdeps.bin");
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
           System.removeFile(simCode.fileNamePrefix + "_paramdeps.bin");
         end if;
-        codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
-        for f in {
-          // external objects
-          (CodegenC.simulationFile_exo, "_01exo.c"),
-          // non-linear systems
-          (CodegenC.simulationFile_nls, "_02nls.c"),
-          (CodegenC.simulationFile_lsy, "_03lsy.c"),
-          (CodegenC.simulationFile_set, "_04set.c"),
-          (CodegenC.simulationFile_evt, "_05evt.c"),
-          (CodegenC.simulationFile_inz, "_06inz.c"),
-          (CodegenC.simulationFile_dly, "_07dly.c"),
-          (CodegenC.simulationFile_bnd, "_08bnd.c"),
-          (CodegenC.simulationFile_alg, "_09alg.c"),
-          (CodegenC.simulationFile_asr, "_10asr.c"),
-          (CodegenC.simulationFile_jac, "_12jac.c"),
-          (CodegenC.simulationFile_jac_header, "_12jac.h"),
-          (CodegenC.simulationFile_opt, "_13opt.c"),
-          (CodegenC.simulationFile_opt_header, "_13opt.h"),
-          (CodegenC.simulationFile_lnz, "_14lnz.c"),
-          (CodegenC.simulationFile_syn, "_15syn.c"),
-          (CodegenC.simulationFile_dae, "_16dae.c"),
-          (CodegenC.simulationFile_dae_header, "_16dae.h"),
-          (CodegenC.simulationFile_spd, "_18spd.c"),
-          (CodegenC.simulationHeaderFile, "_model.h")
-        } loop
-          (func,str) := f;
-          codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
-          (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
-          if n==2 then
-            _::str::_ := matches;
-            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
-          end if;
-        end for;
-        for str in {"_11mix.o\n","_functions.o\n","_info.json\n","_init.xml\n"} loop
+        if not cranelift then
+          codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
+          for f in {
+            // external objects
+            (CodegenC.simulationFile_exo, "_01exo.c"),
+            // non-linear systems
+            (CodegenC.simulationFile_nls, "_02nls.c"),
+            (CodegenC.simulationFile_lsy, "_03lsy.c"),
+            (CodegenC.simulationFile_set, "_04set.c"),
+            (CodegenC.simulationFile_evt, "_05evt.c"),
+            (CodegenC.simulationFile_inz, "_06inz.c"),
+            (CodegenC.simulationFile_dly, "_07dly.c"),
+            (CodegenC.simulationFile_bnd, "_08bnd.c"),
+            (CodegenC.simulationFile_alg, "_09alg.c"),
+            (CodegenC.simulationFile_asr, "_10asr.c"),
+            (CodegenC.simulationFile_jac, "_12jac.c"),
+            (CodegenC.simulationFile_jac_header, "_12jac.h"),
+            (CodegenC.simulationFile_opt, "_13opt.c"),
+            (CodegenC.simulationFile_opt_header, "_13opt.h"),
+            (CodegenC.simulationFile_lnz, "_14lnz.c"),
+            (CodegenC.simulationFile_syn, "_15syn.c"),
+            (CodegenC.simulationFile_dae, "_16dae.c"),
+            (CodegenC.simulationFile_dae_header, "_16dae.h"),
+            (CodegenC.simulationFile_spd, "_18spd.c"),
+            (CodegenC.simulationHeaderFile, "_model.h")
+          } loop
+            (func,str) := f;
+            codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
+            (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
+            if n==2 then
+              _::str::_ := matches;
+              generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
+            end if;
+          end for;
+          for str in {"_11mix.o\n","_functions.o\n"} loop
+            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
+          end for;
+          codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
+          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
+          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
+        end if;
+        for str in {"_info.json\n","_init.bin\n"} loop
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
         end for;
-        codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
-        codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
-        codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
 
-        codegenFuncs := (function runToStr(func=function SerializeSparsityPattern.serialize(code=simCode))) :: codegenFuncs;
         codegenFuncs := (function runToStr(func=function SerializeModelInfo.serialize(code=infoSimCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
 
         if Flags.getConfigBool(Flags.PARMODAUTO) then
@@ -693,7 +667,7 @@ algorithm
           end if;
         end for;
         // write the makefile last!
-        Tpl.closeFile(Tpl.tplCallWithFailError3(CodegenC.simulationMakefile,Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
+        Tpl.closeFile(Tpl.tplCallWithFailError3(function CodegenC.simulationMakefile(in_a_nativeObjects=objects),Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
       then ();
 
     case "ExperimentalEmbeddedC"
@@ -749,23 +723,16 @@ algorithm
                         file = esp32Dir + "/README.md");
       then ();
 
-    case "XML" algorithm
-      Tpl.tplNoret(CodegenXML.translateModel, simCode);
-    then ();
-
     case "wasm-jit" algorithm
+      // CodegenWasmJit.translateModel reads it for -listVariables.
+      _ := SerializeInitBin.writeReturnBool(simCode, System.getUUIDStr());
       // translateModel records the lowering error and fails, so the message
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
       CodegenWasmJit.translateModel(simCode);
       writeExternalFunctionsFile(simCode);
-      // The wasm module carries its own metadata; *_init.xml is only read by
-      // OMEdit's variable browser and *_info.json only by its transformational
-      // debugger, so the latter is written only when debugging is asked for
-      // (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
-      if Flags.isSet(Flags.OMEDIT) then
-        guid := System.getUUIDStr();
-        SerializeInitXML.simulationInitFile(simCode, guid);
-      end if;
+      // The wasm module carries its own metadata; *_info.json is only read by
+      // the transformational debugger, so it is written only when debugging is
+      // asked for (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
       if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
         SerializeModelInfo.serialize(infoSimCode, true);
       elseif System.regularFileExists(simCode.fileNamePrefix + "_info.json") then
@@ -777,7 +744,7 @@ algorithm
     case "wasm" algorithm
       // Standalone WASI command module (merged model + runtime); run on the
       // desktop with wasmtime. The module carries its own metadata, so no
-      // _init.xml is needed for a CLI simulate. emitStandalone records the error
+      // _init.bin is needed for a CLI simulate. emitStandalone records the error
       // and fails if lowering fails, instead of emitting a silent empty module.
       CodegenWasmJit.emitStandalone(simCode);
     then ();
@@ -1194,18 +1161,8 @@ algorithm
           end for;
         end if;
 
-        SerializeFmuInit.write(simCode, resourcesDir + simCode.fileNamePrefix + "_init.bin");
+        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin");
         SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-
-        SerializeSparsityPattern.serialize(simCode);
-        for jac in simCode.jacobianMatrices loop
-          if not listEmpty(jac.sparsity) then
-            fileName := simCode.fileNamePrefix + "_Jac" + jac.matrixName + ".bin";
-            if not System.rename(fileName, resourcesDir + fileName) then
-              Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_Jac" + jac.matrixName + ".bin file", sourceInfo());
-            end if;
-          end if;
-        end for;
 
         SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
         // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
@@ -1697,16 +1654,8 @@ algorithm
   end for;
 end copyFMUDocumentationResources;
 
-protected function callTargetTemplatesXML
-"Generate target code by passing the SimCode data structure to templates."
-  input SimCode.SimCode simCode;
-  input String target;
-algorithm
-  Tpl.tplNoret(CodegenXML.translateModel, simCode);
-end callTargetTemplatesXML;
-
 public function translateModel "
-  Entry point to translate a Modelica model for simulation / FMU / XML.
+  Entry point to translate a Modelica model for simulation / FMU.
   Called from other places in the compiler."
   output Boolean success;
   input TranslateModelKind kind;
@@ -1849,6 +1798,11 @@ algorithm
   end if;
 
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);
+  if Config.simCodeCranelift() then
+    // The compile of the native code after the templates is compile time.
+    System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+    CodegenWasmJit.nativeCompileDeferred();
+  end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, false);
 
   if not stringEmpty(flatString) and runSilent then
@@ -2034,10 +1988,6 @@ algorithm
           algorithm
 
             (libs,file_dir,timeSimCode,timeTemplates) := generateModelCodeFMU(dlow, initDAE, initDAE_lambda0, fmiDer, removedInitialEquationLst, SymbolTable.getAbsyn(), className, FMI.getFMIVersionString(), kind.kind, inFileNamePrefix, kind.targetName, inSimSettingsOpt, kind.translateOnly);
-          then (libs, file_dir, timeSimCode, timeTemplates);
-        case TranslateModelKind.XML()
-          algorithm
-            (libs, file_dir, timeSimCode, timeTemplates) := generateModelCodeXML(dlow, initDAE, initDAE_lambda0, removedInitialEquationLst, SymbolTable.getAbsyn(), className, inFileNamePrefix, inSimSettingsOpt);
           then (libs, file_dir, timeSimCode, timeTemplates);
         else
           algorithm

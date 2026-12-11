@@ -39,11 +39,6 @@
 
 #include "omc_error.h"
 
-static OMC_INLINE modelica_integer *integer_ptrget(const integer_array *a, size_t i)
-{
-  return ((modelica_integer *) a->data) + i;
-}
-
 static OMC_INLINE void integer_set(integer_array *a, size_t i, modelica_integer r)
 {
   ((modelica_integer *) a->data)[i] = r;
@@ -116,7 +111,7 @@ void copy_integer_array_data_mem(const integer_array source,
 {
     size_t i, nr_of_elements;
 
-    omc_assert_macro(base_array_ok(&source));
+    omc_check(base_array_ok(&source));
 
     nr_of_elements = base_array_nr_of_elements(source);
 
@@ -148,7 +143,7 @@ void create_integer_array_from_range(integer_array *dest, modelica_integer start
     size_t i;
     modelica_integer (*comp_func)(modelica_integer, modelica_integer);
 
-    omc_assert_macro(step != 0);
+    omc_check(step != 0);
 
     comp_func = (step > 0) ? &integer_le : &integer_ge;
     elements = comp_func(start, stop) ? (((stop - start) / step) + 1) : 0;
@@ -174,7 +169,7 @@ void fill_integer_array_from_range(integer_array *dest, modelica_integer start, 
     modelica_integer value = start;
     modelica_integer (*comp_func)(modelica_integer, modelica_integer);
 
-    omc_assert_macro(step != 0);
+    omc_check(step != 0);
 
     comp_func = (step > 0) ? &integer_le : &integer_ge;
     elements = comp_func(start, stop) ? (((stop - start) / step) + 1) : 0;
@@ -187,27 +182,6 @@ void fill_integer_array_from_range(integer_array *dest, modelica_integer start, 
 /*
  a[1:3] := b;
 */
-
-static inline modelica_integer* calc_integer_index_spec(int ndims, const _index_t* idx_vec,
-                                                        const integer_array * arr,
-                                                        const index_spec_t* spec)
-{
-    return integer_ptrget(arr, calc_base_index_spec(ndims, idx_vec, arr, spec));
-}
-
-/* Uses zero based indexing */
-modelica_integer* calc_integer_index(int ndims, const _index_t* idx_vec,
-                                     const integer_array * arr)
-{
-    return integer_ptrget(arr, calc_base_index(ndims, idx_vec, arr));
-}
-
-/* One based index*/
-modelica_integer* calc_integer_index_va(const integer_array * source,int ndims,
-                                        va_list ap)
-{
-    return integer_ptrget(source, calc_base_index_va(source, ndims, ap));
-}
 
 void print_integer_matrix(const integer_array * source)
 {
@@ -232,7 +206,7 @@ void print_integer_array(const integer_array * source)
 {
     _index_t i,j;
     modelica_integer *data;
-    omc_assert_macro(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     data = (modelica_integer *) source->data;
     if(source->ndims == 1) {
@@ -281,27 +255,6 @@ void put_integer_matrix_element(modelica_integer value, int r, int c,
     /* printf("Index %d\n",r*dest->dim_size[1]+c); */
 }
 
-/* Zero based index */
-void simple_indexed_assign_integer_array1(const integer_array * source,
-                                          int i1,
-                                          integer_array* dest)
-{
-    /* Assert that source has the correct dimension */
-    /* Assert that dest has the correct dimension */
-    integer_set(dest, i1, integer_get(*source, i1));
-}
-
-void simple_indexed_assign_integer_array2(const integer_array * source,
-                                          int i1, int i2,
-                                          integer_array* dest)
-{
-    size_t index;
-    /* Assert that source has correct dimension */
-    /* Assert that dest has correct dimension */
-    index = (i1 * source->dim_size[1]) + i2;
-    integer_set(dest, index, integer_get(*source, index));
-}
-
 void indexed_assign_integer_array(const integer_array source, integer_array* dest,
                                   const index_spec_t* dest_spec)
 {
@@ -339,13 +292,14 @@ void index_integer_array(const integer_array * source,
     _index_t* idx_vec1;
     _index_t* idx_vec2;
     _index_t* idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_vec2_buf, idx_size_buf;
     int j;
     int i;
 
-    omc_assert_macro(base_array_ok(source));
-    omc_assert_macro(base_array_ok(dest));
-    omc_assert_macro(index_spec_ok(source_spec));
-    omc_assert_macro(index_spec_fit_base_array(source_spec,source));
+    omc_check(base_array_ok(source));
+    omc_check(base_array_ok(dest));
+    omc_check(index_spec_ok(source_spec));
+    omc_check(index_spec_fit_base_array(source_spec,source));
     for(i = 0, j = 0; i < source->ndims; ++i) {
         if((source_spec->index_type[i] == 'W')
             ||
@@ -353,14 +307,14 @@ void index_integer_array(const integer_array * source,
             ++j;
         }
     }
-    omc_assert_macro(j == dest->ndims);
+    omc_check(j == dest->ndims);
     if (base_array_nr_of_elements(*dest) == 0) {
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims); /*indices in the source array*/
-    idx_vec2 = size_alloc(dest->ndims); /* indices in the destination array*/
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims); /*indices in the source array*/
+    idx_vec2 = omc_index_alloc(&idx_vec2_buf, dest->ndims); /* indices in the destination array*/
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for(i = 0; i < source->ndims; ++i) {
         idx_vec1[i] = 0;
@@ -409,8 +363,7 @@ void index_alloc_integer_array(const integer_array * source,
              const index_spec_t* source_spec,
              integer_array* dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_integer_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_integer));
     index_integer_array(source, source_spec, dest);
 }
 
@@ -420,7 +373,7 @@ void simple_index_alloc_integer_array1(const integer_array * source, int i1,
                                        integer_array* dest)
 {
     int i;
-    omc_assert_macro(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     dest->ndims = source->ndims - 1;
     dest->dim_size = size_alloc(dest->ndims);
@@ -443,21 +396,7 @@ void simple_index_integer_array1(const integer_array * source,
     size_t nr_of_elements = base_array_nr_of_elements(*dest);
     size_t off = nr_of_elements * i1;
 
-    omc_assert_macro(dest->ndims == (source->ndims - 1));
-
-    for(i = 0 ; i < nr_of_elements ; i++) {
-        integer_set(dest, i, integer_get(*source, off + i));
-    }
-}
-
-/* Returns dest := source[i1,i2,:,:...]*/
-void simple_index_integer_array2(const integer_array * source,
-                                 int i1, int i2,
-                                 integer_array* dest)
-{
-    size_t i;
-    size_t nr_of_elements = base_array_nr_of_elements(*dest);
-    size_t off = nr_of_elements * ((source->dim_size[1] * i1) + i2);
+    omc_check(dest->ndims == (source->ndims - 1));
 
     for(i = 0 ; i < nr_of_elements ; i++) {
         integer_set(dest, i, integer_get(*source, off + i));
@@ -469,8 +408,9 @@ void array_integer_array(integer_array* dest,int n,integer_array first,...)
     int i,j,c;
     va_list ap;
 
-    integer_array *elts=(integer_array*)malloc(sizeof(integer_array) * n);
-    omc_assert_macro(elts);
+    integer_array elts_local[8];
+    integer_array *elts = n <= 8 ? elts_local : (integer_array *)malloc(sizeof(integer_array) * n);
+    omc_check(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
     elts[0] = first;
@@ -479,26 +419,29 @@ void array_integer_array(integer_array* dest,int n,integer_array first,...)
     }
     va_end(ap);
 
-    check_base_array_dim_sizes(elts,n);
-
-    for(i = 0, c = 0; i < n; ++i) {
-        int m = base_array_nr_of_elements(elts[i]);
-        for(j = 0; j < m; ++j) {
-            integer_set(dest, c, integer_get(elts[i], j));
-            c++;
+    if (check_base_array_dim_sizes(elts, n)) {
+        for(i = 0, c = 0; i < n; ++i) {
+            int m = base_array_nr_of_elements(elts[i]);
+            for(j = 0; j < m; ++j) {
+                integer_set(dest, c, integer_get(elts[i], j));
+                c++;
+            }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 void array_alloc_integer_array(integer_array* dest,int n,
                                integer_array first,...)
 {
-    int i,j,c;
+    int i;
     va_list ap;
 
-    integer_array *elts=(integer_array*)malloc(sizeof(integer_array) * n);
-    omc_assert_macro(elts);
+    integer_array elts_local[8];
+    integer_array *elts = n <= 8 ? elts_local : (integer_array *)malloc(sizeof(integer_array) * n);
+    omc_check(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
     elts[0] = first;
@@ -507,28 +450,10 @@ void array_alloc_integer_array(integer_array* dest,int n,
     }
     va_end(ap);
 
-    check_base_array_dim_sizes(elts,n);
-
-    if(first.ndims == 1) {
-        alloc_integer_array(dest, 2, n, first.dim_size[0]);
-    } else if(first.ndims == 2) {
-        alloc_integer_array(dest, 3, n, first.dim_size[0], first.dim_size[1]);
-    } else if(first.ndims == 3) {
-        alloc_integer_array(dest, 4, n, first.dim_size[0], first.dim_size[1], first.dim_size[2]);
-    } else if(first.ndims == 4) {
-        alloc_integer_array(dest, 5, n, first.dim_size[0], first.dim_size[1], first.dim_size[2], first.dim_size[3]);
-    } else {
-        omc_assert_macro(0 && "Dimension size > 4 not impl. yet");
+    omc_array_alloc_arrays(dest, n, elts, sizeof(modelica_integer));
+    if (elts != elts_local) {
+        free(elts);
     }
-
-    for(i = 0, c = 0; i < n; ++i) {
-        int m = base_array_nr_of_elements(elts[i]);
-        for(j = 0; j < m; ++j) {
-            integer_set(dest, c, integer_get(elts[i], j));
-            c++;
-        }
-    }
-    free(elts);
 }
 
 /* array_alloc_scalar_integer_array
@@ -558,56 +483,21 @@ void cat_integer_array(int k, integer_array* dest, int n,
                     const integer_array* first,...)
 {
     va_list ap;
-    int i, j, r, c;
-    int n_sub = 1, n_super = 1;
-    int new_k_dim_size = 0;
-    const integer_array **elts = (const integer_array**)malloc(sizeof(integer_array *) * n);
+    int i;
+    integer_array elts_local[8];
+    integer_array *elts = n <= 8 ? elts_local : (integer_array *)malloc(sizeof(integer_array) * n);
 
-    omc_assert_macro(elts);
-    /* collect all array ptrs to simplify traversal.*/
+    omc_check(elts);
     va_start(ap, first);
-    elts[0] = first;
-
-    for(i = 1; i < n; i++) {
-        elts[i] = va_arg(ap,const integer_array*);
+    elts[0] = *first;
+    for (i = 1; i < n; i++) {
+        elts[i] = *va_arg(ap, const integer_array *);
     }
     va_end(ap);
-
-    /* check dim sizes of all inputs and dest */
-    omc_assert_macro(elts[0]->ndims >= k);
-    for(i = 0; i < n; i++) {
-        omc_assert_macro(dest->ndims == elts[i]->ndims);
-        for(j = 0; j < (k - 1); j++) {
-            omc_assert_macro(dest->dim_size[j] == elts[i]->dim_size[j]);
-        }
-        new_k_dim_size += elts[i]->dim_size[k-1];
-        for(j = k; j < elts[0]->ndims; j++) {
-            omc_assert_macro(dest->dim_size[j] == elts[i]->dim_size[j]);
-        }
+    omc_array_cat(k, dest, n, elts, sizeof(modelica_integer));
+    if (elts != elts_local) {
+        free(elts);
     }
-    omc_assert_macro(dest->dim_size[k-1] == new_k_dim_size);
-
-    /* calculate size of sub and super structure in 1-dim data representation */
-    for(i = 0; i < (k - 1); i++) {
-        n_super *= elts[0]->dim_size[i];
-    }
-    for(i = k; i < elts[0]->ndims; i++) {
-        n_sub *= elts[0]->dim_size[i];
-    }
-
-    /* concatenation along k-th dimension */
-    j = 0;
-    for(i = 0; i < n_super; i++) {
-        for(c = 0; c < n; c++) {
-            int n_sub_k = n_sub * elts[c]->dim_size[k-1];
-            for(r = 0; r < n_sub_k; r++) {
-                integer_set(dest, j,
-                            integer_get(*elts[c], r + (i * n_sub_k)));
-                j++;
-            }
-        }
-    }
-    free(elts);
 }
 
 /* function: cat_alloc_integer_array
@@ -620,56 +510,21 @@ void cat_alloc_integer_array(int k, integer_array* dest, int n,
                           const integer_array* first,...)
 {
     va_list ap;
-    int i, j, r, c;
-    int n_sub = 1, n_super = 1;
-    int new_k_dim_size = 0;
-    const integer_array **elts = (const integer_array**)malloc(sizeof(integer_array *) * n);
+    int i;
+    integer_array elts_local[8];
+    integer_array *elts = n <= 8 ? elts_local : (integer_array *)malloc(sizeof(integer_array) * n);
 
-    omc_assert_macro(elts);
-    /* collect all array ptrs to simplify traversal.*/
+    omc_check(elts);
     va_start(ap, first);
-    elts[0] = first;
-
-    for(i = 1; i < n; i++) {
-        elts[i] = va_arg(ap,const integer_array*);
+    elts[0] = *first;
+    for (i = 1; i < n; i++) {
+        elts[i] = *va_arg(ap, const integer_array *);
     }
     va_end(ap);
-
-    /* check dim sizes of all inputs */
-    omc_assert_macro(elts[0]->ndims >= k);
-    new_k_dim_size = elts[0]->dim_size[k-1];
-    for(i = 1; i < n; i++) {
-        omc_assert_macro(elts[0]->ndims == elts[i]->ndims);
-        for(j = 0; j < (k - 1); j++) {
-            omc_assert_macro(elts[0]->dim_size[j] == elts[i]->dim_size[j]);
-        }
-        new_k_dim_size += elts[i]->dim_size[k-1];
-        for(j = k; j < elts[0]->ndims; j++) {
-            omc_assert_macro(elts[0]->dim_size[j] == elts[i]->dim_size[j]);
-        }
+    omc_array_cat_alloc(k, dest, n, elts, sizeof(modelica_integer));
+    if (elts != elts_local) {
+        free(elts);
     }
-
-    /* calculate size of sub and super structure in 1-dim data representation */
-    for(i = 0; i < (k - 1); i++) {
-        n_super *= elts[0]->dim_size[i];
-    }
-    for(i = k; i < elts[0]->ndims; i++) {
-        n_sub *= elts[0]->dim_size[i];
-    }
-    omc_array_alloc_cat(dest, elts[0], k, new_k_dim_size, sizeof(modelica_integer));
-    /* concatenation along k-th dimension */
-    j = 0;
-    for(i = 0; i < n_super; i++) {
-        for(c = 0; c < n; c++) {
-            int n_sub_k = n_sub * elts[c]->dim_size[k-1];
-            for(r = 0; r < n_sub_k; r++) {
-                integer_set(dest, j,
-                            integer_get(*elts[c], r + (i * n_sub_k)));
-                j++;
-            }
-        }
-    }
-    free(elts);
 }
 
 void range_alloc_integer_array(modelica_integer start, modelica_integer stop, modelica_integer inc, integer_array* dest)
@@ -721,9 +576,9 @@ void add_integer_array(const integer_array * a, const integer_array * b, integer
     nr_of_elements = base_array_nr_of_elements(*a);
 
     /* Assert a and b are of the same size */
-    omc_assert_macro(base_array_nr_of_elements(*b) == nr_of_elements);
+    omc_check(base_array_nr_of_elements(*b) == nr_of_elements);
     /* Assert that dest are of correct size */
-    omc_assert_macro(base_array_nr_of_elements(*dest) == nr_of_elements);
+    omc_check(base_array_nr_of_elements(*dest) == nr_of_elements);
 
     for(i = 0; i < nr_of_elements; ++i) {
         integer_set(dest, i, integer_get(*a, i)+integer_get(*b, i));
@@ -746,29 +601,12 @@ void sub_integer_array(const integer_array * a, const integer_array * b, integer
     nr_of_elements = base_array_nr_of_elements(*a);
 
     /* Assert a and b are of the same size */
-    omc_assert_macro(base_array_nr_of_elements(*b) == nr_of_elements);
+    omc_check(base_array_nr_of_elements(*b) == nr_of_elements);
     /* Assert that dest are of correct size */
-    omc_assert_macro(base_array_nr_of_elements(*dest) == nr_of_elements);
+    omc_check(base_array_nr_of_elements(*dest) == nr_of_elements);
 
     for(i = 0; i < nr_of_elements; ++i) {
         integer_set(dest, i, integer_get(*a, i)-integer_get(*b, i));
-    }
-}
-
-void sub_integer_array_data_mem(const integer_array * a, const integer_array * b,
-                                modelica_integer* dest)
-{
-    size_t nr_of_elements;
-    size_t i;
-
-    nr_of_elements = base_array_nr_of_elements(*a);
-
-    /* Assert a and b are of the same size */
-    omc_assert_macro(base_array_nr_of_elements(*b) == nr_of_elements);
-    /* Assert that dest are of correct size */
-
-    for(i = 0; i < nr_of_elements; ++i) {
-        dest[i] = integer_get(*a, i) - integer_get(*b, i);
     }
 }
 
@@ -788,7 +626,7 @@ void mul_scalar_integer_array(modelica_integer a,const integer_array * b,integer
     nr_of_elements = base_array_nr_of_elements(*b);
 
     /* Assert that dest has correct size*/
-    omc_assert_macro(base_array_nr_of_elements(*dest) == nr_of_elements);
+    omc_check(base_array_nr_of_elements(*dest) == nr_of_elements);
 
     for(i=0; i < nr_of_elements; ++i) {
         integer_set(dest, i, a * integer_get(*b, i));
@@ -811,7 +649,7 @@ void mul_integer_array_scalar(const integer_array * a,modelica_integer b,integer
     nr_of_elements = base_array_nr_of_elements(*a);
 
     /* Assert that dest has correct size*/
-    omc_assert_macro(base_array_nr_of_elements(*dest) == nr_of_elements);
+    omc_check(base_array_nr_of_elements(*dest) == nr_of_elements);
 
     for(i=0; i < nr_of_elements; ++i) {
         integer_set(dest, i, integer_get(*a, i) * b);
@@ -854,10 +692,10 @@ modelica_integer mul_integer_scalar_product(const integer_array a, const integer
     modelica_integer res;
 
     /* Assert that a and b are vectors */
-    omc_assert_macro(a.ndims == 1);
-    omc_assert_macro(b.ndims == 1);
+    omc_check_return(a.ndims == 1, 0);
+    omc_check_return(b.ndims == 1, 0);
     /* Assert that vectors are of matching size */
-    omc_assert_macro(a.dim_size[0] == b.dim_size[0]);
+    omc_check_return(a.dim_size[0] == b.dim_size[0], 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
     res = 0;
@@ -902,11 +740,11 @@ void mul_integer_matrix_vector(const integer_array * a, const integer_array * b,
     modelica_integer tmp;
 
     /* Assert a matrix */
-    omc_assert_macro(a->ndims == 2);
+    omc_check(a->ndims == 2);
     /* Assert b vector */
-    omc_assert_macro(b->ndims == 1);
+    omc_check(b->ndims == 1);
     /* Assert dest correct size (a vector)*/
-    omc_assert_macro(dest->ndims == 1);
+    omc_check(dest->ndims == 1);
 
     i_size = a->dim_size[0];
     j_size = a->dim_size[1];
@@ -930,9 +768,9 @@ void mul_integer_vector_matrix(const integer_array * a, const integer_array * b,
     modelica_integer tmp;
 
     /* Assert a vector */
-    omc_assert_macro(a->ndims == 1);
+    omc_check(a->ndims == 1);
     /* Assert b matrix */
-    omc_assert_macro(b->ndims == 2);
+    omc_check(b->ndims == 2);
     /* Assert dest vector of correct size */
 
     i_size = b->dim_size[1];
@@ -949,18 +787,19 @@ void mul_integer_vector_matrix(const integer_array * a, const integer_array * b,
 
 integer_array mul_alloc_integer_matrix_product_smart(const integer_array a, const integer_array b)
 {
-    integer_array dest;
+    integer_array dest = {0};
+    if (!omc_matrix_product_fits(&a, &b)) {
+        return dest;
+    }
     if((a.ndims == 1) && (b.ndims == 2)) {
         simple_alloc_1d_integer_array(&dest,b.dim_size[1]);
         mul_integer_vector_matrix(&a,&b,&dest);
     } else if((a.ndims == 2) && (b.ndims == 1)) {
         simple_alloc_1d_integer_array(&dest,a.dim_size[0]);
         mul_integer_matrix_vector(&a,&b,&dest);
-    } else if((a.ndims == 2) && (b.ndims == 2)) {
+    } else {
         simple_alloc_2d_integer_array(&dest,a.dim_size[0],b.dim_size[1]);
         mul_integer_matrix_product(&a,&b,&dest);
-    } else {
-        omc_assert_macro(0 == "Invalid size of matrix");
     }
     return dest;
 }
@@ -974,7 +813,7 @@ void div_integer_array_scalar(const integer_array * a,modelica_integer b,integer
     nr_of_elements = base_array_nr_of_elements(*a);
 
     /* Assert that dest has correct size*/
-    omc_assert_macro(nr_of_elements == base_array_nr_of_elements(*dest));
+    omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
 
     for(i=0; i < nr_of_elements; ++i) {
         integer_set(dest, i, integer_get(*a, i)/b);
@@ -997,7 +836,7 @@ void division_integer_array_scalar(threadData_t *threadData, const integer_array
     nr_of_elements = base_array_nr_of_elements(*a);
 
     /* Assert that dest has correct size*/
-    omc_assert_macro(nr_of_elements == base_array_nr_of_elements(*dest));
+    omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
 
     for(i=0; i < nr_of_elements; ++i) {
         integer_set(dest, i, (modelica_integer)DIVISIONNOTIME(integer_get(*a, i),b,division_str));
@@ -1037,7 +876,7 @@ void pow_integer_array_scalar(const integer_array *a, modelica_integer b, intege
   size_t nr_of_elements = base_array_nr_of_elements(*a);
   size_t i;
 
-  omc_assert_macro(nr_of_elements == base_array_nr_of_elements(*dest));
+  omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
 
   for(i = 0; i < nr_of_elements; ++i) {
     integer_set(dest, i, (modelica_integer)pow(integer_get(*a, i), b));
@@ -1055,11 +894,11 @@ integer_array pow_alloc_integer_array_scalar(const integer_array a, modelica_int
 void exp_integer_array(const integer_array * a, modelica_integer n, integer_array* dest)
 {
     /* Assert n>=0 */
-    omc_assert_macro(n >= 0);
+    omc_check(n >= 0);
     /* Assert that a is a two dimensional square array */
-    omc_assert_macro((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
+    omc_check((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
     /* Assert that dest is a two dimensional square array with the same size as a */
-    omc_assert_macro((dest->ndims == 2) && (dest->dim_size[0] == dest->dim_size[1]) && (a->dim_size[0] == dest->dim_size[0]));
+    omc_check((dest->ndims == 2) && (dest->dim_size[0] == dest->dim_size[1]) && (a->dim_size[0] == dest->dim_size[0]));
 
     if(n==0) {
         identity_integer_array(a->dim_size[0],dest);
@@ -1181,8 +1020,8 @@ void size_integer_array(const integer_array * a, integer_array* dest)
 {
     int i;
 
-    omc_assert_macro(dest->ndims == 1);
-    omc_assert_macro(dest->dim_size[0] == a->ndims);
+    omc_check(dest->ndims == 1);
+    omc_check(dest->dim_size[0] == a->ndims);
 
     for(i = 0 ; i < a->ndims ; i++) {
         integer_set(dest, i, a->dim_size[i]);
@@ -1191,8 +1030,8 @@ void size_integer_array(const integer_array * a, integer_array* dest)
 
 modelica_integer scalar_integer_array(const integer_array * a)
 {
-    omc_assert_macro(base_array_ok(a));
-    omc_assert_macro(base_array_one_element_ok(a));
+    omc_check_return(base_array_ok(a), 0);
+    omc_check_return(base_array_one_element_ok(a), 0);
 
     return integer_get(*a, 0);
 }
@@ -1209,12 +1048,6 @@ void vector_integer_array(const integer_array * a, integer_array* dest)
     }
 }
 
-void vector_integer_scalar(modelica_integer a,integer_array* dest)
-{
-    /* Assert that dest is a 1-vector */
-    integer_set(dest, 0, a);
-}
-
 void matrix_integer_array(const integer_array * a, integer_array* dest)
 {
     size_t i, cnt;
@@ -1229,14 +1062,6 @@ void matrix_integer_array(const integer_array * a, integer_array* dest)
     }
 }
 
-void matrix_integer_scalar(modelica_integer a,integer_array* dest)
-{
-    dest->ndims = 2;
-    dest->dim_size[0] = 1;
-    dest->dim_size[1] = 1;
-    integer_set(dest, 0, a);
-}
-
 /* function: transpose_alloc_integer_array
  *
  * Implementation of transpose(A) for matrix A. Same as transpose_integer_array
@@ -1249,7 +1074,7 @@ void transpose_alloc_integer_array(const integer_array * a, integer_array* dest)
 
     /* transpose only valid for matrices.*/
 
-    omc_assert_macro(a->ndims == 2);
+    omc_check(a->ndims == 2);
     dest->dim_size[0]=a->dim_size[1];
     dest->dim_size[1]=a->dim_size[0];
     dest->ndims = 2;
@@ -1274,48 +1099,18 @@ void transpose_integer_array(const integer_array * a, integer_array* dest)
         return;
     }
 
-    omc_assert_macro(a->ndims==2 && dest->ndims==2);
+    omc_check(a->ndims==2 && dest->ndims==2);
 
     n = a->dim_size[0];
     m = a->dim_size[1];
 
-    omc_assert_macro(dest->dim_size[0] == m && dest->dim_size[1] == n);
+    omc_check(dest->dim_size[0] == m && dest->dim_size[1] == n);
 
     for(i = 0; i < n; ++i) {
         for(j = 0; j < m; ++j) {
             integer_set(dest, (j * n) + i, integer_get(*a, (i * m) + j));
         }
     }
-}
-
-void outer_product_integer_array(const integer_array * v1,const integer_array * v2, integer_array* dest)
-{
-  size_t i;
-  size_t j;
-  size_t number_of_elements_a;
-  size_t number_of_elements_b;
-
-  number_of_elements_a = base_array_nr_of_elements(*v1);
-  number_of_elements_b = base_array_nr_of_elements(*v2);
-
-  /* Assert a is a vector */
-  /* Assert b is a vector */
-
-  for(i = 0; i < number_of_elements_a; ++i) {
-    for(j = 0; j < number_of_elements_b; ++j) {
-      integer_set(dest, (i * number_of_elements_b) + j, integer_get(*v1, i)*integer_get(*v2, j));
-    }
-  }
-}
-
-void outer_product_alloc_integer_array(const integer_array* v1, const integer_array* v2, integer_array* dest)
-{
-  size_t dim1,dim2;
-  omc_assert_macro(base_array_ok(v1));
-  dim1 = base_array_nr_of_elements(*v1);
-  dim2 = base_array_nr_of_elements(*v2);
-  alloc_integer_array(dest,dim1,dim2);
-  outer_product_integer_array(v1,v2,dest);
 }
 
 /* Fills an array with a value. */
@@ -1338,11 +1133,11 @@ void identity_integer_array(int n, integer_array* dest)
     int i;
     int j;
 
-    omc_assert_macro(base_array_ok(dest));
+    omc_check(base_array_ok(dest));
 
     /* Check that dest size is ok */
-    omc_assert_macro(dest->ndims==2);
-    omc_assert_macro((dest->dim_size[0]==n) && (dest->dim_size[1]==n));
+    omc_check(dest->ndims==2);
+    omc_check((dest->dim_size[0]==n) && (dest->dim_size[1]==n));
 
     for(i = 0; i < (n * n); ++i) {
         integer_set(dest, i, 0);
@@ -1383,12 +1178,12 @@ void diagonal_integer_array(const integer_array * v,integer_array* dest)
     size_t n;
 
     /* Assert that v is a vector */
-    omc_assert_macro(v->ndims == 1);
+    omc_check(v->ndims == 1);
 
     /* Assert that dest is a nxn matrix */
     n = v->dim_size[0];
-    omc_assert_macro(dest->ndims == 2);
-    omc_assert_macro((dest->dim_size[0] == n) && (dest->dim_size[1] == n));
+    omc_check(dest->ndims == 2);
+    omc_check((dest->dim_size[0] == n) && (dest->dim_size[1] == n));
 
     diagonal_integer_array_impl(v, dest);
 }
@@ -1398,7 +1193,7 @@ void diagonal_alloc_integer_array(const integer_array* v, integer_array* dest)
     size_t n;
 
     /* Assert that v is a vector */
-    omc_assert_macro(v->ndims == 1);
+    omc_check(v->ndims == 1);
 
     /* Allocate a n*n matrix and fill it. */
     n = v->dim_size[0];
@@ -1434,7 +1229,7 @@ modelica_integer max_integer_array(const integer_array a)
     size_t nr_of_elements;
     modelica_integer max_element = MODELICA_INT_MIN;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -1456,7 +1251,7 @@ modelica_integer min_integer_array(const integer_array a)
   size_t nr_of_elements;
   modelica_integer min_element = MODELICA_INT_MAX;
 
-  omc_assert_macro(base_array_ok(&a));
+  omc_check_return(base_array_ok(&a), 0);
 
   nr_of_elements = base_array_nr_of_elements(a);
 
@@ -1478,7 +1273,7 @@ modelica_integer sum_integer_array(const integer_array a)
     size_t nr_of_elements;
     modelica_integer sum = 0;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -1495,7 +1290,7 @@ modelica_integer product_integer_array(const integer_array a)
     size_t nr_of_elements;
     modelica_integer product = 1;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -1519,9 +1314,9 @@ void symmetric_integer_array(const integer_array * a,integer_array* dest)
     size_t n;
 
     /* Assert that a is a two dimensional square array */
-    omc_assert_macro((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
+    omc_check((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
     /* Assert that dest is a two dimensional square array with the same size as a */
-    omc_assert_macro((dest->ndims == 2) && (dest->dim_size[0] == dest->dim_size[1]) && (a->dim_size[0] == dest->dim_size[0]));
+    omc_check((dest->ndims == 2) && (dest->dim_size[0] == dest->dim_size[1]) && (a->dim_size[0] == dest->dim_size[0]));
 
     n = a->dim_size[0];
     for(i = 0; i < n; ++i) {
@@ -1592,7 +1387,7 @@ void pack_alloc_integer_array(integer_array *a, integer_array *dest)
     omc_array_retain(dest);
   } else {
     /* We only handle the case where int is smaller than modelica_integer. */
-    omc_assert_macro(sizeof(int) < sizeof(modelica_integer));
+    omc_check(sizeof(int) < sizeof(modelica_integer));
 
     /* Allocate a new array. */
     omc_array_alloc_like(dest, a, sizeof(modelica_integer));

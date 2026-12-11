@@ -79,12 +79,10 @@ set(OMC_MM_ALWAYS_SOURCES
 
 # Only files needed for compiling MetaModelica
 # "Template";
-    ${OMC_GENERATED_MO_DIR}/Template/AbsynDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
     ${OMC_GENERATED_MO_DIR}/Template/DAEDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/ExpressionDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SCodeDumpTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
     ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo
@@ -211,7 +209,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Uncertainties.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Vectorization.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/VisualXML.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/XMLDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ZeroCrossings.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
@@ -351,8 +348,6 @@ set(OMC_MM_BACKEND_SOURCES
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/CevalScriptOMSimulator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ProbeTree.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Script/Refactor.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Script/RewriteRules.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Figaro.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/BlockCallRewrite.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Binding.mo
@@ -371,9 +366,8 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmSimCodeMain.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ParamDeps.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeFmuInit.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeInitXML.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeInitBin.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeModelInfo.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeSparsityPattern.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeTaskSystemInfo.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeMain.mo
@@ -382,7 +376,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeUtilShared.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ReduceDAE.mo
 
-    ${OMC_GENERATED_MO_DIR}/Template/AbsynJLDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenC.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenEmbeddedC.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenESP32.mo
@@ -399,11 +392,9 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCppHpcom.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenXML.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphvizDump.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphMLDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SimCodeDump.mo
-    ${OMC_GENERATED_MO_DIR}/Template/VisualXMLTpl.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Autoconf.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTreeString.mo

@@ -1,0 +1,54 @@
+// name:      ResidualErrorInTask
+// keywords:  parmodauto threadData nonlinear system residual error
+// status:    correct
+// cflags:
+//
+// The residuals raise errors (log of a negative number) during the Newton
+// iterations, and the solvers recover from them. Without clustering, each
+// system is a task and the tasks run on several threads. The parallel
+// simulation must give the result of the sequential one.
+//
+
+loadString("
+model ResidualErrorInTask
+  parameter Integer n = 8;
+  Real x[n](each start = 1, each fixed = true);
+  Real y[n](each start = 1);
+equation
+  for i in 1:n loop
+    log(y[i]) + 0.1*y[i] = 3*sin(50*time + i);
+    der(x[i]) = -x[i] + 1e-6*y[i];
+  end for;
+end ResidualErrorInTask;
+");
+getErrorString();
+
+echo(false);
+
+setCommandLineOptions("--simCodeTarget=C");
+resSeq := simulate(ResidualErrorInTask, stopTime=1, fileNamePrefix="ResidualErrorInTask_seq");
+setCommandLineOptions("--parmodauto");
+resPar := simulate(ResidualErrorInTask, stopTime=1, simflags="-parmodNumThreads=4 -parmodClustering=none");
+seqOk := resSeq.resultFile <> "";
+parOk := resPar.resultFile <> "";
+(equal, failVars) := diffSimulationResults("ResidualErrorInTask_res.mat", "ResidualErrorInTask_seq_res.mat", "", relTol = 1e-8, relTolDiffMinMax = 1e-8, vars = {"x[1]", "x[3]", "x[8]", "y[1]", "y[3]", "y[8]"});
+err := getErrorString();
+
+echo(true);
+
+seqOk;
+parOk;
+equal;
+failVars;
+err;
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// true
+// {}
+// ""
+// endResult

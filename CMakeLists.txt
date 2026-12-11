@@ -29,6 +29,7 @@ set(OPENMODELICA_NEW_CMAKE_BUILD ON)
 include(cmake/omc_utils.cmake)
 include(cmake/omc_job_server.cmake)
 include(cmake/omc_target_info.cmake)
+include(cmake/omc_target_cpu.cmake)
 include(cmake/omc_check_exists.cmake)
 
 ## Get the revision info. The version is saved in the variable SOURCE_REVISION
@@ -47,6 +48,8 @@ include(cmake/omc_cargo_vendor.cmake)
 
 ## Source hygiene targets (bom-error, utf8-error, tab-error, spellcheck, ...).
 include(cmake/omc_source_checks.cmake)
+
+include(cmake/OMCOpenBLAS.cmake)
 
 # Building for MSVC (natively or with the xwin toolchain): fetch PThreads4W and OpenBLAS.
 # Before OMCPThreads.cmake, which find_package(pthreads CONFIG REQUIRED).
@@ -198,7 +201,7 @@ omc_add_to_report(OM_COMPILER_CACHE)
 ## If you need to use a different C++ standard for parts of OpenModelica, you can
 ## of course override this in the corresponding directory's CMake file.
 set(CMAKE_CXX_STANDARD 17)
-set(CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 ## Make sure we do not start relying on extensions down the road.
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -283,9 +286,12 @@ else()
 endif()
 message(STATUS "CMAKE_INSTALL_INCLUDEDIR: ${CMAKE_INSTALL_INCLUDEDIR}")
 
-# windows-deps.cmake deferred these until the install dirs were final.
+# windows-deps.cmake and OMCOpenBLAS.cmake deferred these until the install dirs were final.
 if(COMMAND om_windows_deps_install)
   om_windows_deps_install()
+endif()
+if(COMMAND om_openblas_install)
+  om_openblas_install()
 endif()
 
 # On macOS we want BUNDLEs (.app) to go to an 'Applications/' directory instead of a 'bin/' directory
@@ -408,6 +414,14 @@ if(OM_ENABLE_OMSIMULATOR)
   if(MSVC AND CMAKE_C_COMPILER_ID MATCHES "Clang")
     target_compile_options(fmi4c PRIVATE -Wno-implicit-function-declaration)
   endif()
+endif()
+
+# moc turns -I<dir>/QtFoo.framework into -F <dir> only when moc itself runs on
+# macOS. Qt 6.12 kits have no .framework/Headers include dirs, from which
+# AUTOMOC would also add -F, so a cross build from Linux must add it.
+if(APPLE AND NOT CMAKE_HOST_APPLE AND (OM_ENABLE_OMEDIT OR OM_ENABLE_OMNOTEBOOK OR OM_ENABLE_OMSHELL OR OM_ENABLE_OMSENS_QT))
+  find_package(Qt6 REQUIRED COMPONENTS Core)
+  list(APPEND CMAKE_AUTOMOC_MOC_OPTIONS "-F${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBS}")
 endif()
 
 # OMPlot provides OMPlotLib and the omqwt target, needed by OMEdit and

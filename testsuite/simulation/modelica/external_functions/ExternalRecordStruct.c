@@ -44,7 +44,8 @@ double ers_sum(const struct Inner *a, size_t n)
   return s;
 }
 
-double ers_tagged(const struct MyComp_Tagged *r)
+/* static: called through the code that includes it */
+static double ers_tagged(const struct MyComp_Tagged *r)
 {
   return r->val + 10 * r->cnt;
 }

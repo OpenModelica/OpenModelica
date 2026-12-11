@@ -196,6 +196,8 @@ blobs_ondemand! {env!("OMC_WASI_BLOB_DIR"),
     /// The ModelicaUtilities.h functions for a host-free FMU, whose libraries
     /// cannot import them from a host.
     MODELICA_UTILITIES_DYLINK = "ModelicaUtilities.wasm";
+    /// The array and string functions of the C runtime.
+    DATA_TYPES_DYLINK = "OpenModelicaDataTypes.wasm";
 }
 
 blobs! {env!("OMC_WASI_BLOB_DIR"),
@@ -207,12 +209,14 @@ blobs! {env!("OMC_WASI_BLOB_DIR"),
 }
 
 /// The shared libraries omc carries, by the file name `dylink.0` NEEDED uses:
-/// LAPACK, which needs no libc, and the ModelicaUtilities.h functions. The
-/// libraries' own C code, the MSL's included, and their libc come with them.
-/// Nothing here is linked unconditionally; see `dylink::libraries_for`.
+/// LAPACK, which needs no libc, the ModelicaUtilities.h functions and the data
+/// types of the C runtime. The libraries' own C code, the MSL's included, and
+/// their libc come with them. Nothing here is linked unconditionally; see
+/// `dylink::libraries_for`.
 pub const EXT_FAMILY: &[(&str, fn() -> &'static [u8])] = &[
     ("liblapack.wasm", LAPACK_DYLINK),
     ("ModelicaUtilities.wasm", MODELICA_UTILITIES_DYLINK),
+    ("OpenModelicaDataTypes.wasm", DATA_TYPES_DYLINK),
 ];
 
 /// The bytes of a library named by [`EXT_FAMILY`] or a NEEDED entry.

@@ -34,7 +34,7 @@ val(z[3], 1, "resizableReverseRange_res.mat");
 // Result:
 // true
 // ""
-// {"resizableReverseRange", "resizableReverseRange_init.xml"}
+// {"resizableReverseRange", "resizableReverseRange_init.bin"}
 // ""
 // 0
 // 1.0

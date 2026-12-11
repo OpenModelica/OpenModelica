@@ -1,7 +1,6 @@
 // Tests for crate::Dump::unparseStr
 //
-// The Rust source is auto-generated from:
-//   ~/OpenModelica/OMCompiler/Compiler/ModelicaBuiltin.mo (and AbsynDumpTpl.tpl)
+// unparseStr is implemented in Dump.handwritten.rs.
 //
 // unparseStr round-trips a parsed Absyn::Program back to Modelica source text.
 // Tests here parse a small model string, call unparseStr, and assert properties

@@ -276,6 +276,8 @@ endif()
 #     compiler front-end, which dominates the build of the huge generated crates
 #     (their dependency chain is near-linear, so the front-ends sit on the serial
 #     critical path). Off by default; needs the nightly toolchain.
+#   * OM_TARGET_CPU (cmake/omc_target_cpu.cmake): -Ctarget-cpu, here for the host
+#     or else for RUST_OMC_TARGET.
 option(RUST_OMC_MOLD "Link the native cargo builds with mold when found on PATH." ON)
 set(RUST_OMC_THREADS "0" CACHE STRING
     "If >0, pass rustc -Zthreads=N to parallelise the compiler front-end (nightly only).")
@@ -288,6 +290,14 @@ if(RUST_OMC_MOLD)
 endif()
 if(RUST_OMC_THREADS GREATER 0)
   list(APPEND _rust_host_rustflags "-Zthreads=${RUST_OMC_THREADS}")
+endif()
+if(RUST_OMC_TARGET)
+  omc_cargo_target_cpu_env(_rust_cpu_env)
+  if(_rust_cpu_env)
+    list(APPEND CARGO_ENV "${_rust_cpu_env}")
+  endif()
+elseif(OM_TARGET_CPU)
+  list(APPEND _rust_host_rustflags "-Ctarget-cpu=${OM_TARGET_CPU}")
 endif()
 if(_rust_host_rustflags)
   execute_process(COMMAND ${CARGO_EXECUTABLE} -vV
@@ -1338,8 +1348,7 @@ function(omc_rust_setup_codegen)
   string(REPLACE ";" "," SUSAN_RUST_LIST "${SUSAN_RUST_PACKAGES}")
   # Strip unused `import X;` from the Susan-generated *.mo before transpiling:
   # mmtorust lowers every import to a `use crate::X`, so an unused import
-  # becomes a `use` of a crate the target does not depend on (e.g.
-  # `openmodelica_backend::SimCodeUtil` in openmodelica_codegen_xml). CI runs
+  # becomes a `use` of a crate the target does not depend on. CI runs
   # the same script over the hand-written sources. It exits non-zero when it
   # removes something, so `|| true` keeps the build going. Skipped on Windows,
   # where `bash` is at best the WSL launcher.
@@ -2665,6 +2674,7 @@ function(omc_rust_setup_wasm)
     COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_WASM_BLOB_DIR}/liblapack.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/libc_pic.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/ModelicaUtilities.wasm
+            ${RUST_OMC_WASM_BLOB_DIR}/OpenModelicaDataTypes.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/index.json
             ${_web_dir}/wasm-blobs/
     ${_web_launcher_extra}

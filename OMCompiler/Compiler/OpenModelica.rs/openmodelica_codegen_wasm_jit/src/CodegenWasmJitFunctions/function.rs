@@ -91,7 +91,7 @@ fn has_flat_locals(f: &SimCodeFunction::Function::Function) -> bool {
         .any(|v| var_name_ty(v).is_ok_and(|(_, t)| flat_fields(&t).is_some()))
 }
 
-fn function_path(f: &SimCodeFunction::Function::Function) -> String {
+pub(crate) fn function_path(f: &SimCodeFunction::Function::Function) -> String {
     use SimCodeFunction::Function::Function as F;
     let path = match f {
         F::FUNCTION { name, .. }
@@ -106,7 +106,9 @@ fn function_path(f: &SimCodeFunction::Function::Function) -> String {
 }
 
 /// The scalar Real, Integer and Boolean inputs, as `SimCodeFunctionUtil.functionBodyContext`.
-fn assert_inputs(args: &metamodelica::List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>) -> Vec<DAE::Exp> {
+pub(super) fn assert_inputs(
+    args: &metamodelica::List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>,
+) -> Vec<DAE::Exp> {
     (&**args)
         .into_iter()
         .filter_map(|v| match &**v {
@@ -171,7 +173,7 @@ fn compile_function_body(
         }
     }
     let n_params = idx;
-    let mut extra_locals: Vec<we::ValType> = Vec::new();
+    let mut extra_locals: Vec<VTy> = Vec::new();
     let mut outputs: Vec<(u32, SigTy)> = Vec::new();
     let mut flat_outs: Vec<Option<String>> = Vec::new();
     // Array locals/outputs to allocate at function entry (see `emit_array_alloc`):
@@ -181,7 +183,7 @@ fn compile_function_body(
     // A flat output or local, unless the name is already taken.
     let mut intern_flat = |v: &SimCodeFunction::Variable::Variable,
                            idx: &mut u32,
-                           extra_locals: &mut Vec<we::ValType>,
+                           extra_locals: &mut Vec<VTy>,
                            locals: &HashMap<String, (u32, SigTy)>|
      -> Result<Option<String>> {
         let (name, sty) = var_name_ty(v)?;
@@ -195,7 +197,7 @@ fn compile_function_body(
             let vars = fields
                 .iter()
                 .map(|(_, t)| {
-                    extra_locals.push(t.wty().val());
+                    extra_locals.push(t.vty());
                     *idx += 1;
                     *idx - 1
                 })
@@ -261,6 +263,10 @@ fn compile_function_body(
         flat_outs,
         flat_results: mode == FlatMode::Variant,
         size_locals: Default::default(),
+        thread_data: 1,
+        native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     };
     borrow_record_params(&mut ctx, functionArguments, Some(body))?;
     // In declaration order, like C's `varInit` loop: a declaration's dimensions
@@ -285,14 +291,7 @@ fn compile_function_body(
     push_outputs(&mut ctx)?;
     ctx.emit(we::Instruction::End);
 
-    let FnCtx {
-        extra_locals, instrs, ..
-    } = ctx;
-    let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(ctx.into_function())
 }
 
 /// MLS 3.7, 12.9.8: an external object constructor returns a null pointer to
@@ -366,7 +365,7 @@ fn compile_external_function(
         idx += 1;
     }
     let n_params = idx;
-    let mut extra_locals: Vec<we::ValType> = Vec::new();
+    let mut extra_locals: Vec<VTy> = Vec::new();
     let mut outputs: Vec<(u32, SigTy)> = Vec::new();
     // Output arrays are pre-allocated at entry and passed to the C call as a pointer
     // (filled in place natively / copied back on web); collect them for allocation.
@@ -402,6 +401,10 @@ fn compile_external_function(
         flat_outs: Vec::new(),
         flat_results: false,
         size_locals: Default::default(),
+        thread_data: 1,
+        native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     };
     borrow_record_params(&mut ctx, funArgs, None)?;
     for v in &**variableDeclarations {
@@ -497,14 +500,7 @@ fn compile_external_function(
             release_heap_locals(&mut ctx)?;
             push_outputs(&mut ctx)?;
             ctx.emit(we::Instruction::End);
-            let FnCtx {
-                extra_locals, instrs, ..
-            } = ctx;
-            let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-            for i in &instrs {
-                func.instruction(i);
-            }
-            return Ok(func);
+            return Ok(ctx.into_function());
         }
         let results = emit_general_external_call(&mut ctx, &sig.name, &input_args)?;
         // The declared output each wasm result feeds, in result order: the C
@@ -548,7 +544,7 @@ fn compile_external_function(
                     ));
                     return Err("CodegenWasmJit: external output field on a non-record");
                 };
-                let vt = ctx.alloc_temp(results[k].wty());
+                let vt = ctx.alloc_temp(results[k].vty());
                 ctx.emit(we::Instruction::LocalSet(vt));
                 store_fresh_into_field(&mut ctx, out_idx, fields, &field, vt)?;
                 continue;
@@ -573,14 +569,7 @@ fn compile_external_function(
     push_outputs(&mut ctx)?;
     ctx.emit(we::Instruction::End);
 
-    let FnCtx {
-        extra_locals, instrs, ..
-    } = ctx;
-    let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(ctx.into_function())
 }
 
 /// Record parameters are borrowed from the caller. One the body assigns to is
@@ -716,7 +705,7 @@ fn var_slot(ctx: &FnCtx, v: &SimCodeFunction::Variable::Variable) -> Option<u32>
 /// construction (C's `<Rec>_construct`), then the default binding. A
 /// `bind_from_outside` variable gets only its allocation; an already-initialized
 /// slot is skipped.
-fn init_var(
+pub(super) fn init_var(
     ctx: &mut FnCtx,
     v: &SimCodeFunction::Variable::Variable,
     array_allocs: &mut Vec<(u32, Arc<SigTy>, Vec<metamodelica::Ref<DAE::Dimension>>)>,
@@ -769,6 +758,7 @@ fn init_var(
     // the literal alive, so the local borrows it and every read retains as usual.
     if matches!(kind, DAE::VarKind::CONST)
         && !*bind_from_outside
+        && !ctx.c_mode()
         && let Some(val) = value
         && shared_lits::is_shared(val)
     {
@@ -944,7 +934,7 @@ pub(super) fn release_heap_locals(ctx: &mut FnCtx) -> Result<()> {
 
 /// Name and Modelica type of a `VARIABLE` (combining `ty` and `instDims`; see
 /// [`variable_sigty`]). The name must be a plain `CREF_IDENT`.
-pub(super) fn var_name_ty(v: &SimCodeFunction::Variable::Variable) -> Result<(String, SigTy)> {
+pub(crate) fn var_name_ty(v: &SimCodeFunction::Variable::Variable) -> Result<(String, SigTy)> {
     match v {
         SimCodeFunction::Variable::Variable::VARIABLE { name, ty, instDims, .. } => {
             Ok((cref_ident(name)?, variable_sigty(ty, instDims)?))

@@ -40,7 +40,6 @@ import CodegenCppCommon.*;
 import CodegenUtil.*;
 import CodegenUtilSimulation.*;
 import CodegenCppInit.*;
-import ExpressionDumpTpl;
 
 //
 //  Generates Modelica system class with the fowling inheritance structure
@@ -2932,10 +2931,10 @@ end subIteratorCpp;
 template functionBodies(list<SimCodeFunction.Function> functions, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates the body for a set of functions."
 ::=
-  (functions |> fn => functionBody(fn, false,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ;separator="\n")
+  (functions |> fn => functionBody(fn, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ;separator="\n")
 end functionBodies;
 
-template functionBody(SimCodeFunction.Function fn, Boolean inFunc, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
+template functionBody(SimCodeFunction.Function fn, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates the body for a function."
 ::=
 match fn
@@ -2963,8 +2962,8 @@ match fn
        else
  /* end workarround */
   match fn
-  case fn as FUNCTION(__)           then functionBodyRegularFunction(fn, inFunc,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  case fn as EXTERNAL_FUNCTION(__)  then functionBodyExternalFunction(fn, inFunc,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
+  case fn as FUNCTION(__)           then functionBodyRegularFunction(fn, simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
+  case fn as EXTERNAL_FUNCTION(__)  then functionBodyExternalFunction(fn, simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
   case fn as RECORD_CONSTRUCTOR(__) then functionBodyRecordConstructor(fn,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace,useFlatArrayNotation)
 end functionBody;
 
@@ -3232,7 +3231,7 @@ template extReturnType(SimExtArg extArg)
   match extArg
   case ex as SIMEXTARG(__)    then extType2(type_,true /*Treat this as an input (pass by value)*/,false)
   case SIMNOEXTARG(__)  then "void"
-  case SIMEXTARGEXP(__) then CodegenCppCommon.error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case SIMEXTARGEXP(__) then CodegenCppCommon.error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   else CodegenCppCommon.error(sourceInfo(), "Unsupported return argument")
 end extReturnType;
 
@@ -3465,7 +3464,7 @@ case EXTERNAL_FUNCTION(outVars=var::_) then
   >>
 end functionHeaderRegularFunction3;
 
-template functionBodyRegularFunction(SimCodeFunction.Function fn, Boolean inFunc, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
+template functionBodyRegularFunction(SimCodeFunction.Function fn, SimCode simCode, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates the body for a Modelica/MetaModelica function."
 ::=
 match fn
@@ -3514,22 +3513,11 @@ case FUNCTION(__) then
     while(false);
     <%outVarAssign%>
   }
-
-  <% if inFunc then
-  <<
-  int in_<%fname%>(type_description * inArgs, type_description * outVar)
-  {
-    <%functionArguments |> var => '<%funArgDefinition2(var, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>;' ;separator="\n"%>
-    <%if outVars then '<%retType%> out;'%>
-    return 0;
-  }
-  >>
-  %>
   >>
 end functionBodyRegularFunction;
 
 
-template functionBodyExternalFunction(SimCodeFunction.Function fn, Boolean inFunc,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
+template functionBodyExternalFunction(SimCodeFunction.Function fn, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
  "Generates the body for an external function (just a wrapper)."
 ::=
 match fn
@@ -3615,21 +3603,6 @@ case efn as EXTERNAL_FUNCTION(extArgs=extArgs) then
   ptrT_<%extFunctionName(extName, language)%> ptr_<%extFunctionName(extName, language)%>=NULL;
   >> %>
   <%fnBody%>
-
-  <% if inFunc then
-  <<
-  int in_<%fname%>(type_description * inArgs, type_description * outVar)
-  {
-    <%funArgs |> VARIABLE(__) => '<%expTypeArrayIf(ty)%> <%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>;' ;separator="\n"%>
-    <%retType%> out;
-    <%funArgs |> arg as VARIABLE(__) => readInVar(arg,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ;separator="\n"%>
-    MMC_TRY_TOP()
-    out = _<%fname%>(<%funArgs |> VARIABLE(__) => contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ;separator=", "%>);
-    MMC_CATCH_TOP(return 1)
-    <%outVars |> var as VARIABLE(__) hasindex i1 fromindex 1 => writeOutVar(var, i1) ;separator="\n";empty%>
-    return 0;
-  }
-  >> %>
   >>
 end functionBodyExternalFunction;
 
@@ -3648,88 +3621,6 @@ template funArgName(Variable var)
   case VARIABLE(__) then contextCref2(name,contextFunction)
   case FUNCTION_PTR(__) then '_' + name
 end funArgName;
-
-template writeOutVar(Variable var, Integer index)
- "Generates code for writing a variable to outVar."
-
-::=
-  match var
-  case VARIABLE(ty=T_COMPLEX(complexClassType=RECORD(__))) then
-    <<
-    write_modelica_record(outVar, <%writeOutVarRecordMembers(ty, index, "")%>);
-    >>
-  case VARIABLE(__) then
-
-    <<
-    write_<%varType(var)%>(outVar, &out.targTest8<%index%>);
-    >>
-end writeOutVar;
-
-
-template writeOutVarRecordMembers(Type type, Integer index, String prefix)
- "Helper to writeOutVar."
-::=
-match type
-case T_COMPLEX(varLst=vl, complexClassType = n) then
-  let basename = underscorePath(ClassInfUtil.getStateName(n))
-  let args = (vl |> subvar as TYPES_VAR(__) =>
-      match ty case T_COMPLEX(__) then
-        let newPrefix = '<%prefix%>.<%subvar.name%>'
-        '<%expTypeRW(ty)%>, <%writeOutVarRecordMembers(ty, index, newPrefix)%>'
-      else
-        '<%expTypeRW(ty)%>, &(out.targTest7<%index%><%prefix%>.<%subvar.name%>)'
-    ;separator=", ")
-  <<
-  &<%basename%>__desc<%if args then ', <%args%>'%>, TYPE_DESC_NONE
-  >>
-end writeOutVarRecordMembers;
-template expTypeRW(DAE.Type type)
- "Helper to writeOutVarRecordMembers."
-::=
-  match type
-  case T_INTEGER(__)         then "TYPE_DESC_INT"
-  case T_REAL(__)        then "TYPE_DESC_REAL"
-  case T_STRING(__)      then "TYPE_DESC_STRING"
-  case T_BOOL(__)        then "TYPE_DESC_BOOL"
-  case T_ENUMERATION(__) then "TYPE_DESC_INT"
-  case T_ARRAY(__)       then '<%expTypeRW(ty)%>_ARRAY'
-  case T_COMPLEX(complexClassType=RECORD(__))
-                      then "TYPE_DESC_RECORD"
-  case T_METABOXED(__) then "TYPE_DESC_MMC"
-end expTypeRW;
-
-template readInVar(Variable var,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
- "Generates code for reading a variable from inArgs."
-::=
-  match var
-  case VARIABLE(name=cr, ty=T_COMPLEX(complexClassType=RECORD(__))) then
-    <<
-    if (read_modelica_record(&inArgs, <%readInVarRecordMembers(ty, contextCref(cr,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation))%>)) return 1;
-    >>
-  case VARIABLE(name=cr, ty=T_STRING(__)) then
-    <<
-    if (read_<%expTypeArrayIf(ty)%>(&inArgs, (char**) &<%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>)) return 1;
-    >>
-  case VARIABLE(__) then
-    <<
-    if (read_<%expTypeArrayIf(ty)%>(&inArgs, &<%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>)) return 1;
-    >>
-end readInVar;
-
-
-template readInVarRecordMembers(Type type, String prefix)
- "Helper to readInVar."
-::=
-match type
-case T_COMPLEX(varLst=vl) then
-  (vl |> subvar as TYPES_VAR(__) =>
-    match ty case T_COMPLEX(__) then
-      let newPrefix = '<%prefix%>.<%subvar.name%>'
-      readInVarRecordMembers(ty, newPrefix)
-    else
-      '&(<%prefix%>.<%subvar.name%>)'
-  ;separator=", ")
-end readInVarRecordMembers;
 
 template extFunCall(SimCodeFunction.Function fun, Text &preExp, Text &varDecls, Text &inputAssign, Text &outputAssign, SimCode simCode, Text& extraFuncs,
                     Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation, Boolean useTuple)
@@ -4255,13 +4146,6 @@ template funArgDefinition(Variable var,SimCode simCode ,Text& extraFuncs,Text& e
   case VARIABLE(__) then '<%varType1(var, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)%> <%contextCref(name, contextFunction, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
   case FUNCTION_PTR(__) then 'modelica_fnptr <%name%>'
 end funArgDefinition;
-
-template funArgDefinition2(Variable var,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
-::=
-  match var
-  case VARIABLE(__) then '<%varType3(var, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)%> <%contextCref(name,contextFunction,simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)%>'
-  case FUNCTION_PTR(__) then 'modelica_fnptr <%name%>'
-end funArgDefinition2;
 
 template funReturnDefinition1(Variable var,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
@@ -6955,7 +6839,7 @@ template dimExpCpp(Exp exp, Boolean useFlatArrayNotation)
   case BINARY(operator = DIV(__)) then '(<%dimExpCpp(exp1, useFlatArrayNotation)%> / <%dimExpCpp(exp2, useFlatArrayNotation)%>)'
   case UNARY(operator = UMINUS(__)) then '(-<%dimExpCpp(exp, useFlatArrayNotation)%>)'
   case CAST(__) then dimExpCpp(exp, useFlatArrayNotation)
-  else CodegenCppCommon.error(sourceInfo(), 'dimExpCpp: unsupported dimension <%ExpressionDumpTpl.dumpExp(exp,"\"")%> of a resizable array')
+  else CodegenCppCommon.error(sourceInfo(), 'dimExpCpp: unsupported dimension <%ExpressionBasics.dumpExpStr(exp,"\"")%> of a resizable array')
 end dimExpCpp;
 
 template dimSizeCpp(Dimension dim, Boolean useFlatArrayNotation)
@@ -9237,7 +9121,7 @@ template preCallExp(Exp left, Exp right, Context context, Text &varDecls, SimCod
       end match
   else
     <<
-    #error unknown preCallExp <%ExpressionDumpTpl.dumpExp(left, "\"")%>
+    #error unknown preCallExp <%ExpressionBasics.dumpExpStr(left, "\"")%>
     >>
   end match
 end preCallExp;
@@ -9257,8 +9141,8 @@ case left as DAE.CREF(componentRef = cr) then
     >>
 case left as DAE.TUPLE(PR = expLst) then
     let &preExp = buffer "" /*BUFD*/
-    let crefs = (expLst |> e => ExpressionDumpTpl.dumpExp(e,"\"") ;separator=", ")
-    let marker = '(<%crefs%>) = <%ExpressionDumpTpl.dumpExp(right,"\"")%>'
+    let crefs = (expLst |> e => ExpressionBasics.dumpExpStr(e,"\"") ;separator=", ")
+    let marker = '(<%crefs%>) = <%ExpressionBasics.dumpExpStr(right,"\"")%>'
     let retStruct = daeExp(right, context, &preExp, &varDecls, simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
     let lhsCrefs = (expLst |> cr hasindex i1 fromindex 0 =>
                   let rhsStr = 'get<<%i1%>>(<%retStruct%>.data)'
@@ -9884,7 +9768,7 @@ template literalExpConst(Exp lit, Integer index) "These should all be declared s
     <<
     double <%name%>;
     >>
-  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConst;
 
 template literalExpConstArrayVal(Exp lit)
@@ -9895,7 +9779,7 @@ template literalExpConstArrayVal(Exp lit)
   case RCONST(__) then real
   case ENUM_LITERAL(__) then index
   case lit as SHARED_LITERAL(__) then '_OMC_LIT<%lit.index%>'
-  else CodegenCppCommon.error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else CodegenCppCommon.error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConstArrayVal;
 
 template literalExpConstImpl(Exp lit, Integer index) "These should all be declared static X const"
@@ -9938,7 +9822,7 @@ template literalExpConstImpl(Exp lit, Integer index) "These should all be declar
     <<
     <%name%> = <%exp.real%>;
     >>
-  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else CodegenCppCommon.error(sourceInfo(), 'literalExpConst failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConstImpl;
 
 template handleEvent(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
@@ -10181,14 +10065,14 @@ template giveZeroFunc3(Integer index1, Exp relation, Text &varDecls /*BUFP*/,Tex
         >>
       else
         <<
-        CodegenCppCommon.error(sourceInfo(), 'Unsupported relation: <%ExpressionDumpTpl.dumpExp(rel,"\"")%> for <%index1%>')
+        CodegenCppCommon.error(sourceInfo(), 'Unsupported relation: <%ExpressionBasics.dumpExpStr(rel,"\"")%> for <%index1%>')
         >>
       end match
   case CALL(path=IDENT(name="sample"), expLst={_, start, interval}) then
     //error(sourceInfo(), ' sample not supported for <%index1%> ')
     '//sample for <%index1%>'
   else
-    CodegenCppCommon.error(sourceInfo(), 'Unsupported zero crossing at <%index1%>: <%ExpressionDumpTpl.dumpExp(relation, "\"")%>')
+    CodegenCppCommon.error(sourceInfo(), 'Unsupported zero crossing at <%index1%>: <%ExpressionBasics.dumpExpStr(relation, "\"")%>')
   end match
 end giveZeroFunc3;
 

@@ -47,11 +47,10 @@ use openmodelica_ast::Absyn;
 use openmodelica_frontend_base::Expression;
 use openmodelica_frontend_base::Types;
 use openmodelica_frontend_dump::AbsynUtil;
-use openmodelica_frontend_dump::ExpressionDumpTpl;
+use openmodelica_frontend_dump::ExpressionBasics;
 use openmodelica_frontend_types::{ClassInf, DAE, Values};
 use openmodelica_simcode_types::SimCode;
 use openmodelica_simcode_types::SimCodeFunction;
-use openmodelica_tpl::Tpl;
 
 use wasm_encoder as we;
 
@@ -83,6 +82,11 @@ pub(crate) use diag::*;
 #[path = "CodegenWasmJitFunctions/imports.rs"]
 mod imports;
 pub(crate) use imports::*;
+
+// `Op` and `VTy`: the instruction and value types of generated code.
+#[path = "CodegenWasmJitFunctions/op.rs"]
+mod op;
+pub(crate) use op::*;
 
 // Wasm function indices and signatures of the generated functions.
 #[path = "CodegenWasmJitFunctions/module.rs"]
@@ -117,9 +121,26 @@ pub(crate) use flat::*;
 mod ctx;
 pub(crate) use ctx::*;
 
+// The C data layout: `DATA`'s arrays behind the regions of the layout.
+#[path = "CodegenWasmJitFunctions/c_data.rs"]
+pub(crate) mod c_data;
+
+// The calls and macros of the C simulation runtime.
+pub(crate) mod c_arrays;
+pub(crate) mod c_clocks;
+pub(crate) mod c_closures;
+pub(crate) mod c_events;
+pub(crate) mod c_external;
+pub(crate) mod c_functions;
+pub(crate) mod c_layout;
+pub(crate) mod c_records;
+#[path = "CodegenWasmJitFunctions/c_runtime.rs"]
+pub(crate) mod c_runtime;
+pub(crate) mod c_systems;
+
 #[path = "CodegenWasmJitFunctions/sizes.rs"]
 pub(crate) mod sizes;
-pub(crate) use sizes::{SimOff, is_dyn, plain_off, sim_mem};
+pub(crate) use sizes::{SimOff, emit_sim_time, is_dyn, plain_off, sim_mem};
 
 // Compiling one function: body, locals, outputs, heap release.
 #[path = "CodegenWasmJitFunctions/function.rs"]
@@ -151,6 +172,7 @@ use statements::*;
 // Ranges, reductions, thread iterators and array comprehensions.
 #[path = "CodegenWasmJitFunctions/loops.rs"]
 mod loops;
+pub(crate) use loops::pre_cref;
 use loops::*;
 
 // Model-variable keys: pre/der/clkpre crefs, `sim_cref_key`, array-ref

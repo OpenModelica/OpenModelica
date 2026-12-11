@@ -205,7 +205,6 @@ public:
   QAction* getExportFMUWithSetupAction() {return mpExportFMUWithSetupAction;}
   QAction* getExportReadonlyPackageAction() {return mpExportReadonlyPackageAction;}
   QAction* getExportEncryptedPackageAction() {return mpExportEncryptedPackageAction;}
-  QAction* getExportXMLAction() {return mpExportXMLAction;}
   QAction* getExportFigaroAction() {return mpExportFigaroAction;}
   QAction* getLineShapeAction() {return mpLineShapeAction;}
   QAction* getPolygonShapeAction() {return mpPolygonShapeAction;}
@@ -244,7 +243,7 @@ public:
   int askForExit();
   void beforeClosingMainWindow();
   void openDroppedFile(const QMimeData *pMimeData);
-  void loadCompiledModel(const QString &executableFilePath, const QString &modelInitFilePath, const QString &resultFilePath);
+  void loadCompiledModel(const QString &executableFilePath, const QString &resultFilePath);
   void openResultFile(const QString &fileName);
   void simulate(LibraryTreeItem *pLibraryTreeItem);
   void simulateBuildOnly(LibraryTreeItem *pLibraryTreeItem);
@@ -264,7 +263,6 @@ public:
   void exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefaultExperiment &experiment);
   void exportEncryptedPackage(LibraryTreeItem *pLibraryTreeItem);
   void exportReadonlyPackage(LibraryTreeItem *pLibraryTreeItem);
-  void exportModelXML(LibraryTreeItem *pLibraryTreeItem);
   void exportModelFigaro(LibraryTreeItem *pLibraryTreeItem);
   void exportModelToOMNotebook(LibraryTreeItem *pLibraryTreeItem);
   void createOMNotebookTitleCell(LibraryTreeItem *pLibraryTreeItem, QDomDocument xmlDocument, QDomElement domElement);
@@ -375,7 +373,6 @@ private:
   QAction *mpExportFMUWithSetupAction;
   QAction *mpExportReadonlyPackageAction;
   QAction *mpExportEncryptedPackageAction;
-  QAction *mpExportXMLAction;
   QAction *mpExportFigaroAction;
   QAction *mpExportToOMNotebookAction;
   QAction *mpInstallLibraryAction;
@@ -578,7 +575,6 @@ public slots:
   void importFMUModelDescription();
   void exportEncryptedPackage();
   void exportReadonlyPackage();
-  void exportModelXML();
   void exportModelFigaro();
 #ifdef Q_OS_WIN
   void showOpenModelicaCommandPrompt();

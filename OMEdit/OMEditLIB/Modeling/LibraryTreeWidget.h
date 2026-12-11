@@ -384,7 +384,6 @@ private:
   QAction *mpExportFMUWithSetupAction;
   QAction *mpExportReadonlyPackageAction;
   QAction *mpExportEncryptedPackageAction;
-  QAction *mpExportXMLAction;
   QAction *mpExportFigaroAction;
   QAction *mpUpdateBindingsAction;
   QAction *mpGenerateVerificationScenariosAction;
@@ -441,7 +440,6 @@ public slots:
   void exportModelFMUWithSetup();
   void exportEncryptedPackage();
   void exportReadonlyPackage();
-  void exportModelXML();
   void exportModelFigaro();
   void updateBindings();
   void generateVerificationScenarios();

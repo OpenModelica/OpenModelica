@@ -648,9 +648,9 @@ void buildRustWebQt(List inputs) {
   }
 }
 
-// The Qt GUI clients and the OMEdit testsuite. The clients link the
-// libOpenModelicaCompiler of the omc-rust install tree (build/), so the omc in
-// the tests finds its installation there.
+// The Qt GUI clients and the OMEdit testsuite, with the Qt kit that the
+// packages ship. The clients link the libOpenModelicaCompiler of the omc-rust
+// install tree (build/), so the omc in the tests finds its installation there.
 void buildRustGUI() {
   standardSetup()
   unstash 'omc-rust'
@@ -658,6 +658,7 @@ void buildRustGUI() {
   sh """
     cmake -S . -B build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH=${qtLinuxPrefix()} \
       -DOM_ENABLE_GUI_CLIENTS=ON \
       -DOM_OMEDIT_ENABLE_TESTS=ON \
       -DRUST_OMC_PREBUILT_CDYLIB=${env.WORKSPACE}/build/lib/x86_64-linux-gnu/omc/libOpenModelicaCompiler.so \
@@ -771,13 +772,16 @@ Map nightlyTarget(String name) {
   // Qt's one macOS desktop kit is universal, so both targets share it.
   List qtMac = ["-DCMAKE_PREFIX_PATH=${qtMacPrefix()}",
                 "-DQT_HOST_PATH=${qtLinuxPrefix()}"]
+  // OM_OPENBLAS_ROOT: the single-threaded OpenBLAS that the build-deps image
+  // has for the target (cmake/OMCOpenBLAS.cmake). macOS has Accelerate.
   Map all = [
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
       toolchain: "${rs}/xwin-toolchain.cmake",
-      // OpenBLAS and PThreads4W are fetched/built by windows-deps.cmake,
-      // which the top-level CMakeLists includes when cross-compiling to Windows.
-      configure: noFortran + ['-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
+      // PThreads4W is fetched and built by windows-deps.cmake, which the
+      // top-level CMakeLists includes when cross-compiling to Windows.
+      configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-pc-windows-msvc',
+                              '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
       qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
            "-DQT_HOST_PATH=${qtLinuxPrefix()}"],
       sccache: true,
@@ -813,7 +817,7 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      configure: [],
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu'],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
@@ -832,7 +836,7 @@ Map nightlyTarget(String name) {
     'linux-aarch64': [
       triple: 'aarch64-unknown-linux-gnu',
       toolchain: "${rs}/linux-cross-toolchain.cmake",
-      configure: [],
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/aarch64-unknown-linux-gnu'],
       qt: [],
       sccache: true,
       cdylib: 'libOpenModelicaCompiler.so',
@@ -1533,8 +1537,10 @@ List unstashNightlyLinuxPackages(String name, boolean gui) {
 
 // Stage 5, macOS: lipo the two per-architecture install trees into one universal
 // tree (.CI/scripts/mac-universal.sh). That tree ships as the CLI zip; with
-// the GUI stages unstashed on top it is lipo'd again, folded into OMEdit.app and
-// shipped as a .dmg (the unix tree inside the bundle only runs from there).
+// the GUI stages unstashed on top it is lipo'd again, folded into an .app per
+// GUI client and shipped as a .dmg (the unix tree inside the bundle only runs
+// from there). The zip for openmodelicaup has OMEdit.app only: the other
+// clients are hard links of it, which a zip cannot store.
 void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   standardSetup()
   for (s in omcStashes) {
@@ -1555,11 +1561,11 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   String out = 'install/mac-universal'
   macUniversalTree(out)
   addNightlyUsersGuide(out)
-  sh ".CI/scripts/mac-app-bundle.sh ${out} install/OMEdit.app ${qtMacPrefix()}"
+  sh "rm -rf install/mac-apps && .CI/scripts/mac-app-bundle.sh ${out} install/mac-apps ${qtMacPrefix()}"
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
-  sh ".CI/scripts/mac-dmg.sh install/OMEdit.app ${dmg} OpenModelica"
+  sh ".CI/scripts/mac-dmg.sh install/mac-apps ${dmg} OpenModelica"
   uploadRustNightlyBuild('mac/binaries', [dmg])
-  sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/OMEdit.app install/mac-app/"
+  sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/mac-apps/OMEdit.app install/mac-app/"
   stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal'))
 }
 

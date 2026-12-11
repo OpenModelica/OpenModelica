@@ -158,12 +158,20 @@ pub(super) fn build_sim_model(
     let resizable = has_symbolic_dims(&mi.vars)
         && !openmodelica_util::Flags::getConfigBool(openmodelica_util::Flags::SIM_CODE_SCALARIZE.clone())?;
     let size_scope = resizable.then(crate::CodegenWasmJitFunctions::sizes::SizeScope::begin);
+    let _param_sizes = (!resizable).then(|| ParamSizesScope::new(&mi.vars)).transpose()?;
     let mut size_params = if resizable {
         Some(SizeParams::new(&mi.vars)?)
     } else {
         None
     };
     let (scalarized_vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, size_params.as_mut())?;
+    if let Some(input) = dyn_vars.inputs.first() {
+        record_error(format!(
+            "CodegenWasmJit: the resizable array `{}` is not supported in this variable category",
+            cref_display(&input.sv.name)?
+        ));
+        return Err("CodegenWasmJit: unsupported resizable array");
+    }
     let _array_dims = ArrayDimsScope::new(&array_runs);
     let vars = &scalarized_vars;
     let states: Vec<&SimCodeVar::SimVar> = svs(&vars.stateVars).collect();
@@ -276,7 +284,8 @@ pub(super) fn build_sim_model(
             .try_map(|v| Ok::<_, &str>(SimOff::from(*v)), |v| Ok(SimOff::from(*v)))?,
     };
 
-    let (mut var_map, mut result_vars, editable_params) = build_var_map(vars, &array_runs, &layout, &lz, &dyn_vars)?;
+    let (mut var_map, mut result_vars, editable_params) =
+        build_var_map(vars, &array_runs, &layout, &lz, &dyn_vars, false)?;
     let (prof_plan, prof_info) = prof_plan(sim_code, mi)?;
     var_map.prof = prof_plan;
     // DAE-mode residual/auxiliary variables: their own `SimData` regions, indexed by
@@ -704,13 +713,7 @@ pub(super) fn build_sim_model(
             .map(|c| (generic_call_index(c), c.clone()))
             .collect(),
     );
-    if let Some(divisors) = &sim_code.checkedDivisors {
-        var_map.checked_divisors = Arc::new(
-            lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
-                .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
-                .collect::<Result<_>>()?,
-        );
-    }
+    var_map.checked_divisors = checked_divisors(sim_code)?;
 
     // --- Type section: one type per import, per model function, per equation
     // function (all take one i32 `SimData` ptr, no result), then `simulate`
@@ -1811,7 +1814,7 @@ pub(super) fn build_sim_model(
         idx
     };
     // The optimizer's per-real-variable attributes (C reads them out of the
-    // `_init.xml`): constants here, parameter-dependent ones through `attr_targets`.
+    // `_init.bin`): constants here, parameter-dependent ones through `attr_targets`.
     let opt_attrs = match layout.n_opt_attr {
         0 => optimization::AttrDefaults {
             reals: Vec::new(),
@@ -2297,7 +2300,7 @@ pub(super) fn build_sim_model(
     }
 
     if let Some(scope) = &size_scope {
-        let jac_a_sym = size_params.as_mut().and_then(|sp| sym_jac_a(sim_code, sp));
+        let jac_a_sym = size_params.as_mut().and_then(|sp| sym_jac_a(sim_code, sp, false));
         let mut params = size_params.take().map(|p| (p.params, p.keys)).unwrap_or_default();
         for (p, key) in params.0.iter_mut().zip(&params.1) {
             p.off = crate::CodegenWasmJitFunctions::sizes::meta_off(
@@ -2853,8 +2856,24 @@ pub(super) fn lin_system_nnz(lsystem: &SimCode::LinearSystem) -> usize {
 
 /// The lowering context every generated `SimData*` function shares: local 0 is the
 /// `SimData` pointer, and every slot comes from the one variable map.
+/// The divisors the model checks once, so a division by one needs no guard.
+pub(super) fn checked_divisors(sim_code: &SimCode::SimCode) -> Result<Arc<HashSet<String>>> {
+    let Some(divisors) = &sim_code.checkedDivisors else {
+        return Ok(Arc::default());
+    };
+    Ok(Arc::new(
+        lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
+            .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
+            .collect::<Result<_>>()?,
+    ))
+}
+
 pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
     SimCtx {
+        c_data: None,
+        c_bases: Vec::new(),
+        c_context: Default::default(),
+        c_clock: None,
         data_local: 0,
         vars: SlotMap::new(var_map.vars.clone()),
         starts: var_map.starts.clone(),

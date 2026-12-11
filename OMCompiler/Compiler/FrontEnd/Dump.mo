@@ -51,17 +51,13 @@ encapsulated package Dump
 import Absyn;
 import File;
 import File.Escape;
+import Tpl;
 
 // protected imports
 protected
 
-import AbsynDumpTpl;
-import Config;
-import Flags;
-import FlagsUtil;
 import List;
 import Print;
-import Tpl;
 import Util;
 
 public
@@ -97,46 +93,29 @@ public function unparseStr
     ";
   input DumpOptions options = defaultDumpOptions;
   output String outString;
-protected
-  Boolean status;
 algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString2(AbsynDumpTpl.dump, inProgram, options);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  outString := unparseProgramStr(inProgram, options);
 end unparseStr;
+
+protected function unparseProgramStr
+  input Absyn.Program inProgram;
+  input DumpOptions options;
+  output String outString;
+  external "C" outString = Dump_unparseProgramStr(inProgram, options);
+end unparseProgramStr;
 
 public function unparseClassStr
   "Prettyprints a Class."
   input Absyn.Class inClass;
   output String outString;
-algorithm
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString3(AbsynDumpTpl.dumpClass, inClass, "", defaultDumpOptions);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseClassStr(inClass);
 end unparseClassStr;
 
 public function unparseWithin
   "Prettyprints a within statement."
   input Absyn.Within inWithin;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpWithin, inWithin);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseWithin(inWithin);
 end unparseWithin;
 
 public function unparseClassAttributesStr
@@ -166,22 +145,13 @@ public function unparseRestrictionStr
 "Prettyprints the class restriction."
   input Absyn.Restriction inRestriction;
   output String outString;
-algorithm
-  outString := Tpl.tplString(AbsynDumpTpl.dumpRestriction, inRestriction);
+  external "C" outString = Dump_unparseRestrictionStr(inRestriction);
 end unparseRestrictionStr;
 
 public function unparseElementArgStr "Prettyprints an Absyn.ElementArg"
   input Absyn.ElementArg inElementArg;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpElementArg,inElementArg);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseElementArgStr(inElementArg);
 end unparseElementArgStr;
 
 public function shouldSeparateAfterElementArg
@@ -215,15 +185,7 @@ public function unparseAnnotation
   "Prettyprint an annotation."
   input Absyn.Annotation inAnnotation;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpAnnotation, inAnnotation);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseAnnotation(inAnnotation);
 end unparseAnnotation;
 
 public function unparseAnnotationOption
@@ -267,15 +229,7 @@ end directionSymbol;
 public function unparseComponentCondition "Prints a ComponentCondition option to a string."
   input Option<Absyn.ComponentCondition> inComponentCondition;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpComponentCondition, inComponentCondition);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseComponentCondition(inComponentCondition);
 end unparseComponentCondition;
 
 public function printArraydimStr "
@@ -311,45 +265,21 @@ public function unparseModificationStr
   "Prettyprints a Modification to a string."
   input Absyn.Modification inModification;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpModification, inModification);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseModificationStr(inModification);
 end unparseModificationStr;
 
 public function unparseEquationStr
   "Prettyprints an Equation to a string."
   input Absyn.Equation inEquation;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpEquation, inEquation);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseEquationStr(inEquation);
 end unparseEquationStr;
 
 public function unparseEquationItemStr
   "Prettyprints an EquationItem to a string."
   input Absyn.EquationItem inEquation;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpEquationItem, inEquation);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseEquationItemStr(inEquation);
 end unparseEquationItemStr;
 
 public function unparseEquationItemStrLst
@@ -376,15 +306,7 @@ public function unparseAlgorithmStr
   "Helper function to unparseAlgorithmStr"
   input Absyn.AlgorithmItem inAlgorithmItem;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpAlgorithmItem, inAlgorithmItem);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseAlgorithmStr(inAlgorithmItem);
 end unparseAlgorithmStr;
 
 public function printComponentRefStr "Print a ComponentRef and return as a string."
@@ -685,30 +607,14 @@ public function printExpStr "
 "
   input Absyn.Exp inExp;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpExp, inExp);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_printExpStr(inExp);
 end printExpStr;
 
 public function printCodeStr
 "Prettyprint Code to a string."
   input Absyn.CodeNode inCode;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpCodeNode, inCode);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_printCodeStr(inCode);
 end printCodeStr;
 
 protected function printListStr
@@ -866,16 +772,58 @@ end printList;
 public function unparseTypeSpec
   input Absyn.TypeSpec inTypeSpec;
   output String outString;
-protected
-  Boolean status;
-algorithm
-  // adrpo: make sure WE DO NOT HAVE this config flag set here: #5680
-  // -m, --modelicaOutput       Enables valid modelica output for flat modelica.
-  status := Flags.getConfigBool(Flags.MODELICA_OUTPUT);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, false);
-  outString := Tpl.tplString(AbsynDumpTpl.dumpTypeSpec, inTypeSpec);
-  FlagsUtil.setConfigBool(Flags.MODELICA_OUTPUT, status);
+  external "C" outString = Dump_unparseTypeSpec(inTypeSpec);
 end unparseTypeSpec;
+
+// For Susan templates; paths use "__" with --modelicaOutput.
+public function dumpExp
+  input Tpl.Text in_txt;
+  input Absyn.Exp a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpExp(in_txt, a);
+end dumpExp;
+
+public function dumpLhsExp
+  input Tpl.Text in_txt;
+  input Absyn.Exp a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpLhsExp(in_txt, a);
+end dumpLhsExp;
+
+public function dumpCref
+  input Tpl.Text in_txt;
+  input Absyn.ComponentRef a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpCref(in_txt, a);
+end dumpCref;
+
+public function dumpPath
+  input Tpl.Text in_txt;
+  input Absyn.Path a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpPath(in_txt, a);
+end dumpPath;
+
+public function dumpPathNoQual "Without the leading dot of a fully qualified path."
+  input Tpl.Text in_txt;
+  input Absyn.Path a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpPathNoQual(in_txt, a);
+end dumpPathNoQual;
+
+public function dumpTypeSpec
+  input Tpl.Text in_txt;
+  input Absyn.TypeSpec a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpTypeSpec(in_txt, a);
+end dumpTypeSpec;
+
+public function dumpSubscripts
+  input Tpl.Text in_txt;
+  input list<Absyn.Subscript> a;
+  output Tpl.Text out_txt;
+  external "C" out_txt = Dump_dumpSubscripts(in_txt, a);
+end dumpSubscripts;
 
 public function stdout "
   Prints the text sent to the print buffer (Print.mo) to stdout (i.e.

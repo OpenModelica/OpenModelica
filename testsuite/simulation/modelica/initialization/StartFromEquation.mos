@@ -63,18 +63,17 @@ echo(true);
 getErrorString();
 {val(r, 0), val(x, 0), val(i, 0), val(b, 0)};
 
-// The targets that write C code and an _init.xml.
+// The targets that write C code and an _init.bin.
 writeFile("InitialLiterals_06inz.c", "", append = true);
-writeFile("InitialLiterals_init.xml", "", append = true);
 echo(false);
 inz := readFile("InitialLiterals_06inz.c");
-xml := readFile("InitialLiterals_init.xml");
+init := if regularFileExists("InitialLiterals_init.bin") then readInitFile("InitialLiterals_init.bin") else "";
 echo(true);
 not regexBool(inz, "\n(r|x|i|b) = ");
-xml == "" or (regexBool(xml, "name = \"r\"[^<]*startFromEquation = \"true\"") and
-              regexBool(xml, "name = \"i\"[^<]*startFromEquation = \"true\"") and
-              regexBool(xml, "name = \"b\"[^<]*startFromEquation = \"true\"") and
-              not regexBool(xml, "name = \"x\"[^<]*startFromEquation"));
+init == "" or (regexBool(init, "\n[a-zA-Z]+ r [^\n]* startFromEquation") and
+               regexBool(init, "\n[a-zA-Z]+ i [^\n]* startFromEquation") and
+               regexBool(init, "\n[a-zA-Z]+ b [^\n]* startFromEquation") and
+               not regexBool(init, "\n[a-zA-Z]+ x [^\n]* startFromEquation"));
 
 echo(false);
 simulate(InitialLiteralsParamStart, stopTime = 1, outputFormat = "csv");
@@ -97,7 +96,6 @@ getErrorString();
 // true
 // ""
 // {2.0, 0.7357589683891687, 4.0, 0.0}
-// true
 // true
 // true
 // true

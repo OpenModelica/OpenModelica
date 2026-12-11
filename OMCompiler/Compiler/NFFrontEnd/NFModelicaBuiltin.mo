@@ -2772,14 +2772,6 @@ end save;
 
 impure function saveTotalSCode = saveTotalModel "Alias for saveTotalModel";
 
-impure function translateGraphics
-  "Translates old graphical annotations to Modelica standard annotations."
-  input TypeName className;
-  output String result;
-external "builtin";
-annotation(preferredView="text");
-end translateGraphics;
-
 function codeToString
   "Converts a $Code expression to a string."
   input ExpressionOrModification className;
@@ -2787,24 +2779,6 @@ function codeToString
 external "builtin";
 annotation(preferredView="text");
 end codeToString;
-
-impure function dumpXMLDAE
-  "Outputs the DAE system corresponding to a specific model."
-  input TypeName className;
-  input String translationLevel = "flat" "flat, optimiser, backEnd, or stateSpace";
-  input Boolean addOriginalAdjacencyMatrix = false;
-  input Boolean addSolvingInfo = false;
-  input Boolean addMathMLCode = false;
-  input Boolean dumpResiduals = false;
-  input String fileNamePrefix = "<default>" "this is the className in string form by default";
-  input String rewriteRulesFile = "" "the file from where the rewiteRules are read, default is empty which means no rewrite rules";
-  output Boolean success "if the function succeeded true/false";
-  output String xmlfileName "the Xml file";
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Valid translationLevel strings are: <em>flat</em>, <em>optimiser</em> (runs the backend until sorting/matching), <em>backEnd</em>, or <em>stateSpace</em>.</p>
-</html>"),preferredView="text");
-end dumpXMLDAE;
 
 impure function modelEquationsUC
   "Extracts the equations needed for data reconciliation of a model with uncertainties."
@@ -3190,19 +3164,6 @@ external "builtin";
 annotation(preferredView="text");
 end translateModel;
 
-impure function translateModelXML
-  "Translates a model into an XML representation of its equation system."
-  input TypeName className "the class that should be translated";
-  input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
-  output String xmlFile;
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Translates a model and writes its equation system to <code>fileNamePrefix.xml</code>, with dots in <code>fileNamePrefix</code> replaced by underscores.</p>
-<p>Returns the name of the XML file, or an empty string on failure.</p>
-</html>"),
-  preferredView="text");
-end translateModelXML;
-
 impure function buildModel
   "Translates a Modelica model into C code and builds a simulation executable."
   extends Internal.simulationArguments;
@@ -3413,17 +3374,6 @@ external "builtin";
 annotation(preferredView="text");
 end deleteClass;
 
-impure function refactorClass
-  "Updates old graphical annotations to Modelica standard ones in a class."
-  input TypeName className;
-  output String result;
-external "builtin";
-annotation(
-  Documentation(info="<html>
-</html>"),
-  preferredView="text");
-end refactorClass;
-
 impure function linearize
   "Creates a model with symbolic linearization matrices."
   extends Internal.simulationArguments;
@@ -3521,22 +3471,6 @@ impure function getDiagramAnnotation
 external "builtin";
 annotation(preferredView="text");
 end getDiagramAnnotation;
-
-impure function refactorIconAnnotation
-  "Updates an old Icon annotation to a Modelica standard one in the given class."
-  input TypeName className;
-  output Expression result;
-external "builtin";
-annotation(preferredView="text");
-end refactorIconAnnotation;
-
-impure function refactorDiagramAnnotation
-  "Updates an old Diagram annotation to a Modelica standard one in the given class."
-  input TypeName className;
-  output Expression result;
-external "builtin";
-annotation(preferredView="text");
-end refactorDiagramAnnotation;
 
 impure function getClassNames
   "Returns the list of class names defined in the class."
@@ -3735,6 +3669,17 @@ impure function readSimulationResult
 external "builtin";
 annotation(preferredView="text");
 end readSimulationResult;
+
+impure function readInitFile
+  "Returns the variables of a <prefix>_init.bin file as text, one line per
+   variable, or as the JSON of the simulation flag -listVariables."
+  input String fileName;
+  input Boolean json = false;
+  input String simflags = "" "For json: the -override and -overrideFile flags of the start values.";
+  output String text;
+external "builtin";
+annotation(preferredView="text");
+end readInitFile;
 
 impure function readSimulationResultSize
   "Returns the number of intervals that are present in the output file."
@@ -5169,6 +5114,7 @@ algorithm
     success := 0 == system(command);
   end if;
 annotation(Documentation(info="<html>
+<p>Only the Cpp target writes an init XML file; the other targets write <code>&lt;prefix&gt;_init.bin</code>, and this function returns false for them. Give the start values to the simulation with the simulation flag <code>-override</code> instead.</p>
 <p>Requires <code>xsltproc</code> from libxslt (included in the OpenModelica installer for Windows).</p>
 </html>"),
   preferredView="text");
@@ -6960,12 +6906,6 @@ annotation(
 (as long as the function interfaces are the same).</p>
 </html>"), preferredView="text");
 end relocateFunctions;
-
-impure function interactiveDumpAbsynToJL
-  "Dumps the AST into a Julia representation."
-  output String res;
-external "builtin";
-end interactiveDumpAbsynToJL;
 
 end Experimental;
 

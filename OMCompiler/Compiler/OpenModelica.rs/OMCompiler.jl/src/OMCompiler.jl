@@ -16,7 +16,10 @@ export Node, EnumLiteral, Opaque, ctor, typename, fields, nodeid
 const FPTR = Dict{Symbol, Ptr{Cvoid}}()
 const SYMBOLS = (:omjl_init, :omjl_last_error, :omjl_eval, :omjl_instantiate, :omjl_free, :omjl_kind,
                  :omjl_integer, :omjl_real, :omjl_name, :omjl_type_name, :omjl_length, :omjl_field_name,
-                 :omjl_child, :omjl_identity, :omjl_apply, :omc_compiler_free_string)
+                 :omjl_child, :omjl_failed, :omjl_identity, :omjl_apply, :omc_compiler_free_string)
+
+"What `omjl_child` returns when omc failed in it (set by `init`)."
+const FAILED = Ref{Ptr{Cvoid}}(C_NULL)
 
 fp(s::Symbol) = FPTR[s]
 
@@ -54,13 +57,29 @@ end
 function strfield(f::Symbol, p::Ptr{Cvoid})::String
   len = Ref{Csize_t}(0)
   s = ccall(fp(f), Ptr{UInt8}, (Ptr{Cvoid}, Ref{Csize_t}), p, len)
+  s == C_NULL && error("OMCompiler: ", lasterror())
   return unsafe_string(s, len[])
 end
 
 function fieldname(p::Ptr{Cvoid}, i::Int)::String
   len = Ref{Csize_t}(0)
   s = ccall(fp(:omjl_field_name), Ptr{UInt8}, (Ptr{Cvoid}, Int64, Ref{Csize_t}), p, i, len)
+  s == C_NULL && error("OMCompiler: ", lasterror())
   return unsafe_string(s, len[])
+end
+
+"The number of fields or elements of the omc value `p`."
+function valuelength(p::Ptr{Cvoid})::Int
+  n = ccall(fp(:omjl_length), Int64, (Ptr{Cvoid},), p)
+  n < 0 && error("OMCompiler: ", lasterror())
+  return n
+end
+
+"Field or element `i` (0-based) of the omc value `p`: a new handle, or null when there is none."
+function child(p::Ptr{Cvoid}, i::Int)::Ptr{Cvoid}
+  c = ccall(fp(:omjl_child), Ptr{Cvoid}, (Ptr{Cvoid}, Int64), p, i)
+  c == FAILED[] && error("OMCompiler: ", lasterror())
+  return c
 end
 
 """
@@ -96,6 +115,7 @@ function init(lib::AbstractString; args::Vector{String} = String[])
   for s in SYMBOLS
     FPTR[s] = Libdl.dlsym(h, s)
   end
+  FAILED[] = ccall(fp(:omjl_failed), Ptr{Cvoid}, ())
   rc = ccall(fp(:omjl_init), Cint, (Ptr{Ptr{Cchar}}, Cint), args, length(args))
   rc == 0 || error("OMCompiler.init: ", lasterror())
   return nothing
@@ -104,7 +124,11 @@ end
 lasterror() = takestring(ccall(fp(:omjl_last_error), Ptr{Cchar}, ()))
 
 "Evaluate a scripting command, `evaluate(\"loadModel(Modelica)\")`, and return omc's reply."
-evaluate(cmd::AbstractString)::String = takestring(ccall(fp(:omjl_eval), Ptr{Cchar}, (Cstring,), cmd))
+function evaluate(cmd::AbstractString)::String
+  p = ccall(fp(:omjl_eval), Ptr{Cchar}, (Cstring,), cmd)
+  p == C_NULL && error("OMCompiler.evaluate: ", lasterror())
+  return takestring(p)
+end
 
 """
 The Julia value of the omc value `p`, taking ownership of the handle: a scalar, a `String`,
@@ -130,8 +154,7 @@ function convertvalue(p::Ptr{Cvoid})
     elseif k == KIND_OPAQUE
       Opaque(strfield(:omjl_name, p))
     else
-      elems = Any[convertvalue(ccall(fp(:omjl_child), Ptr{Cvoid}, (Ptr{Cvoid}, Int64), p, i - 1))
-                  for i in 1:ccall(fp(:omjl_length), Int64, (Ptr{Cvoid},), p)]
+      elems = Any[convertvalue(child(p, i - 1)) for i in 1:valuelength(p)]
       k == KIND_TUPLE ? Tuple(elems) : k == KIND_OPTION ? (isempty(elems) ? nothing : elems[1]) : elems
     end
   finally
@@ -153,7 +176,7 @@ const FIELD_INDEX = Dict{Tuple{Symbol, Symbol}, Dict{Symbol, Int}}()
 "The field names of a node."
 function fields(n::Node)::Vector{Symbol}
   p = nodeptr(n)
-  Symbol[Symbol(fieldname(p, i)) for i in 0:ccall(fp(:omjl_length), Int64, (Ptr{Cvoid},), p) - 1]
+  Symbol[Symbol(fieldname(p, i)) for i in 0:valuelength(p) - 1]
 end
 
 function fieldindex(n::Node)::Dict{Symbol, Int}
@@ -183,7 +206,7 @@ Base.propertynames(n::Node) = fields(n)
 function Base.getproperty(n::Node, f::Symbol)
   i = get(fieldindex(n), f, nothing)
   i === nothing && error("$(typename(n)).$(ctor(n)) has no field $f")
-  return convertvalue(ccall(fp(:omjl_child), Ptr{Cvoid}, (Ptr{Cvoid}, Int64), nodeptr(n), i))
+  return convertvalue(child(nodeptr(n), i))
 end
 
 Base.hasproperty(n::Node, f::Symbol) = haskey(fieldindex(n), f)

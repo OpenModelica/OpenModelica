@@ -80,7 +80,7 @@ simulate(jacobianEntryPermutation, simflags="-s=dassl -jacobian=bicoloredSymboli
 // ""
 // true
 // ""
-// {"jacobianEntryPermutation", "jacobianEntryPermutation_init.xml"}
+// {"jacobianEntryPermutation", "jacobianEntryPermutation_init.bin"}
 // ""
 // record SimulationResult
 //     resultFile = "jacobianEntryPermutation_res.mat",

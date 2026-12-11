@@ -811,26 +811,6 @@ Leave and quit OpenModelica:
 
 >>> quit()
 
-Dump XML Representation
-~~~~~~~~~~~~~~~~~~~~~~~
-
-The command dumpXMLDAE dumps an XML representation of a model, according
-to several optional parameters.
-
-dumpXMLDAE(\ *modelname*\ [,asInSimulationCode=<Boolean>]
-[,filePrefix=<String>] [,storeInTemp=<Boolean>] [,addMathMLCode
-=<Boolean>])
-
-This command dumps the mathematical representation of a model using an
-XML representation, with optional parameters. In particular,
-asInSimulationCode defines where to stop in the translation process
-(before dumping the model), the other options are relative to the file
-storage: filePrefix for specifying a different name and storeInTemp to
-use the temporary directory. The optional parameter addMathMLCode gives
-the possibility to don't print the MathML code within the xml file, to
-make it more readable. Usage is trivial, just:
-addMathMLCode=\ *true/false* (default value is false).
-
 Summary of Commands for the Interactive Session Handler
 -------------------------------------------------------
 
@@ -867,9 +847,6 @@ cd(\ *dir*) Change directory to the directory given as string.
 clear() Clear all loaded definitions.
 
 clearVariables() Clear all defined variables.
-
-dumpXMLDAE(\ *modelname*, ...) Dumps an XML representation of a model,
-according to several optional parameters.
 
 instantiateModel(\ *modelname*)Performs code instantiation of a
 model/class and return a string containing the flat class definition.

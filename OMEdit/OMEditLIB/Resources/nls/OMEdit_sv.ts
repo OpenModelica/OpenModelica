@@ -3980,10 +3980,6 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>FMU:n har genererats i &lt;b&gt;%1&lt;/b&gt;.</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>XML-filen har genererats i &lt;b&gt;%1&lt;/b&gt;.</translation>
-    </message>
-    <message>
         <source>Maximum &lt;b&gt;%1&lt;/b&gt; debug configurations are allowed.</source>
         <translation>Max &lt;b&gt;%1&lt;/b&gt; debug-konfigurationer är tillåtna.</translation>
     </message>
@@ -4850,10 +4846,6 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
         <translation>Exporterar paketet som ett krypterat paket</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>Exporterar modellen som XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>Exporterar den aktuella modellen till OMNotebook</translation>
     </message>
@@ -5176,10 +5168,6 @@ Se fönstret Meddelanden för felmeddelanden och ångra eventuellt de senaste ä
     <message>
         <source>Encrypted Package</source>
         <translation>Krypterat paket</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6380,10 +6368,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Körbar fil</translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation>Modellens init-fil</translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation>Resultatfil</translation>
     </message>
@@ -6621,10 +6605,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
         <translation>Exporterar paketet som ett skrivskyddat paket</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>Exporterar modell som XML</translation>
-    </message>
-    <message>
         <source>Unable to find the file &lt;b&gt;%1&lt;/b&gt; with line number &lt;b&gt;%2&lt;/b&gt;</source>
         <translation>Kunde inte hitta filen &lt;b&gt;%1&lt;/b&gt; med radnummer &lt;b&gt;%2&lt;/b&gt;</translation>
     </message>
@@ -6679,10 +6659,6 @@ Använd Hämta... för att hämta en, eller låt Serverprogram peka på en serve
     <message>
         <source>making read-only package</source>
         <translation>att skapa ett skrivskyddat paket</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>att skapa XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>
@@ -9192,10 +9168,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Aktiverar omstart av integreringsmetoden efter en händelse, används av metoderna: dassl, ida</translation>
     </message>
     <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>Ange en ny XML-fil med initialvärden för den genererade simuleringskoden.</translation>
-    </message>
-    <message>
         <source>Initialization Method (Optional):</source>
         <translation>Initieringsmetod (frivillig):</translation>
     </message>
@@ -9338,6 +9310,10 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Launch Algorithmic Debugger</source>
         <translation>Starta algoritmisk debugger</translation>
+    </message>
+    <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>File Name Prefix (Optional):</source>
@@ -10065,6 +10041,10 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Visningsenhet</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>Interaktiv simulering
@@ -10075,6 +10055,10 @@ Port: %1</translation>
 %2: %3/%4</source>
         <translation>Resultatfil för simulering: %1
 %2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10089,14 +10073,6 @@ Variability: %4</source>
         <translation>Fil: %1/%2
 Variabel: %3
 Variabilitet: %4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation>Kunde inte tolka %1: %2</translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation>Initieringsfilen %1 hittades inte; fönstret Variabler kan vara ofullständigt.</translation>
     </message>
 </context>
 <context>

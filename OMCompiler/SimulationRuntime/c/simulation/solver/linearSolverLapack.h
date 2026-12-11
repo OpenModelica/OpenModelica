@@ -53,5 +53,60 @@ int allocateLapackData(int size, void** voiddata);
 int freeLapackData(void **data);
 int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x);
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern int dgesv_(int *n, int *nrhs, double *a, int *lda, int *ipiv, double *b, int *ldb, int *info);
+extern int dgetrf_(int *m, int *n, double *a, int *lda, int *ipiv, int *info);
+extern int dgetrs_(char *trans, int *n, int *nrhs, double *a, int *lda, int *ipiv, double *b, int *ldb, int *info);
+
+#ifdef __cplusplus
+}
+#endif
+
+/* dgesv, dgetrf and dgetrs of LAPACK for a square matrix. A system of size 1
+   is solved without LAPACK, which costs more than the division and in
+   OpenBLAS takes a global lock. The results are those of LAPACK. */
+
+static inline void omc_dgesv(int n, int nrhs, double *a, int lda, int *ipiv, double *b, int ldb, int *info)
+{
+  int j;
+  if (n != 1) {
+    dgesv_(&n, &nrhs, a, &lda, ipiv, b, &ldb, info);
+    return;
+  }
+  ipiv[0] = 1;
+  *info = (a[0] == 0.0) ? 1 : 0;
+  if (*info == 0) {
+    for (j = 0; j < nrhs; ++j) {
+      b[j*ldb] /= a[0];
+    }
+  }
+}
+
+static inline void omc_dgetrf(int n, double *a, int lda, int *ipiv, int *info)
+{
+  if (n != 1) {
+    dgetrf_(&n, &n, a, &lda, ipiv, info);
+    return;
+  }
+  ipiv[0] = 1;
+  *info = (a[0] == 0.0) ? 1 : 0;
+}
+
+static inline void omc_dgetrs(char trans, int n, int nrhs, double *a, int lda, int *ipiv, double *b, int ldb, int *info)
+{
+  int j;
+  if (n != 1) {
+    dgetrs_(&trans, &n, &nrhs, a, &lda, ipiv, b, &ldb, info);
+    return;
+  }
+  *info = 0;
+  for (j = 0; j < nrhs; ++j) {
+    b[j*ldb] /= a[0];
+  }
+}
+
 #endif
 

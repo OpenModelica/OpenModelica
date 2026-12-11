@@ -27,37 +27,17 @@
 
 /*
  * resources/<prefix>_init.bin of a C FMU 2.0 or 3.0: the default experiment
- * and the info and attributes of the variables, written by omc
- * (Compiler/SimCode/SerializeFmuInit.mo).
- *
- * Format version 1, little-endian, read front to back:
- *
- *   Header: "OMCFMUI\0", u32 version, u32 number of variables of
- *   realVarsData, realParameterData, integerVarsData, integerParameterData,
- *   booleanVarsData, booleanParameterData, stringVarsData and
- *   stringParameterData, f64 startTime, stopTime, stepSize, tolerance, string
- *   solver, varint number of file names, the file names.
- *
- *   Then one entry per variable, in the order of the counts and of the
- *   MODEL_DATA arrays: u8 flags (1 readonly, 2 fixed, 4 useNominal, 8 has
- *   dimensions, 16 has start, 32 min, 64 max, 128 nominal), string name,
- *   varint file name index, int lineStart, colStart, lineEnd, colEnd; if it
- *   has dimensions: varint n, n ints; for each of start, min, max and nominal
- *   it has: varint n and n values. A value is an f64 for a Real, an int for an
- *   Integer or enumeration, a u8 for a Boolean and a string for a String. One
- *   value is the value of all elements of an array variable; a missing
- *   attribute has its default value. The value reference (VAR_INFO.id) of
- *   variable k is 1000 + k.
- *
- *   varint: LEB128. int: bit 0 of the first byte is the sign, its bits 1-6 the
- *   low bits of n (of -n-1 if n < 0), bit 7 that a varint with the rest
- *   follows. string: varint length, then the UTF-8 bytes.
+ * and the info and attributes of the variables of the MODEL_DATA arrays,
+ * written by omc (Compiler/SimCode/SerializeInitBin.mo). It has the format of
+ * the init file of a simulation (omc_init_bin.h) without the alias and
+ * sensitivity variables, the descriptions and the units.
  */
 
 #ifndef OMC_FMU_INIT_H
 #define OMC_FMU_INIT_H
 
 #include "../simulation_data.h"
+#include "omc_init_bin.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,8 +53,10 @@ void omc_fmu_init_free(OMC_FMU_INIT *init);
 
 /* The default experiment. */
 void omc_fmu_init_experiment(const OMC_FMU_INIT *init, SIMULATION_INFO *simulationInfo);
+/* The file as omc_fmu_init_load read it, until the first omc_fmu_init_variables. */
+const omc_init_bin* omc_fmu_init_bin(const OMC_FMU_INIT *init);
 /* With startOnly, the start attributes, else also the info, dimensions and
- * other attributes. Each call reads the variables once from the file. */
+ * other attributes. Each call reads the file again. */
 void omc_fmu_init_variables(OMC_FMU_INIT *init, MODEL_DATA *modelData, int startOnly);
 
 #ifdef __cplusplus

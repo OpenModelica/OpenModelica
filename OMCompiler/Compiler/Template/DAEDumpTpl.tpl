@@ -36,7 +36,6 @@
 package DAEDumpTpl
 
 import interface DAEDumpTV;
-import AbsynDumpTpl;
 import SCodeDumpTpl;
 
 /*****************************************************************************
@@ -101,7 +100,7 @@ template dumpFunction(DAE.Function function)
 ::=
   match function
     case FUNCTION(functions = {FUNCTION_PARTIAL_DERIVATIVE(__)}) then
-      let fn_name = AbsynDumpTpl.dumpPathNoQual(path)
+      let fn_name = Dump.dumpPathNoQual(path)
       let cmt_str = dumpCommentOpt(comment)
       let ann_str = dumpClassAnnotation(comment)
       let impure_str = if isImpure then 'impure '
@@ -113,10 +112,10 @@ template dumpFunction(DAE.Function function)
       let ann_str = dumpClassAnnotation(comment)
       let impure_str = if isImpure then 'impure '
       <<
-      <%impure_str%>function <%AbsynDumpTpl.dumpPathNoQual(path)%><%cmt_str%>
+      <%impure_str%>function <%Dump.dumpPathNoQual(path)%><%cmt_str%>
       <%dumpFunctionDefinitions(functions)%>
       <%if ann_str then "  "%><%ann_str%>
-      end <%AbsynDumpTpl.dumpPathNoQual(path)%>;
+      end <%Dump.dumpPathNoQual(path)%>;
       >>
     case RECORD_CONSTRUCTOR(__) then
       if (Flags.isSet(Flags.PRINT_RECORD_TYPES)) then
@@ -125,10 +124,10 @@ template dumpFunction(DAE.Function function)
       >>
       else
       <<
-      function <%AbsynDumpTpl.dumpPathNoQual(path)%> "Automatically generated record constructor for <%AbsynDumpTpl.dumpPathNoQual(path)%>"
+      function <%Dump.dumpPathNoQual(path)%> "Automatically generated record constructor for <%Dump.dumpPathNoQual(path)%>"
         <%dumpRecordInputVarStr(type_)%>
         output <%dumpPathLastIndent(path)%> res;
-      end <%AbsynDumpTpl.dumpPathNoQual(path)%>;
+      end <%Dump.dumpPathNoQual(path)%>;
       >>
 end dumpFunction;
 
@@ -155,7 +154,7 @@ match functions
   case FUNCTION_PARTIAL_DERIVATIVE(__) then
     let vars = (derivedVars |> var => var ;separator=", ")
     <<
-    der(<%AbsynDumpTpl.dumpPathNoQual(derivedFunction)%>, <%vars%>)
+    der(<%Dump.dumpPathNoQual(derivedFunction)%>, <%vars%>)
     >>
 end dumpFunctionDefinition;
 
@@ -288,7 +287,7 @@ match lst
    let ann_str = dumpCompAnnotation(comment)
    let binding_str = if bindingExp then ' = <%bindingExp%>'
    /* uncomment this and use the source_str if you want to print the typeLst inside the source (we should maybe put it on a flag or something)
-   let source_str = match source case SOURCE(__) then (typeLst |> tp => AbsynDumpTpl.dumpPath(tp) ;separator=", ") else ''
+   let source_str = match source case SOURCE(__) then (typeLst |> tp => Dump.dumpPath(tp) ;separator=", ") else ''
    */
    <<
     <%varVisibility%><%final%><%varParallelism%><%varKind%><%varDirection%> <%varType%><%dim_str%> <%varName%><%attr%><%varAttr%><%binding_str%><%cmt_str%><%ann_str%>;
@@ -355,8 +354,8 @@ template dumpType(Type ty, Text &attributes)
       let lit_str = names ;separator=", "
       'enumeration(<%lit_str%>)'
     case T_ARRAY(__) then dumpArrayType(ty, dumpDimensions(dims), &attributes)
-    case T_COMPLEX(complexClassType=RECORD(path=rname)) then AbsynDumpTpl.dumpPathNoQual(rname)
-    case T_COMPLEX(__) then AbsynDumpTpl.dumpPath(ClassInfUtil.getStateName(complexClassType))
+    case T_COMPLEX(complexClassType=RECORD(path=rname)) then Dump.dumpPathNoQual(rname)
+    case T_COMPLEX(__) then Dump.dumpPath(ClassInfUtil.getStateName(complexClassType))
     case T_SUBTYPE_BASIC(__) then dumpType(complexType, &attributes)
     case T_FUNCTION(__) then dumpFunctionType(ty)
     case T_TUPLE(__) then dumpTupleType(types, "(", ")")
@@ -392,7 +391,7 @@ template dumpFunctionType(Type ty)
 match ty
   case T_FUNCTION(__) then
     let args_str = (funcArg |> arg => dumpFuncArg(arg) ;separator=", ")
-    let src_str = AbsynDumpTpl.dumpPath(path)
+    let src_str = Dump.dumpPath(path)
     let &attr = buffer ""
     let res_str = dumpType(funcResultType, &attr)
     '<%src_str%><function>(<%args_str%>) => <%res_str%>'
@@ -414,7 +413,7 @@ template dumpRecordType(Type ty)
 ::=
 match ty
   case T_COMPLEX(__) then
-    let name = AbsynDumpTpl.dumpPath(ClassInfUtil.getStateName(complexClassType))
+    let name = Dump.dumpPath(ClassInfUtil.getStateName(complexClassType))
     let vars = dumpRecordVars(varLst)
     <<
     record <%name%>
@@ -456,7 +455,7 @@ template dumpDimension(Dimension dim)
 ::=
   match dim
     case DIM_INTEGER(__) then integer
-    case DIM_ENUM(__)    then AbsynDumpTpl.dumpPath(enumTypeName)
+    case DIM_ENUM(__)    then Dump.dumpPath(enumTypeName)
     case DIM_EXP(__)     then dumpExp(exp)
     case DIM_UNKNOWN(__) then ':'
 end dumpDimension;
@@ -1067,7 +1066,7 @@ end dumpReinitStatement;
  *     SECTION: EXPRESSIONS                                                  *
  *****************************************************************************/
 template dumpExp(DAE.Exp exp)
-::= ExpressionDumpTpl.dumpExp(exp, "\"")
+::= ExpressionBasics.dumpExpStr(exp, "\"")
 end dumpExp;
 
 template dumpClassAnnotation(Option<SCode.Comment> comment)

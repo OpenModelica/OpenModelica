@@ -96,6 +96,14 @@ extern int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_
 
 extern int _main_OptimizationRuntime(int argc, char**argv, DATA *data, threadData_t *threadData);
 
+/* The body of the main function of a generated model, for a model whose code
+ * is not C: setupDataStruc is the model's, and daeMode is compiledInDAEMode. */
+extern int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime);
+/* The simulation loop for the callbacks of such a model. */
+struct SOLVER_INFO;
+extern int omc_performSimulation(DATA* data, threadData_t *threadData, struct SOLVER_INFO* solverInfo);
+extern void omc_updateContinuousSystem(DATA *data, threadData_t *threadData);
+
 #if !defined(OMC_MINIMAL_RUNTIME)
 const char* prettyPrintNanoSec(int64_t ns, int *v);
 #endif

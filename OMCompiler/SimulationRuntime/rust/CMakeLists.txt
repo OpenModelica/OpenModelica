@@ -110,6 +110,10 @@ endif()
 if(_simrt_linker_env)
   list(APPEND _simrt_env "${_simrt_linker_env}")
 endif()
+omc_cargo_target_cpu_env(_simrt_cpu_env)
+if(_simrt_cpu_env)
+  list(APPEND _simrt_env "${_simrt_cpu_env}")
+endif()
 # The archives native_solver_archives.cmake collected, so the driver gets
 # CVODE/IDA. Both or neither: openmodelica_solvers' build script needs the index
 # size whenever the archive directory is given.
@@ -137,8 +141,9 @@ if(TARGET primme)
        "OMC_PRIMME_INCLUDE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../../3rdParty/primme-3.2.3/include")
 endif()
 # Windows has no lapack/blas library for openmodelica_nls and openmodelica_sim_meta
-# to name: MSVC has no lapack.lib/blas.lib and MSYS2 only has OpenBLAS.
-if(WIN32)
+# to name: MSVC has no lapack.lib/blas.lib and MSYS2 only has OpenBLAS. With
+# the OpenBLAS of OMCOpenBLAS.cmake the name would find the system's.
+if(WIN32 OR OM_OPENBLAS_PREFIX)
   set(_simrt_lapack "")
   foreach(_l IN LISTS LAPACK_LIBRARIES BLAS_LIBRARIES)
     if(IS_ABSOLUTE "${_l}" AND NOT _l IN_LIST _simrt_lapack)

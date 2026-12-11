@@ -1734,6 +1734,12 @@ package SimCodeCodegenUtil
     output list<tuple<Integer, Integer, Integer, Integer, SimCodeVar.SimVar>> runs;
   end simVarIndexRuns;
 
+  function nlsStaticDataInInitFile
+    input list<DAE.ComponentRef> crefs;
+    input SimCode.SimCode simCode;
+    output Boolean b;
+  end nlsStaticDataInInitFile;
+
   function getSimCode
     output SimCode.SimCode code;
   end getSimCode;
@@ -1937,11 +1943,6 @@ package SimCodeFunctionUtil
     input DAE.ComponentRef cref;
     output Boolean isScalar;
   end crefSubIsScalar;
-
-  function crefNoSub
-    input DAE.ComponentRef cref;
-    output Boolean noSub;
-  end crefNoSub;
 
   function crefIsScalar
     input DAE.ComponentRef cref;
@@ -4199,6 +4200,22 @@ package ExpressionBasics
     input DAE.Exp exp;
     output String outString;
   end printExpStr;
+
+  function dumpExpStr
+    input DAE.Exp exp;
+    input String stringDelimiter;
+    output String str;
+  end dumpExpStr;
+
+  function dumpCrefStr
+    input DAE.ComponentRef cref;
+    output String str;
+  end dumpCrefStr;
+
+  function dumpSubscriptStr
+    input DAE.Subscript subscript;
+    output String str;
+  end dumpSubscriptStr;
 end ExpressionBasics;
 
 package Config
@@ -4222,6 +4239,10 @@ package Config
   function simCodeRustRuntime
     output Boolean rust;
   end simCodeRustRuntime;
+
+  function simCodeCranelift
+    output Boolean cranelift;
+  end simCodeCranelift;
 
   function simulationCodeTarget
   "@author: adrpo

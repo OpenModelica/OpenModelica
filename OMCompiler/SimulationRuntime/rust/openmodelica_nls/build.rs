@@ -77,8 +77,9 @@ fn primme() {
 }
 
 /// Windows has no system `lapack`/`blas` (MSVC has no `lapack.lib`, MSYS2 only
-/// OpenBLAS), so CMake names the LAPACK/BLAS it found in `OMC_LAPACK_LINK`,
-/// `|`-separated. `openmodelica_sim_meta`'s script does the same for Ipopt.
+/// OpenBLAS), and a tree with its own OpenBLAS must not link the system's, so
+/// CMake names the LAPACK/BLAS it found in `OMC_LAPACK_LINK`, `|`-separated.
+/// `openmodelica_sim_meta`'s script does the same for Ipopt.
 fn link_lapack(system: &[&str]) {
     println!("cargo:rerun-if-env-changed=OMC_LAPACK_LINK");
     let Ok(libs) = std::env::var("OMC_LAPACK_LINK") else {
@@ -98,7 +99,8 @@ fn link_lapack(system: &[&str]) {
 }
 
 /// The name to link a library file by: `openblas.lib` on MSVC, and on MinGW the
-/// import library `libopenblas.dll.a` (or `libopenblas.a`) is `-lopenblas`.
+/// import library `libopenblas.dll.a` (or `libopenblas.a`) and on Linux
+/// `libopenblas.so` are `-lopenblas`.
 fn link_name(lib: &std::path::Path, gnu: bool) -> Option<String> {
     let file = lib.file_name()?.to_str()?;
     if !gnu {
@@ -107,6 +109,7 @@ fn link_name(lib: &std::path::Path, gnu: bool) -> Option<String> {
     let stem = file
         .strip_suffix(".dll.a")
         .or_else(|| file.strip_suffix(".a"))
-        .or_else(|| file.strip_suffix(".dll"))?;
+        .or_else(|| file.strip_suffix(".dll"))
+        .or_else(|| file.strip_suffix(".so"))?;
     Some(stem.strip_prefix("lib").unwrap_or(stem).to_string())
 }

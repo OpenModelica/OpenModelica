@@ -504,14 +504,14 @@ fn set_lv_systems(data: *mut DATA, thread_data: *mut threadData_t, list: &str) {
 /// C's `initializeDataStruc`: allocate every array `DATA` points at. The values
 /// behind them are still the model's start attributes; nothing here evaluates an
 /// equation.
-pub fn initialize_data_struc(data: *mut DATA, _thread_data: *mut threadData_t) {
+pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     let md: &mut MODEL_DATA = unsafe { &mut *(*data).modelData };
     let si: &mut SIMULATION_INFO = unsafe { &mut *(*data).simulationInfo };
 
     // The size parameters of derived dimensions (N-1) need the start values, which
     // already hold the -override values, and are needed for the sizes.
     if let Some(f) = unsafe { (*(*data).callback).updateStructuralParameters } {
-        unsafe { f(data, _thread_data) };
+        unsafe { f(data, thread_data) };
     }
     array_index_maps(md, si);
 
@@ -636,15 +636,11 @@ pub fn initialize_data_struc(data: *mut DATA, _thread_data: *mut threadData_t) {
     }
     if md.nLinearSystems > 0 {
         si.linearSystemData = calloc(md.nLinearSystems as usize);
-        if let Some(f) = cb.initialLinearSystem {
-            unsafe { f(md.nLinearSystems as c_int, si.linearSystemData) };
-        }
+        crate::support::linear_systems_from_init_file(data, thread_data);
     }
     if md.nNonLinearSystems > 0 {
         si.nonlinearSystemData = calloc(md.nNonLinearSystems as usize);
-        if let Some(f) = cb.initialNonLinearSystem {
-            unsafe { f(md.nNonLinearSystems as c_int, si.nonlinearSystemData) };
-        }
+        crate::support::nonlinear_systems_from_init_file(data, thread_data);
     }
     if md.nStateSets > 0 {
         si.stateSetData = calloc(md.nStateSets as usize);
@@ -932,7 +928,8 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     ] {
         free(p);
     }
-    // `omc_fmu_init_experiment`'s and `setupDataStruc`'s `GC_strdup`s.
+    // `read_experiment`'s, `omc_fmu_init_experiment`'s and `setupDataStruc`'s
+    // `GC_strdup`s.
     for p in [
         &mut si.solverMethod,
         &mut si.outputFormat,

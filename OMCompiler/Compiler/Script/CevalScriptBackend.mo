@@ -45,8 +45,6 @@ import Absyn;
 import AvlTreePathFunction;
 import ProgramUtil;
 import AbsynUtil;
-import AbsynJLDumpTpl;
-import BackendDAE;
 import DAE;
 import Interactive;
 import InteractiveTypes;
@@ -59,10 +57,6 @@ import SimCode;
 protected
 import AbsynToSCode;
 import Autoconf;
-import BackendDAECreate;
-import BackendDAEOptimize;
-import BackendDAEPipeline;
-import BackendDAEUtil;
 import Binding;
 import BlockCallRewrite;
 import CevalScript;
@@ -73,7 +67,6 @@ import CodegenFMU;
 import Config;
 import Conversion;
 import DAEDump;
-import DAEUtil;
 import Debug;
 import ContainerImage;
 import Dump;
@@ -84,7 +77,6 @@ import Expression;
 import ExpressionBasics;
 import FBuiltin;
 import Figaro;
-import FindZeroCrossings;
 import Flags;
 import FlagsUtil;
 import FlatModel = NFFlatModel;
@@ -113,9 +105,7 @@ import PackageManagement;
 import Parser;
 import Print;
 import ProbeTree;
-import Refactor;
 import ReverseLookup;
-import RewriteRules;
 import SCode;
 import SCodeDump;
 import SCodeUtil;
@@ -144,7 +134,6 @@ import Util;
 import ValuesDump;
 import ValuesMake;
 import ValuesUtil;
-import XMLDump;
 
 // Zero values of the SimulationResult fields after messages, in reverse order.
 protected constant list<tuple<String,Values.Value>> zeroAdditionalSimulationResultValues =
@@ -1269,21 +1258,11 @@ algorithm
     case ("buildEncryptedPackage",_)
       then Values.BOOL(false);
 
-    case ("translateModelXML",{Values.CODE(Absyn.C_TYPENAME(className)),Values.STRING(filenameprefix)})
-      algorithm
-        filenameprefix := Util.stringReplaceChar(if filenameprefix == "<default>" then AbsynUtil.pathString(className) else filenameprefix, ".", "_");
-        ret_val := translateModelXML(className, filenameprefix, true, NONE());
-      then
-        ret_val;
-
     case ("checkModel",{Values.CODE(Absyn.C_TYPENAME(className))})
       then checkModel(className);
 
     case ("checkAllModelsRecursive",{Values.CODE(Absyn.C_TYPENAME(className)),Values.BOOL(showProtected),Values.BOOL(b)})
       then checkAllModelsRecursive(className, showProtected, b);
-
-    case ("translateGraphics",{Values.CODE(Absyn.C_TYPENAME(className))})
-      then translateGraphics(className, msg);
 
     case ("getLoadedLibraries",{})
       algorithm
@@ -1797,7 +1776,7 @@ algorithm
   outValue := matchcontinue (inFunctionName, inVals)
     local
       String s1,s2,str,str1,str2,str3,str4,method_str, pd,filename_1,filename,
-             call,name, title,xLabel,yLabel,yLabelRight,filename2,varNameStr,xml_filename,pwd,omhome,os,
+             call,name, title,xLabel,yLabel,yLabelRight,filename2,varNameStr,pwd,omhome,os,
              gridStr, yAxis, legendPosition, footer,
              cname, annStr, annotationname, modifiername;
       list<Values.Value> vals,cvars;
@@ -2307,6 +2286,12 @@ algorithm
         Error.addMessage(Error.SCRIPT_READ_SIM_RES_ERROR, {});
       then
         Values.META_FAIL();
+
+    case ("readInitFile",{Values.STRING(filename),Values.BOOL(false),_})
+      then Values.STRING(SimulationResults.readInitFile(Util.absoluteOrRelative(filename)));
+
+    case ("readInitFile",{Values.STRING(filename),Values.BOOL(true),Values.STRING(str)})
+      then Values.STRING(CodegenWasmJit.initFileJson(Util.absoluteOrRelative(filename), str));
 
     case ("readSimulationResultSize",{Values.STRING(filename)})
       algorithm
@@ -3029,16 +3014,6 @@ algorithm
     case ("plotParametric",_)
       then Values.BOOL(false);
 
-    case ("dumpXMLDAE",vals)
-      algorithm
-        xml_filename := dumpXMLDAE(vals, msg);
-      then
-        ValuesMake.makeTuple({Values.BOOL(true),Values.STRING(xml_filename)});
-
-    case ("dumpXMLDAE",_)
-      then
-        ValuesMake.makeTuple({Values.BOOL(false),Values.STRING("")});
-
     case ("solveLinearSystem",{Values.ARRAY(valueLst=vals),v})
       algorithm
         (realVals,i) := System.dgesv(List.map(vals,ValuesUtil.arrayValueReals),ValuesUtil.arrayValueReals(v));
@@ -3062,12 +3037,6 @@ algorithm
         b := System.relocateFunctions(str, relocatableFunctionsTuple);
       then
         Values.BOOL(b);
-
-    case ("interactiveDumpAbsynToJL",{})
-      algorithm
-        str := Tpl.tplString(AbsynJLDumpTpl.dump, SymbolTable.getAbsyn());
-      then
-        Values.STRING(str);
 
     case ("relocateFunctions",_) then Values.BOOL(false);
 
@@ -3297,15 +3266,6 @@ algorithm
 
     case ("getDiagramAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath))})
       then Interactive.getDiagramAnnotation(classpath, SymbolTable.getAbsyn());
-
-    case ("refactorIconAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath))})
-      then Interactive.refactorIconAnnotation(classpath, SymbolTable.getAbsyn());
-
-    case ("refactorDiagramAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath))})
-      then Interactive.refactorDiagramAnnotation(classpath, SymbolTable.getAbsyn());
-
-    case ("refactorClass", {Values.CODE(Absyn.C_TYPENAME(classpath))})
-      then Interactive.refactorClass(classpath, SymbolTable.getAbsyn());
 
     case ("getNthInheritedClassIconMapAnnotation", {Values.CODE(Absyn.C_TYPENAME(classpath)), Values.INTEGER(n)})
       then Interactive.getNthInheritedClassIconMapAnnotation(classpath, n, SymbolTable.getAbsyn());
@@ -4798,59 +4758,6 @@ algorithm
   end if;
 end buildEncryptedPackage;
 
-protected function translateModelXML " author: Alachew
- translates a model into XML code "
-  input Absyn.Path className "path for the model";
-  output Values.Value outValue;
-  input String fileNamePrefix;
-  input Boolean addDummy "if true, add a dummy state";
-  input Option<SimCode.SimulationSettings> inSimSettingsOpt;
-protected
-  Boolean success;
-algorithm
-  if isProtectedContentAccess(className) then
-    // if AST contains encrypted class show nothing
-    outValue := Values.STRING("");
-  else
-    success := SimCodeMain.translateModel(SimCodeMain.TranslateModelKind.XML(), className, fileNamePrefix, true, false, true, inSimSettingsOpt);
-    outValue := Values.STRING(if success then ((if not Testsuite.isRunning() then System.pwd() + Autoconf.pathDelimiter else "") + fileNamePrefix+".xml") else "");
-  end if;
-end translateModelXML;
-
-public function translateGraphics "function: translates the graphical annotations from old to new version"
-  input Absyn.Path className;
-  input Absyn.Msg inMsg;
-  output Values.Value outValue;
-algorithm
-  outValue := matchcontinue inMsg
-    local
-      Absyn.Program p;
-      String errorMsg,retStr,s1;
-      Absyn.Class cls, refactoredClass;
-      Absyn.Within within_;
-      Boolean strEmpty;
-
-    case _
-      algorithm
-        p := SymbolTable.getAbsyn();
-        cls := ProgramUtil.getPathedClassInProgram(className, p);
-        refactoredClass := Refactor.refactorGraphicalAnnotation(p, cls);
-        within_ := ProgramUtil.buildWithin(className);
-        SymbolTable.setAbsyn(ProgramUtil.updateProgram(Absyn.PROGRAM({refactoredClass}, within_), p));
-        s1 := AbsynUtil.pathString(className);
-        retStr:=stringAppendList({"Translation of ",s1," successful.\n"});
-      then Values.STRING(retStr);
-
-    else
-      algorithm
-        errorMsg := Error.printMessagesStr(false);
-        strEmpty := (stringCompare("",errorMsg)==0);
-        errorMsg := if strEmpty then "Internal error, translating graphics to new version" else errorMsg;
-      then Values.STRING(errorMsg);
-  end matchcontinue;
-end translateGraphics;
-
-
 protected function calculateSimulationSettings " author: x02lucpo
  calculates the start,end,interval,stepsize, method and initFileName"
   input list<Values.Value> vals;
@@ -6182,8 +6089,11 @@ algorithm
         //SimCodeUtil.generateInitData(indexed_dlow_1, classname, filenameprefix, init_filename,
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
 
-        System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
-        init_filename := filenameprefix + "_init.xml"; //a hack ? should be at one place somewhere
+        // translateModel started it for the compile of the native code.
+        if not Config.simCodeCranelift() then
+          System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+        end if;
+        init_filename := filenameprefix + (if Config.simCodeTarget() == "Cpp" then "_init.xml" else "_init.bin");
 
         if Flags.isSet(Flags.DYN_LOAD) then
           Debug.traceln("buildModel: about to compile model " + filenameprefix + ", " + file_dir);
@@ -6660,198 +6570,6 @@ algorithm
   outValue := Values.STRING(retStr);
   FlagsUtil.setConfigBool(Flags.CHECK_MODEL, false);
 end checkModel;
-
-protected function dumpXMLDAE " author: fildo
- This function outputs the DAE system corresponding to a specific model."
-  input list<Values.Value> vals;
-  input Absyn.Msg inMsg;
-  output String xml_filename;
-algorithm
-  xml_filename :=
-  matchcontinue vals
-    local
-      String cname_str,filenameprefix,compileDir,rewriteRulesFile,description;
-      AvlTreePathFunction.Tree funcs;
-      Absyn.Path classname;
-      BackendDAE.BackendDAE dlow,dlow_1,indexed_dlow;
-      Boolean addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals;
-      DAE.DAElist dae;
-
-    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="flat"),
-                     Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
-                     Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
-      algorithm
-        Error.clearMessages() "Clear messages";
-
-        // set the rewrite rules flag
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, rewriteRulesFile);
-        // load the rewrite rules
-        RewriteRules.loadRules();
-
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
-        description := DAEUtil.daeDescription(dae);
-
-        compileDir := System.pwd() + Autoconf.pathDelimiter;
-        cname_str := AbsynUtil.pathString(classname);
-        filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
-
-        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
-        dlow_1 := BackendDAEPipeline.preOptimizeBackendDAE(dlow,NONE());
-        dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
-        xml_filename := stringAppendList({filenameprefix,".xml"});
-
-        // apply rewrite rules to the back-end
-        dlow_1 := applyRewriteRulesOnBackend(dlow_1);
-
-        Print.clearBuf();
-        XMLDump.dumpBackendDAE(dlow_1,addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals,false);
-        Print.writeBuf(xml_filename);
-        Print.clearBuf();
-        compileDir := if Testsuite.isRunning() then "" else compileDir;
-
-        // clear the rewrite rules!
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
-        RewriteRules.clearRules();
-      then
-        stringAppendList({compileDir,xml_filename});
-
-    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="optimiser"),
-                     Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
-                     Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
-      algorithm
-        //asInSimulationCode==false => it's NOT necessary to do all the translation's steps before dumping with xml
-        Error.clearMessages() "Clear messages";
-
-        // set the rewrite rules flag
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, rewriteRulesFile);
-        // load the rewrite rules
-        RewriteRules.loadRules();
-
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
-        description := DAEUtil.daeDescription(dae);
-
-        compileDir := System.pwd() + Autoconf.pathDelimiter;
-        cname_str := AbsynUtil.pathString(classname);
-        filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
-
-        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE())); //Verificare cosa fa
-        dlow_1 := BackendDAEPipeline.preOptimizeBackendDAE(dlow,NONE());
-        dlow_1 := BackendDAEUtil.transformBackendDAE(dlow_1,NONE(),NONE(),NONE());
-        dlow_1 := FindZeroCrossings.findZeroCrossings(dlow_1);
-        xml_filename := stringAppendList({filenameprefix,".xml"});
-
-        // apply rewrite rules to the back-end
-        dlow_1 := applyRewriteRulesOnBackend(dlow_1);
-
-        Print.clearBuf();
-        XMLDump.dumpBackendDAE(dlow_1,addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals,false);
-        Print.writeBuf(xml_filename);
-        Print.clearBuf();
-        compileDir := if Testsuite.isRunning() then "" else compileDir;
-
-        // clear the rewrite rules!
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
-        RewriteRules.clearRules();
-      then
-        stringAppendList({compileDir,xml_filename});
-
-    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="backEnd"),
-                     Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
-                     Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
-      algorithm
-        //asInSimulationCode==true => it's necessary to do all the translation's steps before dumping with xml
-        Error.clearMessages() "Clear messages";
-
-        // set the rewrite rules flag
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, rewriteRulesFile);
-        // load the rewrite rules
-        RewriteRules.loadRules();
-
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
-        description := DAEUtil.daeDescription(dae);
-
-        compileDir := System.pwd() + Autoconf.pathDelimiter;
-        cname_str := AbsynUtil.pathString(classname);
-        filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
-
-        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix, NONE()));
-        indexed_dlow := BackendDAEPipeline.getSolvedSystem(dlow,"");
-        xml_filename := stringAppendList({filenameprefix,".xml"});
-
-        // apply rewrite rules to the back-end
-        indexed_dlow := applyRewriteRulesOnBackend(indexed_dlow);
-
-        Print.clearBuf();
-        XMLDump.dumpBackendDAE(indexed_dlow,addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals,false);
-        Print.writeBuf(xml_filename);
-        Print.clearBuf();
-        compileDir := if Testsuite.isRunning() then "" else compileDir;
-
-        // clear the rewrite rules!
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
-        RewriteRules.clearRules();
-      then
-        stringAppendList({compileDir,xml_filename});
-
-    case {Values.CODE(Absyn.C_TYPENAME(classname)),Values.STRING(string="stateSpace"),
-                     Values.BOOL(addOriginalAdjacencyMatrix),Values.BOOL(addSolvingInfo),
-                     Values.BOOL(addMathMLCode),Values.BOOL(dumpResiduals),
-                     Values.STRING(filenameprefix),Values.STRING(rewriteRulesFile)}
-      algorithm
-        //asInSimulationCode==true => it's necessary to do all the translation's steps before dumping with xml
-        Error.clearMessages() "Clear messages";
-
-        // set the rewrite rules flag
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, rewriteRulesFile);
-        // load the rewrite rules
-        RewriteRules.loadRules();
-
-        (funcs, SOME(dae), _) := runFrontEnd(classname, true);
-        description := DAEUtil.daeDescription(dae);
-
-        compileDir := System.pwd() + Autoconf.pathDelimiter;
-        cname_str := AbsynUtil.pathString(classname);
-        filenameprefix := if filenameprefix == "<default>" then cname_str else filenameprefix;
-
-        dlow := BackendDAECreate.lower(dae,funcs,BackendDAE.EXTRA_INFO(description,filenameprefix,NONE()));
-        indexed_dlow := BackendDAEPipeline.getSolvedSystem(dlow,"");
-        xml_filename := stringAppendList({filenameprefix,".xml"});
-
-        // apply rewrite rules to the back-end
-        indexed_dlow := applyRewriteRulesOnBackend(indexed_dlow);
-
-        Print.clearBuf();
-        XMLDump.dumpBackendDAE(indexed_dlow,addOriginalAdjacencyMatrix,addSolvingInfo,addMathMLCode,dumpResiduals,true);
-        Print.writeBuf(xml_filename);
-        Print.clearBuf();
-        compileDir := if Testsuite.isRunning() then "" else compileDir;
-
-        // clear the rewrite rules!
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
-        RewriteRules.clearRules();
-      then
-        stringAppendList({compileDir,xml_filename});
-
-    else
-    algorithm
-        // clear the rewrite rules if we fail!
-        FlagsUtil.setConfigString(Flags.REWRITE_RULES_FILE, "");
-        RewriteRules.clearRules();
-    then fail();
-
-  end matchcontinue;
-end dumpXMLDAE;
-
-protected function applyRewriteRulesOnBackend
-  input BackendDAE.BackendDAE inBackendDAE;
-  output BackendDAE.BackendDAE outBackendDAE;
-algorithm
-  outBackendDAE := if RewriteRules.noRewriteRulesBackEnd() then inBackendDAE
-                   else BackendDAEOptimize.applyRewriteRulesBackend(inBackendDAE);
-end applyRewriteRulesOnBackend;
 
 public function checkAllModelsRecursive
 "@author adrpo

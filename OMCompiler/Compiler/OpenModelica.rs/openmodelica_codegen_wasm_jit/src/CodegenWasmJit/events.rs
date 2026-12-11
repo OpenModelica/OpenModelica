@@ -145,9 +145,26 @@ pub(super) fn zc_equations(zcs: &List<openmodelica_backend_types::BackendDAE::Ze
 /// A for-loop crossing occupies one slot per iteration: C's `forIteratorBody`
 /// offsets `gout` mixed-radix, first iterator least significant. The counts are
 /// constant, so the same slots come from substituting each iterator value in.
-fn expand_iter_crossing(
+pub(super) fn expand_iter_crossing(
     relation: &metamodelica::Ref<DAE::Exp>,
     iters: &Option<List<openmodelica_backend_types::BackendDAE::SimIterator>>,
+) -> Result<Vec<metamodelica::Ref<DAE::Exp>>> {
+    expand_crossing(relation, iters, false)
+}
+
+/// [`expand_iter_crossing`], with the iterator also replaced in the index
+/// offset of each relation, as the C data layout needs it.
+pub(super) fn expand_iter_crossing_c(
+    relation: &metamodelica::Ref<DAE::Exp>,
+    iters: &Option<List<openmodelica_backend_types::BackendDAE::SimIterator>>,
+) -> Result<Vec<metamodelica::Ref<DAE::Exp>>> {
+    expand_crossing(relation, iters, true)
+}
+
+fn expand_crossing(
+    relation: &metamodelica::Ref<DAE::Exp>,
+    iters: &Option<List<openmodelica_backend_types::BackendDAE::SimIterator>>,
+    relation_index: bool,
 ) -> Result<Vec<metamodelica::Ref<DAE::Exp>>> {
     let Some(iters) = iters else {
         return Ok(vec![relation.clone()]);
@@ -158,12 +175,12 @@ fn expand_iter_crossing(
         let mut next = Vec::with_capacity(out.len() * values.len());
         for (pos, value) in values.iter().enumerate() {
             for e in &out {
-                let mut e = subst_iterator(e, &name, value)?;
+                let mut e = subst_iterator_in(e, &name, value, relation_index)?;
                 for (sub_name, table) in &sub_iters {
                     let v = table
                         .get(pos)
                         .ok_or("CodegenWasmJit: dependent iterator range is too short")?;
-                    e = subst_iterator(&e, sub_name, v)?;
+                    e = subst_iterator_in(&e, sub_name, v, relation_index)?;
                 }
                 next.push(e);
             }
@@ -227,9 +244,44 @@ pub(super) fn subst_iterator(
     name: &str,
     value: &metamodelica::Ref<DAE::Exp>,
 ) -> Result<metamodelica::Ref<DAE::Exp>> {
+    subst_iterator_in(exp, name, value, false)
+}
+
+fn subst_iterator_in(
+    exp: &metamodelica::Ref<DAE::Exp>,
+    name: &str,
+    value: &metamodelica::Ref<DAE::Exp>,
+    relation_index: bool,
+) -> Result<metamodelica::Ref<DAE::Exp>> {
     let name = name.to_string();
     let value = value.clone();
+    fn is_name(e: &DAE::Exp, name: &str) -> bool {
+        matches!(e, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef,
+            DAE::ComponentRef::CREF_IDENT { ident, subscriptLst, .. } if subscriptLst.is_empty() && ident.as_str() == name))
+    }
     let replace = move |e: metamodelica::Ref<DAE::Exp>, acc: i32| -> Result<(metamodelica::Ref<DAE::Exp>, i32)> {
+        // The iterator of a relation's index offset (`daeExpRelationSim`).
+        if let DAE::Exp::RELATION {
+            exp1,
+            operator,
+            exp2,
+            index,
+            optionExpisASUB: Some((iterator, i, j)),
+        } = &*e
+            && relation_index
+            && is_name(iterator, &name)
+        {
+            return Ok((
+                metamodelica::Ref::new(DAE::Exp::RELATION {
+                    exp1: exp1.clone(),
+                    operator: operator.clone(),
+                    exp2: exp2.clone(),
+                    index: *index,
+                    optionExpisASUB: Some((value.clone(), *i, *j)),
+                }),
+                acc,
+            ));
+        }
         if let DAE::Exp::CREF { componentRef, .. } = &*e {
             if let DAE::ComponentRef::CREF_IDENT {
                 ident, subscriptLst, ..

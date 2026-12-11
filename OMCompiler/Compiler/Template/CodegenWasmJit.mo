@@ -75,6 +75,18 @@ algorithm
   status := 0;
 end runSimulation;
 
+function initFileJson
+  " The output of the simulation flag -listVariables for the init file
+    fileName, with the -override and -overrideFile flags of simflags.
+    Implemented in Rust. "
+  input String fileName;
+  input String simflags;
+  output String json;
+algorithm
+  Error.addInternalError("CodegenWasmJit.initFileJson: only implemented in the Rust omc build", sourceInfo());
+  fail();
+end initFileJson;
+
 function finishCompile
   " Force the model's wasm modules to finish JIT-compiling and resolve its
     external \"C\" implementations, building the Include C sources. Called from
@@ -196,6 +208,26 @@ function fmuCsSolvers
 algorithm
   methods := {};
 end fmuCsSolvers;
+
+function nativeEquations
+  " Compile the model to object files for --simCodeTarget=cranelift. A part
+    that cannot be compiled is an error. Implemented in Rust. "
+  input SimCode.SimCode simCode;
+  input String guid;
+  input String linearization "The C code of simulationFile_lnz.";
+  output list<String> objects;
+algorithm
+  Error.addInternalError("CodegenWasmJit.nativeEquations: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
+end nativeEquations;
+
+function nativeCompileDeferred
+  " With -n=1, nativeEquations only lowers the model; this compiles it. A
+    part that does not compile is an error. Implemented in Rust. "
+algorithm
+  Error.addInternalError("CodegenWasmJit.nativeCompileDeferred: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
+end nativeCompileDeferred;
 
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty

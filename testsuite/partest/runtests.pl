@@ -90,7 +90,7 @@ my %suite_enabled = (
   cppmsl       => 0,  # simulation/libraries/msl41_cpp; slow, so opt-in.
   tearing      => 1,  # */tearing/*
   hpcom        => 1,  # */hpcom/*
-  cSources     => 1,  # Inspects the generated C files and the init XML beside them,
+  cSources     => 1,  # Inspects the generated C files and the init file beside them,
                       # which only the C target writes, or exports an FMI 1.0 FMU,
                       # which is a C FMU for every target.
   fmuCSources  => 1,  # Inspects sources/ inside an FMU, which only the C export has.

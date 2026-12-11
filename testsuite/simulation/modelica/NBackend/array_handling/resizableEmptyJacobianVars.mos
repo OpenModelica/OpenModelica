@@ -46,7 +46,7 @@ val(p2[3], 1, "resizableEmptyJacobianVars_res.mat");
 // Result:
 // true
 // ""
-// {"resizableEmptyJacobianVars", "resizableEmptyJacobianVars_init.xml"}
+// {"resizableEmptyJacobianVars", "resizableEmptyJacobianVars_init.bin"}
 // ""
 // 0
 // 0

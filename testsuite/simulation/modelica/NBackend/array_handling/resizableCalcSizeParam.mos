@@ -34,7 +34,7 @@ val(s.y, 0.1, "resizableCalcSizeParam_res.mat");
 // Result:
 // true
 // ""
-// {"resizableCalcSizeParam", "resizableCalcSizeParam_init.xml"}
+// {"resizableCalcSizeParam", "resizableCalcSizeParam_init.bin"}
 // ""
 // 0
 // 6.0

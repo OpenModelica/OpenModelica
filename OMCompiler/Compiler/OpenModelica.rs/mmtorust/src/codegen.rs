@@ -141,10 +141,6 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     "Settings",
     "StackOverflow",
     "BackendDAEEXT",
-    // Its `external "C"` bodies (`serializeJ`/`serializeC`) exist only as
-    // inline C snippets in the .mo's Include annotation; hand-written in
-    // `openmodelica_backend_tools/src/SerializeSparsityPattern.rs`.
-    "SerializeSparsityPattern",
     // All bodies are `external "C"` (result-file readers and comparison);
     // hand-written in `openmodelica_script_util/src/SimulationResults.rs`.
     "SimulationResults",
@@ -16169,9 +16165,9 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
         // function table populated by the frontend_dump-side interface
         // (see FrontEnd/BackendInterface.mo and its `__OpenModelica_Interface`).
         "backendInterface" => Some("openmodelica_frontend_dump"),
-        // openmodelica_backend — symbolTable/rewriteRulesIndex hold SymbolTable
-        // and RewriteRules types defined here.
-        "symbolTable" | "rewriteRulesIndex" => Some("openmodelica_backend"),
+        // openmodelica_backend — symbolTable holds the SymbolTable type defined
+        // here.
+        "symbolTable" => Some("openmodelica_backend"),
         // openmodelica_codegen_util — optionSimCode and fmi3VariableAliasCache
         // hold SimCode values read by the codegen queries there. The types crate
         // is datatype-only and must not own mutable global state.

@@ -51,6 +51,7 @@ impl Drop for FnNameGuard {
 /// Record a message naming the unresolved variable (the `Result` error is a
 /// `&'static str`; `translateModel` surfaces the recorded message).
 pub(super) fn unknown_variable(name: &str) -> &'static str {
+    crate::CodegenWasmJitFunctions::note_decline(|| format!("unknown variable {name}"));
     crate::CodegenWasmJit::record_error(format!(
         "CodegenWasmJit: reference to unknown variable `{name}`{}",
         fn_context()

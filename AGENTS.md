@@ -238,6 +238,46 @@ Rules of the Rust build that are easy to miss:
 - Review your changes, especially looking for duplicated code (avoid code
   duplication).
 
+### Scaling
+
+The testsuite does not find code that makes `omc` slow on large models: its
+models are small and CI has no timing checks. Do not add timing checks to
+tests. Library testing finds a slowdown only after the merge, and only in the
+models it runs. Thus check the scaling yourself.
+
+- Code that runs once per variable, equation, system or event must not search
+  a list that grows with the model (`List.find`, `listMember`, `List.any`,
+  `listGet`, a loop over all systems), and must not copy, reverse or append to
+  an accumulated list. Build an `UnorderedMap`, `UnorderedSet` or index array
+  once and look up the items in it.
+- When a change to `BackEnd/`, `NBackEnd/`, `SimCode/`, `NSimCode/` or a code
+  generator adds work per variable, equation or system, translate a model that
+  runs the changed code at two sizes, one 4 times larger than the other, with
+  `-d=execstat`. Compare the time of the steps that you changed, e.g.
+  `postOpt removeSimpleEquations` or
+  `simCode: created simulation system equations`. Use sizes at which these
+  steps take at least about one second. About 4 times as long (5 with
+  sorting) is good; about 16 times as long is quadratic and must be fixed.
+  For changes to FMU export, use `translateModelFMU` instead.
+- The model must have many of what the changed code loops over. The
+  `ScaledExperiments` packages of ScalableTestSuite (installed by
+  `testsuite-depends`) have models in many sizes, e.g. `CascadedFirstOrder`
+  (many equations), `DistributionSystemModelica` and `PowerSystemStepLoad`
+  (large algebraic loops), `ManyEvents` (events) and `SteamPipe` (state
+  selection). If none of them fits, write a model with a size parameter.
+- Put the model, the sizes and the times of the steps in the pull request
+  description.
+
+```modelica
+loadModel(ScalableTestSuite, {"2.2.0"}); getErrorString();
+translateModel(ScalableTestSuite.Elementary.SimpleODE.ScaledExperiments.CascadedFirstOrder_N_1600); getErrorString();
+```
+
+```sh
+OPENMODELICALIBRARY=$PWD/libraries/.openmodelica/libraries \
+  timeout 600 build_cmake/install_cmake/bin/omc -d=execstat scale.mos
+```
+
 ### Comments
 
 Agents add far too many comments. Keep them few and brief.

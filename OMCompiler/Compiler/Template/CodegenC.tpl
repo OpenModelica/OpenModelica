@@ -85,7 +85,6 @@ import interface SimCodeBackendTV;
 import CodegenUtil.*;
 import CodegenUtilSimulation.*;
 import CodegenCFunctions.*;
-import ExpressionDumpTpl.*;
 
 /* public */ template translateModel(SimCode simCode)
   "Generates C code and Makefile for compiling and running a simulation of a
@@ -176,10 +175,10 @@ end translateModel;
 
     extern void <%symbolName(modelNamePrefixStr,"callExternalObjectDestructors")%>(DATA *_data, threadData_t *threadData);
     #if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
-    <% if intGt(varInfo.numNonLinearSystems, 0) then 'extern void <%symbolName(modelNamePrefixStr,"initialNonLinearSystem")%>(int nNonLinearSystems, NONLINEAR_SYSTEM_DATA *data);' %>
+    <% if intGt(varInfo.numNonLinearSystems, 0) then 'extern const NONLINEAR_SYSTEM_FUNCTIONS <%symbolName(modelNamePrefixStr,"nonlinearSystemFunctions")%>[];' %>
     #endif
     #if !defined(OMC_NUM_LINEAR_SYSTEMS) || OMC_NUM_LINEAR_SYSTEMS>0
-    <% if intGt(varInfo.numLinearSystems, 0) then 'extern void <%symbolName(modelNamePrefixStr,"initialLinearSystem")%>(int nLinearSystems, LINEAR_SYSTEM_DATA *data);' %>
+    <% if intGt(varInfo.numLinearSystems, 0) then 'extern const LINEAR_SYSTEM_FUNCTIONS <%symbolName(modelNamePrefixStr,"linearSystemFunctions")%>[];' %>
     #endif
     #if !defined(OMC_NUM_MIXED_SYSTEMS) || OMC_NUM_MIXED_SYSTEMS>0
     <% if intGt(varInfo.numMixedSystems, 0) then 'extern void <%symbolName(modelNamePrefixStr,"initialMixedSystem")%>(int nMixedSystems, MIXED_SYSTEM_DATA *data);' %>
@@ -201,8 +200,6 @@ end translateModel;
     extern int <%symbolName(modelNamePrefixStr,"function_ZeroCrossingsEquations")%>(DATA *data, threadData_t *threadData);
     extern int <%symbolName(modelNamePrefixStr,"function_ZeroCrossings")%>(DATA *data, threadData_t *threadData, double* gout);
     extern int <%symbolName(modelNamePrefixStr,"function_updateRelations")%>(DATA *data, threadData_t *threadData, int evalZeroCross);
-    extern const char* <%symbolName(modelNamePrefixStr,"zeroCrossingDescription")%>(int i, int **out_EquationIndexes);
-    extern const char* <%symbolName(modelNamePrefixStr,"relationDescription")%>(int i);
     extern double <%symbolName(modelNamePrefixStr,"function_nextTimeEvent")%>(DATA *data, threadData_t *threadData);
     extern void <%symbolName(modelNamePrefixStr,"function_initSample")%>(DATA *data, threadData_t *threadData);
     extern int <%symbolName(modelNamePrefixStr,"initialAnalyticJacobianG")%>(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);
@@ -1336,8 +1333,8 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
       <% if isModelExchangeFMU then "NULL" else '(int (*)(DATA *, threadData_t *, void *)) <%symbolName(modelNamePrefixStr,"performSimulation")%>'%>,    /* performSimulation */
       <% if isModelExchangeFMU then "NULL" else '<%symbolName(modelNamePrefixStr,"updateContinuousSystem")%>'%>,    /* updateContinuousSystem */
       <%symbolName(modelNamePrefixStr,"callExternalObjectDestructors")%>,    /* callExternalObjectDestructors */
-      <%if intEq(varInfo.numNonLinearSystems,0) then "NULL" else symbolName(modelNamePrefixStr,"initialNonLinearSystem")%>,    /* initialNonLinearSystem */
-      <%if intEq(varInfo.numLinearSystems,0) then "NULL" else symbolName(modelNamePrefixStr,"initialLinearSystem")%>,    /* initialLinearSystem */
+      <%if intEq(varInfo.numNonLinearSystems,0) then "NULL" else symbolName(modelNamePrefixStr,"nonlinearSystemFunctions")%>,
+      <%if intEq(varInfo.numLinearSystems,0) then "NULL" else symbolName(modelNamePrefixStr,"linearSystemFunctions")%>,
       <%if intEq(varInfo.numMixedSystems,0) then "NULL" else symbolName(modelNamePrefixStr,"initialMixedSystem")%>,    /* initialMixedSystem */
       #if !defined(OMC_NO_STATESELECTION)
       <%symbolName(modelNamePrefixStr,"initializeStateSets")%>,
@@ -1371,8 +1368,6 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
       <%symbolName(modelNamePrefixStr,"function_ZeroCrossingsEquations")%>,
       <%symbolName(modelNamePrefixStr,"function_ZeroCrossings")%>,
       <%symbolName(modelNamePrefixStr,"function_updateRelations")%>,
-      <%symbolName(modelNamePrefixStr,"zeroCrossingDescription")%>,
-      <%symbolName(modelNamePrefixStr,"relationDescription")%>,
       <%symbolName(modelNamePrefixStr,"function_initSample")%>,
       <%symbolName(modelNamePrefixStr,"INDEX_JAC_A")%>,
       <%symbolName(modelNamePrefixStr,"INDEX_JAC_ADJ")%>,
@@ -1422,7 +1417,7 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
     <%\n%>
     };
 
-    <%functionInitializeDataStruc(modelInfo, fileNamePrefix, guid, delayedExps, modelNamePrefixStr, isModelExchangeFMU)%>
+    <%functionInitializeDataStruc(modelInfo, fileNamePrefix, guid, modelNamePrefixStr, isModelExchangeFMU)%>
 
     static int rml_execution_failed()
     {
@@ -1531,7 +1526,7 @@ template simulationFileHeader(String fileNamePrefix)
     >>
 end simulationFileHeader;
 
-template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String guid, DelayedExpression delayed, String isModelExchangeFMU)
+template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String guid, String isModelExchangeFMU)
   "Generates information for data.modelInfo struct."
 ::=
   match modelInfo
@@ -1548,26 +1543,18 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
     case "" then
       <<
       #if defined(OPENMODELICA_XML_FROM_FILE_AT_RUNTIME)
-      data->modelData->initXMLData = NULL;
       data->modelData->modelDataXml.infoXMLData = NULL;
       #else
       #if defined(_MSC_VER) /* handle joke compilers */
       {
       /* for MSVC we encode a string like char x[] = {'a', 'b', 'c', '\0'} */
       /* because the string constant limit is 65535 bytes */
-      static const char contents_init[] =
-        #include "<%fileNamePrefix%>_init.c"
-        ;
       static const char contents_info[] =
         #include "<%fileNamePrefix%>_info.c"
         ;
-        data->modelData->initXMLData = contents_init;
         data->modelData->modelDataXml.infoXMLData = contents_info;
       }
       #else /* handle real compilers */
-      data->modelData->initXMLData =
-      #include "<%fileNamePrefix%>_init.c"
-        ;
       data->modelData->modelDataXml.infoXMLData =
       #include "<%fileNamePrefix%>_info.c"
         ;
@@ -1579,62 +1566,17 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
       >>
     else
       <<
-      data->modelData->initXMLData = NULL;
       data->modelData->modelDataXml.infoXMLData = NULL;
       GC_asprintf(&data->modelData->modelDataXml.fileName, "%s/<%fileNamePrefix%>_info.json", data->modelData->resourcesDir);
       >>
     %>
     data->modelData->runTestsuite = <%if Testsuite.isRunning() then "1" else "0"%>;
-    data->modelData->nStatesArray = <%varInfo.numStateVars%>;
-    data->modelData->nDiscreteRealArray = <%varInfo.numDiscreteReal%>;
     {
       static const long discreteChangeRanges[] = {<%SimCodeCodegenUtil.discreteChangeRanges(vars) ;separator=", "%>};
       data->modelData->discreteChangeRanges = discreteChangeRanges;
     }
-    data->modelData->nVariablesRealArray = <%nVariablesReal(varInfo)%>;
-    data->modelData->nVariablesIntegerArray = <%varInfo.numIntAlgVars%>;
-    data->modelData->nVariablesBooleanArray = <%varInfo.numBoolAlgVars%>;
-    data->modelData->nVariablesStringArray = <%varInfo.numStringAlgVars%>;
-    data->modelData->nParametersRealArray = <%varInfo.numParams%>;
-    data->modelData->nParametersIntegerArray = <%varInfo.numIntParams%>;
-    data->modelData->nParametersBooleanArray = <%varInfo.numBoolParams%>;
-    data->modelData->nParametersStringArray = <%varInfo.numStringParamVars%>;
-    data->modelData->nParametersReal = <%varInfo.numParams%>;
-    data->modelData->nParametersInteger = <%varInfo.numIntParams%>;
-    data->modelData->nParametersBoolean = <%varInfo.numBoolParams%>;
-    data->modelData->nParametersString = <%varInfo.numStringParamVars%>;
-    data->modelData->nAliasRealArray = <%varInfo.numAlgAliasVars%>;
-    data->modelData->nAliasIntegerArray = <%varInfo.numIntAliasVars%>;
-    data->modelData->nAliasBooleanArray = <%varInfo.numBoolAliasVars%>;
-    data->modelData->nAliasStringArray = <%varInfo.numStringAliasVars%>;
-    data->modelData->nInputVars = <%varInfo.numInVars%>;
-    data->modelData->nOutputVars = <%varInfo.numOutVars%>;
-    data->modelData->nZeroCrossings = <%varInfo.numZeroCrossings%>;
-    data->modelData->nSamples = <%varInfo.numTimeEvents%>;
-    data->modelData->nRelations = <%varInfo.numRelations%>;
-    data->modelData->nMathEvents = <%varInfo.numMathEventFunctions%>;
-    data->modelData->nExtObjs = <%varInfo.numExternalObjects%>;
     data->modelData->modelDataXml.modelInfoXmlLength = 0;
-    data->modelData->modelDataXml.nFunctions = <%listLength(functions)%>;
     data->modelData->modelDataXml.nProfileBlocks = 0;
-    data->modelData->modelDataXml.nEquations = <%varInfo.numEquations%>;
-    data->modelData->nMixedSystems = <%varInfo.numMixedSystems%>;
-    data->modelData->nLinearSystems = <%varInfo.numLinearSystems%>;
-    data->modelData->nNonLinearSystems = <%varInfo.numNonLinearSystems%>;
-    data->modelData->nStateSets = <%varInfo.numStateSets%>;
-    data->modelData->nJacobians = <%varInfo.numJacobians%>;
-    data->modelData->nOptimizeConstraints = <%varInfo.numOptimizeConstraints%>;
-    data->modelData->nOptimizeFinalConstraints = <%varInfo.numOptimizeFinalConstraints%>;
-    data->modelData->nDelayExpressions = <%match delayed case
-     DELAYED_EXPRESSIONS(__) then maxDelayedIndex%>;
-    data->modelData->nBaseClocks = <%nClocks%>;
-    data->modelData->nSpatialDistributions = <%nSpatialDistributions%>;
-    data->modelData->nSensitivityVars = <%listLength(vars.sensitivityVars)%>;
-    data->modelData->nSensitivityParamVars = <%varInfo.numSensitivityParameters%>;
-    data->modelData->nSetcVars = <%varInfo.numSetcVars%>;
-    data->modelData->ndataReconVars = <%varInfo.numDataReconVars%>;
-    data->modelData->nSetbVars = <%varInfo.numSetbVars%>;
-    data->modelData->nRelatedBoundaryConditions = <%varInfo.numRelatedBoundaryConditions%>;
     data->modelData->linearizationDumpLanguage = <%
     if stringEq(Flags.getConfigString(LINEARIZATION_DUMP_LANGUAGE),"none") then 'OMC_LINEARIZE_DUMP_LANGUAGE_MODELICA'
     else if stringEq(Flags.getConfigString(LINEARIZATION_DUMP_LANGUAGE),"modelica") then 'OMC_LINEARIZE_DUMP_LANGUAGE_MODELICA'
@@ -1646,7 +1588,7 @@ template populateModelInfo(ModelInfo modelInfo, String fileNamePrefix, String gu
   end match
 end populateModelInfo;
 
-template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix, String guid, DelayedExpression delayed, String modelNamePrefix, String isModelExchangeFMU)
+template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix, String guid, String modelNamePrefix, String isModelExchangeFMU)
   "Generates function in simulation file."
 ::=
   <<
@@ -1676,7 +1618,7 @@ template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix,
     assertStreamPrint(threadData,0!=data, "Error while initialize Data");
     threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
     data->callback = &<%symbolName(modelNamePrefix,"callback")%>;
-    <%populateModelInfo(modelInfo, fileNamePrefix, guid, delayed, isModelExchangeFMU)%>
+    <%populateModelInfo(modelInfo, fileNamePrefix, guid, isModelExchangeFMU)%>
   }
   >>
 end functionInitializeDataStruc;
@@ -1728,7 +1670,7 @@ end hasStructuralUpdate;
 template functionUpdateStructuralParameters(list<SimVar> intParamVars, list<SimVar> inputVars, Text modelNamePrefixStr)
  "The size parameters $DIM_k of derived dimensions of resizable arrays (N-1),
   the calculated size parameters (s.n = N), and the number of scalar inputs if an input is a resizable array.
-  The runtime calls it after reading the init.xml, before it computes the sizes
+  The runtime calls it after reading the init file, before it computes the sizes
   of the arrays and allocates them: only the start attributes of the parameters
   exist, possibly changed with -override, so they are what it reads and writes."
 ::=
@@ -1779,7 +1721,7 @@ template structuralParameterExp(Exp exp)
     let b = structuralParameterExp(e2)
     '(<%a%> < <%b%> ? <%a%> : <%b%>)'
   case CALL(path = IDENT(name = "div"), expLst = {e1, e2}) then '(<%structuralParameterExp(e1)%> / <%structuralParameterExp(e2)%>)'
-  else error(sourceInfo(), 'structuralParameterExp: dimension expression <%ExpressionDumpTpl.dumpExp(exp,"\"")%> is not supported')
+  else error(sourceInfo(), 'structuralParameterExp: dimension expression <%ExpressionBasics.dumpExpStr(exp,"\"")%> is not supported')
 end structuralParameterExp;
 
 template fmiAliasIndexTableRefs(SimCode simCode, ModelInfo modelInfo, Text modelNamePrefixStr)
@@ -2440,144 +2382,72 @@ end functionSetupMixedSystemsTemp;
 
 
 template functionInitialLinearSystems(list<SimEqSystem> linearSystems, String modelNamePrefix)
-  "Generates functions in simulation file."
+  "The functions of the linear systems, by indexLinearSystem. The runtime takes
+   the other fields from the init file (SerializeInitBin.linearSystem)."
 ::=
   let &tempeqns = buffer ""
   let &tempeqns += (linearSystems |> eq as SES_LINEAR(alternativeTearing = SOME(__)) => 'int <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA* data, threadData_t* threadData);' ; separator = "\n")
   let &globalConstraintsFunctions = buffer ""
-  let linearbody = functionInitialLinearSystemsTemp(linearSystems, modelNamePrefix, &globalConstraintsFunctions)
+  let entries = functionInitialLinearSystemsTemp(linearSystems, modelNamePrefix, &globalConstraintsFunctions)
   <<
   /* Prototypes for the strict sets (Dynamic Tearing) */
   <%tempeqns%>
 
   /* Global constraints for the casual sets */
   <%globalConstraintsFunctions%>
-  /* function initialize linear systems */
-  void <%symbolName(modelNamePrefix,"initialLinearSystem")%>(int nLinearSystems, LINEAR_SYSTEM_DATA* linearSystemData)
-  {
-    /* linear systems */
-    <%linearbody%>
-  }
+  const LINEAR_SYSTEM_FUNCTIONS <%symbolName(modelNamePrefix,"linearSystemFunctions")%>[] = {
+    <%entries%>
+  };
   >>
 end functionInitialLinearSystems;
 
 template functionInitialLinearSystemsTemp(list<SimEqSystem> linearSystems, String modelNamePrefix, Text &globalConstraintsFunctions)
-  "Generates functions in simulation file."
+  "The entries of functionInitialLinearSystems."
 ::=
   (linearSystems |> eqn => (match eqn
-    // Mixed system
     case eq as SES_MIXED(__) then functionInitialLinearSystemsTemp(fill(eq.cont,1), modelNamePrefix, "")
-
-    // No dynamic tearing
     case eq as SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing=NONE()) then
-      match ls.jacobianMatrix
-        case NONE() then
-          <<
-          assertStreamPrint(NULL, nLinearSystems > <%ls.indexLinearSystem%>, "Internal Error: nLinearSystems mismatch!");
-          linearSystemData[<%ls.indexLinearSystem%>].equationIndex = <%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].size = <%listLength(ls.vars)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].nnz = <%listLength(ls.simJac)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].matrixFormat = <%linearSystemMatrixFormat(ls)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].method = 0;   /* No symbolic Jacobian available */
-          linearSystemData[<%ls.indexLinearSystem%>].strictTearingFunctionCall = NULL;
-          linearSystemData[<%ls.indexLinearSystem%>].setA = setLinearMatrixA<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].setb = setLinearVectorb<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].initializeStaticLSData = initializeStaticLSData<%ls.index%>;
-          >>
-        case SOME(JAC_MATRIX(matrixName=name, jacobianIndex=jacIndex)) then
-          <<
-          assertStreamPrint(NULL, nLinearSystems > <%ls.indexLinearSystem%>, "Internal Error: indexlinearSystem mismatch!");
-          linearSystemData[<%ls.indexLinearSystem%>].equationIndex = <%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].size = <%listLength(ls.vars)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].nnz = <%listLength(ls.simJac)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].matrixFormat = <%linearSystemMatrixFormat(ls)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].method = 1;   /* Symbolic Jacobian available */
-          linearSystemData[<%ls.indexLinearSystem%>].residualFunc = residualFunc<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].strictTearingFunctionCall = NULL;
-          linearSystemData[<%ls.indexLinearSystem%>].analyticalJacobianColumn = <%symbolName(modelNamePrefix,"functionJac")%><%name%>_column;
-          linearSystemData[<%ls.indexLinearSystem%>].initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>;
-          linearSystemData[<%ls.indexLinearSystem%>].jacobianIndex = <%jacIndex%> /*jacInx*/;
-          linearSystemData[<%ls.indexLinearSystem%>].setA = NULL;  //setLinearMatrixA<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].setb = NULL;  //setLinearVectorb<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].initializeStaticLSData = initializeStaticLSData<%ls.index%>;
-          >>
-        else
-          error(sourceInfo(), ' No jacobian create for linear system <%ls.index%>.')
-      end match
-
-    // Dynamic tearing
+      linearSystemFunctions(ls, 0, modelNamePrefix)
     case eq as SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing = SOME(at as LINEARSYSTEM(__))) then
       let &globalConstraintsFunctions += createGlobalConstraintsFunction(eq)
-      match ls.jacobianMatrix
-        case NONE() then
-          <<
-          assertStreamPrint(NULL, nLinearSystems > <%ls.indexLinearSystem%>, "Internal Error: nLinearSystems mismatch!");
-          linearSystemData[<%ls.indexLinearSystem%>].equationIndex = <%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].size = <%listLength(ls.vars)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].nnz = <%listLength(ls.simJac)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].matrixFormat = <%linearSystemMatrixFormat(ls)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].method = 0;   /* No symbolic Jacobian available */
-          linearSystemData[<%ls.indexLinearSystem%>].strictTearingFunctionCall = NULL;
-          linearSystemData[<%ls.indexLinearSystem%>].setA = setLinearMatrixA<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].setb = setLinearVectorb<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].initializeStaticLSData = initializeStaticLSData<%ls.index%>;
-
-          assertStreamPrint(NULL, nLinearSystems > <%at.indexLinearSystem%>, "Internal Error: nLinearSystems mismatch!");
-          linearSystemData[<%at.indexLinearSystem%>].equationIndex = <%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].size = <%listLength(at.vars)%>;
-          linearSystemData[<%at.indexLinearSystem%>].nnz = <%listLength(at.simJac)%>;
-          linearSystemData[<%at.indexLinearSystem%>].matrixFormat = <%linearSystemMatrixFormat(at)%>;
-          linearSystemData[<%at.indexLinearSystem%>].method = 0;   /* No symbolic Jacobian available */
-          linearSystemData[<%at.indexLinearSystem%>].strictTearingFunctionCall = <%symbolName(modelNamePrefix,"eqFunction")%>_<%ls.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].setA = setLinearMatrixA<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].setb = setLinearVectorb<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].initializeStaticLSData = initializeStaticLSData<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].checkConstraints = checkConstraints<%at.index%>;
-          >>
-        case SOME(JAC_MATRIX(matrixName=name, jacobianIndex=jacIndex)) then
-          let generatedJac2 = match at.jacobianMatrix case SOME(JAC_MATRIX(matrixName=name)) then '<%symbolName(modelNamePrefix,"functionJac")%><%name%>_column' case NONE() then 'NULL'
-          let initialJac2 = match at.jacobianMatrix case SOME(JAC_MATRIX(matrixName=name))then '<%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>' case NONE() then 'NULL'
-          let jacIndex2 = match at.jacobianMatrix case SOME(JAC_MATRIX(jacobianIndex=jacindex)) then '<%jacindex%>' case NONE() then '-1'
-          <<
-          assertStreamPrint(NULL, nLinearSystems > <%ls.indexLinearSystem%>, "Internal Error: indexlinearSystem mismatch!");
-          linearSystemData[<%ls.indexLinearSystem%>].equationIndex = <%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].size = <%listLength(ls.vars)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].nnz = <%listLength(ls.simJac)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].matrixFormat = <%linearSystemMatrixFormat(ls)%>;
-          linearSystemData[<%ls.indexLinearSystem%>].method = 1;   /* Symbolic Jacobian available */
-          linearSystemData[<%ls.indexLinearSystem%>].residualFunc = residualFunc<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].strictTearingFunctionCall = NULL;
-          linearSystemData[<%ls.indexLinearSystem%>].analyticalJacobianColumn = <%symbolName(modelNamePrefix,"functionJac")%><%name%>_column;
-          linearSystemData[<%ls.indexLinearSystem%>].initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>;
-          linearSystemData[<%ls.indexLinearSystem%>].jacobianIndex = <%jacIndex%>;
-          linearSystemData[<%ls.indexLinearSystem%>].setA = NULL;  //setLinearMatrixA<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].setb = NULL;  //setLinearVectorb<%ls.index%>;
-          linearSystemData[<%ls.indexLinearSystem%>].initializeStaticLSData = initializeStaticLSData<%ls.index%>;
-
-          assertStreamPrint(NULL, nLinearSystems > <%at.indexLinearSystem%>, "Internal Error: indexlinearSystem mismatch!");
-          linearSystemData[<%at.indexLinearSystem%>].equationIndex = <%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].size = <%listLength(at.vars)%>;
-          linearSystemData[<%at.indexLinearSystem%>].nnz = <%listLength(at.simJac)%>;
-          linearSystemData[<%at.indexLinearSystem%>].matrixFormat = <%linearSystemMatrixFormat(at)%>;
-          linearSystemData[<%at.indexLinearSystem%>].method = 1;   /* Symbolic Jacobian available */
-          linearSystemData[<%at.indexLinearSystem%>].residualFunc = residualFunc<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].strictTearingFunctionCall = <%symbolName(modelNamePrefix,"eqFunction")%>_<%ls.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].analyticalJacobianColumn = <%generatedJac2%>;
-          linearSystemData[<%at.indexLinearSystem%>].initialAnalyticalJacobian = <%initialJac2%>;
-          linearSystemData[<%at.indexLinearSystem%>].jacobianIndex = <%jacIndex2%>;
-          linearSystemData[<%at.indexLinearSystem%>].setA = NULL;  //setLinearMatrixA<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].setb = NULL;  //setLinearVectorb<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].initializeStaticLSData = initializeStaticLSData<%at.index%>;
-          linearSystemData[<%at.indexLinearSystem%>].checkConstraints = checkConstraints<%at.index%>;
-          >>
-
-        // Error case
-        else
-          error(sourceInfo(), ' No jacobian create for linear system <%ls.index%> or <%at.index%>.')
-      end match
+      <<
+      <%linearSystemFunctions(ls, 0, modelNamePrefix)%>
+      <%linearSystemFunctions(at, ls.index, modelNamePrefix)%>
+      >>
    )
-   ;separator="\n\n")
+   ;separator="\n")
 end functionInitialLinearSystemsTemp;
+
+template linearSystemFunctions(LinearSystem system, Integer indexStrict, String modelNamePrefix)
+  "The entry of a linear system in functionInitialLinearSystems.
+   indexStrict = 0: no dynamic tearing or strict set,
+   else: casual set and indexStrict is the index of the corresponding strict set"
+::=
+  match system
+    case ls as LINEARSYSTEM(__) then
+      let strict = if not intEq(indexStrict, 0) then
+        <<
+
+        .strictTearingFunctionCall = <%symbolName(modelNamePrefix,"eqFunction")%>_<%indexStrict%>,
+        .checkConstraints = checkConstraints<%ls.index%>,
+        >>
+      match ls.jacobianMatrix
+        case SOME(JAC_MATRIX(matrixName=name)) then
+          <<
+          [<%ls.indexLinearSystem%>] = {
+            .residualFunc = residualFunc<%ls.index%>,
+            .analyticalJacobianColumn = <%symbolName(modelNamePrefix,"functionJac")%><%name%>_column,
+            .initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>,<%strict%>
+          },
+          >>
+        else
+          <<
+          [<%ls.indexLinearSystem%>] = {
+            .setA = setLinearMatrixA<%ls.index%>,
+            .setb = setLinearVectorb<%ls.index%>,<%strict%>
+          },
+          >>
+end linearSystemFunctions;
 
 template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String modelNamePrefix)
   "Generates functions in simulation file."
@@ -2632,8 +2502,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
             _return: OMC_LABEL_UNUSED ;
             <%varFreesRes%>
           }
-          OMC_DISABLE_OPT
-          <%initializeStaticLSVars(ls.vars, ls.index)%>
           >>
         else
           let &varDecls = buffer "" /*BUFD*/
@@ -2676,8 +2544,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
             _return: OMC_LABEL_UNUSED ;
             <%varFrees2%>
           }
-          OMC_DISABLE_OPT
-          <%initializeStaticLSVars(ls.vars, ls.index)%>
           >>
       end match
 
@@ -2736,8 +2602,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
          _return: OMC_LABEL_UNUSED ;
          <%varFreesRes%>
        }
-       OMC_DISABLE_OPT
-       <%initializeStaticLSVars(ls.vars, ls.index)%>
 
        <%auxFunction2%>
        <%tmp2%>
@@ -2762,8 +2626,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
          _return: OMC_LABEL_UNUSED ;
          <%varFreesRes2%>
        }
-       OMC_DISABLE_OPT
-       <%initializeStaticLSVars(at.vars, at.index)%>
        >>
        else
          // for strict tearing set
@@ -2826,8 +2688,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
          _return: OMC_LABEL_UNUSED ;
          <%varFrees2%>
        }
-       OMC_DISABLE_OPT
-       <%initializeStaticLSVars(ls.vars, ls.index)%>
 
        <%auxFunction2%>
        OMC_DISABLE_OPT
@@ -2850,8 +2710,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
          _return: OMC_LABEL_UNUSED ;
          <%varFrees4%>
        }
-       OMC_DISABLE_OPT
-       <%initializeStaticLSVars(at.vars, at.index)%>
        >>
      end match
    )
@@ -2859,95 +2717,88 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
 end functionSetupLinearSystems;
 
 template functionInitialNonLinearSystems(list<SimEqSystem> nonlinearSystems, String modelNamePrefix)
-  "Generates functions in simulation file."
+  "The functions of the nonlinear systems, by indexNonLinearSystem. The runtime
+   takes the other fields from the init file (SerializeInitBin.nonlinearSystem)."
 ::=
   let &tempeqns = buffer ""
   let &tempeqns += (nonlinearSystems |> eq as SES_NONLINEAR(alternativeTearing = SOME(__)) => 'int <%symbolName(modelNamePrefix,"eqFunction")%>_<%equationIndex(eq)%>(DATA* data, threadData_t* threadData);' ; separator = "\n")
   let &globalConstraintsFunctions = buffer ""
-  let nlsbody = functionInitialNonLinearSystemsTemp(nonlinearSystems, modelNamePrefix, &globalConstraintsFunctions)
+  let entries = functionInitialNonLinearSystemsTemp(nonlinearSystems, modelNamePrefix, &globalConstraintsFunctions)
   <<
   /* Prototypes for the strict sets (Dynamic Tearing) */
   <%tempeqns%>
 
   /* Global constraints for the casual sets */
   <%globalConstraintsFunctions%>
-  /* function initialize non-linear systems */
-  void <%symbolName(modelNamePrefix,"initialNonLinearSystem")%>(int nNonLinearSystems, NONLINEAR_SYSTEM_DATA* nonLinearSystemData)
-  {
-    <%nlsbody%>
-  }
+  const NONLINEAR_SYSTEM_FUNCTIONS <%symbolName(modelNamePrefix,"nonlinearSystemFunctions")%>[] = {
+    <%entries%>
+  };
   >>
 end functionInitialNonLinearSystems;
 
 template functionInitialNonLinearSystemsTemp(list<SimEqSystem> nonlinearSystems, String modelPrefixName, Text &globalConstraintsFunctions)
-  "Generates functions in simulation file."
+  "The entries of functionInitialNonLinearSystems."
 ::=
   (nonlinearSystems |> eqn => (match eqn
      case eq as SES_MIXED(__) then functionInitialNonLinearSystemsTemp(fill(eq.cont,1), modelPrefixName, &globalConstraintsFunctions)
-     // no dynamic tearing
      case eq as SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing=NONE()) then
-       let system = generateNonLinearSystemData(nls, 0, modelPrefixName)
-       <<
-       <%system%>
-       >>
-     // dynamic tearing
+       generateNonLinearSystemData(nls, 0, modelPrefixName)
      case eq as SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__), alternativeTearing = SOME(at as NONLINEARSYSTEM(__))) then
-       let system = generateNonLinearSystemData(nls, 0, modelPrefixName)
-       let systemCasual = generateNonLinearSystemData(at, nls.index, modelPrefixName)
        let &globalConstraintsFunctions += createGlobalConstraintsFunction(eq)
        <<
-       <%system%>
-       <%systemCasual%>
+       <%generateNonLinearSystemData(nls, 0, modelPrefixName)%>
+       <%generateNonLinearSystemData(at, nls.index, modelPrefixName)%>
        >>
      )
-   ;separator="\n\n")
+   ;separator="\n")
 end functionInitialNonLinearSystemsTemp;
 
 template generateNonLinearSystemData(NonlinearSystem system, Integer indexStrict, String modelPrefixName)
-  "Generates nonlinear system data.
+  "The entry of a nonlinear system in functionInitialNonLinearSystems, with
+   the systems inside it.
    indexStrict = 0: no dynamic tearing or strict set,
    else: casual set and indexStrict is the index of the corresponding strict set"
 ::=
   match system
     case nls as NONLINEARSYSTEM(__) then
-      let size = listLength(nls.crefs)
-      let generatedJac = match nls.jacobianMatrix case SOME(JAC_MATRIX(columns={})) then 'NULL' case SOME(JAC_MATRIX(matrixName=name)) then '<%symbolName(modelPrefixName,"functionJac")%><%name%>_column' case NONE() then 'NULL'
-      let initialJac = match nls.jacobianMatrix
-        case SOME(JAC_MATRIX(columns={})) then 'NULL'
-        case SOME(JAC_MATRIX(matrixName=name, sparsityMatrix=SPARSITY())) then '<%symbolName(modelPrefixName,"initialResizableAnalyticJacobian")%><%name%>'
-        case SOME(JAC_MATRIX(matrixName=name)) then '<%symbolName(modelPrefixName,"initialAnalyticJacobian")%><%name%>'
-        case NONE() then 'NULL'
-      let jacIndex = match nls.jacobianMatrix case SOME(JAC_MATRIX(columns={})) then '-1' case SOME(JAC_MATRIX(jacobianIndex=jacindex)) then  '<%jacindex%> /*jacInx*/' case NONE() then '-1'
-      let innerSystems = functionInitialNonLinearSystemsTemp(nls.eqs, modelPrefixName, "")
-      let casualCall = if not intEq(indexStrict, 0) then '<%symbolName(modelPrefixName,"eqFunction")%>_<%indexStrict%>' else 'NULL'
-      let constraintsCall = if not intEq(indexStrict, 0) then 'checkConstraints<%nls.index%>' else 'NULL'
-      let residualCall = if intEq(indexStrict, 0) then
-                           'nonLinearSystemData[<%nls.indexNonLinearSystem%>].residualFunc = residualFunc<%nls.index%>;'
-                         else
-                           'nonLinearSystemData[<%nls.indexNonLinearSystem%>].residualFuncConstraints = residualFuncConstraints<%nls.index%>;'
+      let jacobian = match nls.jacobianMatrix
+        case SOME(JAC_MATRIX(columns={})) then ""
+        case SOME(JAC_MATRIX(matrixName=name, sparsityMatrix=SPARSITY())) then
+          <<
+
+          .analyticalJacobianColumn = <%symbolName(modelPrefixName,"functionJac")%><%name%>_column,
+          .initialAnalyticalJacobian = <%symbolName(modelPrefixName,"initialResizableAnalyticJacobian")%><%name%>,
+          >>
+        case SOME(JAC_MATRIX(matrixName=name)) then
+          <<
+
+          .analyticalJacobianColumn = <%symbolName(modelPrefixName,"functionJac")%><%name%>_column,
+          .initialAnalyticalJacobian = <%symbolName(modelPrefixName,"initialAnalyticJacobian")%><%name%>,
+          >>
+      let resizablePattern = if intEq(indexStrict, 0) then (match nls.jacobianMatrix case SOME(JAC_MATRIX(sparsityMatrix=SPARSITY())) then '1')
+      let staticData = if not SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, getSimCode()) then
+        <<
+
+        .initializeStaticNLSData = initializeStaticDataNLS<%nls.index%>,
+        .freeStaticNLSData = freeStaticDataNLS<%nls.index%>,
+        >>
+        else if resizablePattern then
+        <<
+
+        .initializeStaticNLSData = initializeStaticDataNLS<%nls.index%>,
+        >>
+      let casual = if not intEq(indexStrict, 0) then
+        <<
+
+        .strictTearingFunctionCall = <%symbolName(modelPrefixName,"eqFunction")%>_<%indexStrict%>,
+        .checkConstraints = checkConstraints<%nls.index%>,
+        >>
       <<
-      <%innerSystems%>
-
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].equationIndex = <%nls.index%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].size = <%size%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].matrixFormat = <%nonlinearSystemMatrixFormat(nls)%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].homotopySupport = <%boolStrC(nls.homotopySupport)%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].mixedSystem = <%boolStrC(nls.mixedSystem)%>;
-      <%residualCall%>
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].strictTearingFunctionCall = <%casualCall%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].analyticalJacobianColumn = <%generatedJac%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].initialAnalyticalJacobian = <%initialJac%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].jacobianIndex = <%jacIndex%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].initializeStaticNLSData = initializeStaticDataNLS<%nls.index%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].freeStaticNLSData = freeStaticDataNLS<%nls.index%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].getIterationVars = getIterationVarsNLS<%nls.index%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].checkConstraints = <%constraintsCall%>;
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].updateSize = <%if nlsResizable(nls.crefs) then 'updateSizeNLS<%nls.index%>' else 'NULL'%>;
-
-      const int tmp_eqn_indices_<%nls.indexNonLinearSystem%>[<%listLength(nls.eqs)%>] = {<%nls.eqs |> eq => '<%equationIndex(eq)%>' ; separator = ", "%>};
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].eqn_simcode_indices = (int*) malloc(<%listLength(nls.eqs)%> * sizeof(int));
-      memcpy(nonLinearSystemData[<%nls.indexNonLinearSystem%>].eqn_simcode_indices, tmp_eqn_indices_<%nls.indexNonLinearSystem%>, <%listLength(nls.eqs)%> * sizeof(int));
-      nonLinearSystemData[<%nls.indexNonLinearSystem%>].torn_plus_residual_size = <%listLength(nls.eqs)%>;
+      <%functionInitialNonLinearSystemsTemp(nls.eqs, modelPrefixName, "")%>
+      [<%nls.indexNonLinearSystem%>] = {
+        <%if intEq(indexStrict, 0) then '.residualFunc = residualFunc<%nls.index%>,' else '.residualFuncConstraints = residualFuncConstraints<%nls.index%>,'%><%jacobian%><%staticData%><%casual%>
+        .getIterationVars = getIterationVarsNLS<%nls.index%>,<%if nlsResizable(nls.crefs) then '<%\n%>.updateSize = updateSizeNLS<%nls.index%>,'%>
+      },
       >>
 end generateNonLinearSystemData;
 
@@ -2997,7 +2848,7 @@ template createGlobalConstraints(list<SimEqSystem> innerEqns)
            <%auxFunction%>
            <%preExp%>
            if (!<%condition%>){
-             debugString(OMC_LOG_DT_CONS, "The following <%if localCon then "local" else "global"%> constraint is violated:\n<%dumpExp(c,"\"")%>");
+             debugString(OMC_LOG_DT_CONS, "The following <%if localCon then "local" else "global"%> constraint is violated:\n<%ExpressionBasics.dumpExpStr(c,"\"")%>");
              return 0;
            }
            >>
@@ -3071,7 +2922,7 @@ template createLocalConstraints(SimEqSystem eq)
         <%auxFunction%>
         <%preExp%>
         if (!<%condition%>){
-          debugString(OMC_LOG_DT_CONS, "The following local constraint is violated:\n<%dumpExp(c,"\"")%>");
+          debugString(OMC_LOG_DT_CONS, "The following local constraint is violated:\n<%ExpressionBasics.dumpExpStr(c,"\"")%>");
           debugString(OMC_LOG_DT, "Local constraints of the casual tearing set are violated! Let's fail...");
           return 1;
         }
@@ -3148,10 +2999,11 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       let residualFunction = generateNonLinearResidualFunction(nls, modelNamePrefix, 0)
       let indexName = 'NLS<%nls.index%>'
       let useResizable = match sparsityMatrix case SPARSITY() then 'yes' else ''
+      let inFile = if SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, getSimCode()) then '1'
       let newSparsity = generateResizableSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsityMatrix, numScalarElemsExp(seedVars), createJacContext(jacMatrixName, crefsHT))
-      let sparseData = generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
-      let nonlinearData = generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
-      let bodyStaticData = generateStaticInitialData(nls.crefs, indexName, useResizable)
+      let sparseData = if not inFile then generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
+      let nonlinearData = if not inFile then generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
+      let bodyStaticData = nlsStaticData(nls.crefs, indexName, useResizable)
       let updateIterationVars = getIterationVars(nls.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
@@ -3165,10 +3017,11 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
     case eq as SES_NONLINEAR(nlSystem=nls as NONLINEARSYSTEM(__),alternativeTearing=NONE()) then
       let residualFunction = generateNonLinearResidualFunction(nls, modelNamePrefix, 0)
       let indexName = 'NLS<%nls.index%>'
+      let inFile = if SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, getSimCode()) then '1'
       let newSparsity = generateResizableEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
-      let sparseData = generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
-      let nonlinearData = generateStaticEmptyNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA')
-      let bodyStaticData = generateStaticInitialData(nls.crefs, indexName, '')
+      let sparseData = if not inFile then generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
+      let nonlinearData = if not inFile then generateStaticEmptyNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA')
+      let bodyStaticData = nlsStaticData(nls.crefs, indexName, '')
       let updateIterationVars = getIterationVars(nls.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
@@ -3189,17 +3042,19 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       let residualFunction = generateNonLinearResidualFunction(nls, modelNamePrefix, 0)
       let indexName = 'NLS<%nls.index%>'
       let newSparsity = generateResizableSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsityMatrix, numScalarElemsExp(seedVars), createJacContext(jacMatrixName, crefsHT))
-      let sparseData = generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
-      let nonlinearData = generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
+      let inFile = if SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, getSimCode()) then '1'
+      let sparseData = if not inFile then generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
+      let nonlinearData = if not inFile then generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
       let useResizable = match sparsityMatrix case SPARSITY() then 'yes' else ''
-      let bodyStaticData = generateStaticInitialData(nls.crefs, indexName, useResizable)
+      let bodyStaticData = nlsStaticData(nls.crefs, indexName, useResizable)
       let updateIterationVars = getIterationVars(nls.crefs, indexName)
       // for casual tearing set
       let residualFunctionCasual = generateNonLinearResidualFunction(at, modelNamePrefix, 1)
       let indexName = 'NLS<%at.index%>'
-      let sparseDataCasual = generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
-      let nonlinearDataCasual = generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
-      let bodyStaticDataCasual = generateStaticInitialData(at.crefs, indexName, '')
+      let inFileCasual = if SimCodeCodegenUtil.nlsStaticDataInInitFile(at.crefs, getSimCode()) then '1'
+      let sparseDataCasual = if not inFileCasual then generateStaticSparseData(indexName, 'NONLINEAR_SYSTEM_DATA', sparsePattern, colorList, maxColor)
+      let nonlinearDataCasual = if not inFileCasual then generateStaticNonlinearData(indexName, 'NONLINEAR_SYSTEM_DATA', nonlinearPattern, nonlinearPatternT)
+      let bodyStaticDataCasual = nlsStaticData(at.crefs, indexName, '')
       let updateIterationVarsCasual = getIterationVars(at.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
@@ -3225,15 +3080,17 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
       // for strict tearing set
       let residualFunction = generateNonLinearResidualFunction(nls, modelNamePrefix, 0)
       let indexName = 'NLS<%nls.index%>'
+      let inFile = if SimCodeCodegenUtil.nlsStaticDataInInitFile(nls.crefs, getSimCode()) then '1'
       let newSparsity = generateResizableEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
-      let sparseData = generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
-      let bodyStaticData = generateStaticInitialData(nls.crefs, indexName, '')
+      let sparseData = if not inFile then generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
+      let bodyStaticData = nlsStaticData(nls.crefs, indexName, '')
       let updateIterationVars = getIterationVars(nls.crefs, indexName)
       // for casual tearing set
       let residualFunctionCasual = generateNonLinearResidualFunction(at, modelNamePrefix, 1)
       let indexName = 'NLS<%at.index%>'
-      let sparseDataCasual = generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
-      let bodyStaticDataCasual = generateStaticInitialData(at.crefs, indexName, '')
+      let inFileCasual = if SimCodeCodegenUtil.nlsStaticDataInInitFile(at.crefs, getSimCode()) then '1'
+      let sparseDataCasual = if not inFileCasual then generateStaticEmptySparseData(indexName, 'NONLINEAR_SYSTEM_DATA')
+      let bodyStaticDataCasual = nlsStaticData(at.crefs, indexName, '')
       let updateIterationVarsCasual = getIterationVars(at.crefs, indexName)
       let &prototypes += getNLSPrototypes(nls.index)
       <<
@@ -3254,6 +3111,28 @@ template functionNonLinearResiduals(list<SimEqSystem> nonlinearSystems, String m
     )
     ;separator="\n\n")
 end functionNonLinearResiduals;
+
+template nlsStaticData(list<ComponentRef> crefs, String indexName, String useResizableSparsity)
+  "initializeStaticData<indexName> and freeStaticData<indexName> if the init
+   file does not have the iteration variables. If it has them, only for a
+   resizable sparsity pattern a function that adds it to what the runtime
+   reads."
+::=
+  if not SimCodeCodegenUtil.nlsStaticDataInInitFile(crefs, getSimCode()) then
+    generateStaticInitialData(crefs, indexName, useResizableSparsity)
+  else if useResizableSparsity then
+    <<
+
+    OMC_DISABLE_OPT
+    void initializeStaticData<%indexName%>(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA *sysData, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern)
+    {
+      initializeStaticNLSData(data, threadData, sysData, 0, initNonlinearPattern);
+      if (initSparsePattern) {
+        initializeResizableSparsityPattern<%indexName%>(sysData, threadData, data);
+      }
+    }
+    >>
+end nlsStaticData;
 
 template linearSystemSetIterVars(list<SimVar> vars, Text &sub)
   "the iteration variables from xloc, runs of consecutive real variables at once"
@@ -3698,7 +3577,13 @@ template generateStaticInitialData(list<ComponentRef> crefs, String indexName, S
           case PARAM() then 'VAR_KIND_PARAMETER'
           else 'VAR_KIND_VARIABLE'
         end match
-        if intLt(index, 0) then
+        let elemData = staticArrayElementData(cr)
+        if elemData then
+          <<
+          <%cComment%>
+          <%elemData%>
+          >>
+        else if intLt(index, 0) then
           <<
           <%cComment%>
           /* Use default scaling/bounds for unresolved temporary indices (e.g. symbolic-adjoint loop vars). */
@@ -3707,12 +3592,14 @@ template generateStaticInitialData(list<ComponentRef> crefs, String indexName, S
           sysData->max[i++]   = DBL_MAX;
           >>
         else
+          let values = match varKind case PARAM() then 'Params' else 'Vars'
+          let idx = simVarIndex("real", values, index)
           <<
           <%cComment%>
-          sysData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, <%kind%>, <%crefIndexWithComment(cr)%>);
-          sysData->nominalSign[i] = getNominalSignFromScalarIdx(data->simulationInfo, data->modelData, <%kind%>, <%crefIndexWithComment(cr)%>);
-          sysData->min[i]     = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, <%kind%>, <%crefIndexWithComment(cr)%>);
-          sysData->max[i++]   = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, <%kind%>, <%crefIndexWithComment(cr)%>);
+          sysData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, <%kind%>, <%idx%>);
+          sysData->nominalSign[i] = getNominalSignFromScalarIdx(data->simulationInfo, data->modelData, <%kind%>, <%idx%>);
+          sysData->min[i]     = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, <%kind%>, <%idx%>);
+          sysData->max[i++]   = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, <%kind%>, <%idx%>);
           >>
       case SIMVAR(type_=T_INTEGER(__)) then
         <<
@@ -4238,7 +4125,7 @@ template functionRemovedInitialEquationsBody(SimEqSystem eq, Text &varDecls, Tex
       <% if profileAll() then 'SIM_PROF_ACC_EQ(<%e.index%>);' %>
       if(fabs(res) > 1e-5)
       {
-        errorStreamPrint(OMC_LOG_INIT, 0, "The initialization problem is inconsistent due to the following equation: 0 != %g = <%dumpExp(exp,"\"")%>", res);
+        errorStreamPrint(OMC_LOG_INIT, 0, "The initialization problem is inconsistent due to the following equation: 0 != %g = <%ExpressionBasics.dumpExpStr(exp,"\"")%>", res);
         return 1;
       }
       >>
@@ -5490,37 +5377,9 @@ template functionZeroCrossing(list<ZeroCrossing> zeroCrossings, list<SimEqSystem
   let &varFrees2 = buffer ""
   let zeroCrossingsCode = zeroCrossingsTpl(zeroCrossings, &varDecls2, &varFrees2, &auxFunction)
 
-  let resDesc = (zeroCrossings |> ZERO_CROSSING(__) =>
-    let &descStr = buffer '<%Util.escapeModelicaStringToCString(dumpExp(relation_,""))%>"'
-      descriptionString(&descStr, iter) ;separator=",\n")
-
-  let desc = match zeroCrossings
-             case {} then
-               <<
-               const char *<%symbolName(modelNamePrefix,"zeroCrossingDescription")%>(int i, int **out_EquationIndexes)
-               {
-                 *out_EquationIndexes = NULL;
-                 return "empty";
-               }
-               >>
-             else
-               <<
-               const char *<%symbolName(modelNamePrefix,"zeroCrossingDescription")%>(int i, int **out_EquationIndexes)
-               {
-                 static const char *res[] = {<%resDesc%>};
-                 <%zeroCrossings |> ZERO_CROSSING(__) =>
-                   'static const int occurEqs<%index%>[] = {<%listLength(occurEquLst)%><%occurEquLst |> i => ',<%i%>'%>};' ; separator = "\n"%>
-                 static const int *occurEqs[] = {<%zeroCrossings |> ZERO_CROSSING(__) => occurEqsString(index, iter) ; separator = ","%>};
-                 *out_EquationIndexes = (int*) occurEqs[i];
-                 return res[i];
-               }
-               >>
-
   let &chunks = buffer ""
   let calls = equations_call(equationsForZeroCrossings, modelNamePrefix, contextZeroCross, '', true, &chunks)
   <<
-  <%desc%>
-
   /* forwarded equations */
   <%forwardEqs%>
 
@@ -5559,22 +5418,6 @@ template functionZeroCrossing(list<ZeroCrossing> zeroCrossings, list<SimEqSystem
   }
   >>
 end functionZeroCrossing;
-
-template occurEqsString(Integer index, Option<list<SimIterator>> iter)
-::=
-  match iter
-    case SOME(iter_) then (List.intRange(BackendDAE.getSimIteratorSize(iter_)) |> idx =>
-      'occurEqs<%index%>';separator=",")
-    else 'occurEqs<%index%>'
-end occurEqsString;
-
-template descriptionString(Text &descStr, Option<list<SimIterator>> iter)
-::=
-  match iter
-    case SOME(iter_) then (List.intRange(BackendDAE.getSimIteratorSize(iter_)) |> idx =>
-      '"[<%idx%>] <%descStr%>';separator=",\n")
-    else <<"<%descStr%>>>
-end descriptionString;
 
 template zeroCrossingsTpl(list<ZeroCrossing> zeroCrossings, Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates code for zero crossings."
@@ -5690,30 +5533,8 @@ template functionRelations(list<ZeroCrossing> relations, String modelNamePrefix)
   let relationsCode = relationsTpl(relations, contextZeroCross, &varDecls, &varFrees, &auxFunction)
   let relationsCodeElse = relationsTpl(relations, contextOther, &varDecls, &varFrees, &auxFunction)
 
-  let resDesc = (relations |> ZERO_CROSSING(__) =>
-    let &descStr = buffer '<%Util.escapeModelicaStringToCString(dumpExp(relation_,""))%>"'
-      descriptionString(&descStr, iter) ;separator=",\n")
-
-  let desc = match relations
-             case {} then
-               <<
-               const char *<%symbolName(modelNamePrefix,"relationDescription")%>(int i)
-               {
-                 return "empty";
-               }
-               >>
-             else
-               <<
-               const char *<%symbolName(modelNamePrefix,"relationDescription")%>(int i)
-               {
-                 const char *res[] = {<%resDesc%>};
-                 return res[i];
-               }
-               >>
-
   <<
   <%auxFunction%>
-  <%desc%>
 
   int <%symbolName(modelNamePrefix,"function_updateRelations")%>(DATA *data, threadData_t *threadData, int evalforZeroCross)
   {
@@ -7073,8 +6894,6 @@ match sparsepattern
     }
     >>
   case _ then
-    let sp_size_index = lengthListElements(unzipSecond(sparsepattern))
-    let sizeleadindex = listLength(sparsepattern)
     let sizeRows = (jacobianColumn |> JAC_COLUMN() => numberOfResultVars; separator="\n")
     let tmpvarsSize = (jacobianColumn |> JAC_COLUMN() => numScalarElemsExp(columnVars); separator="\n")
     let constantEqns = (jacobianColumn |> JAC_COLUMN() =>
@@ -7083,32 +6902,10 @@ match sparsepattern
     let evalColumn = if SimCodeCodegenUtil.jacobianColumnsAreEmpty(jacobianColumn) then 'NULL' else '<%symbolName(modelNamePrefix,"functionJac")%><%matrixname%>_column'
     let sizeCols = listLength(seedVars)
     <<
-    OMC_DISABLE_OPT
     int <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%matrixname%>(DATA* data, threadData_t *threadData, JACOBIAN *jacobian)
     {
-      size_t count;
-
-      FILE* pFile = openSparsePatternFile(data, threadData, "<%fileNamePrefix%>_Jac<%matrixname%>.bin");
-
       initJacobian(jacobian, <%sizeCols%>, <%sizeRows%>, <%tmpvarsSize%>, NULL, <%evalColumn%>, <%constantEqns%>, NULL, <%if isAdjoint then 'TRUE' else 'FALSE'%>);
-      jacobian->sparsePattern = allocSparsePattern(<%sizeleadindex%>, <%sp_size_index%>, <%maxColor%>);
-
-      /* read lead index of compressed sparse column */
-      count = omc_fread(jacobian->sparsePattern->leadindex, sizeof(unsigned int), <%sizeleadindex%>+1, pFile, FALSE);
-      if (count != <%sizeleadindex%>+1) {
-        throwStreamPrint(threadData, "Error while reading lead index list of sparsity pattern. Expected %d, got %zu", <%sizeleadindex%>+1, count);
-      }
-
-      /* read sparse index */
-      count = omc_fread(jacobian->sparsePattern->index, sizeof(unsigned int), <%sp_size_index%>, pFile, FALSE);
-      if (count != <%sp_size_index%>) {
-        throwStreamPrint(threadData, "Error while reading row index list of sparsity pattern. Expected %d, got %zu", <%sp_size_index%>, count);
-      }
-
-      /* write color array */
-      <%readSPColors(colorList, "jacobian->sparsePattern->colorCols", sizeleadindex)%>
-
-      omc_fclose(pFile);
+      jacobian->sparsePattern = omc_jacobian_sparsity(data, threadData, "<%matrixname%>");
       return 0;
     }
     >>
@@ -7264,21 +7061,6 @@ template genSPColors(list<list<Integer>> colorList, String arrayName)
   <%colorArray%>
   >>
 end genSPColors;
-
-template readSPColors(list<list<Integer>> colorList, String arrayName, String maxIndex)
-"This template generates row of the CRS format"
-::=
-  let colorArray = (colorList |> (indices) hasindex index0 =>
-    let length = '<%listLength(indices)%>'
-    let index = '<%intAdd(index0,1)%>'
-  <<
-  /* color <%index%> with <%length%> columns */
-  readSparsePatternColor(threadData, pFile, <%arrayName%>, <%index%>, <%length%>, <%maxIndex%>);
-  >>;separator="\n")
-  <<
-  <%colorArray%>
-  >>
-end readSPColors;
 
 template equation_impl(Integer base_idx, Integer sub_idx, SimEqSystem eq, Context context, String modelNamePrefix, Boolean init)
  "Generates an equation.
@@ -7691,14 +7473,14 @@ case SES_FOR_LOOP(__) then
   let expPart = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
   let crefPart = daeExp(crefExp(cref), context, &preExp, &varDecls, &varFrees, &auxFunction)
   //let bodyStr = daeExpIteratedCref(body)
-  let start = dumpExp(startIt,"\"")
-  let stop = dumpExp(endIt,"\"")
+  let start = ExpressionBasics.dumpExpStr(startIt,"\"")
+  let stop = ExpressionBasics.dumpExpStr(endIt,"\"")
   let iterVar = daeExp(iter, context, &preExp, &varDecls, &varFrees, &auxFunction)
   <<
   <%modelicaLine(eqInfo(eq))%>
-  modelica_integer  $P<%dumpExp(iter,"\"")%> = 0; // the iterator
+  modelica_integer  $P<%ExpressionBasics.dumpExpStr(iter,"\"")%> = 0; // the iterator
   // the for-equation
-  for($P<%dumpExp(iter,"\"")%> = <%start%>; $P<%dumpExp(iter,"\"")%> != <%stop%>+1; $P<%dumpExp(iter,"\"")%>++)
+  for($P<%ExpressionBasics.dumpExpStr(iter,"\"")%> = <%start%>; $P<%ExpressionBasics.dumpExpStr(iter,"\"")%> != <%stop%>+1; $P<%ExpressionBasics.dumpExpStr(iter,"\"")%>++)
   {
     <%crefPart%> += <%expPart%>;
   }
@@ -7750,7 +7532,7 @@ case eqn as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
       <%preExp%>
       if (!OMC_ERROR_RAISED()) string_array_copy_data(<%expPart%>, <%lhsstr%>);
       >>
-    else error(sourceInfo(), 'No runtime support for this sort of array call: <%dumpExp(eqn.exp,"\"")%>')
+    else error(sourceInfo(), 'No runtime support for this sort of array call: <%ExpressionBasics.dumpExpStr(eqn.exp,"\"")%>')
   else
     let assign = algStmtAssignArrWithRhsExpStr(lhs, expPart, context, &preExp, &varDecls, &varFrees, &auxFunction)
     <<
@@ -7789,7 +7571,7 @@ template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &pre
   of destExp. The code of the operands goes to preExp. The first array operand
   that is an operation too is written into dest first."
 ::=
-  let expStr = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))
+  let expStr = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))
   match exp
   case b as BINARY(__) then
     (match b.operator
@@ -7820,7 +7602,7 @@ template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &pre
     case DIV_ARRAY_SCALAR(__) then
       let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
       let sc = daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(b.exp2,"\""))
+      let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(b.exp2,"\""))
       'division_real_array_scalar_sim(threadData, &<%a%>, <%sc%>, &<%dest%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial());'
     case DIV_SCALAR_ARRAY(__) then
       let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -8435,7 +8217,7 @@ match ty
         <%assign%>
         >>
       else
-        error(sourceInfo(), 'No runtime support for this record assignment: <%dumpExp(left,"\"")%> = <%dumpExp(right,"\"")%>')
+        error(sourceInfo(), 'No runtime support for this record assignment: <%ExpressionBasics.dumpExpStr(left,"\"")%> = <%ExpressionBasics.dumpExpStr(right,"\"")%>')
   case T_STRING(__) then
     let &preExp = buffer ""
     let varPart = daeExp(left, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -8491,7 +8273,7 @@ end equationIfEquationAssign;
   #endif
 
   <%literals |> literal hasindex i0 fromindex 0 =>
-    (if typeinfo() then '/* <%Util.escapeModelicaStringToCString(dumpExp(literal,"\""))%> */<%\n%>') +
+    (if typeinfo() then '/* <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(literal,"\""))%> */<%\n%>') +
     literalExpConst(literal,i0)
     ; separator="\n"; empty %>
 
@@ -8597,8 +8379,9 @@ end simulationParModelicaKernelsFile;
   /* adrpo: leave a newline at the end of file to get rid of the warning */
 end simulationFunctionsHeaderFile;
 
-template simulationMakefile(String target, SimCode simCode, list<String> extraFiles)
- "Generates the contents of the makefile for the simulation case."
+template simulationMakefile(String target, SimCode simCode, list<String> extraFiles, list<String> nativeObjects)
+ "Generates the contents of the makefile for the simulation case. With
+  --simCodeTarget=cranelift it only links nativeObjects."
 ::=
 match target
 case "msvc" then
@@ -8665,6 +8448,7 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   let linkBinDirWindows = if boolOr(stringEq(makefileParams.platform, "win32"),stringEq(makefileParams.platform, "win64")) then '-L"<%makefileParams.omhome%>/bin"'
   let extraCflags = match sopt case SOME(s as SIMULATION_SETTINGS(__)) then
     match s.method case "dassljac" then "-D_OMC_JACOBIAN "
+  let headers = if not Config.simCodeCranelift() then '<%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h'
 
   <<
   # Makefile generated by OpenModelica
@@ -8686,6 +8470,13 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   RUNTIME_LIBS=<%makefileParams.runtimelibs%>
   LDFLAGS=-L"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc" -L"<%makefileParams.omhome%>/lib" <%linkBinDirWindows%> <%linkerDirFlags%> <%ParModelicaExpLibs%> <%makefileParams.ldflags%> $(RUNTIME_LIBS)
   DIREXTRA=<%stringReplace(dirExtra,"#","\\#") /* make strips everything after # */%>
+  <%if Config.simCodeCranelift() then
+  <<
+  OFILES=<%nativeObjects ; separator=" "%>
+  GENERATEDFILES=<%fileNamePrefix%>.makefile
+  >>
+  else
+  <<
   MAINFILE=<%fileNamePrefix%>.c
   MAINOBJ=<%fileNamePrefix%>.o
   CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
@@ -8695,16 +8486,17 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
 
   OFILES=$(CFILES:.c=.o)
   GENERATEDFILES=$(MAINFILE) <%fileNamePrefix%>.makefile <%fileNamePrefix%>_literals.h <%fileNamePrefix%>_functions.h $(CFILES)
+  >>%>
 
   .PHONY: omc_main_target clean bundle
 
   # This is to make sure that <%fileNamePrefix%>_*.c are always compiled.
   .PHONY: $(CFILES)
 
-  omc_main_target: $(MAINOBJ) <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES)
+  omc_main_target: $(MAINOBJ) <%headers%> $(OFILES)
   <%\t%><% if Flags.getConfigBool(Flags.PARMODAUTO) then '$(CXX)' else '$(CC)'%> -I. -o <%fileNamePrefix%>$(EXEEXT) $(MAINOBJ) $(OFILES) $(DIREXTRA) <%libsPos1%> <%libsPos2%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS)
 
-  omc_dll_target: $(MAINOBJ) <%fileNamePrefix%>_functions.h <%fileNamePrefix%>_literals.h $(OFILES)
+  omc_dll_target: $(MAINOBJ) <%headers%> $(OFILES)
   <%\t%>$(CC) -DOMC_DLL_MAIN_DEFINE -o $(MAINOBJ) -c $(MAINFILE) $(DIREXTRA) <%libsPos1%> <%libsPos2%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS)
   <%\t%><% if Flags.getConfigBool(Flags.PARMODAUTO) then '$(CXX)' else '$(CC)'%> -shared -I. -o <%fileNamePrefix%>$(DLLEXT) $(MAINOBJ) $(OFILES) $(DIREXTRA) <%libsPos1%> <%libsPos2%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS)
 

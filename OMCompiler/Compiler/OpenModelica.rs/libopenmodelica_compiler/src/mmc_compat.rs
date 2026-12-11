@@ -18,7 +18,7 @@
 //! OMEdit's init/command calls run on one thread.
 
 use std::cell::RefCell;
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_void};
 use std::panic::catch_unwind;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -172,6 +172,23 @@ pub extern "C" fn omc_Main_handleCommand(thread_data: *mut c_void, imsg: *mut c_
 /// Windows).
 #[unsafe(no_mangle)]
 pub extern "C" fn omc_Main_setWindowsPaths(_thread_data: *mut c_void, _in_om_home: *mut c_void) {}
+
+/// The `stringHashDjb2` builtin of a boxed string. OMEdit finds omc's
+/// `<hash>.fmutmp` directory with it.
+#[unsafe(no_mangle)]
+pub extern "C" fn stringHashDjb2(boxed: *mut c_void) -> c_long {
+    unsafe {
+        let b = boxed as *mut OmcRtBox;
+        let s = if b.is_null() || (*b).s.is_null() {
+            c""
+        } else {
+            CStr::from_ptr((*b).s)
+        };
+        let hash = metamodelica::stringHashDjb2(s.to_string_lossy());
+        free_box(b);
+        hash as c_long
+    }
+}
 
 // OMEdit and OMNotebook call this once at startup to discover
 // OPENMODELICAHOME.

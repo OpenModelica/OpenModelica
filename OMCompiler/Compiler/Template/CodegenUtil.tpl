@@ -81,7 +81,6 @@
 package CodegenUtil
 
 import interface SimCodeTV;
-import ExpressionDumpTpl.*;
 
 /* public */ template symbolName(String modelNamePrefix, String symbolName)
   "Creates a unique name for the function"
@@ -252,7 +251,7 @@ template initValXml(Exp exp, String stringQuotes)
   case ARRAY(__)        then '<%array |> elem => initValXml(elem, stringQuotes) ;separator=" "%>'
   case REDUCTION(__)    then if Expression.isSimpleLiteralValue(expr, true) then '<%initValXml(expr, stringQuotes)%>' else ''
   case ENUM_LITERAL(__) then '<%index%>'
-  else error(sourceInfo(), 'initial value of unknown type: <%dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'initial value of unknown type: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end initValXml;
 
 /*********************************************************************

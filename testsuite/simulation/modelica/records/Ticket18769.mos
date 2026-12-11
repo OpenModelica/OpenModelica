@@ -1,0 +1,67 @@
+// name:     Ticket18769.mos
+// keywords: record array iterator subscript codegen
+// status:   correct
+// teardown_command: rm -rf Ticket18769.M* output.log
+//
+// Array fields of a record array element with a for-loop iterator subscript.
+// The field b has one element: the C code used names of the function context
+// for it (sta, _i) and did not compile.
+
+loadString("
+package Ticket18769
+  record PerCur
+    parameter Real a[:];
+    parameter Real b[:];
+  end PerCur;
+
+  record Stage
+    parameter Real spe;
+    parameter PerCur perCur;
+  end Stage;
+
+  function f
+    input Real c[:];
+    output Real y = 0;
+  algorithm
+    for k in 1:size(c, 1) loop
+      y := y + k*c[k];
+    end for;
+  end f;
+
+  model M
+    parameter Integer n = 2;
+    parameter Stage sta[n] = {Stage(spe = 1, perCur = PerCur(a = {1, 2, 3}, b = {4})),
+                              Stage(spe = 2, perCur = PerCur(a = {5, 6, 7}, b = {8}))};
+    parameter Real ya[n](each fixed = false);
+    parameter Real yb[n](each fixed = false);
+  initial algorithm
+    for i in 1:n loop
+      ya[i] := f(sta[i].perCur.a);
+      yb[i] := f(sta[i].perCur.b);
+    end for;
+  end M;
+end Ticket18769;
+"); getErrorString();
+
+simulate(Ticket18769.M, stopTime = 0.0); getErrorString();
+val(ya[1], 0.0);
+val(ya[2], 0.0);
+val(yb[1], 0.0);
+val(yb[2], 0.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "Ticket18769.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Ticket18769.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 14.0
+// 38.0
+// 4.0
+// 8.0
+// endResult

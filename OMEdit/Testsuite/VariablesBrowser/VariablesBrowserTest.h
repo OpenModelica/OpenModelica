@@ -48,8 +48,8 @@ class VariablesBrowserTest: public QObject
 private slots:
   /*!
    * \brief arrayVariables
-   * Simulates a model with --simCodeScalarize=false so that model_init.xml contains
-   * ArrayVariable elements and checks that the array elements are in the Variables Browser.
+   * Simulates a model with --simCodeScalarize=false so that model_init.bin contains
+   * array variables and checks that the array elements are in the Variables Browser.
    * See issue #16811.
    */
   void arrayVariables();
@@ -62,16 +62,24 @@ private slots:
   /*!
    * \brief resultFileUnits
    * Checks that the units and display units come from the .mat result file, also
-   * without a model_init.xml. See issue #14952.
+   * without a model_init.bin. See issue #14952.
    */
   void resultFileUnits();
   /*!
    * \brief overrideFile
-   * Checks that the changed values go to model_override.txt and not to model_init.xml,
+   * Checks that the changed values go to model_override.txt and not to model_init.bin,
    * and that the Variables Browser shows them. See issue #3962.
    */
   void overrideFile();
+  /*!
+   * \brief reSimulate
+   * Changes a parameter in the Variables Browser and re-simulates, twice, and checks
+   * that the result has both changed values, given to the simulation with -overrideFile.
+   */
+  void reSimulate();
   void cleanupTestCase();
+private:
+  bool waitForSimulation(const QString &className);
 };
 
 #endif // VARIABLESBROWSERTEST_H

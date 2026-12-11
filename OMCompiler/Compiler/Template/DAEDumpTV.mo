@@ -35,17 +35,13 @@
 
 interface package DAEDumpTV
 
-// Susan can't handle cyclic includes of templates, so this is a bit of a hack
-// to allow DAEDumpTpl to dump expressions without actually including
-// ExpressionDumpTpl.
-package ExpressionDumpTpl
-  function dumpExp
-    input Tpl.Text in_txt;
-    input DAE.Exp in_a_exp;
-    input String in_a_stringDelimiter;
-    output Tpl.Text out_txt;
-  end dumpExp;
-end ExpressionDumpTpl;
+package ExpressionBasics
+  function dumpExpStr
+    input DAE.Exp exp;
+    input String stringDelimiter;
+    output String str;
+  end dumpExpStr;
+end ExpressionBasics;
 
 package ClassInfUtil
   function getStateName
@@ -184,6 +180,20 @@ protected package Absyn
     record INPUT_OUTPUT end INPUT_OUTPUT;
   end Direction;
 end Absyn;
+
+package Dump
+  function dumpPath
+    input Tpl.Text in_txt;
+    input Absyn.Path in_a;
+    output Tpl.Text out_txt;
+  end dumpPath;
+
+  function dumpPathNoQual
+    input Tpl.Text in_txt;
+    input Absyn.Path in_a;
+    output Tpl.Text out_txt;
+  end dumpPathNoQual;
+end Dump;
 
 protected package SCode
 

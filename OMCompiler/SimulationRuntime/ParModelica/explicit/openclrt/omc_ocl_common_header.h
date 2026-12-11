@@ -81,10 +81,14 @@ struct dev_buff{
 typedef struct dev_buff device_buffer;
 
 
+/* The first fields of base_array_t, with the elements in a device buffer.
+   dim_size is a counted block from size_alloc. info_dev holds ndims and the
+   sizes for the kernels. */
 typedef struct dev_arr{
+ int ndims;
+ _index_t* dim_size;
  cl_mem data;
  cl_mem info_dev;
- modelica_integer* info;
 } device_array;
 
 typedef device_array device_integer_array;

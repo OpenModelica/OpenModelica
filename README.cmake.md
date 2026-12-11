@@ -103,6 +103,7 @@ OM_ENABLE_GUI_CLIENTS=ON
 OM_ENABLE_OMSIMULATOR=ON
 OM_ENABLE_ENCRYPTION=OFF
 OM_ENABLE_DOCS=OFF
+OM_TARGET_CPU=x86-64-v2            # x86-64; empty for other architectures
 OM_ENABLE_TESTSUITE=ON             # OFF if there is no testsuite/
 OM_OMC_ENABLE_COMPILER=ON
 OM_OMC_ENABLE_CPP_RUNTIME=ON
@@ -147,6 +148,18 @@ PDFs in `doc/` are likewise skipped when `doc/` is absent.
 encryption support. Note that, for this to work, you need an additional module which is
 not distributed in the default OpenModelcia source repository. Contact the OpenModelica
 team if you need encryption support.
+
+`OM_TARGET_CPU` is the CPU that the C, C++, Fortran and Rust code is compiled for: a CPU
+name that GCC, Clang and rustc share, such as `x86-64-v3`, `neoverse-n1` or `native`. The
+default `x86-64-v2` (SSE4.2 and POPCNT) is for x86-64 targets; set it empty to compile for
+an older x86-64 CPU or for the compilers' default.
+
+`OM_OPENBLAS_ROOT` is the prefix of an installed OpenBLAS, which is then used as BLAS and
+LAPACK instead of the libraries of the system and installed with OpenModelica. The Windows
+and Linux distributions use the single-threaded OpenBLAS of their build-deps image.
+`OM_BUILD_OPENBLAS` instead downloads OpenBLAS during the configure step and builds it
+single-threaded, which adds some minutes. Turn either option on in a new build directory: an
+existing one keeps the BLAS and LAPACK that it found before.
 
 The build needs `cargo` on the `PATH` (a stable toolchain of version 1.85 or newer): result
 files are read and written through `libomc_result`, the Rust result-file library, and

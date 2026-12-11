@@ -64,7 +64,8 @@ pipeline {
             }
             checkout(scm).each { k, v -> env.setProperty(k, v) }
           }
-          common = load("${env.workspace}/.CI/common.groovy")
+          writeFile file: "${env.WORKSPACE}@tmp/common.groovy", text: readTrusted('.CI/common.groovy')
+          common = load("${env.WORKSPACE}@tmp/common.groovy")
           common.checkBranch()
           def buildFlags = common.evaluateBuildFlags()
           isPR = buildFlags.isPR
@@ -506,6 +507,7 @@ pipeline {
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                   "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }

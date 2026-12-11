@@ -21,6 +21,16 @@ pub fn translateModel(simCode: metamodelica::Ref<SimCode::SimCode>) -> Result<()
     sim_runtime::start_runtime_compile();
     let prefix = simCode.fileNamePrefix.to_string();
     let _ = std::fs::remove_file(format!("{prefix}.wasm"));
+    {
+        let mut files = init_files().lock().unwrap_or_else(|e| e.into_inner());
+        match openmodelica_wasi::fs::read(&format!("{prefix}_init.bin"))
+            .ok()
+            .and_then(|bytes| omc_init::InitFile::parse(&bytes).ok())
+        {
+            Some(file) => files.insert(prefix.clone(), Arc::new(file)),
+            None => files.remove(&prefix),
+        };
+    }
     let errs_before = openmodelica_util::Error::getNumErrorMessages();
     let outcome = build_sim_model(&simCode, false, ExtHost::SIM, Eh::sim(), "", "").and_then(|model| {
         write_output(&format!("{prefix}.wasm"), &model.wasm).map_err(|_| "CodegenWasmJit: write failed")?;
@@ -102,6 +112,9 @@ pub fn runSimulation(fileNamePrefix: ArcStr, resultFile: ArcStr, simflags: ArcSt
             None => return run_artifact(&path, &logFile, &resultFile, &simflags),
         }
     }
+    if let Some(code) = list_variables(&prefix, &simflags, &logFile) {
+        return code;
+    }
     openmodelica_error::ErrorExt::setCheckpoint(RUN_CHECKPOINT);
     let (res, init_output, sim_output, post_output) = run_simulation_inner(&prefix, &result_file, &simflags);
     openmodelica_error::ErrorExt::rollBack(RUN_CHECKPOINT);
@@ -177,6 +190,50 @@ pub fn runSimulation(fileNamePrefix: ArcStr, resultFile: ArcStr, simflags: ArcSt
     }
 }
 
+/// `readInitFile(fileName, json = true, simflags)`: the output of
+/// `-listVariables`, with the start values that `simflags` override.
+pub fn initFileJson(fileName: ArcStr, simflags: ArcStr) -> Result<ArcStr> {
+    let argv: Vec<String> = core::iter::once("model".to_string())
+        .chain(split_simflags(&simflags))
+        .collect();
+    let file = simflags::parse(&argv).map_err(|e| format!("{e}")).and_then(|flags| {
+        let bytes =
+            openmodelica_wasi::fs::read(fileName.as_str()).map_err(|e| format!("cannot read {fileName}: {e}"))?;
+        let file = omc_init::InitFile::parse(&bytes).map_err(|e| format!("{fileName}: {e}"))?;
+        Ok(file.list_variables(|n| flags.override_value(n)))
+    });
+    match file {
+        Ok(json) => Ok(ArcStr::from(json)),
+        Err(e) => {
+            record_error(format!("Failed to read the init file: {e}"));
+            Err("readInitFile")
+        }
+    }
+}
+
+/// `-listVariables`: the JSON goes to `logFile`, which
+/// `simulate` returns as `messages`.
+fn list_variables(prefix: &str, simflags: &str, log_file: &str) -> Option<i32> {
+    let argv: Vec<String> = core::iter::once("model".to_string())
+        .chain(split_simflags(simflags))
+        .collect();
+    let flags = simflags::parse(&argv).ok()?;
+    if !flags.list_variables {
+        return None;
+    }
+    let file = init_files()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(prefix)
+        .cloned();
+    let (out, code) = match file {
+        Some(file) => (file.list_variables(|n| flags.override_value(n)), 0),
+        None => (format!("No variables of {prefix}: translateModel not run?\n"), 1),
+    };
+    let _ = write_output(log_file, out.as_bytes());
+    Some(code)
+}
+
 /// Simulate an exported wasm artifact. The three faces (`-s fmi3:me[:solver]`,
 /// `-s fmi3:cs`, and the artifact's own simulation runtime otherwise) all report
 /// themselves through the log file, as a run of a translated model does.
@@ -196,6 +253,72 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
     }
     let _ = write_output(log_file, log.as_bytes());
     if res.is_ok() { 0 } else { 1 }
+}
+
+/// `CodegenWasmJit.nativeEquations`: compile the model to object files for
+/// `--simCodeTarget=cranelift`. A part that cannot be lowered is an error.
+pub fn nativeEquations(
+    simCode: metamodelica::Ref<SimCode::SimCode>,
+    guid: ArcStr,
+    linearization: ArcStr,
+) -> Result<List<ArcStr>> {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
+        let id: ArcStr = "CodegenNative".into();
+        openmodelica_error::ErrorExt::setCheckpoint(id.clone());
+        let done = native::compile(&simCode, &prefix, guid.as_str(), linearization.as_str());
+        openmodelica_error::ErrorExt::rollBack(id);
+        let missing = match done {
+            Ok(native) if native.missing.is_empty() => {
+                return Ok(native.objects.into_iter().map(ArcStr::from).collect());
+            }
+            Ok(native) => native.missing,
+            Err(e) => vec![match crate::CodegenWasmJitFunctions::take_decline_detail() {
+                Some(detail) => format!("{e}: {detail}"),
+                None => e.to_string(),
+            }],
+        };
+        not_native(&prefix, &missing)
+    }
+    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    {
+        let _ = (simCode, guid, linearization);
+        let _ = openmodelica_util::Error::addCompilerError(arcstr::literal!(
+            "--simCodeTarget=cranelift is not available in this omc build."
+        ));
+        Err("CodegenNative: not in this build")
+    }
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn not_native(prefix: &str, missing: &[String]) -> Result<List<ArcStr>> {
+    const SHOWN: usize = 20;
+    let mut text = format!("--simCodeTarget=cranelift cannot compile {prefix} to native code:");
+    for line in missing.iter().take(SHOWN) {
+        text.push_str("\n  ");
+        text.push_str(line);
+    }
+    if missing.len() > SHOWN {
+        text.push_str(&format!("\n  ({} more)", missing.len() - SHOWN));
+    }
+    let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(text));
+    Err("CodegenNative: the model is not all native code")
+}
+
+/// `CodegenWasmJit.nativeCompileDeferred`: with `-n=1`, `nativeEquations` only
+/// lowers the model, and this compiles it.
+pub fn nativeCompileDeferred() -> Result<()> {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    {
+        let (prefix, missing) = native::compile_deferred().inspect_err(|e| {
+            let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(*e));
+        })?;
+        if !missing.is_empty() {
+            not_native(&prefix, &missing)?;
+        }
+    }
+    Ok(())
 }
 
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish

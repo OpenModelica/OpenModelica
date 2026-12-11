@@ -190,6 +190,51 @@ typedef struct NONLINEAR_PATTERN
   unsigned int* rows;                  // size: numberOfNonlinear - all rows appended in one vector
 } NONLINEAR_PATTERN;
 
+/* The sparsity and nonlinear patterns that omc computed for a Jacobian */
+typedef struct JACOBIAN_SPARSITY
+{
+  char *name;
+  SPARSE_PATTERN *pattern;            /* or NULL */
+  NONLINEAR_PATTERN *nonlinearPattern; /* or NULL */
+} JACOBIAN_SPARSITY;
+
+/* A nonlinear or linear system from the init file, see omc_init_bin.h. The
+ * values: a kind, an array index and an element per iteration variable of a
+ * nonlinear system (count of them, if the file has them), or five per run of
+ * the iteration variables of a linear system (count runs). */
+typedef struct SYSTEM_STATIC_DATA
+{
+  int equationIndex;
+  int position;                       /* in nonlinearSystemData or linearSystemData */
+  int size;
+  int nnz;
+  int matrixFormat;
+  int method;
+  int jacobianIndex;
+  int flags;
+  char *jacobian;
+  unsigned int numEquations;
+  int *equations;
+  unsigned int count;
+  int *values;
+} SYSTEM_STATIC_DATA;
+
+/* What the runtime reads from the init file besides the variables */
+typedef struct STATIC_MODEL_DATA
+{
+  size_t nJacobians;
+  JACOBIAN_SPARSITY *jacobians;
+  size_t nNonlinearSystems;
+  SYSTEM_STATIC_DATA *nonlinearSystems;
+  size_t nLinearSystems;
+  SYSTEM_STATIC_DATA *linearSystems;
+  size_t nZeroCrossings;
+  char **zeroCrossingDescriptions;
+  int **zeroCrossingEquations;        /* the number of equations, then the equations */
+  size_t nRelations;
+  char **relationDescriptions;
+} STATIC_MODEL_DATA;
+
 /**
  * @brief Analytic jacobian struct
  *
@@ -491,6 +536,23 @@ typedef struct NONLINEAR_SYSTEM_DATA
    * called before the system is allocated; NULL if the size is fixed */
   int (*updateSize)(struct DATA*, threadData_t*);
 } NONLINEAR_SYSTEM_DATA;
+
+/* The functions of a nonlinear system in the generated code; the runtime takes
+ * the other fields from the init file. NULL initializeStaticNLSData and
+ * freeStaticNLSData are those of the runtime. */
+typedef struct NONLINEAR_SYSTEM_FUNCTIONS
+{
+  void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag);
+  int (*residualFuncConstraints)(RESIDUAL_USERDATA* userData, const double*, double*, const int*);
+  jacobianColumn_func_ptr analyticalJacobianColumn;
+  initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian;
+  void (*initializeStaticNLSData)(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern);
+  void (*freeStaticNLSData)(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys);
+  int (*strictTearingFunctionCall)(DATA* data, threadData_t *threadData);
+  void (*getIterationVars)(DATA* data, double* array);
+  int (*checkConstraints)(DATA* data, threadData_t *threadData);
+  int (*updateSize)(struct DATA*, threadData_t*);
+} NONLINEAR_SYSTEM_FUNCTIONS;
 #else
 typedef void* NONLINEAR_SYSTEM_DATA;
 #endif
@@ -509,7 +571,6 @@ typedef struct LINEAR_SYSTEM_DATA
   initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian;
 
   void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag);
-  void (*initializeStaticLSData)(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData, modelica_boolean initSparsePattern);
   int (*strictTearingFunctionCall)(DATA* data, threadData_t* threadData);
   int (*checkConstraints)(DATA* data, threadData_t* threadData);
 
@@ -551,6 +612,19 @@ typedef struct LINEAR_SYSTEM_DATA
   rtclock_t totalTimeClock;            /* time clock for the totalTime */
   double jacobianTime;                 /* save the time to calculate jacobians */
 } LINEAR_SYSTEM_DATA;
+
+/* The functions of a linear system in the generated code; the runtime takes
+ * the other fields from the init file. */
+typedef struct LINEAR_SYSTEM_FUNCTIONS
+{
+  void (*setA)(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+  void (*setb)(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+  jacobianColumn_func_ptr analyticalJacobianColumn;
+  initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian;
+  void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag);
+  int (*strictTearingFunctionCall)(DATA* data, threadData_t* threadData);
+  int (*checkConstraints)(DATA* data, threadData_t* threadData);
+} LINEAR_SYSTEM_FUNCTIONS;
 #else
 typedef void* LINEAR_SYSTEM_DATA;
 #endif
@@ -662,7 +736,6 @@ typedef struct MODEL_DATA
   char* resultFileName;                /* default is <modelFilePrefix>_res.mat, but it can be overriden using -r=<resultFilename> */
   const char* modelDir;
   const char* modelGUID;
-  const char* initXMLData;
   char* resourcesDir;                   /* Resources directory, only set for FMUs */
   modelica_boolean runTestsuite;       /* true if this model was generated during testing */
 
@@ -739,8 +812,9 @@ typedef struct MODEL_DATA
   long nRelatedBoundaryConditions;
 
   size_t nEnumerationTypes;
-  ENUMERATION_TYPE *enumerationTypes;  /* of the enumeration variables, from the init XML */
+  ENUMERATION_TYPE *enumerationTypes;  /* of the enumeration variables, from the init file */
   const long *discreteChangeRanges;    /* what checkForDiscreteChanges compares, see SimCodeCodegenUtil.discreteChangeRanges */
+  struct STATIC_MODEL_DATA *staticData; /* from the init file, see readStaticModelData */
 } MODEL_DATA;
 
 /**

@@ -1142,6 +1142,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a92e743f35915d55cd3d3178aab483661f78c2f9274aa704f29be69e3789c5bd"
 
 [[package]]
+name = "cranelift-module"
+version = "0.137.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1fc79497db837c8433435264d34eec0fd5e0db56dc41ffc1a3d096dad28e572"
+dependencies = [
+ "anyhow",
+ "cranelift-codegen 0.137.1",
+ "cranelift-control 0.137.1",
+ "hashbrown 0.17.1",
+]
+
+[[package]]
 name = "cranelift-native"
 version = "0.137.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1150,6 +1162,22 @@ dependencies = [
  "cranelift-codegen 0.137.1",
  "libc",
  "mach2 0.6.0",
+ "target-lexicon 0.13.5",
+]
+
+[[package]]
+name = "cranelift-object"
+version = "0.137.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c38304b64d440315410ae0229340dd2087bed7d7e8411a7bb72b4b6a2132db05"
+dependencies = [
+ "anyhow",
+ "cranelift-codegen 0.137.1",
+ "cranelift-control 0.137.1",
+ "cranelift-module",
+ "gimli 0.33.0",
+ "log",
+ "object",
  "target-lexicon 0.13.5",
 ]
 
@@ -3044,6 +3072,8 @@ dependencies = [
  "openmodelica_ast",
  "openmodelica_backend_main",
  "openmodelica_codegen_wasm_jit",
+ "openmodelica_error",
+ "openmodelica_ext_native",
  "openmodelica_fmi_guide",
  "openmodelica_frontend_types",
  "openmodelica_gendoc",
@@ -4209,7 +4239,6 @@ dependencies = [
  "openmodelica_codegen_fmu_c",
  "openmodelica_codegen_util",
  "openmodelica_codegen_wasm_jit",
- "openmodelica_codegen_xml",
  "openmodelica_dump_extra",
  "openmodelica_error",
  "openmodelica_frontend",
@@ -4571,7 +4600,13 @@ name = "openmodelica_codegen_wasm_jit"
 version = "0.1.0"
 dependencies = [
  "arcstr",
+ "cranelift-codegen 0.137.1",
+ "cranelift-frontend 0.137.1",
+ "cranelift-module",
+ "cranelift-native",
+ "cranelift-object",
  "foldhash 0.2.0",
+ "libc",
  "metamodelica",
  "openmodelica_ast",
  "openmodelica_backend_types",
@@ -4583,6 +4618,7 @@ dependencies = [
  "openmodelica_frontend_base",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
+ "openmodelica_init_file",
  "openmodelica_mat_reader",
  "openmodelica_mat_writer",
  "openmodelica_modelica_utilities",
@@ -4590,39 +4626,19 @@ dependencies = [
  "openmodelica_result_files",
  "openmodelica_sim_meta",
  "openmodelica_simcode_types",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_wasi",
  "openmodelica_wasm_jit",
  "openmodelica_zip",
  "ordered-float",
+ "quote",
  "serde_json",
+ "syn 3.0.10",
  "wasm-encoder 0.263.0",
  "wasmer",
  "wasmparser 0.263.0",
  "wasmtime",
  "wit-component 0.263.0",
-]
-
-[[package]]
-name = "openmodelica_codegen_xml"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend_types",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
- "openmodelica_simcode_util",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
 ]
 
 [[package]]
@@ -4854,6 +4870,10 @@ dependencies = [
  "roxmltree 0.21.2",
  "serde_json",
 ]
+
+[[package]]
+name = "openmodelica_init_file"
+version = "0.1.0"
 
 [[package]]
 name = "openmodelica_lapack"
@@ -5112,11 +5132,13 @@ dependencies = [
  "openmodelica_error",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
+ "openmodelica_init_file",
  "openmodelica_package_manager",
  "openmodelica_result_files",
  "openmodelica_result_plot",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
+ "openmodelica_wasi",
  "openmodelica_zip",
 ]
 
@@ -5226,6 +5248,7 @@ dependencies = [
  "libc",
  "openmodelica_fmi3_wasm",
  "openmodelica_fmi_state_machine",
+ "openmodelica_init_file",
  "openmodelica_lapack",
  "openmodelica_mat_reader",
  "openmodelica_mat_writer",
@@ -5235,7 +5258,6 @@ dependencies = [
  "openmodelica_result_files",
  "openmodelica_sim_meta",
  "openmodelica_solvers",
- "roxmltree 0.21.2",
  "serde_json",
 ]
 

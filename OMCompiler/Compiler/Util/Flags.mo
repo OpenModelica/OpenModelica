@@ -530,8 +530,8 @@ constant DebugFlag WARNING_MINMAX_ATTRIBUTES = DEBUG_FLAG(174, "warnMinMax", EXT
   "Makes a warning assert from min/max variable attributes instead of error.");
 constant DebugFlag NF_EXPAND_FUNC_ARGS = DEBUG_FLAG(175, "nfExpandFuncArgs", EXTERNAL(), false,
   "Expand all function arguments in the new frontend.");
-constant DebugFlag DUMP_JL = DEBUG_FLAG(176, "dumpJL", EXTERNAL(), false,
-  "Dumps the absyn representation of a program as a Julia representation");
+constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(176, "dumpSolve", EXTERNAL(), false,
+  "Dumps information about equation solving.");
 constant DebugFlag DUMP_ASSC = DEBUG_FLAG(177, "dumpASSC", EXTERNAL(), false,
   "Dumps the conversion process of analytical to structural singularities.");
 constant DebugFlag SPLIT_CONSTANT_PARTS_SYMJAC = DEBUG_FLAG(178, "symJacConstantSplit", EXTERNAL(), false,
@@ -566,8 +566,6 @@ constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(192, "dumpEvents", EXTERNAL(), false
   "Dumps information about the detected event functions.");
 constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(), false,
   "Dumps information about resizable paremeter handling.");
-constant DebugFlag DUMP_SOLVE = DEBUG_FLAG(194, "dumpSolve", EXTERNAL(), false,
-  "Dumps information about equation solving.");
 
 public
 // CONFIGURATION FLAGS
@@ -634,7 +632,6 @@ constant ConfigFlag PRE_OPT_MODULES = CONFIG_FLAG(12, "preOptModules",
     ("collapseArrayExpressions", collapseArrayExpressionsText),
     ("comSubExp", "Introduces alias assignments for variables which are assigned to simple terms i.e. a = b/c; d = b/c; --> a=d"),
     ("dumpDAE", "dumps the DAE representation of the current transformation state"),
-    ("dumpDAEXML", "dumps the DAE as xml representation of the current transformation state"),
     ("encapsulateWhenConditions", "This module replaces each when condition with a boolean variable."),
     ("evalFunc", "evaluates functions partially"),
     ("evaluateParameters", "Evaluates parameters with annotation(Evaluate=true). Use '--evaluateFinalParameters=true' or '--evaluateProtectedParameters=true' to specify additional parameters to be evaluated. Use '--replaceEvaluatedParameters=true' if the evaluated parameters should be replaced in the DAE. To evaluate all parameters in the Frontend use -d=evaluateAllParameters."),
@@ -734,7 +731,6 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
     ("cseBinary", "Common Sub-expression Elimination"),
     ("dumpComponentsGraphStr", "Dumps the assignment graph used to determine strong components to format suitable for Mathematica"),
     ("dumpDAE", "dumps the DAE representation of the current transformation state"),
-    ("dumpDAEXML", "dumps the DAE as xml representation of the current transformation state"),
     ("evaluateParameters", "Evaluates parameters with annotation(Evaluate=true). Use '--evaluateFinalParameters=true' or '--evaluateProtectedParameters=true' to specify additional parameters to be evaluated. Use '--replaceEvaluatedParameters=true' if the evaluated parameters should be replaced in the DAE. To evaluate all parameters in the Frontend use -d=evaluateAllParameters."),
     ("extendDynamicOptimization", "Move loops to constraints."),
     ("generateSymbolicLinearization", "Generates symbolic linearization matrices A,B,C,D for linear model:\n\t:math:`\\dot{x} = Ax + Bu`\n\t:math:`y = Cx + Du`"),
@@ -767,7 +763,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
   "Sets the post optimization modules to use in the back end. See --help=optmodules for more info.");
 constant ConfigFlag SIMCODE_TARGET = CONFIG_FLAG(17, "simCodeTarget",
   NONE(), EXTERNAL(), STRING_FLAG("C"),
-  SOME(STRING_OPTION({"None", "C", "C+Rust", "Cpp", "ExperimentalEmbeddedC", "ESP32", "XML", "wasm-jit", "wasm"})),
+  SOME(STRING_OPTION({"None", "C", "C+Rust", "cranelift", "Cpp", "ExperimentalEmbeddedC", "ESP32", "wasm-jit", "wasm"})),
   "Sets the target language for the code generation.");
 constant ConfigFlag ORDER_CONNECTIONS = CONFIG_FLAG(18, "orderConnections",
   NONE(), EXTERNAL(), BOOL_FLAG(true), NONE(),
@@ -875,9 +871,9 @@ constant ConfigFlag HPCOM_SCHEDULER = CONFIG_FLAG(45, "hpcomScheduler",
 constant ConfigFlag HPCOM_CODE = CONFIG_FLAG(46, "hpcomCode",
   NONE(), EXTERNAL(), STRING_FLAG("openmp"), NONE(),
   "Sets the code-type produced by hpcom (openmp | pthreads | pthreads_spin | tbb | mpi). Default: openmp.");
-constant ConfigFlag REWRITE_RULES_FILE = CONFIG_FLAG(47, "rewriteRulesFile", NONE(), EXTERNAL(),
-  STRING_FLAG(""), NONE(),
-  "Activates user given rewrite rules for backend expressions. The rules are read from the given file and are of the form rewriteBackEnd(fromExp, toExp);");
+constant ConfigFlag MAX_ARRAY_EXPANSION = CONFIG_FLAG(47, "maxArrayExpansion",
+  NONE(), EXTERNAL(), INT_FLAG(256), NONE(),
+  "Sets the maximum array size that the new backend expands into elements (default 256).");
 constant ConfigFlag REPLACE_HOMOTOPY = CONFIG_FLAG(48, "replaceHomotopy",
   NONE(), EXTERNAL(), STRING_FLAG("none"),
   SOME(STRING_DESC_OPTION({
@@ -1472,9 +1468,6 @@ constant ConfigFlag INSTALL_MISSING_PACKAGES = CONFIG_FLAG(175, "installMissingP
 constant ConfigFlag WARN_NON_STANDARD_MODELICA = CONFIG_FLAG(176, "warnNonStandardModelica",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Reports the non-standard Modelica that --allowNonStandardModelica allows as warnings instead of errors.");
-constant ConfigFlag MAX_ARRAY_EXPANSION = CONFIG_FLAG(177, "maxArrayExpansion",
-  NONE(), EXTERNAL(), INT_FLAG(256), NONE(),
-  "Sets the maximum array size that the new backend expands into elements (default 256).");
 
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."

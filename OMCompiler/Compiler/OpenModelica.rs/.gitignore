@@ -43,13 +43,11 @@ openmodelica_backend/src/IndexReduction.rs
 openmodelica_backend/src/InlineArrayEquations.rs
 openmodelica_backend/src/Matching.rs
 openmodelica_backend/src/PriorityQueue.rs
-openmodelica_backend/src/RewriteRules.rs
 openmodelica_backend/src/RuntimeSources.rs
 openmodelica_backend/src/Sorting.rs
 openmodelica_backend/src/SymbolTable.rs
 openmodelica_backend/src/SymbolicJacobianUtil.rs
 openmodelica_backend/src/Vectorization.rs
-openmodelica_backend/src/XMLDump.rs
 openmodelica_backend_main/src/BackendInterfaceImplementation.rs
 openmodelica_backend_main/src/CevalScript.rs
 openmodelica_backend_main/src/CevalScriptBackend.rs
@@ -60,7 +58,6 @@ openmodelica_backend_main/src/NFApi.rs
 openmodelica_backend_main/src/NFInteractive.rs
 openmodelica_backend_main/src/OpenModelicaScriptingAPI.rs
 openmodelica_backend_main/src/ProbeTree.rs
-openmodelica_backend_main/src/Refactor.rs
 openmodelica_backend_main/src/SimCodeMain.rs
 openmodelica_backend_opt/src/BackendDAEOptimize.rs
 openmodelica_backend_opt/src/CommonSubExpression.rs
@@ -117,9 +114,7 @@ openmodelica_codegen_util/src/CodegenUtil.rs
 openmodelica_codegen_util/src/HpcOmCodegenUtil.rs
 openmodelica_codegen_util/src/MidCode.rs
 openmodelica_codegen_util/src/SimCodeCodegenUtil.rs
-openmodelica_codegen_xml/src/CodegenXML.rs
 openmodelica_dump_extra/src/BlockCallRewrite.rs
-openmodelica_frontend/src/AbsynJLDumpTpl.rs
 openmodelica_frontend/src/BackendCevalInterface.rs
 openmodelica_frontend/src/Builtin.rs
 openmodelica_frontend/src/Ceval.rs
@@ -182,7 +177,6 @@ openmodelica_frontend_base/src/Inline.rs
 openmodelica_frontend_base/src/Types.rs
 openmodelica_frontend_base/src/ValuesUtil.rs
 openmodelica_frontend_base/src/VarTransform.rs
-openmodelica_frontend_dump/src/AbsynDumpTpl.rs
 openmodelica_frontend_dump/src/AbsynToSCode.rs
 openmodelica_frontend_dump/src/AbsynUtil.rs
 openmodelica_frontend_dump/src/AvlSetCR.rs
@@ -195,7 +189,6 @@ openmodelica_frontend_dump/src/DAEDumpTypes.rs
 openmodelica_frontend_dump/src/Dump.rs
 openmodelica_frontend_dump/src/ElementSource.rs
 openmodelica_frontend_dump/src/ExpressionBasics.rs
-openmodelica_frontend_dump/src/ExpressionDumpTpl.rs
 openmodelica_frontend_dump/src/FCore.rs
 openmodelica_frontend_dump/src/HashTable.rs
 openmodelica_frontend_dump/src/HashTable3.rs
@@ -350,7 +343,6 @@ openmodelica_simcode/src/SerializeModelInfo.rs
 openmodelica_simcode/src/SimCodeDump.rs
 openmodelica_simcode/src/SimCodeUtil.rs
 openmodelica_simcode/src/VisualXML.rs
-openmodelica_simcode/src/VisualXMLTpl.rs
 openmodelica_simcode_types/src/AvlTreeCRToInt.rs
 openmodelica_simcode_types/src/HashTableCrefSimVar.rs
 openmodelica_simcode_types/src/HpcOmSimCode.rs
@@ -432,7 +424,6 @@ openmodelica_codegen_fmu_c/src/lib.rs
 openmodelica_codegen_graphml/src/lib.rs
 openmodelica_codegen_util/src/lib.rs
 openmodelica_codegen_wasm_jit/src/lib.rs
-openmodelica_codegen_xml/src/lib.rs
 openmodelica_dump_extra/src/lib.rs
 openmodelica_frontend/src/lib.rs
 openmodelica_frontend_base/src/lib.rs

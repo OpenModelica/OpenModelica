@@ -103,20 +103,6 @@ static inline void *mmc_mk_scon(const char *s)
  * it compiling and linking. */
 static inline void printStacktraceMessages(void) {}
 
-/* djb2 string hash, like the builtin `stringHashDjb2`, over the replacement
- * box. The exact value only
- * needs to be deterministic within a run (OMEdit uses it for a temp filename). */
-static inline long stringHashDjb2(void *boxed)
-{
-  const char *str = MMC_STRINGDATA(boxed);
-  unsigned long hash = 5381;
-  int c;
-  while ((c = (unsigned char) *str++)) {
-    hash = ((hash << 5) + hash) + (unsigned long) c; /* hash * 33 + c */
-  }
-  return (long) hash;
-}
-
 /* ───────────────────── thread data / callbacks ────────────────────────────
  * The Rust backend keeps its own per-thread state, so `threadData` is only a
  * carrier for the plot/loadModel callbacks OMEdit installs. The embedding shim
@@ -239,6 +225,7 @@ DLLDataDirection extern const char *OMC_LOG_STREAM_DETAILED_DESC[OMC_SIM_LOG_MAX
 void *omc_Main_init(void *threadData, void *args);
 int   omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
 void  omc_Main_setWindowsPaths(threadData_t *threadData, void *inOMHome);
+long  stringHashDjb2(void *boxed);
 const char *SettingsImpl__getInstallationDirectoryPath(void);
 
 /* ───────────── in-memory model-instance JSON walker (issue #15219) ─────────

@@ -70,12 +70,12 @@ abs(val(r0.a.i[2], 1, "resizableUnexpanded_6.mat") - val(r0.a.i[2], 1, "resizabl
 // Result:
 // true
 // ""
-// {"resizableUnexpanded", "resizableUnexpanded_init.xml"}
+// {"resizableUnexpanded", "resizableUnexpanded_init.bin"}
 // ""
 // 0
 // true
 // ""
-// {"resizableUnexpanded_ref", "resizableUnexpanded_ref_init.xml"}
+// {"resizableUnexpanded_ref", "resizableUnexpanded_ref_init.bin"}
 // ""
 // 0
 // true

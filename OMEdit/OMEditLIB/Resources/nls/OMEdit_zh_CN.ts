@@ -4018,10 +4018,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>由于选择了一个空的平台列表，将只生成一个源FMU。如果不打算这样做，请检查&lt;b&gt;%1-&gt;FMI-&gt;平台&lt;/b&gt;中的设置。</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>XML 生成于 &lt;b&gt;%1&lt;/b&gt;。</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>FIGARO已生成。</translation>
     </message>
@@ -4810,10 +4806,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>导出包为加密包</translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation>导出模型为XML</translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation>导出当前模型到OMNotebook</translation>
     </message>
@@ -5140,10 +5132,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     <message>
         <source>Encrypted Package</source>
         <translation>加密包</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -6338,10 +6326,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6587,10 +6571,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>欢迎</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>导出模型为XML</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>实例化</translation>
     </message>
@@ -6605,10 +6585,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>making FMU</source>
         <translation>编译FMU</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>编译XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>
@@ -9129,10 +9105,6 @@ Can cause high overhead but values will not be missed.</source>
         <translation>在执行事件后激活积分方法的重新启动使用：dassl、ida</translation>
     </message>
     <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>为生成的仿真代码指定一个新的XML配置文件。</translation>
-    </message>
-    <message>
         <source>Initialization Method (Optional):</source>
         <translation>初始化方法（可选）：</translation>
     </message>
@@ -9275,6 +9247,10 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Launch Algorithmic Debugger</source>
         <translation>启动算法调试器</translation>
+    </message>
+    <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>File Name Prefix (Optional):</source>
@@ -9998,6 +9974,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation>显示单位</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>交互式仿真
@@ -10007,6 +9987,10 @@ Port: %1</source>
         <source>Simulation Result File: %1
 %2: %3/%4</source>
         <translation>仿真结构文件： %1\n%2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10021,14 +10005,6 @@ Variability: %4</source>
         <translation>文件：%1/%2
 变量：%3
 变形：%4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

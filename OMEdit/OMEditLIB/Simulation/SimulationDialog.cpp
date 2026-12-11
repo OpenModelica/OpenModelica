@@ -357,7 +357,7 @@ void SimulationDialog::setUpForm()
   mpSimulationFlagsTabScrollArea->setWidget(mpSimulationFlagsTab);
   // Model Setup File
   mpModelSetupFileLabel = new Label(tr("Model Setup File (Optional):"));
-  mpModelSetupFileLabel->setToolTip(tr("Specifies a new setup XML file to the generated simulation code."));
+  mpModelSetupFileLabel->setToolTip(tr("Specifies the init file (_init.bin) of the generated simulation code."));
   mpModelSetupFileTextBox = new QLineEdit;
   mpModelSetupFileBrowseButton = new QPushButton(Helper::browse);
   connect(mpModelSetupFileBrowseButton, &QPushButton::clicked, this, &SimulationDialog::browseModelSetupFile);
@@ -2443,7 +2443,7 @@ void SimulationDialog::interactiveSimulation(bool checked)
  */
 void SimulationDialog::browseModelSetupFile()
 {
-  mpModelSetupFileTextBox->setText(StringHandler::getOpenFileName(this,QString(Helper::applicationName).append(" - ").append(Helper::chooseFile), NULL, Helper::xmlFileTypes, NULL));
+  mpModelSetupFileTextBox->setText(StringHandler::getOpenFileName(this,QString(Helper::applicationName).append(" - ").append(Helper::chooseFile), NULL, Helper::initFileTypes, NULL));
 }
 
 /*!

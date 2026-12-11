@@ -124,12 +124,43 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Error_registerModelicaFormatError", Infallible);
         m.insert("Error_setShowErrorMessages", Infallible);
 
+        // ── Dump.mo: Dump.handwritten.rs ───────────────────────────────────
+        m.insert("Dump_unparseProgramStr", Fallible);
+        m.insert("Dump_unparseClassStr", Fallible);
+        m.insert("Dump_unparseWithin", Fallible);
+        m.insert("Dump_unparseRestrictionStr", Fallible);
+        m.insert("Dump_unparseElementArgStr", Fallible);
+        m.insert("Dump_unparseAnnotation", Fallible);
+        m.insert("Dump_unparseComponentCondition", Fallible);
+        m.insert("Dump_unparseModificationStr", Fallible);
+        m.insert("Dump_unparseEquationStr", Fallible);
+        m.insert("Dump_unparseEquationItemStr", Fallible);
+        m.insert("Dump_unparseAlgorithmStr", Fallible);
+        m.insert("Dump_printExpStr", Fallible);
+        m.insert("Dump_printCodeStr", Fallible);
+        m.insert("Dump_unparseTypeSpec", Fallible);
+        m.insert("Dump_dumpExp", Fallible);
+        m.insert("Dump_dumpLhsExp", Fallible);
+        m.insert("Dump_dumpCref", Fallible);
+        m.insert("Dump_dumpPath", Fallible);
+        m.insert("Dump_dumpPathNoQual", Fallible);
+        m.insert("Dump_dumpTypeSpec", Fallible);
+        m.insert("Dump_dumpSubscripts", Fallible);
+
         // ── FFI.mo ─────────────────────────────────────────────────────────
         m.insert("FFI_callFunction", Fallible); // arg packing + dlsym lookup may throw
 
         // ── FMIExt.mo ──────────────────────────────────────────────────────
         m.insert("FMIImpl__initializeFMIImport", Fallible);
         m.insert("FMIImpl__releaseFMIImport", Fallible);
+
+        // ── VisualXML.mo ───────────────────────────────────────────────────
+        m.insert("VisualXML_dumpVis", Fallible); // VisualXML.handwritten.rs
+
+        // ── ExpressionBasics.mo: ExpressionBasics.handwritten.rs ───────────
+        m.insert("ExpressionBasics_dumpExpStr", Fallible);
+        m.insert("ExpressionBasics_dumpCrefStr", Fallible);
+        m.insert("ExpressionBasics_dumpSubscriptStr", Fallible);
 
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
@@ -331,6 +362,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("SimulationResults_filterSimulationResults", Fallible);
         m.insert("SimulationResults_plotFigure", Fallible);
         m.insert("SimulationResults_readDataset", Fallible);
+        m.insert("SimulationResults_readInitFile", Fallible);
         m.insert("SimulationResults_readSimulationResultSize", Fallible);
         m.insert("SimulationResults_readVariables", Fallible);
         m.insert("SimulationResults_val", Fallible);
@@ -589,14 +621,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("omc_is_some", Infallible);
         m.insert("omc_is_string", Infallible);
         m.insert("omc_is_tuple", Infallible);
-
-        // ── SerializeSparsityPattern.mo writers ────────────────────────────
-        // Inline C snippets in the .mo's Include annotation;
-        // they throwStreamPrint on open/write failure. Hand-written as
-        // Result-returning functions in
-        // `openmodelica_backend/src/SerializeSparsityPattern.rs`.
-        m.insert("serializeC", Fallible);
-        m.insert("serializeJ", Fallible);
 
         m.insert("intMaxLit", Infallible);
         m.insert("realMaxLit", Infallible);

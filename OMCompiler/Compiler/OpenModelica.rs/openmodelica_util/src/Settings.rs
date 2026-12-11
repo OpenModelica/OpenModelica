@@ -211,22 +211,23 @@ pub fn getInstallationDirectoryPath() -> Result<ArcStr> {
         return Ok(path);
     }
 
-    // Before the `bin`/`lib` walk, which climbs out of a bundle rather than
-    // finding its home.
-    #[cfg(target_vendor = "apple")]
-    if let Some(path) = self_library_path().as_deref().and_then(bundle_home).or_else(|| {
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| bundle_home(&convert_to_forward_slashes(&p.to_string_lossy())))
-    }) {
+    // The prefix of the library comes first: it is right for `omc` and for an app
+    // bundle installed into `<prefix>/Applications`, which is not its own home.
+    #[cfg(unix)]
+    if let Some(path) = self_library_path().as_deref().and_then(strip_bin_path_opt) {
         let mut state = STATE.lock().unwrap();
         set_env_var("OPENMODELICAHOME", &path);
         state.installation_path = Some(path.clone());
         return Ok(path);
     }
 
-    #[cfg(unix)]
-    if let Some(path) = self_library_path().as_deref().and_then(strip_bin_path_opt) {
+    // A self-contained app bundle, with its resources in `Contents/Resources`.
+    #[cfg(target_vendor = "apple")]
+    if let Some(path) = self_library_path().as_deref().and_then(bundle_home).or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| bundle_home(&convert_to_forward_slashes(&p.to_string_lossy())))
+    }) {
         let mut state = STATE.lock().unwrap();
         set_env_var("OPENMODELICAHOME", &path);
         state.installation_path = Some(path.clone());

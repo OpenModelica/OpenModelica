@@ -334,8 +334,6 @@ File Menu
 
   -  *Encrypted Package* - Exports an encrypted package. see :ref:`encryption`
 
-  -  *XML* - Exports the current model to a xml file.
-
   -  *Figaro* - Exports the current model to Figaro.
 
   -  *To OMNotebook* - Exports the current model to a OMNotebook file.
@@ -737,7 +735,7 @@ General
 Simulation Flags
 ~~~~~~~~~~~~~~~~
 
--  *Model Setup File (Optional)* - specifies a new setup XML file to the generated
+-  *Model Setup File (Optional)* - specifies a new init file (<model>_init.bin) to the generated
    simulation code.
 
 -  *Initialization Method (Optional)* - specifies the initialization method.

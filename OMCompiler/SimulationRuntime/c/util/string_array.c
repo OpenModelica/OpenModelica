@@ -35,13 +35,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <assert.h>
 #include <stdarg.h>
-
-static inline modelica_string *string_ptrget(const string_array *a, size_t i)
-{
-    return ((modelica_string *) a->data) + i;
-}
 
 /* An element slot owns its reference, like every other slot a string can live
    in; a freshly allocated buffer is zeroed, so the release is a no-op there. */
@@ -117,7 +111,7 @@ void copy_string_array_data_mem(const string_array source, modelica_string *dest
 {
     size_t i, nr_of_elements;
 
-    assert(base_array_ok(&source));
+    omc_check(base_array_ok(&source));
 
     nr_of_elements = base_array_nr_of_elements(source);
 
@@ -148,41 +142,30 @@ void omc_string_array_copy_data(const string_array source, string_array *dest)
 {
     size_t i, nr_of_elements;
 
-    assert(base_array_ok(&source));
-    assert(base_array_ok(dest));
+    omc_check(base_array_ok(&source));
+    omc_check(base_array_ok(dest));
 
     nr_of_elements = base_array_nr_of_elements(source);
-    assert(nr_of_elements == base_array_nr_of_elements(*dest));
+    omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
 
     for(i = 0; i < nr_of_elements; ++i) {
         string_set(dest, i, string_get(source, i));
     }
 }
 
+void omc_string_array_alloc_copy_p(const string_array *source, string_array *dest)
+{
+  omc_string_array_alloc_copy(*source, dest);
+}
+
+void omc_string_array_copy_data_p(const string_array *source, string_array *dest)
+{
+  omc_string_array_copy_data(*source, dest);
+}
+
 /*
  a[1:3] := b;
 */
-
-static inline modelica_string *calc_string_index_spec(int ndims, const _index_t *idx_vec,
-                                                        const string_array *arr,
-                                                        const index_spec_t *spec)
-{
-    return string_ptrget(arr, calc_base_index_spec(ndims, idx_vec, arr, spec));
-}
-
-/* Uses zero based indexing */
-modelica_string *calc_string_index(int ndims, const _index_t *idx_vec,
-                                     const string_array *arr)
-{
-    return string_ptrget(arr, calc_base_index(ndims, idx_vec, arr));
-}
-
-/* One based index*/
-modelica_string *calc_string_index_va(const string_array *source, int ndims,
-                                        va_list ap)
-{
-    return string_ptrget(source, calc_base_index_va(source, ndims, ap));
-}
 
 void print_string_matrix(const string_array *source)
 {
@@ -207,7 +190,7 @@ void print_string_array(const string_array *source)
 {
     _index_t i;
     modelica_string *data;
-    assert(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     data = (modelica_string *) source->data;
     if(source->ndims == 1) {
@@ -258,27 +241,6 @@ void put_string_matrix_element(modelica_string value, int r, int c,
     /* printf("Index %d\n",r*dest->dim_size[1]+c); */
 }
 
-/* Zero based index */
-void simple_indexed_assign_string_array1(const string_array * source,
-                                         int i1,
-                                         string_array* dest)
-{
-    /* Assert that source has the correct dimension */
-    /* Assert that dest has the correct dimension */
-    string_set(dest, i1, string_get(*source, i1));
-}
-
-void simple_indexed_assign_string_array2(const string_array * source,
-                                         int i1, int i2,
-                                         string_array* dest)
-{
-    size_t index;
-    /* Assert that source has correct dimension */
-    /* Assert that dest has correct dimension */
-    index = (i1 * source->dim_size[1]) + i2;
-    string_set(dest, index, string_get(*source, index));
-}
-
 void indexed_assign_string_array(const string_array source,
                                  string_array* dest,
                                  const index_spec_t* dest_spec)
@@ -317,13 +279,14 @@ void index_string_array(const string_array * source,
     _index_t* idx_vec1;
     _index_t* idx_vec2;
     _index_t* idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_vec2_buf, idx_size_buf;
     int j;
     int i;
 
-    assert(base_array_ok(source));
-    assert(base_array_ok(dest));
-    assert(index_spec_ok(source_spec));
-    assert(index_spec_fit_base_array(source_spec,source));
+    omc_check(base_array_ok(source));
+    omc_check(base_array_ok(dest));
+    omc_check(index_spec_ok(source_spec));
+    omc_check(index_spec_fit_base_array(source_spec,source));
     for(i = 0, j = 0; i < source->ndims; ++i) {
         if((source_spec->index_type[i] == 'W')
             ||
@@ -331,14 +294,14 @@ void index_string_array(const string_array * source,
             ++j;
         }
     }
-    assert(j == dest->ndims);
+    omc_check(j == dest->ndims);
     if (base_array_nr_of_elements(*dest) == 0) {
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims);  /*indices in the source array*/
-    idx_vec2 = size_alloc(dest->ndims); /* indices in the destination array*/
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims);  /*indices in the source array*/
+    idx_vec2 = omc_index_alloc(&idx_vec2_buf, dest->ndims); /* indices in the destination array*/
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for(i = 0; i < source->ndims; ++i) {
         idx_vec1[i] = 0;
@@ -387,8 +350,7 @@ void index_alloc_string_array(const string_array * source,
                               const index_spec_t* source_spec,
                               string_array* dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_string_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_string));
     index_string_array(source, source_spec, dest);
 }
 
@@ -397,7 +359,7 @@ void simple_index_alloc_string_array1(const string_array * source, int i1,
                                       string_array* dest)
 {
     int i;
-    assert(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     dest->ndims = source->ndims - 1;
     dest->dim_size = size_alloc(dest->ndims);
@@ -418,20 +380,7 @@ void simple_index_string_array1(const string_array * source, int i1,
     size_t nr_of_elements = base_array_nr_of_elements(*dest);
     size_t off = nr_of_elements * i1;
 
-    assert(dest->ndims == (source->ndims - 1));
-
-    for(i = 0 ; i < nr_of_elements ; i++) {
-        string_set(dest, i, string_get(*source, off + i));
-    }
-}
-
-void simple_index_string_array2(const string_array * source,
-                                int i1, int i2,
-                                string_array* dest)
-{
-    size_t i;
-    size_t nr_of_elements = base_array_nr_of_elements(*dest);
-    size_t off = nr_of_elements * ((source->dim_size[1] * i1) + i2);
+    omc_check(dest->ndims == (source->ndims - 1));
 
     for(i = 0 ; i < nr_of_elements ; i++) {
         string_set(dest, i, string_get(*source, off + i));
@@ -443,8 +392,9 @@ void array_string_array(string_array* dest,int n,string_array first,...)
     int i,j,c;
     va_list ap;
 
-    string_array *elts=(string_array*)malloc(sizeof(string_array) * n);
-    assert(elts);
+    string_array elts_local[8];
+    string_array *elts = n <= 8 ? elts_local : (string_array *)malloc(sizeof(string_array) * n);
+    omc_check(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
     elts[0] = first;
@@ -453,16 +403,18 @@ void array_string_array(string_array* dest,int n,string_array first,...)
     }
     va_end(ap);
 
-    check_base_array_dim_sizes(elts,n);
-
-    for(i = 0, c = 0; i < n; ++i) {
-        int m = base_array_nr_of_elements(elts[i]);
-        for(j = 0; j < m; ++j) {
-            string_set(dest, c, string_get(elts[i], j));
-            c++;
+    if (check_base_array_dim_sizes(elts, n)) {
+        for(i = 0, c = 0; i < n; ++i) {
+            int m = base_array_nr_of_elements(elts[i]);
+            for(j = 0; j < m; ++j) {
+                string_set(dest, c, string_get(elts[i], j));
+                c++;
+            }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 void array_alloc_string_array(string_array* dest, int n,
@@ -471,8 +423,9 @@ void array_alloc_string_array(string_array* dest, int n,
     int i,j,c;
     va_list ap;
 
-    string_array *elts = (string_array*)malloc(sizeof(string_array) * n);
-    assert(elts);
+    string_array elts_local[8];
+    string_array *elts = n <= 8 ? elts_local : (string_array *)malloc(sizeof(string_array) * n);
+    omc_check(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap,first);
     elts[0] = first;
@@ -481,28 +434,18 @@ void array_alloc_string_array(string_array* dest, int n,
     }
     va_end(ap);
 
-    check_base_array_dim_sizes(elts, n);
-
-    if(first.ndims == 1) {
-        alloc_string_array(dest, 2, n, first.dim_size[0]);
-    } else if(first.ndims == 2) {
-        alloc_string_array(dest, 3, n, first.dim_size[0], first.dim_size[1]);
-    } else if(first.ndims == 3) {
-        alloc_string_array(dest, 4, n, first.dim_size[0], first.dim_size[1], first.dim_size[2]);
-    } else if(first.ndims == 4) {
-        alloc_string_array(dest, 5, n, first.dim_size[0], first.dim_size[1], first.dim_size[2], first.dim_size[3]);
-    } else {
-        assert(0 && "Dimension size > 4 not impl. yet");
-    }
-
-    for(i = 0, c = 0; i < n; ++i) {
-        int m = base_array_nr_of_elements(elts[i]);
-        for(j = 0; j < m; ++j) {
-            string_set(dest, c, string_get(elts[i], j));
-            c++;
+    if (omc_array_alloc_stacked(dest, n, elts, sizeof(modelica_string))) {
+        for(i = 0, c = 0; i < n; ++i) {
+            int m = base_array_nr_of_elements(elts[i]);
+            for(j = 0; j < m; ++j) {
+                string_set(dest, c, string_get(elts[i], j));
+                c++;
+            }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /* array_alloc_scalar_string_array
@@ -525,6 +468,29 @@ void array_alloc_scalar_string_array(string_array* dest, int n,
 }
 
 
+static void cat_string_copy(int k, string_array *dest, int n, const string_array *elts)
+{
+    int i, j, r, c;
+    int n_sub = 1, n_super = 1;
+
+    for(i = 0; i < (k - 1); i++) {
+        n_super *= elts[0].dim_size[i];
+    }
+    for(i = k; i < elts[0].ndims; i++) {
+        n_sub *= elts[0].dim_size[i];
+    }
+    j = 0;
+    for(i = 0; i < n_super; i++) {
+        for(c = 0; c < n; c++) {
+            int n_sub_k = n_sub * elts[c].dim_size[k-1];
+            for(r = 0; r < n_sub_k; r++) {
+                string_set(dest, j, string_get(elts[c], r + (i * n_sub_k)));
+                j++;
+            }
+        }
+    }
+}
+
 /* function: cat_string_array
  *
  * Concatenates n string arrays along the k:th dimension.
@@ -534,56 +500,23 @@ void cat_string_array(int k, string_array* dest, int n,
                     const string_array* first,...)
 {
     va_list ap;
-    int i, j, r, c;
-    int n_sub = 1, n_super = 1;
-    int new_k_dim_size = 0;
-    const string_array **elts = (const string_array**)malloc(sizeof(string_array *) * n);
+    int i;
+    string_array elts_local[8];
+    string_array *elts = n <= 8 ? elts_local : (string_array *)malloc(sizeof(string_array) * n);
 
-    assert(elts);
-    /* collect all array ptrs to simplify traversal.*/
+    omc_check(elts);
     va_start(ap, first);
-    elts[0] = first;
-
-    for(i = 1; i < n; i++) {
-        elts[i] = va_arg(ap,const string_array*);
+    elts[0] = *first;
+    for (i = 1; i < n; i++) {
+        elts[i] = *va_arg(ap, const string_array *);
     }
     va_end(ap);
-
-    /* check dim sizes of all inputs and dest */
-    assert(elts[0]->ndims >= k);
-    for(i = 0; i < n; i++) {
-        assert(dest->ndims == elts[i]->ndims);
-        for(j = 0; j < (k - 1); j++) {
-            assert(dest->dim_size[j] == elts[i]->dim_size[j]);
-        }
-        new_k_dim_size += elts[i]->dim_size[k-1];
-        for(j = k; j < elts[0]->ndims; j++) {
-            assert(dest->dim_size[j] == elts[i]->dim_size[j]);
-        }
+    if (omc_array_cat_fits(k, dest, n, elts)) {
+        cat_string_copy(k, dest, n, elts);
     }
-    assert(dest->dim_size[k-1] == new_k_dim_size);
-
-    /* calculate size of sub and super structure in 1-dim data representation */
-    for(i = 0; i < (k - 1); i++) {
-        n_super *= elts[0]->dim_size[i];
+    if (elts != elts_local) {
+        free(elts);
     }
-    for(i = k; i < elts[0]->ndims; i++) {
-        n_sub *= elts[0]->dim_size[i];
-    }
-
-    /* concatenation along k-th dimension */
-    j = 0;
-    for(i = 0; i < n_super; i++) {
-        for(c = 0; c < n; c++) {
-            int n_sub_k = n_sub * elts[c]->dim_size[k-1];
-            for(r = 0; r < n_sub_k; r++) {
-                string_set(dest, j,
-                            string_get(*elts[c], r + (i * n_sub_k)));
-                j++;
-            }
-        }
-    }
-    free(elts);
 }
 
 /* function: cat_alloc_string_array
@@ -596,56 +529,26 @@ void cat_alloc_string_array(int k, string_array* dest, int n,
                           const string_array* first,...)
 {
     va_list ap;
-    int i, j, r, c;
-    int n_sub = 1, n_super = 1;
-    int new_k_dim_size = 0;
-    const string_array **elts = (const string_array**)malloc(sizeof(string_array *) * n);
+    int i;
+    _index_t size_k;
+    string_array elts_local[8];
+    string_array *elts = n <= 8 ? elts_local : (string_array *)malloc(sizeof(string_array) * n);
 
-    assert(elts);
-    /* collect all array ptrs to simplify traversal.*/
+    omc_check(elts);
     va_start(ap, first);
-    elts[0] = first;
-
-    for(i = 1; i < n; i++) {
-        elts[i] = va_arg(ap,const string_array*);
+    elts[0] = *first;
+    for (i = 1; i < n; i++) {
+        elts[i] = *va_arg(ap, const string_array *);
     }
     va_end(ap);
-
-    /* check dim sizes of all inputs */
-    assert(elts[0]->ndims >= k);
-    new_k_dim_size = elts[0]->dim_size[k-1];
-    for(i = 1; i < n; i++) {
-        assert(elts[0]->ndims == elts[i]->ndims);
-        for(j = 0; j < (k - 1); j++) {
-            assert(elts[0]->dim_size[j] == elts[i]->dim_size[j]);
-        }
-        new_k_dim_size += elts[i]->dim_size[k-1];
-        for(j = k; j < elts[0]->ndims; j++) {
-            assert(elts[0]->dim_size[j] == elts[i]->dim_size[j]);
-        }
+    size_k = omc_array_cat_size(k, n, elts);
+    if (size_k >= 0) {
+        omc_array_alloc_cat(dest, &elts[0], k, size_k, sizeof(modelica_string));
+        cat_string_copy(k, dest, n, elts);
     }
-
-    /* calculate size of sub and super structure in 1-dim data representation */
-    for(i = 0; i < (k - 1); i++) {
-        n_super *= elts[0]->dim_size[i];
+    if (elts != elts_local) {
+        free(elts);
     }
-    for(i = k; i < elts[0]->ndims; i++) {
-        n_sub *= elts[0]->dim_size[i];
-    }
-    omc_array_alloc_cat(dest, elts[0], k, new_k_dim_size, sizeof(modelica_string));
-    /* concatenation along k-th dimension */
-    j = 0;
-    for(i = 0; i < n_super; i++) {
-        for(c = 0; c < n; c++) {
-            int n_sub_k = n_sub * elts[c]->dim_size[k-1];
-            for(r = 0; r < n_sub_k; r++) {
-                string_set(dest, j,
-                            string_get(*elts[c], r + (i * n_sub_k)));
-                j++;
-            }
-        }
-    }
-    free(elts);
 }
 
 /* function: promote_alloc_string_array
@@ -721,8 +624,8 @@ void size_string_array(const string_array * a, integer_array* dest)
 {
     int i;
 
-    assert(dest->ndims == 1);
-    assert(dest->dim_size[0] == a->ndims);
+    omc_check(dest->ndims == 1);
+    omc_check(dest->dim_size[0] == a->ndims);
 
     for(i = 0 ; i < a->ndims ; i++) {
         ((modelica_integer *) dest->data)[i] = a->dim_size[i];
@@ -731,8 +634,8 @@ void size_string_array(const string_array * a, integer_array* dest)
 
 modelica_string scalar_string_array(const string_array * a)
 {
-    assert(base_array_ok(a));
-    assert(base_array_one_element_ok(a));
+    omc_check_return(base_array_ok(a), NULL);
+    omc_check_return(base_array_one_element_ok(a), NULL);
 
     return string_get(*a, 0);
 }
@@ -749,12 +652,6 @@ void vector_string_array(const string_array * a, string_array* dest)
     }
 }
 
-void vector_string_scalar(modelica_string a,string_array* dest)
-{
-    /* Assert that dest is a 1-vector */
-    string_set(dest, 0, a);
-}
-
 void matrix_string_array(const string_array * a, string_array* dest)
 {
     size_t i, cnt;
@@ -769,14 +666,6 @@ void matrix_string_array(const string_array * a, string_array* dest)
     }
 }
 
-void matrix_string_scalar(modelica_string a, string_array* dest)
-{
-    dest->ndims = 2;
-    dest->dim_size[0] = 1;
-    dest->dim_size[1] = 1;
-    string_set(dest, 0, a);
-}
-
 /* function: transpose_alloc_string_array
  *
  * Implementation of transpose(A) for matrix A. Same as transpose_string_array
@@ -789,7 +678,7 @@ void transpose_alloc_string_array(const string_array * a, string_array* dest)
 
     /* transpose only valid for matrices.*/
 
-    assert(a->ndims == 2);
+    omc_check(a->ndims == 2);
     dest->dim_size[0]=a->dim_size[1];
     dest->dim_size[1]=a->dim_size[0];
     dest->ndims = 2;
@@ -814,12 +703,12 @@ void transpose_string_array(const string_array * a, string_array* dest)
         return;
     }
 
-    assert(a->ndims==2 && dest->ndims==2);
+    omc_check(a->ndims==2 && dest->ndims==2);
 
     n = a->dim_size[0];
     m = a->dim_size[1];
 
-    assert(dest->dim_size[0] == m && dest->dim_size[1] == n);
+    omc_check(dest->dim_size[0] == m && dest->dim_size[1] == n);
 
     for(i = 0; i < n; ++i) {
         for(j = 0; j < m; ++j) {

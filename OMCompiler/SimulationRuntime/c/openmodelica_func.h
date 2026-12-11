@@ -57,21 +57,10 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   /* Function for calling external object deconstructors */
   void (*callExternalObjectDestructors)(DATA *_data, threadData_t*);
 
-  /*! \fn initialNonLinearSystem
-  *
-  *  This function initialize nonlinear system structure.
-  *
-  *  \param [ref] [data]
-  */
-  void (*initialNonLinearSystem)(int nNonLinearSystems, NONLINEAR_SYSTEM_DATA *data);
-
-  /*! \fn initialLinearSystem
-  *
-  *  This function initialize nonlinear system structure.
-  *
-  *  \param [ref] [data]
-  */
-  void (*initialLinearSystem)(int nLinearSystems, LINEAR_SYSTEM_DATA *data);
+  /* The functions of the nonlinear and linear systems, by position; the
+   * runtime takes the other fields from the init file. */
+  const struct NONLINEAR_SYSTEM_FUNCTIONS *nonlinearSystemFunctions;
+  const struct LINEAR_SYSTEM_FUNCTIONS *linearSystemFunctions;
 
   /*! \fn initialNonLinearSystem
   *
@@ -231,18 +220,6 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *                              function or without
   */
   int (*function_updateRelations)(DATA *data, threadData_t*, int evalZeroCross);
-
-  /*! \var zeroCrossingDescription
-  *
-  * This variable contains a description string for zero crossing condition.
-  */
-  const char *(*zeroCrossingDescription)(int i, int **out_EquationIndexes);
-
-  /*! \var relationDescription
-  *
-  * This variable contains a description string for continuous relations.
-  */
-  const char *(*relationDescription)(int i);
 
   /*! \fn function_initSample
   *

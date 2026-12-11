@@ -12,7 +12,7 @@ pub(crate) struct RecDeclField {
     value: Option<metamodelica::Ref<DAE::Exp>>,
     /// The binding came from a derived record (`record A = B(k=exp)`) and is
     /// evaluated in the using scope instead.
-    bind_outside: bool,
+    pub(super) bind_outside: bool,
 }
 
 std::thread_local! {
@@ -423,19 +423,21 @@ pub(crate) fn mem_arg(offset: u32, align_log2: u32) -> we::MemArg {
     }
 }
 
-/// Load a `wty` value from `(address on stack) + offset` (record field read).
-pub(super) fn field_load(ctx: &mut FnCtx, wty: WTy, offset: u32) {
-    match wty {
-        WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(offset, 2))),
-        WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(offset, 3))),
+/// Load a `ty` value from `(address on stack) + offset` (record field read).
+pub(super) fn field_load(ctx: &mut FnCtx, ty: impl Into<VTy>, offset: u32) {
+    match ty.into() {
+        VTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(offset, 2))),
+        VTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(offset, 3))),
+        VTy::Ptr => ctx.emit(Op::PtrLoad(offset)),
     }
 }
 
-/// Store a `wty` value to `(address on stack) + offset` (record field write).
-pub(super) fn field_store(ctx: &mut FnCtx, wty: WTy, offset: u32) {
-    match wty {
-        WTy::I32 => ctx.emit(we::Instruction::I32Store(mem_arg(offset, 2))),
-        WTy::F64 => ctx.emit(we::Instruction::F64Store(mem_arg(offset, 3))),
+/// Store a `ty` value to `(address on stack) + offset` (record field write).
+pub(super) fn field_store(ctx: &mut FnCtx, ty: impl Into<VTy>, offset: u32) {
+    match ty.into() {
+        VTy::I32 => ctx.emit(we::Instruction::I32Store(mem_arg(offset, 2))),
+        VTy::F64 => ctx.emit(we::Instruction::F64Store(mem_arg(offset, 3))),
+        VTy::Ptr => ctx.emit(Op::PtrStore(offset)),
     }
 }
 
@@ -474,11 +476,11 @@ pub(super) fn emit_record_construction(
         let w = compile_private_value(ctx, field_exps[i], fty)?;
         coerce(ctx, w, fty.wty());
         // Store the owned (private) value into the field: address then value.
-        let vt = ctx.alloc_temp(fty.wty());
+        let vt = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         ctx.emit(we::Instruction::LocalGet(obj));
         ctx.emit(we::Instruction::LocalGet(vt));
-        field_store(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_store(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
     }
     ctx.emit(we::Instruction::LocalGet(obj));
     Ok(())
@@ -570,7 +572,7 @@ pub(super) fn emit_record_default(ctx: &mut FnCtx, ty: &DAE::Type) -> Result<()>
     for (i, f) in fields.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(obj));
         ctx.emit(we::Instruction::LocalGet(vals[i]));
-        field_store(ctx, f.sig.wty(), layout.data_off + layout.field_off[i]);
+        field_store(ctx, f.sig.vty(), layout.data_off + layout.field_off[i]);
     }
     ctx.emit(we::Instruction::LocalGet(obj));
     Ok(())
@@ -593,7 +595,7 @@ pub(super) fn record_default_values(ctx: &mut FnCtx, ty: &DAE::Type) -> Result<(
         outside.push(match (f.bind_outside, &f.default) {
             (true, Some(exp)) => {
                 emit_field_value(ctx, &f.sig, exp)?;
-                let t = ctx.alloc_temp(f.sig.wty());
+                let t = ctx.alloc_temp(f.sig.vty());
                 ctx.emit(we::Instruction::LocalSet(t));
                 Some(t)
             }
@@ -618,7 +620,7 @@ pub(super) fn record_default_values(ctx: &mut FnCtx, ty: &DAE::Type) -> Result<(
                 }
                 (None, None) => emit_type_default(ctx, &f.ty)?,
             }
-            let vt = ctx.alloc_temp(fty.wty());
+            let vt = ctx.alloc_temp(fty.vty());
             ctx.emit(we::Instruction::LocalSet(vt));
             vals.push(vt);
             let name = f.name.to_string();
@@ -823,7 +825,7 @@ pub(super) fn compile_rsub(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str) -> Resul
     let rec = ctx.alloc_temp(WTy::I32);
     ctx.emit(we::Instruction::LocalSet(rec));
     ctx.emit(we::Instruction::LocalGet(rec));
-    field_load(ctx, fty.wty(), off);
+    field_load(ctx, fty.vty(), off);
     if fty.is_heap() {
         // Retain the field (owned read), then release the record temp.
         let fv = ctx.alloc_temp(WTy::I32);
@@ -853,7 +855,7 @@ fn compile_record_field_assign(
         ctx.emit(we::Instruction::LocalGet(rec_idx));
         let w = compile_exp(ctx, rhs)?;
         coerce(ctx, w, fty.wty());
-        field_store(ctx, fty.wty(), off);
+        field_store(ctx, fty.vty(), off);
         return Ok(());
     };
     // Heap field: compute the new owned value into a temp.
@@ -863,12 +865,12 @@ fn compile_record_field_assign(
     ctx.emit(we::Instruction::LocalSet(val_t));
     // Release the previous field value (now that the new one is computed).
     ctx.emit(we::Instruction::LocalGet(rec_idx));
-    field_load(ctx, fty.wty(), off);
+    field_load(ctx, fty.vty(), off);
     ctx.emit(we::Instruction::Call(rt_index(release_fn)?));
     // Store the new owned value into the field.
     ctx.emit(we::Instruction::LocalGet(rec_idx));
     ctx.emit(we::Instruction::LocalGet(val_t));
-    field_store(ctx, fty.wty(), off);
+    field_store(ctx, fty.vty(), off);
     Ok(())
 }
 
@@ -924,9 +926,9 @@ pub(super) fn retain_on_stack(ctx: &mut FnCtx, ty: &SigTy) -> Result<()> {
 /// value is borrowed too.
 fn load_field(ctx: &mut FnCtx, rec: u32, fields: &[(ArcStr, SigTy)], name: &str) -> Result<(u32, SigTy)> {
     let (off, fty) = record_field(fields, name)?;
-    let vt = ctx.alloc_temp(fty.wty());
+    let vt = ctx.alloc_temp(fty.vty());
     ctx.emit(we::Instruction::LocalGet(rec));
-    field_load(ctx, fty.wty(), off);
+    field_load(ctx, fty.vty(), off);
     ctx.emit(we::Instruction::LocalSet(vt));
     Ok((vt, fty))
 }
@@ -1092,9 +1094,9 @@ pub(super) fn compile_cref_assign_qual(ctx: &mut FnCtx, cref: &DAE::ComponentRef
         let SigTy::Array { elem, rank } = fty else {
             return Err("CodegenWasmJit: subscripted field is not an array");
         };
-        let arr_t = ctx.alloc_temp(WTy::I32);
+        let arr_t = ctx.alloc_temp(VTy::Ptr);
         ctx.emit(we::Instruction::LocalGet(rec));
-        field_load(ctx, WTy::I32, off);
+        field_load(ctx, VTy::Ptr, off);
         ctx.emit(we::Instruction::LocalSet(arr_t));
         if !is_scalar_index(lsubs, rank) {
             return compile_slice_assign(ctx, arr_t, lsubs, RhsSource::Exp(rhs));
@@ -1123,7 +1125,7 @@ pub(super) fn compile_elem_assign(
     if let Some(release_fn) = elem.release_fn() {
         let w = compile_exp(ctx, rhs)?;
         coerce(ctx, w, elem.wty());
-        let val_t = ctx.alloc_temp(elem.wty());
+        let val_t = ctx.alloc_temp(elem.vty());
         ctx.emit(we::Instruction::LocalSet(val_t));
         // Release the previous element handle now that the new value is computed.
         ctx.emit(we::Instruction::LocalGet(addr_t));
@@ -1220,6 +1222,15 @@ pub(super) fn emit_elem_addr(
 /// heap result is owned (+1), so it must be released, not merely dropped. Shared
 /// by `STMT_NORETCALL` and the `when`-body `NORETCALL` operator.
 pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<()> {
+    // A literal as a statement, which `algStmtNoretcall` makes no code for.
+    if matches!(exp, DAE::Exp::SHARED_LITERAL { .. })
+        || matches!(exp, DAE::Exp::ARRAY { array, .. } if array.is_empty())
+    {
+        return Ok(());
+    }
+    if ctx.c_mode() && c_runtime::emit_noretcall(ctx, exp)? {
+        return Ok(());
+    }
     let results = compile_call_drop(ctx, exp)?;
     for sty in results.iter().rev() {
         match sty.release_fn() {

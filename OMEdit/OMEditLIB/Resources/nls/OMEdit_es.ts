@@ -3957,10 +3957,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4796,10 +4792,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Exports the model as XML</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Exports the current model to OMNotebook</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5125,10 +5117,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     </message>
     <message>
         <source>Encrypted Package</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>XML</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6322,10 +6310,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6551,10 +6535,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Unable to find the file &lt;b&gt;%1&lt;/b&gt; with line number &lt;b&gt;%2&lt;/b&gt;</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6608,10 +6588,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     </message>
     <message>
         <source>making read-only package</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>making XML</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9092,6 +9068,10 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Output Format:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9151,10 +9131,6 @@ Can cause high overhead but values will not be missed.</source>
     </message>
     <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9977,6 +9953,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation type="unfinished"></translation>
@@ -9984,6 +9964,10 @@ Port: %1</source>
     <message>
         <source>Simulation Result File: %1
 %2: %3/%4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9995,14 +9979,6 @@ Variability: %2</source>
         <source>File: %1/%2
 Variable: %3
 Variability: %4</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

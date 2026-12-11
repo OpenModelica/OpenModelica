@@ -64,8 +64,8 @@ pub(super) fn prof_plan(
             info: src_info(info),
         });
     }
-    // C's `info.id` is the variable's `_init.xml` value reference: one counter from
-    // 1000 over `SerializeInitXML.modelVariables`' lists, the alias and sensitivity
+    // C's `info.id` is the variable's `_init.bin` value reference: one counter from
+    // 1000 over `SerializeInitBin.variables`' lists, the alias and sensitivity
     // variables included. The report lists `modelData`'s arrays instead, so an id is
     // not a position in it.
     let mut vr_of: HashMap<String, u32> = HashMap::default();
@@ -252,7 +252,7 @@ pub(super) fn collect_param_bindings(
     out
 }
 
-/// A literal the `_init.xml` would carry verbatim as a `start` attribute.
+/// A literal the `_init.bin` would carry verbatim as a `start` attribute.
 fn is_const_exp(e: &DAE::Exp) -> bool {
     matches!(
         e,
@@ -403,7 +403,9 @@ pub(super) fn eq_info(eq: &SimCode::SimEqSystem) -> Option<&metamodelica::Source
 
 /// The equation's `BackendDAE.EquationAttributes`, absent for the few systems that
 /// carry none (`SES_ALIAS` and friends).
-fn eq_attr_of(eq: &SimCode::SimEqSystem) -> Option<&openmodelica_backend_types::BackendDAE::EquationAttributes> {
+pub(super) fn eq_attr_of(
+    eq: &SimCode::SimEqSystem,
+) -> Option<&openmodelica_backend_types::BackendDAE::EquationAttributes> {
     use SimCode::SimEqSystem as E;
     match eq {
         E::SES_RESIDUAL { eqAttr, .. }

@@ -44,7 +44,7 @@ fn flat_sig(sig: &FnSig) -> Option<FnSig> {
 }
 
 pub(super) fn field_temps(ctx: &mut FnCtx, fields: &FlatFields) -> Vec<u32> {
-    fields.iter().map(|(_, t)| ctx.alloc_temp(t.wty())).collect()
+    fields.iter().map(|(_, t)| ctx.alloc_temp(t.vty())).collect()
 }
 
 /// Box the field values in `vals` into a new record, leaving the owned handle.
@@ -54,7 +54,7 @@ pub(super) fn box_flat(ctx: &mut FnCtx, fields: &FlatFields, vals: &[u32]) -> Re
     for (i, (_, t)) in fields.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(obj));
         ctx.emit(we::Instruction::LocalGet(vals[i]));
-        field_store(ctx, t.wty(), layout.data_off + layout.field_off[i]);
+        field_store(ctx, t.vty(), layout.data_off + layout.field_off[i]);
     }
     ctx.emit(we::Instruction::LocalGet(obj));
     Ok(())
@@ -64,7 +64,7 @@ pub(super) fn load_fields(ctx: &mut FnCtx, fields: &FlatFields, rec: u32, out: &
     let layout = record_layout(fields);
     for (i, (_, t)) in fields.iter().enumerate() {
         ctx.emit(we::Instruction::LocalGet(rec));
-        field_load(ctx, t.wty(), layout.data_off + layout.field_off[i]);
+        field_load(ctx, t.vty(), layout.data_off + layout.field_off[i]);
         ctx.emit(we::Instruction::LocalSet(out[i]));
     }
 }
@@ -83,7 +83,7 @@ fn unpack_owned(ctx: &mut FnCtx, fields: &FlatFields) -> Result<Vec<u32>> {
 fn store_value(ctx: &mut FnCtx, e: &DAE::Exp, t: &SigTy) -> Result<u32> {
     let w = compile_exp(ctx, e)?;
     coerce(ctx, w, t.wty());
-    let v = ctx.alloc_temp(t.wty());
+    let v = ctx.alloc_temp(t.vty());
     ctx.emit(we::Instruction::LocalSet(v));
     Ok(v)
 }
@@ -161,6 +161,51 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                 return Ok(out);
             }
         }
+        // A model record of a C model: its member variables.
+        E::CREF { componentRef, .. } if ctx.c_mode() && ctx.native_fn.is_none() => {
+            let leaf_ty = cref_leaf_value_type(componentRef)?;
+            let decl = record_fields(&leaf_ty)?.ok_or("CodegenNative: record not lowered")?;
+            let mut out = Vec::with_capacity(fields.len());
+            for ((_, t), f) in fields.iter().zip(&decl) {
+                let field_cref = cref_append_field(componentRef, &f.name, f.ty.clone());
+                let w = compile_sim_cref_read(ctx, &field_cref)?.ok_or("CodegenNative: record not lowered")?;
+                coerce(ctx, w, t.wty());
+                let v = ctx.alloc_temp(t.vty());
+                ctx.emit(we::Instruction::LocalSet(v));
+                out.push(v);
+            }
+            return Ok(out);
+        }
+        E::CREF { componentRef, .. }
+            if ctx.native_fn.is_some()
+                && let Some(vals) = c_arrays::record_element_values(ctx, componentRef, fields)? =>
+        {
+            return Ok(vals);
+        }
+        // `f(x).m` of a C model: a member of a struct record.
+        E::RSUB { exp, fieldName, .. } if ctx.c_mode() && c_records::struct_record(&exp_sigty(exp)?).is_some() => {
+            let t = exp_sigty(exp)?;
+            let base = c_records::compile_struct(ctx, exp)?;
+            let (ptr, ft) = c_records::field(ctx, &t, base, fieldName)?;
+            if flat_fields(&ft).is_none() {
+                return Err("CodegenNative: record not lowered");
+            }
+            return Ok(c_runtime::load_value(ctx, ptr, &ft));
+        }
+        // An element of a record array of a C model: the members of its struct.
+        E::ASUB { .. } if ctx.c_mode() => {
+            let ptr = c_records::compile_struct(ctx, e)?;
+            let layout = c_runtime::c_struct(fields);
+            let mut out = Vec::with_capacity(fields.len());
+            for (off, vt) in &layout.fields {
+                ctx.emit(we::Instruction::LocalGet(ptr));
+                ctx.emit(c_runtime::scalar_load(*vt, *off));
+                let v = ctx.alloc_temp(*vt);
+                ctx.emit(we::Instruction::LocalSet(v));
+                out.push(v);
+            }
+            return Ok(out);
+        }
         E::CREF { .. } => {
             if let Some(v) = flat_var_ref(ctx, e).cloned() {
                 let out = field_temps(ctx, fields);
@@ -175,9 +220,29 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                 load_fields(ctx, fields, rec, &out);
                 return Ok(out);
             }
+            // A record member of a struct record variable of the function.
+            if let E::CREF { componentRef, .. } = e
+                && ctx.native_fn.is_some()
+                && c_records::is_member(ctx, componentRef)
+            {
+                let (ptr, t, subs) = c_records::member_addr(ctx, componentRef)?;
+                if subs.is_empty() && flat_fields(&t).is_some() {
+                    return Ok(c_runtime::load_value(ctx, ptr, &t));
+                }
+            }
         }
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall => {
             let mangled = mangle(path)?;
+            if let Some(functions) = ctx.c_function(&mangled) {
+                let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
+                return match outs.into_iter().next() {
+                    Some(first) if first.len() == fields.len() => Ok(first),
+                    _ => Err("CodegenWasmJit: flat call result does not match its record type"),
+                };
+            }
+            if ctx.c_mode() {
+                return Err("CodegenNative: call of a record function that is not lowered");
+            }
             if let Some(outs) = compile_flat_call(ctx, &mangled, expLst)? {
                 return match outs.into_iter().next() {
                     Some(first) if first.len() == fields.len() => Ok(first),
@@ -194,6 +259,18 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
                     return Ok(out);
                 }
             }
+        }
+        // `daeExpTsub` of a flat record output.
+        E::TSUB { exp, ix, .. }
+            if ctx.c_mode()
+                && let E::CALL { path, expLst, attr } = &**exp
+                && let Some((vals, _)) =
+                    c_runtime::tsub_output(ctx, path, expLst, attr, *ix, |r| flat_fields(r).is_some())? =>
+        {
+            if vals.len() != fields.len() {
+                return Err("CodegenNative: tuple subscript of this type not lowered");
+            }
+            return Ok(vals);
         }
         E::IFEXP {
             expCond,
@@ -268,7 +345,7 @@ pub(super) fn compile_flat_call(
         .iter()
         .map(|r| match flat_fields(r) {
             Some(fields) => field_temps(ctx, &fields.clone()),
-            None => vec![ctx.alloc_temp(r.wty())],
+            None => vec![ctx.alloc_temp(r.vty())],
         })
         .collect();
     for v in outs.iter().flatten().rev() {
@@ -333,6 +410,10 @@ pub(crate) fn variant_wrapper(
         flat_outs: Vec::new(),
         flat_results: false,
         size_locals: Default::default(),
+        thread_data: 1,
+        native_fn: None,
+        c_slots: Vec::new(),
+        c_return: None,
     };
     let mut boxed_args = Vec::new();
     let mut idx = 0u32;
@@ -343,7 +424,7 @@ pub(crate) fn variant_wrapper(
                 let layout = record_layout(&fields);
                 for (i, (_, t)) in fields.iter().enumerate() {
                     ctx.emit(we::Instruction::LocalGet(idx));
-                    field_load(&mut ctx, t.wty(), layout.data_off + layout.field_off[i]);
+                    field_load(&mut ctx, t.vty(), layout.data_off + layout.field_off[i]);
                 }
                 idx += 1;
             }
@@ -368,7 +449,7 @@ pub(crate) fn variant_wrapper(
     } else {
         boxed.results.clone()
     };
-    let temps: Vec<u32> = results.iter().map(|r| ctx.alloc_temp(r.wty())).collect();
+    let temps: Vec<u32> = results.iter().map(|r| ctx.alloc_temp(r.vty())).collect();
     for t in temps.iter().rev() {
         ctx.emit(we::Instruction::LocalSet(*t));
     }
@@ -399,14 +480,7 @@ pub(crate) fn variant_wrapper(
         }
     }
     ctx.emit(we::Instruction::End);
-    let FnCtx {
-        extra_locals, instrs, ..
-    } = ctx;
-    let mut func = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(ctx.into_function())
 }
 
 /// The functions of `funcs` (by position) that get a `$flat` variant, with its

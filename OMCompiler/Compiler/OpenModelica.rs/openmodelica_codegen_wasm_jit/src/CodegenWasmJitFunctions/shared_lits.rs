@@ -129,6 +129,10 @@ pub(crate) fn build_init_fns(
             flat_outs: Vec::new(),
             flat_results: false,
             size_locals: Default::default(),
+            thread_data: 1,
+            native_fn: None,
+            c_slots: Vec::new(),
+            c_return: None,
         };
         while ctx.instr_len() < 4096 {
             let Some((i, e)) = todo.next() else { break };
@@ -138,14 +142,7 @@ pub(crate) fn build_init_fns(
             ctx.emit(we::Instruction::GlobalSet(base_global + i as u32));
         }
         ctx.emit(we::Instruction::End);
-        let FnCtx {
-            extra_locals, instrs, ..
-        } = ctx;
-        let mut f = we::Function::new(extra_locals.into_iter().map(|t| (1u32, t)));
-        for i in &instrs {
-            f.instruction(i);
-        }
-        fns.push(f);
+        fns.push(ctx.into_function());
     }
     HOISTING.with(|h| h.set(true));
     Ok(fns)

@@ -72,7 +72,6 @@ members = [
   "openmodelica_codegen_c",
   "openmodelica_codegen_fmu",
   "openmodelica_codegen_fmu_c",
-  "openmodelica_codegen_xml",
   "openmodelica_codegen",
   "openmodelica_codegen_cpp_common",
   "openmodelica_codegen_cpp_ext",
@@ -110,6 +109,7 @@ members = [
   "../../SimulationRuntime/rust/openmodelica_mat_writer",
   "../../SimulationRuntime/rust/openmodelica_arrow_writer",
   "../../SimulationRuntime/rust/openmodelica_hdf5_result",
+  "../../SimulationRuntime/rust/openmodelica_init_file",
   "../../SimulationRuntime/rust/openmodelica_nls",
   "../../SimulationRuntime/rust/openmodelica_plt_writer",
   "../../SimulationRuntime/rust/openmodelica_regex",
@@ -220,6 +220,7 @@ openmodelica_animation = { path = "openmodelica_animation" }
 openmodelica_mat_writer = { path = "../../SimulationRuntime/rust/openmodelica_mat_writer" }
 openmodelica_arrow_writer = { path = "../../SimulationRuntime/rust/openmodelica_arrow_writer" }
 openmodelica_hdf5_result = { path = "../../SimulationRuntime/rust/openmodelica_hdf5_result" }
+openmodelica_init_file = { path = "../../SimulationRuntime/rust/openmodelica_init_file" }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
 arrow-ipc = { version = "60", default-features = false }
@@ -259,7 +260,6 @@ openmodelica_codegen_cfunctions = { path = "openmodelica_codegen_cfunctions" }
 openmodelica_codegen_c = { path = "openmodelica_codegen_c" }
 openmodelica_codegen_fmu = { path = "openmodelica_codegen_fmu" }
 openmodelica_codegen_fmu_c = { path = "openmodelica_codegen_fmu_c" }
-openmodelica_codegen_xml = { path = "openmodelica_codegen_xml" }
 openmodelica_codegen_cpp = { path = "openmodelica_codegen_cpp" }
 openmodelica_codegen_cpp_common = { path = "openmodelica_codegen_cpp_common" }
 openmodelica_codegen_cpp_ext = { path = "openmodelica_codegen_cpp_ext" }

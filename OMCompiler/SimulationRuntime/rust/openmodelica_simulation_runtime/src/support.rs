@@ -959,62 +959,357 @@ pub extern "C" fn sortSparseColumns(sp: *mut SPARSE_PATTERN, nCols: c_uint) {
     }
 }
 
-/// The `<Model>_Jac<X>.bin` beside the executable (or under `-inputPath` /
-/// an FMU's `resources`), which the generated Jacobian init reads its sparsity
-/// pattern from.
+/// The static data of the init file, which C keeps in `modelData->staticData`.
+/// One model per process.
+static STATIC_DATA: std::sync::Mutex<StaticData> = std::sync::Mutex::new(StaticData::new());
+
+struct StaticData {
+    jacobians: Vec<omc_init::Jacobian>,
+    nonlinear_systems: Vec<omc_init::NonlinearSystem>,
+    linear_systems: Vec<omc_init::LinearSystem>,
+    zero_crossings: Vec<omc_init::ZeroCrossing>,
+    relations: Vec<String>,
+}
+
+impl StaticData {
+    const fn new() -> Self {
+        StaticData {
+            jacobians: Vec::new(),
+            nonlinear_systems: Vec::new(),
+            linear_systems: Vec::new(),
+            zero_crossings: Vec::new(),
+            relations: Vec::new(),
+        }
+    }
+
+    fn jacobian(&self, name: &str) -> Option<&omc_init::Jacobian> {
+        let i = self.jacobians.binary_search_by(|j| j.name.as_str().cmp(name)).ok()?;
+        Some(&self.jacobians[i])
+    }
+}
+
+fn static_data() -> std::sync::MutexGuard<'static, StaticData> {
+    STATIC_DATA.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// C's `readStaticModelData`, sorted for the lookups.
+pub fn set_static_data(file: &omc_init::InitFile) {
+    let mut s = StaticData {
+        jacobians: file.jacobians.clone(),
+        nonlinear_systems: file.nonlinear_systems.clone(),
+        linear_systems: file.linear_systems.clone(),
+        zero_crossings: file.zero_crossings.clone(),
+        relations: file.relations.clone(),
+    };
+    s.jacobians.sort_by(|a, b| a.name.cmp(&b.name));
+    s.nonlinear_systems.sort_by_key(|n| n.equation_index);
+    s.linear_systems.sort_by_key(|l| l.equation_index);
+    *static_data() = s;
+}
+
+fn find_system<T>(systems: &[T], index: modelica_integer, key: impl Fn(&T) -> u32) -> Option<&T> {
+    let i = systems.binary_search_by_key(&(index as u32), key).ok()?;
+    Some(&systems[i])
+}
+
+/// The zero crossings and the descriptions of the relations, which C gets with
+/// `zeroCrossingDescription` and `relationDescription`.
+pub fn event_descriptions() -> (Vec<omc_init::ZeroCrossing>, Vec<String>) {
+    let s = static_data();
+    (s.zero_crossings.clone(), s.relations.clone())
+}
+
+/// Unlocks the data first: `throw` does not return.
+fn throw_no_static_data(
+    s: std::sync::MutexGuard<'static, StaticData>,
+    threadData: *mut threadData_t,
+    index: modelica_integer,
+) -> ! {
+    drop(s);
+    crate::throw(
+        threadData,
+        &format!("The init file has no static data of the system {index}."),
+    )
+}
+
+/// A copy of the sparsity pattern and coloring of the Jacobian `name`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openSparsePatternFile(
+pub extern "C" fn omc_jacobian_sparsity(
+    _data: *mut DATA,
+    threadData: *mut threadData_t,
+    name: *const c_char,
+) -> *mut SPARSE_PATTERN {
+    let name = cstr(name);
+    let s = static_data();
+    let Some(j) = s.jacobian(&name).filter(|j| !j.leadindex.is_empty()) else {
+        drop(s);
+        crate::throw(
+            threadData,
+            &format!("The init file has no sparsity pattern of the Jacobian {name}."),
+        );
+    };
+    sparse_pattern(j)
+}
+
+fn sparse_pattern(j: &omc_init::Jacobian) -> *mut SPARSE_PATTERN {
+    let columns = j.color_cols.len();
+    let p = allocSparsePattern(columns as c_uint, j.index.len() as c_uint, j.num_colors);
+    unsafe {
+        let s = &mut *p;
+        core::ptr::copy_nonoverlapping(j.leadindex.as_ptr(), s.leadindex, columns + 1);
+        core::ptr::copy_nonoverlapping(j.index.as_ptr(), s.index, j.index.len());
+        core::ptr::copy_nonoverlapping(j.color_cols.as_ptr(), s.colorCols, columns);
+    }
+    p
+}
+
+/// A `malloc`ed copy, as the runtime frees the arrays of a `NONLINEAR_PATTERN`.
+fn malloc_copy(v: &[u32]) -> *mut c_uint {
+    let p = unsafe { libc::malloc(v.len().max(1) * 4) } as *mut c_uint;
+    unsafe { core::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len()) };
+    p
+}
+
+fn nonlinear_pattern(n: &omc_init::NonlinearPattern) -> *mut NONLINEAR_PATTERN {
+    let p = unsafe { libc::malloc(core::mem::size_of::<NONLINEAR_PATTERN>()) } as *mut NONLINEAR_PATTERN;
+    unsafe {
+        p.write(NONLINEAR_PATTERN {
+            numberOfVars: (n.index_var.len() - 1) as c_uint,
+            numberOfEqns: (n.index_eqn.len() - 1) as c_uint,
+            numberOfNonlinear: n.columns.len() as c_uint,
+            indexVar: malloc_copy(&n.index_var),
+            indexEqn: malloc_copy(&n.index_eqn),
+            columns: malloc_copy(&n.columns),
+            rows: malloc_copy(&n.rows),
+        })
+    };
+    p
+}
+
+/// C's `initializeStaticNLSData` (`arrayIndex.c`): the nominal, min and max of
+/// the iteration variables, and the patterns of the Jacobian.
+#[unsafe(no_mangle)]
+pub extern "C" fn initializeStaticNLSData(
     data: *mut DATA,
     threadData: *mut threadData_t,
-    filename: *const c_char,
-) -> *mut libc::FILE {
-    let name = cstr(filename);
-    let dir = unsafe {
-        if omc_flag[crate::abi::FLAG_INPUT_PATH] != 0 {
-            Some(cstr(omc_flagValue[crate::abi::FLAG_INPUT_PATH]))
-        } else if !(*(*data).modelData).resourcesDir.is_null() {
-            Some(cstr((*(*data).modelData).resourcesDir))
-        } else {
-            None
+    sysData: *mut NONLINEAR_SYSTEM_DATA,
+    initSparsePattern: modelica_boolean,
+    initNonlinearPattern: modelica_boolean,
+) {
+    let (si, md, sys) = unsafe { (&*(*data).simulationInfo, &*(*data).modelData, &mut *sysData) };
+    let s = static_data();
+    let Some(nls) = find_system(&s.nonlinear_systems, sys.equationIndex, |n| n.equation_index) else {
+        throw_no_static_data(s, threadData, sys.equationIndex);
+    };
+    for (i, v) in nls.values.chunks_exact(3).enumerate() {
+        let (kind, index, element) = (v[0], v[1] as usize, v[2] as usize);
+        let (nominal, sign, min, max) = match kind {
+            1 | 2 => {
+                let k = if kind == 2 {
+                    VAR_KIND_PARAMETER
+                } else {
+                    VAR_KIND_VARIABLE
+                };
+                let scalar = real_scalar_index(si, k, index, element);
+                let r = |pick: fn(&REAL_ATTRIBUTE) -> &real_array, f| real_attribute(si, md, k, scalar, pick, f);
+                (
+                    r(|a| &a.positiveNominal, 1.0),
+                    Some(r(|a| &a.nominalSign, 1.0)),
+                    r(|a| &a.min, -f64::MAX),
+                    r(|a| &a.max, f64::MAX),
+                )
+            }
+            3 | 4 => {
+                let vars = if kind == 4 {
+                    md.integerParameterData
+                } else {
+                    md.integerVarsData
+                };
+                let a = unsafe { &(*vars.add(index)).attribute };
+                let get = |x: &integer_array, f: f64| match x.n_elements() {
+                    0 => f,
+                    _ => x.elem_at::<modelica_integer>(element, 0) as f64,
+                };
+                (1.0, None, get(&a.min, -f64::MAX), get(&a.max, f64::MAX))
+            }
+            _ => (1.0, None, -f64::MAX, f64::MAX),
+        };
+        unsafe {
+            *sys.positiveNominal.add(i) = nominal;
+            if let Some(sign) = sign {
+                *sys.nominalSign.add(i) = sign;
+            }
+            *sys.min.add(i) = min;
+            *sys.max.add(i) = max;
         }
-    };
-    let full = match dir {
-        Some(d) => format!("{d}/{name}"),
-        None => name.clone(),
-    };
-    let path = std::ffi::CString::new(full.clone()).unwrap_or_default();
-    let f = unsafe { libc::fopen(path.as_ptr(), c"rb".as_ptr()) };
-    if f.is_null() {
-        crate::throw(threadData, &format!("Could not open sparsity pattern file {full}."));
     }
-    f
+    let jac = s.jacobian(&nls.jacobian);
+    if initSparsePattern != 0 {
+        sys.sparsePattern = match jac {
+            Some(j) if !j.leadindex.is_empty() => sparse_pattern(j),
+            _ => ptr::null_mut(),
+        };
+    }
+    if initNonlinearPattern != 0
+        && let Some(n) = jac.and_then(|j| j.nonlinear.as_ref())
+    {
+        sys.nonlinearPattern = nonlinear_pattern(n);
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn readSparsePatternColor(
-    threadData: *mut threadData_t,
-    file: *mut libc::FILE,
-    colorCols: *mut c_uint,
-    color: c_uint,
-    length: c_uint,
-    maxIndex: c_uint,
+pub extern "C" fn freeStaticNLSData(
+    _data: *mut DATA,
+    _threadData: *mut threadData_t,
+    sysData: *mut NONLINEAR_SYSTEM_DATA,
 ) {
-    for _ in 0..length {
-        let mut index: c_uint = 0;
-        let n = unsafe { libc::fread(&mut index as *mut c_uint as *mut c_void, 4, 1, file) };
-        if n != 1 {
-            crate::throw(
-                threadData,
-                &format!("Error while reading color {color} of sparsity pattern."),
-            );
+    let sys = unsafe { &mut *sysData };
+    freeSparsePattern(core::mem::replace(&mut sys.sparsePattern, ptr::null_mut()));
+}
+
+/// The scalar index of element `element` of the Real variable or parameter
+/// `array_index`.
+fn real_scalar_index(si: &SIMULATION_INFO, kind: c_int, array_index: usize, element: usize) -> usize {
+    let first = if kind == VAR_KIND_PARAMETER {
+        si.realParamsIndex
+    } else {
+        si.realVarsIndex
+    };
+    unsafe { *first.add(array_index) + element }
+}
+
+/// The positions of the systems in the init file must cover all of them.
+fn check_positions(threadData: *mut threadData_t, what: &str, set: &[bool]) {
+    if let Some(i) = set.iter().position(|s| !s) {
+        crate::throw(
+            threadData,
+            &format!("The init file has no {what} system at position {i}."),
+        );
+    }
+}
+
+/// C's `nonlinearSystemsFromInitFile` (`arrayIndex.c`).
+pub fn nonlinear_systems_from_init_file(data: *mut DATA, threadData: *mut threadData_t) {
+    let (md, si, cb) = unsafe { (&*(*data).modelData, &*(*data).simulationInfo, &*(*data).callback) };
+    let n = md.nNonLinearSystems.max(0) as usize;
+    let mut set = vec![false; n];
+    let s = static_data();
+    if let Some(r) = s.nonlinear_systems.iter().find(|r| r.position as usize >= n) {
+        let msg = format!(
+            "The init file has nonlinear system {} at position {} of {n}.",
+            r.equation_index, r.position
+        );
+        drop(s);
+        crate::throw(threadData, &msg);
+    }
+    for r in &s.nonlinear_systems {
+        let p = r.position as usize;
+        let (f, sys) = unsafe {
+            (
+                &*cb.nonlinearSystemFunctions.add(p),
+                &mut *si.nonlinearSystemData.add(p),
+            )
+        };
+        sys.equationIndex = r.equation_index as modelica_integer;
+        sys.size = r.size as modelica_integer;
+        sys.matrixFormat = r.matrix_format as c_int;
+        sys.homotopySupport = (r.flags & 1 != 0) as modelica_boolean;
+        sys.mixedSystem = (r.flags & 2 != 0) as modelica_boolean;
+        sys.jacobianIndex = r.jacobian_index as modelica_integer;
+        sys.residualFunc = f.residualFunc;
+        sys.residualFuncConstraints = f.residualFuncConstraints;
+        sys.strictTearingFunctionCall = f.strictTearingFunctionCall;
+        sys.analyticalJacobianColumn = f.analyticalJacobianColumn;
+        sys.initialAnalyticalJacobian = f.initialAnalyticalJacobian;
+        sys.initializeStaticNLSData = f.initializeStaticNLSData.or(Some(initializeStaticNLSData));
+        sys.freeStaticNLSData = f.freeStaticNLSData.or(Some(freeStaticNLSData));
+        sys.getIterationVars = f.getIterationVars;
+        sys.checkConstraints = f.checkConstraints;
+        sys.updateSize = f.updateSize;
+        sys.torn_plus_residual_size = r.equations.len() as modelica_integer;
+        let eqs = unsafe { libc::malloc((r.equations.len() + 1) * core::mem::size_of::<c_int>()) } as *mut c_int;
+        for (k, &e) in r.equations.iter().enumerate() {
+            unsafe { *eqs.add(k) = e as c_int };
         }
-        if index >= maxIndex {
-            crate::throw(
-                threadData,
-                &format!("Error while reading color {color} of sparsity pattern. Index {index} out of bounds"),
-            );
+        sys.eqn_simcode_indices = eqs;
+        set[p] = true;
+    }
+    drop(s);
+    check_positions(threadData, "nonlinear", &set);
+}
+
+/// C's `linearSystemsFromInitFile` (`arrayIndex.c`).
+pub fn linear_systems_from_init_file(data: *mut DATA, threadData: *mut threadData_t) {
+    let (md, si, cb) = unsafe { (&*(*data).modelData, &*(*data).simulationInfo, &*(*data).callback) };
+    let n = md.nLinearSystems.max(0) as usize;
+    let mut set = vec![false; n];
+    let s = static_data();
+    if let Some(r) = s.linear_systems.iter().find(|r| r.position as usize >= n) {
+        let msg = format!(
+            "The init file has linear system {} at position {} of {n}.",
+            r.equation_index, r.position
+        );
+        drop(s);
+        crate::throw(threadData, &msg);
+    }
+    for r in &s.linear_systems {
+        let p = r.position as usize;
+        let (f, sys) = unsafe { (&*cb.linearSystemFunctions.add(p), &mut *si.linearSystemData.add(p)) };
+        sys.equationIndex = r.equation_index as modelica_integer;
+        sys.size = r.size as modelica_integer;
+        sys.nnz = r.nnz as modelica_integer;
+        sys.matrixFormat = r.matrix_format as c_int;
+        sys.method = r.method as modelica_integer;
+        sys.jacobianIndex = r.jacobian_index as modelica_integer;
+        sys.setA = f.setA;
+        sys.setb = f.setb;
+        sys.residualFunc = f.residualFunc;
+        sys.analyticalJacobianColumn = f.analyticalJacobianColumn;
+        sys.initialAnalyticalJacobian = f.initialAnalyticalJacobian;
+        sys.strictTearingFunctionCall = f.strictTearingFunctionCall;
+        sys.checkConstraints = f.checkConstraints;
+        set[p] = true;
+    }
+    drop(s);
+    check_positions(threadData, "linear", &set);
+}
+
+/// C's `initializeStaticLSData` (`arrayIndex.c`).
+pub fn initialize_static_ls_data(
+    data: *mut DATA,
+    threadData: *mut threadData_t,
+    linearSystemData: *mut LINEAR_SYSTEM_DATA,
+) {
+    let (si, md, ls) = unsafe { (&*(*data).simulationInfo, &*(*data).modelData, &mut *linearSystemData) };
+    let s = static_data();
+    let Some(sys) = find_system(&s.linear_systems, ls.equationIndex, |l| l.equation_index) else {
+        throw_no_static_data(s, threadData, ls.equationIndex);
+    };
+    for &[pos, idx, element, len, kind] in &sys.runs {
+        let k = if kind == 2 {
+            VAR_KIND_PARAMETER
+        } else {
+            VAR_KIND_VARIABLE
+        };
+        for j in 0..len.max(0) as usize {
+            let i = pos as usize + j;
+            let (nominal, min, max) = match kind {
+                0 => (1.0, -f64::MAX, f64::MAX),
+                _ => {
+                    let x = real_scalar_index(si, k, idx as usize, element as usize + j);
+                    (
+                        real_attribute(si, md, k, x, |a| &a.positiveNominal, 1.0),
+                        real_attribute(si, md, k, x, |a| &a.min, -f64::MAX),
+                        real_attribute(si, md, k, x, |a| &a.max, f64::MAX),
+                    )
+                }
+            };
+            unsafe {
+                *ls.positiveNominal.add(i) = nominal;
+                *ls.min.add(i) = min;
+                *ls.max.add(i) = max;
+            }
         }
-        unsafe { *colorCols.add(index as usize) = color };
     }
 }
 
@@ -1311,6 +1606,7 @@ pub extern "C" fn _event_div_real(
 // ---------------------------------------------------------------------------
 
 /// `enum var_kind` (util/varinfo.h): only a parameter reads a different array.
+const VAR_KIND_VARIABLE: c_int = 2;
 const VAR_KIND_PARAMETER: c_int = 3;
 
 /// Which `real_array` attribute of which variable a `(kind, scalar index)` names.

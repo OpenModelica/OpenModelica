@@ -64,8 +64,6 @@ import Expression;
 import ExpressionSolve;
 import List;
 import Util;
-import Tpl;
-import VisualXMLTpl;
 import System;
 
 //----------------------------
@@ -165,7 +163,7 @@ algorithm
   visuals := List.map1(visuals, inlineConstVisAttributes, constVars);
 
   //dump xml file
-  dumpVis(listArray(visuals), fileName+"_visual.xml");
+  dumpVis(visuals, fileName+"_visual.xml");
 
   //update the variabels
   globalKnownVars := BackendVariable.traverseBackendDAEVarsWithUpdate(globalKnownVars, setVisVarsPublic,"");
@@ -984,13 +982,11 @@ algorithm
 end isVisualizerName;
 
 function dumpVis
-  "author: waurich TUD
-   Dumps the graph into a *.xml-file."
-  input array<Visualization> visIn;
-  input String iFileName;
-algorithm
-  print("");
-  Tpl.tplNoret2(VisualXMLTpl.dumpVisXML, visIn, iFileName);
+  "Writes the visualization objects to an xml file. Implemented in
+   OpenModelica.rs/openmodelica_simcode/src/VisualXML.handwritten.rs."
+  input list<Visualization> visuals;
+  input String fileName;
+  external "C" VisualXML_dumpVis(visuals, fileName);
 end dumpVis;
 
 annotation(__OpenModelica_Interface="simcode");

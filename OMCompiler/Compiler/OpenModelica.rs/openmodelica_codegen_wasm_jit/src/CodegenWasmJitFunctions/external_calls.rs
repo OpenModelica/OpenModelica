@@ -93,7 +93,7 @@ pub(super) fn emit_shared_external_call(
         None => None,
     };
     let temps: Vec<u32> = match catch {
-        Some(_) => results.iter().map(|r| ctx.alloc_temp(r.wty())).collect(),
+        Some(_) => results.iter().map(|r| ctx.alloc_temp(r.vty())).collect(),
         None => Vec::new(),
     };
 
@@ -368,7 +368,7 @@ pub(super) fn emit_shared_external_call(
                 ));
                 return Err("CodegenWasmJit: external output field on a non-record");
             };
-            let vt = ctx.alloc_temp(ty.wty());
+            let vt = ctx.alloc_temp(ty.vty());
             ctx.emit(we::Instruction::LocalSet(vt));
             return store_fresh_into_field(ctx, target.out_idx, fields, field, vt);
         }
@@ -454,16 +454,16 @@ pub(super) fn emit_shared_external_call(
                     let vt = match fty {
                         SigTy::Real | SigTy::Int | SigTy::Bool => {
                             ctx.emit(we::Instruction::LocalGet(*ptr));
-                            field_load(ctx, fty.wty(), c.offsets[i]);
-                            let vt = ctx.alloc_temp(fty.wty());
+                            field_load(ctx, fty.vty(), c.offsets[i]);
+                            let vt = ctx.alloc_temp(fty.vty());
                             ctx.emit(we::Instruction::LocalSet(vt));
                             vt
                         }
                         SigTy::Str => {
                             ctx.emit(we::Instruction::LocalGet(*ptr));
-                            field_load(ctx, WTy::I32, c.offsets[i]);
+                            field_load(ctx, VTy::Ptr, c.offsets[i]);
                             ctx.emit(we::Instruction::Call(rt_index("rt_str_from_cstr")?));
-                            let vt = ctx.alloc_temp(WTy::I32);
+                            let vt = ctx.alloc_temp(VTy::Ptr);
                             ctx.emit(we::Instruction::LocalSet(vt));
                             vt
                         }
@@ -646,13 +646,13 @@ fn emit_record_to_c(ctx: &mut FnCtx, fields: &[(ArcStr, SigTy)], obj: u32, dst: 
             SigTy::Real | SigTy::Int | SigTy::Bool => {
                 ctx.emit(we::Instruction::LocalGet(dst));
                 ctx.emit(we::Instruction::LocalGet(obj));
-                field_load(ctx, ty.wty(), src);
-                field_store(ctx, ty.wty(), at);
+                field_load(ctx, ty.vty(), src);
+                field_store(ctx, ty.vty(), at);
             }
             SigTy::Str => {
-                let h = ctx.alloc_temp(WTy::I32);
+                let h = ctx.alloc_temp(VTy::Ptr);
                 ctx.emit(we::Instruction::LocalGet(obj));
-                field_load(ctx, WTy::I32, src);
+                field_load(ctx, VTy::Ptr, src);
                 ctx.emit(we::Instruction::LocalSet(h));
                 ctx.emit(we::Instruction::LocalGet(dst));
                 ctx.emit(we::Instruction::LocalGet(h));
@@ -662,12 +662,12 @@ fn emit_record_to_c(ctx: &mut FnCtx, fields: &[(ArcStr, SigTy)], obj: u32, dst: 
                 ctx.emit(we::Instruction::Else);
                 ctx.emit(we::Instruction::I32Const(0));
                 ctx.emit(we::Instruction::End);
-                field_store(ctx, WTy::I32, at);
+                field_store(ctx, VTy::Ptr, at);
             }
             SigTy::Record { fields: inner, .. } => {
-                let h = ctx.alloc_temp(WTy::I32);
+                let h = ctx.alloc_temp(VTy::Ptr);
                 ctx.emit(we::Instruction::LocalGet(obj));
-                field_load(ctx, WTy::I32, src);
+                field_load(ctx, VTy::Ptr, src);
                 ctx.emit(we::Instruction::LocalTee(h));
                 ctx.emit(we::Instruction::If(we::BlockType::Empty));
                 emit_record_to_c(ctx, inner, h, dst, at)?;
@@ -692,21 +692,21 @@ fn emit_record_from_c(ctx: &mut FnCtx, fields: &[(ArcStr, SigTy)], src: u32, bas
             SigTy::Real | SigTy::Int | SigTy::Bool => {
                 ctx.emit(we::Instruction::LocalGet(obj));
                 ctx.emit(we::Instruction::LocalGet(src));
-                field_load(ctx, ty.wty(), at);
-                field_store(ctx, ty.wty(), dst);
+                field_load(ctx, ty.vty(), at);
+                field_store(ctx, ty.vty(), dst);
             }
             SigTy::Str => {
                 ctx.emit(we::Instruction::LocalGet(obj));
                 ctx.emit(we::Instruction::LocalGet(src));
-                field_load(ctx, WTy::I32, at);
+                field_load(ctx, VTy::Ptr, at);
                 ctx.emit(we::Instruction::Call(rt_index("rt_str_from_cstr")?));
-                field_store(ctx, WTy::I32, dst);
+                field_store(ctx, VTy::Ptr, dst);
             }
             SigTy::Record { fields: inner, .. } => {
                 let h = emit_record_from_c(ctx, inner, src, at)?;
                 ctx.emit(we::Instruction::LocalGet(obj));
                 ctx.emit(we::Instruction::LocalGet(h));
-                field_store(ctx, WTy::I32, dst);
+                field_store(ctx, VTy::Ptr, dst);
             }
             _ => return Err("CodegenWasmJit: record member type not read back from external C"),
         }
@@ -1028,7 +1028,7 @@ pub(super) fn emit_general_external_call(
         None => None,
     };
     let temps: Vec<u32> = match catch {
-        Some(_) => results.iter().map(|r| ctx.alloc_temp(r.wty())).collect(),
+        Some(_) => results.iter().map(|r| ctx.alloc_temp(r.vty())).collect(),
         None => Vec::new(),
     };
 
@@ -1042,7 +1042,7 @@ pub(super) fn emit_general_external_call(
         let w = compile_exp(ctx, a)?;
         coerce(ctx, w, p.wty());
         if let Some(release_fn) = p.release_fn() {
-            let t = ctx.alloc_temp(p.wty());
+            let t = ctx.alloc_temp(p.vty());
             ctx.emit(we::Instruction::LocalTee(t));
             arg_temps.push((t, release_fn));
         }
@@ -1087,7 +1087,7 @@ pub(super) fn emit_general_external_call(
 pub(super) fn intern_local(
     v: &SimCodeFunction::Variable::Variable,
     idx: &mut u32,
-    extra_locals: &mut Vec<we::ValType>,
+    extra_locals: &mut Vec<VTy>,
     locals: &mut HashMap<String, (u32, SigTy)>,
     array_allocs: &mut Vec<(u32, Arc<SigTy>, Vec<metamodelica::Ref<DAE::Dimension>>)>,
 ) -> Result<(u32, SigTy)> {
@@ -1095,7 +1095,7 @@ pub(super) fn intern_local(
     let slot = locals
         .entry(name)
         .or_insert_with(|| {
-            extra_locals.push(sty.wty().val());
+            extra_locals.push(sty.vty());
             let s = (*idx, sty.clone());
             *idx += 1;
             s
