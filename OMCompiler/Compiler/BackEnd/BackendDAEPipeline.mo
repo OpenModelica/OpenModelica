@@ -68,7 +68,6 @@ protected import ExpressionSolve;
 protected import FindZeroCrossings;
 protected import Flags;
 protected import FlagsUtil;
-protected import GraphvizDump;
 protected import Global;
 protected import HpcOmEqSystems;
 protected import HpcOmTaskGraph;
@@ -84,7 +83,6 @@ protected import StackOverflow;
 protected import SymbolicJacobian;
 protected import SynchronousFeatures;
 protected import Tearing;
-protected import Tpl;
 protected import UnorderedMap;
 protected import Util;
 
@@ -930,18 +928,32 @@ protected
   BackendDAE.BackendDAE dae;
 algorithm
   dae := setAdjacencyMatrix(inBackendDAE);
-  Tpl.tplNoret2(GraphvizDump.dumpBackendDAE, dae, inFileNameSuffix);
+  graphvizDependence(dae, inFileNameSuffix);
+  graphvizMatching(dae, inFileNameSuffix);
 end graphvizBackendDAE;
 
 public function graphvizAdjacencyMatrix
   input BackendDAE.BackendDAE inBackendDAE;
   input String inFileNameSuffix;
-protected
-  BackendDAE.BackendDAE dae;
 algorithm
-  dae := setAdjacencyMatrix(inBackendDAE);
-  Tpl.tplNoret2(GraphvizDump.dumpAdjacencyMatrix, dae, inFileNameSuffix);
+  graphvizDependence(setAdjacencyMatrix(inBackendDAE), inFileNameSuffix);
 end graphvizAdjacencyMatrix;
+
+protected function graphvizDependence
+  "Writes <fileNamePrefix>_<suffix>_dependence.dot. Implemented in
+   OpenModelica.rs/openmodelica_backend_pipeline/src/BackendDAEPipeline.handwritten.rs."
+  input BackendDAE.BackendDAE dae;
+  input String suffix;
+  external "C" BackendDAEPipeline_graphvizDependence(dae, suffix);
+end graphvizDependence;
+
+protected function graphvizMatching
+  "Writes <fileNamePrefix>_<suffix>_matching.dot. Implemented in
+   OpenModelica.rs/openmodelica_backend_pipeline/src/BackendDAEPipeline.handwritten.rs."
+  input BackendDAE.BackendDAE dae;
+  input String suffix;
+  external "C" BackendDAEPipeline_graphvizMatching(dae, suffix);
+end graphvizMatching;
 
 protected function setAdjacencyMatrix
   input BackendDAE.BackendDAE inBackendDAE;

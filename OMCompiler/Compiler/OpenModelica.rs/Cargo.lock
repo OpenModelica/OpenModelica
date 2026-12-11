@@ -4566,7 +4566,6 @@ dependencies = [
  "match_deref",
  "metamodelica",
  "openmodelica_tpl",
- "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
 

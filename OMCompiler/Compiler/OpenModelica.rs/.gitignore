@@ -72,7 +72,6 @@ openmodelica_backend_opt/src/Tearing.rs
 openmodelica_backend_pipeline/src/BackendDAEPipeline.rs
 openmodelica_backend_pipeline/src/DAEMode.rs
 openmodelica_backend_pipeline/src/DataReconciliation.rs
-openmodelica_backend_pipeline/src/GraphvizDump.rs
 openmodelica_backend_pipeline/src/HpcOmSimCodeMain.rs
 openmodelica_backend_pipeline/src/Initialization.rs
 openmodelica_backend_pipeline/src/MathematicaDump.rs
@@ -109,7 +108,6 @@ openmodelica_codegen_fmu/src/CodegenFMUCommon.rs
 openmodelica_codegen_fmu/src/CodegenFMUModelDescription.rs
 openmodelica_codegen_fmu_c/src/CodegenFMU.rs
 openmodelica_codegen_graphml/src/GraphML.rs
-openmodelica_codegen_graphml/src/GraphMLDumpTpl.rs
 openmodelica_codegen_util/src/CodegenUtil.rs
 openmodelica_codegen_util/src/HpcOmCodegenUtil.rs
 openmodelica_codegen_util/src/MidCode.rs

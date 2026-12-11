@@ -167,6 +167,13 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("ExpressionBasics_dumpCrefStr", Fallible);
         m.insert("ExpressionBasics_dumpSubscriptStr", Fallible);
 
+        // ── BackendDAEPipeline.mo: BackendDAEPipeline.handwritten.rs ───────
+        m.insert("BackendDAEPipeline_graphvizDependence", Fallible);
+        m.insert("BackendDAEPipeline_graphvizMatching", Fallible);
+
+        // ── GraphML.mo ─────────────────────────────────────────────────────
+        m.insert("GraphML_dumpGraph", Fallible); // GraphML.handwritten.rs
+
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
 
